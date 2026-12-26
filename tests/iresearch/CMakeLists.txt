@@ -275,6 +275,7 @@ add_library(
     search/score_prune_scoring_test.cpp
     search/score_prune_test.cpp
     search/scorer_to_string_test.cpp
+    search/segment_folds_test.cpp
     search/shingle_phrase_test.cpp
     search/sort_tests.cpp
     search/term_filter_tests.cpp

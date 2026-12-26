@@ -24,6 +24,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/fill/node.hpp"
@@ -48,6 +49,6 @@ Node::ptr MakeAllDocs(const SegmentView& segment);
 Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
                         score_t score);
 
-Node::ptr MakeRoot(const QueryBuilder& query, doc_id_t span);
+Node::ptr MakeRoot(const QueryBuilder& query, detail::FoldReach reach);
 
 }  // namespace irs::fill

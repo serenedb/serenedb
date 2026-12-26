@@ -75,10 +75,8 @@ consteval bool LazyGroups() {
 template<typename Family, typename Ctx>
 Result<Family> MakeBitset(const BooleanGroups& groups,
                           const SegmentView& segment, const Ctx& ctx) {
-  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   return MakeBooleanBitset<Result<Family>>(groups, segment,
-                                           Family::BitsetTable(ctx),
-                                           Family::BitsetSpan(ctx, docs_count));
+                                           Family::BitsetTable(ctx));
 }
 
 template<typename Family, typename Excludes, typename P = NoPins,
@@ -142,11 +140,7 @@ template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeDisjointDisjunctionOfTerms(std::span<const Term> terms,
                                               const TermReader* field,
                                               const duckdb::InputFile* doc,
-                                              doc_id_t docs_count,
                                               const Ctx& ctx) {
-  if (!DisjointDisjunctionIsCheaper(terms.size(), SumDocs(terms), docs_count)) {
-    return {};
-  }
   return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
     using Leaf = PostingLead<Input>;
     return Family::template Docs<lead::DisjointDisjunction<Leaf>>(
@@ -165,13 +159,21 @@ Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
                                       const duckdb::InputFile* doc,
                                       doc_id_t docs_count, const Ctx& ctx) {
   SDB_ASSERT(terms.size() > 1);
-  if (auto merged = MakeDisjointDisjunctionOfTerms<Family, P>(
-        terms, field, doc, docs_count, ctx)) {
-    return merged;
+  const auto fold = [&] {
+    return MakeBitsetOf<Result<Family>>(terms, field, doc, docs_count,
+                                        Family::BitsetTable(ctx));
+  };
+  const bool whole = FoldReachesSegment(docs_count);
+  if (!whole) {
+    if (auto shared = fold()) {
+      return shared;
+    }
   }
-  if (Family::BitsetSpan(ctx, docs_count) >= docs_count) {
-    if (auto folded = MakeBitsetOf<Result<Family>>(
-          terms, field, doc, docs_count, Family::BitsetTable(ctx))) {
+  if (DisjointDisjunctionIsCheaper(terms.size(), SumDocs(terms), docs_count)) {
+    return MakeDisjointDisjunctionOfTerms<Family, P>(terms, field, doc, ctx);
+  }
+  if (whole) {
+    if (auto folded = fold()) {
       return folded;
     }
   }
@@ -535,6 +537,13 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
                                const Scoring& scoring, const Ctx& ctx,
                                score_t absorbed) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  if constexpr (!kScores<Scoring>) {
+    if (filters.empty()) {
+      return MakeDisjunctionOfTerms<Family, P>(
+        terms, field, DocOf(FieldOf(terms.front(), field)), docs_count, ctx);
+    }
+  }
   const duckdb::InputFile* doc = nullptr;
   std::vector<FillNode::ptr> rest;
   if (!CollectDense(terms, filters, field, doc, rest,
@@ -544,16 +553,17 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
     return {};
   }
   if constexpr (!kScores<Scoring>) {
-    if (filters.empty()) {
-      if (auto merged = MakeDisjointDisjunctionOfTerms<Family, P>(
-            terms, field, doc, static_cast<doc_id_t>(segment.Docs()), ctx)) {
-        return merged;
-      }
-    }
     if (auto folded = MakeBitset<Family>(
           {.should = terms, .should_filters = filters, .should_fills = &rest},
           segment, ctx)) {
       return folded;
+    }
+    if (!FoldReachesSegment(docs_count)) {
+      if (auto shared = MakeBitsetOf<FillNode::ptr>(terms, field, doc,
+                                                    docs_count, nullptr)) {
+        rest.push_back(std::move(shared));
+        terms = {};
+      }
     }
   }
   return MakeWindowDisjunction<Family, P>(terms, field, doc, rest, scoring, ctx,

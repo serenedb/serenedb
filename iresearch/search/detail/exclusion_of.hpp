@@ -30,8 +30,8 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -61,8 +61,9 @@ enum class ExcludeForm : uint8_t {
 class ExcludeCosts {
  public:
   ExcludeCosts(std::span<const PostingClause> terms,
-               std::span<const QueryBuilder::ptr> filters, uint64_t candidates,
-               uint64_t span, doc_id_t docs_count, ExcludeUse use) noexcept;
+               std::span<const QueryBuilder::ptr> filters,
+               RowEstimate candidates, uint64_t span, doc_id_t docs_count,
+               ExcludeUse use) noexcept;
 
   double Best() const noexcept;
 
@@ -73,6 +74,9 @@ class ExcludeCosts {
   double WindowLead(double lead_docs, bool drains, bool refills) const noexcept;
 
   ExcludeForm Probed() const noexcept {
+    if (_shared) {
+      return ExcludeForm::Bitset;
+    }
     return Form(_probed_window, _bitset, _probed_probes);
   }
 
@@ -98,7 +102,8 @@ class ExcludeCosts {
   void AddMask(const Reach& reach, const ClauseCost& clause,
                Totals& totals) noexcept;
   void Finish(const Reach& reach, const Totals& totals) noexcept;
-  void FinishBitset(const Reach& reach, const Totals& totals) noexcept;
+  void FinishBitset(const Reach& reach, const Totals& totals,
+                    double share) noexcept;
 
   double ProbedLead() const noexcept { return _candidates * kProbedLeadCost; }
 
@@ -113,6 +118,7 @@ class ExcludeCosts {
   double _probed_window = 0;
   double _bitset = 0;
   double _bitset_lead = 0;
+  bool _shared = false;
 };
 
 enum class ExcludeKind : uint8_t {
@@ -141,7 +147,7 @@ struct Exclusion {
   std::span<const PostingClause> terms;
   std::vector<probe::Erased> probes;
   std::vector<FillNode::ptr> fills;
-  BitsetStorage set;
+  FoldPtr set;
 };
 
 bool CollectFills(std::span<const PostingClause> terms,
@@ -152,17 +158,17 @@ bool CollectFills(std::span<const PostingClause> terms,
 std::optional<Exclusion> PlanExclusion(
   ExcludeUse use, std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
-  uint64_t candidates, uint64_t span);
+  RowEstimate candidates, uint64_t span);
 
 std::optional<Exclusion> PlanWindowExclusion(
   std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
-  uint64_t candidates);
+  RowEstimate candidates);
 
 std::optional<Exclusion> PlanMaskLedExclusion(
   std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
-  uint64_t candidates);
+  RowEstimate candidates);
 
 template<typename Make>
 decltype(auto) ResolveExcludeKind(ExcludeKind kind, const SegmentView& segment,

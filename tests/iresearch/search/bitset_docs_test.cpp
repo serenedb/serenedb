@@ -28,6 +28,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/bitset_storage.hpp>
+#include <iresearch/search/detail/fold_reach.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/docs/boolean_bitset.hpp>
 #include <iresearch/search/docs/boolean_window.hpp>
@@ -39,6 +40,7 @@
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/memory.hpp>
 #include <iresearch/utils/string.hpp>
+#include <memory>
 #include <random>
 #include <roaring/roaring.hh>
 #include <string>
@@ -64,6 +66,18 @@ irs::detail::BitsetStorage MakeSet(irs::doc_id_t docs_count,
   return set;
 }
 
+irs::detail::FoldPtr MakeShared(irs::doc_id_t docs_count,
+                                const std::vector<irs::doc_id_t>& docs,
+                                bool index_windows = true) {
+  return irs::detail::BitsetStorage::Share(MakeSet(docs_count, docs),
+                                           index_windows);
+}
+
+irs::probe::BitsetDocs MakeProbe(irs::doc_id_t docs_count,
+                                 const std::vector<irs::doc_id_t>& docs) {
+  return irs::probe::BitsetDocs{MakeShared(docs_count, docs, false)};
+}
+
 uint64_t CountSet(const irs::detail::BitsetStorage& set) {
   return irs::CountBits(set.Words(), set.WordCount());
 }
@@ -79,7 +93,8 @@ std::vector<irs::doc_id_t> Range(irs::doc_id_t first, irs::doc_id_t last,
 
 class Cursor {
  public:
-  explicit Cursor(irs::detail::BitsetStorage&& set) : _it{std::move(set)} {}
+  explicit Cursor(irs::detail::BitsetStorage&& set)
+    : _it{std::make_shared<const irs::detail::BitsetStorage>(std::move(set))} {}
 
   irs::doc_id_t Value() const noexcept { return _doc; }
 
@@ -150,7 +165,7 @@ TEST(bitset_docs_test, walk_lead_first_window) {
                            irs::utils::Empty, irs::utils::Empty,
                            irs::utils::Empty>
     root{std::piecewise_construct,
-         std::forward_as_tuple(MakeSet(4200, expected)),
+         std::forward_as_tuple(MakeShared(4200, expected)),
          std::forward_as_tuple(), std::forward_as_tuple(),
          std::forward_as_tuple()};
   ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 4200));
@@ -495,13 +510,13 @@ TEST(bitset_lead_test, seek_advance) {
 TEST(bitset_probe_test, probe) {
   // empty segment
   {
-    irs::probe::BitsetDocs it{MakeSet(0, {})};
+    auto it = MakeProbe(0, {});
     ASSERT_TRUE(irs::doc_limits::eof(it.Probe(1)));
   }
 
   // one document, then the words past it
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {7})};
+    auto it = MakeProbe(128, {7});
     ASSERT_EQ(7, it.Probe(7));
     ASSERT_EQ(kBits, it.Probe(8));
     ASSERT_EQ(2 * kBits, it.Probe(kBits));
@@ -510,7 +525,7 @@ TEST(bitset_probe_test, probe) {
 
   // a miss inside the word answers with the next document that word holds
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {3, 7, 13, 30})};
+    auto it = MakeProbe(128, {3, 7, 13, 30});
     ASSERT_EQ(7, it.Probe(7));
     ASSERT_EQ(13, it.Probe(8));
     ASSERT_EQ(30, it.Probe(14));
@@ -519,7 +534,7 @@ TEST(bitset_probe_test, probe) {
 
   // nothing is remembered: the same question has the same answer
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {1, 5, 17})};
+    auto it = MakeProbe(128, {1, 5, 17});
     for (int i = 0; i != 8; ++i) {
       ASSERT_EQ(5, it.Probe(5));
       ASSERT_EQ(5, it.Probe(2));
@@ -530,7 +545,7 @@ TEST(bitset_probe_test, probe) {
 
   // bit zero of the second word: the widest shift the hit path takes
   {
-    irs::probe::BitsetDocs it{MakeSet(192, {1, 64, 65, 90})};
+    auto it = MakeProbe(192, {1, 64, 65, 90});
     ASSERT_EQ(1, it.Probe(1));
     ASSERT_EQ(64, it.Probe(64));
     ASSERT_EQ(65, it.Probe(65));
@@ -540,12 +555,12 @@ TEST(bitset_probe_test, probe) {
 
   // bit sixty-three of the first word, hit and miss
   {
-    irs::probe::BitsetDocs it{MakeSet(192, {1, 63, 64, 65})};
+    auto it = MakeProbe(192, {1, 63, 64, 65});
     ASSERT_EQ(63, it.Probe(63));
     ASSERT_EQ(64, it.Probe(64));
   }
   {
-    irs::probe::BitsetDocs it{MakeSet(192, {1, 60, 64})};
+    auto it = MakeProbe(192, {1, 60, 64});
     ASSERT_EQ(60, it.Probe(60));
     ASSERT_EQ(kBits, it.Probe(63));
     ASSERT_EQ(64, it.Probe(64));
@@ -553,7 +568,7 @@ TEST(bitset_probe_test, probe) {
 
   // consecutive documents of one word
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {5, 12, 13, 25})};
+    auto it = MakeProbe(128, {5, 12, 13, 25});
     ASSERT_EQ(5, it.Probe(5));
     ASSERT_EQ(12, it.Probe(12));
     ASSERT_EQ(13, it.Probe(13));
@@ -562,7 +577,7 @@ TEST(bitset_probe_test, probe) {
 
   // a miss at one document, a hit at the next
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {1, 5, 6, 50})};
+    auto it = MakeProbe(128, {1, 5, 6, 50});
     ASSERT_EQ(5, it.Probe(4));
     ASSERT_EQ(5, it.Probe(5));
     ASSERT_EQ(6, it.Probe(6));
@@ -571,16 +586,23 @@ TEST(bitset_probe_test, probe) {
 
   // a word holding nothing is stepped over one word at a time
   {
-    irs::probe::BitsetDocs it{MakeSet(256, {3, 200})};
+    auto it = MakeProbe(256, {3, 200});
     ASSERT_EQ(3, it.Probe(3));
     ASSERT_EQ(2 * kBits, it.Probe(100));
     ASSERT_EQ(3 * kBits, it.Probe(2 * kBits));
     ASSERT_EQ(200, it.Probe(3 * kBits));
   }
 
+  // the first row of a segment is a match only when the set holds it
+  {
+    ASSERT_EQ(0, MakeProbe(128, {0, 9}).Probe(0));
+    ASSERT_EQ(9, MakeProbe(128, {9}).Probe(0));
+    ASSERT_EQ(kBits, MakeProbe(128, {70}).Probe(0));
+  }
+
   // past every document, and then past every word
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {1, 50, 90})};
+    auto it = MakeProbe(128, {1, 50, 90});
     ASSERT_EQ(90, it.Probe(90));
     ASSERT_EQ(2 * kBits, it.Probe(91));
     ASSERT_TRUE(irs::doc_limits::eof(it.Probe(2 * kBits)));
@@ -588,7 +610,7 @@ TEST(bitset_probe_test, probe) {
 
   // a word holding every document
   {
-    irs::probe::BitsetDocs it{MakeSet(128, Range(1, 63))};
+    auto it = MakeProbe(128, Range(1, 63));
     for (irs::doc_id_t target = 1; target != kBits; ++target) {
       ASSERT_EQ(target, it.Probe(target));
     }
@@ -596,7 +618,7 @@ TEST(bitset_probe_test, probe) {
 
   // a word holding every second document
   {
-    irs::probe::BitsetDocs it{MakeSet(128, Range(2, 126, 2))};
+    auto it = MakeProbe(128, Range(2, 126, 2));
     ASSERT_EQ(2, it.Probe(2));
     ASSERT_EQ(4, it.Probe(3));
     ASSERT_EQ(4, it.Probe(4));
@@ -615,9 +637,9 @@ TEST(bitset_probe_test, never_skips_a_document) {
                                         68, 100, 127, 130, 180};
 
   const auto reference = MakeSet(kDocs, docs);
-  irs::probe::BitsetDocs it{MakeSet(kDocs, docs)};
+  auto it = MakeProbe(kDocs, docs);
 
-  for (irs::doc_id_t target = 1; target <= kDocs; ++target) {
+  for (irs::doc_id_t target = 0; target <= kDocs; ++target) {
     const auto next = irs::detail::NextBit(reference, target);
     const auto bound = it.Probe(target);
 
@@ -629,6 +651,33 @@ TEST(bitset_probe_test, never_skips_a_document) {
     if (std::binary_search(docs.begin(), docs.end(), bound)) {
       ASSERT_EQ(next, bound);
     }
+  }
+}
+
+TEST(bitset_probe_test, a_plan_of_a_part_gets_the_next_document) {
+  constexpr auto kWindow = irs::detail::kWindowDocs;
+  constexpr auto kDocs = 200 * kWindow;
+  const std::vector<std::vector<irs::doc_id_t>> sets{
+    {},
+    {0},
+    {3, 2 * kWindow + 70, 150 * kWindow},
+    {kWindow - 1, kWindow, 70 * kWindow + 5, kDocs - 1},
+    Range(40 * kBits + 7, 40 * kWindow, 97),
+  };
+  const auto set = MakeShared(kDocs, {3, 150 * kWindow});
+  ASSERT_EQ(kBits, irs::probe::BitsetDocs{set}.Probe(4));
+  const irs::detail::FoldReachScope part{{.span = kWindow}};
+  ASSERT_EQ(150 * kWindow, irs::probe::BitsetDocs{set}.Probe(4));
+  for (const auto& docs : sets) {
+    const auto reference = MakeSet(kDocs, docs);
+    irs::probe::BitsetDocs it{MakeShared(kDocs, docs)};
+    for (irs::doc_id_t target = 1; target < kDocs; target += 13) {
+      ASSERT_EQ(irs::detail::NextBit(reference, target), it.Probe(target));
+    }
+    for (const auto doc : docs) {
+      ASSERT_EQ(doc, it.Probe(doc));
+    }
+    ASSERT_TRUE(irs::doc_limits::eof(it.Probe(kDocs)));
   }
 }
 
@@ -670,24 +719,46 @@ TEST(bitset_fill_test, window_past_the_end) {
   EXPECT_EQ(2 * kBits, std::popcount(keep[0]) + std::popcount(keep[1]));
 }
 
+TEST(bitset_fill_test, shared_set) {
+  const auto set = MakeShared(192, {3, 70, 130});
+  irs::fill::BitsetDocs own{MakeSet(192, {3, 70, 130})};
+  irs::fill::BitsetDocs shared{set};
+  EXPECT_NE(nullptr, own.Folded());
+  EXPECT_EQ(nullptr, shared.Folded());
+
+  uint64_t mask[2]{};
+  ASSERT_EQ(130, shared.FillOr(1, 100, mask));
+  EXPECT_TRUE(irs::CheckBit(mask[0], 3 - 1));
+  EXPECT_TRUE(irs::CheckBit(mask[1], 70 - 1 - kBits));
+  EXPECT_EQ(2, std::popcount(mask[0]) + std::popcount(mask[1]));
+
+  irs::fill::BitsetDocs excluded{set};
+  uint64_t keep[2]{~uint64_t{0}, ~uint64_t{0}};
+  ASSERT_EQ(130, excluded.FillAndNot(1, 129, keep));
+  EXPECT_FALSE(irs::CheckBit(keep[0], 3 - 1));
+  EXPECT_FALSE(irs::CheckBit(keep[1], 70 - 1 - kBits));
+  EXPECT_EQ(2 * kBits - 2, std::popcount(keep[0]) + std::popcount(keep[1]));
+  EXPECT_EQ(3, CountSet(*set));
+}
+
 TEST(bitset_docs_test, run) {
   // one batch, and then nothing
   {
     const std::vector<irs::doc_id_t> expected{3, 70, 130, 4095};
-    irs::docs::BooleanBitset root{MakeSet(4096, expected)};
+    irs::docs::BooleanBitset root{MakeShared(4096, expected)};
     ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 4096));
   }
 
   // more documents than one batch holds: a word is never split across two
   {
     const auto expected = Range(0, 299);
-    irs::docs::BooleanBitset root{MakeSet(300, expected)};
+    irs::docs::BooleanBitset root{MakeShared(300, expected)};
     ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 300));
   }
 
   // a segment holding nothing
   {
-    irs::docs::BooleanBitset root{MakeSet(300, {})};
+    irs::docs::BooleanBitset root{MakeShared(300, {})};
     ASSERT_TRUE(Emit(root, irs::doc_limits::kMinCapacity, 300).empty());
   }
 }
@@ -704,7 +775,7 @@ TEST(bitset_docs_test, run_across_dense_sparse_and_empty_words) {
   expected.push_back(kDocs - 1);
   for (const uint32_t capacity : {uint32_t{kDocs}, uint32_t{5000},
                                   uint32_t{irs::doc_limits::kMinCapacity}}) {
-    irs::docs::BooleanBitset root{MakeSet(kDocs, expected)};
+    irs::docs::BooleanBitset root{MakeShared(kDocs, expected)};
     ASSERT_EQ(expected, Emit(root, capacity, kDocs)) << capacity;
   }
 }

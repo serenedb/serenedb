@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
@@ -43,7 +44,7 @@ namespace hits {
 struct Context {
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
-  doc_id_t span = 0;
+  detail::FoldReach reach;
 };
 
 inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {

@@ -67,7 +67,7 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
         auto* table = BeginVerify(l.col_verify, sub, g, l);
         auto plan = irs::count::MakeRoot(
           seg_query,
-          {.table = table, .span = g.UnitSpan(unit), .partial = true});
+          {.table = table, .reach = g.UnitReach(unit), .partial = true});
         EnsurePlanned(plan != nullptr);
         l.root = std::move(plan);
         l.root_seg = unit.seg;

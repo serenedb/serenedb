@@ -29,15 +29,14 @@
 #include "iresearch/search/detail/probe_leaves.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/search/probe/bitset_docs.hpp"
 #include "iresearch/search/probe/boolean_sparse.hpp"
 #include "iresearch/search/probe/boolean_window.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/single_posting.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::probe {
@@ -75,11 +74,14 @@ Node::ptr MakeSparse(Score score, Args&&... args) {
 }
 
 template<typename Term, typename Scoring>
-Node::ptr MakeSparseDisjunction(
-  std::span<const Term> terms, std::span<const QueryBuilder::ptr> filters,
-  const TermReader* field, const SegmentView& segment, uint64_t interrogations,
-  const Scoring& scoring, const detail::ScoredCtx& ctx, score_t absorbed) {
-  SDB_ASSERT(terms.size() + filters.size() > 1);
+Node::ptr MakeSparseDisjunction(std::span<const Term> terms,
+                                std::span<const QueryBuilder::ptr> filters,
+                                const TermReader* field,
+                                const SegmentView& segment,
+                                uint64_t interrogations, const Scoring& scoring,
+                                const detail::ScoredCtx& ctx, score_t absorbed,
+                                Node::ptr folded = {}) {
+  SDB_ASSERT(terms.size() + filters.size() > (folded ? 0 : 1));
   return detail::BuildProbeLeaves<Node::ptr>(
     terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
     scoring, ClauseFor(segment, ctx, scoring),
@@ -93,7 +95,8 @@ Node::ptr MakeSparseDisjunction(
             std::forward_as_tuple(size, std::forward<decltype(init)>(init)),
             std::forward_as_tuple());
         });
-    });
+    },
+    std::move(folded));
 }
 
 template<typename Term>
@@ -123,29 +126,22 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
 }
 
 template<typename Term>
-bool TakeTermSetsWindow(std::span<const Term> terms,
-                        std::span<const QueryBuilder::ptr> filters,
-                        const TermReader* field, doc_id_t docs_count,
-                        uint64_t interrogations) {
-  const duckdb::InputFile* doc =
-    terms.empty() ? nullptr
-                  : detail::DocOf(detail::FieldOf(terms.front(), field));
+bool TakeProbeWindow(std::span<const Term> terms,
+                     std::span<const QueryBuilder::ptr> filters,
+                     doc_id_t docs_count, uint64_t interrogations) {
+  if (!detail::FoldReachesSegment(docs_count)) {
+    return false;
+  }
   size_t leaves = terms.size();
   uint64_t docs = detail::SumDocs(terms);
   for (const auto& child : filters) {
     if (child->Kind() != QueryKind::Terms) {
       return false;
     }
-    if (!doc) {
-      doc = detail::DocOf(
-        *irs::utils::downCast<MultiTermQuery>(*child).State().Reader());
-    }
     leaves += child->Leaves();
     docs += child->Postings();
   }
-  return detail::TakeFold(
-    detail::FoldProbeIsFaster(interrogations, leaves, docs, docs_count), leaves,
-    doc, docs_count);
+  return interrogations * leaves >= docs + detail::SegmentWords(docs_count);
 }
 
 template<typename Term, typename Scoring>
@@ -155,31 +151,27 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
                           uint64_t interrogations, const Scoring& scoring,
                           const detail::ScoredCtx& ctx, score_t absorbed = 0) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if constexpr (detail::kScores<Scoring>) {
-    if (!filters.empty() &&
-        TakeTermSetsWindow(terms, filters, field,
-                           static_cast<doc_id_t>(segment.Docs()),
-                           interrogations)) {
+    if (TakeProbeWindow(terms, filters, docs_count, interrogations)) {
       if (auto windowed = MakeWindowDisjunction(terms, filters, field, scoring,
                                                 ctx, absorbed)) {
         return windowed;
       }
     }
-  }
-  if (filters.empty() && !terms.empty()) {
+  } else if (!terms.empty() &&
+             (filters.empty() || !detail::FoldReachesSegment(docs_count))) {
     const auto* const doc =
       detail::DocOf(detail::FieldOf(terms.front(), field));
-    const auto docs_count = static_cast<doc_id_t>(segment.Docs());
     if (detail::TakeProbeBitset(terms, doc, docs_count, interrogations)) {
-      if constexpr (detail::kScores<Scoring>) {
-        if (auto windowed = MakeWindowDisjunction(terms, filters, field,
-                                                  scoring, ctx, absorbed)) {
-          return windowed;
-        }
-      } else {
-        return detail::BitsetNode<Node::ptr>::Make(
-          detail::DisjunctionBuckets(terms, field), doc, docs_count, nullptr);
+      auto folded = std::make_unique<Impl<BitsetDocs>>(
+        detail::FoldTerms(terms, field, doc, docs_count));
+      if (filters.empty()) {
+        return folded;
       }
+      return MakeSparseDisjunction(std::span<const Term>{}, filters, field,
+                                   segment, interrogations, scoring, ctx,
+                                   absorbed, std::move(folded));
     }
   }
   return MakeSparseDisjunction(terms, filters, field, segment, interrogations,

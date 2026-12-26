@@ -175,8 +175,9 @@ bool TakeTermsFold(const BitsetBuckets& buckets, const duckdb::InputFile* doc,
   const auto docs_of = [&](size_t i) -> uint64_t {
     return CookieOf(clauses[i].front()).docs_count;
   };
-  return TakeFold(FoldBeatsWindow(clauses.size(), docs_of, docs_count),
-                  clauses.size() + buckets.must_not.size(), doc, docs_count);
+  return TakeWholeFold(FoldBeatsWindow(clauses.size(), docs_of, docs_count),
+                       clauses.size() + buckets.must_not.size(), doc,
+                       docs_count);
 }
 
 bool TakeConjunctionFold(const BitsetBuckets& buckets,
@@ -193,8 +194,8 @@ bool TakeConjunctionFold(const BitsetBuckets& buckets,
   for (const auto& clause : clauses) {
     terms += clause.size();
   }
-  return TakeFold(WalkConjunctionCost(clauses, 0, candidates) >= cost, terms,
-                  doc, docs_count);
+  return TakeWholeFold(WalkConjunctionCost(clauses, 0, candidates) >= cost,
+                       terms, doc, docs_count);
 }
 
 }  // namespace irs::detail

@@ -45,6 +45,7 @@
 #include <iresearch/search/ann/root.hpp>
 #include <iresearch/search/ann/shared_floor.hpp>
 #include <iresearch/search/count/root.hpp>
+#include <iresearch/search/detail/fold_reach.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/explain/explanation.hpp>
 #include <iresearch/search/explain/stats.hpp>
@@ -353,6 +354,7 @@ struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
+  std::optional<irs::detail::SegmentFolds> folds;
   bool skips = false;
   bool split = false;
 };
@@ -592,7 +594,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   }
   UnitRows RowsOf(const ScanUnit& unit) const noexcept;
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
-  irs::doc_id_t UnitSpan(const ScanUnit& unit) const noexcept;
+  irs::detail::FoldReach UnitReach(const ScanUnit& unit) const noexcept;
 };
 
 struct RowGroupCheck {

@@ -32,7 +32,7 @@ Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
     return std::make_unique<Empty>();
   }
-  const detail::FoldReachScope reach{ctx.span};
+  const detail::FoldReachScope reach{ctx.reach};
   return ProfileRoot(query, [&] { return query.PlanDocs(ctx); });
 }
 

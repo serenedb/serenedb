@@ -26,11 +26,11 @@
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/empty.hpp"
 
@@ -39,20 +39,13 @@ namespace irs::count {
 template<typename Table>
 class BooleanBitset : public Root {
  public:
-  BooleanBitset(detail::BitsetBuckets&& buckets, const duckdb::InputFile* doc,
-                doc_id_t docs_count, Table table) noexcept
-    : _buckets{std::move(buckets)},
-      _doc{doc},
-      _docs_count{docs_count},
-      _table{table} {}
+  BooleanBitset(detail::FoldPtr set, Table table) noexcept
+    : _set{std::move(set)}, _table{table} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
     constexpr auto kBits = detail::BitsetStorage::kBits;
-    if (!_built) {
-      _set = detail::BuildBitset(_buckets, _doc, _docs_count);
-      _built = true;
-    }
-    const auto bits = uint64_t{_set.WordCount()} * kBits;
+    const auto* const words = _set->Words();
+    const auto bits = uint64_t{_set->WordCount()} * kBits;
     const uint32_t lo = min;
     const uint32_t end = max;
     const auto hi = std::min<uint64_t>(doc_limits::eof(max) ? bits : end, bits);
@@ -60,36 +53,32 @@ class BooleanBitset : public Root {
       return 0;
     }
     if constexpr (kTable) {
-      auto* const words = _set.Words();
       const auto first = static_cast<uint32_t>(lo / kBits);
-      const auto last = static_cast<uint32_t>((hi - 1) / kBits);
-      const auto head = HeadMask(lo);
-      const auto tail = TailMask(hi);
-      if (first == last) {
-        uint64_t edge = words[first] & head & tail;
-        return _table.Count(first * kBits, &edge, 1);
+      const auto end_word = static_cast<uint32_t>((hi - 1) / kBits) + 1;
+      uint64_t batch[kBatchWords];
+      uint64_t total = 0;
+      for (auto at = first; at < end_word; at += kBatchWords) {
+        const auto n = std::min(kBatchWords, end_word - at);
+        std::copy_n(words + at, n, batch);
+        if (at == first) {
+          batch[0] &= HeadMask(lo);
+        }
+        if (at + n == end_word) {
+          batch[n - 1] &= TailMask(hi);
+        }
+        total += _table.CountAndClear(at * kBits, batch, n);
       }
-      uint64_t edge = words[first] & head;
-      auto total = _table.Count(first * kBits, &edge, 1);
-      if (last - first > 1) {
-        total += _table.Count((first + 1) * kBits, words + first + 1,
-                              last - first - 1);
-      }
-      edge = words[last] & tail;
-      return total + _table.Count(last * kBits, &edge, 1);
+      return total;
     } else {
-      return CountBitRange(_set.Words(), lo, hi);
+      return CountBitRange(words, lo, hi);
     }
   }
 
  private:
   static constexpr bool kTable = !std::is_same_v<Table, utils::Empty>;
+  static constexpr uint32_t kBatchWords = 8 * detail::kWindowWords;
 
-  detail::BitsetBuckets _buckets;
-  detail::BitsetStorage _set;
-  bool _built = false;
-  const duckdb::InputFile* _doc;
-  doc_id_t _docs_count;
+  detail::FoldPtr _set;
   [[no_unique_address]] detail::Narrowing<Table> _table;
 };
 
@@ -103,15 +92,13 @@ inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 
 template<>
 struct BitsetNode<count::Root::ptr> {
-  static count::Root::ptr Make(BitsetBuckets&& buckets,
-                               const duckdb::InputFile* doc,
-                               doc_id_t docs_count, TableFilter* table) {
+  static count::Root::ptr Make(FoldPtr set, TableFilter* table) {
     if (table != nullptr) {
       return std::make_unique<count::BooleanBitset<TableFilter*>>(
-        std::move(buckets), doc, docs_count, table);
+        std::move(set), table);
     }
-    return std::make_unique<count::BooleanBitset<utils::Empty>>(
-      std::move(buckets), doc, docs_count, utils::Empty{});
+    return std::make_unique<count::BooleanBitset<utils::Empty>>(std::move(set),
+                                                                utils::Empty{});
   }
 };
 

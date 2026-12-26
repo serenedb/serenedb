@@ -191,9 +191,8 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   if (irs::detail::TakeBitset(
         terms, doc, docs_count,
         irs::detail::kFoldPostings<irs::detail::LeadNode::ptr>)) {
-    auto buckets = irs::detail::DisjunctionBuckets(terms, field);
     return std::make_unique<ConstantUnionMember<lead::BitsetDocs>>(
-      score, irs::detail::BuildBitset(buckets, doc, docs_count));
+      score, irs::detail::FoldTerms(terms, field, doc, docs_count));
   }
   auto docs = multi.PlanLead({});
   if (!docs) {
@@ -244,7 +243,7 @@ Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
     return MakeEmpty();
   }
-  const detail::FoldReachScope reach{ctx.span};
+  const detail::FoldReachScope reach{ctx.reach};
   return ProfileRoot(query, ctx, [&](const Context& profiled) {
     return query.PlanTop(profiled);
   });

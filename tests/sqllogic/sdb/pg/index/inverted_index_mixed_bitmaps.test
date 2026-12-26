@@ -1,0 +1,208 @@
+control substitution on
+
+# When several threads read a segment, a list of many words and a phrase checks
+# a row against one bitmap of its words, not against every single one, and asks
+# for the phrase only where no word matches. The answers are the table's, with one thread and with several,
+# before and after deletions.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY imb_words AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE imb_t (id INTEGER PRIMARY KEY, kind INTEGER, body VARCHAR)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX imb_idx ON imb_t USING inverted (id, kind, body imb_words);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO imb_t
+SELECT i, i % 64, 'w' || (i % 1000) || ' p' || (i % 7) || ' q' || (i % 5)
+FROM generate_series(1, 65536) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) imb_t;
+
+
+statement ok
+CREATE VIEW imb_expected AS
+SELECT
+  count(*) FILTER (body ~ '^w[1-3]?[0-9]?[0-9] ' OR body LIKE '% p3 q4') AS found,
+  sum(id) FILTER (body ~ '^w[1-3]?[0-9]?[0-9] ' OR body LIKE '% p3 q4') AS found_ids,
+  count(*) FILTER (body !~ '^w[1-3]?[0-9]?[0-9] ' AND body NOT LIKE '% p3 q4') AS others,
+  sum(id) FILTER (body !~ '^w[1-3]?[0-9]?[0-9] ' AND body NOT LIKE '% p3 q4') AS other_ids
+FROM imb_t
+WHERE kind = 5;
+
+
+statement ok
+CREATE VIEW imb_found AS
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (
+  SELECT id FROM imb_t
+  WHERE kind = 5
+    AND (body @@ ts_any(list_transform(range(400), lambda i: 'w' || i))
+         OR body @@ ts_phrase('p3 q4'))
+) t;
+
+
+statement ok
+CREATE VIEW imb_others AS
+SELECT count(*) AS others, sum(id) AS other_ids
+FROM (
+  SELECT id FROM imb_t
+  WHERE kind = 5
+    AND NOT (body @@ ts_any(list_transform(range(400), lambda i: 'w' || i))
+             OR body @@ ts_phrase('p3 q4'))
+) t;
+
+
+query
+SELECT * FROM imb_expected;
+----
+found	found_ids	others	other_ids
+430	14057126	594	19469658
+
+
+query
+SELECT * FROM imb_found, imb_others;
+----
+found	found_ids	others	other_ids
+430	14057126	594	19469658
+
+
+statement ok
+SET threads = 8;
+
+
+# Both conditions together exclude a row: the list is asked only where the phrase matches
+
+query
+SELECT count(*) AS others, sum(id) AS other_ids
+FROM imb_t
+WHERE kind = 5
+  AND NOT (body ~ '^w[1-3]?[0-9]?[0-9] ' AND body LIKE '% p3 q4');
+----
+others	other_ids
+1012	33137156
+
+
+query
+SELECT count(*) AS others, sum(id) AS other_ids
+FROM (
+  SELECT id FROM imb_t
+  WHERE kind = 5
+    AND NOT (body @@ ts_any(list_transform(range(400), lambda i: 'w' || i))
+             AND body @@ ts_phrase('p3 q4'))
+) t;
+----
+others	other_ids
+1012	33137156
+
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/imb_profile.json';
+
+
+statement ok
+SELECT * FROM imb_found;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+# 413 of the 1,024 rows hold one of the words
+
+query
+SELECT regexp_extract(content, 'Filter: Or.*?Calls: ([0-9,]+)', 1, 's') AS list_calls,
+       regexp_extract(content, 'Filter: Phrase.*?Calls: ([0-9,]+)', 1, 's') AS phrase_calls
+FROM read_text('${__TEST_DIR__}/imb_profile.json');
+----
+list_calls	phrase_calls
+1,024	611
+
+
+statement ok
+RESET sdb_index_profile_nodes;
+
+
+query
+SELECT * FROM imb_found, imb_others;
+----
+found	found_ids	others	other_ids
+430	14057126	594	19469658
+
+
+statement ok
+DELETE FROM imb_t WHERE id % 97 = 0;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) imb_t;
+
+
+query
+SELECT found = (SELECT found FROM imb_expected) AND found_ids = (SELECT found_ids FROM imb_expected) AS same_found,
+       others = (SELECT others FROM imb_expected) AND other_ids = (SELECT other_ids FROM imb_expected) AS same_others
+FROM imb_found, imb_others;
+----
+same_found	same_others
+t	t
+
+
+statement ok
+SET threads = 1;
+
+
+query
+SELECT found = (SELECT found FROM imb_expected) AND found_ids = (SELECT found_ids FROM imb_expected) AS same_found,
+       others = (SELECT others FROM imb_expected) AND other_ids = (SELECT other_ids FROM imb_expected) AS same_others
+FROM imb_found, imb_others;
+----
+same_found	same_others
+t	t
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP VIEW imb_others;
+
+
+statement ok
+DROP VIEW imb_found;
+
+
+statement ok
+DROP VIEW imb_expected;
+
+
+statement ok
+DROP TABLE imb_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY imb_words;

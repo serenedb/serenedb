@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/detail/bitset_storage.hpp"
@@ -30,28 +31,38 @@ namespace irs::fill {
 class BitsetDocs {
  public:
   explicit BitsetDocs(detail::BitsetStorage&& set) noexcept
-    : _set{std::move(set)} {}
+    : _own{std::move(set)} {}
+
+  explicit BitsetDocs(std::shared_ptr<const detail::BitsetStorage> set) noexcept
+    : _shared{std::move(set)} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     if (_doc >= max) {
       return _doc;
     }
-    detail::OrWindow(_set, min, max, mask);
-    return _doc = detail::NextBit(_set, max);
+    const auto& set = Set();
+    detail::OrWindow(set, min, max, mask);
+    return _doc = detail::NextBit(set, max);
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     if (_doc >= max) {
       return _doc;
     }
-    detail::AndNotWindow(_set, min, max, mask);
-    return _doc = detail::NextBit(_set, max);
+    const auto& set = Set();
+    detail::AndNotWindow(set, min, max, mask);
+    return _doc = detail::NextBit(set, max);
   }
 
-  detail::BitsetStorage* Folded() noexcept { return &_set; }
+  detail::BitsetStorage* Folded() noexcept { return _shared ? nullptr : &_own; }
 
  private:
-  detail::BitsetStorage _set;
+  const detail::BitsetStorage& Set() const noexcept {
+    return _shared ? *_shared : _own;
+  }
+
+  detail::BitsetStorage _own;
+  std::shared_ptr<const detail::BitsetStorage> _shared;
   doc_id_t _doc = doc_limits::kInvalid;
 };
 

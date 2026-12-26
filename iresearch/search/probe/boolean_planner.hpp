@@ -269,8 +269,12 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
   if (no_must && min_match != 0) {
     lead = std::min(docs_count, detail::LeadCandidates(should, should_filters));
   }
-  const auto reach = std::max<uint64_t>(
-    1, docs_count == 0 ? 0 : interrogations * lead / docs_count);
+  const auto reach = detail::RowsLeft(interrogations, lead, docs_count);
+  const detail::RowEstimate rows{
+    reach,
+    no_must || detail::FoldReachesSegment(static_cast<doc_id_t>(docs_count))
+      ? reach
+      : detail::RowsKept(must, must_filters, interrogations, segment)};
   Node::ptr held;
   if constexpr (detail::kScores<Scoring>) {
     if (absorbed != 0 || min_match != 0 || !should.empty() ||
@@ -282,9 +286,9 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
       }
     }
   } else if (min_match != 0) {
-    held =
-      MakeOptional(should, should_filters, min_match, segment,
-                   no_must ? interrogations : reach, scoring, ctx, score_t{0});
+    held = MakeOptional(should, should_filters, min_match, segment,
+                        no_must ? interrogations : rows.kept, scoring, ctx,
+                        score_t{0});
     if (!held) {
       return {};
     }
@@ -292,7 +296,7 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
     return MakeLiveDocs(segment);
   }
   auto exclusion = detail::PlanExclusion(detail::ExcludeUse::PerDoc, excludes,
-                                         exclude_filters, segment, reach, lead);
+                                         exclude_filters, segment, rows, lead);
   if (!exclusion) {
     return {};
   }

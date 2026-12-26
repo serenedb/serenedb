@@ -24,8 +24,8 @@
 
 namespace irs::fill {
 
-Node::ptr MakeRoot(const QueryBuilder& query, doc_id_t span) {
-  const detail::FoldReachScope reach{span};
+Node::ptr MakeRoot(const QueryBuilder& query, detail::FoldReach reach) {
+  const detail::FoldReachScope scope{reach};
   return ProfileRoot(query,
                      [&] { return query.PlanFill({}, ScoreMergeType::Noop); });
 }

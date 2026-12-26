@@ -67,6 +67,8 @@ std::string OrderText(const SqlDialect& dialect,
                       std::span<const catalog::RemoteOrder> order);
 std::string LimitText(std::optional<uint64_t> limit, uint64_t offset);
 std::string_view SelectOf(const catalog::RemoteObject& object, uint32_t column);
+[[noreturn]] void ThrowColumnChanged(const catalog::RemoteObject& object,
+                                     uint32_t column);
 std::string FromText(const SqlOwn& own, std::span<const uint32_t> columns,
                      std::string_view rest);
 bool AppendColumnFilter(const SqlDialect& dialect, std::string& out,

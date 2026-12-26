@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <iresearch/database_connector/sql_session.hpp>
+#include <iresearch/pg/client.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <memory>
 #include <optional>
@@ -44,6 +45,7 @@ struct PostgresType {
   };
 
   uint32_t oid = 0;
+  int32_t digits = -1;
   Read read = Read::AsIs;
   std::vector<PostgresType> children;
 };
@@ -80,5 +82,7 @@ std::optional<std::string_view> PostgresReadCast(
 bool ComparesAsText(uint32_t oid) noexcept;
 bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote);
 irs::pg::RemoteType WireType(const PostgresType& type);
+void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
+                 const irs::pg::Field& field);
 
 }  // namespace sdb::remote

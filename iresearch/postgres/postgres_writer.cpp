@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -276,12 +277,38 @@ class CopyWriter final {
 };
 
 struct CopyPlan {
-  catalog::RemotePath path;
+  const catalog::RemoteObject& object;
+  std::span<const uint32_t> given;
   std::string before;
   std::string target;
   std::string after;
   SentColumns columns;
 };
+
+std::string Joined(std::span<const uint32_t> columns,
+                   absl::FunctionRef<void(std::string&, size_t)> append) {
+  std::string out;
+  for (size_t i = 0; i != columns.size(); ++i) {
+    absl::StrAppend(&out, i == 0 ? "" : ", ");
+    append(out, i);
+  }
+  return out;
+}
+
+std::string NamesOf(const catalog::RemoteObject& object,
+                    std::span<const uint32_t> columns) {
+  return Joined(columns, [&](std::string& out, size_t i) {
+    out += OwnOf(object).columns[columns[i]].name;
+  });
+}
+
+auto ForgetUnlessWritten(duckdb::ClientContext& context,
+                         PostgresTransaction& transaction,
+                         const catalog::RemoteObject& object) {
+  return absl::Cleanup{[&] {
+    catalog::ForgetRemote(context, transaction.Source(), object);
+  }};
+}
 
 class CopySink final : public catalog::RemoteSink, public ConnectionUser {
  public:
@@ -291,7 +318,10 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
       _transaction{transaction},
       _zero_bytes{context},
       _writer{context, std::move(plan.columns)},
-      _path{std::move(plan.path)},
+      _object{plan.object},
+      _given{plan.given.begin(), plan.given.end()},
+      _select{absl::StrCat("SELECT ", NamesOf(_object, _given), " FROM ",
+                           OwnOf(_object).from)},
       _before{std::move(plan.before)},
       _copy{absl::StrCat("COPY ", plan.target, " FROM STDIN (FORMAT ",
                          _writer.Format(), ")")},
@@ -310,14 +340,18 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
     }
     _zero_bytes.Replace(rows);
     const duckdb::TaskScheduler::BlockingScope blocking;
+    auto failed = ForgetUnlessWritten(_context, _transaction, _object);
     absl::MutexLock lock{&_transaction.Mutex()};
     _connection = &_transaction.Use(_context, this);
     if (!_copying) {
-      _transaction.Changes(_path);
+      _transaction.Changes(_object.path);
       if (!_before.empty()) {
         _connection->Run(std::exchange(_before, {}));
       }
-      _connection->CopyIn(_copy);
+      const auto described = _connection->CopyIn(_copy, _select);
+      for (size_t i = 0; i != _given.size(); ++i) {
+        CheckColumn(_object, _given[i], described.GetField(i));
+      }
       _writer.Begin();
       _copying = true;
     }
@@ -326,19 +360,23 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
     if (!wire.FlushBacklog()) {
       _connection->Throw(_copy);
     }
+    std::move(failed).Cancel();
   }
 
   uint64_t Finish() final {
     const duckdb::TaskScheduler::BlockingScope blocking;
+    auto failed = ForgetUnlessWritten(_context, _transaction, _object);
     absl::MutexLock lock{&_transaction.Mutex()};
     if (_connection) {
       _transaction.Leave(*this);
       LetGo();
     }
-    if (_rows == 0 || _after.empty()) {
-      return _rows;
+    if (_rows != 0 && !_after.empty()) {
+      _rows =
+        _transaction.Use(_context, nullptr).Run(_after).AffectedRows();
     }
-    return _transaction.Use(_context, nullptr).Run(_after).AffectedRows();
+    std::move(failed).Cancel();
+    return _rows;
   }
 
   void LetGo() final {
@@ -362,7 +400,9 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
   PostgresConnection* _connection = nullptr;
   const ZeroBytes _zero_bytes;
   CopyWriter _writer;
-  const catalog::RemotePath _path;
+  const catalog::RemoteObject& _object;
+  const std::vector<uint32_t> _given;
+  const std::string _select;
   std::string _before;
   const std::string _copy;
   const std::string _after;
@@ -515,30 +555,11 @@ std::string TemporaryName() {
                       gNext.fetch_add(1, std::memory_order_relaxed));
 }
 
-std::string Joined(std::span<const uint32_t> columns,
-                   absl::FunctionRef<void(std::string&, size_t)> append) {
-  std::string out;
-  for (size_t i = 0; i != columns.size(); ++i) {
-    absl::StrAppend(&out, i == 0 ? "" : ", ");
-    append(out, i);
-  }
-  return out;
-}
-
 std::string TargetOf(const catalog::RemoteObject& object,
                      std::span<const uint32_t> given) {
-  const auto& own = OwnOf(object);
-  bool whole = given.empty() || given.size() == object.columns.size();
-  for (size_t i = 0; whole && i != given.size(); ++i) {
-    whole = given[i] == i;
-  }
-  return whole ? own.from
-               : absl::StrCat(own.from, " (",
-                              Joined(given,
-                                     [&](std::string& out, size_t i) {
-                                       out += own.columns[given[i]].name;
-                                     }),
-                              ")");
+  const auto& from = OwnOf(object).from;
+  return given.empty() ? from
+                       : absl::StrCat(from, " (", NamesOf(object, given), ")");
 }
 
 std::string TemporaryTable(std::string_view name, std::string_view row_ids,
@@ -617,7 +638,8 @@ std::unique_ptr<catalog::RemoteSink> Insert(
   if (on_conflict.empty()) {
     return std::make_unique<CopySink>(context, transaction,
                                       CopyPlan{
-                                        .path = object.path,
+                                        .object = object,
+                                        .given = given,
                                         .target = std::move(target),
                                         .columns = std::move(columns),
                                       });
@@ -626,7 +648,8 @@ std::unique_ptr<catalog::RemoteSink> Insert(
   return std::make_unique<CopySink>(
     context, transaction,
     CopyPlan{
-      .path = object.path,
+      .object = object,
+      .given = given,
       .before = TemporaryTable(rows, {}, OwnOf(object), given),
       .target = rows,
       .after = absl::StrCat(
@@ -658,7 +681,8 @@ std::unique_ptr<catalog::RemoteSink> Update(
   return std::make_unique<CopySink>(
     context, transaction,
     CopyPlan{
-      .path = object.path,
+      .object = object,
+      .given = given,
       .before = TemporaryTable(
         rows, parts ? "ctid AS id, tableoid AS part" : "ctid AS id", own,
         given),

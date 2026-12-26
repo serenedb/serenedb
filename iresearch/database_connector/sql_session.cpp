@@ -218,6 +218,14 @@ std::string_view SelectOf(const catalog::RemoteObject& object,
   return select;
 }
 
+void ThrowColumnChanged(const catalog::RemoteObject& object, uint32_t column) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("the type of column \"", object.columns[column].name,
+                          object.path.empty() ? "" : "\" of \"",
+                          absl::StrJoin(object.path, "."), "\" has changed"),
+                  ERR_HINT("Run it again."));
+}
+
 std::string FromText(const SqlOwn& own, std::span<const uint32_t> columns,
                      std::string_view rest) {
   if (absl::c_none_of(

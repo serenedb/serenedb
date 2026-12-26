@@ -21,6 +21,7 @@
 #include "iresearch/postgres/postgres_transaction.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -93,9 +94,12 @@ uint64_t PostgresTransaction::Change(duckdb::ClientContext& context,
                                      const catalog::RemotePath& path,
                                      std::string_view sql) {
   const duckdb::TaskScheduler::BlockingScope blocking;
+  absl::Cleanup failed = [&] { _source.Known().Forget(path); };
   absl::MutexLock lock{&_mutex};
   Changes(path);
-  return Use(context, nullptr).Run(sql).AffectedRows();
+  const auto rows = Use(context, nullptr).Run(sql).AffectedRows();
+  std::move(failed).Cancel();
+  return rows;
 }
 
 bool PostgresTransaction::Changed(const catalog::RemoteObject& object) const {

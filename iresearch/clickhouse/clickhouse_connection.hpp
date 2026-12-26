@@ -89,7 +89,9 @@ class ClickHouseExchange final {
   uint64_t RowsWritten() const;
 
   [[noreturn]] void ThrowBroken(std::string_view reason) const;
-  [[noreturn]] void ThrowChanged(uint32_t column) const;
+  [[noreturn]] void ThrowChanged(uint32_t column) const {
+    ThrowColumnChanged(*_object, column);
+  }
   [[noreturn]] void ThrowFrom(std::string_view read);
 
  private:

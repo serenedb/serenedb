@@ -121,6 +121,7 @@ duckdb::LogicalType Builtin(const irs::pg::BuiltinType& builtin,
                             int32_t modifier, PostgresType& type) {
   type.oid = static_cast<uint32_t>(builtin.oid);
   if (builtin.oid == irs::pg::kNumeric) {
+    type.digits = modifier;
     return Numeric(builtin, modifier);
   }
   if (builtin.oid == irs::pg::kBpchar) {
@@ -166,6 +167,7 @@ duckdb::LogicalType Array(const PostgresTypeRow& row,
     element_type = duckdb::LogicalType::LIST(element_type);
   }
   type.oid = builtin ? static_cast<uint32_t>(builtin->oid) : 0;
+  type.digits = element.digits;
   type.children.push_back(std::move(element));
   return duckdb::LogicalType::LIST(element_type);
 }
@@ -402,6 +404,22 @@ bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote) {
     }
     default:
       return false;
+  }
+}
+
+void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
+                 const irs::pg::Field& field) {
+  if (duckdb::IsVirtualColumn(column)) {
+    return;
+  }
+  const auto& type = static_cast<const PostgresOwn&>(*object.own).types[column];
+  const bool same =
+    type.read == PostgresType::Read::AsText ||
+    (type.oid == 0 ? field.type >= kFirstOwnOid
+                   : field.type == type.oid &&
+                       (type.digits < 0 || field.modifier == type.digits));
+  if (!same) {
+    ThrowColumnChanged(object, static_cast<uint32_t>(column));
   }
 }
 

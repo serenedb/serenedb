@@ -24,7 +24,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 #include <absl/time/clock.h>
 
@@ -410,15 +409,6 @@ void ClickHouseExchange::ThrowUnanswered() {
     catalog::ThrowNotConfirmed(_channel.server, "statement");
   }
   catalog::ThrowConnectionLost(_channel.server, result.error);
-}
-
-void ClickHouseExchange::ThrowChanged(uint32_t column) const {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("the type of column \"", _object->columns[column].name,
-            _object->path.empty() ? "" : "\" of \"",
-            absl::StrJoin(_object->path, "."), "\" has changed"),
-    ERR_HINT("Run it again."));
 }
 
 void ClickHouseExchange::ThrowRemote(std::string_view message) const {

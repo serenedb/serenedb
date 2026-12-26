@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/striped_counters.h"
+#include "server/utils/striped_counters.hpp"
 
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>

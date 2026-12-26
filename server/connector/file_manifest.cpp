@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/file_manifest.h"
+#include "connector/file_manifest.hpp"
 
 #include <absl/algorithm/container.h>
 

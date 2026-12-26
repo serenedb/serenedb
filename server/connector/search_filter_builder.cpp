@@ -2584,23 +2584,22 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
   }
 }
 
-bool KeepsEveryValue(const duckdb::LogicalType& from,
-                     const duckdb::LogicalType& to) {
-  if (from == to) {
+bool HoldsEveryValue(const duckdb::LogicalType& to,
+                     const duckdb::LogicalType& from) {
+  if (irs::pg::IsTsquery(to)) {
     return true;
   }
-  if (from.IsIntegral() && to.IsIntegral()) {
-    return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
+  if (to.id() == duckdb::LogicalTypeId::LIST ||
+      to.id() == duckdb::LogicalTypeId::ARRAY) {
+    return HoldsEveryValue(irs::analysis::ElementType(to),
+                           irs::analysis::ElementType(from));
   }
-  if (from.id() != to.id()) {
-    return false;
+  if (from.id() == to.id() && !from.IsNested() &&
+      from.id() != duckdb::LogicalTypeId::DECIMAL &&
+      from.id() != duckdb::LogicalTypeId::ENUM) {
+    return true;
   }
-  if (from.id() == duckdb::LogicalTypeId::LIST) {
-    return KeepsEveryValue(duckdb::ListType::GetChildType(from),
-                           duckdb::ListType::GetChildType(to));
-  }
-  return !from.IsNested() && from.id() != duckdb::LogicalTypeId::DECIMAL &&
-         from.id() != duckdb::LogicalTypeId::ENUM;
+  return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
 }
 
 }  // namespace
@@ -2610,7 +2609,7 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
   while (duckdb::BoundCastExpression::IsCast(*cur)) {
     const auto& child = duckdb::BoundCastExpression::Child(
       cur->Cast<duckdb::BoundFunctionExpression>());
-    if (!KeepsEveryValue(child.GetReturnType(), cur->GetReturnType())) {
+    if (!HoldsEveryValue(cur->GetReturnType(), child.GetReturnType())) {
       return nullptr;
     }
     cur = &child;

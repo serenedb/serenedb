@@ -43,10 +43,21 @@ id
 
 
 query
-SELECT id FROM ${source} WHERE body @@ ts_phrase('01'::int::text, 1, '01');
+SELECT id FROM ${source} WHERE body @@ ts_phrase('01'::int::text, 0, '01');
 ----
 id
 1
+
+
+foreach condition amount=5000000000::int amount<>5000000000::int amount<5000000000::int id=5000000000::int id<>5000000000::int id<5000000000::int
+
+statement error
+SELECT id FROM ${source} WHERE ${condition};
+----
+db error: ERROR: Type INT64 with value 5000000000 can't be cast<slt:ignore>
+
+
+endloop
 
 
 endloop

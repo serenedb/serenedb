@@ -797,23 +797,26 @@ void FoldStructuredConstants(duckdb::ClientContext& context,
     return;
   }
   const auto& type = expr->GetReturnType();
-  std::optional<duckdb::Value> value;
-  if (!IsTSQueryishType(type)) {
-    if (expr->IsFoldable()) {
-      value = duckdb::ExpressionExecutor::EvaluateScalar(context, *expr);
+  const bool is_value = !IsTSQueryishType(type);
+  const bool list_of_tsquery = !is_value && !irs::pg::IsTsquery(type) &&
+                               duckdb::BoundCastExpression::IsCast(*expr);
+  if (is_value || list_of_tsquery) {
+    if (auto value = TryFold(context, *expr)) {
+      expr =
+        std::make_unique<duckdb::BoundConstantExpression>(std::move(*value));
+      return;
     }
-  } else if (!irs::pg::IsTsquery(type) &&
-             duckdb::BoundCastExpression::IsCast(*expr)) {
-    value = TryFold(context, *expr);
   }
-  if (value) {
-    expr = std::make_unique<duckdb::BoundConstantExpression>(std::move(*value));
-    return;
-  }
+  bool constants = true;
   duckdb::ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
       FoldStructuredConstants(context, child);
+      constants &= child->GetExpressionClass() ==
+                   duckdb::ExpressionClass::BOUND_CONSTANT;
     });
+  if (is_value && constants && expr->IsFoldable()) {
+    duckdb::ExpressionExecutor::EvaluateScalar(context, *expr);
+  }
 }
 
 std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(

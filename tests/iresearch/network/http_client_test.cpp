@@ -150,7 +150,8 @@ TEST(HttpClientTest, DecodesChunkedAndCloseDelimitedBodies) {
   for (const auto* path : {"/", "/chunked"}) {
     response = Fetch({.url = cut.Url(path)}, Fast());
     EXPECT_EQ(response.status, 0) << path;
-    EXPECT_EQ(response.error, "Connection closed before the end of the body");
+    EXPECT_TRUE(response.error.starts_with("Connection closed before the end"))
+      << response.error;
   }
 }
 

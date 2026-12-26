@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Top-N window elimination must fall back when the limit reaches the min/max/arg_min/arg_max n cap
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 CREATE TABLE t2 (c_pk INTEGER, c_int INTEGER);

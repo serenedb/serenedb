@@ -312,7 +312,7 @@ idx_t ParseNumber(const char *&format) {
 	while (*format >= '0' && *format <= '9') {
 		value = value * 10 + idx_t(*format - '0');
 		digits = true;
-		if (value > NumericLimits<int32_t>::Maximum()) {
+		if (value > std::numeric_limits<int32_t>::max()) {
 			ThrowIpc("a format number is too large");
 		}
 		format++;
@@ -505,7 +505,7 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
 		if (!header.Exists()) {
 			ThrowIpc("a dictionary batch has no data");
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ArrowIpcMessageType::RECORD_BATCH: {
 		result.length = header.Scalar<int64_t>(BATCH_LENGTH, 0);
 		if (result.length < 0) {
@@ -787,7 +787,7 @@ std::shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField &field, 
 	                                                     static_cast<const DecodedArrayData *>(tail.private_data)};
 	const std::array<idx_t, 2> lengths {static_cast<idx_t>(head.length), static_cast<idx_t>(tail.length)};
 	const auto add = [&](idx_t size) {
-		auto buffer = allocator.Allocate(MaxValue<idx_t>(size, 1));
+		auto buffer = allocator.Allocate(std::max<idx_t>(size, 1));
 		const auto pointer = buffer.get();
 		data->owned.push_back(std::move(buffer));
 		data->buffers.push_back(pointer);
@@ -918,8 +918,7 @@ ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema &schema, Allocator &alloca
 	}
 }
 
-ArrowIpcDecoder::~ArrowIpcDecoder() {
-}
+ArrowIpcDecoder::~ArrowIpcDecoder() = default;
 
 void ArrowIpcDecoder::SkipField(idx_t field, State &state) const {
 	auto &entry = tree.Field(field);
@@ -980,7 +979,7 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 				if (uncompressed > (int64_t(1) << 40)) {
 					ThrowIpc("a buffer's uncompressed length is too large");
 				}
-				auto target = allocator.Allocate(MaxValue<idx_t>(static_cast<idx_t>(uncompressed), 1));
+				auto target = allocator.Allocate(std::max<idx_t>(static_cast<idx_t>(uncompressed), 1));
 				std::string error;
 				if (!decompressor->TryDecompress(ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
 				                                 static_cast<idx_t>(uncompressed), error)) {
@@ -1536,7 +1535,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 		int64_t uncompressed;
 		memcpy(&uncompressed, body.data + span.offset, sizeof(uncompressed));
 		return uncompressed == -1 ? static_cast<idx_t>(span.length) - sizeof(int64_t)
-		                          : static_cast<idx_t>(MaxValue<int64_t>(uncompressed, 0));
+		                          : static_cast<idx_t>(std::max<int64_t>(uncompressed, 0));
 	};
 	const auto require = [&](idx_t index, int64_t count, int64_t width) {
 		if (buffer_size(index) < static_cast<idx_t>(CheckedProduct(count, width))) {
@@ -1955,7 +1954,7 @@ void ArrowIpcEncoder::CollectField(const ArrowArray &array, idx_t field_index, A
 		throw InternalException("Arrow IPC output takes arrays without an offset");
 	}
 	const auto length = array.length;
-	out.nodes.push_back({length, MaxValue<int64_t>(array.null_count, 0)});
+	out.nodes.push_back({length, std::max<int64_t>(array.null_count, 0)});
 	idx_t buffer = 0;
 	const auto add = [&](idx_t size, bool validity) {
 		const auto data = static_cast<const_data_ptr_t>(array.buffers[buffer++]);

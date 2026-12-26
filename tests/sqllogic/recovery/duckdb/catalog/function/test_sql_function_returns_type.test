@@ -72,9 +72,9 @@ CREATE FUNCTION pair_rows(OUT a INTEGER, OUT b VARCHAR) RETURNS SETOF record RET
 query
 SELECT function_name, function_type FROM sdb_functions() WHERE function_name IN ('doubled_rows', 'one_row_table', 'pair_rows') ORDER BY 1;
 ----
-doubled_rows	table_macro
-one_row_table	table_macro
-pair_rows	table_macro
+doubled_rows	function
+one_row_table	function
+pair_rows	function
 
 query
 SELECT doubled_rows(21), (SELECT * FROM doubled_rows(4)), (SELECT a FROM one_row_table());

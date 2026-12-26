@@ -110,11 +110,10 @@ SELECT sqrt(-1::${type}), ln(-1::${type}), log10(-1::${type}), log2(-1::${type})
 ----
 NaN	NaN	NaN	NaN
 
-# serened's log(b, x) fails for the base 1 even with ieee_floating_point_ops on, where ln, log10 and log2 follow it (https://github.com/serenedb/serenedb/issues/3753)
-statement error
+query
 SELECT ln(0::${type}), log10(0::${type}), log2(0::${type}), log(1::${type}, 64::${type});
 ----
-db error: ERROR: division by zero
+-Infinity	-Infinity	-Infinity	Infinity
 
 
 query

@@ -70,6 +70,24 @@ initcap
 Hello World
 
 
+query
+SELECT s, initcap(s) FROM (VALUES (1, '4th of july, h2o and 3d'), (2, '123abc'), (3, 'ábc DÉF'), (4, 'it''s snake_CASE-kebab.dot'), (5, 'ПРИВЕТ, мир 2nd'), (6, 'ΑΣΣ ΟΔΟΣ'), (7, 'ß straße'),
+                                 (8, 'x²y ½a'), (9, '日本语abc'), (10, 'ÿ and ı change their length'), (11, NULL)) t(i, s) ORDER BY i;
+----
+s	initcap
+4th of july, h2o and 3d	4th Of July, H2o And 3d
+123abc	123abc
+ábc DÉF	Ábc Déf
+it's snake_CASE-kebab.dot	It'S Snake_Case-Kebab.Dot
+ПРИВЕТ, мир 2nd	Привет, Мир 2nd
+ΑΣΣ ΟΔΟΣ	Ασσ Οδοσ
+ß straße	ß Straße
+x²y ½a	X²Y ½A
+日本语abc	日本语abc
+ÿ and ı change their length	Ÿ And I Change Their Length
+NULL	NULL
+
+
 # repeat
 
 query
@@ -382,6 +400,14 @@ to_oct
 0
 
 
+query
+SELECT to_bin(-5) AS bin, to_bin((-5)::bigint) AS bin_wide, to_bin('-2147483648'::int) AS bin_smallest, to_bin(5) AS bin_short,
+       to_oct(-5) AS oct, to_oct((-5)::bigint) AS oct_wide, to_oct('-9223372036854775808'::bigint) AS oct_smallest, to_oct(8) AS oct_short;
+----
+bin	bin_wide	bin_smallest	bin_short	oct	oct_wide	oct_smallest	oct_short
+11111111111111111111111111111011	1111111111111111111111111111111111111111111111111111111111111011	10000000000000000000000000000000	101	37777777773	1777777777777777777773	1000000000000000000000	10
+
+
 # encode / decode
 
 query
@@ -592,6 +618,71 @@ normalize
 hello
 
 
+query
+SELECT form, encode(convert_to("normalize"(s, form), 'UTF8'), 'hex') AS normalized, is_normalized(s, form)
+FROM (VALUES (1, 'NFC'), (2, 'nfd'), (3, 'Nfkc'), (4, 'NFKD'), (5, NULL)) f(i, form), (VALUES ('e' || chr(769) || chr(9425))) t(s)
+ORDER BY i;
+----
+form	normalized	is_normalized
+NFC	c3a9e29391	f
+nfd	65cc81e29391	t
+Nfkc	c3a962	f
+NFKD	65cc8162	f
+NULL	NULL	NULL
+
+
+query
+SELECT encode(convert_to(normalize('e' || chr(769)), 'UTF8'), 'hex') AS no_form, encode(convert_to(normalize('e' || chr(769), NFC), 'UTF8'), 'hex') AS nfc, encode(convert_to(normalize(chr(233), NFD), 'UTF8'), 'hex') AS nfd,
+       normalize(chr(9425), NFKC) AS nfkc, normalize(chr(9425), NFKD) AS nfkd, normalize('', NFD) AS empty, normalize(NULL) AS nothing;
+----
+no_form	nfc	nfd	nfkc	nfkd	empty	nothing
+c3a9	c3a9	65cc81	b	b	(empty)	NULL
+
+
+query
+SELECT is_normalized(chr(233)) AS nfc, is_normalized('e' || chr(769)) AS decomposed, is_normalized(chr(233), 'NFD') AS nfd, is_normalized('plain', 'NFKC') AS ascii, is_normalized('', 'NFKD') AS empty, is_normalized(NULL) AS nothing;
+----
+nfc	decomposed	nfd	ascii	empty	nothing
+t	f	f	t	t	NULL
+
+
+query
+SELECT form, count(*), sum(octet_length("normalize"(s, form))), count(*) FILTER (WHERE is_normalized(s, form)) AS already
+FROM (SELECT concat(i, chr(233), 'a part longer than twelve bytes', CASE WHEN i % 3 = 0 THEN chr(769) END) AS s, CASE i % 2 WHEN 0 THEN 'NFC' ELSE 'NFD' END AS form FROM generate_series(1, 6000) t(i)) v
+GROUP BY form ORDER BY form;
+----
+form	count	sum	already
+NFC	3000	111448	2000
+NFD	3000	115445	0
+
+
+# a character can take eleven times its size in the forms NFKC and NFKD, and three times in NFD
+query
+SELECT n, octet_length(normalize(repeat(chr(65018), n), NFC)) AS nfc, octet_length(normalize(repeat(chr(65018), n), NFKC)) AS nfkc, octet_length(normalize(repeat(chr(65018), n), NFKD)) AS nfkd,
+       octet_length(normalize(repeat(chr(912), n), NFD)) AS nfd, normalize(repeat(chr(65018), n), NFKC) = repeat(normalize(chr(65018), NFKC), n) AS same_text
+FROM (VALUES (1), (2), (4), (5), (6), (1000)) t(n) ORDER BY n;
+----
+n	nfc	nfkc	nfkd	nfd	same_text
+1	3	33	33	6	t
+2	6	66	66	12	t
+4	12	132	132	24	t
+5	15	165	165	30	t
+6	18	198	198	36	t
+1000	3000	33000	33000	6000	t
+
+
+query error
+SELECT "normalize"('abc', 'def');
+----
+db error: ERROR: invalid normalization form: def
+
+
+query error
+SELECT is_normalized('abc', ' nfc');
+----
+db error: ERROR: invalid normalization form:  nfc
+
+
 # num_nonnulls / num_nulls
 
 query
@@ -722,6 +813,27 @@ SELECT quote_ident('user') AS a, quote_ident('current_role') AS b;
 ----
 a	b
 "user"	"current_role"
+
+
+query
+SELECT quote_ident('columns') AS a, quote_ident('range') AS b, quote_ident('new') AS c, quote_ident('between') AS d, quote_ident('greatest') AS e;
+----
+a	b	c	d	e
+columns	range	new	"between"	"greatest"
+
+
+query
+SELECT 'information_schema.columns'::regclass::text AS relation;
+----
+relation
+information_schema.columns
+
+
+query
+SELECT quote_ident('') AS empty, quote_ident('1') AS digit, quote_ident('_') AS underscore;
+----
+empty	digit	underscore
+""	"1"	_
 
 
 query
@@ -938,6 +1050,22 @@ SELECT E'dat\U00000061' AS data, E'\u00e9' AS e_acute, E'\uD83D\uDE00' AS pair, 
 ----
 data	e_acute	pair	long_form	mixed_pair
 data	é	😀	😀	😀
+
+
+# the escapes of one letter, and a backslash before any other letter goes
+query
+SELECT E'\b\t\n\v\f\r\q'::bytea AS letters, E'a\vb' = 'a' || chr(11) || 'b' AS vertical_tab;
+----
+letters	vertical_tab
+\\x08090a0b0c0d71	t
+
+
+# an octal escape takes up to three digits and a hexadecimal one up to two
+query
+SELECT E'\1\2\3\4\5\6\7'::bytea AS one_digit, E'\18\29\3g\4 \5-'::bytea AS then_text, E'\x4g\xg'::bytea AS hexadecimal;
+----
+one_digit	then_text	hexadecimal
+\\x01020304050607	\\x0138023903670420052d	\\x04677867
 
 
 statement error invalid Unicode escape

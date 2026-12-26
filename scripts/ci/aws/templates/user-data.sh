@@ -15,23 +15,23 @@ done
 ${pre_install}
 
 apt-get -o Acquire::Retries=5 -q update
-DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -q -y ca-certificates curl docker.io git jq unzip zstd
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -q -y ca-certificates curl docker-buildx docker.io git jq unzip zstd
 systemctl enable --now docker
 
-curl -fsSL -o /tmp/awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip"
 unzip -q /tmp/awscliv2.zip -d /tmp
 /tmp/aws/install
 rm -rf /tmp/aws /tmp/awscliv2.zip
 
 %{ if enable_cloudwatch_agent }
-curl -fsSL -o /tmp/amazon-cloudwatch-agent.deb https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb
+curl -fsSL -o /tmp/amazon-cloudwatch-agent.deb "https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/$(dpkg --print-architecture)/latest/amazon-cloudwatch-agent.deb"
 dpkg -i -E /tmp/amazon-cloudwatch-agent.deb
 rm -f /tmp/amazon-cloudwatch-agent.deb
 %{ endif }
 
 user_name=ubuntu
 usermod -a -G docker $user_name
-install -d -o $user_name -g $user_name /mnt/data /mnt/data/sdb-ci
+install -d -o $user_name -g $user_name /mnt/data /mnt/data/sdb-ci /mnt/data/.ccache
 
 ${install_runner}
 

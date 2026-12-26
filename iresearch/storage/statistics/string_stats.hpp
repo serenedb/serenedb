@@ -12,10 +12,10 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 #include <absl/base/attributes.h>
+#include <span>
 
 namespace duckdb {
 class BaseStatistics;
@@ -108,7 +108,7 @@ struct StringStats {
 	DUCKDB_API static child_list_t<Value> ToStruct(const BaseStatistics &stats);
 
 	DUCKDB_API static FilterPropagateResult CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-	                                                     array_ptr<const Value> constants);
+	                                                     std::span<const Value> constants);
 	DUCKDB_API static FilterPropagateResult CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
 	                                                     string_t constant);
 	DUCKDB_API static int8_t CompareStringStats(string_t input, string_t stats, StringStatsType type);

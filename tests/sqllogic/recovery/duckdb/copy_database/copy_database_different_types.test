@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Test attach mixed with the COPY statement
 
 statement ok
@@ -16,11 +13,9 @@ statement ok
 INSERT INTO test VALUES (42, 88, 'hello');
 
 # FIXME - (unique) indexes aren't copied currently
-mode skip instable
+
 statement ok
 CREATE UNIQUE INDEX i_unique ON test(a);
-
-mode unskip
 
 statement ok
 CREATE VIEW v1 AS FROM test;
@@ -35,7 +30,7 @@ statement ok
 INSERT INTO enums VALUES ('ok'), ('sad'), (NULL)
 
 statement ok
-select * from db1.enums
+select * from db1.public.enums
 
 statement ok
 CREATE SEQUENCE seq;
@@ -43,6 +38,7 @@ CREATE SEQUENCE seq;
 query
 SELECT nextval('seq')
 ----
+nextval
 1
 
 statement ok
@@ -60,11 +56,13 @@ USE db2
 query
 SELECT * FROM test;
 ----
+a	b	c
 42	88	hello
 
 query rowsort
 SELECT * FROM enums;
 ----
+i
 NULL
 ok
 sad
@@ -72,14 +70,17 @@ sad
 query
 SELECT * FROM v1;
 ----
+a	b	c
 42	88	hello
 
 # FIXME - unique indexes aren't copied currently
-mode skip instable
-statement error xx
-INSERT INTO test VALUES (42, 88, 'hello');
 
-mode unskip
+statement error
+INSERT INTO test VALUES (42, 88, 'hello');
+----
+db error: ERROR: duplicate key value violates unique constraint "i_unique"
+DETAIL: Key (a)=(42) already exists.
+
 
 statement ok
 INSERT INTO test VALUES (43, 88, 'hello');
@@ -87,15 +88,18 @@ INSERT INTO test VALUES (43, 88, 'hello');
 query rowsort
 SELECT * FROM v1;
 ----
+a	b	c
 42	88	hello
 43	88	hello
 
 query
 SELECT nextval('seq')
 ----
+nextval
 2
 
 query
 SELECT my_add(1, 2)
 ----
+my_add
 3

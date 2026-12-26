@@ -102,10 +102,35 @@ REMOVED_RECORDS = {
 }
 AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
+    ("*external_resource*", "drop", "DuckDB's external resources, which serened doesn't have"),
+    ("connect/*", "drop",
+     "DuckDB's CONNECT statement, which serened doesn't have: `USE` works in an attached database"),
+    ("scanner/remote_connect.test", "drop",
+     "DuckDB's CONNECT statement, which serened doesn't have: `USE` works in an attached database"),
+    ("storage/attach_connect_display.test", "drop",
+     "DuckDB's CONNECT_DISPLAY, the prompt of its CONNECT statement, which serened doesn't have"),
+    ("catalog/nested_schema/*", "drop",
+     "DuckDB's schemas in schemas, which serened doesn't have, as PostgreSQL doesn't"),
+    ("catalog/view/nested_view_search_path.test", "drop",
+     "DuckDB's schemas in schemas, which serened doesn't have, as PostgreSQL doesn't"),
+    *((f"secrets/{name}.test", "drop",
+       "DuckDB's storages and files of secrets, which serened doesn't have: its catalog keeps the persistent ones")
+      for name in (
+        "connection_secret_storage",
+        "create_secret_non_writable_persistent_dir",
+        "create_secret_persistence_error_handling",
+        "create_secret_persistence_no_client_context",
+        "create_secret_settings",
+        "create_secret_storage_backends",
+        "drop_temporary_secret_storage",
+        "secret_compatibility_httpfs",
+      )),
+    ("alter/test_alter_database_rename.test", "drop",
+     "DuckDB's aliases of attached databases, which serened doesn't have: `ALTER DATABASE ... RENAME TO` names one"),
+    ("storage/attach_secret_storage.test", "drop",
+     "DuckDB's storages and files of secrets, which serened doesn't have: its catalog keeps the persistent ones"),
     ("function/timestamp/test_extract_ms.test", "sdb",
      "serened's EXTRACT returns the BIGINT of date_part in a column named date_part (serenedb/serenedb#1966)"),
-    ("function/timestamp/test_icu_strftime.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
     ("function/timestamp/test_icu_strptime.test", "sdb",
      "serened reads the abbreviation IST as Israel's +02:00, as PostgreSQL does"),
     ("storage_version/*", "drop", "DuckDB's storage versions, the format of its database files"),
@@ -271,8 +296,6 @@ AREAS = [
     ("transactions/*", "pg duck", "our transactions"),
     ("index/art/constraints/test_art_simple_update.test", "sdb",
      "serened's rowid is the row's position in storage, which an UPDATE changes"),
-    ("index/art/constraints/test_art_tx_conflict_revert.test", "sdb",
-     "serened commits a DELETE whose table another transaction altered meanwhile (serenedb/serenedb#3650)"),
     ("index/art/constraints/test_art_tx_delete_with_global_nested.test", "sdb",
      "serened's rowid is the row's position in storage"),
     ("index/art/constraints/test_art_tx_deletes_list.test", "sdb",
@@ -308,8 +331,14 @@ AREAS = [
     ("index/art/test_art_tx_update_key.test", "sdb", "serened's rowid is the row's position in storage"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
+    ("parallelism/interquery/concurrent_writes_during_constraint_index_creation.test_slow", "sdb",
+     "its index is serened's inverted index, and DuckDB 2.0.1 fails its second half now and then"),
+    ("parallelism/interquery/scan_default_system_tables.test_slow", "sdb",
+     "parallel scans of serened's system views"),
     ("parallelism/interquery/*", "pg duck", "concurrent transactions on our tables"),
+    ("geometry/st_affine.test", "sdb", "serened's ST_Affine keeps M and moves Z, as PostGIS's does"),
     ("explain/*", "sdb", "query plans are serened's own"),
+    ("filter/test_zonemap.test_slow", "sdb", "its plans show serened's scan filters"),
     ("pragma/profiling/*", "sdb", "profiler output is serened's own"),
     ("detailed_profiler/*", "sdb", "profiler output is serened's own"),
     ("profiling/*", "sdb", "profiler output is serened's own"),
@@ -372,8 +401,6 @@ AREAS = [
     ("copy/csv/rejects/csv_buffer_size_rejects.test_slow", "sdb",
      "serened words a CSV cast error as DuckDB's test expects"),
     ("copy/csv/rejects/csv_rejects_auto.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
-    ("copy/csv/rejects/csv_rejects_cache_key_collision.test", "sdb",
-     "serened's `information_schema` lists no temporary table (serenedb/serenedb#998)"),
     ("copy/csv/rejects/csv_rejects_flush_cast.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
     ("copy/csv/rejects/csv_rejects_flush_message.test", "sdb",
      "serened words a CSV cast error and names its column as DuckDB's test expects, and its DECIMAL is DECIMAL(38,10)"),
@@ -443,6 +470,7 @@ AREAS = [
      "serened's secure views hide the statistics of the rows they filter, as DuckDB's own test expects"),
     ("optimizer/test_rowid_pruning.test", "sdb",
      "serened's `rowid` numbers the rows of each storage segment, so the file merges each table into one segment first"),
+    ("optimizer/pushdown/parquet_or_pushdown.test", "sdb", "its plans show serened's scan filters"),
     ("optimizer/*", "duck", "DuckDB's optimizer: its results, plans are serened's own"),
     ("copy/csv/comment_quoting.test", "sdb",
      "serened's COPY TO writes the CSV of PostgreSQL, which has no comment character to quote"),
@@ -572,9 +600,6 @@ AREAS = [
     ("formats/value_text.test", "sdb",
      "serened prints decimals and intervals as PostgreSQL does, and its CSV and Markdown differ from its casts "
      "(serenedb/serenedb#2684)"),
-    ("formats/value_text_timetz_tzns.test", "sdb",
-     "serened's cast to VARCHAR drops the seconds of a historical zone offset, which its CSV keeps "
-     "(serenedb/serenedb#1965)"),
     ("formats/*", "duck", "DuckDB's file formats"),
     ("multi_file/*", "duck", "DuckDB's multi-file reader"),
     ("table_function/duckdb_constraints_issue12863.test", "sdb",
@@ -596,7 +621,15 @@ AREAS = [
     ("settings/set_schema_temp_main.test", "sdb",
      "serened has no `system` catalog, and it creates a schema in the temporary catalog "
      "(serenedb/serenedb#3647)"),
+    ("settings/access_mode.test", "drop",
+     "DuckDB's access_mode setting, which serened doesn't have: `ATTACH ... (READ_ONLY)` opens a database read-only"),
     ("settings/user_agent.test", "sdb", "serened's user agent names SereneDB, and it has no `duckdb_api` setting"),
+    ("settings/dialect_compatibility_mode.test", "drop",
+     "DuckDB's dialect_compatibility_mode setting, which serened doesn't have"),
+    ("local/catalog_custom_setup/fixture/case_sensitivity/unquoted_uppercase_identifier_cache.test", "drop",
+     "DuckDB's preserve_identifier_case setting, which serened doesn't have: it folds an unquoted name to lower case, "
+     "as PostgreSQL does"),
+    ("settings/test_disabled_*", "drop", "DuckDB's disabled_filesystems setting, which serened doesn't have"),
     ("settings/*", "duck", "DuckDB's settings"),
     ("pragma/test_pragma_database_list.test", "drop",
      "DuckDB's PRAGMA database_list and `pragma_database_list`, which serened doesn't have: `sdb_databases()` lists "
@@ -694,18 +727,11 @@ AREAS = [
      "serened lets a DELETE through beside another transaction's uncommitted ALTER TABLE, where DuckDB refuses it"),
     ("alter/drop_col/test_drop_col_check.test", "sdb",
      "serened's DROP COLUMN drops the CHECK constraints that use the column, as PostgreSQL's does"),
-    ("alter/drop_col/test_drop_col_concurrent_dml_conflict.test", "sdb",
-     "serened commits a transaction that only deletes rows after another transaction's ALTER TABLE, where DuckDB "
-     "refuses it (serenedb/serenedb#3650)"),
     ("alter/drop_col/test_drop_col_failure.test", "sdb", "serened drops a table's last column, as PostgreSQL does"),
     ("alter/drop_col/test_drop_col_index.test", "sdb",
      "serened's DROP COLUMN drops the indexes on the column, as PostgreSQL's does"),
     ("alter/drop_col/test_drop_col_transactions.test", "sdb",
      "serened lets a DELETE through beside another transaction's uncommitted ALTER TABLE, where DuckDB refuses it"),
-    ("alter/struct/rename_col_nested_struct.test", "sdb",
-     "renaming a struct field in serened leaves the column's default on the old name (serenedb/serenedb#3668)"),
-    ("alter/struct/rename_col_struct.test", "sdb",
-     "renaming a struct field in serened leaves the column's default on the old name (serenedb/serenedb#3668)"),
     ("variables/*", "duck", "DuckDB's SQL variables"),
     ("vector_types/*", "duck", "DuckDB's vector types"),
     ("variant/*", "duck", "DuckDB's VARIANT"),
@@ -732,9 +758,7 @@ AREAS = [
     ("sample/system_sample_rows_across_files.test", "sdb",
      "serened's `SYSTEM` sample of skewed files returns all the rows asked for, where DuckDB's returns one"),
     ("timezone/test_icu_calendar_systems.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
-    ("timezone/timestamptz_text_zones.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
+     "the runner's DuckDB engine misprints a TIMESTAMPTZ under a calendar"),
     ("timezone/test_icu_datetime_sweep.test", "sdb",
      "serened's AT TIME ZONE reads 17 three-letter names as PostgreSQL's fixed-offset abbreviations, where "
      "DuckDB's ICU reads them as zones"),
@@ -744,6 +768,8 @@ AREAS = [
     ("sample/*", "duck", "DuckDB's sampling"),
     ("join/pushdown/pushdown_generated_columns.test", "sdb",
      "serened lists a USING column first in `SELECT *`, as PostgreSQL does"),
+    ("cte/materialized/materialized_cte_limit_early_batch.test", "sdb",
+     "DuckDB 2.0.1 returns rows of a later batch"),
     ("cte/test_issue_5673.test", "sdb", "serened's default schema is `public`, as PostgreSQL's is"),
     ("cte/using_key_aggregate_qualification.test", "sdb",
      "serened's functions are in `pg_catalog`, as PostgreSQL's are, and it has no catalog `system`"),
@@ -883,17 +909,30 @@ KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")
 TEST_CONFIGS = re.compile(
     r"^\s*(?:PRAGMA|SET|RESET)\s+(?:GLOBAL\s+|SESSION\s+)?(external_threads|verify_parallelism|verify_external|verify_serializer|verify_fetch_row|enable_verification|"
     r"disable_verification|disable_verify_external|disable_verify_serializer|disable_verify_parallelism|"
-    r"debug_verify_statement|debug_verify_serializer|debug_force_external|debug_force_fetch_row|"
+    r"debug_verify_statement|debug_verify_serializer|debug_force_fetch_row|"
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
+    r"debug_local_file_system_delay_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
-    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
-    r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
+    r"enable_view_dependencies|enable_macro_dependencies|"
+    r"variant_minimum_shredding_size|(?:debug_)?force_variant_shredding|(?:debug_)?force_update_to_del_and_insert|"
+    r"(?:__|debug_)?delta_only_variant_encoding_enabled|(?:debug_)?enable_caching_operators|"
+    r"(?:debug_)?force_mbedtls_unsafe|debug_verify_vector|debug_window_mode|debug_asof_iejoin|"
+    r"debug_disable_optimizer|debug_verify_column_bindings|debug_verification_projection|debug_verify_stats|"
+    r"debug_physical_table_scan_execution_strategy|debug_verify_progress(?:_ignore)?|debug_order_verification|"
+    r"debug_verify_aggregate_state_export|immediate_transaction_mode|"
+    r"(?:default|current)_transaction_invalidation_policy)\b[^;]*;?\s*$",
     re.I | re.S)
+FAULT_POINTS = {"debug_force_external": "force_external", "debug_force_commit_failure": "catalog_append_fails"}
+FAULT_SETTING = re.compile(
+    rf"^(\s*)(?:RESET|SET|PRAGMA)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?({'|'.join(FAULT_POINTS)})\b"
+    r"(?:\s*(?:=|\bTO\b)\s*'?(?:(true|on|1)|false|off|0)\b'?)?(?=\s*;?\s*$)", re.I)
+PRAGMA_ASSIGNMENT = re.compile(r"^(\s*)PRAGMA(?=\s+[\w.\"]+\s*=)", re.I | re.M)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
+SESSION_STATE = re.compile(r"^\s*(SET|RESET)\s+(?:(?:GLOBAL|SESSION)\s+)?(VARIABLE\s+)?\"?(\w+)", re.I)
 EXTENSION_STATEMENT = re.compile(r"^\s*(?:EXPLAIN\s*(?:\([^)]*\))?\s*(?:ANALY[SZ]E\s+)?)?"
                                  r"(LOAD|INSTALL|FORCE\s+INSTALL|UPDATE\s+EXTENSIONS)\b", re.I)
 EXTENSION_SETTINGS = frozenset((
@@ -926,6 +965,18 @@ ATTACH_STATEMENT = re.compile(
     rf"'(?P<path>[^']*)'\s*(?:AS\s+(?P<alias>{NAME}))?\s*(?:\((?P<options>[^()]*)\))?\s*;?\s*$", re.I | re.S)
 DETACH_STATEMENT = re.compile(
     rf"^\s*DETACH\s+(?:DATABASE\s+)?(?P<exists>IF\s+EXISTS\s+)?(?P<alias>{NAME})\s*;?\s*$", re.I | re.S)
+NAME_PATH = re.compile(rf"(?<![\w$.\"}}]){NAME}(?:\.{NAME})+")
+LITERAL = re.compile(r"(\"(?:[^\"]|\"\")*\")|'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/|(\$\w*\$).*?\2", re.S)
+CREATE_SCHEMA = re.compile(
+    rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?({NAME}(?:\.{NAME})*)", re.I)
+SCHEMA_PLACE = re.compile(r"\b(?:SCHEMA\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?|USE\s+|TABLES\s+(?:FROM|IN)\s+)$", re.I)
+TABLE_PLACE = re.compile(r"\b(?:TABLE|VIEW|FROM|JOIN|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?$", re.I)
+WHOLE_ROW = re.compile(r"\bSELECT\s+(?:DISTINCT\s+)?$", re.I)
+NAME_IN_TEXT = re.compile(
+    r"(\b(?:nextval|currval|setval|query_table|pragma_storage_info)\s*\(\s*')([^']*)'", re.I)
+TEMPORARY_NAME = re.compile(r"(?<![\w$.\"])temp\.(?:main\.)?(?=[\w\"])", re.I)
+USE_SCHEMA = re.compile(rf"^(\s*)USE\s+({NAME})(\s*;?\s*)$", re.I)
+SYSTEM_SCHEMAS = frozenset(("information_schema", "main", "pg_catalog", "pg_temp", "public"))
 SET_VARIABLE = re.compile(r"^\s*SET\s+VARIABLE\s+(\w+)\s*=\s*('(?:[^']|'')*')\s*;?\s*$", re.I)
 GET_VARIABLE = re.compile(r"\bgetvariable\(\s*'(\w+)'\s*\)", re.I)
 DATABASE_OPTIONS = {"block_size": "BLOCK_SIZE", "row_group_size": "ROW_GROUP_SIZE"}
@@ -934,14 +985,11 @@ ART_INDEX = re.compile(r"(\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?)\s+USING\s+ART\
 SYSTEM_FUNCTIONS = re.compile(
     r"\b(truncate_|parse_)?duckdb_(available_metrics|catalog_sets|columns|constraints|"
     r"coordinate_systems|databases|deferred_catalog|dependencies|encode_key|eviction_queues|external_file_cache|"
-    r"external_resource_types|external_resources|format_sql|functions|indexes|keywords|log_contexts|log_message|"
+    r"format_sql|functions|indexes|keywords|log_contexts|log_message|"
     r"logs_parsed|logs|md_to_ansi|memory|optimizers|prepared_statements|profiling_settings|schemas|"
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
-OLD_DEBUG_SETTINGS = re.compile(
-    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|"
-    r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -999,7 +1047,7 @@ NAME_ARGUMENTS = re.compile(
     r"(?<![\w$.])(?:glob|enable_logging|postgres_query|postgres_execute|"
     r"(?:set_|remove_)?iceberg_(?:column_stats|load_table_response|metadata|"
     r"partition_stats|rewrite_data_files|rollback_to_snapshot|scan|scan_plan|scan_tasks|schema_properties|snapshots|"
-    r"table_properties|to_ducklake|view_metadata))\s*\(", re.I)
+    r"table_properties|view_metadata))\s*\(", re.I)
 NAME_PART = r'(?:"[^"]*"|(?:\$\{\w+\}|[A-Za-z_])(?:\$\{\w+\}|[\w$])*)'
 NAME_ARGUMENT = re.compile(rf"(\s*(?:\w+\s*:?=\s*)?)({NAME_PART}(?:\s*\.\s*{NAME_PART})*)(\s*)")
 S3_BUCKETS = re.compile(r"(\bs3a?://test-bucket(?:-2|-public)?/)(?!presigned/)")
@@ -1016,16 +1064,20 @@ S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", 
                ("s3_url_style", "'path'"), ("s3_region", "'eu-west-1'"),
                ("s3_access_key_id", "'${MINIO_ACCESS_KEY}'"), ("s3_secret_access_key", "'${MINIO_SECRET_KEY}'"))
 FOREIGN_ATTACH = re.compile(r"^\s*ATTACH\b[^;]*\bTYPE\s+'?(?!DUCKDB\b)\w+", re.I | re.S)
-CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|TEMPORARY)\s+)?SECRET\b", re.I)
+POSTGRES_ATTACH = re.compile(rf"^\s*ATTACH\b[^;]*\bAS\s+({NAME})\s*\(([^()]*\bTYPE\s+'?POSTGRES\b[^()]*)\)", re.I | re.S)
+SCHEMA_OPTION = re.compile(rf"\bSCHEMA\s+'?({NAME})", re.I)
+SESSION_SECRET = re.compile(rf"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?SECRET\s*(?:IF\s+NOT\s+EXISTS\s+)?({NAME})?", re.I)
+PERSISTENT_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?PERSISTENT\s+SECRET\b", re.I)
+DROP_SECRET = re.compile(rf"^\s*DROP\s+(?:TEMPORARY\s+)?SECRET\s+(?:IF\s+EXISTS\s+)?({NAME})", re.I)
 LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_logs)\s*\(", re.I)
+ENABLE_LOGGING = re.compile(r"\benable_logging\s*\(([^()]*)\)", re.I)
+LOG_READS = re.compile(r"\bduckdb_(?:logs|logs_parsed|log_contexts)\b", re.I)
 CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|indexes|constraints|schemas|databases|"
                              r"sequences|types|functions|dependencies|triggers|approx_database_count)\b|"
                              r"sql_auto_complete\s*\(|"
                              r"pg_(?:database|tablespace|authid|roles|user|shadow|group|auth_members|db_role_setting|"
                              r"shdepend|shdescription|shseclabel|stat_database|replication_origin|subscription)\b)",
                              re.I)
-EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource(?:_type)?|(?:create|destroy)_external_resource|"
-                                r"(?:duckdb|sdb)_external_resource(?:s|_types))\s*\(", re.I)
 LISTING = "lists every database's catalog"
 PATH_CONTEXT = re.compile(r"LINE \d+: .*<slt:ignore>")
 RELAXED_ERROR = "# DUCKDB_ERROR: "
@@ -1351,11 +1403,57 @@ def retargeted(o, sql):
     return o
 
 
-def rename_catalogs(sql, aliases):
-    for alias in sorted(aliases):
-        sql = re.sub(r"(?<![\w$.])(" + re.escape(alias) + r")\.main\.", r"\1.public.", sql, flags=re.I)
-    sql = rename_memory(sql)
-    return re.sub(r"(?<![\w$.])memory\.(?=[\w\"])", "${__DATABASE__}.", sql, flags=re.I)
+def plain(name):
+    return name.strip('"').lower()
+
+
+def code_only(sql):
+    return LITERAL.sub(lambda m: m.group(1) or re.sub(r"[^\n]", " ", m.group(0)), sql)
+
+
+def created_schemas(sqls):
+    return {plain(re.findall(NAME, m.group(1))[-1]) for sql in sqls for m in CREATE_SCHEMA.finditer(sql)}
+
+
+def tables_without_schema(sqls, places):
+    return {plain(parts[1]) for code in map(code_only, sqls) for m in NAME_PATH.finditer(code)
+            for parts in [re.findall(NAME, m.group(0))]
+            if len(parts) == 2 and plain(parts[0]) in places and TABLE_PLACE.search(code[:m.start()])}
+
+
+def with_schema(path, places, schemas, tables, names_schema=False):
+    parts = re.findall(NAME, path)
+    schema = places.get(plain(parts[0])) if len(parts) > 1 else None
+    if schema is None:
+        return path
+    second = plain(parts[1])
+    if second == "main" and second not in schemas:
+        parts[1] = schema
+    elif not names_schema and second not in schemas | SYSTEM_SCHEMAS and (len(parts) == 2 or second in tables):
+        parts.insert(1, schema)
+    return ".".join(parts)
+
+
+def name_schemas(sql, places, schemas, tables):
+    code, pieces, pos = code_only(sql), [], 0
+    places = {alias: schema for alias, schema in places.items()
+              if not re.search(rf"\bAS\s+\"?{re.escape(alias)}\"?(?![\w.])", code, re.I)}
+    for m in NAME_PATH.finditer(code):
+        if WHOLE_ROW.search(code[:m.start()]) and not re.match(r"\s*[(.]", code[m.end():]):
+            continue
+        pieces += [sql[pos:m.start()],
+                   with_schema(m.group(0), places, schemas, tables, bool(SCHEMA_PLACE.search(code[:m.start()])))]
+        pos = m.end()
+    return NAME_IN_TEXT.sub(lambda m: m.group(1) + with_schema(m.group(2), places, schemas, tables) + "'",
+                            "".join(pieces) + sql[pos:])
+
+
+def name_temporary(sql):
+    pieces, pos = [], 0
+    for m in TEMPORARY_NAME.finditer(code_only(sql)):
+        pieces += [sql[pos:m.start()], "pg_temp."]
+        pos = m.end()
+    return "".join(pieces) + sql[pos:]
 
 
 def rename_memory(sql):
@@ -1399,6 +1497,16 @@ def name_arguments(sql):
         pieces += [sql[pos:m.end()], ",".join(map(quote_name, split_arguments(body[:-1]))), ")"]
         pos = m.end() + len(body)
     return "".join(pieces) + sql[pos:]
+
+
+def log_in_memory(m):
+    if re.search(r"\bstorage\w*\s*:?=", m.group(1), re.I):
+        return m.group(0)
+    return m.group(0)[:-1] + (", " if m.group(1).strip() else "") + "storage='memory')"
+
+
+def arm_fault_point(m):
+    return f"{m.group(1)}SET sdb_faults = '{'' if m.group(3) else '-'}{FAULT_POINTS[m.group(2).lower()]}'"
 
 
 @functools.cache
@@ -1528,6 +1636,7 @@ class Converter:
         self.out = Converted(rel=rel)
         self.out.area, self.out.rule, self.out.reason = area_rule(rel)
         self.keep_settings = any(fnmatch.fnmatch(rel, p) for p in KEEP_SETTINGS_AREAS)
+        self.reads_log = False
         self.env = {}
         self.loops = []
         self.data = {}
@@ -1540,6 +1649,7 @@ class Converter:
         self.ci_env = {}
         self.needs = set()
         self.namespaces = set()
+        self.schemas = set()
         self.pg_dbnames = set()
 
     def change(self, line, message):
@@ -1659,6 +1769,8 @@ class Converter:
         statements = [r for r in records if r.kind in RUNNABLE]
         if statements and all(TEST_CONFIGS.match(r.sql) for r in statements):
             self.keep_settings = True
+        self.reads_log = any(LOG_READS.search(r.sql) for r in statements)
+        self.schemas = created_schemas(r.sql for r in statements)
         stack = [[]]
         heads = []
         pending = []
@@ -1720,6 +1832,8 @@ class Converter:
 
     def finish(self):
         self.retarget_databases()
+        self.name_remote_schemas()
+        self.name_used_schemas()
         self.out.persistent = self.restarted
         self.remove_duckdb_files()
         self.remove_storage_checks()
@@ -1730,6 +1844,7 @@ class Converter:
         if self.stopped():
             return
         self.isolate_server_wide()
+        self.repeat_attachments()
         self.service_setup()
         self.hash_threshold()
         self.explain_shape()
@@ -1741,10 +1856,8 @@ class Converter:
                    and not o.header.startswith(("statement error", "query error"))]
         listing = [] if self.out.persistent else [o for o in records if CATALOG_LISTING.search(o.sql)]
         for o in records:
-            what = "attaches a catalog" if FOREIGN_ATTACH.search(o.sql) else \
-                "creates a secret" if CREATE_SECRET.search(o.sql) else \
+            what = "creates a persistent secret" if PERSISTENT_SECRET.search(o.sql) else \
                 "changes the logging" if LOGGING_CONTROL.search(o.sql) else \
-                "uses the registry of external resources" if EXTERNAL_RESOURCES.search(o.sql) else \
                 LISTING if "setup" in o.tags and any(o is x for x in listing) else None
             if what:
                 self.out.isolated = True
@@ -1757,6 +1870,46 @@ class Converter:
         if listing:
             self.change(listing[0].src, f"{LISTING}, which is server-wide in serened: the sections that list run "
                                         f"on a server of their own")
+
+    def repeat_attachments(self):
+        outs, own, given, depth, first = [], {}, {}, 0, None
+        conditions = [] if self.needs else ["skipif duckdb"]
+        tags = {"setup", "inserted", "sdb-only" if self.needs else "twin"}
+
+        def repeated(conn, known, line):
+            missing = {key: sql for key, sql in own.items() if known.get(key) != sql}
+            known.update(missing)
+            return [Out(kind="statement", header="statement ok", sql=sql, connection=conn, src=line,
+                        conditions=list(conditions), tags=set(tags)) for sql in missing.values()]
+
+        for o in self.out.records:
+            runs = o.kind in RUNNABLE and not o.tags & {"duck-only"}
+            added = repeated(o.connection, given.setdefault(o.connection, {}), o.src) if runs and o.connection else []
+            outs += [*added, o]
+            if o.header.startswith("concurrent"):
+                added = repeated(None, {}, o.src)
+                outs += added
+            first = first if first is not None or not added else o.src
+            depth += ("loop" in o.tags) - ("endloop" in o.tags)
+            if "restart" in o.tags:
+                own, given = {}, {}
+            if o.header != "statement ok" or o.connection or depth or not runs:
+                continue
+            attach, secret = FOREIGN_ATTACH.match(o.sql), SESSION_SECRET.match(o.sql)
+            detach, drop = DETACH_STATEMENT.match(o.sql), DROP_SECRET.match(o.sql)
+            if attach:
+                alias = re.search(rf"\bAS\s+({NAME})", o.sql, re.I)
+                own["place", plain(alias.group(1)) if alias else o.sql] = o.sql
+            elif secret:
+                own["secret", plain(secret.group(1) or "")] = o.sql
+            elif detach:
+                own.pop(("place", plain(detach.group("alias"))), None)
+            elif drop:
+                own.pop(("secret", plain(drop.group(1))), None)
+        if first is not None:
+            self.change(first, "each connection attaches the databases and makes the secrets itself: in serened they "
+                               "belong to their session")
+        self.out.records = outs
 
     def service_setup(self):
         order = [n for n in ("iceberg", "azurite", "postgres", "s3") if n in self.needs]
@@ -1778,7 +1931,7 @@ class Converter:
         order = self.order_dependence()
         if order:
             self.change(*order)
-        if not first and not session and not order:
+        if not first and not session and not order and not self.restarted:
             return
 
         def statements(sqls, conn=None):
@@ -1789,9 +1942,9 @@ class Converter:
                                 conditions=["skipif postgres"], tags={"setup", "inserted"}))
             return outs
 
-        records, seen = self.out.records, set()
+        records, seen, state, depth = self.out.records, set(), {}, 0
         outs = statements(first + session)
-        if records:
+        if outs and records:
             own = records[0].comments
             cut = max((i + 1 for i, c in enumerate(own) if c == ""), default=0)
             while cut < len(own) and own[cut].startswith("# description:"):
@@ -1802,8 +1955,24 @@ class Converter:
                 seen.add(o.connection)
                 outs += statements(session, o.connection)
             outs.append(o)
-            if (session or order) and "restart" in o.tags and o.header.startswith("statement ok retry"):
-                outs += statements(session)
+            depth += ("loop" in o.tags) - ("endloop" in o.tags)
+            state = {k: v for k, v in state.items() if v[1] <= depth}
+            m = SESSION_STATE.match(o.sql) if o.header == "statement ok" and not o.connection and not (
+                o.tags & {"restart", "duck-only"} or "onlyif duckdb" in o.conditions) else None
+            if m:
+                key = (bool(m.group(2)), m.group(3).lower())
+                state.pop(key, None)
+                if m.group(1).upper() == "SET":
+                    state[key] = (o, depth)
+            if "restart" in o.tags and o.header.startswith("statement ok retry"):
+                seen.clear()
+                state = {} if "reconnect" in o.tags else state
+                kept = [Out(kind="statement", header="statement ok", sql=s.sql, conditions=list(s.conditions),
+                            tags={"setup", "sdb-only"}) for s, _ in state.values()]
+                if kept:
+                    self.change(o.src, "the settings and variables the file set before the restart are set again: "
+                                       "DuckDB's runner keeps them across a restart")
+                outs += statements(session) + kept
         self.out.records = outs
 
     def order_dependence(self):
@@ -1901,6 +2070,30 @@ class Converter:
     def retarget_databases(self):
         self.out.records = self.retarget_records(self.out.records)
 
+    def name_remote_schemas(self):
+        records = [o for o in self.out.records if o.kind in RUNNABLE]
+        places = {}
+        for m in filter(None, (POSTGRES_ATTACH.match(o.sql) for o in records)):
+            schema = SCHEMA_OPTION.search(m.group(2))
+            places[plain(m.group(1))] = schema.group(1) if schema else "public"
+        tables = tables_without_schema((o.sql for o in records), places)
+        named = [(o, sql) for o in records for sql in [name_schemas(o.sql, places, self.schemas, tables)]
+                 if sql != o.sql]
+        if named:
+            self.change(named[0][0].src, "a table of an attached database is named with its schema")
+        for o, sql in named:
+            retargeted(o, sql)
+
+    def name_used_schemas(self):
+        databases = {plain(m.group(1)) for o in self.out.records if o.kind in RUNNABLE
+                     for m in re.finditer(rf"\b(?:CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?|\)?\s+AS\s+)({NAME})",
+                                          o.sql, re.I)}
+        for o in self.out.records:
+            m = USE_SCHEMA.match(o.sql) if o.kind in RUNNABLE else None
+            if m and plain(m.group(2)) in self.schemas - databases:
+                o.sql = f"{m.group(1)}SET search_path = {m.group(2)}{m.group(3)}"
+                self.change(o.src, "`USE` of a schema sets the search path: serened's USE takes a database")
+
     def retarget_records(self, outs):
         variables, attaches = {}, {}
         for i, o in enumerate(outs):
@@ -1916,6 +2109,9 @@ class Converter:
             t["file"] and any(j < i and t["path"] in outs[j].sql for j in written))}
         if not attaches:
             return outs
+        default = plain("${__DATABASE__}")
+        tables = tables_without_schema((rename_memory(o.sql) for o in outs if o.kind in RUNNABLE),
+                                       {default, "memory", *(plain(t["alias"]) for t in attaches.values())})
         states, paths, result, depth = {}, {}, [], 0
         for i, o in enumerate(outs):
             depth += ("loop" in o.tags) - ("endloop" in o.tags)
@@ -1965,7 +2161,9 @@ class Converter:
                 states[key]["status"] = "detached"
                 continue
             if "duck-only" not in o.tags and o.kind in RUNNABLE:
-                renamed = rename_catalogs(o.sql, {s["alias"] for s in states.values()})
+                places = dict.fromkeys([default, *(plain(s["alias"]) for s in states.values())], "public")
+                ours = re.sub(r"(?<![\w$.])memory\.(?=[\w\"])", "${__DATABASE__}.", rename_memory(o.sql), flags=re.I)
+                renamed = name_schemas(ours, places, self.schemas, tables)
                 if renamed != o.sql:
                     o = retargeted(o, renamed)
             result.append(o)
@@ -1979,6 +2177,7 @@ class Converter:
         sql = (f"CREATE DATABASE {'IF NOT EXISTS ' if target['exists'] else ''}{target['alias']}"
                f"{' WITH (' + options[2:] + ')' if options else ''};")
         dropped = ", ".join(target["ignored"])
+        o.tags.add("database")
         self.change(o.src, "ATTACH creates our database" + (f", without {dropped}" if dropped else ""))
         if not target["replace"]:
             return [retargeted(o, sql)]
@@ -1989,7 +2188,7 @@ class Converter:
         second.comments = []
         return [first, second]
 
-    def restart_records(self, line):
+    def restart_records(self, line, *tags):
         self.restarted = True
         outs = [
             Out(kind="statement", header="statement ok", sql="SET sdb_faults = 'shutdown_on_packet';"),
@@ -1998,7 +2197,7 @@ class Converter:
                 sql="SELECT 1;"),
         ]
         for o in outs:
-            o.tags.add("restart")
+            o.tags |= {"restart", *tags}
             o.src = line
         return outs
 
@@ -2036,8 +2235,8 @@ class Converter:
 
     def remove_storage_checks(self):
         outs = self.out.records
-        bad = [i for i, o in enumerate(outs) if o.kind in RUNNABLE and "duck-only" not in o.tags
-               and "duck_sql" not in o.meta and STORAGE_MARKERS.search(o.sql)]
+        bad = [i for i, o in enumerate(outs) if o.kind in RUNNABLE and not o.tags & {"duck-only", "database"}
+               and STORAGE_MARKERS.search(o.sql)]
         if not bad:
             return
         for i in bad:
@@ -2098,11 +2297,22 @@ class Converter:
             self.change(r.line, f"{removed[0]}: feature removed in #2983: {removed[1]}, DuckDB alone runs it")
             for o in produced:
                 o.conditions.append("onlyif duckdb")
+        elif "temp" not in self.schemas:
+            produced = [own for o in produced for own in self.temporary_twins(o, r.line)]
         own = [f"{k} {t}" for k, t in kept]
         for o in produced:
             extra = guards if o.kind in RUNNABLE and r.kind != "include" else []
             o.conditions = own + extra + o.conditions
         return produced
+
+    def temporary_twins(self, o, line):
+        named = name_temporary(o.sql) if o.kind in ("statement", "query") else o.sql
+        if named == o.sql:
+            return [o]
+        self.change(line, "a name in DuckDB's `temp` catalog is in serened's `pg_temp`")
+        o.tags.add("twin")
+        duck = replace(o, conditions=[*o.conditions, "onlyif duckdb"], tags=set(o.tags), meta=dict(o.meta))
+        return [duck, replace(o, sql=named, conditions=[*o.conditions, "skipif duckdb"], comments=[])]
 
     def rewrite(self, text, line):
         hexed = BLOB_LITERAL.sub(blob_from_hex, text)
@@ -2118,13 +2328,23 @@ class Converter:
         if text != default:
             self.change(line, "an unbound identifier as a table function's argument is the string DuckDB made of it: "
                               "serened turns that deprecated conversion off")
+        logged = ENABLE_LOGGING.sub(log_in_memory, text) if self.reads_log else text
+        if logged != text:
+            self.change(line, "the log the file reads stays in memory, DuckDB's default storage: serened logs to stdout "
+                              "by default")
+        if setting := FAULT_SETTING.match(logged):
+            self.out.isolated = True
+            name = setting.group(2).lower()
+            self.change(line, f"`{name}` is serened's fault point `{FAULT_POINTS[name]}`, which is server-wide: "
+                              "the file runs on a server of its own")
+        text = FAULT_SETTING.sub(arm_fault_point, logged)
+        assigned = PRAGMA_ASSIGNMENT.sub(r"\1SET", text)
+        if assigned != text:
+            self.change(line, "`PRAGMA name = value` is `SET name = value`: serened has only SET")
+        text = assigned
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
-        debug = OLD_DEBUG_SETTINGS.sub(r"debug_\1", renamed)
-        if debug != renamed:
-            self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
-        renamed = debug
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
@@ -2179,7 +2399,7 @@ class Converter:
         raise ParseError(f"line {r.line}: statement {mode}")
 
     def error_expectation(self, r, lines, head):
-        text = "\n".join(lines)
+        text = "\n".join(lines).replace("Forced commit failure", "could not append the transaction")
         if not text:
             return head, None
         if text.startswith("<!REGEX>:"):
@@ -2453,7 +2673,7 @@ class Converter:
 
     def on_reconnect(self, r):
         self.change(r.line, "`reconnect` restarts serened: every session is new afterwards, and our tables stay")
-        return self.restart_records(0)
+        return self.restart_records(0, "reconnect")
 
     def on_unzip(self, r):
         source = self.keywords(r.params[0], r.line)
@@ -3138,7 +3358,12 @@ def use_source(name):
 
 
 def resources_of(args, root):
-    return args.resources.resolve() if args.resources else root / RESOURCES
+    resources = args.resources.resolve() if args.resources else root / RESOURCES
+    if (resources / ".git").exists() and subprocess.run(
+            ["git", "-C", str(resources), "config", "core.sparseCheckout"], capture_output=True,
+            text=True).stdout.strip() == "true":
+        sys.exit(f"{resources} has only the directories test.py needed: run git -C {resources} sparse-checkout disable")
+    return resources
 
 
 def manifest_path(args, root):
@@ -3813,10 +4038,23 @@ def balanced(outs, indices):
     return kept
 
 
+def own_text(outs):
+    kept, comments = [], []
+    for o in outs:
+        if "twin" not in o.tags:
+            kept.append(o)
+        elif "onlyif duckdb" in o.conditions:
+            comments = o.comments
+        else:
+            kept.append(replace(o, conditions=[c for c in o.conditions if c != "skipif duckdb"],
+                                comments=comments + o.comments))
+            comments = []
+    return render(kept, names=False, duck_values=True)[0]
+
+
 def write_part(work, dest, rel, outs):
-    text, _ = render(outs, names=False, duck_values=True)
     path = work / "placed" / DEST[dest] / rel
-    write_text(path, text)
+    write_text(path, own_text(outs))
     return {"dest": dest, "path": str(path.relative_to(work / "placed"))}
 
 
@@ -4384,7 +4622,7 @@ def part_text(args, work, rel, side, dest, outs, indices, summary):
         text, emitted = reference_text(outs, "duck")
         duck_map = by_record(run_text(args, work, "duck", base / "duck-all", rel, text), emitted)
     values = sdb_values([outs[i] for i in indices], {indices.index(k): v for k, v in duck_map.items() if k in indices})
-    return render(described(outs, indices, values), names=False, duck_values=True)[0]
+    return own_text(described(outs, indices, values))
 
 
 def merge_file(ours, base_text, theirs_text, scratch):

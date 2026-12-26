@@ -25,11 +25,11 @@ idx_t RunCapacity(idx_t groups) {
 }
 
 idx_t RunGroups(ClientContext &context, idx_t limit, idx_t row_width) {
-	return MinValue(limit, BufferManager::GetBufferManager(context).GetMaxMemory() / row_width);
+	return std::min(limit, BufferManager::GetBufferManager(context).GetMaxMemory() / row_width);
 }
 
 idx_t NarrowingThreshold(const GroupLimitBound &bound) {
-	return NARROWING_FACTOR * MinValue<idx_t>(bound.Limit(), STANDARD_VECTOR_SIZE);
+	return NARROWING_FACTOR * std::min<idx_t>(bound.Limit(), STANDARD_VECTOR_SIZE);
 }
 
 std::unique_ptr<GroupedAggregateHashTable> CreateRunTable(ClientContext &context, const GroupTopNTable &top_n,
@@ -100,12 +100,12 @@ public:
 		}
 		const auto limit = buffer.Limit();
 		std::vector<Key> merged;
-		merged.reserve(MinValue<idx_t>(keys.size() + other_keys.size(), limit));
+		merged.reserve(std::min<idx_t>(keys.size() + other_keys.size(), limit));
 		std::vector<idx_t> moved;
 		std::vector<data_ptr_t> moved_payloads;
 		auto &layout = *table->GetLayoutPtr();
 		RowOperationsState row_state(*table->GetAggregateAllocator());
-		const auto batch = MinValue<idx_t>(limit, STANDARD_VECTOR_SIZE);
+		const auto batch = std::min<idx_t>(limit, STANDARD_VECTOR_SIZE);
 		Vector sources(LogicalType::POINTER, batch);
 		Vector targets(LogicalType::POINTER, batch);
 		const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
@@ -254,7 +254,7 @@ private:
 		idx_t distinct = 0;
 		auto sorted = first;
 		for (auto window = limit + 1;; window *= 2) {
-			const auto last = first + MinValue(window, count);
+			const auto last = first + std::min(window, count);
 			duckdb_pdqsort::nth_element_branchless(sorted, last - 1, end);
 			duckdb_pdqsort::pdqsort_branchless(sorted, last);
 			for (; sorted != last; ++sorted) {
@@ -283,7 +283,7 @@ private:
 
 std::unique_ptr<GroupTopNRun> CreateGroupTopNRun(ClientContext &context, const GroupTopNTable &top_n,
                                             GroupLimitBound &bound) {
-	auto table = CreateRunTable(context, top_n, RunCapacity(MinValue<idx_t>(bound.Limit(), STANDARD_VECTOR_SIZE)));
+	auto table = CreateRunTable(context, top_n, RunCapacity(std::min<idx_t>(bound.Limit(), STANDARD_VECTOR_SIZE)));
 	return CreateForSortKeyWidth<GroupTopNKeyRun, GroupTopNRun, SortKeyType::PAYLOAD_FIXED_16,
 	                             SortKeyType::PAYLOAD_FIXED_24, SortKeyType::PAYLOAD_FIXED_32>(
 	    bound.SortKeyWidth(), context, top_n, bound, std::move(table));
@@ -302,7 +302,7 @@ public:
 	void Reserve(idx_t threads) {
 		const auto groups = RunGroups(context, bound->Limit(), row_width);
 		temporary_memory_state->SetMinimumReservation(
-		    threads * RunMemory(RunCapacity(MinValue<idx_t>(groups, STANDARD_VECTOR_SIZE))));
+		    threads * RunMemory(RunCapacity(std::min<idx_t>(groups, STANDARD_VECTOR_SIZE))));
 		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, threads * RunMemory(RunCapacity(groups)));
 	}
 
@@ -494,7 +494,7 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext &, DataChunk &chunk, G
 	if (gstate.next >= end) {
 		return SourceResultType::FINISHED;
 	}
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, end - gstate.next);
+	const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, end - gstate.next);
 	auto &scan_chunk = lstate.scan_chunk;
 	scan_chunk.Reset();
 	sink.output->Scan(gstate.next, count, lstate.rows, gstate.column_ids, scan_chunk, lstate.cast_vectors);
@@ -510,8 +510,8 @@ ProgressData GroupTopNTable::GetProgress(ClientContext &, GlobalSinkState &sink_
 	auto &gstate = gstate_p.Cast<GroupTopNGlobalSourceState>();
 	const auto end = sink.output ? sink.output->Count() : 0;
 	ProgressData progress;
-	progress.done = static_cast<double>(MinValue(gstate.next, end));
-	progress.total = static_cast<double>(MaxValue<idx_t>(end, 1));
+	progress.done = static_cast<double>(std::min(gstate.next, end));
+	progress.total = static_cast<double>(std::max<idx_t>(end, 1));
 	return progress;
 }
 

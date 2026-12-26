@@ -4,4 +4,4 @@
 statement error
 ALTER SCHEMA a RENAME TO b;
 ----
-<REGEX>:.*(schema "a" does not exist|Schema with name a does not exist!).*
+<REGEX>:.*schema "a" does not exist.*

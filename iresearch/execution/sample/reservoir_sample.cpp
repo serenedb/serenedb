@@ -146,7 +146,7 @@ std::unique_ptr<BlockingSample> ReservoirSample::Copy() const {
   ret->base_reservoir_sample = base_reservoir_sample->Copy();
 
   if (!reservoir_chunk) {
-    return downCast<BlockingSample>(std::move(ret));
+    return ret;
   }
 
   // how many values should be copied
@@ -164,7 +164,7 @@ std::unique_ptr<BlockingSample> ReservoirSample::Copy() const {
   ret->sel_size = sel_size;
   D_ASSERT(ret->reservoir_chunk->size() <= sample_count);
   ret->Verify();
-  return downCast<BlockingSample>(std::move(ret));
+  return ret;
 }
 
 void ReservoirSample::ConvertToReservoirSample() {

@@ -33,9 +33,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "catalog/remote_files.h"
-#include "catalog/source.h"
+#include "catalog/oid.hpp"
+#include "catalog/remote_files.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/iceberg/catalog/iceberg_change.hpp"
 #include "iresearch/iceberg/catalog/iceberg_layout.hpp"
 #include "iresearch/iceberg/catalog/iceberg_names.hpp"
@@ -113,9 +113,9 @@ struct Options {
                              : largest) =
           value.type().id() == LogicalTypeId::VARCHAR
             ? BytesFrom(name, StringValue::Get(value))
-            : AtLeast(kLeastBytes, " bytes", name,
-                      BigIntValue::Get(
-                        value.DefaultCastAs(LogicalType::BIGINT)));
+            : AtLeast(
+                kLeastBytes, " bytes", name,
+                BigIntValue::Get(value.DefaultCastAs(LogicalType::BIGINT)));
       }
     }
     CheckSizes();
@@ -312,9 +312,9 @@ void CheckTable(const RemoteObject& object) {
                     ERR_MSG(kName, " on Iceberg V", format, " tables"));
   }
   if (format > 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG(kName, " does not yet support V", format,
-                            " tables"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(kName, " does not yet support V", format, " tables"));
   }
   if (table.changed) {
     THROW_SQL_ERROR(

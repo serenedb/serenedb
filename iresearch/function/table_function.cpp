@@ -110,8 +110,8 @@ TableFunction::TableFunction(FunctionSignature signature,
                              table_function_bind_t bind,
                              table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-  : TableFunction{Identifier{}, std::move(signature), function, bind,
-                  init_global,  init_local} {}
+  : TableFunction{Identifier{}, std::move(signature), function,
+                  bind,         init_global,          init_local} {}
 
 TableFunction::TableFunction(Identifier name,
                              std::vector<LogicalType> arguments,
@@ -131,8 +131,8 @@ TableFunction::TableFunction(std::vector<LogicalType> arguments,
                              table_function_bind_t bind,
                              table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-  : TableFunction{Identifier{}, std::move(arguments), function, bind,
-                  init_global,  init_local} {}
+  : TableFunction{Identifier{}, std::move(arguments), function,
+                  bind,         init_global,          init_local} {}
 
 TableFunction::TableFunction(Identifier name,
                              std::initializer_list<LogicalType> arguments,
@@ -140,12 +140,9 @@ TableFunction::TableFunction(Identifier name,
                              table_function_bind_t bind,
                              table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-  : TableFunction{std::move(name),
-                  std::vector<LogicalType>(arguments),
-                  function,
-                  bind,
-                  init_global,
-                  init_local} {}
+  : TableFunction{std::move(name), std::vector<LogicalType>(arguments),
+                  function,        bind,
+                  init_global,     init_local} {}
 
 TableFunction::TableFunction(std::initializer_list<LogicalType> arguments,
                              table_function_t function,

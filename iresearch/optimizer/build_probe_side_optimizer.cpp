@@ -34,6 +34,7 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ struct JoinFilterBuildSideHeuristics {
 static void GetRowidBindings(LogicalOperator& op,
                              std::vector<ColumnBinding>& bindings) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     auto get_bindings = get.GetColumnBindings();
     auto& column_ids = get.GetColumnIds();
     bool has_row_id = false;
@@ -88,7 +89,7 @@ static void FlipChildren(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
       for (idx_t i = 0; i < join.conditions.size(); i++) {
         auto& cond = join.conditions[i];
@@ -106,7 +107,7 @@ static void FlipChildren(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = op.Cast<LogicalAnyJoin>();
+      auto& join = downCast<LogicalAnyJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
       std::swap(join.left_projection_map, join.right_projection_map);
       return;
@@ -289,7 +290,7 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   bool swap = false;
 
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     if (JoinFilterPushdownUtil::JoinTypeIsSupported(join.join_type)) {
       right_side_build_cost /=
         DynamicFilterBuildBonus(join, 0, 1, rhs_cardinality, filtering);
@@ -368,7 +369,7 @@ bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
     return false;
   }
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_ref = op.Cast<LogicalCTERef>();
+    auto& cte_ref = downCast<LogicalCTERef>(op);
     for (auto& active_cte_index : active_recursive_cte_indexes) {
       if (cte_ref.cte_index == active_cte_index) {
         return true;
@@ -409,7 +410,7 @@ BuildProbeSideOptimizer::GetRecursiveProbeSidePreference(
     return RecursiveProbeSidePreference::NONE;
   }
 
-  auto& join = op.Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(op);
   idx_t has_range = 0;
   bool prefer_range_joins = Settings::Get<PreferRangeJoinsSetting>(context);
   if (!join.HasEquality(has_range) || prefer_range_joins) {
@@ -468,7 +469,7 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
     anchor_bindings.end());
   auto current = cte.children[0].get();
   while (current->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = current->Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(*current);
     for (auto& binding : correlated_bindings) {
       if (binding.table_index != projection.table_index ||
           binding.column_index.GetIndexUnsafe() >=
@@ -480,7 +481,7 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
           ExpressionClass::BOUND_COLUMN_REF) {
         return nullptr;
       }
-      auto& column_ref = expression.Cast<BoundColumnRefExpression>();
+      auto& column_ref = downCast<BoundColumnRefExpression>(expression);
       if (column_ref.Depth() != 0) {
         return nullptr;
       }
@@ -504,7 +505,7 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
 
 void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    auto& cte = op.Cast<LogicalCTE>();
+    auto& cte = downCast<LogicalCTE>(op);
     auto domain_attachment = FindCorrelatedDomainAttachment(cte);
     if (domain_attachment) {
       // FlattenDependentJoins appends the correlation domain to the recursive
@@ -525,14 +526,14 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
   // then the currentoperator
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       if (HasInverseJoinType(join.join_type)) {
         join.delim_flipped = TryFlipJoinChildren(join);
       }
       break;
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       switch (join.join_type) {
         case JoinType::SEMI:
         case JoinType::ANTI: {
@@ -543,7 +544,7 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
           bool prefer_range_joins =
             Settings::Get<PreferRangeJoinsSetting>(context);
           if (op.type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
-              (op.Cast<LogicalComparisonJoin>().HasEquality(has_range) &&
+              (downCast<LogicalComparisonJoin>(op).HasEquality(has_range) &&
                !prefer_range_joins)) {
             TryFlipJoinChildren(join);
           }
@@ -557,7 +558,7 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = op.Cast<LogicalJoin>();
+      auto& join = downCast<LogicalJoin>(op);
       // We do not yet support the RIGHT_SEMI or RIGHT_ANTI join types for
       // these, so don't try to flip
       switch (join.join_type) {

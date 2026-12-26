@@ -25,6 +25,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -49,7 +50,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& view = parameters.local_state->Cast<AclitemInputState>().view;
+  const auto& view =
+    irs::utils::downCast<AclitemInputState>(*parameters.local_state).view;
   bool converted = true;
   std::string text;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(

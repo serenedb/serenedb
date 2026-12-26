@@ -1,0 +1,217 @@
+statement ok
+CREATE TABLE instants (ts TIMESTAMPTZ);
+
+statement ok
+INSERT INTO instants
+SELECT t + make_interval(secs => s) FROM (VALUES (TIMESTAMPTZ '2026-03-29 01:00:00+00'), ('2026-10-25 01:00:00+00'),
+  ('2018-11-04 03:00:00+00'), ('2006-10-29 02:31:00+00'), ('2011-12-30 10:00:00+00'), ('2026-04-04 15:00:00+00'),
+  ('1916-07-27 22:25:08+00'), ('1893-03-31 23:06:32+00'), ('2024-02-29 12:00:00+00'), ('2024-12-31 00:00:00+00'),
+  ('1600-02-29 23:00:00+00'), ('0001-01-01 00:00:00+00'), ('0044-03-15 06:07:08+00 BC'), ('9999-12-31 00:00:00+00')) v(t),
+  (VALUES (-86400), (-3600), (-0.000001), (0), (0.000001), (0.123457), (1800), (3599.999999), (86400), (2678400)) o(s);
+
+statement ok
+INSERT INTO instants SELECT TIMESTAMPTZ '1970-01-01 00:00:00+00' + make_interval(secs => i * 39916801.000123) FROM range(-200, 200) t(i);
+
+statement ok
+CREATE TABLE parts (part TEXT);
+
+statement ok
+INSERT INTO parts VALUES ('era'), ('millennium'), ('century'), ('decade'), ('year'), ('isoyear'), ('quarter'), ('month'),
+  ('yearweek'), ('week'), ('day'), ('dow'), ('isodow'), ('doy'), ('julian'), ('hour'), ('minute'), ('second'),
+  ('millisecond'), ('microsecond');
+
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT part, count(*) AS rows FROM instants, parts
+WHERE date_part(part, ts) IS DISTINCT FROM date_part(part, ts::TIMESTAMP)
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+query
+SELECT part, count(*) AS rows FROM instants, parts
+WHERE date_trunc(part, ts)::TIMESTAMP IS DISTINCT FROM date_trunc(part, ts::TIMESTAMP) AND part <> 'era'
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+query
+SELECT part, count(*) AS rows FROM instants a, (SELECT ts FROM instants ORDER BY ts LIMIT 60 OFFSET 100) b, parts
+WHERE part <> 'era'
+  AND (date_diff(part, a.ts, b.ts) IS DISTINCT FROM date_diff(part, a.ts::TIMESTAMP, b.ts::TIMESTAMP)
+    OR date_sub(part, a.ts, b.ts) IS DISTINCT FROM date_sub(part, a.ts::TIMESTAMP, b.ts::TIMESTAMP))
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT part, count(*) AS rows FROM instants, parts
+WHERE date_part(part, ts) IS DISTINCT FROM date_part(part, ts::TIMESTAMP)
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+query
+SELECT millennium::VARCHAR AS millennium, rows FROM (SELECT date_trunc('millennium', ts) AS millennium, count(*) AS rows FROM instants GROUP BY 1) t ORDER BY t.millennium;
+----
+millennium	rows
+0001-01-01 (BC) 00:00:00+00:53:28	20
+1000-01-01 00:00:00+00:53:28	254
+2000-01-01 00:00:00+01	256
+9000-01-01 00:00:00+01	8
+10000-01-01 00:00:00+01	2
+
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
+query
+SELECT part, count(*) AS rows FROM instants, parts
+WHERE date_part(part, ts) IS DISTINCT FROM date_part(part, ts::TIMESTAMP)
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+statement ok
+SET TimeZone = 'Pacific/Apia';
+
+query
+SELECT part, count(*) AS rows FROM instants, parts
+WHERE date_part(part, ts) IS DISTINCT FROM date_part(part, ts::TIMESTAMP)
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+query
+SELECT part, count(*) AS rows FROM instants a, (SELECT ts FROM instants ORDER BY ts LIMIT 60 OFFSET 100) b, parts
+WHERE part NOT IN ('era', 'hour', 'minute', 'second', 'millisecond', 'microsecond')
+  AND (date_diff(part, a.ts, b.ts) IS DISTINCT FROM date_diff(part, a.ts::TIMESTAMP, b.ts::TIMESTAMP)
+    OR date_sub(part, a.ts, b.ts) IS DISTINCT FROM date_sub(part, a.ts::TIMESTAMP, b.ts::TIMESTAMP))
+GROUP BY part ORDER BY part;
+----
+part	rows
+
+query
+SELECT count(*) AS rows FROM instants
+WHERE date_part(['era', 'millennium', 'century', 'decade', 'year', 'isoyear', 'quarter', 'month', 'yearweek', 'week'], ts)
+      IS DISTINCT FROM {'era': era(ts), 'millennium': millennium(ts), 'century': century(ts), 'decade': decade(ts),
+        'year': year(ts), 'isoyear': isoyear(ts), 'quarter': quarter(ts), 'month': month(ts), 'yearweek': yearweek(ts),
+        'week': week(ts)}
+   OR date_part(['day', 'dow', 'isodow', 'doy', 'julian', 'hour', 'minute', 'second', 'millisecond', 'microsecond', 'epoch',
+        'timezone', 'timezone_hour', 'timezone_minute'], ts)
+      IS DISTINCT FROM {'day': day(ts), 'dow': dayofweek(ts), 'isodow': isodow(ts), 'doy': dayofyear(ts),
+        'julian': julian(ts), 'hour': hour(ts), 'minute': minute(ts), 'second': second(ts), 'millisecond': millisecond(ts),
+        'microsecond': microsecond(ts), 'epoch': epoch(ts), 'timezone': timezone(ts), 'timezone_hour': timezone_hour(ts),
+        'timezone_minute': timezone_minute(ts)};
+----
+rows
+0
+
+query
+SELECT count(*) AS rows FROM instants
+WHERE epoch(ts) IS DISTINCT FROM epoch_us(ts)::FLOAT8 / 1000000 OR epoch(ts) IS DISTINCT FROM epoch(ts AT TIME ZONE 'UTC')
+   OR monthname(ts) IS DISTINCT FROM monthname(ts::TIMESTAMP) OR dayname(ts) IS DISTINCT FROM dayname(ts::TIMESTAMP)
+   OR last_day(ts) IS DISTINCT FROM last_day(ts::TIMESTAMP);
+----
+rows
+0
+
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT ts::VARCHAR AS ts, year(ts) AS year, decade(ts) AS decade, century(ts) AS century, era(ts) AS era, date_trunc('decade', ts)::VARCHAR AS decade_start
+FROM (VALUES (TIMESTAMPTZ '0044-03-15 06:07:08+00 BC'), ('0001-01-01 00:00:00+00'), ('0010-01-01 00:00:00+00'),
+  ('2026-01-01 00:00:00+00')) v(ts) ORDER BY v.ts;
+----
+ts	year	decade	century	era	decade_start
+0044-03-15 (BC) 06:07:08+00	-43	-4	-1	0	0041-01-01 (BC) 00:00:00+00
+0001-01-01 00:00:00+00	1	0	1	1	0001-01-01 (BC) 00:00:00+00
+0010-01-01 00:00:00+00	10	1	1	1	0010-01-01 00:00:00+00
+2026-01-01 00:00:00+00	2026	202	21	1	2020-01-01 00:00:00+00
+
+query
+SELECT count(*) AS rows FROM instants WHERE year(ts) >= 40;
+----
+rows
+520
+
+query
+SELECT count(*) AS rows FROM (SELECT ts, year(ts) AS y FROM instants OFFSET 0) WHERE y >= 40;
+----
+rows
+520
+
+query
+SELECT count(*) AS rows FROM instants WHERE date_part('year', ts) = -43;
+----
+rows
+10
+
+# Years grow with time across 1 AD, so a filter on them is a range of instants.
+# yearweek counts the weeks of a year before 1 AD down: -335 is followed by -336.
+
+statement ok
+CREATE TABLE early AS SELECT ts, ts::TIMESTAMP AS local, ts::DATE AS day FROM (SELECT TIMESTAMPTZ '0005-01-01 (BC) 12:00:00+00' + INTERVAL (i) DAY AS ts FROM range(5000) t(i));
+
+query
+SELECT 'year' AS part, count(*) AS rows FROM early WHERE extract(year FROM ts) = 2
+UNION ALL SELECT 'isoyear', count(*) FROM early WHERE extract(isoyear FROM ts) = 2
+UNION ALL SELECT 'decade', count(*) FROM early WHERE extract(decade FROM ts) = 0
+UNION ALL SELECT 'century', count(*) FROM early WHERE extract(century FROM ts) = 1
+UNION ALL SELECT 'millennium', count(*) FROM early WHERE extract(millennium FROM ts) = 1
+UNION ALL SELECT 'yearweek', count(*) FROM early WHERE extract(yearweek FROM ts) = 235
+UNION ALL SELECT 'yearweek BC', count(*) FROM early WHERE extract(yearweek FROM ts) = -335
+UNION ALL SELECT 'yearweek BC, timestamp', count(*) FROM early WHERE yearweek(local) = -335
+UNION ALL SELECT 'yearweek BC, date', count(*) FROM early WHERE yearweek(day) = -335
+ORDER BY part;
+----
+part	rows
+century	3173
+decade	5000
+isoyear	364
+millennium	3173
+year	365
+yearweek	7
+yearweek BC	7
+yearweek BC, date	7
+yearweek BC, timestamp	7
+
+query
+SELECT count(*) AS weeks, sum(c) AS rows, min(w) AS first, max(w) AS last FROM (SELECT yearweek(ts) AS w, count(*) AS c FROM early GROUP BY 1);
+----
+weeks	rows	first	last
+715	5000	-452	937
+
+query
+SELECT count(*) AS filter, (SELECT count(*) FILTER (WHERE yearweek(ts) <= -335) FROM early) AS rows FROM early WHERE yearweek(ts) <= -335;
+----
+filter	rows
+490	490
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM early WHERE yearweek(ts) = 235;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: early; Output: row-count only; Column Filter: ((ts >= '0002-08-26 00:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (ts <= '0002-09-01 23:59:59.999999+00'::TIMESTAMP WITH TIME ZONE))
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM early WHERE yearweek(ts) = -335;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Table: early; Output: row-count only; Column Filter: (yearweek(ts) = -335)
+
+statement ok
+DROP TABLE early;
+
+statement ok
+DROP TABLE instants;
+
+statement ok
+DROP TABLE parts;

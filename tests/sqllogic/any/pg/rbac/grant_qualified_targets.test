@@ -65,7 +65,9 @@ skipif postgres
 statement error
 GRANT USAGE ON SCHEMA gqt_nosuch.public TO gqt_r;
 ----
-db error: ERROR: Schema with name gqt_nosuch does not exist!
+db error: ERROR: schema "gqt_nosuch.public" does not exist
+DETAIL: There is no database or server "gqt_nosuch" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement ok

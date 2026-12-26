@@ -171,7 +171,7 @@ struct DistinctLessThanEquals {
 struct DistinctComparator {
 	template <class T>
 	static inline int8_t Operation(const T &left, const T &right, bool left_null, bool right_null) {
-		if (DUCKDB_UNLIKELY(left_null || right_null)) {
+		if (left_null || right_null) [[unlikely]] {
 			if (left_null && right_null) {
 				return 0;
 			}
@@ -185,7 +185,7 @@ struct DistinctComparator {
 struct DistinctComparatorNullsFirst {
 	template <class T>
 	static inline int8_t Operation(const T &left, const T &right, bool left_null, bool right_null) {
-		if (DUCKDB_UNLIKELY(left_null || right_null)) {
+		if (left_null || right_null) [[unlikely]] {
 			if (left_null && right_null) {
 				return 0;
 			}

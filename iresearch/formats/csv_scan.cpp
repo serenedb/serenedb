@@ -17,7 +17,6 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -31,6 +30,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <bit>
 #include <simdutf.h>
 
 namespace duckdb {
@@ -408,10 +408,10 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		CsvScanColumn column;
 		column.file_column = source.projection[i].first;
 		column.output_column = source.projection[i].second;
-		column.type = source.types[i];
+		column.type = source.types[i].IsDomain() ? source.types[i] : source.types[i].Base();
 		const bool rendered = options.rendering == ValueRendering::POSTGRES && !source.sniffing &&
 		                      column.type.id() != LogicalTypeId::VARCHAR;
-		auto parse_type = column.type.HasAlias() || rendered ? LogicalType::VARCHAR : column.type;
+		auto parse_type = column.type.IsNamed() || rendered ? LogicalType::VARCHAR : column.type;
 		if (CsvDecodesDirectly(parse_type)) {
 			column.parse_type = parse_type;
 			column.validate_utf8 = true;
@@ -440,7 +440,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 			if (filter.column != DConstants::INVALID_INDEX && expression_filter.column_indexes.empty() &&
 			    !columns[filter.column].force_not_null) {
 				auto &column = columns[filter.column];
-				const bool string_column = column.type.id() == LogicalTypeId::VARCHAR && !column.type.HasAlias() &&
+				const bool string_column = column.type.id() == LogicalTypeId::VARCHAR && !column.type.IsNamed() &&
 				                           column.parse_type.id() == LogicalTypeId::VARCHAR;
 				if (!CollectRawPredicates(*expression_filter.expr, string_column, filter.raw)) {
 					filter.raw.clear();
@@ -497,7 +497,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	RowSource &head = *rows;
 	if (copy) {
 		const auto dialect = RowDialect::Postgres(copy->options, CopyInputLineEnds(head));
-		lean = std::make_unique<RowLexer>(dialect, num_columns, NumericLimits<idx_t>::Maximum(), true, false, true);
+		lean = std::make_unique<RowLexer>(dialect, num_columns, std::numeric_limits<idx_t>::max(), true, false, true);
 	} else {
 		auto dialect = RowDialect::DuckDB(grammar);
 		dialect.empty_lines = num_columns == 1 && empty_is_null;
@@ -601,7 +601,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 		}
 	};
 	if (start > 0) {
-		RowLexer lexer(lean->Dialect(), num_columns, NumericLimits<idx_t>::Maximum(), true, false, true);
+		RowLexer lexer(lean->Dialect(), num_columns, std::numeric_limits<idx_t>::max(), true, false, true);
 		RowRanges head_ranges(BufferAllocator::Get(context), lexer, rows, 0, start, DConstants::INVALID_INDEX, true);
 		RowRangeReader reader(head_ranges);
 		reader.Start(0, true, false, false);
@@ -707,7 +707,7 @@ void CsvScan::ReserveParseRows(idx_t rows) {
 		return;
 	}
 	parse_rows =
-	    decoded_text_shared ? STANDARD_VECTOR_SIZE : std::min<idx_t>(NextPowerOfTwo(rows), STANDARD_VECTOR_SIZE);
+	    decoded_text_shared ? STANDARD_VECTOR_SIZE : std::min<idx_t>(std::bit_ceil(rows), STANDARD_VECTOR_SIZE);
 	parse_chunk.Destroy();
 	parse_chunk.Initialize(Allocator::Get(global.context), std::vector<LogicalType>(parse_slot_count, LogicalType::VARCHAR),
 	                       parse_rows);
@@ -842,7 +842,7 @@ idx_t CsvScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> result_
 	const auto &lexer = *global.lean;
 	idx_t anchor = 0;
 	if (global.ranges->WholeFile()) {
-		anchor = NumericLimits<idx_t>::Maximum();
+		anchor = std::numeric_limits<idx_t>::max();
 		for (auto offset : offsets) {
 			if (offset >= 0 && static_cast<idx_t>(offset) >= global.start) {
 				anchor = std::min(anchor, static_cast<idx_t>(offset));
@@ -1294,7 +1294,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow &row, std::vector<CsvRowErro
 	const LinesPerBoundary lines(range, row.lines);
 	const auto row_position = row.begin + first_nl;
 	const auto &names = source.names;
-	const String path(source.path);
+	const std::string_view path = source.path;
 	for (auto &error : errors) {
 		const optional_idx error_position(error.position == row.begin ? error.position + first_nl : error.position);
 		CSVError csv_error;
@@ -1358,7 +1358,7 @@ void CsvScan::Report(idx_t row, CSVError &error, bool force) {
 
 bool CsvScan::NeedsFlushCast(const CsvScanColumn &column) {
 	auto &type = column.type;
-	return type.HasAlias() || (type.id() != LogicalTypeId::VARCHAR && column.parse_type.id() == LogicalTypeId::VARCHAR);
+	return type.IsNamed() || (type.id() != LogicalTypeId::VARCHAR && column.parse_type.id() == LogicalTypeId::VARCHAR);
 }
 
 bool CsvScan::EvaluatesOnFieldBytes(const Expression &expr) {
@@ -1412,7 +1412,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count, DataChunk &ou
 			row_error.sqlstate = extra("sqlstate");
 			row_error.detail = extra("detail");
 			row_error.hint = extra("hint");
-			row_error.value = CopyPrintout(std::string_view(value.GetData(), value.GetSize()));
+			row_error.value = CopyPrintout(value.AsView());
 			row_error.has_value = true;
 			if (value_errors.empty()) {
 				value_errors.resize(STANDARD_VECTOR_SIZE);
@@ -1441,7 +1441,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count, DataChunk &ou
 			const LinesPerBoundary lines(range, lines_now - (last_row + 1) + row);
 			auto csv_error =
 			    CSVError::CastError(options, source.names[column.file_column], message, column.file_column, line, lines,
-			                        row_position, optional_idx::Invalid(), column.type.id(), String(source.path));
+			                        row_position, optional_idx::Invalid(), column.type.id(), source.path);
 			Report(row, csv_error, false);
 		}
 		first = false;
@@ -1963,7 +1963,7 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly *anomaly, std::vector<Ro
 			begin = end + grammar.delimiter_size;
 		}
 	}
-	add_events_until(NumericLimits<idx_t>::Maximum());
+	add_events_until(std::numeric_limits<idx_t>::max());
 	if (unfinished) {
 		return;
 	}
@@ -2158,7 +2158,7 @@ void CsvScan::SniffStrings(idx_t column, idx_t end, DataChunk &output) {
 	for (idx_t i = 0; i < sniff_batches.size() && sniff_batches[i].first < end; i++) {
 		const idx_t from = sniff_batches[i].first;
 		const idx_t to = i + 1 < sniff_batches.size() ? std::min(sniff_batches[i + 1].first, end) : end;
-		DecodeLeanColumn(column, from, to - from, output, false, NumericLimits<idx_t>::Maximum(),
+		DecodeLeanColumn(column, from, to - from, output, false, std::numeric_limits<idx_t>::max(),
 		                 sniff_batches[i].second, true);
 	}
 }

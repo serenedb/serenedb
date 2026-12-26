@@ -53,6 +53,4 @@ duckdb::Connection Connect();
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,
                                    duckdb::ClientContext& ctx);
 
-bool ModelsAvailable();
-
 }  // namespace tests::fuzz

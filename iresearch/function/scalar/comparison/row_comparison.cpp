@@ -1,11 +1,12 @@
 #include "iresearch/function/scalar/row_comparison.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <algorithm>
+#include <bit>
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/swar.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/types/selection_mask.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -113,7 +114,7 @@ void ForEachNull(const Vector &compared, idx_t count, const uint64_t *among, FUN
 		auto nulls = ~valid[word];
 		nulls &= among ? among[word] : ValidityMask::EntryWithValidBits(std::min<idx_t>(64, count - word * 64));
 		for (; nulls != 0; nulls &= nulls - 1) {
-			fun(word * 64 + CountZeros<uint64_t>::Trailing(nulls));
+			fun(word * 64 + std::countr_zero(nulls));
 		}
 	}
 }
@@ -353,21 +354,7 @@ idx_t RowComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<
 	alignas(64) uint64_t holds[ROW_MASK_WORDS] {};
 	alignas(64) uint64_t nulls[ROW_MASK_WORDS] {};
 	CompareRows(args, state, holds, nulls);
-	const auto count = args.size();
-	if (!false_sel) {
-		return true_sel->SelectMask(holds, count, sel.get());
-	}
-	alignas(64) uint64_t fails[ROW_MASK_WORDS];
-	for (idx_t word = 0; word * 64 < count; word++) {
-		fails[word] = ~holds[word];
-	}
-	if (sel && false_sel->data() == sel->data()) {
-		const auto true_count = true_sel->SelectMask(holds, count, sel.get());
-		false_sel->SelectMask(fails, count, sel.get());
-		return true_count;
-	}
-	false_sel->SelectMask(fails, count, sel.get());
-	return true_sel->SelectMask(holds, count, sel.get());
+	return SplitSelection(holds, args.size(), sel, *true_sel, false_sel);
 }
 
 std::unique_ptr<ParsedExpression> RowComparisonUnbind(FunctionUnbindInput &input) {

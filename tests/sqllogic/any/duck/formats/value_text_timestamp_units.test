@@ -2,7 +2,7 @@ show-column-names false
 
 control substitution on
 
-# description: CSV and JSON write second and millisecond timestamps as their casts to VARCHAR
+# description: CSV and JSON write second and millisecond timestamps as their casts to VARCHAR, except that serened's CSV writes BC at the end, as PostgreSQL does
 
 skipif postgres
 statement ok
@@ -17,8 +17,16 @@ FROM (VALUES (TIMESTAMP '2024-02-29 23:59:58.123'), (TIMESTAMP '1970-01-01 00:00
 statement ok
 COPY units TO '${__TEST_DIR__}/units.csv' (HEADER false);
 
+onlyif duckdb
 query
 SELECT content = (SELECT string_agg(coalesce(s::VARCHAR, '') || ',' || coalesce(ms::VARCHAR, ''), chr(10)) || chr(10) FROM units)
+FROM read_text('${__TEST_DIR__}/units.csv');
+----
+t
+
+skipif duckdb
+query
+SELECT content = (SELECT string_agg(regexp_replace(coalesce(s::VARCHAR, '') || ',' || coalesce(ms::VARCHAR, ''), ' \(BC\)( [0-9:.]+)', '\1 BC', 'g'), chr(10)) || chr(10) FROM units)
 FROM read_text('${__TEST_DIR__}/units.csv');
 ----
 t

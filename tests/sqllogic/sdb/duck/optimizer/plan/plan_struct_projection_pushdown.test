@@ -19,7 +19,7 @@ statement ok
 COPY struct_pushdown_test TO '${__TEST_DIR__}/struct_pushdown_test.parquet'
 
 statement ok
-PRAGMA explain_output = 'PHYSICAL_ONLY';
+SET explain_output = 'PHYSICAL_ONLY';
 
 foreach source struct_pushdown_test read_parquet('${__TEST_DIR__}/struct_pushdown_test.parquet')
 

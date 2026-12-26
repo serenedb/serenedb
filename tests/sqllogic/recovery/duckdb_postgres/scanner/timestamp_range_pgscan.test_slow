@@ -34,16 +34,16 @@ CALL postgres_execute('s', 'INSERT INTO timestamp_range_test VALUES
 # TODO: investigate me
 #4	4713-01-01 (BC) 00:00:00	4713-01-01 (BC) 00:25:21+00
 query
-SELECT id, ts::VARCHAR, tstz::VARCHAR FROM s.timestamp_range_test WHERE id > 1 AND id < 4 ORDER BY id
+SELECT id, ts::VARCHAR, tstz::VARCHAR FROM s.public.timestamp_range_test WHERE id > 1 AND id < 4 ORDER BY id
 ----
 2	10000-01-01 00:00:00	10000-01-01 00:00:00+00
 3	2026-01-15 12:00:00	2026-01-15 12:00:00+00
 
 statement error timestamp out of range
-SELECT ts FROM s.timestamp_range_test WHERE id = 1
+SELECT ts FROM s.public.timestamp_range_test WHERE id = 1
 
 statement error timestamp out of range
-SELECT tstz FROM s.timestamp_range_test WHERE id = 1
+SELECT tstz FROM s.public.timestamp_range_test WHERE id = 1
 
 statement error timestamp out of range
-COPY (SELECT ts, tstz FROM s.timestamp_range_test WHERE id = 1) TO '${__TEST_DIR__}/timestamp_range.parquet' (FORMAT PARQUET)
+COPY (SELECT ts, tstz FROM s.public.timestamp_range_test WHERE id = 1) TO '${__TEST_DIR__}/timestamp_range.parquet' (FORMAT PARQUET)

@@ -60,7 +60,7 @@ int64_t CopticEthiopicCalendar::HandleComputeMonthStart(int32_t eyear, int32_t m
 
 void CopticEthiopicCalendar::HandleComputeFields(int32_t julian_day) {
 	const auto days = int64_t(julian_day) - GetEpochOffset();
-	if (days > NumericLimits<int32_t>::Maximum() || days < NumericLimits<int32_t>::Minimum()) {
+	if (days > std::numeric_limits<int32_t>::max() || days < std::numeric_limits<int32_t>::min()) {
 		Fail();
 		return;
 	}

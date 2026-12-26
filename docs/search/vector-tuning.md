@@ -97,6 +97,8 @@ Raise `sdb_hnsw_ef_search` first: it needs no new build.
 
 The default keeps recall about the same for a larger `LIMIT`: at `LIMIT 100` it returned 0.939 and 0.961 of the 100 nearest rows. The setting is set the same way as `sdb_hnsw_ef_search`, for a session or with `SET LOCAL`.
 
+An `ivf` query that reads many clusters of a segment spreads that segment over several cores, each taking a range of its row groups ([`row_group_size`](../reference/sql/statements/create-index.md#index-options)), so on a table of few large segments a higher `sdb_ivf_search_nprobe` costs less time than it would on one core. A query that reads few clusters keeps each segment on one core, and so does every `hnsw` query. An exact search ([`sdb_ann_force_exact`](./visibility-and-maintenance.md#session-settings)) spreads each segment over its row groups.
+
 ## Shrink the index with quantization {#quantization}
 
 By default an index stores each vector as 8-bit codes (`sq8`) and reads the full vectors of its best candidates to put them in exact order. The `quant` option of the index chooses another code; [Quantization](./vector-search.md#quantization) describes each one. Sizes and recall of `hnsw` indexes on the test data, with the default options otherwise:

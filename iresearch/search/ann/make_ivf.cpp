@@ -103,8 +103,9 @@ class VectorChain : public Root {
     }
   }
 
-  void Run(Collector& collector) final {
-    Resolve(_width > 0.f, [&]<bool Width> { Scan<Width>(collector); });
+  void Run(doc_id_t min, doc_id_t max, Collector& collector) final {
+    Resolve(_width > 0.f,
+            [&]<bool Width> { Scan<Width>(min, max, collector); });
   }
 
  private:
@@ -118,17 +119,17 @@ class VectorChain : public Root {
   };
 
   template<bool Errors>
-  void Scan(Collector& collector) {
+  void Scan(doc_id_t min, doc_id_t max, Collector& collector) {
     Batch batch;
     for (size_t i = 0, n = _clusters.size(); i != n; ++i) {
       auto& cluster = _clusters[i];
-      if (_table && i != 0) {
+      if (_table && (i != 0 || _ran)) {
         _table->Rewind();
       }
       for (;;) {
         const auto floor = collector.Floor();
         cluster.SetThreshold(floor);
-        if (!cluster.NextRun()) {
+        if (!cluster.NextRun(min, max)) {
           break;
         }
         const auto docs = cluster.RunDocs();
@@ -141,6 +142,7 @@ class VectorChain : public Root {
         collector.Append(batch.docs, batch.scores, batch.spread, n);
       }
     }
+    _ran = true;
   }
 
   uint32_t Spread(Batch& batch, uint32_t n) {
@@ -168,6 +170,7 @@ class VectorChain : public Root {
   irs::detail::TableFilter* _table;
   score_t _boost;
   float _width;
+  bool _ran = false;
 };
 
 }  // namespace

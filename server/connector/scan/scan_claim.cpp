@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <functional>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -90,8 +91,9 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _run_groups.push_back(0);
   for (const auto& run : _runs) {
     _left[run.seg].store(run.count, std::memory_order_relaxed);
-    _run_groups.push_back(_run_groups.back() +
-                          (run.whole ? run.groups->Count() : run.count));
+    _run_groups.push_back(_run_groups.back() + (run.whole || !run.live
+                                                  ? run.groups->Count()
+                                                  : run.count));
   }
 }
 
@@ -440,6 +442,36 @@ bool EveryRowQualifies(const ScanGlobalState& g) {
   return true;
 }
 
+constexpr uint64_t kAnnUnitCodes = 4096;
+
+struct UnitSplit {
+  uint32_t stride = 1;
+  uint32_t units = 1;
+};
+
+UnitSplit SplitOf(const ScanGlobalState& g, const SegmentRowGroups& groups) {
+  const auto count = groups.Count();
+  const auto* vs = g.vector_scorer;
+  if (!vs || vs->exact || vs->kind != irs::AnnKind::Ivf) {
+    return {.stride = 1, .units = count};
+  }
+  const uint64_t docs = groups.docs;
+  const uint64_t nprobe =
+    vs->nprobe != 0 ? vs->nprobe
+                    : irs::IvfAutoNprobe(docs, vs->posting_size, vs->top_k, 0);
+  const auto codes = std::min(docs, nprobe * vs->posting_size);
+  const auto wanted = std::clamp<uint64_t>(codes / kAnnUnitCodes, 1, count);
+  const auto stride = static_cast<uint32_t>((count + wanted - 1) / wanted);
+  auto units = (count + stride - 1) / stride;
+  for (; units > 1; --units) {
+    const auto tail = docs - groups.Begin((units - 1) * stride);
+    if (codes * tail >= kAnnUnitCodes * docs) {
+      break;
+    }
+  }
+  return {.stride = stride, .units = units};
+}
+
 }  // namespace
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -540,8 +572,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     rows += sub.LiveDocs();
     const auto& groups = segment.groups;
     const auto count = groups.Count();
+    const auto plan = segment.skips ? UnitSplit{.stride = 1, .units = count}
+                                    : SplitOf(g, groups);
     const bool split =
-      g.splittable && count > 1 &&
+      g.splittable && count > 1 && plan.units > 1 &&
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
@@ -556,14 +590,15 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       keys.push_back(SegmentKey(g, seg));
     }
     if (split) {
-      parallel += live_count(seg);
+      parallel += segment.skips ? live_count(seg) : plan.units;
       g.units.AddSegment(
         seg, groups,
-        segment.skips ? live_rgs[seg] : std::span<const uint32_t>{}, false);
+        segment.skips ? live_rgs[seg] : std::span<const uint32_t>{}, false,
+        plan.stride, plan.units);
     } else {
       ++whole;
       whole_docs += sub.Docs();
-      g.units.AddSegment(seg, groups, {}, true);
+      g.units.AddSegment(seg, groups, {}, true, 1, 1);
     }
   }
   g.units.KeepLive(std::move(live));

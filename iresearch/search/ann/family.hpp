@@ -49,13 +49,12 @@ class Walk : public Root {
     _score = _node.PrepareScore();
   }
 
-  void Run(Collector& collector) final {
+  void Run(doc_id_t min, doc_id_t max, Collector& collector) final {
     ABSL_CACHELINE_ALIGNED doc_id_t docs[kScoreBlock];
     ABSL_CACHELINE_ALIGNED score_t scores[kScoreBlock];
     Staged staged;
     uint32_t batch = 0;
-    for (auto doc = _node.Seek(doc_limits::kMin); !doc_limits::eof(doc);
-         doc = _node.Next()) {
+    for (auto doc = _node.Seek(min); doc < max; doc = _node.Next()) {
       docs[batch] = doc;
       _node.FetchScoreArgs(batch);
       if (++batch == kScoreBlock) {

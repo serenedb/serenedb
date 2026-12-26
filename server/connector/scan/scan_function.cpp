@@ -401,7 +401,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   ClassifySegments(*state);
 
-  state->splittable = !(where && HasNested(*where)) && !ss.score.vector;
+  state->splittable = !(where && HasNested(*where)) &&
+                      (!state->vector_scorer || state->vector_scorer->exact ||
+                       state->vector_scorer->kind != irs::AnnKind::Hnsw);
 
   if (state->shape == ScanShape::Count) {
     if (state->remote) {

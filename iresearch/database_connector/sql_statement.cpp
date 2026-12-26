@@ -163,7 +163,8 @@ class Localizer final {
     auto& name = function.GetQualifiedNameMutable();
     Localize(_call.server, name);
     auto& arguments = function.GetArgumentsMutable();
-    if (name.name == "count_star" && arguments.empty()) {
+    if (arguments.empty() &&
+        (name.name == "count_star" || name.name == "count")) {
       name.name = duckdb::Identifier{"count"};
       arguments.emplace_back(std::make_unique<duckdb::StarExpression>());
     }

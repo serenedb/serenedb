@@ -94,6 +94,7 @@ public:
 	//! Scan-time statistics check through the state's compiled ZonemapChecker (see
 	//! ExpressionFilterState); this is the hot path for per-row-group/segment/group probes
 	FilterPropagateResult CheckStatistics(const BaseStatistics &stats, TableFilterState &state) const;
+	bool HoldsForAllButNull(ClientContext &context, const BaseStatistics &stats) const;
 
 	std::string ToString(const std::string &column_name) const;
 	bool Equals(const ExpressionFilter &other) const;

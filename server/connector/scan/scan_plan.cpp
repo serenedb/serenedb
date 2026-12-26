@@ -29,7 +29,6 @@
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/function/scalar/generic_common.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
@@ -87,31 +86,12 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
   return std::nullopt;
 }
 
-std::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
-  const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
-  const auto& expr_filter = duckdb::ExpressionFilter::GetExpressionFilter(
-    filter, "MakeNotNullReplacement");
-  if (expr_filter.expr->GetExpressionType() ==
-      duckdb::ExpressionType::BOUND_FUNCTION) {
-    auto& func = expr_filter.expr->Cast<duckdb::BoundFunctionExpression>();
-    if (duckdb::ConstantOrNull::IsConstantOrNull(
-          func, duckdb::Value::BOOLEAN(true))) {
-      for (auto child = ++func.GetChildren().begin();
-           child != func.GetChildren().end(); ++child) {
-        switch (child->get()->GetExpressionType()) {
-          case duckdb::ExpressionType::BOUND_REF:
-          case duckdb::ExpressionType::VALUE_CONSTANT:
-            continue;
-          default:
-            return nullptr;
-        }
-      }
-    }
-  }
-  auto not_null = duckdb::ExpressionFilter::CreateNullCheckExpression(
-    std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
-    duckdb::ExpressionType::OPERATOR_IS_NOT_NULL);
-  return std::make_unique<duckdb::ExpressionFilter>(std::move(not_null));
+std::unique_ptr<duckdb::TableFilter> MakeNotNullFilter(
+  const duckdb::LogicalType& type) {
+  return std::make_unique<duckdb::ExpressionFilter>(
+    duckdb::ExpressionFilter::CreateNullCheckExpression(
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
+      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL));
 }
 
 std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
@@ -289,7 +269,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
           cf.type = column_index.GetScanType();
         }
       }
-      cf.not_null = MakeNotNullReplacement(entry.Filter(), cf.type);
+      cf.not_null = MakeNotNullFilter(cf.type);
     }
   }
 }
@@ -303,7 +283,7 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
     DetectNullCheck(*duckdb::ExpressionFilter::GetExpressionFilter(
                        filter, "BindExpressionFilter")
                        .expr);
-  cf.not_null = MakeNotNullReplacement(filter, cf.type);
+  cf.not_null = MakeNotNullFilter(cf.type);
 }
 
 void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {

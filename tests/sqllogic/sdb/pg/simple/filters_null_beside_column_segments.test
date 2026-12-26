@@ -1,0 +1,65 @@
+# The statistics of a single segment decide the same as those of the table.
+statement ok
+CREATE TABLE fnbs_t (id INT, x INT, s STRUCT(b BOOLEAN, v TEXT, n STRUCT(b BOOLEAN)), l BOOLEAN[]);
+
+
+statement ok
+INSERT INTO fnbs_t VALUES (1, 1, {'b': true, 'v': 'abc1', 'n': {'b': true}}, [true]), (2, 2, {'b': true, 'v': 'abc2', 'n': {'b': NULL}}, []),
+  (3, 3, {'b': NULL, 'v': NULL, 'n': NULL}, [NULL]), (4, NULL, NULL, NULL);
+
+
+foreach flushed no yes
+
+
+query
+SELECT (SELECT count(*) FROM fnbs_t WHERE s.b) AS field, (SELECT count(*) FROM fnbs_t WHERE s.v LIKE 'abc%') AS text, (SELECT count(*) FROM fnbs_t WHERE s.n.b) AS nested,
+  (SELECT count(*) FROM fnbs_t WHERE l[1]) AS element, (SELECT count(*) FROM fnbs_t WHERE (CASE WHEN x = 1 THEN 'a' END) IN ('a')) AS "case",
+  (SELECT count(*) FROM fnbs_t WHERE nullif(x, 3) IN (1, 2, 3)) AS "nullif", (SELECT count(*) FROM fnbs_t WHERE x > 0) AS plain, (SELECT count(*) FROM fnbs_t WHERE coalesce(x, 1) > 0) AS filled;
+----
+field	text	nested	element	case	nullif	plain	filled
+2	2	1	1	1	2	3	4
+
+
+query
+SELECT id, s FROM fnbs_t WHERE s.b ORDER BY id;
+----
+id	s
+1	(t,abc1,(t))
+2	(t,abc2,"()")
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fnbs_t;
+
+
+endloop
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM fnbs_t WHERE x > 0;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=4) Table: fnbs_t; Projections: id; Column Filter: (x IS NOT NULL)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM fnbs_t WHERE s.b;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=4) Table: fnbs_t; Projections: id; Column Filter: s.b
+
+
+statement ok
+DELETE FROM fnbs_t WHERE s.b;
+
+
+query
+SELECT id FROM fnbs_t ORDER BY id;
+----
+id
+3
+4
+
+
+statement ok
+DROP TABLE fnbs_t;

@@ -203,6 +203,13 @@ FilterPropagateResult ExpressionFilter::CheckStatistics(const BaseStatistics &st
 	return expr_state.zonemap_checker->Check(stats, &expr_state.GetContext());
 }
 
+bool ExpressionFilter::HoldsForAllButNull(ClientContext &context, const BaseStatistics &stats) const {
+	auto valid_stats = stats.Copy();
+	valid_stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+	return CheckStatistics(valid_stats) == FilterPropagateResult::FILTER_ALWAYS_TRUE && !expr->CanThrow() &&
+	       !EvaluateWithConstant(context, Value(stats.GetType()));
+}
+
 static FilterPropagateResult CheckZonemapAgainstConstants(const BaseStatistics &stats, ExpressionType comparison_type,
                                                           std::span<const Value> values) {
 	D_ASSERT(values.size() > 0);

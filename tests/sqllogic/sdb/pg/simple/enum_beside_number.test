@@ -43,8 +43,8 @@ SELECT coalesce(v, i) AS c, CASE WHEN i < 5 THEN v ELSE i END AS choice, '10'::B
 ----
 c	choice	bits	bytes	list
 1	1	f	t	NULL
-02	02	f	t	NULL
-x	x	t	f	NULL
+02	02	NULL	t	NULL
+x	x	f	f	NULL
 
 
 statement ok

@@ -17,18 +17,31 @@ create table t2 (a enum_numstrings);
 statement ok
 insert into t2 values ('1'), ('2'), ('3');
 
-# serened compares a number with an enum through the enum type, a cast that fails for every number, so each comparison is NULL (https://github.com/serenedb/serenedb/issues/3762)
 query
 select t1.a, count(*) as num_matches from t1, t2 where t1.a != t2.a group by t1.a order by t1.a;
 ----
+0	3
+1	2
+2	2
+3	2
+4	3
+5	3
+6	3
+7	3
+8	3
+9	3
 
 statement ok
 insert into t2 values ('1'), ('2');
 
-# as above
 query
 select * from t1, t2 where t1.a = t2.a order by t1.a;
 ----
+1	1
+1	1
+2	2
+2	2
+3	3
 
 # null enum types cast to null varcahr
 statement ok
@@ -74,7 +87,6 @@ insert into t2 values ('hello'), ('goodbye'), ('mr duck'),  ('mr duck'), ('hello
 
 # enums behave like strings so we first cast to varchar, then to int64 for 
 # integer comparison. This should error since 'hello' Cannot be converted to INT64
-# serened compares the number with the enum through the enum type, which gives NULL for every number, so nothing fails (https://github.com/serenedb/serenedb/issues/3762)
 statement ok
 Select * from t1, t2 where t1.a = t2.a;
 
@@ -108,11 +120,18 @@ select a from t1, t2 where t1.a = t2.b;
 4
 4
 
-# serened compares a number with an enum through the enum type, a cast that fails for every number, so each comparison is NULL (https://github.com/serenedb/serenedb/issues/3762)
 skipif type=varchar
 query rowsort
 select a from t1, t2 where t1.a = t2.b;
 ----
+1
+1
+2
+2
+3
+3
+4
+4
 
 # serened converts the text to the enum type and compares in the enum's order, as PostgreSQL does and its docs on enums say
 query
@@ -159,27 +178,21 @@ create table t1 as select date, time, timestamp, timestamp_s, timestamp_ms, time
 statement ok
 create table t2 as select * from VALUES ('294247-01-10 04:00:54.775806'::new_type), ('83 years 3 months 999 days 00:16:39.999999'::new_type), ('1677-09-21 00:12:43.145225'::new_type), ('other enum type'::new_type), ('another 1'::new_type), ('~~~'::new_type) t(b);
 
-# serened compares a date or a time with an enum through the enum type, which gives NULL for every value, so nothing fails (https://github.com/serenedb/serenedb/issues/3762)
 statement ok
 select count(*) from t1, t2 where t1.date = t2.b;
 
-# as above
 statement ok
 select count(*) from t1, t2 where t1.time = t2.b;
 
-# as above
 statement ok
 select count(*) from t1, t2 where t1.timestamp = t2.b;
 
-# as above
 statement ok
 select count(*) from t1, t2 where t1.timestamp_s = t2.b;
 
-# as above
 statement ok
 select count(*) from t1, t2 where t1.timestamp_ms = t2.b;
 
-# as above
 statement ok
 select count(*) from t1, t2 where t1.timestamp_ns = t2.b;
 
@@ -198,6 +211,5 @@ create table t1 as select * from values ('110010'::BIT), ('110'::BIT), ('1101101
 statement ok
 create table t2 as select * from values ('11001010110'::enum_bits), ('110'::enum_bits), ('0101001010101'::enum_bits), ('some enum val that cannot be cast to bit'::enum_bits) t(b);
 
-# serened compares a BIT with an enum through the enum type too, so nothing fails (https://github.com/serenedb/serenedb/issues/3762)
 statement ok
 select count(*) from t1, t2 where t1.a = t2.b;

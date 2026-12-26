@@ -43,11 +43,10 @@ statement ok
 insert into pet values ('Oogie','happy'), ('Wilbur', 'quackity-quack'), ('Chorizo', NULL), ('Vacilo', 'beaming')
 
 # String Comparison
-# serened compares two enum types in the left one's order, and a label it lacks compares as NULL (https://github.com/serenedb/serenedb/issues/3761)
 query
 select person.name, pet.name from person inner join pet on (person.current_mood > pet.current_mood) where person.name = 'Pedro'
 ----
-Pedro	Wilbur
+Pedro	Vacilo
 
 # This actually performs the optimized comparison since they are both ENUMs but of different types.
 
@@ -76,15 +75,22 @@ Hannes	Wilbur
 Pedro	Oogie
 
 #SET Operations (e.g. SELECT enum_one UNION ALL SELECT enum_two)
-# serened gives the union the first enum's type, which lacks beaming (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+query rowsort
 SELECT person.current_mood
 FROM person
 UNION ALL
 SELECT pet.current_mood
 FROM pet
 ----
-db error: ERROR: Type pet_mood with value beaming can't be cast to the destination type mood when casting from source column current_mood
+NULL
+NULL
+beaming
+happy
+happy
+ok
+quackity-quack
+quackity-quack
+sad
 
 
 statement ok
@@ -110,11 +116,13 @@ Pedro	Oogie	happy	happy
 Tim	Chorizo	ok	NULL
 
 #CASE expressions (e.g. SELECT CASE WHEN cond THEN enum_one ELSE enum_two END
-# serened gives the CASE the type of pet_mood, which lacks ok (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+query rowsort
 SELECT CASE WHEN person_name = 'Tim' THEN person_mood ELSE pet_mood END FROM person_pet_den
 ----
-db error: ERROR: Type mood with value ok can't be cast to the destination type pet_mood when casting from source column person_mood
+beaming
+happy
+ok
+quackity-quack
 
 
 #IN clause (e.g. SELECT enum_one IN (enum_two, enum_one, ....))
@@ -126,38 +134,39 @@ f
 f
 t
 
-# serened casts the value to the left enum's type, which lacks beaming (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+query rowsort
 SELECT person_mood in ('beaming'::pet_mood) FROM person_pet_den
 ----
-db error: ERROR: Type pet_mood with value beaming can't be cast to the destination type mood
+f
+f
+f
+f
 
 
 # LISTS (e.g. SELECT [enum_one, enum_two])
-# serened gives the list the first enum's type, which lacks beaming (https://github.com/serenedb/serenedb/issues/3761)
-statement error
+query rowsort
 SELECT [person_mood, pet_mood] FROM person_pet_den
 ----
-db error: ERROR: Type pet_mood with value beaming can't be cast to the destination type mood when casting from source column pet_mood
+{happy,happy}
+{ok,NULL}
+{quackity-quack,quackity-quack}
+{sad,beaming}
 
 
 # Comparison in the SELECT clause
-# serened compares two enum types through the left one, so beaming, which mood lacks, compares as NULL (https://github.com/serenedb/serenedb/issues/3761)
 query rowsort
 SELECT person_mood == pet_mood FROM person_pet_den
 ----
 NULL
-NULL
+f
 t
 t
 
 # Tests in the WHERE clause where null-ness matters
-# as above
 # ORDER BY: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
 SELECT * FROM person_pet_den WHERE (person_mood == pet_mood) IS NULL ORDER BY person_name
 ----
-Diego	Vacilo	sad	beaming
 Tim	Chorizo	ok	NULL
 
 # Explicit casts from one enum to another
@@ -216,12 +225,11 @@ CREATE TABLE test (
 statement ok
 insert into test values ('happy', 'rich'), ('ok', 'poor')
 
-# serened compares two enum types through the left one, and mood has no label of wealth, so each comparison is NULL (https://github.com/serenedb/serenedb/issues/3761)
 query rowsort
 SELECT a = b  FROM test
 ----
-NULL
-NULL
+f
+f
 
 # Repeat test with where clause
 query
@@ -232,11 +240,8 @@ statement ok
 insert into test values (NULL, 'very super rich')
 
 # Repeat test with where clause
-# as above
 # ORDER BY: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
 SELECT * FROM test where (a = b) is NULL ORDER BY a, b
 ----
-happy	rich
-ok	poor
 NULL	very super rich

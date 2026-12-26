@@ -811,8 +811,8 @@ void FoldStructuredConstants(duckdb::ClientContext& context,
   duckdb::ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
       FoldStructuredConstants(context, child);
-      constants &= child->GetExpressionClass() ==
-                   duckdb::ExpressionClass::BOUND_CONSTANT;
+      constants &=
+        child->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT;
     });
   if (is_value && constants && expr->IsFoldable()) {
     duckdb::ExpressionExecutor::EvaluateScalar(context, *expr);

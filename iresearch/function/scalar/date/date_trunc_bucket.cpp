@@ -600,11 +600,12 @@ struct StrfTimeInspector : public StrfTimeFormat {
           break;
         case StrTimeSpecifier::YEAR_DECIMAL:
         case StrTimeSpecifier::YEAR_ISO:
-          label.AddNumber(false);
+          label.AddFreeNumber();
           break;
         default:
-          label.AddNumber(
-            !absl::c_linear_search(var_length_specifiers, specifiers[i]));
+          if (absl::c_linear_search(var_length_specifiers, specifiers[i])) {
+            label.AddFreeNumber();
+          }
       }
     }
     label.AddConstant(literals.back());
@@ -643,9 +644,9 @@ void LabelText::AddConstant(std::string_view text) {
 
 void LabelText::AddName() { _follows_free_number = false; }
 
-void LabelText::AddNumber(bool has_fixed_width) {
-  _reads_one_way &= has_fixed_width || !_follows_free_number;
-  _follows_free_number |= !has_fixed_width;
+void LabelText::AddFreeNumber() {
+  _reads_one_way &= !_follows_free_number;
+  _follows_free_number = true;
 }
 
 void DateCoordinates::Raise(Level level) {

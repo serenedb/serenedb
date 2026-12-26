@@ -1077,9 +1077,13 @@ bool PartFunctionSpecifier(std::string_view name, DatePartSpecifier& part) {
   return TryGetDatePartSpecifier(name, part);
 }
 
-bool HasOneDigit(DatePartSpecifier part) {
-  return part == DatePartSpecifier::QUARTER || part == DatePartSpecifier::DOW ||
-         part == DatePartSpecifier::ISODOW;
+void AddPart(LabelText& label, DatePartSpecifier part) {
+  const bool has_one_digit = part == DatePartSpecifier::QUARTER ||
+                             part == DatePartSpecifier::DOW ||
+                             part == DatePartSpecifier::ISODOW;
+  if (!has_one_digit) {
+    label.AddFreeNumber();
+  }
 }
 
 bool AddLabelPart(const Folder& folder, Expression& part_expr,
@@ -1124,13 +1128,13 @@ bool AddLabelPart(const Folder& folder, Expression& part_expr,
         !coordinates.AddPart(part)) {
       return false;
     }
-    label.AddNumber(HasOneDigit(part));
+    AddPart(label, part);
     input = children[1].get();
   } else if (children.size() == 1 && PartFunctionSpecifier(name, part)) {
     if (!coordinates.AddPart(part)) {
       return false;
     }
-    label.AddNumber(HasOneDigit(part));
+    AddPart(label, part);
     input = children[0].get();
   } else {
     return false;

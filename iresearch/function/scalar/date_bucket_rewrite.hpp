@@ -174,7 +174,7 @@ class LabelText {
  public:
   void AddConstant(std::string_view text);
   void AddName();
-  void AddNumber(bool has_fixed_width);
+  void AddFreeNumber();
 
   bool ReadsOneWay() const { return _reads_one_way; }
 

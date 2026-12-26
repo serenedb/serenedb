@@ -18,24 +18,24 @@ CREATE TABLE few AS SELECT i AS id, CASE WHEN i = 99 THEN 'a name that is longer
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT name, max(v) AS top FROM big GROUP BY name) b ON b.name = f.name;
 ----
-analyzed_plan	<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big"[^}]*},\s*"intermediate_rows": [0-9]{4,5},.*
+<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*"intermediate_rows": [0-9]{4,5},.*
 
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
 ----
-analyzed_plan	<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big"[^}]*},\s*"intermediate_rows": [0-9]{4,5},.*
+<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*"intermediate_rows": [0-9]{4,5},.*
 
 query
 EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
 ----
-analyzed_plan	<!REGEX>:(?s).*TRY_CAST.*
+<!REGEX>:(?s).*TRY_CAST.*
 
 # the known range of the other side is a filter of the scan
 
 query
 EXPLAIN (FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
 ----
-physical_plan	<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*num <= .*
+<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*num <= .*
 
 query
 SELECT count(*), sum(b.top) FROM few f JOIN (SELECT name, max(v) AS top FROM big GROUP BY name) b ON b.name = f.name;

@@ -41,6 +41,8 @@ QUERY PLAN
 PROJECTION (est=400) Projections: id, name
   HASH_JOIN (est=400) Join Type: RIGHT; Conditions: ref IS NOT DISTINCT FROM ref
     IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <=13993}
     IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref
       Index Filter:
         Granular Range {Field: id(numeric); Range: <5}
@@ -138,6 +140,8 @@ QUERY PLAN
 PROJECTION (est=2000) Projections: id, (id * grp), (sum(v) * CAST(id AS HUGEINT))
   HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: ref IS NOT DISTINCT FROM ref
     IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <=13993}
     HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
       PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: sum_no_overflow(#1)
         IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
@@ -227,6 +231,8 @@ PROJECTION (est=200000) Projections: id, CASE  WHEN ((#0 IS NULL)) THEN (CAST(na
   HASH_JOIN (est=200000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
     PROJECTION (est=200000) Projections: "TRY(\\"row\\"(CAST(name AS DATE))), name, grp"
       IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+        Index Filter:
+          Granular Range {Field: id(numeric); Range: <=9}
     IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
 
 
@@ -291,9 +297,9 @@ CTE (est=2000) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: 
       PROJECTION (est=1000) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, s
         CROSS_PRODUCT
           HASH_JOIN (est=1000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM s
-            HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: count_star()
-              PROJECTION (est=2000000) Projections: s
-                HASH_JOIN (est=2000000) Join Type: INNER; Conditions: grp = struct_extract(s, 'grp'), name != CAST(s AS VARCHAR)
+            HASH_GROUP_BY (est=2000) Groups: #0; Aggregates: count_star()
+              PROJECTION (est=1259921) Projections: s
+                HASH_JOIN (est=1259921) Join Type: INNER; Conditions: grp = struct_extract(s, 'grp'), name != CAST(s AS VARCHAR)
                   IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, name
                   CTE_SCAN (est=1000) CTE Index: 15
             CTE_SCAN (est=1000) CTE Index: 15
@@ -416,10 +422,10 @@ QUERY PLAN
 CTE (est=40000) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=40000) Table: sj_plain; Projections: id; Column Filter: (id < 100)
   HASH_JOIN (est=40000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
-    CTE_SCAN (est=40000) CTE Index: 16
-    HASH_JOIN (est=36253) Join Type: SEMI; Conditions: id = id
+    CTE_SCAN (est=101) CTE Index: 16
+    HASH_JOIN (est=101) Join Type: SEMI; Conditions: id = id
       IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id; Column Filter: (id <= 100)
-      CTE_SCAN (est=40000) CTE Index: 16
+      CTE_SCAN (est=101) CTE Index: 16
 
 
 query
@@ -428,7 +434,7 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT i.name FROM sj_plain i WHERE i.id 
 QUERY PLAN
 HASH_JOIN (est=40000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
   IRESEARCH_SCAN (est=40000) Table: sj_plain; Projections: id; Column Filter: (id >= 100)
-  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id; Column Filter: (id >= 100)
 
 
 
@@ -554,7 +560,7 @@ QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 3
   HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
-    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id; Column Filter: (id <= 13993)
 
 
 query
@@ -839,7 +845,7 @@ QUERY PLAN
 PROJECTION (est=400) Projections: id, v
   HASH_JOIN (est=400) Join Type: INNER; Conditions: ref IS NOT DISTINCT FROM ref
     HASH_GROUP_BY (est=168679) Groups: #0, #1
-      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
     IRESEARCH_SCAN (est=400) Table: sj_few; Projections: ref, id
       Index Filter:
         Granular Range {Field: id(numeric); Range: >100}
@@ -965,6 +971,8 @@ PROJECTION (est=200000) Projections: id, CASE  WHEN (#2) THEN (CASE  WHEN ((#0 I
   HASH_JOIN (est=200000) Join Type: RIGHT; Conditions: ref IS NOT DISTINCT FROM ref
     PROJECTION (est=200000) Projections: "TRY(\\"row\\"(regexp_replace(name, CAST(ref AS VARCHAR), ''))), name, true, ref"
       IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+        Index Filter:
+          Granular Range {Field: id(numeric); Range: <=13993}
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
 
 

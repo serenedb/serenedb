@@ -774,7 +774,8 @@ class SubqueryJoinOptimizer::OuterRows {
       binder(parent.optimizer.binder),
       outputs(join.GetColumnBindings()),
       columns(join.children[0]->GetColumnBindings()),
-      rows(join.children[0]->EstimateCardinality(parent.optimizer.context)),
+      rows(RelationStatisticsHelper::EstimateRowsKept(
+        *join.children[0], parent.optimizer.context)),
       result_rows(join.EstimateCardinality(parent.optimizer.context)),
       cte_index(binder.GenerateTableIndex()),
       names(AggregateRewriteHelper::GenerateColumnNames("__correlated_column",

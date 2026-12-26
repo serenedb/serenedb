@@ -611,11 +611,11 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       HASH_JOIN (est=2000) Join Type: SEMI; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
         FILTER (est=10000) Expression: (k <= 250)
           CTE_SCAN (est=10000) CTE Index: 18
-        PROJECTION (est=1999) Projections: #1, #2, #3
-          FILTER (est=1999) Expression: (count_star() > 5)
-            HASH_GROUP_BY (est=9999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Having: count_star() > 5
-              PROJECTION (est=10000) Projections: k, v, k, name
-                HASH_JOIN (est=10000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name = name, v < v
+        PROJECTION (est=999) Projections: #1, #2, #3
+          FILTER (est=999) Expression: (count_star() > 5)
+            HASH_GROUP_BY (est=4999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Having: count_star() > 5
+              PROJECTION (est=5000) Projections: k, v, k, name
+                HASH_JOIN (est=5000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name = name, v < v
                   IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (k < 250)
                   HASH_GROUP_BY (est=5000) Groups: #0, #1, #2
                     PROJECTION (est=10000) Projections: #[0.3], #[0.2], #[0.1]

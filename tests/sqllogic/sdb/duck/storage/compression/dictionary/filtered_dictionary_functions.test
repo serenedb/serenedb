@@ -34,4 +34,4 @@ word 1032	20	970640
 statement error
 SELECT sum(number::INTEGER) FROM words WHERE v > 90;
 ----
-none
+db error: ERROR: Could not convert string 'none' to INT32 when casting from source column number

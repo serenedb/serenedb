@@ -128,10 +128,9 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
         chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
-      // optimization If it's greater, we only do the optimization if the chunk
-      // is more than 50% full, or once the emptier chunks of this dictionary
-      // have had as many rows as it has entries This protects the optimization
-      // against selective filters
+      // optimization. If it's greater, we only do it if the chunk is more than
+      // 50% full, or once the emptier chunks of this dictionary have had as
+      // many rows as it has entries. This protects against selective filters.
       if (sparse_dictionary_id != input_dictionary_id) {
         sparse_dictionary_id = input_dictionary_id;
         sparse_dictionary_rows = 0;

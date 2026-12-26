@@ -60,6 +60,8 @@ class SubqueryExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
+  void VerifyChild(const Deserializer& deserializer) const;
+
   //! The subquery type
   SubqueryType subquery_type;
   //! The comparison type of the child expression with the subquery (in case of

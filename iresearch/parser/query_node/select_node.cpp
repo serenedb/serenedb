@@ -11,9 +11,11 @@
 
 #include "iresearch/parser/query_node/select_node.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 
@@ -176,6 +178,16 @@ std::unique_ptr<QueryNode> SelectNode::Copy() const {
   result->sample = sample ? sample->Copy() : nullptr;
   this->CopyProperties(*result);
   return std::move(result);
+}
+
+void SelectNode::VerifyGroups(const Deserializer& deserializer) const {
+  const ProjectionIndex count(groups.group_expressions.size());
+  if (absl::c_any_of(groups.grouping_sets, [&](const GroupingSet& set) {
+        return !set.empty() && *set.rbegin() >= count;
+      })) {
+    deserializer.ThrowInvalid(
+      "A grouping set names a group that doesn't exist");
+  }
 }
 
 }  // namespace duckdb

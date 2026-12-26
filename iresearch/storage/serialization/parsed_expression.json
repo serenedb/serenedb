@@ -591,7 +591,8 @@
         "serialize_skip": true,
         "hash_skip": true
       }
-    ]
+    ],
+    "verify": "VerifyChild"
   },
   {
     "class": "WindowExpression",
@@ -733,7 +734,8 @@
           "function_name"
         ]
       }
-    ]
+    ],
+    "verify": "VerifyOffsets"
   },
   {
     "class": "TypeExpression",

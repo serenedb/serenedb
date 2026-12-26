@@ -18,7 +18,6 @@
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 
@@ -199,19 +198,11 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
   result.reserve(statements->size);
 
   for (auto& stmt_json : statements->Elements()) {
-    JsonDeserializer deserializer(&stmt_json);
-    auto stmt = SelectStatement::Deserialize(deserializer);
-    if (!stmt->node) {
+    if (!stmt_json.Get("node")) {
       throw ParserException("Error parsing json: no select node found in json");
     }
-    ParsedExpressionIterator::EnumerateQueryNodeChildren(
-      *stmt->node, [](std::unique_ptr<ParsedExpression>& child) {
-        if (!child) {
-          throw ParserException(
-            "Error parsing json: null expression found in json");
-        }
-      });
-    result.push_back(std::move(stmt));
+    JsonDeserializer deserializer(&stmt_json);
+    result.push_back(SelectStatement::Deserialize(deserializer));
   }
 
   return result;

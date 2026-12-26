@@ -337,9 +337,9 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
   Deserializer& deserializer) {
   auto values_count = deserializer.ReadProperty<idx_t>(200, "values_count");
   if (values_count > std::numeric_limits<uint32_t>::max()) {
-    throw SerializationException(
-      "Corrupted enum: enum size %llu exceeds maximum %llu", values_count,
-      static_cast<idx_t>(std::numeric_limits<uint32_t>::max()));
+    deserializer.ThrowInvalid(
+      absl::StrCat("Corrupted enum: enum size ", values_count,
+                   " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
   auto enum_internal_type = EnumTypeInfo::DictType(values_count);
   switch (enum_internal_type) {

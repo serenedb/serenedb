@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/str_cat.h>
 
 #include <functional>
 #include <memory>
@@ -94,6 +96,10 @@ class Deserializer {
   };
 
  public:
+  [[noreturn]] virtual void ThrowInvalid(const std::string& error) const {
+    throw SerializationException(error);
+  }
+
   virtual bool CanDeserializeProperty(const field_id_t field_id,
                                       const char* tag) = 0;
 
@@ -127,6 +133,37 @@ class Deserializer {
     auto ret = self.template Read<T>();
     self.OnOptionalPropertyEnd(true);
     return ret;
+  }
+
+  template<typename T>
+  inline T ReadRequiredProperty(this auto& self, const field_id_t field_id,
+                                const char* tag) {
+    auto ret = self.template ReadPropertyWithDefault<T>(field_id, tag);
+    self.RequirePart(tag, IsComplete(ret));
+    return ret;
+  }
+
+  template<typename T>
+  inline void ReadRequiredProperty(this auto& self, const field_id_t field_id,
+                                   const char* tag, T& ret) {
+    ret = self.template ReadRequiredProperty<T>(field_id, tag);
+  }
+
+  void RequirePart(const char* tag, bool present) const {
+    if (!present) {
+      ThrowInvalid(absl::StrCat("Required part '", tag, "' is missing"));
+    }
+  }
+
+  template<typename DERIVED, typename BASE>
+  std::unique_ptr<DERIVED> CastProperty(const char* tag,
+                                        std::unique_ptr<BASE> value) const {
+    auto* derived = dynamic_cast<DERIVED*>(value.get());
+    if (value && !derived) {
+      ThrowInvalid(absl::StrCat("Property '", tag, "' has an unexpected type"));
+    }
+    value.release();
+    return std::unique_ptr<DERIVED>(derived);
   }
 
   template<typename T>
@@ -272,6 +309,19 @@ class Deserializer {
   }
 
  private:
+  template<typename T>
+  static bool IsComplete(const T& value) {
+    if constexpr (is_unique_ptr<T>::value) {
+      return value != nullptr;
+    } else if constexpr (requires { value.begin()->second; }) {
+      return absl::c_all_of(
+        value, [](const auto& entry) { return IsComplete(entry.second); });
+    } else {
+      return absl::c_all_of(
+        value, [](const auto& element) { return IsComplete(element); });
+    }
+  }
+
   // Deserialize anything implementing a Deserialize method
   template<typename T = void>
   inline typename std::enable_if<has_deserialize<T>::value, T>::type Read(

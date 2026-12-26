@@ -22,10 +22,34 @@
 
 #include <memory>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
+namespace {
+
+bool HasOffset(WindowBoundary boundary) {
+  switch (boundary) {
+    using enum WindowBoundary;
+    case EXPR_PRECEDING_ROWS:
+    case EXPR_PRECEDING_RANGE:
+    case EXPR_PRECEDING_GROUPS:
+    case EXPR_FOLLOWING_ROWS:
+    case EXPR_FOLLOWING_RANGE:
+    case EXPR_FOLLOWING_GROUPS:
+      return true;
+    case INVALID:
+    case UNBOUNDED_PRECEDING:
+    case UNBOUNDED_FOLLOWING:
+    case CURRENT_ROW_RANGE:
+    case CURRENT_ROW_ROWS:
+    case CURRENT_ROW_GROUPS:
+      return false;
+  }
+}
+
+}  // namespace
 
 WindowExpression::WindowExpression()
   : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW} {
@@ -56,6 +80,11 @@ std::string WindowExpression::ToString() const {
   return ToString<WindowExpression>(*this, IsBuiltin()
                                              ? qualified_name.ToBuiltinString()
                                              : qualified_name.ToString());
+}
+
+void WindowExpression::VerifyOffsets(const Deserializer& deserializer) const {
+  deserializer.RequirePart("start_expr", start_expr || !HasOffset(start));
+  deserializer.RequirePart("end_expr", end_expr || !HasOffset(end));
 }
 
 }  // namespace duckdb

@@ -11,9 +11,11 @@
 
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 
@@ -21,6 +23,14 @@ namespace duckdb {
 
 SetOperationNode::SetOperationNode()
   : QueryNode(QueryNodeType::SET_OPERATION_NODE) {}
+
+SetOperationNode::SetOperationNode(
+  SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children,
+  bool setop_all)
+  : QueryNode(QueryNodeType::SET_OPERATION_NODE),
+    setop_type(setop_type),
+    setop_all(setop_all),
+    children(std::move(children)) {}
 
 std::string SetOperationNode::ToString() const {
   const auto keyword = [&]() -> std::string_view {
@@ -83,21 +93,13 @@ std::unique_ptr<QueryNode> SetOperationNode::Copy() const {
   return std::move(result);
 }
 
-SetOperationNode::SetOperationNode(
-  SetOperationType setop_type,
-  std::vector<std::unique_ptr<QueryNode>> children_p, bool setop_all)
-  : QueryNode(QueryNodeType::SET_OPERATION_NODE),
-    setop_type(setop_type),
-    setop_all(setop_all),
-    children(std::move(children_p)) {
+void SetOperationNode::VerifyChildren(const Deserializer& deserializer) const {
   if (children.size() < 2) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "SetOperationNode must have at least two children");
   }
-  for (auto& child : children) {
-    if (!child) {
-      throw SerializationException("SetOperationNode children cannot be NULL");
-    }
+  if (absl::c_linear_search(children, nullptr)) {
+    deserializer.ThrowInvalid("SetOperationNode children cannot be NULL");
   }
 }
 

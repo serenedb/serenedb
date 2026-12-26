@@ -63,7 +63,7 @@ class OperatorExpression : public ParsedExpression {
  private:
   OperatorExpression();
 
-  void VerifyChildCount() const;
+  void VerifyChildCount(const Deserializer& deserializer) const;
 
  public:
   template<typename T>

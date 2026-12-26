@@ -16,6 +16,7 @@
 
 #include <array>
 
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
@@ -36,6 +37,17 @@ static bool JoinTypeUsesStandardSyntax(JoinType type) {
       return true;
     default:
       return false;
+  }
+}
+
+void JoinRef::VerifyKind(const Deserializer& deserializer) const {
+  deserializer.RequirePart(
+    "ranking_expression",
+    ref_type != JoinRefType::NEAREST || ranking_expression);
+  if (ref_type != JoinRefType::REGULAR && !JoinTypeUsesStandardSyntax(type)) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("A join can't be both ", magic_enum::enum_name(ref_type),
+                   " and ", magic_enum::enum_name(type)));
   }
 }
 

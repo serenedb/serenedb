@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
@@ -45,6 +46,11 @@ std::string SubqueryExpression::ToString() const {
     default:
       throw InternalException("Unrecognized type for subquery");
   }
+}
+
+void SubqueryExpression::VerifyChild(const Deserializer& deserializer) const {
+  deserializer.RequirePart("child",
+                           child || subquery_type != SubqueryType::ANY);
 }
 
 }  // namespace duckdb

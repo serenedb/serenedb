@@ -362,7 +362,8 @@
       {
         "id": 104,
         "name": "subquery",
-        "type": "QueryNode*"
+        "type": "QueryNode*",
+        "nullable": true
       }
     ],
     "pointer_type": "none"
@@ -379,7 +380,8 @@
         "id": 101,
         "name": "star_expr",
         "type": "ParsedExpression*",
-        "property": "expr"
+        "property": "expr",
+        "nullable": true
       },
       {
         "id": 102,

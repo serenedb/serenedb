@@ -1,0 +1,128 @@
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT a IS NULL'), '$.statements[0].node.select_list[0].children', '[]'));
+----
+db error: ERROR: Operator IS_NULL can't have 0 operands
+
+
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT 1 UNION SELECT 2'), '$.statements[0].node.children[0]', 'null'));
+----
+db error: ERROR: SetOperationNode children cannot be NULL
+
+
+statement error
+SELECT json_deserialize_sql(json_remove(json_serialize_sql('SELECT 1 UNION SELECT 2'), '$.statements[0].node.children[0]'));
+----
+db error: ERROR: SetOperationNode must have at least two children
+
+
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[{"key":"c","value":{"query":{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["x"]}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}},"materialized":"CTE_MATERIALIZE_DEFAULT"}}]},"select_list":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["x"]}],"from_table":{"type":"BASE_TABLE","table_name":"c"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+db error: ERROR: Required part 'query_node' is missing
+
+
+statement error
+PRAGMA json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","child":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["x"]},"cast_type":{"id":"VARCHAR"}}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+db error: ERROR: Required part 'type_expr' is missing
+
+
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT a GROUP BY a'), '$.statements[0].node.group_sets[0][0]', '7'));
+----
+db error: ERROR: A grouping set names a group that doesn't exist
+
+
+statement error
+SELECT json_deserialize_sql(json_remove(json_serialize_sql('SELECT a GROUP BY a'), '$.statements[0].node.group_expressions'));
+----
+db error: ERROR: A grouping set names a group that doesn't exist
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_set(json_serialize_sql('SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT (sum(a) FOR b IN (1, 2))'), '$.statements[0].node.from_table.pivots', '[]'));
+----
+db error: ERROR: Required part 'pivots' is missing
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_set(json_serialize_sql('SELECT * FROM (VALUES (1))'), '$.statements[0].node.from_table.subquery.node.from_table.values', '[]'));
+----
+db error: ERROR: Required part 'values' is missing
+
+
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT a::INT'), '$.statements[0].node.select_list[0].type_expr', '{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":0,"literal":{"kind":"INTEGER","text":"1"}}'));
+----
+db error: ERROR: Property 'type_expr' has an unexpected type
+
+
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT f(a)'), '$.statements[0].node.select_list[0].order_bys', '{"type":"LIMIT_MODIFIER","limit":null,"offset":null}'));
+----
+db error: ERROR: Property 'order_bys' has an unexpected type
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_set(json_serialize_sql('SELECT 1'), '$.statements[0].node.select_list[0]', 'null'));
+----
+db error: ERROR: Required part 'select_list' is missing
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_remove(json_serialize_sql('SELECT * FROM range(3) a(i) JOIN range(1, 5) b(i) NEAREST 1 BY DISTANCE abs(a.i - b.i)'), '$.statements[0].node.from_table.ranking_expression'));
+----
+db error: ERROR: Required part 'ranking_expression' is missing
+
+
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT * FROM range(3) a(i) JOIN range(1, 5) b(i) ON a.i < b.i'), '$.statements[0].node.from_table.ref_type', '"NEAREST"'));
+----
+db error: ERROR: Required part 'ranking_expression' is missing
+
+
+query
+SELECT join_type, json_deserialize_sql(json_set(json_serialize_sql('SELECT * FROM a JOIN b ON x < y'), '$.statements[0].node.from_table.join_type', to_json(join_type))) AS sql
+FROM (VALUES ('LEFT'), ('SEMI'), ('SINGLE'), ('RIGHT_ANTI')) t(join_type) ORDER BY join_type;
+----
+join_type	sql
+LEFT	SELECT * FROM (a LEFT JOIN b ON ((x < y)))
+RIGHT_ANTI	SELECT * FROM (a JOIN BY (TYPE RIGHT_ANTI) b ON ((x < y)))
+SEMI	SELECT * FROM (a SEMI JOIN b ON ((x < y)))
+SINGLE	SELECT * FROM (a JOIN BY (TYPE SINGLE) b ON ((x < y)))
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_set(json_serialize_sql('SELECT * FROM range(3) a(i) ASOF JOIN range(1, 5) b(i) ON a.i >= b.i'), '$.statements[0].node.from_table.join_type', '"SINGLE"'));
+----
+db error: ERROR: A join can't be both ASOF and SINGLE
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_set(json_serialize_sql('SELECT * FROM range(3) a(i) ASOF JOIN range(1, 5) b(i) ON a.i >= b.i'), '$.statements[0].node.from_table.join_type', '"RIGHT_SEMI"'));
+----
+db error: ERROR: A join can't be both ASOF and RIGHT_SEMI
+
+
+statement error
+SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT * FROM a NATURAL JOIN b'), '$.statements[0].node.from_table.join_type', '"MARK"'));
+----
+db error: ERROR: A join can't be both NATURAL and MARK
+
+
+query
+SELECT json_deserialize_sql(json_remove(json_serialize_sql('SELECT f(a)'), '$.statements[0].node.select_list[0].order_bys')) AS sql;
+----
+sql
+SELECT f(a)
+
+
+query
+SELECT json_deserialize_sql(json_remove(json_serialize_sql(statement), '$.statements[0].node.' || element)) AS without
+FROM (VALUES ('modifiers[0]', 'SELECT a ORDER BY a'), ('select_list[0].partitions[0]', 'SELECT sum(a) OVER (PARTITION BY b)')) t(element, statement)
+ORDER BY element;
+----
+without
+SELECT a
+SELECT sum(a) OVER ()

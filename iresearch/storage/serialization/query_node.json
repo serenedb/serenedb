@@ -36,12 +36,14 @@
       {
         "id": 201,
         "name": "from_table",
-        "type": "TableRef*"
+        "type": "TableRef*",
+        "nullable": true
       },
       {
         "id": 202,
         "name": "where_clause",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 203,
@@ -63,7 +65,8 @@
       {
         "id": 206,
         "name": "having",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 207,
@@ -73,9 +76,11 @@
       {
         "id": 208,
         "name": "qualify",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       }
-    ]
+    ],
+    "verify": "VerifyGroups"
   },
   {
     "class": "SetOperationNode",
@@ -96,14 +101,11 @@
       {
         "id": 204,
         "name": "children",
-        "type": "std::vector<QueryNode*>"
+        "type": "std::vector<QueryNode*>",
+        "nullable": true
       }
     ],
-    "constructor": [
-      "setop_type",
-      "children",
-      "setop_all"
-    ]
+    "verify": "VerifyChildren"
   },
   {
     "class": "RecursiveCTENode",
@@ -160,7 +162,8 @@
       {
         "id": 201,
         "name": "from_table",
-        "type": "TableRef*"
+        "type": "TableRef*",
+        "nullable": true
       },
       {
         "id": 202,
@@ -185,7 +188,8 @@
       {
         "id": 200,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 201,
@@ -218,7 +222,8 @@
       {
         "id": 200,
         "name": "select_statement",
-        "type": "SelectStatement*"
+        "type": "SelectStatement*",
+        "nullable": true
       },
       {
         "id": 201,
@@ -327,7 +332,8 @@
       {
         "id": 202,
         "name": "join_condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 203,

@@ -62,16 +62,16 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
     deserializer.ReadList(
       201, "values", [&](Deserializer::List& list, idx_t i) {
         if (i >= size) {
-          throw SerializationException(
-            "Corrupted enum: string value index %llu exceeds enum size %u", i,
-            size);
+          deserializer.ThrowInvalid(
+            absl::StrCat("Corrupted enum: string value index ", i,
+                         " exceeds enum size ", size));
         }
         strings[i] = list.ReadElement<std::string>();
         read_count++;
       });
     if (read_count != size) {
-      throw SerializationException(
-        "Corrupted enum: expected %u values, but found %llu", size, read_count);
+      deserializer.ThrowInvalid(absl::StrCat(
+        "Corrupted enum: expected ", size, " values, but found ", read_count));
     }
     return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
   }

@@ -1,0 +1,41 @@
+# A row needs a stored column, and a virtual one isn't stored.
+
+statement ok
+CREATE TABLE ovc_t (g INT GENERATED ALWAYS AS (1) VIRTUAL);
+
+statement error
+INSERT INTO ovc_t (g) VALUES (DEFAULT);
+----
+db error: ERROR: cannot insert into table "ovc_t" with no stored columns
+
+
+statement error
+INSERT INTO ovc_t DEFAULT VALUES;
+----
+db error: ERROR: cannot insert into table "ovc_t" with no stored columns
+
+
+statement error
+MERGE INTO ovc_t USING (SELECT 1 AS a) s ON false WHEN NOT MATCHED THEN INSERT (g) VALUES (DEFAULT);
+----
+db error: ERROR: cannot insert into table "ovc_t" with no stored columns
+
+
+query
+SELECT count(*) AS n FROM ovc_t;
+----
+n
+0
+
+statement ok
+ALTER TABLE ovc_t ADD COLUMN a INT;
+
+statement ok
+INSERT INTO ovc_t (g) VALUES (DEFAULT), (DEFAULT);
+
+query
+SELECT count(*) AS n, sum(g) AS g FROM ovc_t;
+----
+n	g
+2	2
+

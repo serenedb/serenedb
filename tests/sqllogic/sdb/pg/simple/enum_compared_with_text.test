@@ -1,0 +1,41 @@
+# A text compared with an enum is one of its labels, in the order of the enum, and
+# NULL when the enum has no such label. IN and BETWEEN compare as = and < do, and
+# an enum without a name as one with a name.
+
+statement ok
+CREATE TYPE ect_level AS ENUM ('low', 'medium', 'high');
+
+statement ok
+CREATE TABLE ect_t (id INT, level ect_level, plain ENUM('low', 'medium', 'high'), t TEXT);
+
+statement ok
+INSERT INTO ect_t VALUES (1, 'low', 'low', 'low'), (2, 'medium', 'medium', 'none'), (3, 'high', 'high', 'medium');
+
+query
+SELECT id, level IN ('low', 'none') AS among, level NOT IN ('low', 'none') AS beside, level IN ('low', 'high') AS known,
+       level = 'none' AS same, level IN (t) AS own
+FROM ect_t ORDER BY id;
+----
+
+query
+SELECT id, level BETWEEN 'low' AND 'medium' AS between_labels, level BETWEEN 'medium' AND t AS to_text, level BETWEEN 'none' AND 'high' AS from_none
+FROM ect_t ORDER BY id;
+----
+
+query
+SELECT id FROM ect_t WHERE plain >= 'medium' ORDER BY plain;
+----
+
+query
+SELECT 'high'::ENUM('low', 'medium', 'high') > 'medium' AS above, id, plain IN ('high', 'none') AS among FROM ect_t ORDER BY id;
+----
+
+# Two different enums compare as texts, so does everything beside them.
+statement ok
+CREATE TYPE ect_other AS ENUM ('high', 'low');
+
+query
+SELECT 'high'::ect_level IN ('low'::ect_other, 'high'::ect_level) AS among, 'high'::ect_level BETWEEN 'high'::ect_other AND 'low'::ect_other AS between_others,
+       'medium'::ect_level NOT IN ('low'::ect_other, 'none') AS beside;
+----
+

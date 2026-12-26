@@ -1,0 +1,30 @@
+# The array type of a type is called like it with an underscore in front, and gets
+# a number when that name is taken.
+
+statement ok
+CREATE TYPE _atn_w AS ENUM ('a');
+
+statement ok
+CREATE TYPE atn_w AS ENUM ('b');
+
+statement ok
+CREATE TYPE atn_w_1 AS ENUM ('c');
+
+statement ok
+CREATE TYPE atn_free AS ENUM ('d');
+
+query
+SELECT t.typname AS type, a.typname AS array_type FROM pg_type t JOIN pg_type a ON a.oid = t.typarray
+WHERE t.typname LIKE '%atn\_%' AND t.typtype = 'e' ORDER BY 1;
+----
+type	array_type
+_atn_w	__atn_w
+atn_free	_atn_free
+atn_w	_atn_w_1
+atn_w_1	_atn_w_1_1
+
+query
+SELECT '{b}'::atn_w[] AS w, '{c}'::atn_w_1[] AS w1, '{a}'::_atn_w[] AS under, '{d}'::_atn_free AS free;
+----
+w	w1	under	free
+{b}	{c}	{a}	{d}

@@ -1,0 +1,56 @@
+# The vectors of the system tables count from 0, and tools read them that way.
+
+statement ok
+CREATE TABLE ivz_t (a INT, b INT, c TEXT, PRIMARY KEY (b, a));
+
+query
+SELECT indkey[0] AS first, indkey[1] AS second, indkey[2] AS none, indkey[-1] AS before, indkey[indnatts - 1] AS last
+FROM pg_index WHERE indrelid = 'ivz_t'::regclass;
+----
+first	second	none	before	last
+2	1	NULL	NULL	1
+
+query
+SELECT array_lower(indkey, 1) AS low, array_upper(indkey, 1) AS high, array_length(indkey, 1) AS length
+FROM pg_index WHERE indrelid = 'ivz_t'::regclass;
+----
+low	high	length
+0	1	2
+
+query
+SELECT i AS place, indkey[i] AS attnum FROM (SELECT indkey, generate_subscripts(indkey, 1) AS i FROM pg_index WHERE indrelid = 'ivz_t'::regclass) s ORDER BY i;
+----
+place	attnum
+0	2
+1	1
+
+query
+SELECT a.attname, a.attnum = i.indkey[0] AS leads
+FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+WHERE i.indrelid = 'ivz_t'::regclass ORDER BY a.attname;
+----
+attname	leads
+a	f
+b	t
+
+query
+SELECT ('23 25'::oidvector)[0]::regtype AS first, ('23 25'::oidvector)[1]::regtype AS second, ('23 25'::oidvector)[2] AS none;
+----
+first	second	none
+integer	text	NULL
+
+# Arrays of users count from 1.
+query
+SELECT (ARRAY[5, 6])[1] AS first, (ARRAY[5, 6])[0] AS none, array_lower(ARRAY[5, 6], 1) AS low, array_upper(ARRAY[5, 6], 1) AS high,
+       array_lower(conkey, 1) AS key_low FROM pg_constraint WHERE conrelid = 'ivz_t'::regclass AND contype = 'p';
+----
+first	none	low	high	key_low
+5	NULL	1	2	1
+
+query
+SELECT generate_subscripts(ARRAY[7, 8, 9], 1) AS i, generate_subscripts(ARRAY[7, 8, 9], 1, true) AS back ORDER BY 1;
+----
+i	back
+1	3
+2	2
+3	1

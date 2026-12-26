@@ -1,0 +1,22 @@
+# Two union types become one with the members of both. A member of the same name
+# has the type that takes both.
+
+query
+SELECT u, union_tag(u) AS member FROM (
+  SELECT union_value(a := 1)::UNION(a SMALLINT, b VARCHAR) AS u
+  UNION ALL SELECT union_value(a := 100000)::UNION(a INTEGER, b VARCHAR)
+  UNION ALL SELECT union_value(b := 'x')::UNION(a SMALLINT, b VARCHAR)) t
+ORDER BY 1;
+----
+
+query
+SELECT u, union_tag(u) AS member FROM (
+  SELECT union_value(a := 1)::UNION(a INTEGER, b VARCHAR) AS u
+  UNION ALL SELECT union_value(c := 2.5)::UNION(c DOUBLE, b VARCHAR)) t
+ORDER BY 2;
+----
+
+query
+SELECT coalesce(NULL::UNION(a SMALLINT, b VARCHAR), union_value(a := 70000)::UNION(a INTEGER, b VARCHAR)) AS u;
+----
+

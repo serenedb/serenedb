@@ -1,0 +1,22 @@
+# Tables are ranked by their size with a window function.
+
+statement ok
+CREATE TABLE sfs_t (a INT);
+
+query
+SELECT relname, row_number() OVER (ORDER BY pg_total_relation_size(oid) DESC) AS place FROM pg_class WHERE relname = 'sfs_t';
+----
+relname	place
+sfs_t	1
+
+query
+SELECT relname, count(*) OVER (PARTITION BY pg_relation_size(oid) >= 0) AS n FROM pg_class WHERE relname = 'sfs_t';
+----
+relname	n
+sfs_t	1
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT pg_table_size(oid) FROM pg_class WHERE relname = 'sfs_t' ORDER BY pg_table_size(oid)) s;
+----
+n
+1

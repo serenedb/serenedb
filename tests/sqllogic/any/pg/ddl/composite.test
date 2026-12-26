@@ -585,15 +585,14 @@ statement ok
 CREATE TYPE _pudge AS (y INTEGER);
 
 
-skipif postgres
 query
 SELECT typname, typtype FROM pg_catalog.pg_type
-  WHERE typname IN ('pudge', '_pudge', '__pudge', '___pudge')
+  WHERE typname IN ('pudge', '_pudge', '__pudge', '__pudge_1')
   ORDER BY typname;
 ----
 typname	typtype
-___pudge	b
 __pudge	b
+__pudge_1	b
 _pudge	c
 pudge	c
 
@@ -614,16 +613,15 @@ statement ok
 CREATE TYPE arelav AS (x INTEGER);
 
 
-skipif postgres
 query
 SELECT typname, typtype FROM pg_catalog.pg_type
-  WHERE typname IN ('_arelav', '__arelav', 'arelav', '___arelav')
+  WHERE typname IN ('_arelav', '__arelav', 'arelav', '_arelav_1')
   ORDER BY typname;
 ----
 typname	typtype
-___arelav	b
 __arelav	b
 _arelav	c
+_arelav_1	b
 arelav	c
 
 

@@ -2870,6 +2870,36 @@ def test_portal_dropped_at_committing_sync(conn):
         conn.run_ok("drop table if exists t_pdrop")
 
 
+@pytest.mark.parametrize("extended", [False, True])
+@pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
+def test_chained_transaction_drops_the_portals_of_the_last_one(conn, end, extended):
+    def run(sql):
+        if extended:
+            return conn.run(sql)
+        conn.send("Q", _cstr(sql))
+        return conn.drain_to_ready()
+
+    assert statuses(run("BEGIN")) == ["T"]
+    conn.parse("", "SELECT * FROM generate_series(1, 5)")
+    conn.bind("chained_p", "")
+    conn.execute("chained_p", 1)
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert len(rows(m)) == 1 and "s" in types(m), (types(m), errors(m))
+    m = run(f"{end} AND CHAIN")
+    assert tags(m) == [end.encode() + b"\x00"], errors(m)
+    assert statuses(m) == ["T"]
+    conn.execute("chained_p")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert sqlstates(m) == ["34000"], (types(m), errors(m))
+    assert statuses(m) == ["E"]
+    m = run("COMMIT AND CHAIN")
+    assert tags(m) == [b"ROLLBACK\x00"], errors(m)
+    assert statuses(m) == ["T"]
+    assert statuses(run("ROLLBACK")) == ["I"]
+
+
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
 def test_implicit_block_commit_error_replaces_command_complete(conn):

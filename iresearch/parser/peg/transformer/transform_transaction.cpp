@@ -31,17 +31,22 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformBeginTransaction(
   return std::make_unique<TransactionStatement>(info);
 }
 
+bool PEGTransformerFactory::TransformChainClause(PEGTransformer&,
+                                                 const bool& no_chain) {
+  return !no_chain;
+}
+
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(
-  PEGTransformer&, const bool&, const bool&) {
-  return std::make_unique<TransactionStatement>(
-    TransactionInfo{.type = TransactionType::COMMIT});
+  PEGTransformer&, const bool&, const std::optional<bool>& chain) {
+  return std::make_unique<TransactionStatement>(TransactionInfo{
+    .type = TransactionType::COMMIT, .chain = chain.value_or(false)});
 }
 
 std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer&,
-                                                    const bool&, const bool&) {
-  return std::make_unique<TransactionStatement>(
-    TransactionInfo{.type = TransactionType::ROLLBACK});
+PEGTransformerFactory::TransformRollbackTransaction(
+  PEGTransformer&, const bool&, const std::optional<bool>& chain) {
+  return std::make_unique<TransactionStatement>(TransactionInfo{
+    .type = TransactionType::ROLLBACK, .chain = chain.value_or(false)});
 }
 
 TransactionInfo PEGTransformerFactory::TransformTransactionModes(

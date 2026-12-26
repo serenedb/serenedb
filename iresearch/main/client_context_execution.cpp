@@ -259,17 +259,27 @@ void ClientContext::BeginBlock(const TransactionInfo& info) {
   _session->SetAutoCommit(false);
 }
 
-void ClientContext::EndBlock(bool commit) {
+void ClientContext::EndBlock(const TransactionInfo& info) {
+  const bool commit = info.type == TransactionType::COMMIT;
   if (_session->AutoCommit() || _session->InImplicitBlock()) {
+    if (info.chain) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+                      ERR_MSG(commit ? "COMMIT" : "ROLLBACK",
+                              " AND CHAIN can only be used in transaction "
+                              "blocks"));
+    }
     WarnUser("there is no transaction in progress",
              ERRCODE_NO_ACTIVE_SQL_TRANSACTION);
   }
   if (!commit || _session->Aborted()) {
     _session->Rollback(*this);
-    return;
+  } else {
+    _session->Commit(*this);
+    SuppressInterrupts();
   }
-  _session->Commit(*this);
-  SuppressInterrupts();
+  if (info.chain) {
+    _session->Chain(*this);
+  }
 }
 
 void ClientContext::ExecuteTransaction(const TransactionInfo& info) {
@@ -277,9 +287,8 @@ void ClientContext::ExecuteTransaction(const TransactionInfo& info) {
     case TransactionType::BEGIN_TRANSACTION:
       return BeginBlock(info);
     case TransactionType::COMMIT:
-      return EndBlock(/*commit=*/true);
     case TransactionType::ROLLBACK:
-      return EndBlock(/*commit=*/false);
+      return EndBlock(info);
     case TransactionType::INVALID:
       SDB_UNREACHABLE();
   }

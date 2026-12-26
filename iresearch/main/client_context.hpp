@@ -335,7 +335,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   const SQLStatement& ExecutedBy(const SQLStatement& statement) const;
   void EnsureTransaction();
   void BeginBlock(const TransactionInfo& info);
-  void EndBlock(bool commit);
+  void EndBlock(const TransactionInfo& info);
   void ExecuteTransaction(const TransactionInfo& info);
   void EndTransaction(QueryEnd end);
 

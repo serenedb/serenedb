@@ -21,12 +21,6 @@ RepeatableRead <- 'REPEATABLE' 'READ'
 Serializable <- 'SERIALIZABLE'
 AbortOrRollback <- 'ABORT' / 'ROLLBACK'
 CommitOrEnd <- 'COMMIT' / 'END'
-# PG: COMMIT/ROLLBACK [WORK | TRANSACTION] AND [NO] CHAIN. AND CHAIN should
-# immediately re-enter a new transaction with the same characteristics. We
-# parse-accept the keywords -- serenedb commits/rollbacks happily without
-# re-opening; the subsequent commit/rollback on the empty session merely
-# warns "no transaction is active" (matches PG semantics for callers that
-# don't rely on the chained txn).
 ChainClause <- 'AND' NoChain? 'CHAIN'
 NoChain <- 'NO'
 DeferrableClause <- NotDeferrable / Deferrable

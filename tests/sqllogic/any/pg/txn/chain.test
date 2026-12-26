@@ -1,15 +1,10 @@
-# ----------------------------------------------------------------------
-# PG-compat: COMMIT/ROLLBACK AND [NO] CHAIN. CHAIN immediately opens a new
-# transaction with the same characteristics; NO CHAIN is the default
-# behaviour, just makes it explicit.
-#
-# Drivers using EF Core / Hibernate / pgbouncer sometimes emit AND CHAIN
-# to keep transaction characteristics across the commit boundary.
-# ----------------------------------------------------------------------
+show-column-names false
 
-# Outside any txn: COMMIT/ROLLBACK [AND NO CHAIN] silently warn-and-noop in
-# PG. AND CHAIN outside a txn errors -- there's no characteristic state to
-# carry over.
+
+statement ok
+CREATE TABLE chain_rows (a INT);
+
+
 statement ok
 COMMIT AND NO CHAIN;
 
@@ -18,37 +13,58 @@ statement ok
 ROLLBACK AND NO CHAIN;
 
 
-# COMMIT AND CHAIN: commits the current txn, immediately re-enters a new one.
+statement error
+COMMIT AND CHAIN;
+----
+db error: ERROR: COMMIT AND CHAIN can only be used in transaction blocks
+
+
+statement error
+ROLLBACK AND CHAIN;
+----
+db error: ERROR: ROLLBACK AND CHAIN can only be used in transaction blocks
+
+
 statement ok
 BEGIN;
+
+
+statement ok
+INSERT INTO chain_rows VALUES (1);
 
 
 statement ok
 COMMIT AND CHAIN;
 
 
-# We should still be inside a (new) transaction; verify by COMMIT'ing it.
 statement ok
-COMMIT;
+INSERT INTO chain_rows VALUES (2);
 
 
-# ROLLBACK AND CHAIN: rolls back the current txn, re-enters a new one.
+statement ok
+ROLLBACK;
+
+
+query
+SELECT a FROM chain_rows ORDER BY a;
+----
+1
+
+
 statement ok
 BEGIN;
+
+
+statement ok
+INSERT INTO chain_rows VALUES (3);
 
 
 statement ok
 ROLLBACK AND CHAIN;
 
 
-# Still inside a (new, rolled-back-then-opened) txn.
 statement ok
-ROLLBACK;
-
-
-# WORK / TRANSACTION are accepted noise keywords on both COMMIT and ROLLBACK.
-statement ok
-BEGIN;
+INSERT INTO chain_rows VALUES (4);
 
 
 statement ok
@@ -56,8 +72,149 @@ COMMIT WORK AND CHAIN;
 
 
 statement ok
+INSERT INTO chain_rows VALUES (5);
+
+
+statement ok
 ROLLBACK TRANSACTION AND CHAIN;
 
 
 statement ok
+INSERT INTO chain_rows VALUES (6);
+
+
+statement ok
+END AND CHAIN;
+
+
+statement ok
+INSERT INTO chain_rows VALUES (7);
+
+
+statement ok
+ABORT;
+
+
+query
+SELECT a FROM chain_rows ORDER BY a;
+----
+1
+4
+6
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+COMMIT AND NO CHAIN;
+
+
+statement ok
+INSERT INTO chain_rows VALUES (8);
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT a FROM chain_rows ORDER BY a;
+----
+1
+4
+6
+8
+
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+
+statement ok
+COMMIT AND CHAIN;
+
+
+query
+SHOW transaction_isolation;
+----
+repeatable read
+
+
+statement error
+INSERT INTO chain_rows VALUES (9);
+----
+<REGEX>:.*(cannot execute INSERT in a read-only transaction|Cannot write to database .* - transaction is launched in read-only mode).*
+
+
+statement ok
+ROLLBACK AND CHAIN;
+
+
+statement error
+INSERT INTO chain_rows VALUES (10);
+----
+<REGEX>:.*(cannot execute INSERT in a read-only transaction|Cannot write to database .* - transaction is launched in read-only mode).*
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+
+statement ok
+ROLLBACK AND CHAIN;
+
+
+query
+SHOW transaction_isolation;
+----
+read committed
+
+
+statement ok
 COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO chain_rows VALUES (11);
+
+
+statement error
+SELECT 'x'::INT;
+----
+<REGEX>:.*(invalid input syntax for type integer: "x"|Could not convert string 'x' to INT32).*
+
+
+statement ok
+COMMIT AND CHAIN;
+
+
+statement ok
+INSERT INTO chain_rows VALUES (12);
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT a FROM chain_rows ORDER BY a;
+----
+1
+4
+6
+8
+12
+
+
+statement ok
+DROP TABLE chain_rows;

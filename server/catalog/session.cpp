@@ -175,6 +175,12 @@ void Session::Rollback(duckdb::ClientContext& context) noexcept {
   _aborted = false;
 }
 
+void Session::Chain(duckdb::ClientContext& context) {
+  Begin(context, _ended.isolation, _ended.read_only)
+    .SetDeferrable(_ended.deferrable);
+  SetAutoCommit(false);
+}
+
 void Session::Abort(duckdb::ClientContext& context) noexcept {
   EndTransaction(context, false);
   _aborted = !_auto_commit;
@@ -185,6 +191,7 @@ void Session::EndTransaction(duckdb::ClientContext& context,
   if (!_transaction) {
     return;
   }
+  _ended = _transaction->Modes();
   _transaction->Rollback();
   _transaction.reset();
   auto back = committed ? std::exchange(_after_commit, std::nullopt)

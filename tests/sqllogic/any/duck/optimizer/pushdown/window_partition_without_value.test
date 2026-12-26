@@ -1,0 +1,23 @@
+# A filter on d becomes one on year(d) below the window. year() has no value for an infinite date, which stays all the same.
+statement ok
+CREATE TABLE wpwv_t (id INTEGER, d DATE, ts TIMESTAMP, x DOUBLE);
+
+
+statement ok
+INSERT INTO wpwv_t VALUES (1, '-infinity', '-infinity', -4), (2, '1990-05-01', '1990-05-01', 4), (3, '1998-05-01', '1998-05-01', 9), (4, NULL, NULL, NULL), (5, 'infinity', 'infinity', 'infinity'), (6, '1990-07-01', '1990-07-01', 4);
+
+
+foreach part year isoyear decade century millennium epoch
+
+
+query
+SELECT id, n FROM (SELECT *, count(*) OVER (PARTITION BY ${part}(d)) AS n FROM wpwv_t) w WHERE d < DATE '1990-06-01' ORDER BY id;
+----
+
+
+query
+SELECT id, n FROM (SELECT *, count(*) OVER (PARTITION BY ${part}(ts)) AS n FROM wpwv_t) w WHERE ts > TIMESTAMP '1990-06-01' ORDER BY id;
+----
+
+
+endloop

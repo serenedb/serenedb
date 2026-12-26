@@ -1,8 +1,13 @@
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
+#include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 
@@ -31,7 +36,15 @@ bool CanPushdownFilter(std::vector<column_binding_set_t> window_exprs_partition_
 	return filter_on_all_partitions;
 }
 
-std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const Filter &filter) {
+std::unique_ptr<Expression> MakeUnary(ExpressionType type, const LogicalType &return_type,
+                                      std::unique_ptr<Expression> child) {
+	auto result = std::make_unique<BoundOperatorExpression>(type, return_type);
+	result->GetChildrenMutable().push_back(std::move(child));
+	return result;
+}
+
+std::unique_ptr<Filter> CreateAuxiliaryFilter(ClientContext &context, const Expression &partition,
+                                              const Filter &filter) {
 	//	Must be comparison
 	if (!BoundComparisonExpression::IsComparison(*filter.filter)) {
 		return nullptr;
@@ -99,15 +112,23 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression &partition, const
 		return nullptr;
 	}
 
-	//	Generate an auxiliary filter b 𝜃 c => e(b) 𝜃' e(c)
+	//	Generate an auxiliary filter b 𝜃 c => e(b) 𝜃' e(c), which keeps the rows without an e(b)
 	auto e_b = partition_func.Copy();
 	auto c_b = partition_func.Copy();
 	c_b->Cast<BoundFunctionExpression>().GetChildrenMutable()[0] = children[const_idx]->Copy();
-	auto aux_comp = BoundComparisonExpression::Create(aux_type, std::move(e_b), std::move(c_b));
-	if (aux_comp->CanThrow()) {
+	Value bound;
+	if (!ExpressionExecutor::TryEvaluateFoldable(context, *c_b, bound) || bound.IsNull()) {
 		return nullptr;
 	}
-	auto aux_filter = std::make_unique<Filter>(std::move(aux_comp));
+	if (e_b->CanThrow()) {
+		const auto type = e_b->GetReturnType();
+		e_b = MakeUnary(ExpressionType::OPERATOR_TRY, type, std::move(e_b));
+	}
+	auto without_value = MakeUnary(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN, e_b->Copy());
+	auto aux_comp = BoundComparisonExpression::Create(aux_type, std::move(e_b),
+	                                                  std::make_unique<BoundConstantExpression>(std::move(bound)));
+	auto aux_filter = std::make_unique<Filter>(std::make_unique<BoundConjunctionExpression>(
+	    ExpressionType::CONJUNCTION_OR, std::move(aux_comp), std::move(without_value)));
 	aux_filter->ExtractBindings();
 	aux_filter->ExtractBarrier();
 
@@ -189,7 +210,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(std::unique_ptr<
 			if (p.second != window_exprs_partition_bindings.size()) {
 				continue;
 			}
-			auto aux_filter = CreateAuxiliaryFilter(p.first, *filters.at(i));
+			auto aux_filter = CreateAuxiliaryFilter(optimizer.context, p.first, *filters.at(i));
 			if (aux_filter) {
 				pushdown.filters.push_back(std::move(aux_filter));
 			}

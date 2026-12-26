@@ -646,6 +646,11 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
   return names;
 }
 
+void ThrowHasThisName(const CatalogView& view, const Object& object) {
+  const auto names = NamesOf(object, view.SchemaOf(object));
+  ThrowNameTaken(view, object, names.front(), object.header.oid);
+}
+
 void CheckNewNames(const CatalogView& view, const Object& object) {
   CheckNewNames(view, object, view.SchemaOf(object));
 }

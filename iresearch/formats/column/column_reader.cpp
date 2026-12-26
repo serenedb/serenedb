@@ -690,7 +690,9 @@ void ColumnReader::RunValues(ScanState& s, uint32_t first,
   segment.function.run_values(segment, s.st, first, ended, count, result);
 }
 
-codecs::BlockEntries ColumnReader::Entries(ScanState& s, uint64_t row) const {
+codecs::BlockEntries ColumnReader::Entries(
+  ScanState& s, uint64_t row, const duckdb::TableFilter* filter,
+  duckdb::TableFilterState* filter_state) const {
   const auto block = Locate(row, s.window).block;
   const auto entries = _segments[block].codec->decompression.entries;
   if (!entries) {
@@ -699,7 +701,7 @@ codecs::BlockEntries ColumnReader::Entries(ScanState& s, uint64_t row) const {
   NewOutputVector(s);
   SkipTo(s, row);
   BeginScanVector(s);
-  return entries(*s.segments.back(), s.st);
+  return entries(*s.segments.back(), s.st, filter, filter_state);
 }
 
 void ColumnReader::EntryValues(ScanState& s, uint32_t first,

@@ -1316,10 +1316,10 @@ void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
 }
 
 template<typename R>
-BlockEntries EntriesOf(const ColumnSegment&, ColumnScanState& state) {
-  return {
-    .count = state.scan_state->Cast<ScanState<R>>().frames.EntryCount(),
-  };
+BlockEntries EntriesOf(const ColumnSegment&, ColumnScanState& state,
+                       const duckdb::TableFilter*, duckdb::TableFilterState*) {
+  const auto count = state.scan_state->Cast<ScanState<R>>().frames.EntryCount();
+  return {.count = count, .different = count};
 }
 
 template<typename R>

@@ -1,0 +1,536 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_filter_runs (
+  id INTEGER, day DATE, u INTEGER USING COMPRESSION rle, r INTEGER USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
+  d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst, z TEXT USING COMPRESSION dict_zstd,
+  many TEXT USING COMPRESSION dict_fsst, same TEXT
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_filter_rows (
+  id INTEGER, day DATE USING COMPRESSION uncompressed, u INTEGER USING COMPRESSION uncompressed,
+  r INTEGER USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed,
+  k TEXT USING COMPRESSION uncompressed, z TEXT USING COMPRESSION uncompressed, many TEXT USING COMPRESSION uncompressed,
+  same TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_filter_runs rep_filter_rows
+
+statement count 98304
+INSERT INTO ${table}
+SELECT i, DATE '2026-01-01' + i // 5000, i // 25 % 1500, i // 40, CASE WHEN i % 5000 <> 3 THEN i // 50 END, i::BIGINT * 7919 % 900 * 10,
+  CASE WHEN i % 777 <> 5 THEN 'key ' || i::BIGINT * 7919 % 800 END, 'zone ' || i % 600, 'one of many texts, number ' || i::BIGINT * 7919 % 7000, 'same'
+FROM generate_series(0, 98303) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression
+FROM pragma_storage_info('rep_filter_runs')
+WHERE segment_type <> 'VALIDITY' AND column_name NOT IN ('id', 'day')
+GROUP BY column_name ORDER BY column_name
+----
+column_name	compression
+d	DICT
+k	DICT_FSST
+many	DICT_FSST
+n	RLE
+r	RLE
+same	Constant
+u	RLE
+z	DICT_ZSTD
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(DISTINCT r) FROM rep_filter_runs WHERE r > 1000
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=9830, rows=1457, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=9830, rows=1457, time=0.000000s) Groups: #0
+          PROJECTION (est=19660, rows=1459, time=0.000000s) Projections: CAST(r AS SMALLINT)
+            TABLE_SCAN (est=19660, rows=1459, time=0.000000s) Table: rep_filter_runs; Projections: r
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: r; Check: r > 1000}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(DISTINCT d) FROM rep_filter_runs WHERE d BETWEEN 100 AND 200
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=9830, rows=11, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=9830, rows=11, time=0.000000s) Groups: #0
+          PROJECTION (est=19660, rows=66, time=0.000000s) Projections: CAST(d AS UTINYINT)
+            TABLE_SCAN (est=19660, rows=66, time=0.000000s) Table: rep_filter_runs; Projections: d
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: d; Check: (d >= 100) AND (d <= 200)}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(DISTINCT k) FROM rep_filter_runs WHERE k < 'key 2'
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=9830, rows=112, time=0.000000s) Projections: 42
+        HASH_GROUP_BY (est=9830, rows=112, time=0.000000s) Groups: #0; Counted Groups: #0
+          PROJECTION (est=19660, rows=672, time=0.000000s) Projections: __internal_compress_string_ubigint(k)
+            TABLE_SCAN (est=19660, rows=672, time=0.000000s) Table: rep_filter_runs; Projections: k
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: k; Check: k < 'key 2'}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(DISTINCT z) FROM rep_filter_runs WHERE z LIKE '%77'
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=9830, rows=6, time=0.000000s) Projections: 42
+        HASH_GROUP_BY (est=9830, rows=6, time=0.000000s) Groups: #0; Unread Groups: #0
+          PROJECTION (est=19660, rows=36, time=0.000000s) Projections: __internal_compress_string_uhugeint(z)
+            TABLE_SCAN (est=19660, rows=36, time=0.000000s) Table: rep_filter_runs; Projections: z
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: z; Check: suffix(z, '77')}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(DISTINCT u) FROM rep_filter_runs WHERE day >= DATE '2026-01-05'
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=9830, rows=1500, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=9830, rows=1500, time=0.000000s) Groups: #0
+          PROJECTION (est=19660, rows=15394, time=0.000000s) Projections: CAST(u AS SMALLINT)
+            TABLE_SCAN (est=19660, rows=15394, time=0.000000s) Table: rep_filter_runs; Projections: u
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: day; Check: day >= '2026-01-05'::DATE}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT day, u FROM rep_filter_runs WHERE day >= DATE '2026-01-05')
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=14202, rows=3133, time=0.000000s) Projections: #0, CAST(#1 AS INTEGER)
+        HASH_GROUP_BY (est=19660, rows=3133, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          PROJECTION (est=19660, rows=3139, time=0.000000s) Projections: day, CAST(u AS SMALLINT)
+            TABLE_SCAN (est=19660, rows=3139, time=0.000000s) Table: rep_filter_runs; Projections: day, u
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: day; Check: day >= '2026-01-05'::DATE}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(DISTINCT u) FROM rep_filter_runs WHERE id % 2 = 0
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=0, rows=1500, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=0, rows=1500, time=0.000000s) Groups: #0
+          PROJECTION (est=1, rows=49152, time=0.000000s) Projections: CAST(u AS SMALLINT)
+            TABLE_SCAN (est=1, rows=49152, time=0.000000s) Table: rep_filter_runs; Projections: u
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: id; Check: (id % 2) = 0}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT r, u FROM rep_filter_runs WHERE r > 1000)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=19604, rows=3497, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+        HASH_GROUP_BY (est=19660, rows=3497, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          PROJECTION (est=19660, rows=3500, time=0.000000s) Projections: CAST(r AS SMALLINT), CAST(u AS SMALLINT)
+            TABLE_SCAN (est=19660, rows=3500, time=0.000000s) Table: rep_filter_runs; Projections: r, u
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: r; Check: r > 1000}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT r, u FROM rep_filter_runs WHERE r = 1000)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=39, rows=2, time=0.000000s) Projections: __internal_decompress_integral_integer(#0, 1000), CAST(#1 AS INTEGER)
+        HASH_GROUP_BY (est=40, rows=2, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          PROJECTION (est=40, rows=2, time=0.000000s) Projections: __internal_compress_integral_utinyint(r, 1000), CAST(u AS SMALLINT)
+            TABLE_SCAN (est=40, rows=2, time=0.000000s) Table: rep_filter_runs; Projections: r, u
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: r; Check: r = 1000}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT n, u FROM rep_filter_runs WHERE n IS NOT NULL)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=19591, rows=3933, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+        HASH_GROUP_BY (est=19660, rows=3933, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          PROJECTION (est=19660, rows=3961, time=0.000000s) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
+            TABLE_SCAN (est=19660, rows=3961, time=0.000000s) Table: rep_filter_runs; Projections: n, u
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: n; Check: n IS NOT NULL}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT r, max(u) FROM rep_filter_runs GROUP BY r ORDER BY r LIMIT 5
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: r ASC
+      PERFECT_HASH_GROUP_BY (est=2458, rows=2458, time=0.000000s) Groups: #0; Aggregates: max(#1)
+        TABLE_SCAN (est=98304, rows=5906, time=0.000000s) Table: rep_filter_runs; Projections: r, u
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: r; Check: optional: Dynamic Filter (r <= ?)}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT r FROM rep_filter_runs ORDER BY r DESC LIMIT 3
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=98304, rows=3, time=0.000000s) Groups: #0; Top: 3; Order By: #0 DESC
+      TABLE_SCAN (est=98304, rows=410, time=0.000000s) Table: rep_filter_runs; Projections: r
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: r; Check: optional: Dynamic Filter (r >= ?)}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT k FROM rep_filter_runs ORDER BY k LIMIT 3
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=98304, rows=3, time=0.000000s) Groups: #0; Top: 3; Order By: #0 ASC
+      TABLE_SCAN (est=98304, rows=816, time=0.000000s) Table: rep_filter_runs; Projections: k
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+statement ok
+RESET profiling_renderer_settings
+
+foreach table rep_filter_runs rep_filter_rows
+
+query
+SELECT count(*) AS n, sum(r) AS r, min(r) AS low FROM (SELECT DISTINCT r FROM ${table} WHERE r > 1000)
+----
+n	r	low
+1457	2519153	1001
+
+query
+SELECT count(*) AS n, sum(r) AS r FROM (SELECT DISTINCT r FROM ${table} WHERE r BETWEEN 100 AND 2000 AND r % 3 = 1)
+----
+n	r
+634	665383
+
+query
+SELECT DISTINCT r FROM ${table} WHERE r IN (5, 77, 2000, 99999) ORDER BY r
+----
+r
+5
+77
+2000
+
+query
+SELECT count(*) AS n, count(n) AS not_null, sum(n) AS n_sum FROM (SELECT DISTINCT n FROM ${table} WHERE n <> 77 OR n IS NULL)
+----
+n	not_null	n_sum
+1967	1966	1933484
+
+query
+SELECT count(*) AS n, count(n) AS not_null, sum(n) AS n_sum FROM (SELECT DISTINCT n FROM ${table} WHERE n > 700)
+----
+n	not_null	n_sum
+1266	1266	1688211
+
+query
+SELECT DISTINCT n FROM ${table} WHERE n IS NULL
+----
+n
+NULL
+
+query
+SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE d BETWEEN 100 AND 200)
+----
+n	d
+11	1650
+
+query
+SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE d <> 100 AND d <> 8990)
+----
+n	d
+898	4036410
+
+query
+SELECT count(*) AS n, min(k) AS low, max(k) AS high FROM (SELECT DISTINCT k FROM ${table} WHERE k < 'key 2')
+----
+n	low	high
+112	key 0	key 199
+
+query
+SELECT count(*) AS n, count(k) AS not_null FROM (SELECT DISTINCT k FROM ${table} WHERE k IS NULL OR k = 'key 7')
+----
+n	not_null
+2	1
+
+query
+SELECT count(*) AS n, min(k) AS low, max(k) AS high FROM (SELECT DISTINCT k FROM ${table} WHERE k IS NOT NULL)
+----
+n	low	high
+800	key 0	key 99
+
+query
+SELECT DISTINCT k FROM ${table} WHERE k IN ('key 7', 'key 77', 'no such key') ORDER BY k
+----
+k
+key 7
+key 77
+
+query
+SELECT count(*) AS n, min(z) AS low, max(z) AS high FROM (SELECT DISTINCT z FROM ${table} WHERE z LIKE '%77')
+----
+n	low	high
+6	zone 177	zone 77
+
+query
+SELECT count(*) AS n, min(z) AS low, max(z) AS high FROM (SELECT DISTINCT z FROM ${table} WHERE z >= 'zone 5')
+----
+n	low	high
+155	zone 5	zone 99
+
+query
+SELECT count(*) AS n, min(many) AS low, max(many) AS high FROM (SELECT DISTINCT many FROM ${table} WHERE many > 'one of many texts, number 2')
+----
+n	low	high
+5887	one of many texts, number 20	one of many texts, number 999
+
+query
+SELECT count(DISTINCT same) AS same, count(DISTINCT u) AS u FROM ${table} WHERE same = 'same'
+----
+same	u
+1	1500
+
+query
+SELECT count(DISTINCT u) AS u FROM ${table} WHERE day >= DATE '2026-01-05'
+----
+u
+1500
+
+query
+SELECT count(*) AS n, sum(u) AS u, min(day) AS low, max(day) AS high
+FROM (SELECT DISTINCT day, u FROM ${table} WHERE day BETWEEN DATE '2026-01-03' AND DATE '2026-01-14')
+----
+n	u	low	high
+2400	1888800	2026-01-03	2026-01-14
+
+query
+SELECT count(*) AS n, sum(u) AS u, sum(r) AS r FROM (SELECT DISTINCT u, r FROM ${table} WHERE day > DATE '2026-01-04' AND r < 2300)
+----
+n	u	r
+4320	3239640	6045840
+
+query
+SELECT count(*) AS n, sum(r) AS r, sum(u) AS u FROM (SELECT DISTINCT r, u FROM ${table} WHERE r > 1000)
+----
+n	r	u
+3497	6045876	2330451
+
+query
+SELECT count(*) AS n, sum(r) AS r, sum(u) AS u FROM (SELECT DISTINCT r, u FROM ${table} WHERE r BETWEEN 505 AND 510)
+----
+n	r	u
+14	7104	11371
+
+query
+SELECT count(*) AS n, sum(r) AS r, sum(u) AS u FROM (SELECT DISTINCT r, u FROM ${table} WHERE r % 7 <> 0)
+----
+n	r	u
+5055	6209332	3451948
+
+query
+SELECT count(*) AS n, count(n) AS not_null, sum(n) AS n_sum, sum(u) AS u FROM (SELECT DISTINCT n, u FROM ${table} WHERE n > 700 OR n IS NULL)
+----
+n	not_null	n_sum	u
+2546	2531	3374456	1711677
+
+query
+SELECT count(*) AS n, count(n) AS not_null, sum(u) AS u FROM (SELECT DISTINCT n, u FROM ${table} WHERE n IS NULL)
+----
+n	not_null	u
+15	0	10500
+
+query
+SELECT count(*) AS n, count(n) AS not_null, sum(r) AS r FROM (SELECT DISTINCT n, r, same FROM ${table} WHERE n IS NOT NULL AND same = 'same')
+----
+n	not_null	r
+3933	3933	4831937
+
+query
+SELECT count(*) AS n, sum(r) AS r FROM (SELECT DISTINCT r, k FROM ${table} WHERE r > 2000)
+----
+n	r
+18264	40706808
+
+query
+SELECT u, max(r) AS r FROM ${table} GROUP BY u ORDER BY u LIMIT 3
+----
+u	r
+0	1875
+1	1876
+2	1876
+
+query
+SELECT r, min(u) AS u, max(n) AS n FROM ${table} GROUP BY r ORDER BY r DESC LIMIT 3
+----
+r	u	n
+2457	931	1966
+2456	929	1965
+2455	928	1964
+
+query
+SELECT n, max(r) AS r FROM ${table} GROUP BY n ORDER BY n NULLS FIRST LIMIT 3
+----
+n	r
+NULL	2375
+0	1
+1	2
+
+query
+SELECT count(DISTINCT u) AS u, count(DISTINCT r) AS r FROM ${table} WHERE id % 2 = 0
+----
+u	r
+1500	2458
+
+query
+SELECT count(*) AS n, min(z) AS low, max(z) AS high FROM (SELECT DISTINCT z FROM ${table} WHERE ltrim(z, 'zone ')::INTEGER > 590)
+----
+n	low	high
+9	zone 591	zone 599
+
+query
+SELECT count(*) AS n, min(k) AS low, max(k) AS high FROM (SELECT DISTINCT k FROM ${table} WHERE ltrim(k, 'key ')::INTEGER > 790)
+----
+n	low	high
+9	key 791	key 799
+
+query
+SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE d <> 50 AND 1000 / (d - 50) > 5)
+----
+n	d
+16	2160
+
+query error
+SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE 1000 / (d - 50) > 5)
+----
+db error: ERROR: Division by zero in expression (1000 // (d - 50)). Use TRY(...) to return NULL for this expression.
+
+
+query error
+SELECT count(*) AS n FROM (SELECT DISTINCT z FROM ${table} WHERE CASE WHEN z = 'zone 77' THEN 'seventy-seven' ELSE ltrim(z, 'zone ') END::INTEGER > 5)
+----
+db error: ERROR: Could not convert string 'seventy-seven' to INT32
+
+
+query
+SELECT count(*) AS n, sum(r) AS r FROM (SELECT DISTINCT r FROM ${table} ORDER BY r LIMIT 5)
+----
+n	r
+5	10
+
+query
+SELECT DISTINCT r FROM ${table} ORDER BY r DESC LIMIT 3
+----
+r
+2457
+2456
+2455
+
+query
+SELECT DISTINCT n FROM ${table} ORDER BY n NULLS FIRST LIMIT 3
+----
+n
+NULL
+0
+1
+
+query
+SELECT d FROM ${table} GROUP BY d ORDER BY d DESC LIMIT 3
+----
+d
+8990
+8980
+8970
+
+query
+SELECT DISTINCT k FROM ${table} ORDER BY k LIMIT 3
+----
+k
+key 0
+key 1
+key 10
+
+query
+SELECT DISTINCT k FROM ${table} ORDER BY k DESC NULLS LAST LIMIT 3
+----
+k
+key 99
+key 98
+key 97
+
+query
+SELECT count(*) AS n, min(many) AS low, max(many) AS high FROM (SELECT DISTINCT many FROM ${table} ORDER BY many DESC LIMIT 2500)
+----
+n	low	high
+2500	one of many texts, number 5048	one of many texts, number 999
+
+query
+SELECT count(*) AS n, min(many) AS low, max(many) AS high FROM (SELECT DISTINCT many FROM ${table} ORDER BY many LIMIT 2500)
+----
+n	low	high
+2500	one of many texts, number 0	one of many texts, number 3247
+
+endloop

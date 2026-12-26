@@ -89,14 +89,20 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    if (l.skips_repeats) {
+    const auto read_ahead = [&] {
       if (l.doc_cursor >= l.projected_until) [[unlikely]] {
         DeclareProjected(g, l, l.doc_cursor);
       }
-      if (const auto different =
-            scanner.ScanDifferent(l.doc_cursor, l.doc_end, output)) {
+    };
+    if (l.skips_repeats) {
+      if (const auto different = scanner.ScanDifferent(l.doc_cursor, l.doc_end,
+                                                       output, read_ahead)) {
         l.doc_cursor += different->scanned;
         l.produced_rows += different->scanned - different->count;
+        if (different->count == 0) {
+          output.Reset();
+          continue;
+        }
         WriteVirtualColumns(g, different->count, nullptr, output);
         return different->count;
       }
@@ -132,9 +138,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       output.Reset();
       continue;
     }
-    if (l.doc_cursor >= l.projected_until) [[unlikely]] {
-      DeclareProjected(g, l, l.doc_cursor);
-    }
+    read_ahead();
     scanner.Project(l.doc_cursor, take, produced, output);
     if (g.NumbersRows()) {
       SDB_ASSERT(produced == live_count);

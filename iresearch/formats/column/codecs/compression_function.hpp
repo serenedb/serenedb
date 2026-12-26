@@ -277,6 +277,8 @@ struct BlockEntries {
   std::shared_ptr<duckdb::DictionaryEntry> dictionary;
   uint32_t first = 0;
   uint32_t count = 0;
+  uint32_t different = 0;
+  bool complete = false;
 };
 
 struct DecompressionFunction {
@@ -308,8 +310,9 @@ struct DecompressionFunction {
   void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
                      uint32_t first, std::span<const uint64_t> ended,
                      duckdb::idx_t count, duckdb::Vector& result) = nullptr;
-  BlockEntries (*entries)(const ColumnSegment& segment,
-                          ColumnScanState& state) = nullptr;
+  BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
+                          const duckdb::TableFilter* filter,
+                          duckdb::TableFilterState* filter_state) = nullptr;
   void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
                        uint32_t first, duckdb::idx_t count,
                        duckdb::Vector& result) = nullptr;

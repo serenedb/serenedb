@@ -156,8 +156,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     PROJECTION (est=65536, rows=3279, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
       HASH_GROUP_BY (est=65536, rows=3279, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=65536, rows=3283, time=0.000000s) Projections: CAST(one AS SMALLINT), CAST(r AS SMALLINT)
-          TABLE_SCAN (est=65536, rows=3283, time=0.000000s) Table: rep_null_runs; Projections: one, r
+        PROJECTION (est=65536, rows=3286, time=0.000000s) Projections: CAST(one AS SMALLINT), CAST(r AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=3286, time=0.000000s) Table: rep_null_runs; Projections: one, r
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
@@ -169,8 +169,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     PROJECTION (est=65536, rows=3278, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=65536, rows=3278, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=65536, rows=6994, time=0.000000s) Projections: CAST(many AS SMALLINT), CAST(s AS INTEGER)
-          TABLE_SCAN (est=65536, rows=6994, time=0.000000s) Table: rep_null_runs; Projections: many, s
+        PROJECTION (est=65536, rows=6997, time=0.000000s) Projections: CAST(many AS SMALLINT), CAST(s AS INTEGER)
+          TABLE_SCAN (est=65536, rows=6997, time=0.000000s) Table: rep_null_runs; Projections: many, s
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
@@ -182,8 +182,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     PROJECTION (est=65536, rows=495, time=0.000000s) Projections: CAST(#0 AS INTEGER), __internal_decompress_string(#1)
       HASH_GROUP_BY (est=65536, rows=495, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=65536, rows=495, time=0.000000s) Projections: CAST(none AS SMALLINT), __internal_compress_string_uhugeint(t)
-          TABLE_SCAN (est=65536, rows=495, time=0.000000s) Table: rep_null_runs; Projections: none, t
+        PROJECTION (est=65536, rows=498, time=0.000000s) Projections: CAST(none AS SMALLINT), __internal_compress_string_uhugeint(t)
+          TABLE_SCAN (est=65536, rows=498, time=0.000000s) Table: rep_null_runs; Projections: none, t
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
@@ -436,8 +436,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
       PROJECTION (est=149999, rows=3, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, __internal_decompress_integral_bigint(#2, 1000000000007), CAST(#3 AS INTEGER), __internal_decompress_string(#4)
         HASH_GROUP_BY (est=150000, rows=3, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
-          PROJECTION (est=150000, rows=3, time=0.000000s) Projections: CAST(k1 AS TINYINT), k2, __internal_compress_integral_utinyint(k3, 1000000000007), CAST(k4 AS TINYINT), __internal_compress_string_ubigint(k5)
-            TABLE_SCAN (est=150000, rows=3, time=0.000000s) Table: rep_wide_runs; Projections: k1, k2, k3, k4, k5
+          PROJECTION (est=150000, rows=8, time=0.000000s) Projections: CAST(k1 AS TINYINT), k2, __internal_compress_integral_utinyint(k3, 1000000000007), CAST(k4 AS TINYINT), __internal_compress_string_ubigint(k5)
+            TABLE_SCAN (est=150000, rows=8, time=0.000000s) Table: rep_wide_runs; Projections: k1, k2, k3, k4, k5
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
@@ -450,6 +450,6 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
       PROJECTION (est=149999, rows=5500, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER), CAST(#2 AS INTEGER), CAST(#3 AS BIGINT), CAST(#4 AS INTEGER)
         HASH_GROUP_BY (est=150000, rows=5500, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
-          PROJECTION (est=150000, rows=5502, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
-            TABLE_SCAN (est=150000, rows=5502, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
+          PROJECTION (est=150000, rows=5506, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
+            TABLE_SCAN (est=150000, rows=5506, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

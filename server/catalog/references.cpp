@@ -338,7 +338,52 @@ class PartReader : public NothingReader {
   std::vector<Oid>& _parts;
 };
 
-class UseReader {
+class ReferenceReader {
+ public:
+  void Type(this auto&& self, const duckdb::LogicalType& type) {
+    if (type.IsNamed()) {
+      self.Refer(type.Oid());
+      return;
+    }
+    duckdb::TypeVisitor::AnyChild(
+      type, [&](std::string_view, const duckdb::LogicalType& child) {
+        self.Type(child);
+        return false;
+      });
+  }
+  void TypeOfDay(const duckdb::LogicalType&) {}
+
+  void Tree(this auto&& self, const auto& tree) {
+    if (tree) {
+      self.Read(*tree);
+    }
+  }
+  void Read(this auto&& self, const auto& tree) {
+    VisitTree(
+      tree,
+      TreeReader{
+        .expression =
+          [&](const duckdb::ParsedExpression& node) { VisitNode(node, self); },
+        .relation =
+          [&](const duckdb::TableRef& node) { VisitRelation(node, self); },
+        .query = [&](const duckdb::QueryNode& node) { VisitQuery(node, self); },
+      });
+  }
+};
+
+class OidFinder : public ReferenceReader {
+ public:
+  explicit OidFinder(Oid sought) : _sought{sought} {}
+
+  void Refer(Oid oid) { found = found || oid == _sought; }
+
+  bool found = false;
+
+ private:
+  Oid _sought;
+};
+
+class UseReader : public ReferenceReader {
  public:
   explicit UseReader(std::vector<Use>& uses) : _uses{uses} {}
 
@@ -351,37 +396,6 @@ class UseReader {
   void Part(Oid oid) { own.push_back(oid); }
   void NumberOnly(Oid) {}
   void In(Oid part) { _part = part; }
-
-  void Type(const duckdb::LogicalType& type) {
-    if (type.IsNamed()) {
-      Refer(type.Oid());
-      return;
-    }
-    duckdb::TypeVisitor::AnyChild(
-      type, [&](std::string_view, const duckdb::LogicalType& child) {
-        Type(child);
-        return false;
-      });
-  }
-  void TypeOfDay(const duckdb::LogicalType&) {}
-
-  void Tree(const auto& tree) {
-    if (tree) {
-      Read(*tree);
-    }
-  }
-  void Read(const auto& tree) {
-    VisitTree(
-      tree,
-      TreeReader{
-        .expression =
-          [&](const duckdb::ParsedExpression& node) { VisitNode(node, *this); },
-        .relation =
-          [&](const duckdb::TableRef& node) { VisitRelation(node, *this); },
-        .query =
-          [&](const duckdb::QueryNode& node) { VisitQuery(node, *this); },
-      });
-  }
   void Form(const auto& form) {
     if (!form) {
       return;
@@ -619,6 +633,12 @@ std::vector<Oid> UsesOf(const duckdb::LogicalType& type) {
   std::vector<Use> uses;
   UseReader{uses}.Type(type);
   return Referenced(uses);
+}
+
+bool Reads(const duckdb::ParsedExpression& expression, Oid column) {
+  OidFinder finder{column};
+  finder.Read(expression);
+  return finder.found;
 }
 
 std::vector<Oid> ColumnsIn(const TableDefinition& table,

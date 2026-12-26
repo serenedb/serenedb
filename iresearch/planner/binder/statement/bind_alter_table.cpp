@@ -34,6 +34,7 @@
 
 #include "catalog/names.hpp"
 #include "catalog/print.hpp"
+#include "catalog/references.hpp"
 #include "catalog/statement/describe.hpp"
 #include "catalog/statement/drop.hpp"
 #include "catalog/statement/table.hpp"

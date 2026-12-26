@@ -32,6 +32,7 @@
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -576,11 +577,7 @@ Transactions::Running Transactions::RunningSnapshots() {
       }
     }
   });
-  const auto sorted = [](std::vector<Tick>& snapshots) {
-    absl::c_sort(snapshots);
-    snapshots.erase(std::ranges::unique(snapshots).begin(), snapshots.end());
-  };
-  sorted(running.snapshots);
+  irs::containers::SortUnique(running.snapshots);
   for (const auto& released : _released) {
     if (search::FindSnapshots(running.stores, released.store)) {
       continue;
@@ -596,7 +593,7 @@ Transactions::Running Transactions::RunningSnapshots() {
         own.oldest = std::min(own.oldest, holder.snapshot);
       }
     }
-    sorted(own.running);
+    irs::containers::SortUnique(own.running);
   }
   return running;
 }

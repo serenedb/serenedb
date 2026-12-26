@@ -38,6 +38,8 @@
 namespace sdb::catalog {
 
 struct ObjectName {
+  bool operator==(const ObjectName&) const = default;
+
   NameKey key;
   Oid oid = 0;
 };
@@ -92,6 +94,8 @@ std::string DefaultConstraintName(const Header& header,
                                   const ColumnNames& names,
                                   const Constraint& constraint);
 
+[[noreturn]] void ThrowHasThisName(const CatalogView& view,
+                                   const Object& object);
 void CheckNewNames(const CatalogView& view, const Object& object);
 void CheckNewNames(const CatalogView& view, const Object& object, Oid schema);
 

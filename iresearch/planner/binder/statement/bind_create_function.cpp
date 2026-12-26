@@ -306,7 +306,7 @@ std::vector<NewObject> MakeFunctions(Binder& binder,
                 "() has multiple definitions with the same parameters"));
     }
   }
-  const auto view = change.After();
+  const auto& view = change.After();
   std::vector<NewObject> made;
   made.reserve(makers.size());
   for (auto& maker : makers) {

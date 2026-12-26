@@ -19,6 +19,9 @@ statement ok
 SET sdb_faults = 'iceberg_cleanup_delete_fails';
 
 
+system ok
+mkdir -p $__TEST_DIR__/taken $__TEST_DIR__/errors_only $__TEST_DIR__/silent
+
 # The query itself puts a file where the table's metadata goes, so the COPY can't create the table and removes its data.
 statement error an Iceberg table already exists at this location
 COPY (

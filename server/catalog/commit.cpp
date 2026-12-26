@@ -20,7 +20,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/btree_map.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -29,6 +28,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -211,6 +211,7 @@ class Transaction::Commitment final {
   VersionPtr _installed_temporary;
   const CatalogVersion* _encoded = nullptr;
   std::vector<const Object*> _objects;
+  std::vector<ObjectChange> _changes;
   std::vector<Oid> _drops;
   std::optional<RecordWriter> _writer;
 };
@@ -288,27 +289,36 @@ void Transaction::Commitment::Encode() {
     return;
   }
   _encoded = committing;
-  absl::btree_map<Oid, const Object*> last;
+  std::vector<Oid> changed;
+  changed.reserve(_stored.operations.size());
   for (const auto& operation : _stored.operations) {
-    const auto oid = OidOf(operation);
-    last.try_emplace(oid, committing->Find(oid).get());
+    changed.push_back(OidOf(operation));
   }
+  irs::containers::SortUnique(changed);
   std::vector<const Object*> objects;
+  std::vector<ObjectChange> changes;
   std::vector<Oid> drops;
-  for (const auto& [oid, object] : last) {
-    if (object) {
-      objects.push_back(object);
-    } else if (_installed->Find(oid)) {
+  for (const auto oid : changed) {
+    const auto* before = _installed->Find(oid).get();
+    const auto* after = committing->Find(oid).get();
+    if (before && after) {
+      changes.emplace_back(before, after);
+    } else if (after) {
+      objects.push_back(after);
+    } else if (before) {
       drops.push_back(oid);
     }
   }
-  if (_writer && objects == _objects && drops == _drops) {
+  if (_writer && objects == _objects && changes == _changes &&
+      drops == _drops) {
     return;
   }
   _objects = std::move(objects);
+  _changes = std::move(changes);
   _drops = std::move(drops);
   _writer.emplace();
   _writer->Objects(_objects, _drops);
+  _writer->Changes(_changes);
   _writer->Oids(Transactions::Get().PeekOid());
 }
 
@@ -358,10 +368,10 @@ Transaction::Commitment::ChangedStores Transaction::Commitment::Tables() const {
     add_changed(_temporary, *_installed_temporary,
                 *_transaction._committing_temporary);
   }
-  absl::c_sort(kept, [](const search::Store* a, const search::Store* b) {
-    return a->GetId() < b->GetId();
-  });
-  kept.erase(std::ranges::unique(kept).begin(), kept.end());
+  irs::containers::SortUnique(
+    kept, [](const search::Store* a, const search::Store* b) {
+      return a->GetId() < b->GetId();
+    });
   return stores;
 }
 

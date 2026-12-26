@@ -25,6 +25,8 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 namespace {

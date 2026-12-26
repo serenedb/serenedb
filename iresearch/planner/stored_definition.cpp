@@ -195,12 +195,9 @@ Gives WhatGives(const FunctionDefinition& function, const RoutineBody& body) {
 
 bool Fits(ClientContext& context, const LogicalType& type,
           const LogicalType& wanted) {
-  GetCastFunctionInput input{context};
   return type.id() == LogicalTypeId::UNKNOWN ||
          !ResultNeedsCast(type, wanted) ||
-         !CastFunctionSet::Get()
-            .GetCastFunction(type, wanted, input)
-            .IsNullCast();
+         CastFunctionSet::Get().HasCast(context, type, wanted);
 }
 
 bool IsLiteral(const ParsedExpression& tree) {
@@ -426,17 +423,30 @@ class Creation final {
 
   std::unique_ptr<Expression> Bind(ExpressionBinder& expression,
                                    std::unique_ptr<ParsedExpression>& tree) {
-    if (in.target.id() != LogicalTypeId::ANY) {
-      expression.target_type = in.target;
+    auto bound = expression.Bind(tree);
+    if (in.target.id() == LogicalTypeId::ANY) {
+      return bound;
     }
-    return expression.Bind(tree);
+    const auto& type = bound->GetReturnType();
+    if (!Fits(binder->context, type, in.target)) {
+      const auto& lookup = binder->GetLookup();
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("column \"", in.name, "\" is of type ",
+                sdb::catalog::TypeName(lookup, in.target),
+                " but default expression is of type ",
+                sdb::catalog::TypeName(lookup, type)),
+        ERR_HINT("You will need to rewrite or cast the expression."));
+    }
+    return BoundCastExpression::AddCastToType(*binder, std::move(bound),
+                                              in.target);
   }
 
   LogicalType BindDefault(const ParsedExpression& tree,
                           std::unique_ptr<ParsedExpression>& copy) {
     ConstantBinder constant{
       *binder, binder->context,
-      absl::StrCat("Default value for parameter \"", in.parameter, "\"")};
+      absl::StrCat("Default value for parameter \"", in.name, "\"")};
     auto bound = constant.Bind(copy);
     auto type = bound->GetReturnType();
     if (in.target.id() == LogicalTypeId::ANY) {

@@ -337,6 +337,7 @@ void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
                       {.place = place,
                        .holder = _table,
                        .target = column.type,
+                       .name = column.name,
                        .view = &After()},
                       value);
   if (!session_object) {

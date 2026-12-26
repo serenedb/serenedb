@@ -274,6 +274,11 @@ private:
 	std::array<irs::containers::FlatHashSet<sdb::catalog::Oid>, 256> target_oids;
 };
 
+bool CastFunctionSet::HasCast(ClientContext &context, const LogicalType &source, const LogicalType &target) {
+	GetCastFunctionInput input(context);
+	return !GetCastFunction(source, target.IsDomain() ? target.Base() : target, input).IsNullCast();
+}
+
 bool CastFunctionSet::HasRegisteredCast(const LogicalType &source, const LogicalType &target) const {
 	return map_info && map_info->GetEntry(source.Base(), target.Base());
 }

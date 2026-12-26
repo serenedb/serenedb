@@ -49,6 +49,7 @@ public:
 	//! Note that this always returns a function - since a cast is ALWAYS possible if the value is NULL
 	DUCKDB_API BoundCastInfo GetCastFunction(const LogicalType &source, const LogicalType &target,
 	                                         GetCastFunctionInput &input);
+	bool HasCast(ClientContext &context, const LogicalType &source, const LogicalType &target);
 	//! Returns the implicit cast cost of casting from source -> target
 	//! -1 means an implicit cast is not possible
 	DUCKDB_API int64_t ImplicitCastCost(const LogicalType &source, const LogicalType &target);

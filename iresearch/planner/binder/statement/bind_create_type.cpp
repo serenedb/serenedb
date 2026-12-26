@@ -113,7 +113,8 @@ sdb::catalog::StoredExpression StoreDefault(Binder& binder, const Object& type,
   return StoreTree(binder,
                    {.place = StoredPlace::DomainDefault,
                     .holder = type,
-                    .target = type.As<TypeDefinition>().type.Base()},
+                    .target = type.As<TypeDefinition>().type.Base(),
+                    .name = type.header.name},
                    value, session_object)
     .tree;
 }

@@ -41,7 +41,7 @@ connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
 statement error
 SELECT * FROM pub_kostya;
 ----
-db error: ERROR: Table with name pub_kostya does not exist!<slt:ignore>
+db error: ERROR: relation "pub_kostya" does not exist<slt:ignore>
 
 
 # Owner grants SELECT to PUBLIC.
@@ -109,7 +109,7 @@ connection c_pub user=pub_vedernikoff password=pub_vedernikoff_pw
 statement error
 SELECT * FROM pub_kostya;
 ----
-db error: ERROR: Table with name pub_kostya does not exist!<slt:ignore>
+db error: ERROR: relation "pub_kostya" does not exist<slt:ignore>
 
 
 # Cleanup.

@@ -17,17 +17,6 @@ def test_last_result(shell):
     result = test.run()
     result.check_stdout("142")
 
-def test_last_and_underscore_share_the_result(shell):
-    result = (
-        ShellTest(shell)
-        .statement("SELECT 'retained' AS v")
-        .statement(".last")
-        .statement("SELECT upper(v) FROM _")
-        .run()
-    )
-    assert result.stdout.count("retained") == 2
-    result.check_stdout("RETAINED")
-
 # no result available
 def test_no_last_result(shell):
     test = (

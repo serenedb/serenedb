@@ -1,0 +1,17 @@
+statement error
+SELECT * FROM _
+----
+db error: ERROR: relation "_" does not exist
+
+
+statement ok
+CREATE TABLE _ (i INTEGER)
+
+statement ok
+INSERT INTO _ VALUES (42)
+
+query
+SELECT * FROM _
+----
+i
+42

@@ -18,48 +18,35 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/builtin_functions.h"
+#include "pg/catalog/engine/builtin_functions.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/synchronization/mutex.h>
 
 #include <array>
 #include <bit>
 #include <bitset>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/function_entry.hpp>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/dispatch.hpp>
 #include <tuple>
-#include <vector>
+#include <type_traits>
+#include <utility>
 
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/oids.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
-using irs::pg::kInvalidOid;
 using irs::pg::kUnknown;
 
 namespace sdb::pg {
 namespace {
 
-static_assert(irs::pg::kMaxSystem == duckdb::DatabaseManager::FIRST_OID);
-static_assert(kFirstBuiltinFunction <
-              duckdb::DatabaseManager::FIRST_SYSTEM_OID);
+static_assert(irs::pg::kMaxSystem == catalog::kFirstStoredOid);
 
 struct PgProcIdentity {
   duckdb::idx_t nsp;
@@ -67,6 +54,7 @@ struct PgProcIdentity {
   char kind;
   std::string_view argtypes;
   duckdb::idx_t oid;
+  duckdb::idx_t setof;
 };
 
 constexpr PgProcIdentity kPgProcIdentities[] = {
@@ -85,43 +73,22 @@ static_assert(absl::c_all_of(kPgProcIdentities, [](const auto& row) {
   return row.oid < irs::pg::kMinSystem;
 }));
 
-duckdb::idx_t PgProcOid(const BuiltinFunction& function) {
+const PgProcIdentity* FindIdentity(const BuiltinFunction& function) {
   const auto argtypes = absl::StrJoin(function.argtypes, " ");
-  const auto identity =
-    std::tuple{function.nsp, std::string_view{function.name}, function.kind,
-               std::string_view{argtypes}};
+  const auto identity = std::tuple{function.nsp, function.name, function.kind,
+                                   std::string_view{argtypes}};
   const auto it =
     absl::c_lower_bound(kPgProcIdentities, identity,
                         [](const PgProcIdentity& row, const auto& identity) {
                           return Identity(row) < identity;
                         });
   return it != std::end(kPgProcIdentities) && Identity(*it) == identity
-           ? it->oid
-           : kInvalidOid;
+           ? it
+           : nullptr;
 }
 
 duckdb::idx_t TypeOid(const duckdb::LogicalType& type) {
   return type.IsComplete() ? irs::pg::CatalogTypeOid(type) : kUnknown;
-}
-
-std::vector<duckdb::idx_t> ArgTypes(
-  const duckdb::FunctionSignature& signature) {
-  std::vector<duckdb::idx_t> types;
-  for (const auto& parameter : signature.GetParameters()) {
-    if (!parameter.IsVariadic()) {
-      types.emplace_back(TypeOid(parameter.GetType()));
-    }
-  }
-  return types;
-}
-
-std::vector<duckdb::idx_t> ArgTypes(const duckdb::MacroFunction& macro) {
-  std::vector<duckdb::idx_t> types;
-  types.reserve(macro.types.size());
-  for (const auto& type : macro.types) {
-    types.emplace_back(TypeOid(type));
-  }
-  return types;
 }
 
 char Volatility(duckdb::FunctionStability stability) {
@@ -146,266 +113,238 @@ bool Exact(const duckdb::LogicalType& type) {
   return oid != kUnknown && builtin && BuiltinLogicalType(*builtin) == type;
 }
 
-std::string Parameters(const duckdb::FunctionSignature& signature) {
-  return absl::StrJoin(signature.GetParameters(), ", ",
-                       [](std::string* out, const auto& parameter) {
-                         absl::StrAppend(out, parameter.GetType().ToString(),
-                                         parameter.IsVariadic() ? "..." : "");
-                       });
-}
-
-bool Exact(const duckdb::FunctionSignature& signature) {
-  return absl::c_all_of(signature.GetParameters(), [](const auto& parameter) {
-    return !parameter.IsVariadic() && Exact(parameter.GetType());
-  });
-}
-
-std::string Parameters(const duckdb::MacroFunction& macro) {
-  std::string out;
-  for (size_t i = 0; i < macro.parameters.size(); ++i) {
-    absl::StrAppend(
-      &out, i == 0 ? "" : ", ",
-      i < macro.types.size()
-        ? macro.types[i].ToString()
-        : duckdb::LogicalType{duckdb::LogicalTypeId::UNKNOWN}.ToString());
-  }
-  return out;
-}
-
-bool Exact(const duckdb::MacroFunction& macro) {
-  return macro.types.size() == macro.parameters.size() &&
-         absl::c_all_of(macro.types, [](const duckdb::LogicalType& type) {
-           return Exact(type);
-         });
-}
-
-struct BuiltinOverload {
+struct Overload {
   std::string key;
   bool exact;
+  bool is_part;
   BuiltinFunction function;
 };
 
-template<typename Visit>
-void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
-  const auto emit_source = [&](std::string_view schema, std::string_view name,
-                               const duckdb::CatalogEntry* system_entry,
-                               const duckdb::CreateMacroInfo* macro,
-                               std::string_view macro_kind) {
-    const auto capability =
-      macro ? macro->required_capability
-            : system_entry->Cast<duckdb::FunctionEntry>().required_capability;
-    const auto emit = [&](std::string_view kind_name, std::string parameters,
-                          bool exact, char kind, duckdb::idx_t rettype,
-                          std::vector<duckdb::idx_t> argtypes, bool retset,
-                          bool strict, char volatility) {
-      visit(BuiltinOverload{
-        .key = absl::StrCat(kind_name, " ", system_entry ? "system." : "",
-                            schema, ".", name, "(", parameters, ")"),
-        .exact = exact,
-        .function = BuiltinFunction{
-          .oid = kInvalidOid,
-          .name = std::string{name},
-          .nsp = schema == irs::StaticStrings::kInformationSchema
-                   ? irs::pg::kPgInformationSchema
-                   : irs::pg::kPgCatalogSchema,
-          .kind = kind,
-          .lang = kPgInternalLanguage,
-          .rettype = retset ? irs::pg::kRecord : rettype,
-          .argtypes = std::move(argtypes),
-          .retset = retset,
-          .strict = strict,
-          .volatility = volatility,
-          .capability = capability}});
-    };
-    const auto emit_macros =
-      [&](std::string_view kind_name,
-          const std::vector<std::unique_ptr<duckdb::MacroFunction>>& macros) {
-        for (const auto& macro : macros) {
-          emit(kind_name, Parameters(*macro), Exact(*macro), 'f',
-               macro->return_types.empty() ? kUnknown
-                                           : TypeOid(macro->return_types[0]),
-               ArgTypes(*macro), macro->type == duckdb::MacroType::TABLE_MACRO,
-               false, 'i');
-        }
-      };
-    const auto emit_signatures = [&](std::string_view kind_name, char kind,
-                                     const auto& entry) {
-      for (const auto& function : entry.functions.functions) {
-        const auto& signature = function->GetSignature();
-        emit(
-          kind_name, Parameters(signature), Exact(signature), kind,
-          TypeOid(function->GetReturnType()), ArgTypes(signature), false,
-          kind == 'f' && function->GetNullHandling() ==
-                           duckdb::FunctionNullHandling::DEFAULT_NULL_HANDLING,
-          Volatility(function->GetStability()));
-      }
-    };
-    const auto emit_arguments = [&](std::string_view kind_name, bool retset,
-                                    const auto& entry) {
-      for (const auto& function : entry.functions.functions) {
-        const auto& signature = function->GetSignature();
-        emit(kind_name, Parameters(signature), Exact(signature), 'f', kUnknown,
-             ArgTypes(signature), retset, false, 'i');
-      }
-    };
-    if (macro) {
-      emit_macros(macro_kind, macro->macros);
+class Collector final {
+ public:
+  void operator()(const catalog::Object& object) {
+    if (const auto* function = object.If<catalog::FunctionDefinition>()) {
+      Add(object, *function);
       return;
     }
-    using enum duckdb::CatalogType;
-    const auto& entry = *system_entry;
-    if (entry.type == SCALAR_FUNCTION_ENTRY) {
-      emit_signatures("scalar", 'f',
-                      entry.Cast<duckdb::ScalarFunctionCatalogEntry>());
-    } else if (entry.type == AGGREGATE_FUNCTION_ENTRY) {
-      emit_signatures("aggregate", 'a',
-                      entry.Cast<duckdb::AggregateFunctionCatalogEntry>());
-    } else if (entry.type == WINDOW_FUNCTION_ENTRY) {
-      emit_signatures("window", 'w',
-                      entry.Cast<duckdb::WindowFunctionCatalogEntry>());
-    } else if (entry.type == TABLE_FUNCTION_ENTRY) {
-      emit_arguments("table", true,
-                     entry.Cast<duckdb::TableFunctionCatalogEntry>());
-    } else if (entry.type == PRAGMA_FUNCTION_ENTRY) {
-      emit_arguments("pragma", false,
-                     entry.Cast<duckdb::PragmaFunctionCatalogEntry>());
-    } else if (entry.type == MACRO_ENTRY || entry.type == TABLE_MACRO_ENTRY) {
-      emit_macros(entry.type == MACRO_ENTRY ? "macro" : "table_macro",
-                  entry.Cast<duckdb::MacroCatalogEntry>().macros);
+    irs::Resolve<catalog::BuiltinFunctionAxis>(
+      object.header.kind, [&]<typename D> { Add(object, object.As<D>()); });
+  }
+
+  std::vector<Overload> Sorted() && {
+    absl::c_stable_sort(_overloads, [](const Overload& a, const Overload& b) {
+      return a.key < b.key;
+    });
+    return std::move(_overloads);
+  }
+
+ private:
+  void Add(const catalog::Object& object, std::string_view kind,
+           std::string_view parameters, bool exact, BuiltinFunction function,
+           bool is_part = false) {
+    const auto& header = object.header;
+    SDB_ASSERT(header.oid < kFirstBuiltinFunction);
+    function.name = header.name;
+    function.nsp = header.parent;
+    function.lang = kPgInternalLanguage;
+    function.object = &object;
+    if (function.retset) {
+      function.rettype = irs::pg::kRecord;
     }
-  };
-  duckdb::Catalog::GetSystemCatalog(context).ScanSchemas(
-    context, [&](duckdb::SchemaCatalogEntry& schema) {
-      const auto& schema_name = schema.name.GetIdentifierName();
-      const auto collect = [&](duckdb::CatalogType type,
-                               std::optional<duckdb::MacroType> shadowing) {
-        schema.Scan(context, type, [&](duckdb::CatalogEntry& entry) {
-          const auto& name = entry.name.GetIdentifierName();
-          if (!shadowing || !GetSystemFunction(schema_name, name, *shadowing)) {
-            emit_source(schema_name, name, &entry, nullptr, {});
-          }
-        });
+    _overloads.emplace_back(absl::StrCat(kind, " ", header.parent, ".",
+                                         header.name, "(", parameters, ")"),
+                            exact, is_part, std::move(function));
+  }
+
+  void Add(const catalog::Object& object,
+           const catalog::FunctionDefinition& macro) {
+    using Type = catalog::FunctionDefinition::Type;
+    const bool table = macro.type == Type::TableMacro;
+    std::vector<duckdb::idx_t> types;
+    types.reserve(macro.parameters.size());
+    std::string parameters;
+    bool exact = true;
+    for (const auto& parameter : macro.parameters) {
+      const auto& type = parameter.type;
+      if (type) {
+        types.emplace_back(TypeOid(*type));
+      }
+      absl::StrAppend(&parameters, parameters.empty() ? "" : ", ",
+                      type ? type->ToString() : "UNKNOWN");
+      exact = exact && type && Exact(*type);
+    }
+    Add(object, table ? "table_macro" : "macro", parameters, exact,
+        {.rettype = kUnknown, .argtypes = std::move(types), .retset = table});
+  }
+
+  template<catalog::Kind K, typename Set>
+  void Add(const catalog::Object& object,
+           const catalog::BuiltinFunction<K, Set>& builtin) {
+    using enum catalog::Kind;
+    constexpr bool kReturns =
+      K == ScalarFunction || K == Aggregate || K == WindowFunction;
+    constexpr auto kName = K == ScalarFunction   ? "scalar"
+                           : K == Aggregate      ? "aggregate"
+                           : K == WindowFunction ? "window"
+                           : K == TableFunction  ? "table"
+                                                 : "pragma";
+    for (const auto& function : builtin.functions.functions) {
+      std::vector<const duckdb::LogicalType*> types;
+      const duckdb::LogicalType* rest = nullptr;
+      std::string parameters;
+      for (const auto& parameter : function->GetSignature().GetParameters()) {
+        const auto& type = parameter.GetType();
+        if (!parameter.IsVariadic()) {
+          types.emplace_back(&type);
+        } else if (parameter.GetKind() ==
+                   duckdb::FunctionParameterKind::VAR_POSITIONAL) {
+          rest = &type;
+        }
+        absl::StrAppend(&parameters, parameters.empty() ? "" : ", ",
+                        type.ToString(), parameter.IsVariadic() ? "..." : "");
+      }
+      const bool needs_one = rest && !types.empty() && *types.back() == *rest;
+      if (needs_one) {
+        types.pop_back();
+      }
+      BuiltinFunction row{
+        .kind = K == Aggregate        ? 'a'
+                : K == WindowFunction ? 'w'
+                                      : 'f',
+        .rettype = kUnknown,
+        .retset = K == TableFunction,
+        .capability = builtin.required,
       };
-      collect(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY,
-              duckdb::MacroType::SCALAR_MACRO);
-      collect(duckdb::CatalogType::TABLE_FUNCTION_ENTRY,
-              duckdb::MacroType::TABLE_MACRO);
-      collect(duckdb::CatalogType::PRAGMA_FUNCTION_ENTRY, std::nullopt);
-    });
-  for (const auto& schema : irs::pg::kSystemNamespaces) {
-    for (const auto kind :
-         {duckdb::MacroType::SCALAR_MACRO, duckdb::MacroType::TABLE_MACRO}) {
-      VisitSystemFunctions(
-        schema.name, kind,
-        [&](std::string_view name, const duckdb::CreateMacroInfo& info) {
-          emit_source(
-            schema.name, name, nullptr, &info,
-            kind == duckdb::MacroType::SCALAR_MACRO ? "macro" : "table_macro");
-        });
+      row.argtypes.reserve(types.size() + 1);
+      bool exact = true;
+      for (const auto* type : types) {
+        row.argtypes.emplace_back(TypeOid(*type));
+        exact = exact && Exact(*type);
+      }
+      if constexpr (kReturns) {
+        row.rettype = TypeOid(function->GetReturnType());
+        row.strict = K == ScalarFunction &&
+                     function->GetNullHandling() ==
+                       duckdb::FunctionNullHandling::DEFAULT_NULL_HANDLING;
+        row.volatility = Volatility(function->GetStability());
+      }
+      if (rest) {
+        if (!needs_one) {
+          Add(object, "without_rest", parameters, exact, row, true);
+        }
+        if (rest->IsComplete()) {
+          const auto list = duckdb::LogicalType::LIST(*rest);
+          row.variadic = TypeOid(*rest);
+          row.argtypes.emplace_back(TypeOid(list));
+          exact = exact && Exact(list);
+        } else {
+          row.variadic = irs::pg::kAny;
+          row.argtypes.emplace_back(irs::pg::kAny);
+        }
+      }
+      Add(object, kName, parameters, exact, std::move(row));
     }
   }
-}
 
-std::vector<BuiltinFunction> CollectBuiltinFunctions(
-  duckdb::ClientContext& context) {
-  const auto procs = BuiltinProcs();
-  std::vector<BuiltinFunction> functions;
-  functions.reserve(procs.size());
-  for (const auto& proc : procs) {
-    functions.emplace_back(
-      static_cast<duckdb::idx_t>(proc.oid), std::string{proc.name},
-      irs::pg::kPgCatalogSchema, proc.kind,
-      static_cast<duckdb::idx_t>(proc.lang),
-      static_cast<duckdb::idx_t>(proc.rettype),
-      std::vector<duckdb::idx_t>{proc.argtypes.begin(),
-                                 proc.argtypes.begin() + proc.nargs},
-      proc.retset, proc.strict, proc.volatility, proc.src);
-  }
-  std::vector<BuiltinOverload> overloads;
-  VisitBuiltinOverloads(context, [&](BuiltinOverload&& overload) {
-    overloads.emplace_back(std::move(overload));
-  });
-  absl::c_stable_sort(
-    overloads, [](const BuiltinOverload& lhs, const BuiltinOverload& rhs) {
-      return lhs.key < rhs.key;
-    });
-  std::bitset<irs::pg::kMinSystem> matched;
-  auto next = kFirstBuiltinFunction;
-  irs::containers::ReserveMore(functions, overloads.size());
-  for (auto& overload : overloads) {
-    const auto pg = overload.exact ? PgProcOid(overload.function) : kInvalidOid;
-    if (pg != kInvalidOid && !matched.test(pg)) {
-      matched.set(pg);
-      overload.function.oid = pg;
-    } else {
-      overload.function.oid = next++;
-    }
-    functions.emplace_back(std::move(overload.function));
-  }
-  SDB_ASSERT(next <= duckdb::DatabaseManager::FIRST_SYSTEM_OID);
-  absl::c_sort(functions, irs::pg::kByOid);
-  SDB_ASSERT(absl::c_adjacent_find(functions, [](const BuiltinFunction& lhs,
-                                                 const BuiltinFunction& rhs) {
-               return lhs.oid == rhs.oid;
-             }) == functions.end());
-  return functions;
-}
-
-absl::Mutex gBuiltinsLock;
-std::shared_ptr<const BuiltinFunctions> gBuiltins
-  ABSL_GUARDED_BY(gBuiltinsLock);
+  std::vector<Overload> _overloads;
+};
 
 }  // namespace
 
-const duckdb::Permissions& BuiltinFunctionPermissions(
-  const BuiltinFunction& function) {
-  static constexpr auto kBits =
-    std::bit_width(static_cast<uint32_t>(duckdb::RoleCapability::Superuser));
-  static const auto kPermissions = [] {
-    std::array<duckdb::Permissions, kBits + 1> result;
-    result[0].owner = kRootUser;
-    for (uint32_t bit = 0; bit < kBits; ++bit) {
-      auto& permissions = result[bit + 1];
-      permissions.owner = kRootUser;
-      permissions.acl.push_back({kRootUser, kRootUser, duckdb::AclMode::Execute,
-                                 duckdb::AclMode::NoRights});
-      if (const auto role = duckdb::PredefinedRoleOid(
-            static_cast<duckdb::RoleCapability>(1U << bit))) {
-        permissions.acl.push_back({role, kRootUser, duckdb::AclMode::Execute,
-                                   duckdb::AclMode::NoRights});
-      }
-    }
-    return result;
-  }();
-  const auto mask = static_cast<uint32_t>(function.capability);
-  SDB_ASSERT(mask == 0 || std::has_single_bit(mask));
-  return kPermissions[std::bit_width(mask)];
+const BuiltinFunctions& BuiltinFunctions::Get() {
+  static const absl::NoDestructor<BuiltinFunctions> gFunctions;
+  return *gFunctions;
 }
 
-BuiltinFunctions::BuiltinFunctions(duckdb::idx_t version,
-                                   std::vector<BuiltinFunction> functions)
-  : _version{version}, _functions{std::move(functions)} {
+BuiltinFunctions::BuiltinFunctions() {
+  Collector collect;
+  const auto& version = catalog::Builtins::Get().Version();
+  version.ForEachIn(
+    0, catalog::NameSet::Schemas,
+    [&](std::string_view, const catalog::ObjectPtr& schema) {
+      if (!IsListed(*schema)) {
+        return;
+      }
+      for (const auto set :
+           {catalog::NameSet::Functions, catalog::NameSet::Pragmas}) {
+        version.ForEachIn(
+          schema->header.oid, set,
+          [&](std::string_view, const catalog::ObjectPtr& function) {
+            collect(*function);
+          });
+      }
+    });
+  auto overloads = std::move(collect).Sorted();
+  const auto procs = BuiltinProcs();
+  _functions.reserve(procs.size() + overloads.size());
+  for (const auto& proc : procs) {
+    _functions.push_back({
+      .oid = static_cast<duckdb::idx_t>(proc.oid),
+      .name = proc.name,
+      .nsp = irs::pg::kPgCatalogSchema,
+      .kind = proc.kind,
+      .lang = static_cast<duckdb::idx_t>(proc.lang),
+      .rettype = static_cast<duckdb::idx_t>(proc.rettype),
+      .argtypes = {proc.argtypes.begin(), proc.argtypes.begin() + proc.nargs},
+      .retset = proc.retset,
+      .strict = proc.strict,
+      .volatility = proc.volatility,
+      .src = proc.src,
+    });
+  }
+  std::bitset<irs::pg::kMinSystem> matched;
+  auto next = kFirstBuiltinFunction;
+  for (auto& overload : overloads) {
+    auto& function = overload.function;
+    const auto* pg = overload.exact ? FindIdentity(function) : nullptr;
+    if (pg && !matched.test(pg->oid)) {
+      matched.set(pg->oid);
+      function.oid = pg->oid;
+      if (FindBuiltinType(static_cast<int64_t>(pg->setof))) {
+        function.rettype = pg->setof;
+        function.retset = true;
+      }
+    } else if (overload.is_part) {
+      continue;
+    } else {
+      function.oid = next++;
+    }
+    _functions.push_back(std::move(function));
+  }
+  SDB_ASSERT(next <= irs::pg::kMaxSystem);
+  absl::c_sort(_functions, irs::pg::kByOid);
+  SDB_ASSERT(absl::c_adjacent_find(_functions, [](const BuiltinFunction& lhs,
+                                                  const BuiltinFunction& rhs) {
+               return lhs.oid == rhs.oid;
+             }) == _functions.end());
   for (uint32_t i = 0; i < _functions.size(); ++i) {
     _by_name[_functions[i].name].emplace_back(i);
   }
 }
 
-std::shared_ptr<const BuiltinFunctions> GetBuiltinFunctions(
-  duckdb::ClientContext& context) {
-  const auto version = duckdb::Catalog::GetSystemCatalog(context)
-                         .GetCatalogVersion(context)
-                         .GetIndex();
-  {
-    absl::ReaderMutexLock guard{&gBuiltinsLock};
-    if (gBuiltins && gBuiltins->Version() == version) {
-      return gBuiltins;
+std::optional<std::span<const catalog::Grant>> GrantsOf(
+  const BuiltinFunction& function) {
+  using catalog::AclMode;
+  static constexpr auto kBits =
+    std::bit_width(static_cast<uint32_t>(duckdb::RoleCapability::Superuser));
+  static constexpr auto kGrants = [] {
+    std::array<std::array<catalog::Grant, 2>, kBits> grants;
+    for (uint32_t bit = 0; bit < kBits; ++bit) {
+      const catalog::Grant own{catalog::kBootstrapRole, catalog::kBootstrapRole,
+                               AclMode::Execute, AclMode::NoRights};
+      grants[bit] = {own, own};
+      grants[bit][1].role = static_cast<catalog::Oid>(duckdb::PredefinedRoleOid(
+        static_cast<duckdb::RoleCapability>(1U << bit)));
     }
+    return grants;
+  }();
+  const auto mask = static_cast<uint32_t>(function.capability);
+  if (mask == 0) {
+    return std::nullopt;
   }
-  auto built = std::make_shared<const BuiltinFunctions>(
-    version, CollectBuiltinFunctions(context));
-  absl::MutexLock guard{&gBuiltinsLock};
-  gBuiltins = std::move(built);
-  return gBuiltins;
+  SDB_ASSERT(std::has_single_bit(mask));
+  const auto& grants = kGrants[std::countr_zero(mask)];
+  return std::span{grants}.first(grants[1].role == 0 ? 1 : 2);
 }
 
 }  // namespace sdb::pg

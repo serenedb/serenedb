@@ -1,0 +1,137 @@
+# A PIVOT without an IN list takes its columns and its rows from one read of its source (#4620, #3930)
+
+statement ok
+CREATE TABLE pso_rows AS SELECT i AS k FROM range(1000) r(i);
+
+query
+SELECT count(*) AS columns, sum(c) AS total
+FROM (UNPIVOT (PIVOT pso_rows TABLESAMPLE 1 ROWS ON k USING count(*)) ON COLUMNS(*) INTO NAME n VALUE c);
+----
+columns	total
+1	1
+
+query
+SELECT count(*) AS columns, sum(c) AS total
+FROM (UNPIVOT (PIVOT (SELECT k FROM pso_rows TABLESAMPLE 10 ROWS) ON k USING count(*)) ON COLUMNS(*) INTO NAME n VALUE c);
+----
+columns	total
+10	10
+
+statement ok
+CREATE SEQUENCE pso_numbers;
+
+query
+SELECT count(*) AS columns, sum(c) AS total
+FROM (UNPIVOT (PIVOT (SELECT nextval('pso_numbers') AS k FROM range(3)) ON k USING count(*)) ON COLUMNS(*) INTO NAME n VALUE c);
+----
+columns	total
+3	3
+
+query
+WITH numbers AS (SELECT nextval('pso_numbers') AS k FROM range(3)), again AS (SELECT k FROM numbers)
+SELECT count(*) AS columns, sum(c) AS total
+FROM (UNPIVOT (PIVOT again ON k USING count(*)) ON COLUMNS(*) INTO NAME n VALUE c);
+----
+columns	total
+3	3
+
+query
+SELECT count(*) AS columns, sum(c) AS total
+FROM (UNPIVOT (PIVOT pso_rows ON k * 0 + random() < 0.5 USING count(*)) ON COLUMNS(*) INTO NAME n VALUE c);
+----
+columns	total
+2	1000
+
+statement ok
+CREATE TABLE pso_sales (region TEXT, year INT, amount INT);
+
+statement ok
+INSERT INTO pso_sales VALUES ('n', 2000, 1), ('n', 2001, 2), ('s', 2000, 4), ('s', 2001, 8), ('s', 2001, 16);
+
+# a source with a subquery that refers to its rows, and one with a LATERAL item
+query
+PIVOT (SELECT s.region, (SELECT count(*) FROM pso_sales o WHERE o.region = s.region) AS sales, s.amount FROM pso_sales s)
+ON sales USING sum(amount) GROUP BY region ORDER BY region;
+----
+region	2	3
+n	3	NULL
+s	NULL	28
+
+query
+PIVOT (SELECT s.region, l.half FROM pso_sales s, LATERAL (SELECT s.amount // 2 AS half) l) ON region USING sum(half);
+----
+n	s
+1	14
+
+# a PIVOT of a PIVOT, and one of a WITH query that is read twice
+query
+PIVOT (UNPIVOT (PIVOT pso_sales ON year USING sum(amount)) ON "2000", "2001" INTO NAME year VALUE amount)
+ON region USING max(amount) ORDER BY year;
+----
+year	n	s
+2000	1	4
+2001	2	24
+
+query
+WITH big AS (SELECT * FROM pso_sales WHERE amount > 1), years AS (SELECT DISTINCT year FROM big)
+SELECT * FROM (PIVOT big ON region USING sum(amount)) p JOIN years USING (year) ORDER BY year;
+----
+year	n	s
+2000	NULL	4
+2001	2	24
+
+query
+WITH big AS MATERIALIZED (SELECT * FROM pso_sales WHERE amount > 1)
+PIVOT big ON region USING sum(amount) GROUP BY year ORDER BY year;
+----
+year	n	s
+2000	NULL	4
+2001	2	24
+
+# the aggregates see the columns of the source and count its rows
+query
+PIVOT pso_sales AS s ON region USING count(s.*) AS rows, count(*) FILTER (WHERE amount > 1) AS many GROUP BY year ORDER BY year;
+----
+year	n_rows	n_many	s_rows	s_many
+2000	1	0	1	1
+2001	1	1	2	2
+
+query
+PIVOT pso_sales ON region USING max(COLUMNS('amo.*')) GROUP BY year ORDER BY year;
+----
+year	n	s
+2000	1	4
+2001	2	16
+
+# columns of one name in the source
+query
+PIVOT (SELECT 1 AS a, 2 AS a, 3 AS b) ON b USING count(*);
+----
+a	a	3
+1	2	1
+
+# the rows of an outer query are not known while the columns are looked for
+statement error
+SELECT (SELECT count(*) FROM (PIVOT (SELECT s.region AS r) ON r USING count(*))) FROM pso_sales s;
+----
+db error: ERROR: PIVOT is not supported in correlated subqueries yet
+
+
+statement error
+WITH RECURSIVE t(n) AS (SELECT 1 AS n UNION ALL SELECT n FROM (PIVOT t ON n USING count(*) AS n))
+SELECT * FROM t;
+----
+db error: ERROR: PIVOT cannot discover columns from the recursive term of a WITH query. Specify the values in an IN list.
+
+
+statement error
+PIVOT (SELECT error('no rows here') AS k) ON k USING count(*);
+----
+db error: ERROR: no rows here
+
+
+query
+SELECT count(*) FROM pso_sales;
+----
+count
+5

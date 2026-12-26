@@ -1,5 +1,4 @@
 sqllogic:*:sdb/duck/catalog/function/test_procedure_definition_concurrent.test	issue	ThreadSanitizer's runtime segfaults writing its trace on a mutex unlock under this test's 8 threads (#1913)
-drivers:python:test_shell_temp_directory	issue	the shell frees its connection on exit while a background merge reads it (#3932)
 sqllogic:*:sdb/duck/any/db-benchmark/groupby.test_slow	slow	takes 6 min under tsan; dev runs it
 sqllogic:*:sdb/duck/any/db-benchmark/join.test_slow	slow	takes 9 min under tsan; dev runs it
 sqllogic:*:sdb/duck/any/optimizer/partitioned_execution.test_slow	slow	takes 16 min under tsan; dev runs it

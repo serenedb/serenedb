@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE mpk (a INT, g TEXT);
+
+
+statement ok
+INSERT INTO mpk VALUES (1, 'x'), (2, 'y');
+
+
+statement ok
+CREATE MACRO mpk_key(c) AS TABLE WITH RECURSIVE r (n, m) USING KEY (n, max(m + c) AS m) AS (SELECT a, a FROM mpk UNION SELECT n, m FROM r WHERE false) SELECT * FROM r;
+
+
+statement ok
+CREATE MACRO mpk_pivot(c) AS TABLE SELECT * FROM (FROM mpk PIVOT (sum(a + c) FOR (g || c) IN ('x5', 'y5')));
+
+
+query
+SELECT * FROM mpk_key(10) ORDER BY n;
+----
+n	m
+1	11
+2	12
+
+
+query
+SELECT * FROM mpk_pivot(5);
+----
+x5	y5
+6	7
+
+
+statement ok
+DROP MACRO TABLE mpk_key;
+
+
+statement ok
+DROP MACRO TABLE mpk_pivot;
+
+
+statement ok
+DROP TABLE mpk;

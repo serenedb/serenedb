@@ -72,6 +72,10 @@ m
 2
 
 
+statement error resulted in an empty set of columns
+SELECT COLUMNS((row() -> 'cols')::VARCHAR[]) FROM (SELECT 1 AS n, 2 AS m);
+
+
 statement error
 SELECT ts_lexize(filter_tokens(x -> length(x) > 2), 'abc');
 ----

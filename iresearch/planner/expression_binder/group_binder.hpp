@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression_binder/group_binder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,34 +15,46 @@
 #include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
+
 class BoundSelectNode;
 class ConstantExpression;
 class ColumnRefExpression;
 struct SelectBindState;
 
-//! The GROUP binder is responsible for binding expressions in the GROUP BY clause
+//! The GROUP binder is responsible for binding expressions in the GROUP BY
+//! clause
 class GroupBinder : public ExpressionBinder {
-public:
-	GroupBinder(Binder &binder, ClientContext &context, BoundSelectNode &node, SelectBindState &bind_state);
+ public:
+  GroupBinder(Binder& binder, ClientContext& context, BoundSelectNode& node,
+              SelectBindState& bind_state);
 
-public:
-	static void ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex index,
-	                             std::unique_ptr<ParsedExpression> &expr_ptr);
+ public:
+  static void ReplaceSelectRef(Binder& binder, SelectNode& node,
+                               SelectBindState& bind_state,
+                               ProjectionIndex index,
+                               std::unique_ptr<ParsedExpression>& expr_ptr);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
-	BindResult BindUnnest(FunctionExpression &function, idx_t depth, bool root_expression) override;
-	void ThrowIfUnnestInLambda(const ColumnBinding &column_binding) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression) override;
+  BindResult BindUnnest(FunctionExpression& function, idx_t depth,
+                        bool root_expression) override;
+  bool ExpandsSets() const override {
+    return unnest_level == 0 && function_arg_level == 0;
+  }
+  BindResult BindSet(FunctionExpression& call, idx_t depth) override;
+  void ThrowIfUnnestInLambda(const ColumnBinding& column_binding) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 
-	bool TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression, BindResult &result,
-	                              std::unique_ptr<ParsedExpression> &expr_ptr) override;
+  bool TryResolveAliasReference(
+    ColumnRefExpression& colref, idx_t depth, bool root_expression,
+    BindResult& result, std::unique_ptr<ParsedExpression>& expr_ptr) override;
 
-private:
-	BoundSelectNode &node;
-	SelectBindState &bind_state;
-	idx_t unnest_level = 0;
+ private:
+  BoundSelectNode& node;
+  SelectBindState& bind_state;
+  idx_t unnest_level = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

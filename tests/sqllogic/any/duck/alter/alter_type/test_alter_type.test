@@ -28,7 +28,7 @@ ALTER TABLE test ALTER i SET DATA TYPE INTEGER
 statement error
 ALTER TABLE test ALTER not_a_column SET DATA TYPE INTEGER
 ----
-<REGEX>:.*does not have a column with name.*
+<REGEX>:.*(does not have a column with name|column "not_a_column" of relation "test" does not exist).*
 
 
 # Test ALTER TYPE USING

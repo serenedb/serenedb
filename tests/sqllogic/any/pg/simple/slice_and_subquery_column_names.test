@@ -30,4 +30,19 @@ j	j
 
 
 statement ok
+CREATE TYPE slice_names_row AS ("MixedCase" INT, lower INT);
+
+
+query
+SELECT (ROW(1, 2)::slice_names_row)."MixedCase", (ROW(1, 2)::slice_names_row).LOWER;
+----
+MixedCase	lower
+1	2
+
+
+statement ok
+DROP TYPE slice_names_row;
+
+
+statement ok
 DROP TABLE slice_names;

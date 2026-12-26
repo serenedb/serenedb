@@ -1,0 +1,173 @@
+# What is created without a schema and uses an object of the session becomes one
+# itself. With the name of a schema that isn't temporary it is refused.
+
+statement ok
+CREATE TEMP TABLE tbu_t (a INT);
+
+
+statement ok
+INSERT INTO tbu_t VALUES (1);
+
+
+statement ok
+CREATE VIEW tbu_v AS SELECT a FROM tbu_t;
+
+
+query
+SELECT * FROM tbu_v;
+----
+a
+1
+
+
+statement error
+CREATE VIEW public.tbu_v2 AS SELECT a FROM tbu_t;
+----
+db error: ERROR: cannot create a permanent view over temporary table pg_temp.tbu_t
+HINT: Leave out the schema to create a temporary view.
+
+
+statement ok
+CREATE TEMP MACRO tbu_f(x) AS x + 1;
+
+
+statement ok
+CREATE VIEW tbu_fv AS SELECT tbu_f(1) AS p;
+
+
+statement ok
+CREATE VIEW tbu_fv2 AS SELECT pg_temp.tbu_f(2) AS p;
+
+
+query
+SELECT v.p, w.p AS q FROM tbu_fv v, tbu_fv2 w;
+----
+p	q
+2	3
+
+
+statement error (?s)cannot create a permanent view over temporary function pg_temp\.tbu_f\(.*Leave out the schema to create a temporary view
+CREATE VIEW public.tbu_fv3 AS SELECT tbu_f(1) AS p;
+
+
+statement ok
+CREATE TEMP TYPE tbu_e AS ENUM ('p', 'q');
+
+
+statement ok
+CREATE TABLE tbu_p (id INT, x tbu_e);
+
+
+statement error
+CREATE TABLE public.tbu_p2 (id INT, x tbu_e);
+----
+db error: ERROR: cannot create a permanent table over temporary type pg_temp.tbu_e
+HINT: Leave out the schema to create a temporary table.
+
+
+# A macro is text: what it names makes it neither temporary nor refused.
+statement ok
+CREATE MACRO public.tbu_m(a) AS a::tbu_e;
+
+
+query
+SELECT tbu_m('p') AS m;
+----
+m
+p
+
+
+query
+SELECT relname, relpersistence FROM pg_class WHERE relname LIKE 'tbu%' ORDER BY relname;
+----
+relname	relpersistence
+tbu_fv	t
+tbu_fv2	t
+tbu_p	t
+tbu_t	t
+tbu_v	t
+
+
+query
+SELECT proname, pronamespace = pg_my_temp_schema() AS temporary FROM pg_proc WHERE proname LIKE 'tbu%' ORDER BY proname;
+----
+proname	temporary
+tbu_f	t
+tbu_m	f
+
+
+# What belongs to a stored table can't become temporary.
+statement ok
+CREATE TABLE tbu_stored (a INT);
+
+
+statement error temporary function
+ALTER TABLE tbu_stored ADD CONSTRAINT tbu_c CHECK (tbu_f(a) > 0);
+
+
+statement error temporary function
+ALTER TABLE tbu_stored ALTER COLUMN a SET DEFAULT tbu_f(1);
+
+
+statement error temporary function
+CREATE INDEX tbu_i ON tbu_stored (tbu_f(a));
+
+
+statement error temporary table
+CREATE TRIGGER tbu_g AFTER INSERT ON tbu_stored FOR EACH ROW INSERT INTO tbu_t VALUES (NEW.a);
+
+
+# CREATE OR REPLACE of a view that has become temporary leaves a stored one of
+# the same name alone.
+statement ok
+CREATE VIEW tbu_both AS SELECT 'stored' AS v;
+
+
+statement ok
+CREATE OR REPLACE VIEW tbu_both AS SELECT 'mine' AS v FROM tbu_t;
+
+
+query
+SELECT (SELECT v FROM tbu_both) AS found, (SELECT v FROM public.tbu_both) AS stored;
+----
+found	stored
+mine	stored
+
+
+connection other
+query
+SELECT v FROM tbu_both;
+----
+v
+stored
+
+
+statement ok
+DROP VIEW tbu_both, public.tbu_both;
+
+
+statement ok
+DROP TABLE tbu_stored;
+
+
+statement ok
+DROP TABLE tbu_t CASCADE;
+
+
+statement ok
+DROP TYPE tbu_e CASCADE;
+
+
+statement ok
+DROP MACRO tbu_m;
+
+
+statement ok
+DROP FUNCTION tbu_f CASCADE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname LIKE 'tbu%';
+----
+relname
+tbu_p

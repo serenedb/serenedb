@@ -1,424 +1,471 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
+
 #include "iresearch/optimizer/rule/invoke_inlining.hpp"
-#include "iresearch/parser/tableref/joinref.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/expression_binder/where_binder.hpp"
-#include "iresearch/planner/tableref/bound_joinref.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/planner/expression_binder/lateral_binder.hpp"
-#include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/result_modifier.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/parser/tableref/joinref.hpp"
+#include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
-
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
+#include "iresearch/planner/expression_binder/lateral_binder.hpp"
+#include "iresearch/planner/expression_binder/where_binder.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/planner/tableref/bound_joinref.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-static std::unique_ptr<Expression> BindColumn(Binder &binder, ClientContext &context, const BindingAlias &alias,
-                                         const Identifier &column_name) {
-	std::unique_ptr<ParsedExpression> expr = std::make_unique<ColumnRefExpression>(column_name, alias);
-	ExpressionBinder expr_binder(binder, context);
-	return expr_binder.Bind(expr);
+struct SideColumn {
+  optional_ptr<UsingColumnSet> merged;
+  UsingColumnSet::Column column;
+  Identifier name;
+};
+
+struct JoinColumn {
+  Identifier name;
+  Identifier written;
+  SideColumn left;
+  SideColumn right;
+};
+
+[[noreturn]] void ThrowRepeated(std::string_view column,
+                                std::string_view side) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+                  ERR_MSG("common column name \"", column,
+                          "\" appears more than once in ", side, " table"));
 }
 
-//! Build the bound comparison of a USING/NATURAL column. Each side is bound against its own binder,
-//! which is why the condition is built bound rather than as a parsed expression.
-static std::unique_ptr<Expression> AddCondition(ClientContext &context, Binder &left_binder, Binder &right_binder,
-                                           const BindingAlias &left_alias, const BindingAlias &right_alias,
-                                           const Identifier &column_name, ExpressionType type) {
-	ExpressionBinder expr_binder(left_binder, context);
-	auto left = BindColumn(left_binder, context, left_alias, column_name);
-	auto right = BindColumn(right_binder, context, right_alias, column_name);
-	ErrorData error;
-	auto condition = expr_binder.CreateBoundComparison(type, std::move(left), std::move(right), error);
-	if (!condition) {
-		error.Throw();
-	}
-	return condition;
+SideColumn FindSide(BindContext& scope, const Identifier& name,
+                    std::string_view side) {
+  if (const auto merged = scope.GetUsingBinding(name)) {
+    return {
+      .merged = merged,
+      .column = merged->primary,
+      .name = absl::EqualsIgnoreCase(merged->name, name) ? merged->name : name,
+    };
+  }
+  const auto tables = scope.GetMatchingBindings(name);
+  if (tables.empty()) {
+    if (const auto other = scope.OtherSpelling({.name = name}, {});
+        !other.empty()) {
+      return FindSide(scope, other, side);
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Column \"", name.GetIdentifierName(),
+                            "\" does not exist on ", side, " side of join!"));
+  }
+  if (tables.size() > 1) {
+    ThrowRepeated(name.GetIdentifierName(), side);
+  }
+  return {
+    .column = {tables.front().get().GetBindingAlias(), name},
+    .name = name,
+  };
 }
 
-bool Binder::TryFindBinding(const Identifier &using_column, const std::string &join_side, BindingAlias &result) {
-	// for each using column, get the matching binding
-	auto bindings = bind_context.GetMatchingBindings(using_column);
-	if (bindings.empty()) {
-		return false;
-	}
-	// find the join binding
-	for (auto &binding : bindings) {
-		if (result.IsSet()) {
-			throw BinderException(absl::StrCat(
-			    "Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
-			    join_side, " side of join.\nCandidates:",
-			    absl::StrJoin(bindings, "", [&](std::string *out, const auto &binding_ref) {
-				    auto &other_binding = binding_ref.get();
-				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
-				                    bind_context.GetActualColumnName(other_binding, using_column));
-			    })));
-		} else {
-			result = binding.get().GetBindingAlias();
-		}
-	}
-	return true;
+std::vector<JoinColumn> UsingColumns(const JoinRef& ref, BindContext& left,
+                                     BindContext& right) {
+  std::vector<JoinColumn> columns;
+  columns.reserve(ref.using_columns.size());
+  identifier_set_t known;
+  for (const auto& written : ref.using_columns) {
+    auto left_side = FindSide(left, written, "left");
+    if (!known.insert(left_side.name).second) {
+      continue;
+    }
+    auto right_side = FindSide(right, written, "right");
+    columns.push_back({
+      .name = left_side.name,
+      .written = left_side.name == right_side.name ? left_side.name : written,
+      .left = std::move(left_side),
+      .right = std::move(right_side),
+    });
+  }
+  return columns;
 }
 
-BindingAlias Binder::FindBinding(const Identifier &using_column, const std::string &join_side) {
-	BindingAlias result;
-	if (!TryFindBinding(using_column, join_side, result)) {
-		throw BinderException("Column %s does not exist on %s side of join!", using_column, join_side);
-	}
-	return result;
+class NaturalSide final {
+ public:
+  struct Column {
+    std::string_view name;
+    std::string_view key;
+    const Binding* table;
+    idx_t position;
+    optional_ptr<UsingColumnSet> merged;
+    bool is_ambiguous = false;
+  };
+
+  explicit NaturalSide(BindContext& scope) {
+    for (const auto& table : scope.GetBindingsList()) {
+      for (idx_t i = 0; i < table->GetColumnCount(); ++i) {
+        if (table->IsHidden(i)) {
+          continue;
+        }
+        const auto& bound = table->GetColumnNames()[i];
+        const auto merged =
+          scope.GetUsingBinding(bound, table->GetBindingAlias());
+        const auto& name =
+          merged ? merged->name : table->GetColumnDisplayNames()[i];
+        Add(
+          {name, table->IsRepeated(i) ? bound : name, table.get(), i, merged});
+      }
+    }
+  }
+
+  const std::vector<Column>& Columns() const noexcept { return _columns; }
+  const Column* Find(std::string_view key) const {
+    const auto entry = _positions.find(key);
+    return entry == _positions.end() ? nullptr : &_columns[entry->second];
+  }
+
+ private:
+  void Add(Column column) {
+    const auto [entry, is_new] =
+      _positions.try_emplace(column.key, _columns.size());
+    if (is_new) {
+      _columns.push_back(column);
+      return;
+    }
+    auto& known = _columns[entry->second];
+    if (known.merged || known.table == column.table) {
+      return;
+    }
+    if (column.merged) {
+      known = column;
+    } else {
+      known.is_ambiguous = true;
+    }
+  }
+
+  std::vector<Column> _columns;
+  irs::containers::FlatHashMap<std::string_view, size_t> _positions;
+};
+
+SideColumn SideOf(const NaturalSide::Column& column, std::string_view side) {
+  if (column.merged) {
+    return {.merged = column.merged, .column = column.merged->primary};
+  }
+  if (column.is_ambiguous) {
+    ThrowRepeated(column.name, side);
+  }
+  return {.column = {column.table->GetBindingAlias(),
+                     column.table->GetColumnNames()[column.position]}};
 }
 
-static void AddUsingBindings(UsingColumnSet &set, optional_ptr<UsingColumnSet> input_set,
-                             const BindingAlias &input_binding) {
-	if (input_set) {
-		for (auto &entry : input_set->bindings) {
-			set.bindings.push_back(entry);
-		}
-	} else {
-		set.bindings.push_back(input_binding);
-	}
+std::vector<JoinColumn> NaturalColumns(BindContext& left, BindContext& right) {
+  const NaturalSide left_side{left};
+  const NaturalSide right_side{right};
+  std::vector<JoinColumn> columns;
+  for (const auto& column : left_side.Columns()) {
+    if (const auto* other = right_side.Find(column.key)) {
+      columns.push_back({
+        .name = Identifier{column.name},
+        .written = Identifier{column.name},
+        .left = SideOf(column, "left"),
+        .right = SideOf(*other, "right"),
+      });
+    }
+  }
+  return columns;
 }
 
-static void SetPrimaryBinding(UsingColumnSet &set, JoinType join_type, const BindingAlias &left_binding,
-                              const BindingAlias &right_binding) {
-	switch (join_type) {
-	case JoinType::LEFT:
-	case JoinType::INNER:
-	case JoinType::SEMI:
-	case JoinType::ANTI:
-		set.primary_binding = left_binding;
-		break;
-	case JoinType::RIGHT:
-	case JoinType::RIGHT_SEMI:
-	case JoinType::RIGHT_ANTI:
-		set.primary_binding = right_binding;
-		break;
-	default:
-		break;
-	}
+std::unique_ptr<Expression> BindSide(Binder& binder, const SideColumn& side) {
+  std::unique_ptr<ParsedExpression> column =
+    side.merged ? MergedColumn(*side.merged)
+                : std::make_unique<ColumnRefExpression>(side.column.name,
+                                                        side.column.table);
+  ExpressionBinder expression_binder{binder, binder.context};
+  return expression_binder.Bind(column);
 }
 
-BindingAlias Binder::RetrieveUsingBinding(Binder &current_binder, optional_ptr<UsingColumnSet> current_set,
-                                          const Identifier &using_column, const std::string &join_side) {
-	BindingAlias binding;
-	if (!current_set) {
-		binding = current_binder.FindBinding(using_column, join_side);
-	} else {
-		binding = current_set->primary_binding;
-	}
-	return binding;
+std::unique_ptr<Expression> CompareSides(Binder& left, Binder& right,
+                                         const JoinColumn& column,
+                                         ExpressionType type) {
+  ExpressionBinder expression_binder{left, left.context};
+  auto left_side = BindSide(left, column.left);
+  auto right_side = BindSide(right, column.right);
+  ErrorData error;
+  auto condition = expression_binder.CreateBoundComparison(
+    type, std::move(left_side), std::move(right_side), error);
+  if (!condition) {
+    error.Throw();
+  }
+  return condition;
 }
 
-static std::vector<Identifier> RemoveDuplicateUsingColumns(const std::vector<Identifier> &using_columns) {
-	std::vector<Identifier> result;
-	identifier_set_t handled_columns;
-	for (auto &using_column : using_columns) {
-		if (handled_columns.find(using_column) == handled_columns.end()) {
-			handled_columns.insert(using_column);
-			result.push_back(using_column);
-		}
-	}
-	return result;
+std::unique_ptr<UsingColumnSet> Merge(JoinType type, JoinColumn column) {
+  auto set = std::make_unique<UsingColumnSet>();
+  set->name = std::move(column.name);
+  auto& columns = set->columns;
+  for (const auto* side : {&column.left, &column.right}) {
+    if (side->merged) {
+      absl::c_copy(side->merged->columns, std::back_inserter(columns));
+    } else {
+      columns.push_back(side->column);
+    }
+  }
+  set->has_name = absl::c_all_of(columns, [&](const auto& merged) {
+    return absl::EqualsIgnoreCase(merged.name, columns.front().name);
+  });
+  switch (type) {
+    case JoinType::LEFT:
+    case JoinType::INNER:
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+      set->primary = std::move(column.left.column);
+      break;
+    case JoinType::RIGHT:
+    case JoinType::RIGHT_SEMI:
+    case JoinType::RIGHT_ANTI:
+      set->primary = std::move(column.right.column);
+      break;
+    default:
+      break;
+  }
+  return set;
 }
 
-BoundStatement Binder::BindJoin(Binder &parent_binder, TableRef &ref) {
-	unnamed_subquery_index = parent_binder.unnamed_subquery_index;
-	auto result = Bind(ref);
-	parent_binder.unnamed_subquery_index = unnamed_subquery_index;
-	return result;
+Identifier NameOfTarget(const TableRef& target) {
+  if (!target.alias.empty()) {
+    return target.alias;
+  }
+  if (target.type == TableReferenceType::BASE_TABLE) {
+    return downCast<BaseTableRef>(target).Table();
+  }
+  return {};
 }
 
-//! The name under which the target of a NEAREST BY join remains visible to the outer query
-static Identifier GetNearestTargetAlias(const TableRef &target) {
-	if (!target.alias.empty()) {
-		return target.alias;
-	}
-	if (target.type == TableReferenceType::BASE_TABLE) {
-		return target.Cast<BaseTableRef>().Table();
-	}
-	return Identifier();
+}  // namespace
+
+BoundStatement Binder::BindJoin(Binder& parent, TableRef& ref) {
+  unnamed_subquery_index = parent.unnamed_subquery_index;
+  auto result = Bind(ref);
+  parent.unnamed_subquery_index = unnamed_subquery_index;
+  return result;
 }
 
-BoundStatement Binder::BindNearestJoin(JoinRef &ref) {
-	// NEAREST BY is sugar for a lateral join against the top-k rows of the target:
-	//   <left> JOIN (SELECT * FROM <target> WHERE <ranking> IS NOT NULL
-	//                ORDER BY <ranking> LIMIT <k>) <target_alias> ON TRUE
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	auto target_alias = GetNearestTargetAlias(*ref.right);
-	select_node->from_table = std::move(ref.right);
+BoundStatement Binder::BindNearestJoin(JoinRef& ref) {
+  auto target_name = NameOfTarget(*ref.right);
+  auto select = SelectNode::AllOf(std::move(ref.right));
+  select->where_clause = std::make_unique<OperatorExpression>(
+    ExpressionType::OPERATOR_IS_NOT_NULL, ref.ranking_expression->Copy());
 
-	// Drop candidates whose ranking expression is NULL (they never rank)
-	select_node->where_clause =
-	    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, ref.ranking_expression->Copy());
+  auto order = std::make_unique<OrderModifier>();
+  order->orders.emplace_back(ref.nearest_order_type,
+                             OrderByNullType::ORDER_DEFAULT,
+                             std::move(ref.ranking_expression));
+  select->modifiers.push_back(std::move(order));
 
-	auto order_modifier = std::make_unique<OrderModifier>();
-	order_modifier->orders.emplace_back(ref.nearest_order_type, OrderByNullType::ORDER_DEFAULT,
-	                                    std::move(ref.ranking_expression));
-	select_node->modifiers.push_back(std::move(order_modifier));
+  auto limit = std::make_unique<LimitModifier>();
+  limit->limit =
+    ConstantExpression::Integer(NumericCast<int64_t>(ref.nearest_count));
+  select->modifiers.push_back(std::move(limit));
 
-	auto limit_modifier = std::make_unique<LimitModifier>();
-	limit_modifier->limit = ConstantExpression::Integer(NumericCast<int64_t>(ref.nearest_count));
-	select_node->modifiers.push_back(std::move(limit_modifier));
+  auto nearest = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(select)),
+    std::move(target_name));
+  nearest->lateral = true;
 
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(select_node);
-
-	auto lateral_join = std::make_unique<JoinRef>(JoinRefType::REGULAR);
-	lateral_join->type = ref.type;
-	lateral_join->left = std::move(ref.left);
-	lateral_join->right = std::make_unique<SubqueryRef>(std::move(select_statement), std::move(target_alias));
-	lateral_join->condition = ConstantExpression::Boolean(true);
-	lateral_join->query_location = ref.query_location;
-	return Bind(*lateral_join);
+  JoinRef join{JoinRefType::REGULAR};
+  join.type = ref.type;
+  join.left = std::move(ref.left);
+  join.right = std::move(nearest);
+  join.condition = ConstantExpression::Boolean(true);
+  join.query_location = ref.query_location;
+  return Bind(join);
 }
 
-BoundStatement Binder::Bind(JoinRef &ref) {
-	if (ref.ref_type == JoinRefType::NEAREST) {
-		return BindNearestJoin(ref);
-	}
-	auto result = std::make_unique<BoundJoinRef>(ref.ref_type);
-	result->left_binder = Binder::CreateBinder(context, this);
-	result->right_binder = Binder::CreateBinder(context, this);
-	auto &left_binder = *result->left_binder;
-	auto &right_binder = *result->right_binder;
-	right_binder.allow_procedure_call = allow_procedure_call;
+BoundStatement Binder::Bind(JoinRef& ref) {
+  if (ref.ref_type == JoinRefType::NEAREST) {
+    return BindNearestJoin(ref);
+  }
+  BoundJoinRef join{ref.ref_type};
+  join.left_binder = CreateBinder(context, this);
+  join.right_binder = CreateBinder(context, this);
+  auto& left_binder = *join.left_binder;
+  auto& right_binder = *join.right_binder;
+  right_binder.allow_procedure_call = allow_procedure_call;
 
-	result->type = ref.type;
-	result->left = left_binder.BindJoin(*this, *ref.left);
-	result->delim_flipped = ref.delim_flipped;
+  join.type = ref.type;
+  join.left_per_outer_row = ref.left_per_outer_row;
+  join.left = left_binder.BindJoin(*this, *ref.left);
+  {
+    LateralBinder lateral_binder{left_binder, context};
+    right_binder.BeginSubqueryBind(left_binder, lateral_binder);
+    join.right = right_binder.BindJoin(*this, *ref.right);
+    right_binder.FinishSubqueryBind();
+    join.correlated_columns = right_binder.correlated_columns;
+    join.lateral =
+      absl::c_any_of(join.correlated_columns,
+                     [](const auto& column) { return column.depth == 1; });
+    if (join.lateral && join.type != JoinType::INNER &&
+        join.type != JoinType::LEFT) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+        ERR_MSG("The combining JOIN type must be INNER or LEFT for a LATERAL "
+                "reference"));
+    }
+  }
 
-	{
-		LateralBinder lateral_binder(left_binder, context);
+  auto& left_scope = left_binder.bind_context;
+  auto& right_scope = right_binder.bind_context;
+  auto columns = ref.ref_type == JoinRefType::NATURAL
+                   ? NaturalColumns(left_scope, right_scope)
+                   : UsingColumns(ref, left_scope, right_scope);
+  if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
+    std::vector<Identifier> names;
+    names.reserve(columns.size());
+    for (const auto& column : columns) {
+      names.push_back(column.written);
+    }
+    recorder->JoinColumns(ref.node, std::move(names));
+  }
 
-		right_binder.BeginSubqueryBind(left_binder, lateral_binder);
-		result->right = right_binder.BindJoin(*this, *ref.right);
-		if (!ref.duplicate_eliminated_columns.empty()) {
-			if (ref.delim_flipped) {
-				// We gotta use the expression binder of the right side
-				ExpressionBinder expr_binder(right_binder, context);
-				for (auto &col : ref.duplicate_eliminated_columns) {
-					result->duplicate_eliminated_columns.emplace_back(expr_binder.Bind(col));
-				}
-			} else {
-				// We use the left side
-				ExpressionBinder expr_binder(left_binder, context);
-				for (auto &col : ref.duplicate_eliminated_columns) {
-					result->duplicate_eliminated_columns.emplace_back(expr_binder.Bind(col));
-				}
-			}
-		}
-		right_binder.FinishSubqueryBind();
-		bool is_lateral = false;
-		// Store the correlated columns in the right binder in bound ref for planning of LATERALs
-		// Ignore the correlated columns in the left binder, flattening handles those correlations
-		result->correlated_columns = right_binder.correlated_columns;
-		// Find correlations for the current join
-		for (auto &cor_col : result->correlated_columns) {
-			if (cor_col.depth == 1) {
-				// Depth 1 indicates columns binding from the left indicating a lateral join
-				is_lateral = true;
-				break;
-			}
-		}
-		result->lateral = is_lateral;
-		if (result->lateral) {
-			// lateral join: can only be an INNER or LEFT join
-			if (result->type != JoinType::INNER && result->type != JoinType::LEFT) {
-				throw BinderException("The combining JOIN type must be INNER or LEFT for a LATERAL reference");
-			}
-		}
-	}
+  std::vector<std::unique_ptr<Expression>> conditions;
+  conditions.reserve(columns.size() + 1);
+  if (ref.condition) {
+    conditions.emplace_back();
+  }
+  std::vector<std::reference_wrapper<UsingColumnSet>> merged_columns;
+  merged_columns.reserve(columns.size());
+  for (auto& column : columns) {
+    const bool is_nearest_match =
+      ref.ref_type == JoinRefType::ASOF && &column == &columns.back();
+    conditions.push_back(CompareSides(
+      left_binder, right_binder, column,
+      is_nearest_match ? ExpressionType::COMPARE_GREATERTHANOREQUALTO
+                       : ExpressionType::COMPARE_EQUAL));
+    if (column.left.merged) {
+      left_scope.RemoveUsingBinding(*column.left.merged);
+    }
+    if (column.right.merged) {
+      right_scope.RemoveUsingBinding(*column.right.merged);
+    }
+    auto set = Merge(join.type, std::move(column));
+    bind_context.AddUsingBinding(*set);
+    merged_columns.push_back(*set);
+    AddUsingBindingSet(std::move(set));
+  }
 
-	std::vector<std::unique_ptr<Expression>> extra_conditions;
-	std::vector<Identifier> extra_using_columns;
-	switch (ref.ref_type) {
-	case JoinRefType::NATURAL: {
-		// natural join, figure out which column names are present in both sides of the join
-		// first bind the left hand side and get a list of all the tables and column names
-		// Use a vector to preserve left-table column order (PG convention)
-		identifier_set_t lhs_columns_seen;
-		std::vector<Identifier> lhs_columns;
-		auto &lhs_binding_list = left_binder.bind_context.GetBindingsList();
-		for (auto &binding : lhs_binding_list) {
-			for (auto &column_name : binding->GetColumnNames()) {
-				if (lhs_columns_seen.insert(column_name).second) {
-					lhs_columns.push_back(column_name);
-				}
-			}
-		}
-		// now bind the rhs -- iterate in left-table column order
-		for (auto &column_name : lhs_columns) {
-			auto right_using_binding = right_binder.bind_context.GetUsingBinding(column_name);
+  const bool pads_both =
+    join.type == JoinType::OUTER || ref.ref_type == JoinRefType::POSITIONAL;
+  std::vector<std::reference_wrapper<Binding>> padded;
+  const auto pad = [&](const BindContext& side) {
+    for (const auto& table : side.GetBindingsList()) {
+      padded.emplace_back(*table);
+    }
+  };
+  if (join.type == JoinType::LEFT || pads_both) {
+    pad(right_scope);
+  }
+  if (join.type == JoinType::RIGHT || pads_both) {
+    pad(left_scope);
+  }
 
-			BindingAlias right_binding;
-			// loop over the set of lhs columns, and figure out if there is a table in the rhs with the same name
-			if (!right_using_binding) {
-				if (!right_binder.TryFindBinding(column_name, "right", right_binding)) {
-					// no match found for this column on the rhs: skip
-					continue;
-				}
-			}
-			extra_using_columns.push_back(column_name);
-		}
-		// no matching columns: PG treats NATURAL JOIN as cross join
-		break;
-	}
-	case JoinRefType::REGULAR:
-	case JoinRefType::ASOF:
-		if (!ref.using_columns.empty()) {
-			// USING columns
-			D_ASSERT(!result->condition);
-			extra_using_columns = ref.using_columns;
-		}
-		break;
+  const auto hidden_tables = [&] -> std::vector<QualifiedName> {
+    switch (join.type) {
+      case JoinType::SEMI:
+      case JoinType::ANTI:
+      case JoinType::MARK:
+        return right_scope.GetBindingAliases();
+      case JoinType::RIGHT_SEMI:
+      case JoinType::RIGHT_ANTI:
+        return left_scope.GetBindingAliases();
+      default:
+        return {};
+    }
+  }();
+  bind_context.AddContext(std::move(left_scope));
+  if (ref.is_implicit) {
+    bind_context.BeginFromItem();
+  }
+  bind_context.AddContext(std::move(right_scope));
+  for (const auto& set : merged_columns) {
+    bind_context.NoteRead(set);
+  }
 
-	case JoinRefType::CROSS:
-	case JoinRefType::POSITIONAL:
-	case JoinRefType::DEPENDENT:
-		break;
-	case JoinRefType::NEAREST:
-		throw InternalException("NEAREST BY should have been rewritten by BindNearestJoin");
-	}
-	extra_using_columns = RemoveDuplicateUsingColumns(extra_using_columns);
+  if (ref.condition) {
+    WhereBinder condition_binder{*this, context};
+    conditions.front() = condition_binder.Bind(ref.condition);
+    InvokeInliningRule::InlinePredicate(conditions.front());
+  }
+  for (Binding& table : padded) {
+    table.SetNullExtended();
+  }
+  join.condition =
+    conditions.empty()
+      ? std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))
+      : BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                           std::move(conditions));
 
-	if (!extra_using_columns.empty()) {
-		std::vector<optional_ptr<UsingColumnSet>> left_using_bindings;
-		std::vector<optional_ptr<UsingColumnSet>> right_using_bindings;
-		for (idx_t i = 0; i < extra_using_columns.size(); i++) {
-			auto &using_column = extra_using_columns[i];
-			// we check if there is ALREADY a using column of the same name in the left and right set
-			// this can happen if we chain USING clauses
-			// e.g. x JOIN y USING (c) JOIN z USING (c)
-			auto left_using_binding = left_binder.bind_context.GetUsingBinding(using_column);
-			auto right_using_binding = right_binder.bind_context.GetUsingBinding(using_column);
-			if (!left_using_binding) {
-				left_binder.bind_context.GetMatchingBinding(using_column);
-			}
-			if (!right_using_binding) {
-				right_binder.bind_context.GetMatchingBinding(using_column);
-			}
-			left_using_bindings.push_back(left_using_binding);
-			right_using_bindings.push_back(right_using_binding);
-		}
+  for (const auto& column : left_binder.correlated_columns) {
+    if (column.depth >= 1) {
+      AddCorrelatedColumn(column);
+    }
+  }
+  for (auto column : right_binder.correlated_columns) {
+    if (column.depth > 1) {
+      --column.depth;
+      AddCorrelatedColumn(column);
+    }
+  }
 
-		for (idx_t i = 0; i < extra_using_columns.size(); i++) {
-			auto &using_column = extra_using_columns[i];
-			BindingAlias left_binding;
-			BindingAlias right_binding;
+  bind_context.RemoveContext(hidden_tables);
+  if (join.type == JoinType::MARK) {
+    join.mark_index = GenerateTableIndex();
+    bind_context.AddGenericBinding(
+      join.mark_index,
+      Identifier{
+        absl::StrCat("__internal_mark_join_ref", join.mark_index.index)},
+      {"__mark_join_marker"}, {LogicalType::BOOLEAN});
+  }
 
-			auto set = std::make_unique<UsingColumnSet>();
-			auto &left_using_binding = left_using_bindings[i];
-			auto &right_using_binding = right_using_bindings[i];
-			left_binding = RetrieveUsingBinding(left_binder, left_using_binding, using_column, "left");
-			right_binding = RetrieveUsingBinding(right_binder, right_using_binding, using_column, "right");
-
-			// Last column of ASOF JOIN ... USING is >=
-			const auto type = (ref.ref_type == JoinRefType::ASOF && i == extra_using_columns.size() - 1)
-			                      ? ExpressionType::COMPARE_GREATERTHANOREQUALTO
-			                      : ExpressionType::COMPARE_EQUAL;
-
-			extra_conditions.push_back(
-			    AddCondition(context, left_binder, right_binder, left_binding, right_binding, using_column, type));
-
-			AddUsingBindings(*set, left_using_binding, left_binding);
-			AddUsingBindings(*set, right_using_binding, right_binding);
-			SetPrimaryBinding(*set, result->type, left_binding, right_binding);
-			bind_context.TransferUsingBinding(left_binder.bind_context, left_using_binding, *set, using_column);
-			bind_context.TransferUsingBinding(right_binder.bind_context, right_using_binding, *set, using_column);
-			AddUsingBindingSet(std::move(set));
-		}
-	}
-
-	// a positional join pads the shorter side with NULLs
-	const bool full_outer = result->type == JoinType::OUTER || ref.ref_type == JoinRefType::POSITIONAL;
-	if (result->type == JoinType::LEFT || full_outer) {
-		for (auto &binding : right_binder.bind_context.GetBindingsList()) {
-			binding->SetNullExtended();
-		}
-	}
-	if (result->type == JoinType::RIGHT || full_outer) {
-		for (auto &binding : left_binder.bind_context.GetBindingsList()) {
-			binding->SetNullExtended();
-		}
-	}
-	auto right_bindings = right_binder.bind_context.GetBindingAliases();
-	auto left_bindings = left_binder.bind_context.GetBindingAliases();
-	bind_context.AddContext(std::move(left_binder.bind_context));
-	if (ref.is_implicit) {
-		// a comma in the FROM list: what follows is a new top-level FROM item, which `SELECT *` expands
-		// on its own (see BindContext::BeginFromItem)
-		bind_context.BeginFromItem();
-	}
-	bind_context.AddContext(std::move(right_binder.bind_context));
-	if (ref.condition) {
-		WhereBinder condition_binder(*this, context);
-		result->condition = condition_binder.Bind(ref.condition);
-		InvokeInliningRule::InlinePredicate(result->condition);
-	}
-	// AND the USING/NATURAL conditions onto the condition written in the query, in that order
-	if (!extra_conditions.empty()) {
-		if (result->condition) {
-			extra_conditions.insert(extra_conditions.begin(), std::move(result->condition));
-		}
-		result->condition =
-		    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND, std::move(extra_conditions));
-	}
-	if (!result->condition) {
-		// NATURAL JOIN with no common columns -> cross join (condition = true)
-		result->condition = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
-	}
-
-	// Update the correlated columns for the parent binder
-	// For the left binder, depth >= 1 indicates correlations from the parent binder
-	for (const auto &col : left_binder.correlated_columns) {
-		if (col.depth >= 1) {
-			AddCorrelatedColumn(col);
-		}
-	}
-	// For the right binder, depth > 1 indicates correlations from the parent binder
-	// (depth = 1 indicates correlations from the left side of the join)
-	for (auto col : right_binder.correlated_columns) {
-		if (col.depth > 1) {
-			// Decrement the depth to account for the effect of the lateral binder
-			col.depth--;
-			AddCorrelatedColumn(col);
-		}
-	}
-
-	if (result->type == JoinType::SEMI || result->type == JoinType::ANTI || result->type == JoinType::MARK) {
-		bind_context.RemoveContext(right_bindings);
-		if (result->type == JoinType::MARK) {
-			auto mark_join_idx = GenerateTableIndex();
-			bind_context.AddGenericBinding(mark_join_idx,
-			                               Identifier(absl::StrCat("__internal_mark_join_ref", mark_join_idx.index)),
-			                               {"__mark_join_marker"}, {LogicalType::BOOLEAN});
-			result->mark_index = mark_join_idx;
-		}
-	}
-	if (result->type == JoinType::RIGHT_SEMI || result->type == JoinType::RIGHT_ANTI) {
-		bind_context.RemoveContext(left_bindings);
-	}
-
-	BoundStatement result_stmt;
-	result_stmt.types.insert(result_stmt.types.end(), result->left.types.begin(), result->left.types.end());
-	result_stmt.types.insert(result_stmt.types.end(), result->right.types.begin(), result->right.types.end());
-	result_stmt.names.insert(result_stmt.names.end(), result->left.names.begin(), result->left.names.end());
-	result_stmt.names.insert(result_stmt.names.end(), result->right.names.begin(), result->right.names.end());
-	result_stmt.plan = CreatePlan(*result);
-	return result_stmt;
+  BoundStatement result{
+    .types = std::move(join.left.types),
+    .names = std::move(join.left.names),
+  };
+  absl::c_move(join.right.types, std::back_inserter(result.types));
+  absl::c_move(join.right.names, std::back_inserter(result.names));
+  result.plan = CreatePlan(join);
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -18,19 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_factory.h"
+#include "connector/index_source_factory.hpp"
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/column_id.h"
-#include "connector/index_source_external_lookup.h"
-#include "connector/index_source_native.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/view_fast_path.h"
-#include "pg/connection_context.h"
-#include "search/store.h"
+#include "connector/index_source_external_lookup.hpp"
+#include "connector/index_source_native.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/view_fast_path.hpp"
 
 namespace sdb::connector {
 
@@ -39,45 +36,38 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
   const search::FileManifest* manifest,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
   duckdb::TableFilterSet* pushed_filters) {
-  if (bind_data.IsViewBacked()) {
-    const auto& vbd = *bind_data.view;
-    if (!vbd.fast_path) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("materialising real columns from this view-backed inverted "
-                "index is not yet supported -- view body must be a simple "
-                "`SELECT * FROM <reader>(literal_args)` over a recognised "
-                "fast-path source (read_parquet/csv/json/...)"));
-    }
-    // Copy: the bind data outlives this execution, and the snapshot pin below
-    // is per-execution state.
-    auto fp = *vbd.fast_path;
-    // Re-bind must target the same source version these docs were built
-    // from: the pin travels with the pinned snapshot's manifest, so a
-    // refresh mid-query cannot skew this read. No manifest = an external-pk
-    // view index, which has no pin to carry.
-    if (manifest) {
-      fp.pinned_iceberg_snapshot_id = manifest->version;
-    }
-    if (fp.catalog_ref && IsExternalPK(fp.pk_spec)) {
-      return std::make_unique<ExternalLookupIndexSource>(
-        context, std::move(fp), projected_columns, projected_types,
-        bind_column_ids);
-    }
-    return std::make_unique<NativeIndexSource>(
-      context, std::move(fp), nullptr, manifest, projected_columns,
-      projected_types, bind_column_ids, pushed_filters);
+  SDB_ASSERT(bind_data.view);
+  const auto& vbd = *bind_data.view;
+  if (!vbd.fast_path) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("materialising real columns from this view-backed inverted "
+              "index is not yet supported -- view body must be a simple "
+              "`SELECT * FROM <reader>(literal_args)` over a recognised "
+              "fast-path source (read_parquet/csv/json/...)"));
   }
-  SDB_ASSERT(bind_data.relation.table_entry);
-  // The bind data is const, but the entry it points at is the live catalog
-  // object the fetch reads storage from -- non-owning, so the copy of the
-  // pointer is what carries that.
-  auto table = bind_data.relation.table_entry;
-  return std::make_unique<NativeIndexSource>(
-    context, ViewFastPath{}, table, nullptr, projected_columns, projected_types,
-    bind_column_ids, pushed_filters);
+  // Copy: the bind data outlives this execution, and the snapshot pin below
+  // is per-execution state.
+  auto fp = *vbd.fast_path;
+  // Re-bind must target the same source version these docs were built
+  // from: the pin travels with the pinned snapshot's manifest, so a
+  // refresh mid-query cannot skew this read. No manifest = an external-pk
+  // view index, which has no pin to carry.
+  if (manifest) {
+    fp.pinned_snapshot = manifest->version;
+  }
+  const LookupColumns columns{
+    .projected = projected_columns,
+    .types = projected_types,
+    .names = vbd.column_names,
+  };
+  if (IsExternalPK(fp.pk_spec)) {
+    return std::make_unique<ExternalLookupIndexSource>(context, std::move(fp),
+                                                       columns);
+  }
+  return std::make_unique<NativeIndexSource>(context, std::move(fp), manifest,
+                                             columns, pushed_filters);
 }
 
 }  // namespace sdb::connector

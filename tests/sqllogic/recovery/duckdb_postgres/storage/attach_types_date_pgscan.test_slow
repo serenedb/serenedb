@@ -12,7 +12,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 statement ok
 USE s;
@@ -20,7 +20,7 @@ USE s;
 foreach plain FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = ${plain}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${plain}')
 
 statement ok
 CREATE OR REPLACE TABLE dates(d DATE);
@@ -43,22 +43,19 @@ d
 NULL
 
 # postgres date limits
-# The same lower bound fails in binary COPY and in text INSERT. Each reports its own PostgreSQL context.
+# The same lower bound fails in both protocols. PostgreSQL names the value only when it reads a text.
 onlyif plain=FALSE
 statement error
 INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
 ----
-db error: ERROR: Failed to copy data: ERROR:  date out of range
-CONTEXT:  COPY dates, line 1, column d
+db error: ERROR: date out of range
 
 
 onlyif plain=TRUE
 statement error
 INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('4714-11-23 BC')": ERROR:  date out of range: "4714-11-23 BC"
-LINE 1: INSERT INTO "public"."dates" VALUES ('4714-11-23 BC')
-                                             ^
+db error: ERROR: date out of range: "4714-11-23 BC"
 
 
 statement count 1
@@ -83,9 +80,7 @@ onlyif plain=TRUE
 statement error
 INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "public"."dates" VALUES ('5877642-06-25 BC')": ERROR:  date out of range: "5877642-06-25 BC"
-LINE 1: INSERT INTO "public"."dates" VALUES ('5877642-06-25 BC')
-                                             ^
+db error: ERROR: date out of range: "5877642-06-25 BC"
 
 
 statement error date out of range
@@ -127,7 +122,7 @@ d	dates
 endloop
 
 statement ok
-RESET pg_use_text_protocol
+ALTER SERVER s OPTIONS (SET use_text_protocol 'auto')
 
 query
 SELECT * FROM dates ORDER BY d NULLS LAST

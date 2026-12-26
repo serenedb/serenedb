@@ -24,15 +24,19 @@
 
 namespace duckdb {
 
-void ThrowUnrecognizedEnumValue(std::string_view value, std::string_view enum_name,
-                                std::span<const std::string_view> names, std::span<const std::string_view> aliases) {
-	std::vector<std::string> candidates;
-	candidates.reserve(names.size() + aliases.size());
-	candidates.insert(candidates.end(), names.begin(), names.end());
-	candidates.insert(candidates.end(), aliases.begin(), aliases.end());
-	throw NotImplementedException("Enum value: unrecognized value \"%s\" for enum \"%s\"\n%s", value, enum_name,
-	                              StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, value),
-	                                                            "Candidates"));
+void ThrowUnrecognizedEnumValue(std::string_view value,
+                                std::string_view enum_name,
+                                std::span<const std::string_view> names,
+                                std::span<const std::string_view> aliases) {
+  std::vector<std::string> candidates;
+  candidates.reserve(names.size() + aliases.size());
+  candidates.insert(candidates.end(), names.begin(), names.end());
+  candidates.insert(candidates.end(), aliases.begin(), aliases.end());
+  throw NotImplementedException(
+    "Enum value: unrecognized value \"%s\" for enum \"%s\"\n%s", value,
+    enum_name,
+    StringUtil::CandidatesMessage(
+      StringUtil::TopNJaroWinkler(candidates, value), "Candidates"));
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -11,6 +11,7 @@
 #   JOB_STATUS_*   - per-job results (e.g. JOB_STATUS_DOCKER=success)
 #   COVERAGE_WARNINGS - lines listed under "Coverage:"
 #   BENCH_WARNINGS - lines listed under "Benchmarks:"
+#   BENCH_MARKDOWN_FILE - a Markdown file shown below all of that: the message goes as a rich message
 
 set -euo pipefail
 
@@ -90,13 +91,25 @@ if [[ -n "${BENCH_WARNINGS:-}" ]]; then
 	MESSAGE+=$'\n'"Benchmarks:"$'\n'"${BENCH_WARNINGS}"
 fi
 
-# Send
+send() {
+	local method="$1" response
+	shift
+	response=$(curl --silent --show-error --location --request POST "$@" "https://api.telegram.org/bot${TG_TOKEN}/${method}") || true
+	[[ "${response}" == *'"ok":true'* ]] || echo "WARNING: Failed to send notification: ${response}"
+}
+
 echo "TG notification: ${RESULT} (${BRANCH}, ${ACTOR})"
-curl --silent --show-error --location --request POST \
-	--form "text=${MESSAGE}" \
-	--form "chat_id=${TG_CHAT_ID}" \
-	--form "message_thread_id=${THREAD_ID}" \
-	--form 'link_preview_options={"is_disabled":true}' \
-	"https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-	>/dev/null ||
-	echo "WARNING: Failed to send notification"
+if [[ -n "${BENCH_MARKDOWN_FILE:-}" && -s "${BENCH_MARKDOWN_FILE}" ]]; then
+	ESCAPED=$(sed -E 's/[][\\`*_{}()#+!|<>~=$-]/\\&/g; $!s/$/\\/' <<<"${MESSAGE}")
+	send sendRichMessage --header "Content-Type: application/json" --data-binary "$(
+		jq -n --arg chat "${TG_CHAT_ID}" --argjson thread "${THREAD_ID}" \
+			--arg markdown "${ESCAPED}"$'\n\n'"$(cat "${BENCH_MARKDOWN_FILE}")" \
+			'{chat_id: $chat, message_thread_id: $thread, rich_message: {markdown: $markdown}}'
+	)"
+else
+	send sendMessage \
+		--form-string "text=${MESSAGE}" \
+		--form-string "chat_id=${TG_CHAT_ID}" \
+		--form-string "message_thread_id=${THREAD_ID}" \
+		--form-string 'link_preview_options={"is_disabled":true}'
+fi

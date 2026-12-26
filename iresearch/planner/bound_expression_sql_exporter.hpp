@@ -21,7 +21,6 @@
 namespace duckdb {
 
 class Expression;
-class ClientContext;
 class BoundWindowExpression;
 class BoundAggregateExpression;
 class BoundUnnestExpression;
@@ -39,8 +38,6 @@ using BoundExpressionSQLBindingResolver =
 
 struct BoundExpressionSQLExportContext {
 	BoundExpressionSQLBindingResolver resolve_binding;
-	//! The context that will bind the exported expression, when known
-	optional_ptr<ClientContext> client_context;
 	//! Internal pruning expressions may be discarded only while exporting their complete logical plan.
 	bool discard_optimizer_metadata = false;
 };

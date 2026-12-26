@@ -293,3 +293,78 @@ empid	dept	quarter	month_1_sales	month_2_sales	month_3_sales
 2	clothes	q2	40	50	60
 3	cars	q1	100	200	300
 3	cars	q2	400	500	600
+
+# DOCS_TEST: example_014
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE quarterly_sales (product VARCHAR, q1 INTEGER, q2 INTEGER);
+
+statement ok
+INSERT INTO quarterly_sales VALUES
+    ('widget', 10, 15),
+    ('gadget', 7, NULL);
+
+query
+SELECT *
+FROM quarterly_sales
+ORDER BY product DESC;
+----
+product	q1	q2
+widget	10	15
+gadget	7	NULL
+
+# DOCS_TEST: example_015
+
+# DOCS_TEST_BODY
+
+query
+UNPIVOT quarterly_sales
+ON q1, q2
+INTO
+    NAME quarter
+    VALUE amount
+ORDER BY product DESC, quarter;
+----
+product	quarter	amount
+widget	q1	10
+widget	q2	15
+gadget	q1	7
+
+# DOCS_TEST: example_016
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM quarterly_sales
+UNPIVOT (
+    amount
+    FOR quarter IN (q1, q2)
+) AS u
+ORDER BY product DESC, quarter;
+----
+product	quarter	amount
+widget	q1	10
+widget	q2	15
+gadget	q1	7
+
+# DOCS_TEST: example_017
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM quarterly_sales
+UNPIVOT INCLUDE NULLS (
+    amount
+    FOR quarter IN (q1, q2)
+)
+ORDER BY product DESC, quarter;
+----
+product	quarter	amount
+widget	q1	10
+widget	q2	15
+gadget	q1	7
+gadget	q2	NULL

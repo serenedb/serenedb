@@ -20,11 +20,7 @@ Two tables and two table functions expose it:
 | `sdb_docs.search(query[, max_hits])` | Full-text search, ranked with BM25. |
 | `sdb_docs.object(name[, kind])` | The documentation of an object, looked up by name. |
 
-`sdb_docs.docs` and `sdb_docs.objects` are not catalog tables. They are read straight
-out of the index compiled into the binary, so they do not appear in
-`information_schema`, and nothing can be created in, altered in or granted on
-`sdb_docs`. The schema name itself is reserved: `CREATE SCHEMA sdb_docs` raises an
-error.
+`sdb_docs` is a built-in schema that every database has, and nothing can be created in, altered in or granted on it. `information_schema` and the tables of `pg_catalog` do not list the schema, its views `sdb_docs.docs` and `sdb_docs.objects` or its functions; [`sdb_schemas()`](../../system-catalogs/sdb-functions.md#sdb_schemas), [`sdb_views()`](../../system-catalogs/sdb-functions.md#sdb_views) and [`sdb_functions()`](../../system-catalogs/sdb-functions.md#sdb_functions) do. The schema name itself is reserved: `CREATE SCHEMA sdb_docs` raises an error.
 
 The same tables and functions work in `psql`, DBeaver, Grafana and anything else that speaks SQL, and in [`serenedb shell` and `serenedb psql`](../../cli/serenedb-shell.md#browsing-the-documentation), which also render the documentation with the `.docs` command. Every surface runs the same search code over the same index, so a query returns the same pages in the same order wherever it runs.
 
@@ -35,8 +31,8 @@ name, and a page split into sections is addressed by its file name followed by t
 chain of headings that leads to the section:
 
 ```text
-sql/indexes/index.md#Indexes
-sql/statements/select/index.md#SELECT#Syntax#FROM_Clause
+search/inverted-index.md#Index_types_and_CREATE_INDEX
+search/inverted-index.md#Index_types_and_CREATE_INDEX#CREATE_INDEX_and_DROP_INDEX#DROP_INDEX
 ```
 
 Spaces in a heading become underscores and a literal `#` in a heading is escaped as
@@ -45,7 +41,7 @@ also returns as `depth`. Paths returned by `sdb_docs.search()`, `sdb_docs.object
 and `sdb_docs.objects` address rows of `sdb_docs.docs`:
 
 ```sql
-SELECT content FROM sdb_docs.docs WHERE path = 'sql/indexes/index.md#Indexes';
+SELECT content FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Index_types_and_CREATE_INDEX';
 ```
 
 A condition on `path` with `=`, `IN` or `starts_with()` reads only the matching rows out
@@ -174,7 +170,7 @@ over when the query uses it:
 | `prefix*` | `tokeniz*` | `tokenizer`, `tokenizing`, `tokenize` |
 | `term~N` | `vacum~1` | Within N edits, so typos still match |
 | `AND` `OR` `( )` | `(bm25 OR tfidf) AND rank` | Boolean combinations |
-| `path:` | `path:"configuration/limits.md"` | Rows at that exact path |
+| `path:` | `path:"reference/limits.md"` | Rows at that exact path |
 
 A query that uses Lucene syntax but does not parse is searched as plain words instead.
 
@@ -241,7 +237,7 @@ output by default. Switch to unaligned, untabulated output to read it:
 \pset tuples_only on
 \pset pager always
 SELECT sdb_md_to_ansi(markdown, 100, true, path)
-FROM sdb_docs.docs WHERE path = 'sql/indexes/index.md#Indexes';
+FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Index_types_and_CREATE_INDEX';
 ```
 
 Pipe the result through a pager that understands escape sequences, such as `less -R`,

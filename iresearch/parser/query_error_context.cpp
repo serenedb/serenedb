@@ -109,7 +109,7 @@ std::string QueryErrorContext::Format(std::string_view query, std::string_view e
 			// try to break at a "nice" point (i.e. a space, bracket, etc)
 			// try to find a natural break that is within 4 bytes of here
 			idx_t start_scan = i > 4 ? i - 4 : 0;
-			idx_t end_scan = MinValue<idx_t>(i + 4, epos);
+			idx_t end_scan = std::min<idx_t>(i + 4, epos);
 			for (idx_t k = start_scan; k < end_scan; k++) {
 				if (natural_break[k]) {
 					i = k;
@@ -131,7 +131,7 @@ std::string QueryErrorContext::Format(std::string_view query, std::string_view e
 			// try to break at a "nice" point (i.e. a space, bracket, etc)
 			// try to find a natural break that is within 4 bytes of here
 			idx_t start_scan = i > epos + 4 ? i - 4 : epos;
-			idx_t end_scan = MinValue<idx_t>(i + 4, positions.size());
+			idx_t end_scan = std::min<idx_t>(i + 4, positions.size());
 			for (idx_t k = start_scan; k < end_scan; k++) {
 				if (natural_break[k]) {
 					i = k;

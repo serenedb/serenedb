@@ -1,0 +1,81 @@
+control substitution on
+
+# What COPY writes for arrays of a fixed size and for lists of lists comes back, for every element type with an input of
+# its own.
+
+statement ok
+CREATE TABLE cfa (
+    id INT,
+    mac MACADDR[2],
+    ip INET[2],
+    b BYTEA[2],
+    r INT4RANGE[2],
+    c REGCLASS[2],
+    m MONEY[2],
+    bx BOX[2],
+    t TEXT[3],
+    grid INT[2][3],
+    lists INT[][],
+    pairs INT[2][]
+);
+
+
+statement ok
+INSERT INTO cfa VALUES
+    (1, '{08:00:2b:01:02:03,NULL}', '{127.0.0.1,::1}', ARRAY['\x00ff', '\x']::BYTEA[], '{"[1,3)",empty}', '{pg_class,pg_type}', '{1.50,-2}',
+     ARRAY['(1,1),(0,0)', '(3,3),(2,2)']::BOX[], '{"a,b","NULL",NULL}', '{{1,2},{3,4},{NULL,6}}', '{{1},NULL,{2,3}}', '{{1,2},NULL}'),
+    (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+
+foreach format text csv
+
+statement ok
+COPY cfa TO '${__TEST_DIR__}/cfa.${format}' (FORMAT ${format});
+
+
+statement ok
+CREATE TABLE cfa_back AS SELECT * FROM cfa WHERE false;
+
+
+statement ok
+COPY cfa_back FROM '${__TEST_DIR__}/cfa.${format}' (FORMAT ${format});
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM cfa EXCEPT SELECT * FROM cfa_back) d;
+----
+n
+0
+
+
+query
+SELECT mac, ip, r, c::TEXT AS c, m, bx FROM cfa_back WHERE id = 1;
+----
+mac	ip	r	c	m	bx
+{08:00:2b:01:02:03,NULL}	{127.0.0.1,::1}	{"[1,3)",empty}	[pg_class, pg_type]	{$1.50,-$2.00}	{(1,1),(0,0);(3,3),(2,2)}
+
+
+query
+SELECT b, t, grid, lists::TEXT AS lists, pairs::TEXT AS pairs FROM cfa_back WHERE id = 1;
+----
+b	t	grid	lists	pairs
+{"\\\\x00ff","\\\\x"}	{"a,b","NULL",NULL}	{{1,2},{3,4},{NULL,6}}	[[1], NULL, [2, 3]]	[[1, 2], NULL]
+
+
+statement ok
+DROP TABLE cfa_back;
+
+
+endloop
+
+
+# the number of elements has to fit
+
+statement ok
+COPY (SELECT 1, '{08:00:2b:01:02:03}') TO '${__TEST_DIR__}/cfa_short.txt';
+
+
+statement error
+COPY cfa (id, mac) FROM '${__TEST_DIR__}/cfa_short.txt';
+----
+db error: ERROR: invalid input syntax for type macaddr[2]: "{08:00:2b:01:02:03}"

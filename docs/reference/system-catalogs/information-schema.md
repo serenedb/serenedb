@@ -4,7 +4,8 @@ redirect_from:
 - /docs/sql/meta/information_schema
 - /docs/preview/sql/meta/information_schema
 - /docs/stable/sql/meta/information_schema
-title: "information_schema: list tables, columns and constraints"
+title: "information_schema: list tables and columns"
+sidebar_label: information_schema
 description: "Query the information_schema views in SereneDB to list the tables, columns and constraints of a database with standard SQL. Every view and its columns."
 sidebar_position: 2
 split: headings
@@ -27,7 +28,8 @@ The `email` column is declared `VARCHAR` and shows `text`: [`columns`](#columns-
 
 - Write the schema name in every query: `information_schema` is not on the default `search_path`.
 - The views describe the database you are connected to. Columns such as `table_catalog` hold its name, which [`current_catalog`](../sql/functions/catalog.md) also returns.
-- Other databases on the server, databases attached with `ATTACH` and [temporary tables and views](#tables-tables-and-views) are not listed. A superuser finds them with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and the other [`sdb_` functions](./sdb-functions.md).
+- Other databases on the server and databases attached with `ATTACH` are not listed. A superuser finds their objects with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and the other [`sdb_` functions](./sdb-functions.md).
+- [Temporary tables and views](#tables-tables-and-views) are listed only in the session they belong to.
 - The `sdb_` functions also show details that the views lack, such as the `CREATE TABLE` statement of a table and its number of indexes. The [catalog functions](../sql/functions/catalog.md) return the current schema and the schemas on the search path.
 - The system schemas `pg_catalog` and `information_schema` are listed too. Leave them out with `WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`.
 - A role sees the objects it owns or holds a privilege on, and a superuser sees all of them.
@@ -82,7 +84,7 @@ Columns: `catalog_name`, `schema_name`, `schema_owner`, `default_character_set_c
 
 ### tables {#tables-tables-and-views}
 
-One row for each table and view, except temporary ones. `table_type` is `BASE TABLE` for a table and `VIEW` for a view. `is_insertable_into` is `YES` for a table and `NO` for a view.
+One row for each table and view. `table_type` is `BASE TABLE` for a table, `VIEW` for a view and `LOCAL TEMPORARY` for a temporary one of either kind. `is_insertable_into` is `YES` for a table and `NO` for a view.
 
 List the tables and views outside the system schemas:
 
@@ -92,7 +94,7 @@ SereneDB has no typed tables, so `is_typed` is `NO` and the three `user_defined_
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/table_details" />
 
-Temporary tables and temporary views are left out of `tables`, `columns` and the other views. A superuser finds them with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and [`sdb_views()`](./sdb-functions.md#sdb_views), in the `pg_temp` schema of the `temp` database:
+A session's temporary tables and temporary views are in a schema of its own, `pg_temp_` with the number of the session, and no other session sees them here. [`sdb_tables()`](./sdb-functions.md#sdb_tables) and [`sdb_views()`](./sdb-functions.md#sdb_views) show them with `pg_temp` as database and schema:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/temporary_tables" />
 
@@ -312,7 +314,7 @@ Columns: `udt_catalog`, `udt_schema`, `udt_name`, `attribute_name`, `ordinal_pos
 
 ### domains
 
-The five domains of the [column types](#column-types) above, each domain created with [`CREATE DOMAIN`](../sql/statements/create-domain.md), and each type created with `CREATE TYPE` as another type or as a `UNION`, such as `CREATE TYPE quantity AS INTEGER`. A column declared with such a type or with a domain over a built-in type shows the type it stands for, and its `domain_name` is empty.
+The five domains of the [column types](#column-types) above, each domain created with [`CREATE DOMAIN`](../sql/statements/create-domain.md), and each type created with `CREATE TYPE` as another type or as a `UNION`, such as `CREATE TYPE quantity AS INTEGER`. In [`columns`](#columns-columns), a column declared with such a type or with a domain shows the type it stands for, and the name of the domain in `domain_name`.
 
 Columns: `domain_catalog`, `domain_schema`, `domain_name`, `data_type`, `character_maximum_length`, `character_octet_length`, `character_set_catalog`, `character_set_schema`, `character_set_name`, `collation_catalog`, `collation_schema`, `collation_name`, `numeric_precision`, `numeric_precision_radix`, `numeric_scale`, `datetime_precision`, `interval_type`, `interval_precision`, `domain_default`, `udt_catalog`, `udt_schema`, `udt_name`, `scope_catalog`, `scope_schema`, `scope_name`, `maximum_cardinality`, `dtd_identifier`
 
@@ -324,7 +326,7 @@ Columns: `udt_catalog`, `udt_schema`, `udt_name`, `domain_catalog`, `domain_sche
 
 ### column_domain_usage
 
-The columns whose type is a domain, for the domains the role owns: the columns of `information_schema` itself and the columns of a domain over an enum or a composite type. A column of a domain over a built-in type has the base type, so it is not listed.
+The columns whose type is one of the [`domains`](#domains), for the domains the role owns. The columns of `information_schema` itself are among them.
 
 Columns: `domain_catalog`, `domain_schema`, `domain_name`, `table_catalog`, `table_schema`, `table_name`, `column_name`
 
@@ -543,6 +545,6 @@ Columns: `feature_id`, `feature_name`, `is_supported`, `is_verified_by`, `commen
 
 ### sql_features
 
-Always empty.
+The features of the SQL standard, each with the support state that PostgreSQL lists for it.
 
 Columns: `feature_id`, `feature_name`, `sub_feature_id`, `sub_feature_name`, `is_supported`, `is_verified_by`, `comments`

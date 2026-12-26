@@ -8,9 +8,6 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -198,7 +195,7 @@ TableFunction ReadAvro::GetSingleFileFunction() {
 	function.table_scan_progress = ReadSingleAvroFileProgress;
 	function.cardinality = [](ClientContext &, const FunctionData *bind_data) {
 		auto &data = bind_data->Cast<ReadSingleAvroFileData>();
-		return EstimateRows(data.file_size, MaxValue<idx_t>(data.schema_columns, 1) * 5);
+		return EstimateRows(data.file_size, std::max<idx_t>(data.schema_columns, 1) * 5);
 	};
 	function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
 	function.projection_pushdown = true;
@@ -217,21 +214,6 @@ TableFunctionMultiFileSettings ReadAvro::GetMultiFileSettings() {
 	settings.row_storage = true;
 	settings.row_id_names = {"file_index", "file_row_number"};
 	return settings;
-}
-
-std::unique_ptr<TableRef> ReadAvro::Replacement(ClientContext &context, ReplacementScanInput &input) {
-	auto table_name = ReplacementScan::GetFullPath(input);
-	if (!ReplacementScan::CanReplace(table_name, {"avro"})) {
-		return nullptr;
-	}
-	auto table_function = std::make_unique<TableFunctionRef>();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = std::make_unique<FunctionExpression>("read_avro", std::move(children));
-	if (!FileSystem::HasGlob(table_name)) {
-		table_function->alias = Identifier(FileSystem::GetFileSystem(context).ExtractBaseName(table_name));
-	}
-	return std::move(table_function);
 }
 
 TableFunctionSet ReadAvro::GetFunctionSet() {

@@ -1,0 +1,217 @@
+name: task | serenedb benchmarks on AWS
+
+on:
+  workflow_call:
+    inputs:
+      TARGET:
+        description: "What to benchmark: a branch, tag or commit of serenedb, or a PR as #N"
+        type: string
+        required: true
+      BENCHMARK:
+        description: "A benchmark of tests/bench that scripts/ci/bench_machines.json gives machines"
+        type: string
+        required: false
+        default: ""
+      RUNS:
+        description: "Instead of BENCHMARK, MACHINES, SCALE and STORAGE: a JSON list of runs, each with a benchmark and its machines, scale and storage, all measured on one build"
+        type: string
+        required: false
+        default: ""
+      MACHINES:
+        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all; blank: its first one"
+        type: string
+        required: false
+        default: ""
+      SCALE:
+        description: "Scales of the benchmark, separated by spaces: ci, large, a scale factor of tpch and tpcds (tests/bench/README.md), or a dataset of searchbench or vectorbench by its rows such as 1b; clickbench and search-benchmark-game always run all of their data"
+        type: string
+        required: false
+        default: "ci"
+      STORAGE:
+        description: "clickbench: the SereneDB entries of serenedb/ClickBench, separated by spaces (serenedb by default)"
+        type: string
+        required: false
+        default: ""
+      BENCH_REF:
+        description: "clickbench, searchbench, vectorbench and search-benchmark-game: the branch of the benchmark's repository in serenedb to run; blank: its default branch"
+        type: string
+        required: false
+        default: ""
+      PR_NUMBER:
+        description: "PR number, recorded with the results"
+        type: string
+        required: false
+        default: ""
+
+env:
+  SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
+  SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      pr: ${{ inputs.PR_NUMBER || steps.plan.outputs.pr }}
+      branch: ${{ steps.plan.outputs.branch }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      arm64: ${{ steps.plan.outputs.arm64 }}
+      x64: ${{ steps.plan.outputs.x64 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts/ci
+            tests/bench
+            tests/drivers/harness
+
+      - name: Plan the runs
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.TARGET }}
+          BENCHMARK: ${{ inputs.BENCHMARK }}
+          MACHINES: ${{ inputs.MACHINES }}
+          SCALE: ${{ inputs.SCALE }}
+          STORAGE: ${{ inputs.STORAGE }}
+          RUNS: ${{ inputs.RUNS }}
+        run: |
+          python3 scripts/ci/bench_cloud.py --target "$TARGET" --repo "$GITHUB_REPOSITORY" --benchmark "$BENCHMARK" \
+            --machines "$MACHINES" --scale "$SCALE" --storage "$STORAGE" --runs "$RUNS" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.x64 != '[]'
+    uses: ./.github/workflows/build.yml
+    with:
+      CONFIG: bench
+      PUBLISH: true
+      PR_SHA: ${{ needs.plan.outputs.sha }}
+      PR_NUMBER: ${{ needs.plan.outputs.pr }}
+    secrets: inherit
+
+  build-arm64:
+    needs: plan
+    if: needs.plan.outputs.arm64 != '[]'
+    uses: ./.github/workflows/build.yml
+    with:
+      CONFIG: bench
+      LOCATION: linux-arm64
+      PUBLISH: true
+      PR_SHA: ${{ needs.plan.outputs.sha }}
+      PR_NUMBER: ${{ needs.plan.outputs.pr }}
+    secrets: inherit
+
+  bench:
+    name: ${{ matrix.benchmark }} ${{ matrix.storage || matrix.scale }} on ${{ matrix.machine }}
+    needs: [plan, build, build-arm64]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build-arm64.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.build.result != 'success' && needs.plan.outputs.arm64 || needs.build-arm64.result != 'success' && needs.plan.outputs.x64 || needs.plan.outputs.matrix) }}
+    runs-on:
+      - bench
+      - ${{ matrix.machine }}
+    timeout-minutes: 600
+    env:
+      SDB_SHA: ${{ needs.plan.outputs.sha }}
+      SDB_PR: ${{ needs.plan.outputs.pr }}
+      SDB_BRANCH: ${{ needs.plan.outputs.pr == '' && needs.plan.outputs.branch || '' }}
+    steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Benchmark the build on this machine
+        env:
+          DIGEST: ${{ matrix.arch == 'arm64' && needs.build-arm64.outputs.digest || needs.build.outputs.digest }}
+          BENCHMARK: ${{ matrix.benchmark }}
+          SCALE: ${{ matrix.scale }}
+          STORAGE: ${{ matrix.storage }}
+          MACHINE: ${{ matrix.machine }}
+          SDB_BENCH_REF: ${{ inputs.BENCH_REF }}
+        run: |
+          echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
+          export SDB_DOCKER_OWNER="ci-${RUNNER_NAME}"
+          ./scripts/ci/bench_cloud.sh "$DIGEST" "$BENCHMARK" "$SCALE" "$STORAGE" "$MACHINE"
+
+      - name: Summary
+        if: always()
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          echo "### ${MACHINE}" >> "$GITHUB_STEP_SUMMARY"
+          cat out/test-*/bench/diff.md out/bench-cloud/bench/*/comparison.md out/bench-cloud/cost.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-cloud-${{ matrix.benchmark }}-${{ matrix.storage || matrix.scale }}-${{ matrix.machine }}
+          path: |
+            out/test-*/summary.txt
+            out/test-*/meta.json
+            out/test-*/bench/
+            !out/test-*/bench/**/*.perf.data
+            out/bench-cloud/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 90
+
+  report:
+    name: Report
+    needs: [plan, bench]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts
+            tests/bench
+            tests/drivers/harness
+
+      - name: Fetch the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bench-cloud-*
+          path: results
+
+      - name: Table of the run
+        run: |
+          { python3 scripts/ci/bench_report.py table --dir results; echo; python3 scripts/ci/bench_report.py slower --dir results; } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send notification
+        if: ${{ !cancelled() }}
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_THREAD_ID_MAIN: "51"
+          TG_THREAD_ID_BUILD: "53"
+          TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
+          BRANCH: ${{ needs.plan.outputs.pr && format('PR {0}', needs.plan.outputs.pr) || needs.plan.outputs.branch || needs.plan.outputs.sha }}
+          JOB_STATUS: ${{ needs.bench.result }}
+          ACTOR: ${{ github.triggering_actor }}
+          RUN_NAME: "serenedb | benchmarks on AWS"
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCH_MARKDOWN_FILE: report.md
+        run: ./scripts/send_notification.bash

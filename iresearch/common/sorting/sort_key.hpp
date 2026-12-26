@@ -8,10 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/string_type.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <compare>
 
@@ -130,7 +131,7 @@ public:
 	void ByteSwap() {
 		auto &sort_key = static_cast<SORT_KEY &>(*this);
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			(&sort_key.part0)[i] = BSwapIfLE((&sort_key.part0)[i]);
+			(&sort_key.part0)[i] = absl::big_endian::FromHost64((&sort_key.part0)[i]);
 		}
 	}
 
@@ -213,7 +214,7 @@ public:
 	void ByteSwap() {
 		auto &sort_key = static_cast<SORT_KEY &>(*this);
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			(&sort_key.part0)[i] = BSwapIfLE((&sort_key.part0)[i]);
+			(&sort_key.part0)[i] = absl::big_endian::FromHost64((&sort_key.part0)[i]);
 		}
 	}
 
@@ -266,7 +267,7 @@ public:
 
 	idx_t GetSize() const {
 		auto &sort_key = static_cast<const SORT_KEY &>(*this);
-		return MaxValue(sort_key.size, SORT_KEY::INLINE_LENGTH);
+		return std::max(sort_key.size, SORT_KEY::INLINE_LENGTH);
 	}
 
 	idx_t GetHeapSize() const {
@@ -302,7 +303,7 @@ public:
 		}
 
 		// Both strings are non-inlined
-		comp_res = memcmp(lhs.data.u.ptr, rhs.data.u.ptr, MinValue(lhs.size, rhs.size));
+		comp_res = memcmp(lhs.data.u.ptr, rhs.data.u.ptr, std::min(lhs.size, rhs.size));
 		return comp_res < 0 || (comp_res == 0 && lhs.size < rhs.size);
 	}
 
@@ -313,7 +314,7 @@ private:
 		for (idx_t i = 0; i < SORT_KEY::PARTS + 1; i++) {
 			(&sort_key.part0)[i] = 0;
 		}
-		memcpy(&sort_key.part0, val.GetData(), MinValue(val.GetSize(), SORT_KEY::INLINE_LENGTH));
+		memcpy(&sort_key.part0, val.GetData(), std::min(val.GetSize(), SORT_KEY::INLINE_LENGTH));
 		// Same as FixedSortKey, we do not store the data in byte-comparable order
 		ByteSwap();
 		if (val.GetSize() > SORT_KEY::INLINE_LENGTH) {

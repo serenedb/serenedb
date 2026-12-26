@@ -1,0 +1,17 @@
+# %G writes a year like %Y does: four digits from 0 to 9999, a sign and as many
+# digits as it takes outside.
+
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT strftime(d, '%Y') AS y, strftime(d, '%G') AS iso, strftime(d::TIMESTAMP, '%G-W%V') AS week, strftime(d::TIMESTAMPTZ, '[%G]') AS zoned FROM (VALUES (DATE '3000-01-01 (BC)'), (DATE '0044-03-15 (BC)'), (DATE '0001-01-01'), (DATE '0042-06-01'), (DATE '9999-12-31'), (DATE '10000-01-01'), (DATE '12000-06-01')) AS t(d) ORDER BY d;
+----
+y	iso	week	zoned
+-2999	-2999	-2999-W01	[-2999]
+-43	-43	-43-W11	[-43]
+0001	0001	0001-W01	[0001]
+0042	0042	0042-W22	[0042]
+9999	9999	9999-W52	[9999]
+10000	9999	9999-W52	[9999]
+12000	12000	12000-W22	[12000]

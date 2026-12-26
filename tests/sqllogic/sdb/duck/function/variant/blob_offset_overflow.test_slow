@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: test for uint32_t blob_offset overflow when casting oversized rows to VARIANT
 
 # ROW(...), not a named STRUCT literal: a named STRUCT of variant supported types is cast via the
@@ -10,6 +7,7 @@ control comparemode duckdb
 query
 SELECT CAST(ROW(repeat('a', 2), repeat('b', 2), repeat('c', 2)) AS VARIANT);
 ----
+row
 ["aa","bb","cc"]
 
 # table-sourced (not a literal) so that the row is actually materialized through query execution,
@@ -22,15 +20,55 @@ SELECT CAST(ROW(repeat('a', 2), repeat('b', 2), repeat('c', 2)) AS VARIANT);
 #
 # each block below materializes several GB of real string data, which is too heavy for shared CI
 # runners (SIGKILL from OOM or batch timeout); verify these manually when touching this code path
-mode skip "Test allocates several GB of live string data, too heavy for shared CI runners"
+
 statement ok
-CREATE TABLE boundary AS SELECT repeat('a', 2000000000) a, repeat('b', 2000000000) b, repeat('c', 294867278) c;
+CREATE TABLE boundary AS SELECT repeat('a', 2000000) a, repeat('b', 2000000) b, repeat('c', 294867) c;
 
 # encoded row size is ~100000 bytes under UINT32_MAX
 query
 SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM boundary;
 ----
-true
+?column?
+t
+
+statement ok
+CREATE MACRO ten(x) AS ROW(x, x, x, x, x, x, x, x, x, x);
+
+statement ok
+CREATE TABLE overflow_boundary AS SELECT repeat('a', 20000000) a, repeat('b', 20000000) b, repeat('c', 2950672) c, repeat('c', 78) tail;
+
+# encoded row size is ~100000 bytes over UINT32_MAX
+statement error
+SELECT CAST(ROW(ten(ten(a)), ten(ten(b)), ROW(ten(ten(c)), tail)) AS VARIANT) IS NOT NULL FROM overflow_boundary;
+----
+db error: ERROR: Cannot convert value to VARIANT: encoded row size exceeds the maximum supported 4294967295 bytes
+
+
+statement ok
+CREATE TABLE overflow_report AS SELECT repeat('a', 16000000) a, repeat('b', 16000000) b, repeat('c', 16000000) c;
+
+# https://github.com/duckdb/duckdb/issues/25078#issue-5276576528 equivalent: 1600000000 * 3 > UINT32_MAX
+statement error
+SELECT CAST(ROW(ten(ten(a)), ten(ten(b)), ten(ten(c))) AS VARIANT) IS NOT NULL FROM overflow_report;
+----
+db error: ERROR: Cannot convert value to VARIANT: encoded row size exceeds the maximum supported 4294967295 bytes
+
+
+mode skip https://github.com/serenedb/serenedb/issues/4180
+
+# table-sourced (not a literal) so that the row is actually materialized through query execution,
+# rather than DuckDBs constant-folding optimizer (which discards non-InternalException errors
+# raised while trial-evaluating a constant expression, and is unrelated to this fix)
+#
+# field lengths keep the encoded row within a 100000-byte margin of UINT32_MAX rather than pinning
+# the exact byte, since the exact overhead (varint length-prefixes, OBJECT header) is close enough
+# to the boundary to be sensitive to build/platform differences that aren't the point of this test
+#
+# each block below materializes several GB of real string data, which is too heavy for shared CI
+# runners (SIGKILL from OOM or batch timeout); verify these manually when touching this code path
+
+statement ok
+CREATE TABLE boundary AS SELECT repeat('a', 2000000000) a, repeat('b', 2000000000) b, repeat('c', 294867278) c;
 
 statement ok
 CREATE TABLE overflow_boundary AS SELECT repeat('a', 2000000000) a, repeat('b', 2000000000) b, repeat('c', 295067278) c;

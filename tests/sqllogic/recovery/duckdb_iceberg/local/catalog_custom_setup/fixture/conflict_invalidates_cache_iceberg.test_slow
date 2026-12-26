@@ -19,7 +19,7 @@ ATTACH OR REPLACE '' AS my_datalake (
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
     URI '${ICEBERG_REST_URL}',
-    MAX_TABLE_STALENESS '10 minutes'
+    MAX_STALENESS '10 minutes'
 );
 
 statement ok
@@ -42,16 +42,38 @@ INSERT INTO my_datalake.default_${__DATABASE__}.conflict_cache_test VALUES (1, '
 statement ok
 SELECT * FROM my_datalake.default_${__DATABASE__}.conflict_cache_test;
 
-# con2 attaches its own catalog (its own staleness cache) to the same REST
-# catalog, simulating an external writer that advances the server to S2.
-# The default connection's cache is untouched by con2's commit, so it still
-# holds S1.
+connection con2
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+connection con2
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '10 minutes'
+);
+
+# con2 attaches the same REST catalog with other options, so with a staleness
+# cache of its own, simulating an external writer that advances the server to
+# S2. The default connection's cache is untouched by con2's commit, so it
+# still holds S1.
 connection con2
 statement ok
 ATTACH '' AS con2_datalake (
     TYPE ICEBERG,
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
+    OAUTH2_GRANT_TYPE 'client_credentials',
     URI '${ICEBERG_REST_URL}'
 );
 
@@ -100,6 +122,27 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.txn_local_test (id INTEGER, val
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.txn_local_test VALUES (1, 'seed');
 
+connection con1
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+connection con1
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '10 minutes'
+);
+
 # con1 begins an explicit transaction and touches the table,
 # pinning the snapshot in its transaction-local state.
 connection con1
@@ -114,7 +157,7 @@ id	val
 1	seed
 
 # External writes advance the server snapshot and evict the shared
-# staleness cache (successful commits evict when MAX_TABLE_STALENESS is set).
+# staleness cache (successful commits evict when MAX_STALENESS is set).
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.txn_local_test VALUES (2, 'external_1');
 

@@ -1,615 +1,668 @@
 control substitution on
 
-# DOCS_TEST: example_001
+# DOCS_TEST: store_sales
+
+# DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE sales AS SELECT * FROM (VALUES
-    (100, 'north', TIMESTAMP '2025-01-01 09:00:00', 'alpha', 42),
-    (250, 'north', TIMESTAMP '2025-01-02 09:00:00', 'beta', 84),
-    (180, 'south', TIMESTAMP '2025-01-03 09:00:00', 'alpha', 42),
-    (220, 'south', TIMESTAMP '2025-01-04 09:00:00', 'gamma', 17)
-) AS t(amount, region, time, name, value);
+CREATE TABLE store_sales AS SELECT * FROM (VALUES
+    ('Lisbon', DATE '2025-03-03', 120),
+    ('Lisbon', DATE '2025-03-04', 150),
+    ('Lisbon', DATE '2025-03-05', 150),
+    ('Lisbon', DATE '2025-03-06', 90),
+    ('Lisbon', DATE '2025-03-07', 210),
+    ('Porto', DATE '2025-03-03', 80),
+    ('Porto', DATE '2025-03-04', 95),
+    ('Porto', DATE '2025-03-06', 60),
+    ('Porto', DATE '2025-03-07', 130)
+) AS t(store, day, revenue);
 
-statement ok
-CREATE TABLE results AS SELECT * FROM (VALUES
-    ('100m', DATE '2025-01-01', 'Ada', 12.3e0, 10, TIMESTAMP '2025-01-01 10:00:00'),
-    ('100m', DATE '2025-01-02', 'Bob', 12.1e0, 12, TIMESTAMP '2025-01-02 10:00:00'),
-    ('200m', DATE '2025-01-01', 'Cy', 24.3e0, 9, TIMESTAMP '2025-01-01 11:00:00')
-) AS t(event, date, athlete, time, points, datetime);
+# DOCS_TEST: running_total
 
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER (PARTITION BY store ORDER BY day) AS running_total
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	running_total
+Lisbon	2025-03-03	120	120
+Lisbon	2025-03-04	150	270
+Lisbon	2025-03-05	150	420
+Lisbon	2025-03-06	90	510
+Lisbon	2025-03-07	210	720
+Porto	2025-03-03	80	80
+Porto	2025-03-04	95	175
+Porto	2025-03-06	60	235
+Porto	2025-03-07	130	365
+
+# DOCS_TEST: rank
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, revenue,
+    row_number() OVER (ORDER BY revenue DESC, day) AS row_number,
+    rank() OVER w AS rank,
+    dense_rank() OVER w AS dense_rank
+FROM store_sales
+WHERE store = 'Lisbon'
+WINDOW w AS (ORDER BY revenue DESC)
+ORDER BY revenue DESC, day;
+----
+day	revenue	row_number	rank	dense_rank
+2025-03-07	210	1	1	1
+2025-03-04	150	2	2	2
+2025-03-05	150	3	2	2
+2025-03-03	120	4	4	3
+2025-03-06	90	5	5	4
+
+# DOCS_TEST: distribution
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, revenue,
+    ntile(2) OVER (ORDER BY revenue, day) AS half,
+    round(percent_rank() OVER w, 2) AS percent_rank,
+    round(cume_dist() OVER w, 2) AS cume_dist
+FROM store_sales
+WHERE store = 'Lisbon'
+WINDOW w AS (ORDER BY revenue)
+ORDER BY revenue, day;
+----
+day	revenue	half	percent_rank	cume_dist
+2025-03-06	90	1	0	0.2
+2025-03-03	120	1	0.25	0.4
+2025-03-04	150	1	0.5	0.8
+2025-03-05	150	2	0.5	0.8
+2025-03-07	210	2	1	1
+
+# DOCS_TEST: row_number_unordered
 
 # DOCS_TEST_BODY
 
 query
 SELECT row_number() OVER () AS row_number
-FROM sales
-ORDER BY 1;
+FROM store_sales
+ORDER BY 1
+LIMIT 3;
 ----
 row_number
 1
 2
 3
-4
 
-# DOCS_TEST: example_002
-
-# DOCS_TEST_RAW
-#| SELECT row_number() OVER (ORDER BY time)
-#| FROM sales;
+# DOCS_TEST: rowid
 
 # DOCS_TEST_BODY
 
 query
-SELECT row_number() OVER (ORDER BY time) AS row_number
-FROM sales
-ORDER BY 1;
+SELECT rowid, store, day
+FROM store_sales
+ORDER BY rowid
+LIMIT 3;
 ----
-row_number
-1
-2
-3
-4
+rowid	store	day
+0	Lisbon	2025-03-03
+1	Lisbon	2025-03-04
+2	Lisbon	2025-03-05
 
-# DOCS_TEST: example_003
-
-# DOCS_TEST_RAW
-#| SELECT row_number() OVER (PARTITION BY region ORDER BY time)
-#| FROM sales;
+# DOCS_TEST: lag_lead
 
 # DOCS_TEST_BODY
 
 query
-SELECT row_number() OVER (PARTITION BY region ORDER BY time) AS row_number
-FROM sales
-ORDER BY 1;
+SELECT store, day, revenue,
+    lag(revenue) OVER w AS previous,
+    revenue - lag(revenue) OVER w AS change,
+    lag(revenue, 2) OVER w AS two_rows_before,
+    lead(revenue, 1, 0) OVER w AS next_or_zero
+FROM store_sales
+WINDOW w AS (PARTITION BY store ORDER BY day)
+ORDER BY store, day;
 ----
-row_number
-1
-1
-2
-2
+store	day	revenue	previous	change	two_rows_before	next_or_zero
+Lisbon	2025-03-03	120	NULL	NULL	NULL	150
+Lisbon	2025-03-04	150	120	30	NULL	150
+Lisbon	2025-03-05	150	150	0	120	90
+Lisbon	2025-03-06	90	150	-60	150	210
+Lisbon	2025-03-07	210	90	120	150	0
+Porto	2025-03-03	80	NULL	NULL	NULL	95
+Porto	2025-03-04	95	80	15	NULL	60
+Porto	2025-03-06	60	95	-35	80	130
+Porto	2025-03-07	130	60	70	95	0
 
-# DOCS_TEST: example_004
+# DOCS_TEST: lag_default_cast
 
-# DOCS_TEST_RAW
-#| SELECT amount - lag(amount) OVER (ORDER BY time)
-#| FROM sales;
+# DOCS_TEST_BODY
+
+statement error
+SELECT lag(revenue, 1, 'none') OVER (ORDER BY day)
+FROM store_sales;
+----
+db error: ERROR: Could not convert string 'none' to INT32
+
+
+# DOCS_TEST: moving_average
 
 # DOCS_TEST_BODY
 
 query
-SELECT amount - lag(amount) OVER (ORDER BY time) AS difference
-FROM sales
-ORDER BY time;
+SELECT store, day, revenue,
+    round(avg(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS avg_3_rows,
+    round(avg(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        RANGE BETWEEN INTERVAL 2 DAYS PRECEDING AND CURRENT ROW), 2) AS avg_3_days
+FROM store_sales
+ORDER BY store, day;
 ----
-difference
-NULL
-150
--70
-40
+store	day	revenue	avg_3_rows	avg_3_days
+Lisbon	2025-03-03	120	120	120
+Lisbon	2025-03-04	150	135	135
+Lisbon	2025-03-05	150	140	140
+Lisbon	2025-03-06	90	130	130
+Lisbon	2025-03-07	210	150	150
+Porto	2025-03-03	80	80	80
+Porto	2025-03-04	95	87.5	87.5
+Porto	2025-03-06	60	78.33	77.5
+Porto	2025-03-07	130	95	95
 
-# DOCS_TEST: example_005
-
-# DOCS_TEST_RAW
-#| SELECT amount / sum(amount) OVER (PARTITION BY region) AS percentage
-#| FROM sales;
+# DOCS_TEST: first_last
 
 # DOCS_TEST_BODY
 
 query
-WITH sales(amount, region) AS (
-    VALUES (100, 'north'), (250, 'north'), (180, 'south'), (220, 'south')
-)
-SELECT round(amount::DOUBLE / sum(amount) OVER (PARTITION BY region), 4) AS percentage
-FROM sales
-ORDER BY region, amount;
+SELECT store, day, revenue,
+    first_value(revenue) OVER w AS first_day,
+    last_value(revenue) OVER w AS last_so_far,
+    last_value(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last_day,
+    nth_value(revenue, 2) OVER w AS second_day
+FROM store_sales
+WINDOW w AS (PARTITION BY store ORDER BY day)
+ORDER BY store, day;
 ----
-percentage
-0.2857
-0.7143
-0.45
-0.55
+store	day	revenue	first_day	last_so_far	last_day	second_day
+Lisbon	2025-03-03	120	120	120	210	NULL
+Lisbon	2025-03-04	150	120	150	210	150
+Lisbon	2025-03-05	150	120	150	210	150
+Lisbon	2025-03-06	90	120	90	210	150
+Lisbon	2025-03-07	210	120	210	210	150
+Porto	2025-03-03	80	80	80	130	NULL
+Porto	2025-03-04	95	80	95	130	95
+Porto	2025-03-06	60	80	60	130	95
+Porto	2025-03-07	130	80	130	130	95
 
-# DOCS_TEST: example_006
-
-# DOCS_TEST_RAW
-#| -- Count the number of distinct names at a given point in time
-#| SELECT count(DISTINCT name) OVER (ORDER BY time) FROM sales;
+# DOCS_TEST: qualify
 
 # DOCS_TEST_BODY
 
 query
-SELECT count(DISTINCT name) OVER (ORDER BY time) AS count
-FROM sales
-ORDER BY time;
+SELECT store, day, revenue
+FROM store_sales
+QUALIFY row_number() OVER (PARTITION BY store ORDER BY revenue DESC, day) = 1
+ORDER BY store;
 ----
-count
-1
-2
-2
-3
+store	day	revenue
+Lisbon	2025-03-07	210
+Porto	2025-03-07	130
 
-# DOCS_TEST: example_007
-
-# DOCS_TEST_RAW
-#| -- Compute the modal value up to each time, breaking ties in favor of the most recent value
-#| SELECT mode(value ORDER BY time DESC) OVER (ORDER BY time) FROM sales;
+# DOCS_TEST: group_by
 
 # DOCS_TEST_BODY
 
 query
-SELECT mode(value ORDER BY time DESC) OVER (ORDER BY time) AS mode
-FROM sales
-ORDER BY time;
+SELECT store, sum(revenue) AS total
+FROM store_sales
+GROUP BY store
+ORDER BY store;
 ----
-mode
-42
-84
-42
-42
+store	total
+Lisbon	720
+Porto	365
 
-# DOCS_TEST: example_008
-
+# DOCS_TEST: share_of_total
 
 # DOCS_TEST_BODY
 
 query
-SELECT event, athlete,
-    first_value(athlete ORDER BY time) OVER w AS fastest
-FROM results
-WINDOW w AS (PARTITION BY event ORDER BY date)
-ORDER BY event, athlete;
+SELECT store, day, revenue,
+    sum(revenue) OVER (PARTITION BY store) AS store_total,
+    round(revenue * 100.0 / sum(revenue) OVER (PARTITION BY store), 1) AS percent
+FROM store_sales
+ORDER BY store, day;
 ----
-event	athlete	fastest
-100m	Ada	Ada
-100m	Bob	Bob
-200m	Cy	Cy
+store	day	revenue	store_total	percent
+Lisbon	2025-03-03	120	720	16.7
+Lisbon	2025-03-04	150	720	20.8
+Lisbon	2025-03-05	150	720	20.8
+Lisbon	2025-03-06	90	720	12.5
+Lisbon	2025-03-07	210	720	29.2
+Porto	2025-03-03	80	365	21.9
+Porto	2025-03-04	95	365	26
+Porto	2025-03-06	60	365	16.4
+Porto	2025-03-07	130	365	35.6
 
-# DOCS_TEST: example_009
+# DOCS_TEST: rank_groups
 
-# DOCS_TEST_RAW
-#| CREATE TABLE "Generation History" AS
-#|     FROM 'power-plant-generation-history.csv';
+# DOCS_TEST_BODY
+
+query
+SELECT store,
+    sum(revenue) AS total,
+    rank() OVER (ORDER BY sum(revenue) DESC) AS place
+FROM store_sales
+GROUP BY store
+ORDER BY place;
+----
+store	total	place
+Lisbon	720	1
+Porto	365	2
+
+# DOCS_TEST: order_by_window
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue
+FROM store_sales
+ORDER BY row_number() OVER (ORDER BY revenue DESC, day)
+LIMIT 2;
+----
+store	day	revenue
+Lisbon	2025-03-07	210
+Lisbon	2025-03-04	150
+
+# DOCS_TEST: where_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT store, day
+FROM store_sales
+WHERE row_number() OVER (PARTITION BY store ORDER BY day) = 1;
+----
+db error: ERROR: WHERE clause cannot contain window functions!
+
+
+# DOCS_TEST: orders
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE "Generation History" AS SELECT * FROM (VALUES
-    ('Boston', DATE '2019-01-02', 564337),
-    ('Boston', DATE '2019-01-03', 507405),
-    ('Boston', DATE '2019-01-04', 528523),
-    ('Boston', DATE '2019-01-05', 469538),
-    ('Boston', DATE '2019-01-06', 474163),
-    ('Boston', DATE '2019-01-07', 507213),
-    ('Boston', DATE '2019-01-08', 613040),
-    ('Boston', DATE '2019-01-09', 582588),
-    ('Boston', DATE '2019-01-10', 499506),
-    ('Boston', DATE '2019-01-11', 482014),
-    ('Boston', DATE '2019-01-12', 486134),
-    ('Boston', DATE '2019-01-13', 531518),
-    ('Worcester', DATE '2019-01-02', 118860),
-    ('Worcester', DATE '2019-01-03', 101977),
-    ('Worcester', DATE '2019-01-04', 106054),
-    ('Worcester', DATE '2019-01-05', 92182),
-    ('Worcester', DATE '2019-01-06', 94492),
-    ('Worcester', DATE '2019-01-07', 99932),
-    ('Worcester', DATE '2019-01-08', 118854),
-    ('Worcester', DATE '2019-01-09', 113506),
-    ('Worcester', DATE '2019-01-10', 96644),
-    ('Worcester', DATE '2019-01-11', 93806),
-    ('Worcester', DATE '2019-01-12', 98963),
-    ('Worcester', DATE '2019-01-13', 107170)
-) AS t("Plant", "Date", "MWh");
+CREATE TABLE orders AS SELECT * FROM (VALUES
+    (DATE '2025-03-03', 'ana', 'tea'),
+    (DATE '2025-03-04', 'ben', 'coffee'),
+    (DATE '2025-03-05', 'ana', 'coffee'),
+    (DATE '2025-03-06', 'cy', 'tea'),
+    (DATE '2025-03-07', 'ben', 'tea'),
+    (DATE '2025-03-08', 'dee', 'coffee')
+) AS t(day, customer, product);
 
-# DOCS_TEST: example_010
-
-# DOCS_TEST_RAW
-#| SELECT "Plant", "Date",
-#|     row_number() OVER (PARTITION BY "Plant" ORDER BY "Date") AS "Row"
-#| FROM "Generation History";
+# DOCS_TEST: distinct
 
 # DOCS_TEST_BODY
 
 query
-SELECT "Plant", "Date",
-    row_number() OVER (PARTITION BY "Plant" ORDER BY "Date") AS "Row"
-FROM "Generation History"
-ORDER BY 1, 2;
+SELECT day, customer,
+    count(customer) OVER (ORDER BY day) AS orders_so_far,
+    count(DISTINCT customer) OVER (ORDER BY day) AS customers_so_far
+FROM orders
+ORDER BY day;
 ----
-Plant	Date	Row
-Boston	2019-01-02	1
-Boston	2019-01-03	2
-Boston	2019-01-04	3
-Boston	2019-01-05	4
-Boston	2019-01-06	5
-Boston	2019-01-07	6
-Boston	2019-01-08	7
-Boston	2019-01-09	8
-Boston	2019-01-10	9
-Boston	2019-01-11	10
-Boston	2019-01-12	11
-Boston	2019-01-13	12
-Worcester	2019-01-02	1
-Worcester	2019-01-03	2
-Worcester	2019-01-04	3
-Worcester	2019-01-05	4
-Worcester	2019-01-06	5
-Worcester	2019-01-07	6
-Worcester	2019-01-08	7
-Worcester	2019-01-09	8
-Worcester	2019-01-10	9
-Worcester	2019-01-11	10
-Worcester	2019-01-12	11
-Worcester	2019-01-13	12
+day	customer	orders_so_far	customers_so_far
+2025-03-03	ana	1	1
+2025-03-04	ben	2	2
+2025-03-05	ana	3	2
+2025-03-06	cy	4	3
+2025-03-07	ben	5	3
+2025-03-08	dee	6	4
 
-# DOCS_TEST: example_011
-
+# DOCS_TEST: order_by_argument
 
 # DOCS_TEST_BODY
 
 query
-SELECT points,
-    sum(points) OVER (
-        ORDER BY datetime
-        ROWS BETWEEN 1 PRECEDING
-                 AND 1 FOLLOWING) AS "Moving Sum"
-FROM results
-ORDER BY datetime;
+SELECT day, product,
+    mode(product ORDER BY day DESC) OVER (ORDER BY day) AS top_product
+FROM orders
+ORDER BY day;
 ----
-points	Moving Sum
-10	19
-9	31
-12	21
+day	product	top_product
+2025-03-03	tea	tea
+2025-03-04	coffee	coffee
+2025-03-05	coffee	coffee
+2025-03-06	tea	tea
+2025-03-07	tea	tea
+2025-03-08	coffee	coffee
 
-# DOCS_TEST: example_012
-
-# DOCS_TEST_RAW
-#| SELECT "Plant", "Date",
-#|     avg("MWh") OVER (
-#|         PARTITION BY "Plant"
-#|         ORDER BY "Date" ASC
-#|         RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-#|                   AND INTERVAL 3 DAYS FOLLOWING)
-#|         AS "MWh 7-day Moving Average"
-#| FROM "Generation History";
+# DOCS_TEST: best_day
 
 # DOCS_TEST_BODY
 
 query
-SELECT "Plant", "Date",
-    avg("MWh") OVER (
-        PARTITION BY "Plant"
-        ORDER BY "Date" ASC
-        RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-                  AND INTERVAL 3 DAYS FOLLOWING)
-        AS "MWh 7-day Moving Average"
-FROM "Generation History"
-ORDER BY 1, 2;
+SELECT store, day, revenue,
+    first_value(day ORDER BY revenue DESC, day) OVER (
+        PARTITION BY store
+        ORDER BY day) AS best_day_so_far,
+    first_value(day ORDER BY revenue DESC, day) OVER (
+        PARTITION BY store
+        ORDER BY day
+        ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS best_day
+FROM store_sales
+ORDER BY store, day;
 ----
-Plant	Date	MWh 7-day Moving Average
-Boston	2019-01-02	517450.75
-Boston	2019-01-03	508793.2
-Boston	2019-01-04	508529.8333333333
-Boston	2019-01-05	523459.85714285716
-Boston	2019-01-06	526067.1428571428
-Boston	2019-01-07	524938.7142857143
-Boston	2019-01-08	518294.5714285714
-Boston	2019-01-09	520665.4285714286
-Boston	2019-01-10	528859
-Boston	2019-01-11	532466.6666666666
-Boston	2019-01-12	516352
-Boston	2019-01-13	499793
-Worcester	2019-01-02	104768.25
-Worcester	2019-01-03	102713
-Worcester	2019-01-04	102249.5
-Worcester	2019-01-05	104621.57142857143
-Worcester	2019-01-06	103856.71428571429
-Worcester	2019-01-07	103094.85714285714
-Worcester	2019-01-08	101345.14285714286
-Worcester	2019-01-09	102313.85714285714
-Worcester	2019-01-10	104125
-Worcester	2019-01-11	104823.83333333333
-Worcester	2019-01-12	102017.8
-Worcester	2019-01-13	99145.75
+store	day	revenue	best_day_so_far	best_day
+Lisbon	2025-03-03	120	2025-03-03	2025-03-07
+Lisbon	2025-03-04	150	2025-03-04	2025-03-07
+Lisbon	2025-03-05	150	2025-03-04	2025-03-07
+Lisbon	2025-03-06	90	2025-03-04	2025-03-07
+Lisbon	2025-03-07	210	2025-03-07	2025-03-07
+Porto	2025-03-03	80	2025-03-03	2025-03-07
+Porto	2025-03-04	95	2025-03-04	2025-03-07
+Porto	2025-03-06	60	2025-03-04	2025-03-07
+Porto	2025-03-07	130	2025-03-07	2025-03-07
 
-# DOCS_TEST: example_013
-
-# DOCS_TEST_RAW
-#| SELECT "Date", "Plant",
-#|     avg("MWh") OVER (
-#|         ORDER BY "Date" ASC
-#|         GROUPS BETWEEN 3 PRECEDING
-#|                    AND 3 FOLLOWING)
-#|         AS "MWh 7-day Moving Average"
-#| FROM "Generation History";
+# DOCS_TEST: dense_rank_order_by
 
 # DOCS_TEST_BODY
 
-query
-SELECT "Date", "Plant",
-    avg("MWh") OVER (
-        ORDER BY "Date" ASC
-        GROUPS BETWEEN 3 PRECEDING
-                   AND 3 FOLLOWING)
-        AS "MWh 7-day Moving Average"
-FROM "Generation History"
-ORDER BY 1, 2;
+statement error
+SELECT dense_rank(ORDER BY revenue) OVER ()
+FROM store_sales;
 ----
-Date	Plant	MWh 7-day Moving Average
-2019-01-02	Boston	311109.5
-2019-01-02	Worcester	311109.5
-2019-01-03	Boston	305753.1
-2019-01-03	Worcester	305753.1
-2019-01-04	Boston	305389.6666666667
-2019-01-04	Worcester	305389.6666666667
-2019-01-05	Boston	314040.71428571426
-2019-01-05	Worcester	314040.71428571426
-2019-01-06	Boston	314961.9285714286
-2019-01-06	Worcester	314961.9285714286
-2019-01-07	Boston	314016.78571428574
-2019-01-07	Worcester	314016.78571428574
-2019-01-08	Boston	309819.85714285716
-2019-01-08	Worcester	309819.85714285716
-2019-01-09	Boston	311489.64285714284
-2019-01-09	Worcester	311489.64285714284
-2019-01-10	Boston	316492
-2019-01-10	Worcester	316492
-2019-01-11	Boston	318645.25
-2019-01-11	Worcester	318645.25
-2019-01-12	Boston	309184.9
-2019-01-12	Worcester	309184.9
-2019-01-13	Boston	299469.375
-2019-01-13	Worcester	299469.375
+db error: ERROR: ORDER BY is not supported for the window function "dense_rank"
 
-# DOCS_TEST: example_014
 
-# DOCS_TEST_RAW
-#| SELECT event, date, athlete,
-#|     avg(time) OVER w AS recent
-#| FROM results
-#| WINDOW w AS (
-#|     PARTITION BY event
-#|     ORDER BY date
-#|     RANGE BETWEEN INTERVAL 10 DAYS PRECEDING AND INTERVAL 10 DAYS FOLLOWING
-#|         EXCLUDE CURRENT ROW
-#| );
+# DOCS_TEST: readings
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE readings AS SELECT * FROM (VALUES
+    (1, 10.0),
+    (2, NULL),
+    (3, NULL),
+    (4, 16.0),
+    (5, NULL)
+) AS t(hour, temp);
+
+# DOCS_TEST: nulls
 
 # DOCS_TEST_BODY
 
 query
-SELECT event, date, athlete,
-    avg(time) OVER w AS recent
-FROM results
-WINDOW w AS (
-    PARTITION BY event
-    ORDER BY date
-    RANGE BETWEEN INTERVAL 10 DAYS PRECEDING AND INTERVAL 10 DAYS FOLLOWING
-        EXCLUDE CURRENT ROW
-)
-ORDER BY event, date, athlete;
+SELECT hour, temp,
+    lag(temp) OVER w AS previous,
+    lag(temp IGNORE NULLS) OVER w AS previous_known,
+    last_value(temp IGNORE NULLS) OVER w AS last_known,
+    fill(temp) OVER w AS filled,
+    sum(temp) OVER w AS running_sum
+FROM readings
+WINDOW w AS (ORDER BY hour)
+ORDER BY hour;
 ----
-event	date	athlete	recent
-100m	2025-01-01	Ada	12.1
-100m	2025-01-02	Bob	12.3
-200m	2025-01-01	Cy	NULL
+hour	temp	previous	previous_known	last_known	filled	running_sum
+1	10.0	NULL	NULL	10.0	10.0	10.0
+2	NULL	10.0	10.0	10.0	12.0	10.0
+3	NULL	NULL	10.0	10.0	14.0	10.0
+4	16.0	NULL	10.0	16.0	16.0	26.0
+5	NULL	16.0	16.0	16.0	18.0	26.0
 
-# DOCS_TEST: example_015
-
-# DOCS_TEST_RAW
-#| SELECT "Plant", "Date",
-#|     min("MWh") OVER seven AS "MWh 7-day Moving Minimum",
-#|     avg("MWh") OVER seven AS "MWh 7-day Moving Average",
-#|     max("MWh") OVER seven AS "MWh 7-day Moving Maximum"
-#| FROM "Generation History"
-#| WINDOW seven AS (
-#|     PARTITION BY "Plant"
-#|     ORDER BY "Date" ASC
-#|     RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-#|               AND INTERVAL 3 DAYS FOLLOWING);
+# DOCS_TEST: aggregate_ignore_nulls_error
 
 # DOCS_TEST_BODY
 
-query
-SELECT "Plant", "Date",
-    min("MWh") OVER seven AS "MWh 7-day Moving Minimum",
-    avg("MWh") OVER seven AS "MWh 7-day Moving Average",
-    max("MWh") OVER seven AS "MWh 7-day Moving Maximum"
-FROM "Generation History"
-WINDOW seven AS (
-    PARTITION BY "Plant"
-    ORDER BY "Date" ASC
-    RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-              AND INTERVAL 3 DAYS FOLLOWING)
-ORDER BY 1, 2;
+statement error
+SELECT sum(temp IGNORE NULLS) OVER (ORDER BY hour)
+FROM readings;
 ----
-Plant	Date	MWh 7-day Moving Minimum	MWh 7-day Moving Average	MWh 7-day Moving Maximum
-Boston	2019-01-02	469538	517450.75	564337
-Boston	2019-01-03	469538	508793.2	564337
-Boston	2019-01-04	469538	508529.8333333333	564337
-Boston	2019-01-05	469538	523459.85714285716	613040
-Boston	2019-01-06	469538	526067.1428571428	613040
-Boston	2019-01-07	469538	524938.7142857143	613040
-Boston	2019-01-08	469538	518294.5714285714	613040
-Boston	2019-01-09	474163	520665.4285714286	613040
-Boston	2019-01-10	482014	528859	613040
-Boston	2019-01-11	482014	532466.6666666666	613040
-Boston	2019-01-12	482014	516352	582588
-Boston	2019-01-13	482014	499793	531518
-Worcester	2019-01-02	92182	104768.25	118860
-Worcester	2019-01-03	92182	102713	118860
-Worcester	2019-01-04	92182	102249.5	118860
-Worcester	2019-01-05	92182	104621.57142857143	118860
-Worcester	2019-01-06	92182	103856.71428571429	118854
-Worcester	2019-01-07	92182	103094.85714285714	118854
-Worcester	2019-01-08	92182	101345.14285714286	118854
-Worcester	2019-01-09	93806	102313.85714285714	118854
-Worcester	2019-01-10	93806	104125	118854
-Worcester	2019-01-11	93806	104823.83333333333	118854
-Worcester	2019-01-12	93806	102017.8	113506
-Worcester	2019-01-13	93806	99145.75	107170
+db error: ERROR: RESPECT/IGNORE NULLS is not supported for windowed aggregates
 
-# DOCS_TEST: example_016
 
-# DOCS_TEST_RAW
-#| SELECT "Plant", "Date",
-#|     min("MWh") OVER seven AS "MWh 7-day Moving Minimum",
-#|     avg("MWh") OVER seven AS "MWh 7-day Moving Average",
-#|     max("MWh") OVER seven AS "MWh 7-day Moving Maximum",
-#|     min("MWh") OVER three AS "MWh 3-day Moving Minimum",
-#|     avg("MWh") OVER three AS "MWh 3-day Moving Average",
-#|     max("MWh") OVER three AS "MWh 3-day Moving Maximum"
-#| FROM "Generation History"
-#| WINDOW
-#|     seven AS (
-#|         PARTITION BY "Plant"
-#|         ORDER BY "Date" ASC
-#|         RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-#|                   AND INTERVAL 3 DAYS FOLLOWING),
-#|     three AS (
-#|         PARTITION BY "Plant"
-#|         ORDER BY "Date" ASC
-#|         RANGE BETWEEN INTERVAL 1 DAYS PRECEDING
-#|                   AND INTERVAL 1 DAYS FOLLOWING);
+# DOCS_TEST: first_filter_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT first(revenue) FILTER (WHERE revenue > 100) OVER ()
+FROM store_sales;
+----
+db error: ERROR: FILTER is not implemented for the window function "first_value"
+
+
+# DOCS_TEST: list_filter
 
 # DOCS_TEST_BODY
 
 query
-SELECT "Plant", "Date",
-    min("MWh") OVER seven AS "MWh 7-day Moving Minimum",
-    avg("MWh") OVER seven AS "MWh 7-day Moving Average",
-    max("MWh") OVER seven AS "MWh 7-day Moving Maximum",
-    min("MWh") OVER three AS "MWh 3-day Moving Minimum",
-    avg("MWh") OVER three AS "MWh 3-day Moving Average",
-    max("MWh") OVER three AS "MWh 3-day Moving Maximum"
-FROM "Generation History"
+SELECT hour,
+    list(temp) OVER w AS all_values,
+    list(temp) FILTER (WHERE temp IS NOT NULL) OVER w AS known_values
+FROM readings
+WINDOW w AS (ORDER BY hour)
+ORDER BY hour;
+----
+hour	all_values	known_values
+1	{10.0}	{10.0}
+2	{10.0,NULL}	{10.0}
+3	{10.0,NULL,NULL}	{10.0}
+4	{10.0,NULL,NULL,16.0}	{10.0,16.0}
+5	{10.0,NULL,NULL,16.0,NULL}	{10.0,16.0}
+
+# DOCS_TEST: partition_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day,
+    row_number() OVER (PARTITION BY store ORDER BY day) AS day_number
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	day_number
+Lisbon	2025-03-03	1
+Lisbon	2025-03-04	2
+Lisbon	2025-03-05	3
+Lisbon	2025-03-06	4
+Lisbon	2025-03-07	5
+Porto	2025-03-03	1
+Porto	2025-03-04	2
+Porto	2025-03-06	3
+Porto	2025-03-07	4
+
+# DOCS_TEST: peers
+
+# DOCS_TEST_BODY
+
+query
+SELECT revenue,
+    sum(revenue) OVER (ORDER BY revenue) AS range_default,
+    sum(revenue) OVER (
+        ORDER BY revenue
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rows_frame
+FROM store_sales
+WHERE store = 'Lisbon'
+ORDER BY revenue, rows_frame;
+----
+revenue	range_default	rows_frame
+90	90	90
+120	210	210
+150	510	360
+150	510	510
+210	720	720
+
+# DOCS_TEST: frame_order_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT sum(revenue) OVER (ORDER BY day ROWS BETWEEN 1 FOLLOWING AND 1 PRECEDING)
+FROM store_sales;
+----
+db error: ERROR: Frame starting from following row cannot have preceding rows
+
+
+# DOCS_TEST: range_keys_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT sum(revenue) OVER (ORDER BY day, store RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM store_sales;
+----
+db error: ERROR: RANGE frames must have only one ORDER BY expression
+
+
+# DOCS_TEST: rows_frame
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS sum_with_neighbours
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	sum_with_neighbours
+Lisbon	2025-03-03	120	270
+Lisbon	2025-03-04	150	420
+Lisbon	2025-03-05	150	390
+Lisbon	2025-03-06	90	450
+Lisbon	2025-03-07	210	300
+Porto	2025-03-03	80	175
+Porto	2025-03-04	95	235
+Porto	2025-03-06	60	285
+Porto	2025-03-07	130	190
+
+# DOCS_TEST: groups_frame
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, store, revenue,
+    sum(revenue) OVER (
+        ORDER BY day
+        GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) AS two_days
+FROM store_sales
+ORDER BY day, store;
+----
+day	store	revenue	two_days
+2025-03-03	Lisbon	120	200
+2025-03-03	Porto	80	200
+2025-03-04	Lisbon	150	445
+2025-03-04	Porto	95	445
+2025-03-05	Lisbon	150	395
+2025-03-06	Lisbon	90	300
+2025-03-06	Porto	60	300
+2025-03-07	Lisbon	210	490
+2025-03-07	Porto	130	490
+
+# DOCS_TEST: exclude
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    round(avg(revenue) OVER (
+        PARTITION BY store
+        ORDER BY day
+        RANGE BETWEEN INTERVAL 1 DAYS PRECEDING AND INTERVAL 1 DAYS FOLLOWING
+            EXCLUDE CURRENT ROW), 2) AS neighbours
+FROM store_sales
+ORDER BY store, day;
+----
+store	day	revenue	neighbours
+Lisbon	2025-03-03	120	150
+Lisbon	2025-03-04	150	135
+Lisbon	2025-03-05	150	120
+Lisbon	2025-03-06	90	180
+Lisbon	2025-03-07	210	90
+Porto	2025-03-03	80	95
+Porto	2025-03-04	95	80
+Porto	2025-03-06	60	130
+Porto	2025-03-07	130	60
+
+# DOCS_TEST: exclude_options
+
+# DOCS_TEST_BODY
+
+query
+SELECT revenue,
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE NO OTHERS) AS no_others,
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE CURRENT ROW) AS current_row,
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE GROUP) AS "group",
+    sum(revenue) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE TIES) AS ties
+FROM store_sales
+WHERE store = 'Lisbon'
+WINDOW w AS (ORDER BY revenue)
+ORDER BY revenue;
+----
+revenue	no_others	current_row	group	ties
+90	720	630	630	720
+120	720	600	600	720
+150	720	570	420	570
+150	720	570	420	570
+210	720	510	510	720
+
+# DOCS_TEST: named_windows
+
+# DOCS_TEST_BODY
+
+query
+SELECT store, day, revenue,
+    sum(revenue) OVER so_far AS running_total,
+    round(avg(revenue) OVER last_three, 2) AS avg_3_rows,
+    max(revenue) OVER last_three AS max_3_rows
+FROM store_sales
 WINDOW
-    seven AS (
-        PARTITION BY "Plant"
-        ORDER BY "Date" ASC
-        RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-                  AND INTERVAL 3 DAYS FOLLOWING),
-    three AS (
-        PARTITION BY "Plant"
-        ORDER BY "Date" ASC
-        RANGE BETWEEN INTERVAL 1 DAYS PRECEDING
-                  AND INTERVAL 1 DAYS FOLLOWING)
-ORDER BY 1, 2;
+    so_far AS (PARTITION BY store ORDER BY day),
+    last_three AS (so_far ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+ORDER BY store, day;
 ----
-Plant	Date	MWh 7-day Moving Minimum	MWh 7-day Moving Average	MWh 7-day Moving Maximum	MWh 3-day Moving Minimum	MWh 3-day Moving Average	MWh 3-day Moving Maximum
-Boston	2019-01-02	469538	517450.75	564337	507405	535871	564337
-Boston	2019-01-03	469538	508793.2	564337	507405	533421.6666666666	564337
-Boston	2019-01-04	469538	508529.8333333333	564337	469538	501822	528523
-Boston	2019-01-05	469538	523459.85714285716	613040	469538	490741.3333333333	528523
-Boston	2019-01-06	469538	526067.1428571428	613040	469538	483638	507213
-Boston	2019-01-07	469538	524938.7142857143	613040	474163	531472	613040
-Boston	2019-01-08	469538	518294.5714285714	613040	507213	567613.6666666666	613040
-Boston	2019-01-09	474163	520665.4285714286	613040	499506	565044.6666666666	613040
-Boston	2019-01-10	482014	528859	613040	482014	521369.3333333333	582588
-Boston	2019-01-11	482014	532466.6666666666	613040	482014	489218	499506
-Boston	2019-01-12	482014	516352	582588	482014	499888.6666666667	531518
-Boston	2019-01-13	482014	499793	531518	486134	508826	531518
-Worcester	2019-01-02	92182	104768.25	118860	101977	110418.5	118860
-Worcester	2019-01-03	92182	102713	118860	101977	108963.66666666667	118860
-Worcester	2019-01-04	92182	102249.5	118860	92182	100071	106054
-Worcester	2019-01-05	92182	104621.57142857143	118860	92182	97576	106054
-Worcester	2019-01-06	92182	103856.71428571429	118854	92182	95535.33333333333	99932
-Worcester	2019-01-07	92182	103094.85714285714	118854	94492	104426	118854
-Worcester	2019-01-08	92182	101345.14285714286	118854	99932	110764	118854
-Worcester	2019-01-09	93806	102313.85714285714	118854	96644	109668	118854
-Worcester	2019-01-10	93806	104125	118854	93806	101318.66666666667	113506
-Worcester	2019-01-11	93806	104823.83333333333	118854	93806	96471	98963
-Worcester	2019-01-12	93806	102017.8	113506	93806	99979.66666666667	107170
-Worcester	2019-01-13	93806	99145.75	107170	98963	103066.5	107170
+store	day	revenue	running_total	avg_3_rows	max_3_rows
+Lisbon	2025-03-03	120	120	120	120
+Lisbon	2025-03-04	150	270	135	150
+Lisbon	2025-03-05	150	420	140	150
+Lisbon	2025-03-06	90	510	130	150
+Lisbon	2025-03-07	210	720	150	210
+Porto	2025-03-03	80	80	80	80
+Porto	2025-03-04	95	175	87.5	95
+Porto	2025-03-06	60	235	78.33	95
+Porto	2025-03-07	130	365	95	130
 
-# DOCS_TEST: example_017
-
-# DOCS_TEST_RAW
-#| SELECT "Plant", "Date",
-#|     min("MWh") OVER seven AS "MWh 7-day Moving Minimum",
-#|     quantile_cont("MWh", [0.25, 0.5, 0.75]) OVER seven
-#|         AS "MWh 7-day Moving IQR",
-#|     max("MWh") OVER seven AS "MWh 7-day Moving Maximum"
-#| FROM "Generation History"
-#| WINDOW seven AS (
-#|     PARTITION BY "Plant"
-#|     ORDER BY "Date" ASC
-#|     RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-#|               AND INTERVAL 3 DAYS FOLLOWING);
+# DOCS_TEST: box_whisker
 
 # DOCS_TEST_BODY
 
 query
-SELECT "Plant", "Date",
-    min("MWh") OVER seven AS "MWh 7-day Moving Minimum",
-    quantile_cont("MWh", [0.25, 0.5, 0.75]) OVER seven
-        AS "MWh 7-day Moving IQR",
-    max("MWh") OVER seven AS "MWh 7-day Moving Maximum"
-FROM "Generation History"
-WINDOW seven AS (
-    PARTITION BY "Plant"
-    ORDER BY "Date" ASC
-    RANGE BETWEEN INTERVAL 3 DAYS PRECEDING
-              AND INTERVAL 3 DAYS FOLLOWING)
-ORDER BY 1, 2;
+SELECT store, day,
+    min(revenue) OVER three AS low,
+    quantile_cont(revenue, [0.25, 0.5, 0.75]) OVER three AS quartiles,
+    max(revenue) OVER three AS high
+FROM store_sales
+WINDOW three AS (
+    PARTITION BY store
+    ORDER BY day
+    ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)
+ORDER BY store, day;
 ----
-Plant	Date	MWh 7-day Moving Minimum	MWh 7-day Moving IQR	MWh 7-day Moving Maximum
-Boston	2019-01-02	469538	{497938.25,517964,537476.5}	564337
-Boston	2019-01-03	469538	{474163,507405,528523}	564337
-Boston	2019-01-04	469538	{482425.5,507309,523243.5}	564337
-Boston	2019-01-05	469538	{490688,507405,546430}	613040
-Boston	2019-01-06	469538	{490688,507405,555555.5}	613040
-Boston	2019-01-07	469538	{486834.5,507213,555555.5}	613040
-Boston	2019-01-08	469538	{478088.5,499506,544900.5}	613040
-Boston	2019-01-09	474163	{484074,499506,544900.5}	613040
-Boston	2019-01-10	482014	{492820,507213,557053}	613040
-Boston	2019-01-11	482014	{489477,515512,569820.5}	613040
-Boston	2019-01-12	482014	{486134,499506,531518}	582588
-Boston	2019-01-13	482014	{485104,492820,507509}	531518
-Worcester	2019-01-02	92182	{99528.25,104015.5,109255.5}	118860
-Worcester	2019-01-03	92182	{94492,101977,106054}	118860
-Worcester	2019-01-04	92182	{95852,100954.5,105034.75}	118860
-Worcester	2019-01-05	92182	{97212,101977,112454}	118860
-Worcester	2019-01-06	92182	{97212,101977,109780}	118854
-Worcester	2019-01-07	92182	{95568,99932,109780}	118854
-Worcester	2019-01-08	92182	{94149,96644,106719}	118854
-Worcester	2019-01-09	93806	{95568,98963,106719}	118854
-Worcester	2019-01-10	93806	{97803.5,99932,110338}	118854
-Worcester	2019-01-11	93806	{97223.75,103066.5,111922}	118854
-Worcester	2019-01-12	93806	{96644,98963,107170}	113506
-Worcester	2019-01-13	93806	{95934.5,97803.5,101014.75}	107170
-
-# DOCS_TEST: example_018
-
-
-# DOCS_TEST_BODY
-
-query
-SELECT "Plant", "Date", "MWh"
-FROM "Generation History"
-ORDER BY "Plant", "Date";
-----
-Plant	Date	MWh
-Boston	2019-01-02	564337
-Boston	2019-01-03	507405
-Boston	2019-01-04	528523
-Boston	2019-01-05	469538
-Boston	2019-01-06	474163
-Boston	2019-01-07	507213
-Boston	2019-01-08	613040
-Boston	2019-01-09	582588
-Boston	2019-01-10	499506
-Boston	2019-01-11	482014
-Boston	2019-01-12	486134
-Boston	2019-01-13	531518
-Worcester	2019-01-02	118860
-Worcester	2019-01-03	101977
-Worcester	2019-01-04	106054
-Worcester	2019-01-05	92182
-Worcester	2019-01-06	94492
-Worcester	2019-01-07	99932
-Worcester	2019-01-08	118854
-Worcester	2019-01-09	113506
-Worcester	2019-01-10	96644
-Worcester	2019-01-11	93806
-Worcester	2019-01-12	98963
-Worcester	2019-01-13	107170
+store	day	low	quartiles	high
+Lisbon	2025-03-03	120	{127.5,135,142.5}	150
+Lisbon	2025-03-04	120	{135,150,150}	150
+Lisbon	2025-03-05	90	{120,150,150}	150
+Lisbon	2025-03-06	90	{120,150,180}	210
+Lisbon	2025-03-07	90	{120,150,180}	210
+Porto	2025-03-03	80	{83.75,87.5,91.25}	95
+Porto	2025-03-04	60	{70,80,87.5}	95
+Porto	2025-03-06	60	{77.5,95,112.5}	130
+Porto	2025-03-07	60	{77.5,95,112.5}	130

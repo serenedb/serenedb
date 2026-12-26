@@ -81,7 +81,6 @@ public:
 //! Requests are independent positional writes; stream ordering, coalescing, and memory policy live in wrappers.
 class AsyncWriteQueue {
 	friend class AsyncWriteQueueTask;
-	friend class AsyncWriteQueueTaskGuard;
 
 public:
 	DUCKDB_API AsyncWriteQueue(ClientContext &client_context, AsyncWriteTarget &target, bool async = true,

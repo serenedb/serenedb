@@ -1,0 +1,48 @@
+control substitution on
+
+# An attached PostgreSQL catalog enables the same remote pushdown checks for local DDL.
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS remote_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CREATE TABLE tbl(i INTEGER, j INTEGER);
+
+statement ok
+COMMENT ON COLUMN tbl.i IS 'local column comment';
+
+query
+SELECT comment FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'tbl' AND column_name = 'i';
+----
+comment
+local column comment
+
+statement ok
+CREATE VIEW v AS SELECT i AS vi, j AS vj FROM tbl;
+
+statement ok
+COMMENT ON COLUMN v.vi IS 'local view column comment';
+
+query
+SELECT comment FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'v' AND column_name = 'vi';
+----
+comment
+local view column comment
+
+# The local table lives in the test database's public schema.
+statement ok
+COMMENT ON COLUMN ${__DATABASE__}.public.tbl.j IS 'qualified local column comment';
+
+query
+SELECT comment FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'tbl' AND column_name = 'j';
+----
+comment
+qualified local column comment
+
+statement error
+COMMENT ON COLUMN missing_tbl.i IS 'no such table';
+----
+db error: ERROR: relation "missing_tbl" does not exist<slt:ignore>
+
+
+statement ok
+DETACH remote_${__DATABASE__};

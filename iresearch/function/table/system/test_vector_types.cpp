@@ -131,7 +131,7 @@ struct TestVectorFlat {
 		for (idx_t cur_row = 0; cur_row < result_values.Rows(); cur_row += STANDARD_VECTOR_SIZE) {
 			auto result = std::make_unique<DataChunk>();
 			result->Initialize(Allocator::DefaultAllocator(), info.types);
-			auto cardinality = MinValue<idx_t>(STANDARD_VECTOR_SIZE, result_values.Rows() - cur_row);
+			auto cardinality = std::min<idx_t>(STANDARD_VECTOR_SIZE, result_values.Rows() - cur_row);
 			for (idx_t c = 0; c < info.types.size(); c++) {
 				for (idx_t i = 0; i < cardinality; i++) {
 					result->data[c].Append(result_values.GetValue(cur_row + i, c));
@@ -148,7 +148,7 @@ struct TestVectorConstant {
 		for (idx_t cur_row = 0; cur_row < TestVectorFlat::TEST_VECTOR_CARDINALITY; cur_row += STANDARD_VECTOR_SIZE) {
 			auto result = std::make_unique<DataChunk>();
 			result->Initialize(Allocator::DefaultAllocator(), info.types);
-			auto cardinality = MinValue<idx_t>(STANDARD_VECTOR_SIZE, TestVectorFlat::TEST_VECTOR_CARDINALITY - cur_row);
+			auto cardinality = std::min<idx_t>(STANDARD_VECTOR_SIZE, TestVectorFlat::TEST_VECTOR_CARDINALITY - cur_row);
 			for (idx_t c = 0; c < info.types.size(); c++) {
 				result->data[c].Reference(values.GetValue(0, c), count_t(cardinality));
 			}
@@ -215,7 +215,7 @@ struct TestVectorSequence {
 
 		auto result = std::make_unique<DataChunk>();
 		result->Initialize(Allocator::DefaultAllocator(), info.types,
-		                   MaxValue<idx_t>(SEQ_CARDINALITY, STANDARD_VECTOR_SIZE));
+		                   std::max<idx_t>(SEQ_CARDINALITY, STANDARD_VECTOR_SIZE));
 
 		for (idx_t c = 0; c < info.types.size(); c++) {
 			if (info.types[c].id() == LogicalTypeId::MAP) {
@@ -233,7 +233,7 @@ struct TestVectorSequence {
 			auto new_result = std::make_unique<DataChunk>();
 			new_result->Initialize(Allocator::DefaultAllocator(), info.types);
 
-			idx_t copy_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
+			idx_t copy_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
 			result->Copy(*new_result, *FlatVector::IncrementalSelectionVector(), offset + copy_count, offset);
 
 			info.entries.push_back(std::move(new_result));
@@ -296,7 +296,7 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &con
 
 	auto result = std::make_unique<TestVectorTypesData>();
 
-	auto test_types = TestAllTypesFun::GetTestTypes();
+	auto test_types = TestTypes();
 
 	std::map<LogicalTypeId, TestType> test_type_map;
 	for (auto &test_type : test_types) {
@@ -310,12 +310,12 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &con
 	TestVectorDictionary::Generate(info);
 	TestVectorSequence::Generate(info);
 	for (auto &entry : result->entries) {
-		entry->Verify(context);
+		entry->Verify();
 	}
 	if (bind_data.all_flat) {
 		for (auto &entry : result->entries) {
 			entry->Flatten();
-			entry->Verify(context);
+			entry->Verify();
 		}
 	}
 	return std::move(result);
@@ -340,7 +340,7 @@ static double TestVectorTypesProgress(ClientContext &context, const FunctionData
 	return 100.0 * static_cast<double>(data.offset) / static_cast<double>(data.entries.size());
 }
 
-void TestVectorTypesFun::RegisterFunction(BuiltinFunctions &set) {
+TableFunction TestVectorTypes() {
 	TableFunction test_vector_types("test_vector_types",
 	                                FunctionSignature().AddPositionalOnly("column", LogicalType::ANY),
 	                                TestVectorTypesFunction, TestVectorTypesBind, TestVectorTypesInit);
@@ -348,8 +348,7 @@ void TestVectorTypesFun::RegisterFunction(BuiltinFunctions &set) {
 	    .AddArgs("args", LogicalType::ANY)
 	    .WithTypedKwargs("options", [](TypedKwargs &options) { options.Add("all_flat", LogicalType::BOOLEAN); });
 	test_vector_types.table_scan_progress = TestVectorTypesProgress;
-
-	set.AddFunction(std::move(test_vector_types));
+	return test_vector_types;
 }
 
 } // namespace duckdb

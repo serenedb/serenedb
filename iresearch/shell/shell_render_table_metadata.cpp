@@ -39,13 +39,13 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, st
 	// DESCRIBE always uses the compact describe rendering. Note that a bareword "SHOW name" may instead resolve to a
 	// setting value at execution time; that is a regular (non-describe) result, which ExecuteStatement detects from the
 	// result shape and renders with the default mode.
-	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.GetTableName().empty();
+	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.name.empty();
 	if (showref.show_type != duckdb::ShowType::DESCRIBE && !is_show) {
 		return false;
 	}
 	describe_table_name = "Describe";
-	if (!showref.GetTableName().empty()) {
-		describe_table_name = showref.GetTableName().GetIdentifierName();
+	if (!showref.name.empty()) {
+		describe_table_name = showref.name.name.GetIdentifierName();
 	} else if (showref.query && showref.query->type == duckdb::QueryNodeType::SELECT_NODE) {
 		auto &show_select = showref.query->Cast<duckdb::SelectNode>();
 		if (show_select.from_table->type == duckdb::TableReferenceType::BASE_TABLE) {
@@ -318,7 +318,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 			throw InternalException("Component count is misaligned");
 		}
 		for (idx_t component_idx = 0; component_idx < row.components.size(); component_idx++) {
-			max_component_widths[component_idx] = duckdb::MaxValue<idx_t>(max_component_widths[component_idx],
+			max_component_widths[component_idx] = std::max<idx_t>(max_component_widths[component_idx],
 			                                                              row.components[component_idx].render_width);
 		}
 	}
@@ -379,7 +379,7 @@ void ShellTableRenderInfo::Truncate(idx_t max_render_width) {
 					// cannot truncate below the min component size
 					continue;
 				}
-				idx_t truncate_amount = duckdb::MinValue<idx_t>(total_column_length - max_render_width,
+				idx_t truncate_amount = std::min<idx_t>(total_column_length - max_render_width,
 				                                                max_component_widths[i] - MIN_COMPONENT_SIZE);
 				max_component_widths[i] -= truncate_amount;
 				total_column_length -= truncate_amount;
@@ -433,7 +433,8 @@ static void RenderTableMetadataCompact(ShellState &state, std::vector<ShellTable
 			absl::StrAppend(out, column.column_name, " ", column.column_type, column.is_primary_key ? " PK" : "");
 		});
 		state.Print(absl::StrCat(
-		    table.database_name, ".", table.schema_name, ".", table.table_name, table.is_view ? " (view" : " (table",
+		    table.database_name, table.database_name.empty() ? "" : ".", table.schema_name, ".", table.table_name,
+		    table.is_view ? " (view" : " (table",
 		    has_size ? ", ~" : "",
 		    has_size ? absl::StrCat(table.estimated_size.GetIndex()) : "",
 		    has_size ? " rows):" : "):", table.columns.empty() ? "" : " ", columns, "\n"));
@@ -474,7 +475,7 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 			// too wide - cannot split
 			continue;
 		}
-		idx_t split_count = duckdb::MinValue<idx_t>(max_split_count, max_splits);
+		idx_t split_count = std::min<idx_t>(max_split_count, max_splits);
 
 		std::vector<ColumnRenderRow> new_renders;
 		new_renders.resize(split_count);
@@ -488,7 +489,7 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 			split_idx++;
 		}
 		table.column_renders = std::move(new_renders);
-		table.render_width = duckdb::MaxValue<idx_t>(table.render_width, split_count * width_per_split);
+		table.render_width = std::max<idx_t>(table.render_width, split_count * width_per_split);
 	}
 
 	// group tables by db + schema
@@ -554,15 +555,15 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 						for (idx_t component_idx = 0; component_idx < existing_line.max_component_widths.size();
 						     component_idx++) {
 							new_max_component_widths.push_back(
-							    duckdb::MaxValue<idx_t>(existing_line.max_component_widths[component_idx],
+							    std::max<idx_t>(existing_line.max_component_widths[component_idx],
 							                            current_table.max_component_widths[component_idx]));
 						}
 						idx_t new_column_render_width = 3;
 						for (auto &component_width : new_max_component_widths) {
 							new_column_render_width += component_width + 1;
 						}
-						idx_t new_rendering_width = duckdb::MaxValue<idx_t>(render_width, existing_line.render_width);
-						new_rendering_width = duckdb::MaxValue<idx_t>(new_rendering_width, new_column_render_width);
+						idx_t new_rendering_width = std::max<idx_t>(render_width, existing_line.render_width);
+						new_rendering_width = std::max<idx_t>(new_rendering_width, new_column_render_width);
 
 						D_ASSERT(new_rendering_width >= existing_line.render_width);
 						idx_t extra_width = new_rendering_width - existing_line.render_width;
@@ -620,10 +621,10 @@ void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 	for (auto &metadata_display : metadata_displays) {
 		auto metadata_render_size = ShellState::RenderLength(metadata_display.database_name);
 		metadata_render_size =
-		    duckdb::MaxValue<idx_t>(metadata_render_size, ShellState::RenderLength(metadata_display.schema_name));
-		metadata_render_size = duckdb::MinValue<idx_t>(max_render_width, metadata_render_size + 6);
-		metadata_render_width = duckdb::MaxValue<idx_t>(metadata_render_width, metadata_render_size);
-		metadata_render_width = duckdb::MaxValue<idx_t>(metadata_render_width, metadata_display.render_width);
+		    std::max<idx_t>(metadata_render_size, ShellState::RenderLength(metadata_display.schema_name));
+		metadata_render_size = std::min<idx_t>(max_render_width, metadata_render_size + 6);
+		metadata_render_width = std::max<idx_t>(metadata_render_width, metadata_render_size);
+		metadata_render_width = std::max<idx_t>(metadata_render_width, metadata_display.render_width);
 	}
 	// render the metadata
 	ShellHighlight highlight(*this);

@@ -2,6 +2,7 @@
 #include "iresearch/common/atomic.hpp"
 
 #include "iresearch/common/assert.hpp"
+#include <absl/base/internal/endian.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/arena_containers/arena_vector.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
@@ -26,8 +27,7 @@ PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType>
       sort_key_type(TupleDataLayout::GetSortKeyType(this->orders, LogicalType::BLOB, true)) {
 }
 
-PhysicalTopN::~PhysicalTopN() {
-}
+PhysicalTopN::~PhysicalTopN() = default;
 
 //===--------------------------------------------------------------------===//
 // Heaps
@@ -87,11 +87,11 @@ public:
 
 public:
 	idx_t ReduceThreshold() const {
-		return MaxValue<idx_t>(STANDARD_VECTOR_SIZE * 5ULL, 2ULL * heap_size);
+		return std::max<idx_t>(STANDARD_VECTOR_SIZE * 5ULL, 2ULL * heap_size);
 	}
 
 	idx_t InitialHeapAllocSize() const {
-		return MinValue<idx_t>(STANDARD_VECTOR_SIZE * 100ULL, ReduceThreshold()) + STANDARD_VECTOR_SIZE;
+		return std::min<idx_t>(STANDARD_VECTOR_SIZE * 100ULL, ReduceThreshold()) + STANDARD_VECTOR_SIZE;
 	}
 
 protected:
@@ -195,7 +195,7 @@ private:
 			}
 		}
 		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			Store<uint64_t>(BSwapIfLE((&entry.part0)[i]), key_bytes + i * sizeof(uint64_t));
+			absl::big_endian::Store64(key_bytes + i * sizeof(uint64_t), (&entry.part0)[i]);
 		}
 		return string_t(const_char_ptr_cast(key_bytes), UnsafeNumericCast<uint32_t>(SORT_KEY::INLINE_LENGTH));
 	}
@@ -245,7 +245,7 @@ TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op)
     : allocator(BufferAllocator::Get(context)), payload_types(op.children[0].get().types), orders(op.orders),
       projections(op.projections), limit(op.limit), offset(op.offset), heap_size(op.limit + op.offset),
       executor(context), matching_sel(STANDARD_VECTOR_SIZE), boundary_sel(STANDARD_VECTOR_SIZE),
-      next_contribution(MaxValue<idx_t>(heap_size / 16, 1)) {
+      next_contribution(std::max<idx_t>(heap_size / 16, 1)) {
 	// initialize the executor and the sort_chunk
 	std::vector<LogicalType> sort_types;
 	for (auto &order : orders) {
@@ -315,7 +315,7 @@ void TopNKeyHeap<SORT_KEY_TYPE>::PublishBoundary(SortKeyBoundary &boundary) {
 template <SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::AddSmallHeap(DataChunk &input) {
 	// insert the sort keys into the priority queue
-	constexpr idx_t BASE_INDEX = NumericLimits<uint32_t>::Maximum();
+	constexpr idx_t BASE_INDEX = std::numeric_limits<uint32_t>::max();
 
 	bool any_added = false;
 	for (idx_t r = 0; r < input.size(); r++) {
@@ -502,7 +502,7 @@ void TopNHeap::Scan(TopNScanState &state, DataChunk &chunk, idx_t &pos) {
 		return;
 	}
 	SelectionVector sel(state.scan_order.data() + pos, state.scan_order.size() - pos);
-	idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, state.scan_order.size() - pos);
+	idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, state.scan_order.size() - pos);
 	pos += STANDARD_VECTOR_SIZE;
 
 	chunk.Reset();
@@ -598,11 +598,11 @@ class TopNGlobalSourceState : public GlobalSourceState {
 public:
 	explicit TopNGlobalSourceState(TopNGlobalSinkState &sink_p) : sink(sink_p), batch_index(0) {
 		sink.heap->InitializeScan(state, true);
-		total_rows = state.scan_order.size() - MinValue<idx_t>(sink.heap->offset, state.scan_order.size());
+		total_rows = state.scan_order.size() - std::min<idx_t>(sink.heap->offset, state.scan_order.size());
 	}
 
 	idx_t MaxThreads() override {
-		return MaxValue<idx_t>(sink.heap->Count() / TUPLES_PER_BATCH, 1);
+		return std::max<idx_t>(sink.heap->Count() / TUPLES_PER_BATCH, 1);
 	}
 
 public:

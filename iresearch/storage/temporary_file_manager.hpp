@@ -11,7 +11,6 @@
 #include "iresearch/common/allocator.hpp"
 #include <array>
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enum_class_hash.hpp"
 #include "iresearch/common/file_system.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/random_engine.hpp"
@@ -41,15 +40,11 @@ enum class TemporaryBufferSize : uint64_t {
 	DEFAULT = DEFAULT_BLOCK_ALLOC_SIZE,
 };
 
-//! The instance a temporary file belongs to: the process that created it, and which
-//! DatabaseInstance within that process.
 struct TemporaryFileOwner {
 	int64_t pid = 0;
 	idx_t instance = 0;
 
-	bool operator==(const TemporaryFileOwner &other) const {
-		return pid == other.pid && instance == other.instance;
-	}
+	bool operator==(const TemporaryFileOwner &other) const = default;
 };
 
 DUCKDB_API std::string TemporaryFilePrefix(std::string_view file_prefix, const TemporaryFileOwner &owner);
@@ -185,8 +180,6 @@ private:
 	idx_t GetPositionInFile(idx_t index) const;
 
 private:
-	//! Reference to the DB instance
-	DatabaseInstance &db;
 	//! The identifier (size/file index) of this TemporaryFileHandle
 	const TemporaryFileIdentifier identifier;
 	//! The maximum allowed index
@@ -205,7 +198,7 @@ private:
 class TemporaryFileMap {
 private:
 	template <class T>
-	using temporary_buffer_size_map_t = irs::containers::NodeHashMap<TemporaryBufferSize, T, EnumClassHash>;
+	using temporary_buffer_size_map_t = irs::containers::NodeHashMap<TemporaryBufferSize, T>;
 	using temporary_file_map_t = irs::containers::NodeHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
 
 public:
@@ -285,7 +278,7 @@ class TemporaryFileManager {
 	friend class TemporaryFileHandle;
 
 public:
-	TemporaryFileManager(DatabaseInstance &db, const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk,
+	TemporaryFileManager(const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk,
 	                     std::string file_prefix);
 	~TemporaryFileManager();
 
@@ -308,7 +301,7 @@ public:
 	//! Whether [buffer] is written to the grouped files: its size is one of their size classes
 	static bool FitsGroupedFiles(const FileBuffer &buffer);
 	//! Create/Read/Update/Delete operations for temporary buffers
-	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, optional_idx used_size);
+	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, idx_t stored_size);
 	bool HasTemporaryBuffer(block_id_t block_id);
 	//! Reads the buffer [id], which stays in the file when [keep]
 	std::unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, block_id_t id,
@@ -350,10 +343,8 @@ private:
 	void EraseFileHandle(TemporaryFileManagerLock &, const TemporaryFileIdentifier &identifier);
 
 private:
-	//! Reference to the DB instance
 	//! Prefix shared by every file this manager creates
 	std::string file_prefix;
-	DatabaseInstance &db;
 	//! The temporary directory
 	std::string temp_directory;
 	//! Lock for parallel access
@@ -363,11 +354,11 @@ private:
 	//! Map of block_id -> temporary file position
 	irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
 	//! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
-	irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager, EnumClassHash> index_managers;
+	irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager> index_managers;
 	//! The size in bytes of the temporary files that are currently alive
 	std::atomic<idx_t> &size_on_disk;
 	//! The max amount of disk space that can be used
-	idx_t max_swap_space;
+	std::atomic<idx_t> max_swap_space;
 	optional_ptr<BlockCopyStore> copies;
 	//! How many compression adaptivities we have so that threads don't all share the same one
 	static constexpr idx_t COMPRESSION_ADAPTIVITIES = 64;
@@ -380,7 +371,7 @@ private:
 //===--------------------------------------------------------------------===//
 class TemporaryDirectoryHandle {
 public:
-	TemporaryDirectoryHandle(DatabaseInstance &db, std::string path_p, std::atomic<idx_t> &size_on_disk,
+	TemporaryDirectoryHandle(std::string path_p, std::atomic<idx_t> &size_on_disk,
 	                         optional_idx max_swap_space);
 	~TemporaryDirectoryHandle();
 
@@ -390,7 +381,7 @@ public:
 	BlockCopyStore &GetCopies() const;
 	//! Removes what databases left in the temporary directory [directory]: their temporary files and, unless
 	//! [keep_copies], the copies that have a name. For a caller that knows no database uses the directory
-	DUCKDB_API static void RemoveLeftovers(DatabaseInstance &db, const std::string &directory, bool keep_copies);
+	static void RemoveLeftovers(const std::string &directory, bool keep_copies);
 
 private:
 	//! Removes this instance's temporary files and, if it created it, the directory. May throw; the
@@ -411,7 +402,6 @@ public:
 	}
 
 private:
-	DatabaseInstance &db;
 	std::string temp_directory;
 	bool created_directory = false;
 	//! Who this instance is in the directory, and the prefix built from it

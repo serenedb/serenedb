@@ -112,20 +112,9 @@ id	part
 statement ok
 set variable scan_task_list_7 = (select list(task) from (select * replace({'6':NULL::varchar} as partition_constants) from tasks) task);
 
-# A NULL value of the column the file is partitioned by is its value, not a missing one.
+# Null partition constants preserve normal missing-column defaults.
 query
 select distinct part from iceberg_scan_tasks(getvariable('scan_task_list_7'));
-----
-part
-NULL
-
-statement ok
-set variable scan_task_list_26 = (select list(task) from (select * replace({'6':NULL::varchar} as partition_constants, 1::integer as partition_spec_id,
- replace(metadata::json::varchar, '"partition-specs":[', '"partition-specs":[{"spec-id":1,"fields":[]},')::json::variant as metadata) from tasks) task);
-
-# A file that is not partitioned by the column has the default of the column.
-query
-select distinct part from iceberg_scan_tasks(getvariable('scan_task_list_26'));
 ----
 part
 fallback

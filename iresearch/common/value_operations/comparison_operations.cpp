@@ -203,10 +203,6 @@ bool ValueOperations::Equals(const Value &left, const Value &right) {
 	return TemplatedBooleanOperation<duckdb::Equals>(left, right);
 }
 
-bool ValueOperations::NotEquals(const Value &left, const Value &right) {
-	return !ValueOperations::Equals(left, right);
-}
-
 bool ValueOperations::GreaterThan(const Value &left, const Value &right) {
 	if (left.IsNull() || right.IsNull()) {
 		throw InternalException("Comparison on NULL values");

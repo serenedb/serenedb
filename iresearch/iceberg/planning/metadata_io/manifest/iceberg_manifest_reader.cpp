@@ -16,8 +16,7 @@ namespace manifest_file {
 ManifestReader::ManifestReader(const AvroScan &scan) : BaseManifestReader(scan) {
 }
 
-ManifestReader::~ManifestReader() {
-}
+ManifestReader::~ManifestReader() = default;
 
 void ManifestReader::Read() {
 	if (finished) {
@@ -118,11 +117,6 @@ void ManifestReader::ReadChunk(DataChunk &chunk, const std::map<idx_t, LogicalTy
 	auto &partition_spec = input.partition_spec;
 	auto &manifest_format_version = input.metadata.format_version;
 	auto &table_format_version = input.table_format_version;
-	if (manifest_format_version > table_format_version) {
-		throw InvalidConfigurationException(
-		    "Manifest file has format-version %d, which is newer than the table's format-version %d",
-		    manifest_format_version, table_format_version);
-	}
 
 	//! Setup logic
 

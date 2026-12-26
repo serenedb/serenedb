@@ -10,7 +10,6 @@
 
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
@@ -18,8 +17,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/formats/row_input.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 
 namespace duckdb {
 
@@ -824,19 +823,13 @@ static void RegisterReader(BuiltinFunctions &loader, const std::string &name, co
                            const std::string &example) {
 	auto function_set = TableFunctionMultiFileWrapper::CreateFunctionSet(
 	    MarkdownFileFunction(KIND), Identifier(name), MarkdownFileSettings<KIND>(), MarkdownBind<KIND>);
-	CreateTableFunctionInfo info(std::move(function_set));
-	info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	FunctionDescription desc;
-	desc.parameter_names = {"path"};
-	desc.description = description;
-	desc.examples = {example};
-	desc.categories = {"markdown"};
-	info.descriptions.push_back(desc);
-	loader.AddFunction(std::move(info));
-	auto single_file_function = MarkdownFileFunction(KIND);
-	TableFunctionSet single_file_set(single_file_function.GetName());
-	single_file_set.AddFunction(std::move(single_file_function));
-	loader.AddFunction(std::move(single_file_set));
+	loader.AddFunction(std::move(function_set))
+	    .descriptions.push_back({
+	        .description = description,
+	        .examples = {example},
+	        .categories = {"markdown"},
+	    });
+	loader.AddFunction(MarkdownFileFunction(KIND));
 }
 
 void MarkdownReader::RegisterFunction(BuiltinFunctions &loader) {

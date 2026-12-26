@@ -20,7 +20,6 @@
 
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "iresearch/iceberg/planning/deletes/iceberg_equality_delete_fast_filter.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
 namespace duckdb {
@@ -163,7 +162,6 @@ private:
 
 public:
 	std::shared_ptr<TableFunctionInfo> function_info;
-	IcebergOptions options;
 
 private:
 	std::unique_ptr<MultiFileColumnDefinition> row_id_column;

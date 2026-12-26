@@ -97,7 +97,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
   const auto& bind = bind_data_p.Cast<ScanBindData>();
-  if (!bind.relation.IsInvertedIndex()) {
+  if (!bind.relation.IsIndex()) {
     return false;
   }
   const auto bind_col = col_idx.index;
@@ -110,7 +110,7 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
     return false;
   }
   const auto* info =
-    bind.relation.ScannedIndex().FindColumnInfo(bind.columns.ids[bind_col]);
+    bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);
   return info && info->store_values;
 }
 
@@ -133,9 +133,7 @@ duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
   if (bind.relation.Stores(col_id)) {
     return duckdb::TableFilterPushdown::BeforeLimit;
   }
-  if (!bind.lookup.supports_filters ||
-      (bind.view &&
-       bind.view->fast_path->KindOf(col_idx) != ViewColumnKind::Plain)) {
+  if (!bind.lookup.supports_filters) {
     return duckdb::TableFilterPushdown::Reject;
   }
   return bind.score.vector ? duckdb::TableFilterPushdown::BeforeLimit

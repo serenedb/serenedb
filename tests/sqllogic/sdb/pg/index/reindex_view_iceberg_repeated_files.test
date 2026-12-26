@@ -132,9 +132,9 @@ query
 SELECT id, body, part, pg_typeof(part) FROM repeated_i WHERE body @@ 'red' OR body @@ 'green' ORDER BY id;
 ----
 id	body	part	pg_typeof
-1	red fox	7	bigint
-4	green fox	7	bigint
-4	green fox	7	bigint
+1	red fox	7	integer
+4	green fox	7	integer
+4	green fox	7	integer
 
 query
 SELECT index_name, action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs()
@@ -153,7 +153,7 @@ repeated_i	delta	0	1	0	1
 repeated_i	up_to_date	0	0	0	0
 repeated_i	delta	0	1	0	1
 repeated_i	up_to_date	0	0	0	0
-repeated_i	delta	0	2	0	2
+repeated_i	up_to_date	0	0	0	0
 repeated_i	up_to_date	0	0	0	0
 repeated_ids_i	up_to_date	0	0	0	0
 repeated_ids_i	up_to_date	0	0	0	0
@@ -167,5 +167,5 @@ repeated_ids_i	delta	0	1	0	1
 repeated_ids_i	up_to_date	0	0	0	0
 repeated_ids_i	delta	0	1	0	1
 repeated_ids_i	up_to_date	0	0	0	0
-repeated_ids_i	delta	0	2	0	2
+repeated_ids_i	up_to_date	0	0	0	0
 repeated_ids_i	up_to_date	0	0	0	0

@@ -493,7 +493,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
 		return false;
 	}
 	auto &bind_data = input.get.bind_data->CastNoConst<MultiFileBindData>();
-	// Don't do pushdown on custom schema users like Ducklake, or when the schemas of several files are unified
+	// Don't do pushdown on custom schema users like Iceberg, or when the schemas of several files are unified
 	if (!bind_data.reader_bind.schema.empty() || !bind_data.union_readers.empty()) {
 		return false;
 	}

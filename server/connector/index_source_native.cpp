@@ -21,45 +21,39 @@
 #include "connector/index_source_native.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/enums/role_capability.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/hive_partitioning.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 #include <iresearch/common/multi_file/table_function_multi_file.hpp>
+#include <iresearch/common/name_lookup.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/execution_context.hpp>
 #include <iresearch/formats/column/filter_selection.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/thread_context.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
-#include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <ranges>
+#include <string_view>
 
 #include "connector/iceberg_files_reader.h"
 
 namespace sdb::connector {
 namespace {
 
-enum class SchemaSource : uint8_t {
-  FirstFiles,
-  PresentFiles,
-  HitFile,
-  Table,
-};
-
 class IndexedFiles final : public duckdb::MultiFileList {
  public:
   IndexedFiles(std::span<const search::FileManifestEntry* const> files,
-               std::string_view index_name, duckdb::idx_t hit,
-               SchemaSource schema)
-    : _files{files}, _index_name{index_name}, _hit{hit}, _schema{schema} {}
+               const ViewFastPath& source, std::string_view index_name,
+               duckdb::idx_t hit)
+    : _files{files}, _source{source}, _index_name{index_name}, _hit{hit} {}
 
   duckdb::FileExpandResult GetExpandResult() const final {
     return _files.size() > 1 ? duckdb::FileExpandResult::MULTIPLE_FILES
@@ -70,21 +64,18 @@ class IndexedFiles final : public duckdb::MultiFileList {
 
   std::vector<duckdb::OpenFileInfo> GetSchemaFiles(
     duckdb::ClientContext& context, duckdb::idx_t max_files) const final {
-    if (_schema == SchemaSource::FirstFiles) {
-      return MultiFileList::GetSchemaFiles(context, max_files);
+    if (!_source.samples_files) {
+      return {GetFile(_hit)};
     }
-    std::vector<duckdb::OpenFileInfo> files;
-    if (_schema == SchemaSource::PresentFiles) {
-      auto& fs = duckdb::FileSystem::GetFileSystem(context);
-      files.resize(std::min(max_files, _files.size()));
-      irs::ParallelFor(irs::QueryWorkers(context), files.size(), [&](size_t i) {
-        auto file = GetFile(i);
-        if (i == _hit || Readable(fs, file)) {
-          files[i] = std::move(file);
-        }
-      });
-      std::erase_if(files, [](const auto& file) { return file.path.empty(); });
-    }
+    auto& fs = duckdb::FileSystem::GetFileSystem(context);
+    std::vector<duckdb::OpenFileInfo> files(std::min(max_files, _files.size()));
+    irs::ParallelFor(irs::QueryWorkers(context), files.size(), [&](size_t i) {
+      auto file = GetFile(i);
+      if (i == _hit || Readable(fs, file)) {
+        files[i] = std::move(file);
+      }
+    });
+    std::erase_if(files, [](const auto& file) { return file.path.empty(); });
     if (files.empty()) {
       files.push_back(GetFile(_hit));
     }
@@ -99,7 +90,7 @@ class IndexedFiles final : public duckdb::MultiFileList {
       return file;
     }
     const auto& entry = *_files[i];
-    if (_schema == SchemaSource::Table) {
+    if (_source.ReadsIceberg()) {
       file = duckdb::IcebergMultiFileReader::FileInfo(entry.path, "parquet",
                                                       *entry.size, {}, {});
       file.file_index = i;
@@ -111,11 +102,11 @@ class IndexedFiles final : public duckdb::MultiFileList {
         duckdb::CacheValidation::HasValidationMetadata(version)) {
       auto info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
       info->indexed_by = _index_name;
+      info->indexed_tail = entry.tail;
       info->file_size = version.file_size;
       info->last_modified = version.last_modified;
       if (!version.version_tag.empty() &&
-          (duckdb::FileSystem::IsRemoteFile(file.path) ||
-           !version.file_size.IsValid())) {
+          duckdb::FileSystem::IsRemoteFile(file.path)) {
         info->etag = version.version_tag;
       }
       file.extended_info = std::move(info);
@@ -136,91 +127,218 @@ class IndexedFiles final : public duckdb::MultiFileList {
   }
 
   std::span<const search::FileManifestEntry* const> _files;
+  const ViewFastPath& _source;
   std::string_view _index_name;
   duckdb::idx_t _hit;
-  SchemaSource _schema;
 };
 
 const std::string* FindPartition(
   const absl::btree_map<std::string, std::string>& partitions,
-  const duckdb::Identifier& name) {
-  const auto it = absl::c_find_if(
-    partitions, [&](const auto& partition) { return name == partition.first; });
+  std::string_view name) {
+  const auto it = absl::c_find_if(partitions, [&](const auto& partition) {
+    return duckdb::Identifier{partition.first} == name;
+  });
   return it == partitions.end() ? nullptr : &it->first;
-}
-
-bool NamesVirtualColumn(const duckdb::Identifier& name) {
-  return name == "filename" || name == "file_index" ||
-         name == "file_row_number";
-}
-
-const duckdb::MultiFileColumnDefinition* FindColumn(
-  std::span<const duckdb::MultiFileColumnDefinition> columns,
-  const duckdb::Identifier& name) {
-  const auto it = absl::c_find_if(
-    columns, [&](const auto& column) { return column.name == name; });
-  return it == columns.end() ? nullptr : &*it;
-}
-
-bool HasFieldsOf(const duckdb::LogicalType& source,
-                 const duckdb::LogicalType& asked) {
-  return !asked.IsNested() || duckdb::LogicalType::DefaultForceMaxLogicalType(
-                                source, asked) == source;
-}
-
-std::unique_ptr<duckdb::ExpressionFilter> FilterOf(
-  const duckdb::TableFilterSet* filters, duckdb::idx_t slot) {
-  if (!filters) {
-    return nullptr;
-  }
-  const auto filter =
-    filters->TryGetFilterByColumnIndex(duckdb::ProjectionIndex(slot));
-  if (!filter) {
-    return nullptr;
-  }
-  return duckdb::ExpressionFilter::GetExpressionFilter(
-           *filter, "NativeIndexSource::FilterOf")
-    .Copy();
 }
 
 }  // namespace
 
-NativeIndexSource::NativeIndexSource(
-  duckdb::ClientContext& context, ViewFastPath fast_path,
-  duckdb::optional_ptr<duckdb::TableCatalogEntry> table,
-  const search::FileManifest* file_manifest, std::string index_name,
-  std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
-  duckdb::TableFilterSet* pushed_filters)
+NativeIndexSource::NativeIndexSource(duckdb::ClientContext& context,
+                                     ViewFastPath fast_path,
+                                     const search::FileManifest* file_manifest,
+                                     std::string index_name,
+                                     const LookupColumns& columns,
+                                     duckdb::TableFilterSet* pushed_filters)
   : ViewIndexSourceBase{std::move(fast_path)},
     _index_name{std::move(index_name)} {
-  if (table) {
-    BindTable(context, *table, projected_columns, projected_types,
-              bind_column_ids);
-    StartLookup(context, pushed_filters);
-    return;
-  }
-  ListFiles(context, file_manifest);
-  _asked = {.columns = {projected_columns.begin(), projected_columns.end()},
-            .types = {projected_types.begin(), projected_types.end()},
-            .bind_column_ids = bind_column_ids,
-            .filters = pushed_filters};
-  if (!_no_files) {
-    ListColumns(context);
+  SDB_ASSERT(file_manifest);
+  ListFiles(context, *file_manifest);
+  if (!_files.empty()) {
+    ListColumns(context, columns, pushed_filters);
   }
 }
 
-void NativeIndexSource::StartLookup(
-  duckdb::ClientContext& context,
-  const duckdb::TableFilterSet* pushed_filters) {
-  BuildPushedFilters(pushed_filters);
+void NativeIndexSource::ListFiles(duckdb::ClientContext& context,
+                                  const search::FileManifest& manifest) {
+  _files.reserve(manifest.entries.size());
+  for (const auto& [id, entry] : manifest.entries) {
+    if (_fast_path.server == 0) {
+      context.CheckFileAccess(entry.path,
+                              duckdb::RoleCapability::ReadServerFiles);
+    }
+    _files.push_back(&entry);
+  }
+  if (_fast_path.ReadsIceberg()) {
+    _table = &manifest.table;
+  }
+  absl::c_sort(_files, [](const auto* a, const auto* b) {
+    return a->file_id < b->file_id;
+  });
+  _file_positions.reserve(_files.size());
+  for (const auto* file : _files) {
+    _file_positions.emplace(file->file_id, _file_positions.size());
+  }
+}
+
+duckdb::MultiFileOptions NativeIndexSource::FindFileOptions(
+  duckdb::ClientContext& context, std::span<const AskedColumn> columns) const {
+  auto options = FileOptionsOf(context, _fast_path);
+  const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
+  if (!_table && absl::c_any_of(columns, [&](const AskedColumn& column) {
+        return FindPartition(partitions, column.name);
+      })) {
+    options.hive_types_autocast = false;
+    IndexedFiles files{_files, _fast_path, _index_name, 0};
+    options.AutoDetectHivePartitioning(files, context);
+  } else {
+    options.hive_partitioning = false;
+  }
+  return options;
+}
+
+void NativeIndexSource::ListColumns(duckdb::ClientContext& context,
+                                    const LookupColumns& columns,
+                                    const duckdb::TableFilterSet* filters) {
+  const auto seen = ColumnsSeenBy(_fast_path);
+  const auto names = seen | std::views::transform([](const auto* column) {
+                       return std::string_view{column->name};
+                     }) |
+                     std::ranges::to<std::vector>();
+  std::vector<AskedColumn> asked;
+  InitProjection(context, columns, names, [&](duckdb::idx_t column) {
+    const auto& [name, field] = asked.emplace_back(
+      names[column], _table ? _table->Find(names[column]) : nullptr);
+    if (_table && !field) [[unlikely]] {
+      duckdb::ExternalFileCacheUtil::ThrowIndexOutOfDate(
+        _index_name,
+        absl::StrCat("it has no record of column \"", name, "\" of its table"));
+    }
+    return field && field->type.IsNested() ? field->type : seen[column]->type;
+  });
+  const auto options = FindFileOptions(context, asked);
+  const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
+  for (duckdb::idx_t column = 0; column != asked.size(); ++column) {
+    const duckdb::Identifier name{asked[column].name};
+    const auto* field = asked[column].field;
+    auto filter = FilterOf(context, filters, column);
+    if (options.file_row_number && name == "file_row_number") {
+      _row_number.emplace(
+        RowNumber{.column = column, .filter = std::move(filter)});
+      if (_row_number->filter) {
+        _row_number->filter_state =
+          duckdb::TableFilterState::Initialize(context, *_row_number->filter);
+      }
+    } else if (options.filename && name == options.filename_column) {
+      _file_constants.push_back(
+        {.column = column, .filter = std::move(filter)});
+    } else if (const auto* partition = options.hive_partitioning
+                                         ? FindPartition(partitions, name)
+                                         : nullptr) {
+      _file_constants.push_back({
+        .column = column,
+        .partition = *partition,
+        .filter = std::move(filter),
+      });
+    } else if (field && absl::c_all_of(_files, [&](const auto* file) {
+                 return file->partition_constants.contains(
+                   field->GetIdentifierFieldId());
+               })) {
+      _file_constants.push_back({
+        .column = column,
+        .partition_field = field->GetIdentifierFieldId(),
+        .filter = std::move(filter),
+      });
+    } else {
+      _lookup_columns.push_back({
+        .column = column,
+        .source = asked[column],
+        .filter = std::move(filter),
+      });
+    }
+  }
+}
+
+std::unique_ptr<duckdb::ExpressionFilter> NativeIndexSource::FilterOf(
+  duckdb::ClientContext& context, const duckdb::TableFilterSet* filters,
+  duckdb::idx_t column) const {
+  if (!filters) {
+    return nullptr;
+  }
+  const auto filter = filters->TryGetFilterByColumnIndex(
+    duckdb::ProjectionIndex(_real_proj_slots[column]));
+  if (!filter) {
+    return nullptr;
+  }
+  auto of_source = duckdb::ExpressionFilter::GetExpressionFilter(
+                     *filter, "NativeIndexSource::FilterOf")
+                     .Copy();
+  if (_cast_executors[column]) {
+    duckdb::ExpressionIterator::VisitExpressionMutable<
+      duckdb::BoundReferenceExpression>(
+      of_source->expr, [&](const duckdb::BoundReferenceExpression& value,
+                           std::unique_ptr<duckdb::Expression>& reference) {
+        reference = ValueOf(context, column, value.Index());
+      });
+  }
+  return of_source;
+}
+
+void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
+                                  duckdb::idx_t hit) {
+  auto files =
+    std::make_shared<IndexedFiles>(_files, _fast_path, _index_name, hit);
+  _source = _table ? BindIcebergFiles(context, _fast_path, std::move(files),
+                                      FieldsToRead())
+                   : BindFastPathSource(context, _fast_path, std::move(files));
+  auto& multi_bd = _source->bind_data->Cast<duckdb::MultiFileBindData>();
+  const auto add_column = [&](std::string_view column,
+                              const duckdb::LogicalType& type) {
+    const duckdb::Identifier name{column};
+    multi_bd.names.push_back(name);
+    multi_bd.types.push_back(type);
+    multi_bd.columns.push_back(
+      duckdb::MultiFileColumnDefinition::CreateFromNameAndType(name, type));
+    _source->names.push_back(name);
+    _source->returned_types.push_back(type);
+    return multi_bd.types.size() - 1;
+  };
+  const auto wanted = _lookup_columns |
+                      std::views::transform([](const ReadColumn& read) {
+                        return read.source.name;
+                      }) |
+                      std::ranges::to<std::vector>();
+  const auto positions =
+    duckdb::MatchNames(wanted, std::vector<std::string_view>{
+                                 multi_bd.names.begin(), multi_bd.names.end()});
+  auto& column_ids = _source->GetMutableColumnIds();
+  auto filters = std::make_unique<duckdb::TableFilterSet>();
+  std::vector<duckdb::LogicalType> types;
+  types.reserve(_lookup_columns.size());
+  for (duckdb::idx_t i = 0; i != _lookup_columns.size(); ++i) {
+    auto& read = _lookup_columns[i];
+    const auto& type = types.emplace_back(_scratch_types[read.column]);
+    auto position = positions[i];
+    if (position == duckdb::DConstants::INVALID_INDEX) {
+      position = add_column(read.source.name, type);
+    } else if (multi_bd.types[position] != type) {
+      duckdb::TableFunctionMultiFileWrapper::SetColumnType(multi_bd, position,
+                                                           type);
+      _source->returned_types[position] = type;
+    }
+    column_ids.emplace_back(position);
+    if (read.filter) {
+      filters->PushFilter(duckdb::ProjectionIndex(i), std::move(read.filter));
+    }
+  }
+  if (filters->HasFilters()) {
+    _pushed_filters = std::move(filters);
+  }
   SDB_ASSERT(_source->function.get_lookup_function);
   _lookup = _source->function.get_lookup_function(context, *_source);
   duckdb::TableFunctionInitInput init(_source->bind_data.get(),
                                       _source->GetColumnIds(), {},
                                       _pushed_filters.get());
-  init.bound_role = _source->bound_role;
+  init.scope = _source->scope.get();
   if (_lookup.init_global) {
     _global = _lookup.init_global(context, init);
   }
@@ -229,352 +347,28 @@ void NativeIndexSource::StartLookup(
     duckdb::ExecutionContext exec{context, thread, nullptr};
     _local = _lookup.init_local(exec, init, _global.get());
   }
-  if (_by_file) {
-    _keys.Initialize(context, std::vector<duckdb::LogicalType>{
-                                duckdb::LogicalType::UBIGINT,
-                                duckdb::LogicalType::BIGINT,
-                              });
-  } else {
-    _keys.InitializeEmpty(
-      std::vector<duckdb::LogicalType>{duckdb::LogicalType::ROW_TYPE});
-  }
+  _keys.Initialize(context, std::vector<duckdb::LogicalType>{
+                              duckdb::LogicalType::UBIGINT,
+                              duckdb::LogicalType::BIGINT,
+                            });
   if (HasDerivedColumns()) {
-    std::vector<duckdb::LogicalType> types;
-    types.reserve(_source->GetColumnIds().size());
-    for (const auto& column : _source->GetColumnIds()) {
-      types.push_back(_source->GetColumnType(column));
-    }
     _lookup_target.Initialize(context, types);
   }
 }
 
-void NativeIndexSource::BindTable(
-  duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
-  std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids) {
-  // Registers the attached database with the meta transaction, keeping it
-  // alive for the query even if it is detached concurrently.
-  duckdb::Transaction::Get(context, table.ParentCatalog());
-  _source = BindTableScan(
-    context, table,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY,
-                            duckdb::QualifiedName(table.name), nullptr,
-                            duckdb::QueryErrorContext{}});
-  const auto& columns = table.GetColumns();
-  auto& column_ids = _source->GetMutableColumnIds();
-  const auto add_column = [&](duckdb::LogicalIndex index) {
-    const auto& column = columns.GetColumn(index);
-    if (column.Category() == duckdb::TableColumnType::GENERATED_VIRTUAL) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot materialise generated column \"",
-                column.Name().GetIdentifierName(), "\" of \"",
-                table.name.GetIdentifierName(), "\" through an index lookup"));
-    }
-    _lookup_columns.push_back(column_ids.size());
-    column_ids.emplace_back(index.index);
-    return column.Type();
-  };
-  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> id_to_pos;
-  id_to_pos.reserve(columns.LogicalColumnCount());
-  duckdb::idx_t pos = 0;
-  for (const auto& col : columns.Logical()) {
-    id_to_pos.emplace(TableColumnId(col), pos++);
-  }
-  InitProjection(
-    context, projected_columns, projected_types, bind_column_ids,
-    [&](std::string_view) -> duckdb::idx_t {
-      SDB_ASSERT(false, "table index sources resolve columns by id");
-      return 0;
-    },
-    [&](duckdb::idx_t col_id) {
-      auto it = id_to_pos.find(col_id);
-      SDB_ENSURE(it != id_to_pos.end(), "column id is not on the store table");
-      SDB_ASSERT(it->second < columns.LogicalColumnCount());
-      return add_column(duckdb::LogicalIndex(it->second));
-    });
-}
-
-void NativeIndexSource::ListFiles(duckdb::ClientContext& context,
-                                  const search::FileManifest* file_manifest) {
-  _by_file = true;
-  if (file_manifest) {
-    _files.reserve(file_manifest->entries.size());
-    for (const auto& [id, entry] : file_manifest->entries) {
-      _files.push_back(&entry);
+std::shared_ptr<IcebergFilesInfo> NativeIndexSource::FieldsToRead() const {
+  auto info = std::make_shared<IcebergFilesInfo>();
+  info->name_mappings = _table->name_mappings;
+  info->files = _files;
+  for (const auto& read : _lookup_columns) {
+    const auto& field = *read.source.field;
+    if (absl::c_none_of(info->columns, [&](const auto& known) {
+          return known.name == field.name;
+        })) {
+      info->columns.push_back(field);
     }
   }
-  _no_files = _files.empty();
-  if (_fast_path.ReadsIceberg() && !_no_files) {
-    _table = &file_manifest->table;
-    if (_table->columns.empty()) [[unlikely]] {
-      duckdb::ExternalFileCacheUtil::ThrowIndexOutOfDate(
-        _index_name, "it has no record of the columns of its table");
-    }
-  }
-  absl::c_sort(_files, [](const auto* a, const auto* b) {
-    return a->file_id < b->file_id;
-  });
-  _file_positions.reserve(_files.size());
-  for (const auto* file : _files) {
-    context.CheckFileAccess(file->path,
-                            duckdb::RoleCapability::ReadServerFiles);
-    _file_positions.emplace(file->file_id, _file_positions.size());
-  }
-}
-
-void NativeIndexSource::ListColumns(duckdb::ClientContext& context) {
-  _columns.reserve(_asked.columns.size());
-  for (duckdb::idx_t slot = 0; slot < _asked.columns.size(); ++slot) {
-    const auto column = _asked.columns[slot];
-    if (column == duckdb::DConstants::INVALID_INDEX) {
-      continue;
-    }
-    auto& asked =
-      _columns.emplace_back(FileColumn{.slot = slot,
-                                       .type = _asked.types[slot],
-                                       .kind = _fast_path.KindOf(column)});
-    if (!_fast_path.projection_columns.empty()) {
-      asked.name = duckdb::Identifier{_fast_path.projection_columns[column]};
-    }
-  }
-  if (!_fast_path.NamesReaderColumns()) {
-    return;
-  }
-  auto options = ReaderFileOptions(context, _fast_path);
-  const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
-  if (!_table && absl::c_any_of(_columns, [&](const auto& asked) {
-        return FindPartition(partitions, asked.name);
-      })) {
-    IndexedFiles files{_files, _index_name, 0, SchemaSource::FirstFiles};
-    options.AutoDetectHivePartitioning(files, context);
-  }
-  FindDerivedColumns(context, options);
-  if (_lookup_columns.empty()) {
-    duckdb::idx_t column = 0;
-    InitProjection(
-      context, _asked.columns, _asked.types, _asked.bind_column_ids,
-      [](std::string_view) { return duckdb::DConstants::INVALID_INDEX; },
-      [&](duckdb::idx_t) { return _columns[column++].type; });
-  }
-}
-
-void NativeIndexSource::FindDerivedColumns(
-  duckdb::ClientContext& context, const duckdb::MultiFileOptions& options) {
-  const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
-  for (duckdb::idx_t column = 0; column < _columns.size(); ++column) {
-    auto& asked = _columns[column];
-    const auto* partition = FindPartition(partitions, asked.name);
-    duckdb::LogicalType reader_type = duckdb::LogicalType::VARCHAR;
-    if (options.file_row_number && asked.name == "file_row_number") {
-      reader_type = duckdb::LogicalType::BIGINT;
-      _row_number.emplace(RowNumber{
-        .column = column, .filter = FilterOf(_asked.filters, asked.slot)});
-      if (_row_number->filter) {
-        _row_number->filter_state =
-          duckdb::TableFilterState::Initialize(context, *_row_number->filter);
-      }
-    } else if (options.filename && asked.name == options.filename_column) {
-      _file_constants.push_back(
-        {.column = column, .filter = FilterOf(_asked.filters, asked.slot)});
-    } else if (options.hive_partitioning && partition) {
-      reader_type = options.GetHiveLogicalType(*partition);
-      _file_constants.push_back(
-        {.column = column,
-         .partition = *partition,
-         .filter = FilterOf(_asked.filters, asked.slot)});
-    } else if (const auto* field = FindPartitionField(asked.name)) {
-      reader_type = field->type;
-      _file_constants.push_back(
-        {.column = column,
-         .partition_field = field->GetIdentifierFieldId(),
-         .filter = FilterOf(_asked.filters, asked.slot)});
-    } else {
-      _lookup_columns.push_back(column);
-      continue;
-    }
-    asked.derived = true;
-    if (asked.kind != ViewColumnKind::Plain) {
-      asked.type = std::move(reader_type);
-    }
-  }
-}
-
-const duckdb::MultiFileColumnDefinition* NativeIndexSource::FindPartitionField(
-  const duckdb::Identifier& name) const {
-  if (!_table) {
-    return nullptr;
-  }
-  const auto* field = FindColumn(_table->columns, name);
-  if (!field || !absl::c_all_of(_files, [&](const auto* file) {
-        return file->partition_constants.contains(
-          field->GetIdentifierFieldId());
-      })) {
-    return nullptr;
-  }
-  return field;
-}
-
-std::vector<duckdb::MultiFileColumnDefinition>
-NativeIndexSource::FindTableColumns(duckdb::ClientContext& context) const {
-  if (!_fast_path.NamesReaderColumns()) {
-    return _table->columns;
-  }
-  std::vector<duckdb::MultiFileColumnDefinition> columns;
-  columns.reserve(_lookup_columns.size());
-  std::optional<search::IcebergTableColumns> current;
-  for (const auto column : _lookup_columns) {
-    const auto& asked = _columns[column];
-    if (FindColumn(columns, asked.name)) {
-      continue;
-    }
-    const auto* found = FindColumn(_table->columns, asked.name);
-    if (!found) {
-      found = FindColumn(_table->former_columns, asked.name);
-    }
-    if (!found || (asked.kind == ViewColumnKind::Plain &&
-                   !HasFieldsOf(found->type, asked.type))) {
-      if (!current) {
-        const auto source = BindFastPathSource(context, _fast_path);
-        current = TableColumnsOf(
-          _fast_path, source->bind_data->Cast<duckdb::MultiFileBindData>());
-      }
-      const auto* live = FindColumn(current->columns, asked.name);
-      if (live && (!found || live->GetIdentifierFieldId() ==
-                               found->GetIdentifierFieldId())) {
-        found = live;
-      }
-    }
-    if (found) {
-      columns.push_back(*found);
-    }
-  }
-  return columns;
-}
-
-void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
-                                  duckdb::idx_t hit) {
-  const bool names_reader_columns = _fast_path.NamesReaderColumns();
-  auto schema = SchemaSource::HitFile;
-  if (_table) {
-    schema = SchemaSource::Table;
-  } else if (!names_reader_columns) {
-    schema = SchemaSource::FirstFiles;
-  } else if (_fast_path.samples_files ||
-             (!_fast_path.fixed_columns &&
-              absl::c_any_of(_lookup_columns, [&](duckdb::idx_t column) {
-                const auto& asked = _columns[column];
-                return asked.kind == ViewColumnKind::Cast ||
-                       NamesVirtualColumn(asked.name);
-              }))) {
-    schema = SchemaSource::PresentFiles;
-  }
-  auto files = std::make_shared<IndexedFiles>(_files, _index_name, hit, schema);
-  if (_table) {
-    auto info = std::make_shared<IcebergFilesInfo>();
-    info->columns = FindTableColumns(context);
-    info->name_mappings = _table->name_mappings;
-    info->files = _files;
-    _source =
-      BindIcebergFiles(context, _fast_path, std::move(files), std::move(info));
-  } else {
-    _source = BindFastPathSource(context, _fast_path, std::move(files));
-  }
-  auto& multi_bd = _source->bind_data->Cast<duckdb::MultiFileBindData>();
-  const auto names =
-    _table ? multi_bd.names : _fast_path.SourceNames(multi_bd.names);
-  const SourceColumns by_name{names, &duckdb::Identifier::GetIdentifierName};
-  if (!names_reader_columns) {
-    const bool by_position = _fast_path.projection_columns.empty();
-    for (auto& asked : _columns) {
-      const auto position = by_position
-                              ? _asked.columns[asked.slot]
-                              : by_name(asked.name.GetIdentifierName());
-      if (position >= multi_bd.names.size()) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                        ERR_MSG("the source of the indexed view has fewer "
-                                "columns than the view"));
-      }
-      asked.name = multi_bd.names[position];
-    }
-    FindDerivedColumns(context, multi_bd.file_options);
-  }
-  const auto add_column = [&](std::string_view name,
-                              const duckdb::LogicalType& type) {
-    const duckdb::Identifier id{std::string{name}};
-    multi_bd.names.push_back(id);
-    multi_bd.types.push_back(type);
-    multi_bd.columns.push_back(
-      duckdb::MultiFileColumnDefinition::CreateFromNameAndType(id, type));
-    _source->names.push_back(id);
-    _source->returned_types.push_back(type);
-    return multi_bd.types.size() - 1;
-  };
-  const bool sampled_schema =
-    _fast_path.samples_files && !multi_bd.file_options.union_by_name;
-  auto& column_ids = _source->GetMutableColumnIds();
-  duckdb::idx_t column = 0;
-  InitProjection(
-    context, _asked.columns, _asked.types, _asked.bind_column_ids,
-    [&](std::string_view name) {
-      const auto& asked = _columns[column];
-      if (asked.derived) {
-        return duckdb::DConstants::INVALID_INDEX;
-      }
-      if (const auto position = by_name.Find(name)) {
-        return *position;
-      }
-      return _table || sampled_schema ||
-                 asked.kind == ViewColumnKind::Computed ||
-                 NamesVirtualColumn(asked.name)
-               ? by_name(name)
-               : add_column(name, asked.type);
-    },
-    [&](duckdb::idx_t file_col_idx) {
-      const auto& asked = _columns[column++];
-      if (asked.derived) {
-        return asked.type;
-      }
-      SDB_ASSERT(file_col_idx < multi_bd.types.size());
-      column_ids.emplace_back(file_col_idx);
-      if (asked.kind != ViewColumnKind::Plain) {
-        return multi_bd.types[file_col_idx];
-      }
-      if (const auto& type = multi_bd.types[file_col_idx]; type != asked.type) {
-        if (_table && asked.type.IsNested()) {
-          if (!HasFieldsOf(type, asked.type) ||
-              FilterOf(_asked.filters, asked.slot)) [[unlikely]] {
-            duckdb::ExternalFileCacheUtil::ThrowIndexOutOfDate(
-              _index_name,
-              absl::StrCat("the fields of column \"",
-                           asked.name.GetIdentifierName(), "\" changed"));
-          }
-          return type;
-        }
-        duckdb::TableFunctionMultiFileWrapper::SetColumnType(
-          multi_bd, file_col_idx, asked.type);
-        _source->returned_types[file_col_idx] = asked.type;
-      }
-      return asked.type;
-    });
-  if (!_lookup_columns.empty()) {
-    StartLookup(context, _asked.filters);
-  }
-}
-
-void NativeIndexSource::BuildPushedFilters(
-  const duckdb::TableFilterSet* input_filters) {
-  auto set = std::make_unique<duckdb::TableFilterSet>();
-  for (duckdb::idx_t k = 0; k < _lookup_columns.size(); ++k) {
-    if (auto filter =
-          FilterOf(input_filters, _real_proj_slots[_lookup_columns[k]])) {
-      set->PushFilter(duckdb::ProjectionIndex(k), std::move(filter));
-    }
-  }
-  if (set->HasFilters()) {
-    _pushed_filters = std::move(set);
-  }
+  return info;
 }
 
 const NativeIndexSource::FileConstants& NativeIndexSource::ConstantsOf(
@@ -588,18 +382,18 @@ const NativeIndexSource::FileConstants& NativeIndexSource::ConstantsOf(
   const auto partitions = duckdb::HivePartitioning::Parse(path);
   constants.values.reserve(_file_constants.size());
   for (const auto& constant : _file_constants) {
-    duckdb::Value value{path};
+    const auto& type = _scratch_types[constant.column];
+    duckdb::Value value{type};
     if (constant.partition_field) {
       value = _files[file]
                 ->partition_constants.at(*constant.partition_field)
-                .DefaultCastAs(_columns[constant.column].type);
-    } else if (constant.partition) {
-      const auto entry = partitions.find(*constant.partition);
-      SDB_ENSURE(entry != partitions.end(),
-                 "the files under an index have different partitions");
-      value = duckdb::HivePartitioning::GetValue(
-        context, *constant.partition, entry->second,
-        _columns[constant.column].type);
+                .DefaultCastAs(type);
+    } else if (!constant.partition) {
+      value = duckdb::Value(path);
+    } else if (const auto entry = partitions.find(*constant.partition);
+               entry != partitions.end()) {
+      value = duckdb::HivePartitioning::GetValue(context, *constant.partition,
+                                                 entry->second, type);
     }
     if (constant.filter &&
         !constant.filter->EvaluateWithConstant(context, value)) {
@@ -674,8 +468,9 @@ void NativeIndexSource::SelectFileKeys(duckdb::ClientContext& context,
 void NativeIndexSource::FillDerivedColumns(duckdb::ClientContext& context,
                                            duckdb::idx_t rows) {
   for (duckdb::idx_t k = 0; k < _lookup_columns.size(); ++k) {
-    duckdb::VectorOperations::Copy(
-      _lookup_target.data[k], _tf_target.data[_lookup_columns[k]], rows, 0, 0);
+    duckdb::VectorOperations::Copy(_lookup_target.data[k],
+                                   _tf_target.data[_lookup_columns[k].column],
+                                   rows, 0, 0);
   }
   for (size_t c = 0; c < _file_constants.size(); ++c) {
     auto& target = _tf_target.data[_file_constants[c].column];
@@ -700,29 +495,22 @@ void NativeIndexSource::FillDerivedColumns(duckdb::ClientContext& context,
   }
 }
 
-duckdb::idx_t NativeIndexSource::Lookup(duckdb::ClientContext& context,
-                                        duckdb::Vector& pk,
-                                        duckdb::idx_t count) {
-  if (_by_file) {
-    const auto keys = _selected.size();
-    _keys.Reset();
-    {
-      auto files = duckdb::FlatVector::Writer<uint64_t>(_keys.data[0], keys);
-      for (const auto file : _key_files) {
-        files.WriteValue(file);
-      }
+duckdb::idx_t NativeIndexSource::Lookup(duckdb::ClientContext& context) {
+  const auto keys = _selected.size();
+  _keys.Reset();
+  {
+    auto files = duckdb::FlatVector::Writer<uint64_t>(_keys.data[0], keys);
+    for (const auto file : _key_files) {
+      files.WriteValue(file);
     }
-    {
-      auto rows = duckdb::FlatVector::Writer<int64_t>(_keys.data[1], keys);
-      for (const auto row : _key_rows) {
-        rows.WriteValue(row);
-      }
-    }
-    _keys.SetChildCardinality(keys);
-  } else {
-    _keys.data[0].Reference(pk);
-    _keys.SetChildCardinality(count);
   }
+  {
+    auto rows = duckdb::FlatVector::Writer<int64_t>(_keys.data[1], keys);
+    for (const auto row : _key_rows) {
+      rows.WriteValue(row);
+    }
+  }
+  _keys.SetChildCardinality(keys);
 
   auto& target = HasDerivedColumns() ? _lookup_target : _tf_target;
   if (HasDerivedColumns()) {
@@ -741,37 +529,30 @@ duckdb::idx_t NativeIndexSource::Materialize(duckdb::ClientContext& context,
                                              duckdb::Vector& pk,
                                              duckdb::idx_t count,
                                              duckdb::DataChunk& output) {
-  if (count == 0 || _no_files) {
+  if (count == 0 || _files.empty()) {
     return 0;
   }
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
-  if (_by_file) {
-    if (!_source && !_fast_path.NamesReaderColumns()) {
-      BindFiles(context, 0);
-    }
-    SelectFileKeys(context, pk, count);
-    if (_selected.empty()) {
-      return 0;
-    }
-    if (!_source && !_lookup_columns.empty()) {
-      BindFiles(context, _key_files.front());
-    }
+  SelectFileKeys(context, pk, count);
+  if (_selected.empty()) {
+    return 0;
   }
   AliasOutput(output);
   _survivor_idx.resize(count);
   auto rows = _selected.size();
-  if (_lookup.in_out_function) {
-    rows = Lookup(context, pk, count);
-  } else {
+  if (_lookup_columns.empty()) {
     absl::c_iota(_survivor_idx, 0);
+  } else {
+    if (!_source) {
+      BindFiles(context, _key_files.front());
+    }
+    rows = Lookup(context);
   }
   if (HasDerivedColumns()) {
     FillDerivedColumns(context, rows);
   }
-  if (_by_file) {
-    for (duckdb::idx_t r = 0; r < rows; ++r) {
-      _survivor_idx[r] = _selected[_survivor_idx[r]];
-    }
+  for (duckdb::idx_t r = 0; r < rows; ++r) {
+    _survivor_idx[r] = _selected[_survivor_idx[r]];
   }
   _tf_target.SetChildCardinality(rows);
 

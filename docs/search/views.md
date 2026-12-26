@@ -98,11 +98,13 @@ A **fast-path source** is a view body SereneDB recognizes well enough to both de
 
 The view body may shape the source and still qualify as fast-path:
 
-- a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`, `SELECT * EXCLUDE (raw) FROM …`);
-- a cast on a column (`SELECT id::BIGINT, body FROM …`, `SELECT * REPLACE (id::BIGINT AS id) FROM …`);
-- a `WHERE` / `ORDER BY` / `LIMIT` in the view body (the index then captures only the rows the view emits).
+- a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`, `SELECT * EXCLUDE (secret) RENAME (a AS x) FROM …`);
+- one cast on a column (`SELECT id::BIGINT, body FROM …`, `SELECT * REPLACE (id::BIGINT AS id) FROM …`);
+- a `REPLACE` with any other expression (`SELECT * REPLACE (upper(title) AS title) FROM …`): this column can be returned only when the index [stores](#include-columns) it, the others are read from the source;
+- a `WHERE` / `ORDER BY` / `LIMIT` in the view body (the index then captures only the rows the view emits);
+- a subquery in `FROM` that does only this too (`SELECT id, body FROM (SELECT * FROM … WHERE lang = 'en') AS docs`).
 
-An indexed **expression** over source columns (`upper(body)`, `(json ->> 'b')`) goes in the index definition, over a plain view. A column that `* REPLACE (…)` computes can be indexed and stored, but not read back from the source: selecting it raises an error unless the index [`INCLUDE`s](#include-columns) it.
+An indexed **expression** over source columns (`upper(body)`, `(json ->> 'b')`) goes in the index definition, over a plain view.
 
 A body with **no fast-path leaf** — a SereneDB table, inline `VALUES`, a `UNION ALL`, a join — is a *generic* view: it indexes normally but supports only the non-materializing queries below. Over a SereneDB table, create the index on the table itself, or [`INCLUDE`](#include-columns) the columns you return to get a searchable snapshot of the view.
 
@@ -113,39 +115,37 @@ Besides losing [materialization](#materializing-real-columns), a generic view's 
 | In the view body | Write instead |
 |---|---|
 | An expression in the select list: `SELECT id, upper(body) AS body FROM …` | A plain view, with the expression in the index: `USING inverted((upper(body)) en)` |
+| Several casts in a row or a `TRY_CAST`: `SELECT price::INT::TEXT AS price FROM …` | One plain cast per column: `SELECT price::TEXT AS price FROM …` |
 | A qualified column: `SELECT t.id, t.body FROM … AS t` | Bare column names: `SELECT id, body FROM …` |
-| A join, a subquery, `UNION ALL` or inline `VALUES` | One table or one reader call per view |
+| A join, `UNION ALL` or inline `VALUES` | One table or one reader call per view |
+| `COLUMNS(…)`, or the fields of a column: `SELECT nested.* FROM …` | The columns by name |
 | A SereneDB table | An index on the table itself, or [`INCLUDE`](#include-columns) the columns you return |
 | `GROUP BY`, `HAVING`, `DISTINCT`, `QUALIFY`, `SAMPLE` or a `WITH` clause | A plain view; aggregate or deduplicate in the query |
 | A reader over a list of files: `read_parquet(['a.parquet', 'b.parquet'])` | One glob: `read_parquet('data/*.parquet')` |
 
-Two constructs keep the fast path but turn every refresh that finds a change into a full rebuild: a `LIMIT` in the view body, and a reader's `union_by_name` option.
+Two constructs keep the fast path but turn every refresh that finds a change into a full rebuild: a `LIMIT` in the view body, and a reader's `union_by_name` option. With a subquery in the `WHERE` clause or in a `REPLACE` every refresh is a full rebuild, because the tables it reads can have changed too.
 
 A view that reads a directory of several files by the path of the directory can't be indexed: name the files with a glob, `read_markdown('docs/*.md')` instead of `read_markdown('docs')`.
 
 ### Referencing the source
 
-Names in a view body are resolved each time the view is used — first in the view's own schema, then along the `search_path` of the session running the query. Write a table that lives outside the view's schema in full: a short name makes the view resolve differently, or not at all, depending on who queries it.
+Names in a view body are looked up once, when the view is created, along the `search_path` of the session that creates it. The view stays with what it found: it means the same for every session that queries it, and it follows a table or a server that gets another name. A table of a foreign server is found by the server and the path of the table there, so a table that is renamed in its own database is missing for the view.
 
-<DocCallout type="attention">
+A query that the index answers alone makes no request to an Iceberg catalog. One that reads [columns the index doesn't store](#materializing-real-columns) asks the catalog for the state of the table, unless the server has the option `max_staleness` and what SereneDB knows of the table is not older than that.
 
-**Write an Iceberg table by its full path, `server.namespace.table`.** Any part you leave out has to be looked up in the catalog: SereneDB asks for the table in each Iceberg namespace the name could live in until it finds it — one catalog request for the namespace that holds it, plus a wasted one for every namespace tried before it. These lookups happen when each query is planned, even a query answered entirely from the index, whenever the catalog's cached answer is older than `max_table_staleness` (so on every query if it is not set). With the full path the location is already known, and a query answered from the index makes no catalog request at all.
-
-</DocCallout>
-
-- **Iceberg** — attach the REST catalog with [`CREATE SERVER … FOREIGN DATA WRAPPER iceberg_fdw`](../reference/sql/statements/create-server.md) and use the full path:
+- **Iceberg** — attach the REST catalog with [`CREATE SERVER … FOREIGN DATA WRAPPER iceberg_fdw`](../reference/sql/statements/create-server.md) and name the table by its path, `server.namespace.table`:
 
   ```sql
   CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
       warehouse '⟨warehouse⟩',
       uri '⟨https://your-rest-catalog/iceberg/v1/restcatalog⟩',
       authorization_type '⟨oauth2⟩', token '⟨...⟩',
-      max_table_staleness '10 minutes');
+      max_staleness '10 minutes');
 
   CREATE VIEW events_v AS SELECT id, body FROM lake.analytics.events;
   ```
 
-  Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it. A view over `lake.analytics.events AT (VERSION => ⟨snapshot id⟩)` shows that one snapshot, and so does its index.
+  Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it.
 - **Parquet, CSV, JSON, Avro and text files** — give one path, and use a glob for a dataset that grows: a refresh then re-reads only the files that appeared, changed or disappeared.
 - **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](./files-and-data-lakes.md#the-default-key) and when to [override it](./files-and-data-lakes.md#overriding-the-key-with-key_columns).
 
@@ -171,13 +171,15 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 
 Because the read is live, if a PostgreSQL or ClickHouse table under the view changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. Edited content shows its new value. Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
-A row of a file is found by its position or its byte offset in the file, so its columns can be read only from the file the index was built from. When the file was replaced or appended to since, the same position may hold another row, so a query with rows in it fails and asks for a [refresh](#refreshing-the-index). Here the last row of the file is removed after the index was built: the count still sees two matches, the query that reads the file fails, and after a `REINDEX` the removed row is gone:
+A column the index uses keeps the type it had when the index was built or last refreshed, whatever type the source gives it since then: searches, filters and stored columns go on with that type.
+
+A row of a file is found by its position or its byte offset in the file, so its columns can be read only from the file the index was built from. When the file was replaced since, the same position may hold another row, so a query with rows in it fails and asks for a [refresh](#refreshing-the-index). Here the last row of the file is removed after the index was built: the count still sees two matches, the query that reads the file fails, and after a `REINDEX` the removed row is gone:
 
 <SqlLogicTest id="search/views/deleted_source_row" />
 
-A query with rows in a deleted file fails too. Queries whose rows are all in other files keep working, and so do queries that return only stored columns, partition columns, `filename` and `file_row_number`, which are not read from the files. A changed file is recognized by its size and its ETag, or without an ETag by its modification time: when a server sends neither of the two, a replaced file of the same size is read as it is, and so is a file whose ETag changed while [`unsafe_disable_etag_checks`](../reference/settings.md#debugging-and-unsafe-options) is on. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)).
+A query with rows in a deleted file fails too. Queries whose rows are all in other files keep working, and so do queries that return only stored columns, partition columns, `filename` and `file_row_number`, which are not read from the files. A local file that only grew, such as a log, is still read: its old rows are where they were, and the next refresh finds the new ones. A changed file is recognized by its size and its ETag, or without an ETag by its modification time: when a server sends neither of the two, a replaced file of the same size is read as it is, and so is a file whose ETag changed while [`unsafe_disable_etag_checks`](../reference/settings.md#debugging-and-unsafe-options) is on. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)).
 
-An Iceberg table never changes its data files, so its rows are read as of the last refresh: a row deleted or updated since comes back as it was, for as long as the table keeps the data file. The columns that a query reads from the data files are found by their field ids and not by their names, so they follow an `ALTER TABLE` without a refresh: a renamed, reordered or widened column is read from the older data files too, and a column added since the last refresh is `NULL`, or has its default, in the rows the index holds. The index itself lists the columns its view had when it was last read: read the view once after such an `ALTER TABLE`, and a search has the new columns and names.
+An Iceberg table never changes its data files, so its rows are read as of the last refresh: a row deleted or updated since comes back as it was, for as long as the table keeps the data file. The columns are found in the data files by their field ids and not by their names, so an `ALTER TABLE` needs no refresh: a renamed, reordered or widened column is read from older data files too, and a data file that was written before a column was added gives `NULL` or the default of the column.
 
 With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, the pair `file_index, file_row_number` for a glob, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
 
@@ -195,13 +197,13 @@ Its index keeps no row identity, so only the columns it stores can be read back:
 
 ## `INCLUDE` columns
 
-`INCLUDE`d columns on a view are stored in the index's columnstore, so they are returned **without** materializing the source — the same as on a base table. Use `INCLUDE` for columns you frequently return but never search, to avoid the per-row source lookup. A query that returns only columns the index stores, counts and scores never touches the source at all: over a catalog-attached Iceberg table [named in full](#referencing-the-source) it does not even contact the catalog, so its latency does not depend on the server's `max_table_staleness`.
+`INCLUDE`d columns on a view are stored in the index's columnstore, so they are returned **without** materializing the source — the same as on a base table. Use `INCLUDE` for columns you frequently return but never search, to avoid the per-row source lookup. A query that returns only columns the index stores, counts and scores never touches the source at all: over a table of an Iceberg catalog it does not even [contact the catalog](#referencing-the-source), so its latency does not depend on the server's `max_staleness`.
 
 ## Refreshing the index
 
 The postings are a snapshot; the source moves on. `REINDEX INDEX <name>` runs **one refresh pass**: it compares the current source state against what the index holds, applies the difference **incrementally** when the source supports it and falls back to a **full rebuild** when it does not, then publishes the result atomically — readers see either the previous complete state or the new one, never a partial index. (`REINDEX INDEX CONCURRENTLY` is accepted too: the pass never blocks readers either way.)
 
-A pass always compares against the source's **current committed state** — for a catalog-attached Iceberg table it forces a fresh table load even inside the server's `max_table_staleness` window. That is what makes `REINDEX` a freshness barrier: when it returns, everything committed before it is searchable. It requires the `MAINTAIN` privilege on the view (the same class as `VACUUM`).
+A pass always compares against the source's **current committed state** — for a catalog-attached Iceberg table it asks the catalog even when the server has the option `max_staleness`. That is what makes `REINDEX` a freshness barrier: when it returns, everything committed before it is searchable. It requires the `MAINTAIN` privilege on the view (the same class as `VACUUM`).
 
 A pass reads the source in a transaction of its own, not the caller's. Inside an explicit transaction it still sees every commit made before it started, and it never sees the caller's own uncommitted writes to the source. The index itself must be committed: an index created in the same, still-open transaction cannot be refreshed yet.
 
@@ -226,13 +228,15 @@ What a pass detects — and how much work it does — depends on the source:
 
 A file is unchanged when its size and its ETag are the ones it was indexed with. Without an ETag its modification time decides, and for a local file its device and inode as well. A pass that cannot tell reads the file again: when a server sends neither an ETag nor a modification time, and when a file without an ETag was indexed less than 10 seconds after it was modified, since a file written twice in that time can keep its modification time. A pass asks the store for these values even when [`enable_http_metadata_cache`](../reference/settings.md#other) or [`validate_external_file_cache`](../reference/settings.md#other) lets queries do without asking.
 
-Three caveats:
+The caveats:
 
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
 - If a column of an Iceberg table was dropped and another one was added under the same name, the pass falls back to a full rebuild: the older data files have no values for the new column.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
-`sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
+The view has the [columns it was created with](../reference/sql/statements/create-view.md#change-the-tables-behind-a-view), whatever the source gets later. When the source has lost one of them, the pass fails with `column "<column>" of relation "<source>" does not exist`, and the index goes on serving its last published state. Bring the column back, or drop the view with `CASCADE` and create it and the index again without the column.
+
+`sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. A pass that failed or was rolled back has none of these, but its reason in `error`. A pass is listed once its transaction has ended. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 
 <SqlLogicTest id="search/views/reindex_up_to_date" />
 
@@ -246,7 +250,7 @@ The job appears in `sdb_jobs()` with its run counters and last error, and the us
 
 <SqlLogicTest id="search/views/reindex_interval_job" />
 
-The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session and reads **global** settings — apply options the source needs with `SET GLOBAL`; a manual `REINDEX` uses the calling session's settings. The job's [owner](../reference/sql/statements/create-job.md#security) is the owner of the indexed view, who has the `MAINTAIN` privilege `REINDEX` needs: `ALTER VIEW ... OWNER TO` passes the job to the new owner together with the index.
+The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session, which starts with the settings that [`ALTER ROLE ... SET`](../reference/sql/statements/alter-role.md) stores for the job's owner and [`ALTER DATABASE ... SET`](../operate/configure.md#defaults-for-roles-and-databases) for the database — store the options the source needs there, or for the whole server with `SET GLOBAL`. A `statement_timeout` or a `default_transaction_read_only` among them does not stop a pass. A manual `REINDEX` uses the calling session's settings. The job's [owner](../reference/sql/statements/create-job.md#security) is the owner of the indexed view, who has the `MAINTAIN` privilege `REINDEX` needs: `ALTER VIEW ... OWNER TO` passes the job to the new owner together with the index.
 
 ## Snapshot and isolation
 

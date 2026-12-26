@@ -26,9 +26,7 @@
 #include <memory>
 #include <span>
 
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "search/store.h"
+#include "connector/file_manifest.h"
 
 namespace duckdb {
 
@@ -44,7 +42,6 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
   const search::FileManifest* manifest,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
   duckdb::TableFilterSet* pushed_filters = nullptr);
 
 }  // namespace sdb::connector

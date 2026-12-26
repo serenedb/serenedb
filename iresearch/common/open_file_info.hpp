@@ -22,6 +22,7 @@ struct ExtendedOpenFileInfo {
 	std::optional<std::string> etag;
 	std::optional<bool> directory;
 	std::string indexed_by;
+	std::optional<uint32_t> indexed_tail;
 
 public:
 	//! Read an option as a T - returns false when the option is not set, throws when it is set to a value

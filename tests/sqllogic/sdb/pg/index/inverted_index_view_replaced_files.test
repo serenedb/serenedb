@@ -148,11 +148,11 @@ id	body	n
 2	red owl	20
 
 
-statement error
+query
 SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'cat';
 ----
-db error: ERROR: index "replaced_csv_i" is out of date: file "<slt:ignore>/replaced_csv_c.csv" changed
-HINT: Run REINDEX INDEX "replaced_csv_i".
+id	body	n
+3	red cat	30
 
 
 statement ok

@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -47,8 +47,8 @@ struct ZoneOffsets {
 
 class ZoneLUT {
 public:
-	static constexpr int64_t NO_TRANSITION = NumericLimits<int64_t>::Maximum();
-	static constexpr int64_t MULTIPLE_TRANSITIONS = NumericLimits<int64_t>::Minimum();
+	static constexpr int64_t NO_TRANSITION = std::numeric_limits<int64_t>::max();
+	static constexpr int64_t MULTIPLE_TRANSITIONS = std::numeric_limits<int64_t>::min();
 	static inline const int64_t FIRST_ANNO_DOMINI = DateTrunc::FromDays(DateTrunc::YearStart(1)).value;
 
 	explicit ZoneLUT(const datetime::TimeZone &tz);

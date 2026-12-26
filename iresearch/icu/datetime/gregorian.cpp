@@ -43,7 +43,7 @@ int64_t GregorianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
 	// move a month outside of the year into range, adjusting the year with it
 	if (month < 0 || month > 11) {
 		const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-		if (years < NumericLimits<int32_t>::Minimum() || years > NumericLimits<int32_t>::Maximum()) {
+		if (years < std::numeric_limits<int32_t>::min() || years > std::numeric_limits<int32_t>::max()) {
 			Fail();
 			return 0;
 		}

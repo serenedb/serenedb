@@ -113,10 +113,11 @@ def web() -> Iterator[Web]:
 @pytest.fixture
 def s3(conn: psycopg.Connection) -> Iterator[FakeS3]:
     with FakeS3() as store:
-        conn.execute("CREATE OR REPLACE TEMPORARY SECRET versions (TYPE s3, "
+        conn.execute("CREATE OR REPLACE PERSISTENT SECRET versions (TYPE s3, "
                      f"KEY_ID 'k', SECRET 's', ENDPOINT '{store.endpoint}', "
                      "URL_STYLE 'path', USE_SSL false)")
         yield store
+        conn.execute("DROP PERSISTENT SECRET versions")
 
 
 @contextlib.contextmanager
@@ -354,7 +355,7 @@ def test_the_metadata_cache_forgets_a_deleted_file_that_a_search_could_not_read(
 def test_a_search_over_google_cloud_storage_reads_the_version_it_indexed_or_fails(
         conn: psycopg.Connection, path: str) -> None:
     with FakeS3() as store:
-        conn.execute("CREATE OR REPLACE TEMPORARY SECRET versions_google (TYPE s3, "
+        conn.execute("CREATE OR REPLACE PERSISTENT SECRET versions_google (TYPE s3, "
                      f"KEY_ID 'k', SECRET 's', ENDPOINT '{GCS_HOST}', "
                      "URL_STYLE 'path', USE_SSL false, "
                      f"HTTP_PROXY '{store.endpoint}', SCOPE 's3://google')")

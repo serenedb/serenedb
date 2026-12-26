@@ -8,7 +8,12 @@
 
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
+#include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
+
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/exception.hpp"
@@ -17,6 +22,7 @@
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -42,6 +48,20 @@ bool ExternalFileCacheUtil::ChangedSinceIndexed(const ExtendedOpenFileInfo &inde
 	return CacheValidation::Compare(GetValidationInfo(indexed), current) == FileVersionMatch::CHANGED;
 }
 
+bool ExternalFileCacheUtil::OnlyGrewSinceIndexed(const ExtendedOpenFileInfo &indexed,
+                                                 const CacheValidationInfo &current, FileHandle &handle) {
+	return indexed.indexed_tail && current.file_size.IsValid() &&
+	       current.file_size.GetIndex() > indexed.file_size.GetIndex() &&
+	       TailChecksum(handle, indexed.file_size.GetIndex()) == *indexed.indexed_tail;
+}
+
+uint32_t ExternalFileCacheUtil::TailChecksum(FileHandle &handle, idx_t size) {
+	std::array<char, 4096> tail;
+	const auto count = std::min<idx_t>(size, tail.size());
+	handle.Read(tail.data(), count, size - count);
+	return static_cast<uint32_t>(absl::ComputeCrc32c({tail.data(), count}));
+}
+
 void ExternalFileCacheUtil::ThrowChangedSinceIndexed(const std::string &path, const std::string &index) {
 	ThrowIndexOutOfDate(index, absl::StrCat("file \"", path, "\" changed"));
 }
@@ -52,8 +72,7 @@ void ExternalFileCacheUtil::ThrowIndexOutOfDate(const std::string &index, std::s
 }
 
 CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(const OpenFileInfo &info,
-                                                                  optional_ptr<ClientContext> client_context,
-                                                                  DatabaseInstance &db) {
+                                                                  optional_ptr<ClientContext> client_context) {
 	// First check if explicitly set in OpenFileInfo options (per-file override).
 	bool validate_cache;
 	if (info.extended_info != nullptr &&
@@ -67,7 +86,7 @@ CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(const OpenFile
 	}
 
 	// No client context, fall back to database config.
-	return Settings::Get<ValidateExternalFileCacheSetting>(db);
+	return Settings::Get<ValidateExternalFileCacheSetting>(irs::Runtime::Get().Config());
 }
 
 } // namespace duckdb

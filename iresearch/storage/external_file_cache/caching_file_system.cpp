@@ -7,12 +7,11 @@
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
 namespace duckdb {
-
 namespace {
 
 FileBufferHandleGroup OnePin(FilePin pin) {
@@ -27,15 +26,14 @@ FileBufferHandleGroup OnePin(FilePin pin) {
 // CachingFileSystem
 //===----------------------------------------------------------------------===//
 
-CachingFileSystem::CachingFileSystem(FileSystem &file_system_p, DatabaseInstance &db_p)
-    : file_system(file_system_p), db(db_p) {
+CachingFileSystem::CachingFileSystem(FileSystem &file_system_p)
+    : file_system(file_system_p) {
 }
 
-CachingFileSystem::~CachingFileSystem() {
-}
+CachingFileSystem::~CachingFileSystem() = default;
 
 CachingFileSystem CachingFileSystem::Get(ClientContext &context) {
-	return CachingFileSystem(FileSystem::GetFileSystem(context), *context.db);
+	return CachingFileSystem(FileSystem::GetFileSystem(context));
 }
 
 std::unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(const OpenFileInfo &path, const FileOpenFlags &flags,
@@ -48,12 +46,12 @@ std::unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(QueryContext cont
 	return std::make_unique<CachingFileHandle>(context, *this, path, flags, opener);
 }
 
-bool CachingFileSystem::ShouldCacheFile(DatabaseInstance &db, const std::string &path) {
+bool CachingFileSystem::ShouldCacheFile(const std::string &path) {
 	if (FileSystem::IsRemoteFile(path)) {
 		return true;
 	}
 	// Local files are not cached: the OS page cache already serves repeated reads
-	return Settings::Get<CacheLocalFilesSetting>(db);
+	return Settings::Get<CacheLocalFilesSetting>(irs::Runtime::Get().Config());
 }
 
 //===----------------------------------------------------------------------===//
@@ -63,14 +61,13 @@ bool CachingFileSystem::ShouldCacheFile(DatabaseInstance &db, const std::string 
 CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &caching_file_system_p,
                                      const OpenFileInfo &path_p, FileOpenFlags flags_p,
                                      optional_ptr<FileOpener> opener_p)
-    : context(context), file_system(caching_file_system_p.file_system), db(caching_file_system_p.db), path(path_p),
+    : context(context), file_system(caching_file_system_p.file_system), path(path_p),
       flags(std::move(flags_p)), opener(opener_p),
       validate(ExternalFileCacheUtil::GetCacheValidationMode(
-          path_p, context.Valid() ? context.GetClientContext() : FileOpener::TryGetClientContext(opener_p),
-          caching_file_system_p.db)),
+          path_p, context.Valid() ? context.GetClientContext() : FileOpener::TryGetClientContext(opener_p))),
       position(0) {
 	// If caching is disabled, or if we must validate cache entries, we always have to open the file
-	bool known = CacheAllowed() && !Validate() && ExternalFileCache::Get(db).TryGetFile(path.path, info);
+	bool known = CacheAllowed() && !Validate() && irs::Runtime::Get().FileCache().TryGetFile(path.path, info);
 	const auto indexed = path.Indexed();
 	if (known && indexed && ExternalFileCacheUtil::ChangedSinceIndexed(*indexed, info.validation)) {
 		validate = CacheValidationMode::VALIDATE_ALL;
@@ -95,8 +92,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
 	}
 }
 
-CachingFileHandle::~CachingFileHandle() {
-}
+CachingFileHandle::~CachingFileHandle() = default;
 
 bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	auto &extended_info_p = path.extended_info;
@@ -122,7 +118,7 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 }
 
 bool CachingFileHandle::CacheAllowed() const {
-	return CachingFileSystem::ShouldCacheFile(db, path.path) && ExternalFileCache::Get(db).IsEnabled();
+	return CachingFileSystem::ShouldCacheFile(path.path) && irs::Runtime::Get().FileCache().IsEnabled();
 }
 
 std::shared_ptr<FileHandle> CachingFileHandle::GetFileHandle() {
@@ -153,7 +149,7 @@ std::shared_ptr<InputFile> CachingFileHandle::GetInputFile() {
 	if (!file) {
 		auto current = info;
 		current.validation.cache_valid_until = deadline;
-		auto &cache = ExternalFileCache::Get(db);
+		auto &cache = irs::Runtime::Get().FileCache();
 		if (current.validation.IsCacheReuseProhibited() ||
 		    (Validate() && !deadline && !CacheValidation::HasValidationMetadata(current.validation))) {
 			cache.ForgetFile(path.path);
@@ -179,7 +175,7 @@ std::shared_ptr<InputFile> CachingFileHandle::GetInputFile() {
 }
 
 FileBufferHandleGroup CachingFileHandle::ReadUncached(idx_t nr_bytes, idx_t location) {
-	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	auto buf = ExternalFileCache::AllocateUncached(nr_bytes);
 	auto handle = GetFileHandle();
 	const auto read_start = std::chrono::steady_clock::now();
 	handle->Read(context, buf.GetDataMutable(), nr_bytes, location);
@@ -220,7 +216,7 @@ FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t locati
 }
 
 std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr_bytes, idx_t location) {
-	absl::call_once(mapped, [this] { Map(); });
+	mapped.Call([this] { Map(); });
 	if (rows) {
 		if (!rows->Mapping()->IsCached(location, nr_bytes)) {
 			return std::nullopt;
@@ -230,7 +226,7 @@ std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr
 	if (CacheAllowed()) {
 		return std::nullopt;
 	}
-	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	auto buf = ExternalFileCache::AllocateUncached(nr_bytes);
 	if (!GetFileHandle()->TryReadWithoutWaiting(context, buf.GetDataMutable(), nr_bytes, location)) {
 		return std::nullopt;
 	}
@@ -241,7 +237,7 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	if (nr_bytes == 0) {
 		return FileBufferHandleGroup();
 	}
-	absl::call_once(mapped, [this] { Map(); });
+	mapped.Call([this] { Map(); });
 	if (rows) {
 		return ReadMapped(nr_bytes, location);
 	}
@@ -252,7 +248,7 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	if (location >= file->GetSize()) {
 		return FileBufferHandleGroup();
 	}
-	auto &cache = ExternalFileCache::Get(db);
+	auto &cache = irs::Runtime::Get().FileCache();
 	std::vector<FilePin> pins;
 	if (!file->HasSource()) {
 		pins = cache.TryPinRange(*file, location, nr_bytes);
@@ -313,7 +309,7 @@ const CacheValidationInfo &CachingFileHandle::GetValidationInfo() const {
 }
 
 bool CachingFileHandle::Validate() const {
-	if (!CachingFileSystem::ShouldCacheFile(db, path.path)) {
+	if (!CachingFileSystem::ShouldCacheFile(path.path)) {
 		// uncached files have no stale state to serve, so their metadata must always be read fresh
 		return true;
 	}

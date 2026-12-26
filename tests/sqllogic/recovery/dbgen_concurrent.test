@@ -32,14 +32,14 @@ wait
 
 
 query
-SELECT 'customer' AS tbl, count(*) AS n, sum(length(c_comment)) AS comment_bytes FROM dbgen_a.customer
-UNION ALL SELECT 'lineitem', count(*), sum(length(l_comment)) FROM dbgen_a.lineitem
-UNION ALL SELECT 'nation', count(*), sum(length(n_comment)) FROM dbgen_a.nation
-UNION ALL SELECT 'orders', count(*), sum(length(o_comment)) FROM dbgen_a.orders
-UNION ALL SELECT 'part', count(*), sum(length(p_comment)) FROM dbgen_a.part
-UNION ALL SELECT 'partsupp', count(*), sum(length(ps_comment)) FROM dbgen_a.partsupp
-UNION ALL SELECT 'region', count(*), sum(length(r_comment)) FROM dbgen_a.region
-UNION ALL SELECT 'supplier', count(*), sum(length(s_comment)) FROM dbgen_a.supplier
+SELECT 'customer' AS tbl, count(*) AS n, sum(length(c_comment)) AS comment_bytes FROM dbgen_a.public.customer
+UNION ALL SELECT 'lineitem', count(*), sum(length(l_comment)) FROM dbgen_a.public.lineitem
+UNION ALL SELECT 'nation', count(*), sum(length(n_comment)) FROM dbgen_a.public.nation
+UNION ALL SELECT 'orders', count(*), sum(length(o_comment)) FROM dbgen_a.public.orders
+UNION ALL SELECT 'part', count(*), sum(length(p_comment)) FROM dbgen_a.public.part
+UNION ALL SELECT 'partsupp', count(*), sum(length(ps_comment)) FROM dbgen_a.public.partsupp
+UNION ALL SELECT 'region', count(*), sum(length(r_comment)) FROM dbgen_a.public.region
+UNION ALL SELECT 'supplier', count(*), sum(length(s_comment)) FROM dbgen_a.public.supplier
 ORDER BY tbl;
 ----
 tbl	n	comment_bytes
@@ -54,14 +54,14 @@ supplier	100	6115
 
 
 query
-SELECT 'customer' AS tbl, count(*) AS n, sum(length(c_comment)) AS comment_bytes FROM dbgen_b.customer
-UNION ALL SELECT 'lineitem', count(*), sum(length(l_comment)) FROM dbgen_b.lineitem
-UNION ALL SELECT 'nation', count(*), sum(length(n_comment)) FROM dbgen_b.nation
-UNION ALL SELECT 'orders', count(*), sum(length(o_comment)) FROM dbgen_b.orders
-UNION ALL SELECT 'part', count(*), sum(length(p_comment)) FROM dbgen_b.part
-UNION ALL SELECT 'partsupp', count(*), sum(length(ps_comment)) FROM dbgen_b.partsupp
-UNION ALL SELECT 'region', count(*), sum(length(r_comment)) FROM dbgen_b.region
-UNION ALL SELECT 'supplier', count(*), sum(length(s_comment)) FROM dbgen_b.supplier
+SELECT 'customer' AS tbl, count(*) AS n, sum(length(c_comment)) AS comment_bytes FROM dbgen_b.public.customer
+UNION ALL SELECT 'lineitem', count(*), sum(length(l_comment)) FROM dbgen_b.public.lineitem
+UNION ALL SELECT 'nation', count(*), sum(length(n_comment)) FROM dbgen_b.public.nation
+UNION ALL SELECT 'orders', count(*), sum(length(o_comment)) FROM dbgen_b.public.orders
+UNION ALL SELECT 'part', count(*), sum(length(p_comment)) FROM dbgen_b.public.part
+UNION ALL SELECT 'partsupp', count(*), sum(length(ps_comment)) FROM dbgen_b.public.partsupp
+UNION ALL SELECT 'region', count(*), sum(length(r_comment)) FROM dbgen_b.public.region
+UNION ALL SELECT 'supplier', count(*), sum(length(s_comment)) FROM dbgen_b.public.supplier
 ORDER BY tbl;
 ----
 tbl	n	comment_bytes
@@ -77,9 +77,9 @@ supplier	100	6115
 
 query
 SELECT count(*) AS differing FROM (
-  (FROM dbgen_a.lineitem EXCEPT ALL FROM dbgen_b.lineitem)
+  (FROM dbgen_a.public.lineitem EXCEPT ALL FROM dbgen_b.public.lineitem)
   UNION ALL
-  (FROM dbgen_b.lineitem EXCEPT ALL FROM dbgen_a.lineitem)
+  (FROM dbgen_b.public.lineitem EXCEPT ALL FROM dbgen_a.public.lineitem)
 );
 ----
 differing

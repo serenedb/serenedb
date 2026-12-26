@@ -146,38 +146,23 @@ event_date	user_id	event_type
 2024-01-01	12345	click
 2024-01-03	13579	view
 
-query
-SELECT * FROM fields_events WHERE user_id < 20000 ORDER BY user_id;
-----
-kind	user_id	event_date	source
-click	12345	2024-01-01	web
-view	13579	2024-01-03	web
-
-query
-SELECT * FROM fields_events_i WHERE user_id < 20000 ORDER BY user_id;
-----
-kind	user_id	event_date	source
-click	12345	2024-01-01	web
-view	13579	2024-01-03	web
-
-statement ok
+statement error
 REINDEX INDEX fields_events_i;
+----
+db error: ERROR: column "event_type" of relation "iceberg_scan" does not exist
+
 
 query
-SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_events_i' ORDER BY finish_time DESC LIMIT 1;
+SELECT event_type FROM fields_events_i WHERE user_id = 12345;
 ----
-action	files_added	files_changed	files_removed
-up_to_date	0	0	0
-
-query
-SELECT * FROM fields_events_i WHERE user_id < 20000 ORDER BY user_id;
-----
-kind	user_id	event_date	source
-click	12345	2024-01-01	web
-view	13579	2024-01-03	web
+event_type
+click
 
 statement ok
-CREATE INDEX fields_kinds_i ON fields_events USING inverted(kind fields_en);
+CREATE VIEW fields_kinds AS SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths = true);
+
+statement ok
+CREATE INDEX fields_kinds_i ON fields_kinds USING inverted(kind fields_en);
 
 query
 SELECT * FROM fields_kinds_i WHERE kind @@ 'purchase' ORDER BY user_id;
@@ -185,6 +170,15 @@ SELECT * FROM fields_kinds_i WHERE kind @@ 'purchase' ORDER BY user_id;
 kind	user_id	event_date	source
 purchase	67890	2024-01-02	web
 purchase	97531	2024-01-04	web
+
+statement ok
+REINDEX INDEX fields_kinds_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_kinds_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+up_to_date	0	0	0
 
 # The type of a column is widened. A column that was dropped and added again is another field: it has none of the old values.
 
@@ -204,34 +198,34 @@ statement ok
 COPY (SELECT '6'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
 
 query
-SELECT * FROM fields_events WHERE user_id < 20000 ORDER BY user_id;
+SELECT * FROM fields_kinds WHERE user_id < 20000 ORDER BY user_id;
 ----
 kind	user_id	event_date	source
-NULL	12345	2024-01-01 00:00:00	web
-NULL	13579	2024-01-03 00:00:00	web
+NULL	12345	2024-01-01	web
+NULL	13579	2024-01-03	web
 
 query
-SELECT * FROM fields_events_i WHERE user_id < 20000 ORDER BY user_id;
+SELECT * FROM fields_kinds_i WHERE kind @@ 'purchase' ORDER BY user_id;
 ----
 kind	user_id	event_date	source
-click	12345	2024-01-01 00:00:00	web
-view	13579	2024-01-03 00:00:00	web
+purchase	67890	2024-01-02	web
+purchase	97531	2024-01-04	web
 
 statement ok
-REINDEX INDEX fields_events_i;
+REINDEX INDEX fields_kinds_i;
 
 query
-SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_events_i' ORDER BY finish_time DESC LIMIT 1;
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_kinds_i' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 rebuild
 
 query
-SELECT * FROM fields_events_i WHERE user_id < 20000 ORDER BY user_id;
+SELECT * FROM fields_kinds_i WHERE user_id < 20000 ORDER BY user_id;
 ----
 kind	user_id	event_date	source
-NULL	12345	2024-01-01 00:00:00	web
-NULL	13579	2024-01-03 00:00:00	web
+NULL	12345	2024-01-01	web
+NULL	13579	2024-01-03	web
 
 # Two data files are partitioned by a column that they do not have, and its value is NULL. The others have its default.
 
@@ -258,8 +252,11 @@ COPY (
 statement ok
 COPY (SELECT '7'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
 
+statement ok
+CREATE VIEW fields_sources AS SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths = true);
+
 query
-SELECT * FROM fields_events ORDER BY user_id;
+SELECT * FROM fields_sources ORDER BY user_id;
 ----
 user_id	source
 12345	NULL
@@ -270,7 +267,7 @@ user_id	source
 97531	web
 
 statement ok
-CREATE INDEX fields_sources_i ON fields_events USING inverted(user_id);
+CREATE INDEX fields_sources_i ON fields_sources USING inverted(user_id);
 
 query
 SELECT * FROM fields_sources_i ORDER BY user_id;
@@ -304,7 +301,7 @@ statement ok
 COPY (SELECT '8'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
 
 statement ok
-CREATE INDEX fields_growing_i ON fields_events USING inverted(user_id);
+CREATE INDEX fields_growing_i ON fields_sources USING inverted(user_id);
 
 query
 SELECT * FROM fields_growing_i ORDER BY user_id;

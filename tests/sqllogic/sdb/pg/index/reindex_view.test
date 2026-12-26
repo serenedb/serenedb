@@ -103,7 +103,7 @@ statement ok
 REINDEX INDEX CONCURRENTLY reindex_idx;
 
 statement ok
-REINDEX INDEX ${__DATABASE__}.reindex_idx;
+REINDEX INDEX ${__DATABASE__}.public.reindex_idx;
 
 statement ok
 REINDEX INDEX public.reindex_idx;
@@ -353,7 +353,7 @@ count
 statement error
 REINDEX INDEX no_such_idx;
 ----
-db error: ERROR: index "no_such_idx" does not exist
+db error: ERROR: relation "no_such_idx" does not exist<slt:ignore>
 
 
 statement ok
@@ -371,11 +371,17 @@ CREATE TABLE reindex_base_t (id INTEGER PRIMARY KEY, body TEXT);
 statement ok
 CREATE INDEX reindex_table_idx ON reindex_base_t USING inverted(body reindex_en);
 
-statement error
-REINDEX INDEX reindex_table_idx;
-----
-db error: ERROR: REINDEX is only supported for view-backed inverted indexes
+statement ok
+INSERT INTO reindex_base_t VALUES (1, 'pudge');
 
+statement ok
+REINDEX INDEX reindex_table_idx;
+
+query
+SELECT id FROM reindex_table_idx WHERE body @@ ts_phrase('pudge');
+----
+id
+1
 
 # No name suffix is reserved: rebuilds happen inside the index's own storage.
 statement ok

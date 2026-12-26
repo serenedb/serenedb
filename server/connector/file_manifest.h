@@ -29,7 +29,6 @@
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/storage/external_file_cache/cache_validation.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
@@ -54,6 +53,7 @@ struct FileManifestEntry {
   int64_t mtime_micros = 0;
   std::optional<uint64_t> size;
   int64_t observed_micros = 0;
+  std::optional<uint32_t> tail;
   irs::containers::NodeHashMap<int32_t, duckdb::Value> partition_constants;
 
   duckdb::FileVersion Version() const {
@@ -68,9 +68,9 @@ struct FileManifestEntry {
 
 struct IcebergTableColumns {
   std::vector<duckdb::MultiFileColumnDefinition> columns;
-  std::vector<duckdb::MultiFileColumnDefinition> former_columns;
   std::vector<duckdb::IcebergFieldMapping> name_mappings;
 
+  const duckdb::MultiFileColumnDefinition* Find(std::string_view name) const;
   bool operator==(const IcebergTableColumns&) const = default;
 };
 
@@ -96,6 +96,7 @@ struct FileManifest {
 }  // namespace sdb::search
 namespace duckdb {
 
+struct IcebergFileScanTask;
 struct IcebergMultiFileList;
 struct MultiFileBindData;
 class MultiFileList;
@@ -107,15 +108,20 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry);
 
+void FillFileTail(duckdb::ClientContext& context, const ViewFastPath& source,
+                  search::FileManifestEntry& entry);
+
 std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list);
 
-search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     const ViewFastPath& fast_path,
-                                     duckdb::MultiFileBindData& bind);
+int64_t SnapshotOf(const duckdb::MultiFileList& list);
 
 search::IcebergTableColumns TableColumnsOf(
-  const ViewFastPath& fast_path, const duckdb::MultiFileBindData& bind);
+  const duckdb::MultiFileBindData& bind);
+
+std::shared_ptr<const search::FileManifest> CaptureManifest(
+  duckdb::ClientContext& context, const ViewFastPath& source,
+  const duckdb::MultiFileBindData& bind);
 
 // True when `snapshot_id` is the list's pinned snapshot or one of its
 // ancestors. False = the indexed snapshot left the table's history
@@ -129,7 +135,6 @@ struct FileDiff {
   int64_t changed = 0;
   int64_t removed = 0;
   std::vector<uint64_t> del_files;
-  std::vector<search::FileManifestEntry> renewed;
   std::vector<search::FileManifestEntry> scan;
   int64_t version = 0;
   bool Empty() const noexcept { return !added && !changed && !removed; }
@@ -166,12 +171,12 @@ class IcebergObserve {
   bool TryMask(size_t listing_idx, const search::FileManifestEntry& entry,
                const search::FileManifestEntry& live);
 
-  static bool Renews(const search::FileManifestEntry&) { return true; }
-
   bool IsNew(std::optional<int64_t> sequence_number) const noexcept {
     return !sequence_number ||
            static_cast<uint64_t>(*sequence_number) > _sequence_number;
   }
+
+  bool IsAdded(const duckdb::IcebergFileScanTask& task) const noexcept;
 
   duckdb::IcebergMultiFileList& List() const noexcept { return _list; }
 
@@ -210,10 +215,6 @@ struct StatObserve {
                       const search::FileManifestEntry&) {
     return false;
   }
-
-  static bool Renews(const search::FileManifestEntry& entry) {
-    return !entry.size;
-  }
 };
 
 template<typename Observe>
@@ -227,9 +228,9 @@ FileDiff DiffListing(const Source& src, const search::FileManifest& manifest,
   };
   irs::containers::FlatHashMap<std::string_view, Named> by_path;
   by_path.reserve(manifest.entries.size());
-  for (const auto& [id, e] : manifest.entries) {
-    auto& named = by_path[e.path];
-    named.entry = &e;
+  for (const auto& [id, entry] : manifest.entries) {
+    auto& named = by_path[entry.path];
+    named.entry = &entry;
     ++named.recorded;
   }
   for (const auto& file : src.files) {
@@ -254,15 +255,10 @@ FileDiff DiffListing(const Source& src, const search::FileManifest& manifest,
     }
     const auto& entry = *named.entry;
     const bool once = named.recorded == 1 && named.listed == 1;
-    const bool same = (once || (named.recorded == named.listed &&
-                                src.table == manifest.table)) &&
-                      observe.Same(entry, live);
+    const bool same =
+      named.recorded == named.listed && observe.Same(entry, live);
     files.changed += !same;
     if (once && (same || observe.TryMask(i, entry, live))) {
-      if (observe.Renews(entry)) {
-        live.file_id = entry.file_id;
-        files.renewed.push_back(std::move(live));
-      }
       continue;
     }
     named.dead |= !same;

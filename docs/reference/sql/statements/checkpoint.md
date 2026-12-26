@@ -13,7 +13,7 @@ import RailroadSource from './checkpoint.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `CHECKPOINT` statement writes a snapshot of the catalog and of every table, including the rows, deletes and updates tables still hold in memory, then removes the write-ahead log (WAL) files the snapshot covers, so that a restart replays less. It does not write rows to segments: [`VACUUM (FLUSH_*)`](../../../reference/sql/statements/vacuum.md) does. It requires a superuser or a member of `pg_checkpoint`.
+The `CHECKPOINT` statement writes a snapshot of the catalog and of every table, including the rows, deletes and updates tables still hold in memory, then removes the write-ahead log (WAL) files the snapshot covers, so that a restart replays less, and the files of replaced segments and dropped tables that only the previous snapshot used. It does not write rows to segments: [`VACUUM (FLUSH_*)`](../../../reference/sql/statements/vacuum.md) does. It requires a superuser or a member of `pg_checkpoint`.
 
 ## Examples
 
@@ -31,7 +31,7 @@ Checkpoint the server's databases:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-The server writes a new snapshot on its own once the WAL written since the last one reaches [`max_wal_size`](../../../reference/settings.md); see [Durability](../../../search/visibility-and-maintenance.md#durability). This statement is for manual checkpoint actions.
+The server writes a new snapshot on its own once the WAL and the segment files written, replaced and dropped since the last one reach [`max_wal_size`](../../../reference/settings.md), and sooner when it is idle; see [Durability](../../../search/visibility-and-maintenance.md#durability). This statement is for manual checkpoint actions.
 
 ## Behavior
 
@@ -42,3 +42,5 @@ Checkpoints run during a [backup](../../../operate/backup.md) too. A `pg_backup_
 ### Reclaiming Space
 
 In the server's databases, a checkpoint does not drop deleted rows: compaction does, in the background or with [`VACUUM (COMPACT_*)`](../../../reference/sql/statements/vacuum.md).
+
+The files of replaced segments and of dropped tables, indexes and databases stay on disk while the last snapshot uses them. A checkpoint after a compaction or a `DROP` frees their space, in the background once the statement returns and no running query reads them.

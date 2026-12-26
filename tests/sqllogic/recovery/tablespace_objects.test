@@ -211,6 +211,9 @@ t
 statement ok
 DROP INDEX events_text;
 
+statement ok
+CHECKPOINT;
+
 query ok retry 240 backoff 250ms
 SELECT count(*) AS left_in_b FROM glob('${__TEST_DIR__}/obj/b/segments/*');
 ----

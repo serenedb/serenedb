@@ -8,11 +8,12 @@ connections and the most part uploads in flight at once, in all and in one uploa
 counting until its reply starts; `latency` delays every request, `trickle`
 sends the bodies of reads at that many bytes a second, `hold_read` holds a ranged read in the
 middle of its body, the part numbers in `failing_parts` are refused with a 500, and while
-`put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, only
+`put_error` is set a single-request upload is refused with 403 and that error code, as a batched
+delete is while `delete_error` is set. The next `throttle` requests are refused with 503 SlowDown, only
 completions of multipart uploads while `throttle_kind` is COMPLETE_UPLOAD, and `throttled` is set when one is; the next
 `drop[kind]` requests of a kind (PUT, COMPLETE_UPLOAD) take effect but get no response: the
 connection closes, and their keys are listed in `dropped`. `stall(kind, key)` holds the next
-request of a kind (PUT, PUT_PART, DELETE) whose key contains `key` before it takes effect, sets
+request of a kind (PUT, PUT_PART, LIST, DELETE, DELETE_BATCH) whose key contains `key` before it takes effect, sets
 `stalled`, and after `release` is set closes the connection without applying it: a test kills the
 server while the request is held. While `session_tokens` is set, a request whose
 X-Amz-Security-Token is not one of them is refused with 400 ExpiredToken, as a store refuses a
@@ -168,6 +169,7 @@ class FakeS3(FakeStore):
         self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
         self.put_error: str | None = None
+        self.delete_error: str | None = None
         self.stalling: tuple[str, str] | None = None
         self.stalled = threading.Event()
         self.release = threading.Event()
@@ -390,6 +392,8 @@ class _Handler(Handler):
         if self._admin(bucket, key, query) or self._expired() or self._throttled():
             return
         if not key and "list-type" in query:
+            if self._stalled("LIST", query.get("prefix", [""])[0]):
+                return
             self.fake.count("LIST")
             began = time.monotonic()
             self._wait()
@@ -583,6 +587,14 @@ class _Handler(Handler):
             self._wait()
             root = ET.fromstring(body)
             names = [element.text or "" for element in root.iter() if element.tag.endswith("Key")]
+            if self._stalled("DELETE_BATCH", names[0]):
+                return
+            with self.fake.lock:
+                error = self.fake.delete_error
+            if error:
+                self._xml(403, f"<Error><Code>{escape(error)}</Code>"
+                               "<Message>The delete failed.</Message></Error>")
+                return
             with self.fake.lock:
                 for name in names:
                     self.fake.objects.pop((bucket, name), None)

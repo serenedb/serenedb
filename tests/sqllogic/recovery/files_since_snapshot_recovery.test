@@ -1,0 +1,242 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE fsr_large_snapshot (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+loop s 0 10
+
+
+statement ok
+INSERT INTO fsr_large_snapshot
+SELECT i, (SELECT string_agg(md5((i * 128 + j)::TEXT), '') FROM range(128) r(j))
+FROM range(${s} * 100, ${s} * 100 + 100) t(i);
+
+
+endloop
+
+
+statement ok
+CREATE TABLE fsr_rewritten (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_rewritten SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE fsr_dropped (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_dropped SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE fsr_truncated (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_truncated SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE fsr_emptied (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_emptied SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE fsr_replaced (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_replaced SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE fsr_written_and_dropped (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_written_and_dropped SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE DATABASE fsr_db;
+
+
+statement ok
+CREATE TABLE fsr_db.public.t (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsr_db.public.t SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_rewritten;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_dropped;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_truncated;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_emptied;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_replaced;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_written_and_dropped;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_db.public.t;
+
+
+statement ok
+CREATE VIEW fsr_view AS SELECT id, body FROM fsr_dropped;
+
+
+statement ok
+CREATE INDEX fsr_view_idx ON fsr_view USING inverted (id, body) WITH (compaction_interval = 0);
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT size > 1000000 AS large FROM read_blob('${SDB_DATADIR}/snapshot');
+----
+large
+t
+
+
+query
+SELECT value AS bytes FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+----
+bytes
+0
+
+
+statement ok
+INSERT INTO fsr_rewritten SELECT i, 'row ' || i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_rewritten;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) fsr_rewritten;
+
+
+statement ok
+ALTER TABLE fsr_rewritten ADD COLUMN flag INT DEFAULT 7;
+
+
+statement ok
+CREATE INDEX fsr_rewritten_idx ON fsr_rewritten USING inverted (body);
+
+
+statement ok
+DROP INDEX fsr_view_idx;
+
+
+statement ok
+DROP VIEW fsr_view;
+
+
+statement ok
+DROP TABLE fsr_dropped;
+
+
+statement ok
+TRUNCATE fsr_truncated;
+
+
+statement ok
+DELETE FROM fsr_emptied;
+
+
+statement ok
+CREATE OR REPLACE TABLE fsr_replaced (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO fsr_written_and_dropped SELECT i, 'row ' || i FROM range(1000, 6000) t(i);
+
+
+statement ok
+DROP TABLE fsr_written_and_dropped;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+DROP DATABASE fsr_db;
+
+
+statement ok
+COPY (SELECT value AS bytes FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes')
+TO '${__TEST_DIR__}/fsr_bytes.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT b.bytes > 0 AS counted, m.value - b.bytes AS difference
+FROM sdb_metrics m, read_csv('${__TEST_DIR__}/fsr_bytes.csv') b WHERE m.metric = 'files_since_snapshot_bytes';
+----
+counted	difference
+t	0
+
+
+connection after_crash
+query
+SELECT (SELECT count(*) FROM fsr_rewritten WHERE flag = 7) AS rewritten,
+       (SELECT count(*) FROM fsr_rewritten_idx WHERE body = 'row 1500') AS hit,
+       (SELECT count(*) FROM fsr_truncated) AS truncated,
+       (SELECT count(*) FROM fsr_emptied) AS emptied,
+       (SELECT count(*) FROM fsr_replaced) AS replaced;
+----
+rewritten	hit	truncated	emptied	replaced
+2000	1	0	0	0
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+query
+SELECT value AS bytes FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+----
+bytes
+0

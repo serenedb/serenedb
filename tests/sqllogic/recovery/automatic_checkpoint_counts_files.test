@@ -1,0 +1,190 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE acf_in_memory (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO acf_in_memory SELECT i, md5(i::TEXT) FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE acf_dropped (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO acf_dropped VALUES (1, 'read by an older transaction');
+
+
+connection reader
+statement ok
+BEGIN;
+
+
+connection reader
+query
+SELECT id FROM acf_dropped;
+----
+id
+1
+
+
+statement ok
+DROP TABLE acf_dropped;
+
+
+statement ok
+CREATE TABLE acf_merged (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO acf_merged
+SELECT i, (SELECT string_agg(md5((i * 16 + j)::TEXT), '') FROM range(16) r(j)) FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acf_merged;
+
+
+statement ok
+INSERT INTO acf_merged
+SELECT i, (SELECT string_agg(md5((i * 16 + j)::TEXT), '') FROM range(16) r(j)) FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acf_merged;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE acf_snapshot AS
+  SELECT size, last_modified FROM read_blob('${SDB_DATADIR}/snapshot');
+
+
+statement ok
+CREATE TEMP TABLE acf_named AS SELECT filename AS file, size FROM read_blob('${SDB_DATADIR}/segments/*');
+
+
+query
+SELECT (SELECT sum(size) FROM acf_named) > (SELECT size FROM acf_snapshot) AS files_larger_than_snapshot;
+----
+files_larger_than_snapshot
+t
+
+
+statement ok
+SET VARIABLE acf_appended = (SELECT value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes');
+
+
+statement ok
+VACUUM (COMPACT_TABLE) acf_merged;
+
+
+query ok retry 40 backoff 250ms
+SELECT b.last_modified > s.last_modified AS written_when_idle
+FROM read_blob('${SDB_DATADIR}/snapshot') b, acf_snapshot s;
+----
+written_when_idle
+t
+
+
+query
+SELECT m.value - getvariable('acf_appended') < s.size AS wal_smaller_than_snapshot
+FROM sdb_metrics m, acf_snapshot s WHERE m.metric = 'catalog_wal_appended_bytes';
+----
+wal_smaller_than_snapshot
+t
+
+
+connection reader
+statement ok
+COMMIT;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_over FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM acf_named);
+----
+left_over
+0
+
+
+statement ok
+CREATE TABLE acf_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+INSERT INTO acf_merged
+SELECT i, (SELECT string_agg(md5((i * 16 + j)::TEXT), '') FROM range(16) r(j)) FROM range(2000, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acf_merged;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+DELETE FROM acf_named;
+
+
+statement ok
+INSERT INTO acf_named SELECT filename, size FROM read_blob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+SET GLOBAL max_wal_size = '64KB';
+
+
+query
+SELECT (SELECT sum(size) FROM acf_named) > greatest(size, 65536) AS files_past_the_limit
+FROM read_blob('${SDB_DATADIR}/snapshot');
+----
+files_past_the_limit
+t
+
+
+statement ok
+VACUUM (COMPACT_TABLE) acf_merged;
+
+
+statement ok
+INSERT INTO acf_in_memory VALUES (1000, 'first commit after the merge');
+
+
+statement ok
+INSERT INTO acf_in_memory VALUES (1001, 'second commit after the merge');
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_over_while_busy FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM acf_named);
+----
+left_over_while_busy
+0
+
+
+statement ok
+RESET GLOBAL max_wal_size;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT (SELECT count(*) FROM acf_merged) AS merged, (SELECT sum(id) FROM acf_merged) AS ids,
+       (SELECT count(*) FROM acf_in_memory) AS in_memory;
+----
+merged	ids	in_memory
+3000	4498500	1002

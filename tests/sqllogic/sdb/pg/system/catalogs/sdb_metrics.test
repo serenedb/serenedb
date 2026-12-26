@@ -63,6 +63,7 @@ external_file_cache_misses	block reads that went to storage since start
 external_file_cache_spill_reads	blocks read back from the temporary directory since start
 external_file_cache_spilled_blocks	evicted blocks written to the temporary directory since start
 external_file_cache_used_bytes	memory the cache of remote and in-memory index files uses, in bytes
+files_since_snapshot_bytes	bytes of the data and index files added and dropped since the last wal snapshot
 http_connections	Open HTTP client connections
 index_upload_pending_bytes	bytes written to index files on an object store whose upload has not completed
 index_uploads_pending	index files being written to an object store whose upload has not completed

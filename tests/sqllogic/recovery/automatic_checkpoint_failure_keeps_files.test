@@ -1,0 +1,157 @@
+control substitution on
+
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+CREATE TABLE ack_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE TABLE ack_merged (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ack_merged SELECT i, md5(i::TEXT) FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ack_merged;
+
+
+statement ok
+INSERT INTO ack_merged SELECT i, md5(i::TEXT) FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ack_merged;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE ack_named AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+INSERT INTO ack_merged VALUES (2000, 'committed before the merge');
+
+
+statement ok
+SET sdb_faults = 'fail_log_snapshot_write';
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance';
+
+
+statement ok
+SET GLOBAL max_wal_size = '1KB';
+
+
+statement ok
+VACUUM (COMPACT_TABLE) ack_merged;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_log_maintenance:parked';
+
+
+query
+SELECT count(*) AS warnings FROM sdb_logs()
+WHERE message LIKE '%could not write a snapshot, so the WAL and the files the last snapshot names stay until one succeeds: could not write the log snapshot%';
+----
+warnings
+1
+
+
+query
+SELECT (SELECT count(*) FROM ack_named) > 0 AS named,
+       count(*) = (SELECT count(*) FROM ack_named) AS all_named_kept
+FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM ack_named);
+----
+named	all_named_kept
+t	t
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance:release';
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance';
+
+
+statement ok
+CREATE TABLESPACE ack_requests_a_snapshot LOCATION '${__TEST_DIR__}/ack';
+
+
+statement ok
+DROP TABLESPACE ack_requests_a_snapshot;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_log_maintenance:parked';
+
+
+query
+SELECT count(*) AS warnings FROM sdb_logs()
+WHERE message LIKE '%could not write a snapshot, so the WAL and the files the last snapshot names stay until one succeeds: could not write the log snapshot%';
+----
+warnings
+1
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM ack_named) AS all_named_kept
+FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM ack_named);
+----
+all_named_kept
+t
+
+
+statement ok
+SET sdb_faults = '-fail_log_snapshot_write';
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance:release';
+
+
+statement ok
+CHECKPOINT;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_over FROM glob('${SDB_DATADIR}/segments/*') WHERE file IN (SELECT file FROM ack_named);
+----
+left_over
+0
+
+
+statement ok
+RESET GLOBAL max_wal_size;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM ack_merged;
+----
+n	ids
+2001	2001000

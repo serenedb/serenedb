@@ -536,11 +536,13 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
 }
 
 Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
-                const std::string& snapshot_path, Log::Apply apply) {
+                const std::string& snapshot_path, Log::Apply apply,
+                Log::Loaded snapshot_loaded) {
   auto past = ReadSnapshot(fs, snapshot_path);
   for (const auto record : past.records) {
     apply(record, static_cast<duckdb::StorageVersion>(past.header.version));
   }
+  snapshot_loaded();
   auto scanned = ScanWal(fs, dir, past.header, past.exists, apply);
   scanned.snapshot_bytes = past.bytes.size();
   return scanned;
@@ -596,7 +598,7 @@ std::vector<uint64_t> Log::ReadSegments(duckdb::FileSystem& fs,
 uint64_t Log::Read(duckdb::FileSystem& fs, const std::string& dir,
                    const std::string& snapshot, Apply apply) {
   if (!dir.empty()) {
-    return ScanLog(fs, dir, snapshot, apply).oids;
+    return ScanLog(fs, dir, snapshot, apply, [] {}).oids;
   }
   const auto past = ReadSnapshot(fs, snapshot);
   for (const auto record : past.records) {
@@ -691,14 +693,21 @@ std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
 
 void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 
-Log::Replayed Log::Replay(Closes apply) {
+Log::Replayed Log::Replay(Reapply apply, Loaded snapshot_loaded) {
   absl::MutexLock files{&_files_mutex};
   bool closed = false;
-  const auto scanned =
-    ScanLog(_fs, _dir, _snapshot_path,
-            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
-              closed = apply(payload, version);
-            });
+  uint64_t file_bytes = 0;
+  const auto scanned = ScanLog(
+    _fs, _dir, _snapshot_path,
+    [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+      const auto applied = apply(payload, version);
+      closed = applied.closes;
+      file_bytes += applied.file_bytes;
+    },
+    [&] {
+      file_bytes = 0;
+      snapshot_loaded();
+    });
   bool removed = false;
   for (auto number = scanned.first;
        number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
@@ -746,7 +755,6 @@ Log::Replayed Log::Replay(Closes apply) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
   }
   _snapshot_clean.store(scanned.clean, std::memory_order_relaxed);
-  _covered.store(scanned.covered, std::memory_order_release);
   _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
   if (removed) {
@@ -758,13 +766,14 @@ Log::Replayed Log::Replay(Closes apply) {
   _newest.store(chunks.rbegin()->first, std::memory_order_relaxed);
   _chunks = std::move(chunks);
   _replayed = end;
-  _reserved = end;
+  _reserved = {.lsn = end, .file_bytes = file_bytes};
+  Cover({.lsn = scanned.covered});
   _written.store(end, std::memory_order_release);
   _durable.store(end, std::memory_order_release);
   return {.clean = scanned.clean, .oids = scanned.oids};
 }
 
-Log::Range Log::Reserve(size_t payload_size) {
+Log::Range Log::Reserve(size_t payload_size, uint64_t file_bytes) {
   SDB_ASSERT(payload_size != 0);
   if (payload_size > kMaxRecordBytes) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -777,8 +786,8 @@ Log::Range Log::Reserve(size_t payload_size) {
   SDB_ASSERT(!_chunks.empty());
   for (;;) {
     const auto current = _chunks.rbegin()->first;
-    if (_reserved == current ||
-        _reserved - current + bytes <= kChunkRecordBytes) {
+    if (_reserved.lsn == current ||
+        _reserved.lsn - current + bytes <= kChunkRecordBytes) {
       break;
     }
     if (_preparing) {
@@ -789,8 +798,9 @@ Log::Range Log::Reserve(size_t payload_size) {
   }
   SDB_ASSERT(_reserved_seq - _written_seq.load(std::memory_order_relaxed) <
              kWrittenRing);
-  Range range{.begin = _reserved,
-              .end = _reserved + bytes,
+  Range range{.begin = _reserved.lsn,
+              .end = {.lsn = _reserved.lsn + bytes,
+                      .file_bytes = _reserved.file_bytes + file_bytes},
               .seq = _reserved_seq++,
               .chunk = _chunks.rbegin()->second};
   _reserved = range.end;
@@ -809,13 +819,18 @@ void Log::StartChunk() {
     file = CreateChunkFile(_fs, ChunkPath(number));
     ++_directory_changes;
   }
-  _chunks.emplace(_reserved, std::make_shared<Chunk>(Chunk{
-                               .number = number,
-                               .begin = _reserved,
-                               .file = std::move(file),
-                             }));
+  _chunks.emplace(_reserved.lsn, std::make_shared<Chunk>(Chunk{
+                                   .number = number,
+                                   .begin = _reserved.lsn,
+                                   .file = std::move(file),
+                                 }));
   _next_number = number + 1;
-  _newest.store(_reserved, std::memory_order_relaxed);
+  _newest.store(_reserved.lsn, std::memory_order_relaxed);
+}
+
+void Log::Cover(const Position& covered) {
+  _covered = covered;
+  _covered_size.store(SizeAt(covered), std::memory_order_release);
 }
 
 void Log::PrepareNext() {
@@ -867,7 +882,7 @@ RecordBuffer::~RecordBuffer() {
 
 void Log::Write(const Range& range, RecordBuffer& record) {
   const auto payload = record.PayloadBytes();
-  SDB_ASSERT(range.end - range.begin == sizeof(Header) + payload);
+  SDB_ASSERT(range.end.lsn - range.begin == sizeof(Header) + payload);
   Header header{.size = static_cast<uint32_t>(payload)};
   auto crc = RecordSeed(range.begin, header.size);
   record.ForEachPayload([&](std::span<const uint8_t> part) {
@@ -890,7 +905,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
               duckdb::ErrorData{e}.RawMessage());
   }
   auto& slot = _written_ring[range.seq % kWrittenRing];
-  slot.end.store(range.end, std::memory_order_relaxed);
+  slot.end.store(range.end.lsn, std::memory_order_relaxed);
   slot.seq.store(range.seq + 1, std::memory_order_seq_cst);
   AdvanceWritten();
 }
@@ -979,23 +994,23 @@ void Log::SyncTo(Lsn target) {
 }
 
 Lsn Log::Append(RecordBuffer record) {
-  const auto range = Reserve(record.PayloadBytes());
+  const auto range = Reserve(record.PayloadBytes(), record.FileBytes());
   Write(range, record);
-  Sync(range.end);
-  return range.end;
+  Sync(range.end.lsn);
+  return range.end.lsn;
 }
 
-void Log::WriteSnapshot(Lsn covered, uint64_t oids,
+void Log::WriteSnapshot(const Position& covered, uint64_t oids,
                         std::span<const uint64_t> segments,
                         std::span<const RecordBuffer> records, bool clean) {
   absl::MutexLock files{&_files_mutex};
   auto header = HeaderOf(_identity, oids, clean);
-  header.covered = covered;
+  header.covered = covered.lsn;
   {
     absl::MutexLock lock{&_mutex};
-    SDB_ASSERT(covered <= _durable.load(std::memory_order_acquire));
-    for (auto it = _chunks.begin(); it != _chunks.end() && it->first <= covered;
-         ++it) {
+    SDB_ASSERT(covered.lsn <= _durable.load(std::memory_order_acquire));
+    for (auto it = _chunks.begin();
+         it != _chunks.end() && it->first <= covered.lsn; ++it) {
       header.number = it->second->number;
       header.begin = it->first;
     }
@@ -1015,7 +1030,8 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   _snapshot_bytes.store(size, std::memory_order_relaxed);
   _covered_number.store(header.number, std::memory_order_relaxed);
   _snapshot_clean.store(clean, std::memory_order_relaxed);
-  _covered.store(covered, std::memory_order_release);
+  absl::MutexLock lock{&_mutex};
+  Cover(covered);
 }
 
 void Log::DropCovered() {

@@ -103,7 +103,7 @@ A statement accepts at most one maintenance option, and a maintenance option can
 
 ## Reclaiming Space
 
-`VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it.
+`VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it. The files of the segments it replaced stay on disk until the next [snapshot](../../../search/visibility-and-maintenance.md#durability) if the last one uses them: run [`CHECKPOINT`](./checkpoint.md) to free their space sooner.
 
 ## Syntax
 

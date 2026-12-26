@@ -56,10 +56,10 @@ std::vector<uint8_t> PayloadOf(const RecordBuffer& record) {
   return payload;
 }
 
-void Read(LogContents& contents, const RecordBuffer& record) {
+uint64_t Read(LogContents& contents, const RecordBuffer& record) {
   auto payload = PayloadOf(record);
-  ReadRecord(sdb::test::EngineContext(), contents, payload,
-             irs::BuildVersions().written);
+  return ReadRecord(sdb::test::EngineContext(), contents, payload,
+                    irs::BuildVersions().written);
 }
 
 RecordBuffer Changes(std::vector<ObjectPtr> objects,
@@ -203,6 +203,28 @@ TEST(RecordTest, WhatIsMissingIsADamagedLog) {
   Read(contents, Changes({test::Make<SchemaDefinition>(kSchema, kPlace, "s")}));
   EXPECT_NE(Refusal([&] { VersionOf(contents); }).find("the WAL is damaged"),
             std::string::npos);
+}
+
+TEST(RecordTest, ARecordCountsTheFilesItAddsAndDrops) {
+  search::StoreDelta delta;
+  auto& segment = delta.add.emplace_back();
+  segment.files.id = 7;
+  segment.files.Add(irs::kSegFile, 7, 50, {});
+  segment.files.Add(irs::kColFile, 7, 100, {});
+  segment.rows = 5;
+  segment.version = irs::BuildVersions().written;
+  delta.file_bytes = 150;
+
+  LogContents contents;
+  auto objects = Place();
+  objects.push_back(Sequence());
+  EXPECT_EQ(Read(contents, Changes(std::move(objects))), 0);
+  const auto added = RowsRecord(kSequence, delta);
+  EXPECT_EQ(added.FileBytes(), 150);
+  EXPECT_EQ(Read(contents, added), 150);
+  EXPECT_EQ(contents.rows.at(kSequence).FileBytes(), 150);
+  EXPECT_EQ(Read(contents, Changes({}, {kSequence})), 150);
+  EXPECT_FALSE(contents.rows.contains(kSequence));
 }
 
 TEST(RecordTest, SomeRecordsChangeNothing) {

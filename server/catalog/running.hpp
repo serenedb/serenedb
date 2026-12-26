@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
@@ -32,7 +34,8 @@
 namespace sdb::catalog {
 
 bool HasStore(const CatalogVersion& version, const Object& object);
-Oid TablespaceOf(const CatalogVersion& version, const Object& relation);
+Oid TablespaceOf(absl::FunctionRef<const Object&(Oid)> find,
+                 const Object& relation);
 std::string StorePathOf(const CatalogVersion& version, const Object& relation);
 
 std::shared_ptr<Running> MakeRunning(duckdb::ClientContext& context,

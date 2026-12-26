@@ -27,6 +27,10 @@ statement ok
 ALTER TABLE sfd_rows ADD COLUMN flag INT DEFAULT 7;
 
 
+statement ok
+CHECKPOINT;
+
+
 query ok retry 40 backoff 250ms
 SELECT regexp_extract(file, '[.]([a-z]+)$', 1) AS kind, count(*) AS files
 FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')

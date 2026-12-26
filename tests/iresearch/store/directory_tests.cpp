@@ -4658,9 +4658,9 @@ TEST_P(DirectoryTestCase, remove_released) {
   EXPECT_EQ(0, dir.RemoveReleased());
 
   auto hold_first = std::make_shared<const irs::FileTracker>(
-    dir.Fs(), dir.Root(), first, kKinds, released);
+    dir.Fs(), dir.Root(), 1, kKinds, released);
   auto hold_second = std::make_shared<const irs::FileTracker>(
-    dir.Fs(), dir.Root(), second, kKinds, released);
+    dir.Fs(), dir.Root(), 2, kKinds, released);
   auto shared_second = hold_second;
   EXPECT_EQ(0, dir.RemoveReleased());
   EXPECT_EQ(all, SortedFiles(dir));
@@ -5096,8 +5096,8 @@ TEST_F(DirectoryHookTest, remove_failures) {
 
   const auto& released = hooked.Released();
   for (const uint64_t id : {1, 2, 3}) {
-    const irs::FileTracker hold{hooked.Fs(), hooked.Root(), irs::FileName(id),
-                                irs::kColFile, released};
+    const irs::FileTracker hold{hooked.Fs(), hooked.Root(), id, irs::kColFile,
+                                released};
   }
   EXPECT_EQ(2, hooked.RemoveReleased());
   EXPECT_TRUE(local->Has(file_of(1)));
@@ -5156,12 +5156,12 @@ TEST_F(DirectoryHookTest, abandoned_output_is_not_published) {
 TEST_F(DirectoryHookTest, failed_object_removal_is_retried) {
   auto store = ::tests::ObjectStoreDirectory(this);
   ASSERT_NE(nullptr, store);
-  const auto segment = irs::FileName(1);
-  const auto file = irs::SegmentFileNames(segment, irs::kColFile).front();
+  const auto file =
+    irs::SegmentFileNames(irs::FileName(1), irs::kColFile).front();
   store->Create(file)->Close();
   {
-    const irs::FileTracker hold{store->Fs(), store->Root(), segment,
-                                irs::kColFile, store->Released()};
+    const irs::FileTracker hold{store->Fs(), store->Root(), 1, irs::kColFile,
+                                store->Released()};
   }
 
   if (!TestEnv::ArmFaultPoint("object_store_delete_fails")) {
@@ -5182,19 +5182,18 @@ TEST(DirectoryTest, released_segments_notify_until_closed) {
   size_t notified = 0;
   released->OnRelease([&notified]() noexcept { ++notified; });
   {
-    const irs::FileTracker hold{fs, "root", irs::FileName(1), irs::kColFile,
-                                released};
+    const irs::FileTracker hold{fs, "root", 1, irs::kColFile, released};
     EXPECT_EQ(0, notified);
   }
   EXPECT_EQ(1, notified);
   {
-    const irs::FileTracker unwritten{fs, "root", irs::FileName(3), 0, released};
+    const irs::FileTracker unwritten{fs, "root", 3, 0, released};
   }
   EXPECT_EQ(1, notified);
 
   auto taken = released->Take();
   ASSERT_EQ(1, taken.size());
-  EXPECT_EQ(irs::FileName(1), taken.front().name);
+  EXPECT_EQ(1, taken.front().id);
   EXPECT_EQ(irs::kColFile, taken.front().kinds);
   EXPECT_TRUE(released->Empty());
   released->Return(std::move(taken));
@@ -5203,8 +5202,7 @@ TEST(DirectoryTest, released_segments_notify_until_closed) {
 
   released->Close();
   {
-    const irs::FileTracker hold{fs, "root", irs::FileName(2), irs::kColFile,
-                                released};
+    const irs::FileTracker hold{fs, "root", 2, irs::kColFile, released};
   }
   EXPECT_EQ(1, notified);
   EXPECT_TRUE(released->Empty());
@@ -5221,30 +5219,28 @@ TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
 
   const auto released = std::make_shared<irs::ReleasedSegments>();
   {
-    const irs::FileTracker hold{fs, "root", irs::FileName(1), irs::kColFile,
-                                released};
+    const irs::FileTracker hold{fs, "root", 1, irs::kColFile, released};
   }
-  auto held = std::make_unique<irs::FileTracker>(fs, "root", irs::FileName(2),
-                                                 irs::kDocFile, released);
+  auto held =
+    std::make_unique<irs::FileTracker>(fs, "root", 2, irs::kDocFile, released);
   released->Drop(drop);
   EXPECT_EQ(0, drops);
   held.reset();
   ASSERT_EQ(1, drops);
   ASSERT_EQ(2, dropped.size());
-  EXPECT_EQ(irs::FileName(1), dropped[0].name);
-  EXPECT_EQ(irs::FileName(2), dropped[1].name);
+  EXPECT_EQ(1, dropped[0].id);
+  EXPECT_EQ(2, dropped[1].id);
   EXPECT_EQ(irs::kDocFile, dropped[1].kinds);
   EXPECT_TRUE(released->Empty());
 
   const auto idle = std::make_shared<irs::ReleasedSegments>();
   {
-    const irs::FileTracker hold{fs, "root", irs::FileName(3), irs::kColFile,
-                                idle};
+    const irs::FileTracker hold{fs, "root", 3, irs::kColFile, idle};
   }
   idle->Drop(drop);
   ASSERT_EQ(2, drops);
   ASSERT_EQ(1, dropped.size());
-  EXPECT_EQ(irs::FileName(3), dropped[0].name);
+  EXPECT_EQ(3, dropped[0].id);
 }
 
 }  // namespace

@@ -159,7 +159,7 @@ max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility o
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
 max_temp_directory_size	90% of available disk space	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
-max_wal_size	1GB	Size of the write-ahead log (WAL) written since the last snapshot at which the server writes a new snapshot and removes the WAL files it covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part of it a restart replays. Default '1GB'. Server-global.
+max_wal_size	1GB	Size, such as '1GB' or '64MB', at which the server writes a new snapshot and removes the write-ahead log (WAL) files and the dropped data files the last snapshot kept. Counts the WAL written and the data files added and dropped since the last snapshot. Bounds the WAL on disk and the part of it a restart replays. Default '1GB'. Server-global.
 memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
@@ -449,7 +449,7 @@ max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility o
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
 max_temp_directory_size	90% of available disk space	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
-max_wal_size	1GB	Size of the write-ahead log (WAL) written since the last snapshot at which the server writes a new snapshot and removes the WAL files it covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part of it a restart replays. Default '1GB'. Server-global.
+max_wal_size	1GB	Size, such as '1GB' or '64MB', at which the server writes a new snapshot and removes the write-ahead log (WAL) files and the dropped data files the last snapshot kept. Counts the WAL written and the data files added and dropped since the last snapshot. Bounds the WAL on disk and the part of it a restart replays. Default '1GB'. Server-global.
 memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.

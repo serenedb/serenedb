@@ -36,8 +36,10 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
+#include <string>
 #include <utility>
 
+#include "catalog/pins.hpp"
 #include "catalog/record.hpp"
 #include "catalog/sequence.hpp"
 #include "search/task.hpp"
@@ -63,7 +65,7 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
     if (changed_only && (!end || *end <= log.Covered())) {
       return std::nullopt;
     }
-    checkpoint.covered = std::max(end.value_or(0), log.Covered());
+    checkpoint.covered = std::max(end.value_or(Log::Position{}), log.Covered());
     SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
     tables = search::CaptureSnapshot(view);
     for (const auto& [store, _] : tables) {
@@ -82,8 +84,14 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
   checkpoint.records.append_range(search::SnapshotRecords(tables, context) |
                                   std::views::as_rvalue);
-  checkpoint.file_ids = search::SnapshotFileIds(tables);
-  log.Sync(checkpoint.covered);
+  checkpoint.files = search::SnapshotFiles(tables);
+  checkpoint.file_ids.reserve(checkpoint.files.size());
+  for (const auto& [id, _] : checkpoint.files) {
+    checkpoint.file_ids.push_back(id);
+  }
+  absl::c_sort(checkpoint.file_ids);
+  Pins::Get().AddSnapshot(checkpoint.files);
+  log.Sync(checkpoint.covered.lsn);
   return checkpoint;
 }
 
@@ -226,11 +234,11 @@ void Transactions::Open(ServerDirectory directory, std::unique_ptr<Log> log,
   _directory = std::move(directory);
   _next_oid.store(next_oid, std::memory_order_relaxed);
   _logged_oid.store(next_oid, std::memory_order_relaxed);
-  _refused_at.store(0, std::memory_order_relaxed);
+  _refused_size.store(0, std::memory_order_relaxed);
   _catalog.emplace(std::move(version));
   absl::MutexLock sequence{&_sequence_mutex};
   _opened_commit = _reserved_commit;
-  _opened_end = log ? log->End() : 0;
+  _opened_end = log ? log->End() : Log::Position{};
   _log = std::move(log);
 }
 
@@ -251,7 +259,7 @@ Transactions::Placed Transactions::Place(
   const std::optional<RecordBuffer>& record) {
   Placed placed;
   if (record && _log) {
-    placed.range = _log->Reserve(record->PayloadBytes());
+    placed.range = _log->Reserve(record->PayloadBytes(), record->FileBytes());
     placed.end = placed.range.end;
   } else if (_log) {
     placed.end = _log->End();
@@ -267,14 +275,14 @@ void Transactions::Install(VersionPtr version, Tick commit) {
 
 void Transactions::Write(const Placed& placed,
                          std::optional<RecordBuffer>& record) {
-  if (placed.range.end == 0) {
-    if (placed.end != 0) {
-      _log->Sync(placed.end);
+  if (placed.range.end.lsn == 0) {
+    if (placed.end.lsn != 0) {
+      _log->Sync(placed.end.lsn);
     }
     return;
   }
   _log->Write(placed.range, *record);
-  _log->Sync(placed.range.end);
+  _log->Sync(placed.range.end.lsn);
   SDB_IF_FAILURE("crash_after_catalog_before_data") { SDB_IMMEDIATE_ABORT(); }
   SDB_IF_FAILURE("crash_on_drop") { SDB_IMMEDIATE_ABORT(); }
   SDB_WAIT_ON_FAILURE("pause_after_catalog_decision");
@@ -327,7 +335,7 @@ void Transactions::AwaitPublished(Tick commit) const {
   }
 }
 
-std::optional<Lsn> Transactions::CommitEnd(Tick commit) {
+std::optional<Log::Position> Transactions::CommitEnd(Tick commit) {
   absl::MutexLock sequence{&_sequence_mutex};
   if (commit <= _opened_commit) {
     return _opened_end;
@@ -727,7 +735,14 @@ void Transactions::CollectGarbage() {
   }
 }
 
-void Transactions::MaintainLog(Lsn end) {
+uint64_t Transactions::PastAttempt(const Log::Position& end) const noexcept {
+  const auto size = Log::SizeAt(end);
+  const auto refused = _refused_size.load(std::memory_order_relaxed);
+  return std::min(_log->PastSnapshot(end),
+                  size > refused ? size - refused : uint64_t{0});
+}
+
+void Transactions::MaintainLog(const Log::Position& end) {
   bool rewrite = false;
   SDB_IF_FAILURE("compact_inside_ddl") { rewrite = true; }
   SDB_IF_FAILURE("compact_inside_drop") { rewrite = true; }
@@ -737,7 +752,8 @@ void Transactions::MaintainLog(Lsn end) {
     }
     return;
   }
-  if (!_log->HasNext() && end - _log->NewestChunk() > Log::kChunkBytes / 2 &&
+  if (!_log->HasNext() &&
+      end.lsn - _log->NewestChunk() > Log::kChunkBytes / 2 &&
       !_preparing_next.exchange(true, std::memory_order_acq_rel)) {
     irs::AsyncRuntime::Get()
       .Run([this] {
@@ -753,48 +769,56 @@ void Transactions::MaintainLog(Lsn end) {
       })
       .Detach();
   }
-  const auto covered =
-    std::max(_log->Covered(), _refused_at.load(std::memory_order_relaxed));
-  if (end > covered &&
-      end - covered >
-        std::max<uint64_t>(_max_log_bytes.load(std::memory_order_relaxed),
-                           _log->SnapshotBytes()) &&
-      _log->NewestChunk() > _log->Oldest()) {
-    TruncateInBackground();
-  }
+  MaintainInBackground(PastAttempt(end) >
+                       std::max(_max_log_bytes.load(std::memory_order_relaxed),
+                                _log->SnapshotBytes()));
 }
 
-void Transactions::SettleLog() {
+bool Transactions::SettleLog() {
   if (!_log) {
-    return;
+    return true;
   }
-  const auto covered =
-    std::max(_log->Covered(), _refused_at.load(std::memory_order_relaxed));
   const auto end = _log->End();
-  if (end > covered && end - covered >= _log->SnapshotBytes()) {
-    TruncateInBackground();
+  if (CommitEnd(LastCommit()).value_or(Log::Position{}).file_bytes !=
+      end.file_bytes) {
+    return false;
   }
+  const auto size = PastAttempt(end);
+  return MaintainInBackground(size != 0 && size >= _log->SnapshotBytes());
 }
 
-void Transactions::TruncateInBackground() {
-  if (_truncating.exchange(true, std::memory_order_acq_rel)) {
-    return;
+bool Transactions::MaintainInBackground(bool snapshot) {
+  if (!snapshot) {
+    return true;
+  }
+  SDB_ASSERT(_log);
+  if (_checkpoints.IsClosed() ||
+      _truncating.exchange(true, std::memory_order_acq_rel)) {
+    return false;
   }
   irs::AsyncRuntime::Get()
     .Run([this] {
       absl::Cleanup done = [this] {
         _truncating.store(false, std::memory_order_release);
       };
+      std::string failure;
       try {
-        if (const auto status = TruncateLog(); !status.ok()) {
-          SDB_WARN(GENERAL, "WAL truncation failed: ", status.message());
-        }
+        failure = TruncateLog().message();
       } catch (const std::exception& e) {
-        SDB_WARN(GENERAL,
-                 "WAL truncation failed: ", duckdb::ErrorData{e}.RawMessage());
+        failure = duckdb::ErrorData{e}.RawMessage();
       }
+      const bool failed = !failure.empty();
+      if (failed && !_maintenance_failed) {
+        SDB_WARN(GENERAL,
+                 "could not write a snapshot, so the WAL and the files the "
+                 "last snapshot names stay until one succeeds: ",
+                 failure);
+      }
+      _maintenance_failed = failed;
+      SDB_PARK_ONCE_ON_FAILURE("pause_after_log_maintenance");
     })
     .Detach();
+  return true;
 }
 
 absl::Status Transactions::TruncateLog(duckdb::ClientContext* context) {
@@ -825,12 +849,12 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_log_truncate_before_cover");
   std::vector<search::TableSnapshot> tables;
-  const auto captured = Capture(*this, tables, !pinned, context);
+  auto captured = Capture(*this, tables, !pinned, context);
   if (!captured.ok()) {
-    _refused_at.store(_log->End(), std::memory_order_relaxed);
+    _refused_size.store(Log::SizeAt(_log->End()), std::memory_order_relaxed);
     return captured.status();
   }
-  const auto& checkpoint = *captured;
+  auto& checkpoint = *captured;
   if (!checkpoint) {
     return absl::OkStatus();
   }
@@ -842,6 +866,8 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   if (pinned) {
     (*pinned)(checkpoint->file_ids);
   }
+  RetryRemovals();
+  RemoveParked(Pins::Get().ReplaceSnapshot(std::move(checkpoint->files)));
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
   _log->DropCovered();
@@ -885,19 +911,24 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
   }
   auto& checkpoint = **captured;
   checkpoint.covered = std::max(checkpoint.covered, _log->End());
-  _log->Sync(checkpoint.covered);
+  _log->Sync(checkpoint.covered.lsn);
   return std::move(checkpoint);
 }
 
-bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
+bool Transactions::WriteFinalCheckpoint(Checkpoint final) {
   absl::MutexLock round{&_truncate_mutex};
-  const bool clean = tidy && _log->End() == final.covered;
+  RetryRemovals();
+  const bool clean = StorageTidy() && _log->End() == final.covered;
   if (!final.unchanged) {
+    if (clean) {
+      _log->Append(StoppedRecord(false));
+    }
     _log->WriteSnapshot(final.covered, final.oids, final.file_ids,
                         final.records, clean);
+    RemoveParked(Pins::Get().ReplaceSnapshot(std::move(final.files)));
     _log->DropCovered();
   }
-  return clean;
+  return clean && StorageTidy();
 }
 
 }  // namespace sdb::catalog

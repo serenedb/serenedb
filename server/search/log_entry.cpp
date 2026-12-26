@@ -545,10 +545,11 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
   }
 }
 
-void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
-                      duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream,
-                      duckdb::StorageVersion version) {
+uint64_t ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
+                          duckdb::BinaryDeserializer& object,
+                          duckdb::MemoryStream& stream,
+                          duckdb::StorageVersion version) {
+  irs::ChangedFiles files;
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -557,7 +558,7 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
   const auto drop_memory =
     object.ReadPropertyWithExplicitDefault<uint64_t>(101, "drop_memory", 0);
   if (!drop.empty() || drop_memory != 0) {
-    replay.Drop(drop, drop_memory);
+    replay.Drop(drop, drop_memory, files);
   }
   object.ReadOptionalList(
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -568,6 +569,7 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
           [&] { return absl::StrCat("segment ", irs::FileName(added.Id())); },
           added.version);
         replay.Add(added);
+        files.Add(added.files);
       });
     });
   RowsReader rows{context, replay, object, stream};
@@ -602,6 +604,7 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
     replay.SetManifest(FileManifest::Read(object));
   }
   object.OnOptionalPropertyEnd(has_manifest);
+  return files.Bytes();
 }
 
 }  // namespace sdb::search

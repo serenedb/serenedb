@@ -1,0 +1,252 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE tdc_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE TABLESPACE tdc_first LOCATION '${__TEST_DIR__}/tdc/first';
+
+
+statement ok
+CREATE TABLESPACE tdc_second LOCATION '${__TEST_DIR__}/tdc/second';
+
+
+statement ok
+CREATE TABLESPACE tdc_third LOCATION '${__TEST_DIR__}/tdc/third';
+
+
+statement ok
+CREATE TABLE tdc_first_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE tdc_first;
+
+
+statement ok
+CREATE TABLE tdc_second_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE tdc_second;
+
+
+statement ok
+CREATE TABLE tdc_third_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE tdc_third;
+
+
+statement ok
+INSERT INTO tdc_first_rows SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+INSERT INTO tdc_second_rows SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+INSERT INTO tdc_third_rows SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance';
+
+
+statement ok
+DROP TABLE tdc_first_rows;
+
+
+query
+SELECT count(*) > 0 AS kept FROM glob('${__TEST_DIR__}/tdc/first/segments/*');
+----
+kept
+t
+
+
+statement ok
+DROP TABLESPACE tdc_first;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_log_maintenance:parked';
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_in_first FROM glob('${__TEST_DIR__}/tdc/first/**');
+----
+left_in_first
+0
+
+
+statement ok
+DROP TABLE tdc_second_rows;
+
+
+statement ok
+DROP TABLESPACE tdc_second;
+
+
+query
+SELECT count(*) FILTER (WHERE file LIKE '%/segments/%') > 0 AS kept,
+       count(*) FILTER (WHERE file LIKE '%/OWNER') AS owners
+FROM glob('${__TEST_DIR__}/tdc/second/**');
+----
+kept	owners
+t	1
+
+
+statement ok
+SELECT pg_sleep(1);
+
+
+statement ok
+SET sdb_faults = 'pause_after_log_maintenance:release';
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_in_second FROM glob('${__TEST_DIR__}/tdc/second/**');
+----
+left_in_second
+0
+
+
+statement ok
+SET sdb_faults = 'pause_removal_midway';
+
+
+statement ok
+DROP TABLE tdc_third_rows;
+
+
+statement ok
+DROP TABLESPACE tdc_third;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_removal_midway:parked';
+
+
+query
+SELECT count(*) FILTER (WHERE file LIKE '%/segments/%') > 0 AS half_removed,
+       count(*) FILTER (WHERE file LIKE '%/OWNER') AS owners
+FROM glob('${__TEST_DIR__}/tdc/third/**');
+----
+half_removed	owners
+t	1
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS tablespaces FROM pg_tablespace WHERE starts_with(spcname, 'tdc_');
+----
+tablespaces
+0
+
+
+connection after_crash
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_in_third FROM glob('${__TEST_DIR__}/tdc/third/**');
+----
+left_in_third
+0
+
+
+connection after_crash
+statement ok
+CREATE TABLE tdc_large_snapshot (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+loop s 0 10
+
+
+connection after_crash
+statement ok
+INSERT INTO tdc_large_snapshot
+SELECT i, (SELECT string_agg(md5((i * 128 + j)::TEXT), '') FROM range(128) r(j))
+FROM range(${s} * 100, ${s} * 100 + 100) t(i);
+
+
+endloop
+
+
+connection after_crash
+statement ok
+CREATE TABLESPACE tdc_fourth LOCATION '${__TEST_DIR__}/tdc/fourth';
+
+
+connection after_crash
+statement ok
+CREATE TABLE tdc_fourth_rows (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE tdc_fourth;
+
+
+connection after_crash
+statement ok
+INSERT INTO tdc_fourth_rows SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) tdc_fourth_rows;
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+query
+SELECT size > 1000000 AS large FROM read_blob('${SDB_DATADIR}/snapshot');
+----
+large
+t
+
+
+connection after_crash
+statement ok
+DROP TABLE tdc_fourth_rows;
+
+
+connection after_crash
+query
+SELECT count(*) FILTER (WHERE file LIKE '%/segments/%') > 0 AS kept,
+       count(*) FILTER (WHERE file LIKE '%/OWNER') AS owners
+FROM glob('${__TEST_DIR__}/tdc/fourth/**');
+----
+kept	owners
+t	1
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_drop';
+
+
+connection after_crash
+statement error connection closed
+DROP TABLESPACE tdc_fourth;
+
+
+connection after_drop_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS tablespaces FROM pg_tablespace WHERE starts_with(spcname, 'tdc_');
+----
+tablespaces
+0
+
+
+connection after_drop_crash
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_in_fourth FROM glob('${__TEST_DIR__}/tdc/fourth/**');
+----
+left_in_fourth
+0

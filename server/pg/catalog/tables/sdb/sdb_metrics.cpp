@@ -85,7 +85,7 @@ struct Metric {
 
 SystemRows<Metric> LoadMetrics(duckdb::ClientContext&) {
   std::vector<Metric> rows;
-  rows.reserve(metrics::kGaugeCount + 14);
+  rows.reserve(metrics::kGaugeCount + 15);
   for (size_t i = 0; i < metrics::kGaugeCount; ++i) {
     const auto gauge = static_cast<metrics::Gauge>(i);
     rows.emplace_back(metrics::Name(gauge), metrics::Get(gauge),
@@ -100,9 +100,14 @@ SystemRows<Metric> LoadMetrics(duckdb::ClientContext&) {
       "bytes appended to the catalog wal since start");
   add("catalog_wal_size_on_disk", log ? log->Size() : 0,
       "current catalog wal file size in bytes");
-  add("catalog_wal_since_snapshot_bytes", log ? log->End() - log->Covered() : 0,
+  const auto covered = log ? log->Covered() : catalog::Log::Position{};
+  const auto end = log ? log->End() : catalog::Log::Position{};
+  add("catalog_wal_since_snapshot_bytes", end.lsn - covered.lsn,
       "bytes of the catalog wal written since its last snapshot, which a "
       "restart replays");
+  add("files_since_snapshot_bytes", end.file_bytes - covered.file_bytes,
+      "bytes of the data and index files added and dropped since the last wal "
+      "snapshot");
   add("catalog_snapshot_bytes", log ? log->SnapshotBytes() : 0,
       "size of the last snapshot of the catalog wal in bytes");
   const auto stats = irs::Runtime::Get().FileCache().GetStatistics();

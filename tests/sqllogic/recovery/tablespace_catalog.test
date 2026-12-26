@@ -105,6 +105,9 @@ t
 statement ok
 DROP TABLE cat_docs;
 
+statement ok
+CHECKPOINT;
+
 query ok retry 240 backoff 250ms
 SELECT pg_tablespace_size('cat_ts_${__DATABASE__}') AS after_drop;
 ----

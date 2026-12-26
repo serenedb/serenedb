@@ -162,6 +162,11 @@ ROLLBACK;
 
 
 connection default
+statement ok
+CHECKPOINT;
+
+
+connection default
 query ok retry 40 backoff 250ms
 SELECT rrs_re_stale() AS stale;
 ----

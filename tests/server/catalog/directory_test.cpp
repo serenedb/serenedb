@@ -26,8 +26,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
@@ -121,6 +123,62 @@ TEST_F(CatalogDirectoryTest, ARemovedStorageLeavesTheFilesOfOthers) {
   EXPECT_TRUE(Gone(store / "0000000000000007.col"));
   Drain();
   EXPECT_TRUE(std::filesystem::exists(store / "0000000000000008.col"));
+}
+
+TEST_F(CatalogDirectoryTest, AFailedRemovalIsRetriedUntilItsFilesGo) {
+  constexpr std::string_view kFails = "storage_removal_fails";
+  if (!duckdb::FaultPoints::Arm(kFails)) {
+    GTEST_SKIP() << "this build has no fault points";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  const auto path = Path("failed");
+  const auto store = StoreDirOf(path);
+  const auto owner = _root / "failed" / kOwnerFile;
+  const auto file = std::filesystem::path{store} / "0000000000000007.col";
+  {
+    const auto location = Claimed(NextTablespace(), path);
+    WriteFile(file, "rows");
+    location->Dropped();
+  }
+  Drain();
+  const bool tidy = StorageTidy();
+
+  RemoveFiles(store, {file.filename().string()});
+  Drain();
+  EXPECT_FALSE(StorageTidy());
+  RetryRemovals();
+  Drain();
+  EXPECT_FALSE(StorageTidy());
+  EXPECT_TRUE(std::filesystem::exists(file));
+  EXPECT_TRUE(std::filesystem::exists(owner));
+
+  duckdb::FaultPoints::Disarm(kFails);
+  RetryRemovals();
+  Drain();
+  EXPECT_EQ(StorageTidy(), tidy);
+  EXPECT_FALSE(std::filesystem::exists(file));
+  EXPECT_FALSE(std::filesystem::exists(owner));
+}
+
+TEST_F(CatalogDirectoryTest, WorkThatEndedUntidyStaysSoAfterARetry) {
+  EXPECT_EXIT(
+    {
+      const bool tidy = StorageTidy();
+      BeginStorageWork();
+      EndStorageWork(false);
+      RetryRemovals();
+      ::_exit(tidy && !StorageTidy() ? EXIT_SUCCESS : EXIT_FAILURE);
+    },
+    ::testing::ExitedWithCode(EXIT_SUCCESS), "");
+}
+
+TEST_F(CatalogDirectoryTest, StorageIsNotTidyWhileWorkIsOpen) {
+  Drain();
+  const bool tidy = StorageTidy();
+  BeginStorageWork();
+  EXPECT_FALSE(StorageTidy());
+  EndStorageWork(true);
+  EXPECT_EQ(StorageTidy(), tidy);
 }
 
 TEST_F(CatalogDirectoryTest, AStoreDirectoryOnAnObjectStore) {
@@ -238,8 +296,9 @@ TEST_F(CatalogDirectoryTest, ALocationWithFilesIsReleasedOnceTheyAreGone) {
   std::vector<std::string> stores;
   EXPECT_TRUE(AddDroppedStores(stores));
   EXPECT_TRUE(absl::c_linear_search(stores, StoreDirOf(path)));
+  EXPECT_FALSE(ReleaseDroppedLocations());
   std::filesystem::remove(file);
-  ReleaseDroppedLocations();
+  EXPECT_TRUE(ReleaseDroppedLocations());
   EXPECT_FALSE(std::filesystem::exists(owner));
   EXPECT_FALSE(absl::c_any_of(UnreleasedLocations(), [&](const auto& location) {
     return location.tablespace == tablespace;

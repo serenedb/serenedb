@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +71,10 @@ void RequireStoreDir(const std::string& store);
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
 void RemoveStorage(absl::AnyInvocable<bool()> remove);
+bool TryRemoveFiles(const std::string& store,
+                    std::span<const std::string> files);
+void RemoveFiles(std::string store, std::vector<std::string> files);
+void RetryRemovals();
 
 class LocationUse final {
  public:
@@ -110,7 +115,7 @@ std::string NormalizeLocation(std::string_view location);
 void AwaitRelease(UnreleasedLocation location);
 std::vector<UnreleasedLocation> UnreleasedLocations();
 bool AddDroppedStores(std::vector<std::string>& stores);
-void ReleaseDroppedLocations();
+bool ReleaseDroppedLocations();
 
 inline constexpr size_t kLocationOwnerBytes = UniqueId::kBytes + sizeof(Oid);
 

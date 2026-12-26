@@ -131,9 +131,9 @@ uint64_t Counter::Block(uint64_t cache) const {
 Counter::Logged Counter::Reserve(Log& log, CounterValue value) {
   const CounterState state{.counter = _oid, .value = value};
   Logged logged{.record = CountersRecord({&state, 1})};
-  logged.range = log.Reserve(logged.record.PayloadBytes());
+  logged.range = log.Reserve(logged.record.PayloadBytes(), 0);
   _reserved = value;
-  _place = logged.range.end;
+  _place = logged.range.end.lsn;
   return logged;
 }
 
@@ -193,7 +193,7 @@ Lsn Counter::Set(const Object& sequence, CounterValue value) {
     return 0;
   }
   log->Write(logged->range, logged->record);
-  return logged->range.end;
+  return logged->range.end.lsn;
 }
 
 void Counter::Commit(Lsn place) noexcept {

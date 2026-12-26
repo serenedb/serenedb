@@ -1,0 +1,104 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE acw_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE TABLE acw_held (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE acw_merged (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO acw_merged SELECT i, md5(i::TEXT) FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acw_merged;
+
+
+statement ok
+INSERT INTO acw_merged SELECT i, md5(i::TEXT) FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) acw_merged;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET GLOBAL max_wal_size = '1KB';
+
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate';
+
+
+connection committer
+statement async ok
+INSERT INTO acw_held VALUES (1);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_in_gate:parked';
+
+
+connection starter
+statement async ok
+SELECT pg_backup_start('acw');
+
+
+query ok retry 40 backoff 250ms
+SELECT phase FROM pg_stat_progress_basebackup;
+----
+phase
+waiting for in-flight commits
+
+
+statement ok
+VACUUM (COMPACT_TABLE) acw_merged;
+
+
+query
+SELECT value > (SELECT value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes') AS over_the_limit
+FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+----
+over_the_limit
+t
+
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate:release';
+
+
+wait
+
+
+query
+SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes';
+----
+value
+0
+
+
+connection starter
+statement ok
+SELECT pg_backup_stop();
+
+
+query
+SELECT (SELECT count(*) FROM acw_held) AS held, count(*) AS n, sum(id) AS ids FROM acw_merged;
+----
+held	n	ids
+1	2000	1999000
+
+
+statement ok
+RESET GLOBAL max_wal_size;

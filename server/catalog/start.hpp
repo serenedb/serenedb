@@ -45,6 +45,7 @@ struct CatalogStart {
 void StartCatalog(const CatalogStart& start);
 void LogStop();
 void HandOver();
+void FinishRemovals() noexcept;
 
 ObjectPtr MakePublicSchema(Oid oid, const Header& database);
 

@@ -62,6 +62,7 @@
 #include "catalog/transactions.hpp"
 #include "network/credentials.hpp"
 #include "search/store.hpp"
+#include "search/task.hpp"
 #include "search/wal_recovery.hpp"
 
 namespace sdb::catalog {
@@ -403,9 +404,14 @@ void DisableSubscriptions(Log& log, LogContents& contents) {
   }
 }
 
+struct ListedFile {
+  std::string name;
+  uint64_t segment = 0;
+};
+
 struct StoreListing {
   std::string directory;
-  std::vector<std::string> files;
+  std::vector<ListedFile> files;
   uint64_t top_segment = 0;
 };
 
@@ -422,7 +428,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
           if (!duckdb::FileSystem::IsDirectory(info) &&
               irs::ParseSegmentId(info.path, id)) {
             listing.top_segment = std::max(listing.top_segment, id);
-            listing.files.push_back(std::move(info.path));
+            listing.files.emplace_back(std::move(info.path), id);
           }
         },
         nullptr, {.strict = true});
@@ -482,11 +488,12 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
       }
     }
     std::vector<std::string> orphans;
-    for (const auto& file : listing.files) {
-      uint64_t id = 0;
-      if (keep.contains(file) ||
-          (irs::ParseSegmentId(file, id) &&
-           pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
+    for (const auto& [file, segment] : listing.files) {
+      if (keep.contains(file)) {
+        continue;
+      }
+      const auto kind = irs::ParseFileKind(file);
+      if (kind && pins.ParkHeld(listing.directory, segment, *kind) != 0) {
         continue;
       }
       orphans.push_back(file);
@@ -496,6 +503,51 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
       removed;
   }
   return removed;
+}
+
+struct PlacedFiles {
+  std::string directory;
+  irs::FileKinds files;
+};
+
+using FilesByTablespace = irs::containers::FlatHashMap<Oid, PlacedFiles>;
+
+FilesByTablespace ReplayedFiles(const ServerDirectory& directory,
+                                const LogContents& contents) {
+  const auto find = [&](Oid oid) -> const Object& {
+    return *contents.objects.at(oid);
+  };
+  FilesByTablespace files;
+  for (const auto& [oid, rows] : contents.rows) {
+    const auto tablespace = TablespaceOf(find, find(oid));
+    const bool builtin = IsBuiltin(tablespace);
+    const auto [it, added] = files.try_emplace(builtin ? Oid{0} : tablespace);
+    auto& placed = it->second;
+    if (added) {
+      placed.directory =
+        builtin
+          ? directory.StoreDir()
+          : StoreDirOf(find(tablespace).As<TablespaceDefinition>().location);
+    }
+    for (const auto& [_, segment] : rows.Segments()) {
+      irs::AddFileKinds(segment.logged.files, placed.files);
+    }
+  }
+  return files;
+}
+
+void ParkUnused(const FilesByTablespace& snapshot, FilesByTablespace used) {
+  auto& pins = Pins::Get();
+  for (const auto& [tablespace, placed] : snapshot) {
+    auto& in_use = used[tablespace].files;
+    for (const auto& [id, kinds] : placed.files) {
+      if (const auto unused = static_cast<uint8_t>(kinds & ~in_use[id]);
+          unused != 0) {
+        irs::ReserveSegmentId(*SegmentIds(), id);
+        pins.ParkHeld(placed.directory, id, unused);
+      }
+    }
+  }
 }
 
 void ClaimLocation(const ServerDirectory& directory, const Location& location,
@@ -574,10 +626,21 @@ void StartCatalog(const CatalogStart& start) {
   duckdb::Connection connection;
   auto& context = *connection.context;
   auto log = std::make_unique<Log>(fs, directory.wal, directory.SnapshotPath());
+  FilesByTablespace snapshot_files;
   const auto replayed = log->Replay(
     [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
-      ReadRecord(context, contents, payload, version);
-      return contents.stopped;
+      const auto file_bytes = ReadRecord(context, contents, payload, version);
+      return Log::Applied{.closes = contents.stopped, .file_bytes = file_bytes};
+    },
+    [&] {
+      snapshot_files = ReplayedFiles(directory, contents);
+      irs::FileKinds named;
+      for (const auto& [_, placed] : snapshot_files) {
+        for (const auto& [id, kinds] : placed.files) {
+          named[id] |= kinds;
+        }
+      }
+      Pins::Get().ReplaceSnapshot(std::move(named));
     });
   contents.oids = std::max(contents.oids, replayed.oids);
   const bool stopped = contents.stopped || replayed.clean;
@@ -605,6 +668,9 @@ void StartCatalog(const CatalogStart& start) {
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "cannot read the backups of '", directory.directory,
               "': ", duckdb::ErrorData{e}.RawMessage());
+  }
+  if (clean) {
+    ParkUnused(snapshot_files, ReplayedFiles(directory, contents));
   }
 
   const auto version = VersionOf(contents);
@@ -644,13 +710,16 @@ void StartCatalog(const CatalogStart& start) {
   if (sweep) {
     tidy = RemoveOrphans(listings, paths) && tidy;
   }
-  ReleaseDroppedLocations();
+  if (!ReleaseDroppedLocations()) {
+    search::RequestSnapshot();
+  }
   EndStorageWork(tidy);
   search::PreloadLocalSegments(stores);
 }
 
 void LogStop() {
-  if (auto* log = Transactions::Get().GetLog(); log && StorageTidy()) {
+  if (auto* log = Transactions::Get().GetLog();
+      log && StorageTidy() && !Pins::Get().ParkedForUnstored()) {
     log->Append(StoppedRecord(true));
   }
 }
@@ -658,10 +727,27 @@ void LogStop() {
 void HandOver() {
   auto& transactions = Transactions::Get();
   const auto& directory = transactions.Directory();
-  if (directory.Remote()) {
-    auto& fs = StorageFileSystem();
-    fs.TryRemoveFile(fs.JoinPath(directory.directory, kOwnerFile));
-    transactions.GetLog()->Clear();
+  if (!directory.Remote()) {
+    LogStop();
+    return;
+  }
+  auto& fs = StorageFileSystem();
+  fs.TryRemoveFile(fs.JoinPath(directory.directory, kOwnerFile));
+  transactions.GetLog()->Clear();
+}
+
+void FinishRemovals() noexcept {
+  std::string failure;
+  try {
+    RetryRemovals();
+    if (!ReleaseDroppedLocations()) {
+      failure = Transactions::Get().TruncateLog().message();
+    }
+  } catch (const std::exception& e) {
+    failure = duckdb::ErrorData{e}.RawMessage();
+  }
+  if (!failure.empty()) {
+    SDB_WARN(GENERAL, "the checkpoint of the stop failed: ", failure);
   }
 }
 
@@ -701,6 +787,7 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
                       ->As<DatabaseDefinition>()
                       .tablespace;
   const auto path = directory.StoreDir();
+  const auto find = [&](Oid of) -> const Object& { return *version->Find(of); };
   std::vector<std::shared_ptr<search::Store>> stores;
   for (auto& [oid, object] : contents.objects) {
     if (!HasStore(*version, *object)) {
@@ -710,7 +797,7 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
       }
       continue;
     }
-    if (const auto tablespace = TablespaceOf(*version, *object);
+    if (const auto tablespace = TablespaceOf(find, *object);
         tablespace != home && !IsBuiltin(tablespace)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

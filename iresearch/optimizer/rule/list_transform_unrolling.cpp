@@ -19,7 +19,6 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
@@ -42,21 +41,9 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 
 }  // namespace
 
-ListTransformUnrollingRule::ListTransformUnrollingRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kFunctions[]{
-    "list_transform", "array_transform", "list_apply", "array_apply", "apply"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
-  func->policy = SetMatcher::Policy::SOME;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& transform = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = transform.GetChildrenMutable();
   if (children[0]->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -88,15 +75,15 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
       arguments.push_back(std::make_unique<BoundConstantExpression>(
         Value::BIGINT(NumericCast<int64_t>(i + 1))));
     }
-    auto invoke = BindBuiltinScalarFunction(GetContext(), InvokeFun::Name,
+    auto invoke = BindBuiltinScalarFunction(rewriter.context, InvokeFun::Name,
                                             std::move(arguments));
     for (idx_t extra = 2; extra < children.size(); extra++) {
       invoke->GetChildrenMutable().push_back(children[extra]->Copy());
     }
     results.push_back(std::move(invoke));
   }
-  auto result =
-    BindBuiltinScalarFunction(GetContext(), "list_value", std::move(results));
+  auto result = BindBuiltinScalarFunction(rewriter.context, "list_value",
+                                          std::move(results));
   D_ASSERT(result->GetReturnType() == transform.GetReturnType());
   return std::move(result);
 }

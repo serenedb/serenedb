@@ -507,14 +507,12 @@ std::span<const Object* const> ExpressionBinder::RoutinesToCall(
     return routines;
   }
   const auto otherwise = found.BeforeBuiltin();
+  const auto& arguments = function.GetArguments();
   std::vector<LogicalType> types;
-  types.reserve(function.GetArguments().size());
+  types.reserve(arguments.size());
   ExpressionBinder probe(binder, context);
   probe.lambda_bindings = lambda_bindings;
-  for (auto& argument : function.GetArguments()) {
-    if (argument.HasName()) {
-      return otherwise;
-    }
+  for (auto& argument : arguments) {
     auto copy = argument.GetExpression().Copy();
     const auto correlated_columns = binder.correlated_columns;
     auto bound = probe.BindMacroArgumentType(copy, depth + 1);
@@ -524,17 +522,23 @@ std::span<const Object* const> ExpressionBinder::RoutinesToCall(
     }
     types.push_back(GetExpressionReturnType(*bound.expression));
   }
-  const auto routine_cost = CostOf(routines, types);
+  const WrittenArguments written{arguments};
+  const auto routine_cost = CostOf(routines, written, types);
   if (!routine_cost.IsValid()) {
     return {};
   }
-  const auto builtin_cost = LowestCost(*builtin, ArgumentTypesOf(types));
+  auto given = ArgumentTypesOf(types);
+  for (idx_t i = 0; i < arguments.size(); i++) {
+    given[i].name = arguments[i].GetName();
+  }
+  const auto builtin_cost = LowestCost(*builtin, given);
   const auto beside = absl::c_find_if(otherwise, [&](const Object* routine) {
     return routine->header.parent == builtin->header.parent;
   });
   const bool takes_call =
     routine_cost.GetIndex() < builtin_cost ||
-    KeepsCall(CostOf({otherwise.begin(), beside}, types), builtin_cost);
+    KeepsCall(CostOf({otherwise.begin(), beside}, written, types),
+              builtin_cost);
   return takes_call ? std::span<const Object* const>{routines}
                     : std::span<const Object* const>{};
 }

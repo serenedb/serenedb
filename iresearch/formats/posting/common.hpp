@@ -167,7 +167,7 @@ inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
   }
   return meta.docs_count > doc_limits::kBlockSize
            ? meta.index
-           : duckdb::PageResidency::PAGE_SIZE;
+           : duckdb::PageResidency::kPageSize;
 }
 
 inline uint64_t PosExtent(const PostingPositions& positions,
@@ -187,7 +187,7 @@ inline uint64_t PayExtent(const PostingPositions& positions,
 inline void PrefetchDocs(const duckdb::InputFile& file,
                          const PostingMeta& meta) noexcept {
   if (const auto extent = DocExtent(meta);
-      extent > duckdb::PageResidency::PAGE_SIZE) {
+      extent > duckdb::PageResidency::kPageSize) {
     file.Hint(meta.doc_start, std::min(extent, duckdb::InputFile::MAX_HINTED));
   }
 }

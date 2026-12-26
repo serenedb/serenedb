@@ -48,6 +48,8 @@ Only one backup runs at a time. A second `pg_backup_start` fails with `a backup 
 2. Write the `labelfile` text as the file `backup_label` in the top level of that directory.
 3. Start the server on it.
 
+With [`--wal_directory`](../reference/cli/serened.mdx), give the restored server a WAL directory of its own. The one of the server that the backup is from is refused, since it may hold commits that are newer than the backup. To restore over it and lose them, start with `--abandon_wal=<id>`, the id that the refusal prints.
+
 At startup the server sees `backup_label`, brings the copy to the state it had when `pg_backup_start` returned, and renames the label to `backup_label.old`: it starts from the snapshot the backup kept, drops the WAL that the copy holds, and removes the segment files that snapshot does not use. If the server stops while doing so, start it again: the restore resumes. A copy without the snapshot the label names is refused.
 
 <DocCallout type="attention">

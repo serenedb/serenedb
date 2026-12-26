@@ -1,0 +1,60 @@
+# A default, or the expression of a generated column, that nothing converts to the
+# type of its column is refused by the statement that writes it.
+
+statement ok
+CREATE SEQUENCE doa_s;
+
+statement error column "d" is of type date but default expression is of type bigint
+CREATE TABLE doa_t (d DATE DEFAULT nextval('doa_s'));
+
+statement error column "d" is of type date but default expression is of type integer
+CREATE TABLE doa_t (n INT, d DATE GENERATED ALWAYS AS (n) STORED);
+
+statement error column "doa_d" is of type date but default expression is of type integer
+CREATE DOMAIN doa_d AS DATE DEFAULT 5;
+
+statement ok
+CREATE TABLE doa_t (d DATE DEFAULT '2020-01-01', n INT DEFAULT 1.5, t TEXT DEFAULT 5, l INT[] DEFAULT '{1,2}', e TIMESTAMPTZ DEFAULT NULL);
+
+statement error column "d" is of type date but default expression is of type bigint
+ALTER TABLE doa_t ALTER COLUMN d SET DEFAULT nextval('doa_s');
+
+statement error column "x" is of type date but default expression is of type double precision
+ALTER TABLE doa_t ADD COLUMN x DATE DEFAULT random();
+
+statement ok
+INSERT INTO doa_t DEFAULT VALUES;
+
+query
+SELECT * FROM doa_t;
+----
+d	n	t	l	e
+2020-01-01	2	5	{1,2}	NULL
+
+# Another type for the column asks the same of the default it has.
+statement ok
+CREATE TABLE doa_a (id SERIAL, r INT DEFAULT (random() * 10)::INT, c INT DEFAULT 5);
+
+statement error default for column "id" cannot be cast automatically to type date
+ALTER TABLE doa_a ALTER COLUMN id TYPE DATE USING DATE '2020-01-01';
+
+statement error default for column "r" cannot be cast automatically to type date
+ALTER TABLE doa_a ALTER COLUMN r TYPE DATE USING DATE '2020-01-01';
+
+statement error default for column "c" cannot be cast automatically to type date
+ALTER TABLE doa_a ALTER COLUMN c TYPE DATE USING DATE '2020-01-01';
+
+statement ok
+ALTER TABLE doa_a ALTER COLUMN r TYPE NUMERIC;
+
+statement ok
+ALTER TABLE doa_a ALTER COLUMN c TYPE TEXT;
+
+statement ok
+INSERT INTO doa_a DEFAULT VALUES;
+
+query
+SELECT id, r BETWEEN 0 AND 10 AS r, c FROM doa_a;
+----
+id	r	c
+1	t	5

@@ -203,7 +203,7 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | Mapping type | Accepts |
 |---|---|
 | `text`, `keyword` | strings |
-| `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
+| `long`, `integer` | numbers and numeric strings such as `"42"`, `"+42"` or `"007"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"` and `"false"` |
 | `date` | ISO 8601 strings (an offset is converted to UTC) and epoch milliseconds as a JSON number |

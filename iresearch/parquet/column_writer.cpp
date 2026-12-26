@@ -411,9 +411,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   }
 
   if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY) {
-    auto is_list = type.id() == LogicalTypeId::LIST;
-    auto& child_type =
-      is_list ? ListType::GetChildType(type) : ArrayType::GetChildType(type);
+    auto& child_type = ListOrArrayChildType(type);
 
     path_in_schema.push_back("list");
     auto child_writer = CreateWriterRecursive(
@@ -426,7 +424,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       list_column.field_id = field_id->field_id;
     }
 
-    if (is_list) {
+    if (type.id() == LogicalTypeId::LIST) {
       return std::make_unique<ListColumnWriter>(writer, std::move(list_column),
                                                 path_in_schema,
                                                 std::move(child_writer));

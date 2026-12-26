@@ -97,9 +97,6 @@ struct OwnType {
 
 OwnType FindOwnType(const Session& session, uint64_t oid);
 
-std::string ArrayTypeName(const catalog::CatalogVersion& version,
-                          const catalog::Object& element);
-
 class ArrayTypeNames final {
  public:
   SystemText Of(const catalog::CatalogVersion& version,

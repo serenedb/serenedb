@@ -23,10 +23,12 @@ struct SelectionVector;
 class Vector;
 class Value;
 
-struct ListStats {
+template<typename TYPE>
+struct ElementStats {
   static void Construct(BaseStatistics& stats);
   static BaseStatistics CreateUnknown(LogicalType type);
   static BaseStatistics CreateEmpty(LogicalType type);
+  static BaseStatistics FromConstant(const Value& input);
 
   static const BaseStatistics& GetChildStats(const BaseStatistics& stats);
   static BaseStatistics& GetChildStats(BaseStatistics& stats);
@@ -41,6 +43,9 @@ struct ListStats {
   static void Merge(BaseStatistics& stats, const BaseStatistics& other,
                     StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
   static void Copy(BaseStatistics& stats, const BaseStatistics& other);
+};
+
+struct ListStats : ElementStats<ListType> {
   static void Verify(const BaseStatistics& stats, const Vector& vector,
                      const SelectionVector& sel, idx_t count);
 };

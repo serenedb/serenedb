@@ -49,7 +49,7 @@ using namespace sdb;
 using namespace sdb::connector;
 using test::IndexOf;
 
-using Row = std::pair<uint64_t, int64_t>;
+using Row = FileRow;
 using Doc = std::pair<uint64_t, irs::doc_id_t>;
 
 constexpr uint32_t kRowGroupSize = 4;
@@ -85,9 +85,9 @@ class ReindexRemovesTest : public ::testing::Test {
     auto* row_numbers = duckdb::FlatVector::GetDataMutable<int64_t>(halves[1]);
     std::vector<int64_t> values;
     for (size_t i = 0; i != rows.size(); ++i) {
-      files[i] = rows[i].first;
-      row_numbers[i] = rows[i].second;
-      values.emplace_back(rows[i].second);
+      files[i] = rows[i].file;
+      row_numbers[i] = rows[i].row;
+      values.emplace_back(rows[i].row);
     }
     auto session = _dir.Session(_options);
     test::WriteValues(session, values, &key, search::PkColumnKind::Has);

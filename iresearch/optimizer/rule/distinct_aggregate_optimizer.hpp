@@ -16,30 +16,42 @@
 
 namespace duckdb {
 
-class DistinctAggregateOptimizer : public Rule {
+class DistinctAggregateOptimizer final : public Rule {
  public:
-  explicit DistinctAggregateOptimizer(ExpressionRewriter& rewriter);
+  constexpr DistinctAggregateOptimizer() : Rule{kPattern} {}
 
   static std::unique_ptr<Expression> Apply(ClientContext& context,
                                            BoundAggregateExpression& aggr,
                                            bool& changes_made);
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_AGGREGATE),
+  };
 };
 
-class DistinctWindowedOptimizer : public Rule {
+class DistinctWindowedOptimizer final : public Rule {
  public:
-  explicit DistinctWindowedOptimizer(ExpressionRewriter& rewriter);
+  constexpr DistinctWindowedOptimizer() : Rule{kPattern} {}
 
   static std::unique_ptr<Expression> Apply(ClientContext& context,
                                            BoundWindowExpression& wexpr,
                                            bool& changes_made);
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_WINDOW),
+  };
 };
 
 }  // namespace duckdb

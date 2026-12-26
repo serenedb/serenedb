@@ -564,11 +564,10 @@ static std::unique_ptr<BaseStatistics> TryBuildShreddingStats(
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY: {
       const bool is_list = type.id() == LogicalTypeId::LIST;
-      auto& child_type =
-        is_list ? ListType::GetChildType(type) : ArrayType::GetChildType(type);
       auto& input_child = is_list ? ListStats::GetChildStats(input)
                                   : ArrayStats::GetChildStats(input);
-      auto child_result = TryBuildShreddingStats(child_type, input_child);
+      auto child_result =
+        TryBuildShreddingStats(ListOrArrayChildType(type), input_child);
       if (!child_result) {
         return nullptr;
       }

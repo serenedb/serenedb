@@ -14,6 +14,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <iresearch/spatial/util/function_builder.hpp>
+#include <optional>
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -24,7 +25,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -105,6 +105,12 @@ enum class FileBlockType {
   Data,
 };
 
+enum class ElementType : uint8_t {
+  NODE,
+  WAY,
+  RELATION,
+};
+
 struct OsmBlob {
   FileBlockType type;
   AllocatedData data;
@@ -136,12 +142,14 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext& context, OsmBlob& blob,
   // TODO: For now we assume they are all zlib compressed
   reader.Next(2);
   auto blob_uncompressed_size = reader.ReadInt32();
-  if (blob_uncompressed_size < 0) {
+  reader.Next(3);
+  auto view = reader.ReadView();
+  if (blob_uncompressed_size <= 0 ||
+      static_cast<idx_t>(blob_uncompressed_size) >
+        MaxUncompressedLength(BlockCodec::ZLIB, view.size())) {
     throw ParserException("Invalid uncompressed size %d in Blob",
                           blob_uncompressed_size);
   }
-  reader.Next(3);
-  auto view = reader.ReadView();
 
   auto uncompressed_handle =
     buffer_manager.GetBufferAllocator().Allocate(blob_uncompressed_size);
@@ -194,8 +202,6 @@ class GlobalState final : public GlobalTableFunctionState {
       return nullptr;
     }
 
-    auto& buffer_manager = BufferManager::GetBufferManager(context);
-
     // The format is a repeating sequence of:
     //    int4: length of the BlobHeader message in network byte order
     //    serialized BlobHeader message
@@ -209,16 +215,8 @@ class GlobalState final : public GlobalTableFunctionState {
     const auto header_length =
       static_cast<int32_t>(absl::big_endian::Load32(header_length_be));
 
-    // Sanity check
-    if (offset + header_length > file_size) {
-      throw ParserException("Unexpected end of file when reading BlobHeader");
-    }
-
     // Read the BlobHeader
-    auto header_buffer =
-      buffer_manager.GetBufferAllocator().Allocate(header_length);
-    handle->Read(header_buffer.get(), header_length, offset);
-    offset += header_length;
+    auto header_buffer = ReadPart(context, header_length, "BlobHeader");
 
     ProtobufReader reader(char_ptr_cast(header_buffer.get()), header_length);
 
@@ -237,21 +235,28 @@ class GlobalState final : public GlobalTableFunctionState {
     reader.Next(3);
     auto blob_length = reader.ReadInt32();  // size of the next blob
 
-    // Sanity check
-    if (offset + blob_length > file_size) {
-      throw ParserException("Unexpected end of file when reading Blob");
-    }
-
     // Read the Blob
-    auto blob_buffer =
-      buffer_manager.GetBufferAllocator().Allocate(blob_length);
-    handle->Read(blob_buffer.get(), blob_length, offset);
-    offset += blob_length;
+    auto blob_buffer = ReadPart(context, blob_length, "Blob");
 
     bytes_read = offset;
 
     return std::make_unique<OsmBlob>(type, std::move(blob_buffer), blob_length,
                                      blob_index++);
+  }
+
+ private:
+  AllocatedData ReadPart(ClientContext& context, int32_t length,
+                         const char* part) {
+    const auto size = static_cast<idx_t>(length);
+    if (length <= 0 || size > file_size - offset) {
+      throw ParserException("Unexpected end of file when reading %s", part);
+    }
+    auto data =
+      BufferManager::GetBufferManager(context).GetBufferAllocator().Allocate(
+        size);
+    handle->Read(data.get(), size, offset);
+    offset += size;
+    return data;
   }
 };
 
@@ -273,7 +278,7 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
 
   // Read the first blob to get the header
   auto blob = global_state->GetNextBlob(context);
-  if (blob->type != FileBlockType::Header) {
+  if (!blob || blob->type != FileBlockType::Header) {
     throw ParserException("First blob in file is not a header");
   }
 
@@ -404,18 +409,108 @@ struct LocalState final : LocalTableFunctionState {
     return false;
   }
 
+  const std::string& String(uint32_t index) const {
+    if (index >= string_table.size()) {
+      throw ParserException("An OSM block uses string %d of a table of %d",
+                            index, string_table.size());
+    }
+    return string_table[index];
+  }
+
+  double Degrees(int64_t offset, int64_t value) const {
+    return 0.000000001 *
+           (static_cast<double>(offset) +
+            static_cast<double>(granularity) * static_cast<double>(value));
+  }
+
+  static void DecodeDeltas(const ProtobufReader::PackedSint64& deltas,
+                           int64_t* values) {
+    uint64_t value = 0;
+    for (const auto delta : deltas) {
+      value += static_cast<uint64_t>(delta);
+      *values++ = static_cast<int64_t>(value);
+    }
+  }
+
+  static void ReadDeltas(ProtobufReader& reader, std::vector<int64_t>& values) {
+    const auto deltas = reader.ReadPackedSint64();
+    values.resize(deltas.size());
+    DecodeDeltas(deltas, values.data());
+  }
+
+  static idx_t AppendList(Vector& list, idx_t row, idx_t count) {
+    const auto offset = ListVector::GetListSize(list);
+    ListVector::Reserve(list, offset + count);
+    ListVector::SetListSize(list, offset + count);
+    FlatVector::GetDataMutable<list_entry_t>(list)[row] = {offset, count};
+    return offset;
+  }
+
+  static void WriteId(DataChunk& output, idx_t row, ElementType type,
+                      std::optional<int64_t> id) {
+    if (!id) {
+      throw ParserException("An OSM element has no id");
+    }
+    FlatVector::GetDataMutable<uint8_t>(output.data[0])[row] =
+      static_cast<uint8_t>(type);
+    FlatVector::GetDataMutable<int64_t>(output.data[1])[row] = *id;
+  }
+
+  void WriteTag(Vector& tags, idx_t position, uint32_t key,
+                uint32_t value) const {
+    auto& keys = MapVector::GetKeys(tags);
+    auto& values = MapVector::GetValues(tags);
+    FlatVector::GetDataMutable<string_t>(keys)[position] =
+      StringVector::AddString(keys, String(key));
+    FlatVector::GetDataMutable<string_t>(values)[position] =
+      StringVector::AddString(values, String(value));
+  }
+
+  void WriteTags(Vector& tags, idx_t row,
+                 const ProtobufReader::PackedUint32& keys,
+                 const ProtobufReader::PackedUint32& values) const {
+    const auto count = keys.size();
+    if (count != values.size()) {
+      throw ParserException("An OSM element has %d tag keys and %d tag values",
+                            count, values.size());
+    }
+    if (count == 0) {
+      FlatVector::SetNull(tags, row, true);
+      return;
+    }
+    auto position = AppendList(tags, row, count);
+    auto value = values.begin();
+    for (const auto key : keys) {
+      WriteTag(tags, position++, key, *value);
+      ++value;
+    }
+  }
+
+  static void WriteRefs(Vector& refs, idx_t row,
+                        const ProtobufReader::PackedSint64& deltas) {
+    if (deltas.empty()) {
+      FlatVector::SetNull(refs, row, true);
+      return;
+    }
+    const auto position = AppendList(refs, row, deltas.size());
+    DecodeDeltas(deltas, FlatVector::GetDataMutable<int64_t>(
+                           ListVector::GetChildMutable(refs)) +
+                           position);
+  }
+
   void ScanNode(DataChunk& output, idx_t& index, idx_t capacity) {
     auto node = group_reader.ReadMessage();
 
+    std::optional<int64_t> id;
+    std::optional<int64_t> lat;
+    std::optional<int64_t> lon;
     ProtobufReader::PackedUint32 key_iter;
     ProtobufReader::PackedUint32 val_iter;
 
     while (node.Next()) {
       switch (node.Tag()) {
         case 1: {  // ID
-          auto id = node.ReadSint64();
-          FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 0;
-          FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
+          id = node.ReadSint64();
         } break;
         case 2: {  // Tag Keys
           key_iter = node.ReadPackedUint32();
@@ -424,46 +519,25 @@ struct LocalState final : LocalTableFunctionState {
           val_iter = node.ReadPackedUint32();
         } break;
         case 8: {  // Lat
-          auto lat = node.ReadSint64();
-          FlatVector::GetDataMutable<double>(output.data[4])[index] =
-            0.000000001 * (lat_offset + (granularity * lat));
+          lat = node.ReadSint64();
         } break;
         case 9: {  // Lon
-          auto lon = node.ReadSint64();
-          FlatVector::GetDataMutable<double>(output.data[5])[index] =
-            0.000000001 * (lon_offset + (granularity * lon));
+          lon = node.ReadSint64();
         } break;
         default:
           node.Skip();
       }
     }
-
-    // Read tags
-    if (!key_iter.empty() && !val_iter.empty()) {
-      auto tag_count = key_iter.size();
-      auto total_tags = ListVector::GetListSize(output.data[2]);
-      ListVector::Reserve(output.data[2], total_tags + tag_count);
-      ListVector::SetListSize(output.data[2], total_tags + tag_count);
-      auto& tag_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[2])[index];
-
-      tag_entry.offset = total_tags;
-      tag_entry.length = tag_count;
-
-      auto& key_vector = MapVector::GetKeys(output.data[2]);
-      auto& value_vector = MapVector::GetValues(output.data[2]);
-
-      auto keys = key_iter.begin();
-      auto vals = val_iter.begin();
-      for (idx_t i = tag_entry.offset; i < tag_entry.offset + tag_count; i++) {
-        FlatVector::GetDataMutable<string_t>(key_vector)[i] =
-          StringVector::AddString(key_vector, string_table[*keys++]);
-        FlatVector::GetDataMutable<string_t>(value_vector)[i] =
-          StringVector::AddString(value_vector, string_table[*vals++]);
-      }
-    } else {
-      FlatVector::SetNull(output.data[2], index, true);
+    if (!lat || !lon) {
+      throw ParserException("An OSM node has no coordinates");
     }
+
+    WriteId(output, index, ElementType::NODE, id);
+    WriteTags(output.data[2], index, key_iter, val_iter);
+    FlatVector::GetDataMutable<double>(output.data[4])[index] =
+      Degrees(lat_offset, *lat);
+    FlatVector::GetDataMutable<double>(output.data[5])[index] =
+      Degrees(lon_offset, *lon);
 
     // Node has no refs, ref_roles or ref_types
     FlatVector::SetNull(output.data[3], index, true);
@@ -486,31 +560,13 @@ struct LocalState final : LocalTableFunctionState {
     while (dense_nodes.Next()) {
       switch (dense_nodes.Tag()) {
         case 1: {  // ID
-          auto ids = dense_nodes.ReadPackedSint64();
-          int64_t last_id = 0;
-          irs::containers::ReserveMore(dense_node_ids, ids.size());
-          for (auto id : ids) {
-            last_id += id;
-            dense_node_ids.push_back(last_id);
-          }
+          ReadDeltas(dense_nodes, dense_node_ids);
         } break;
         case 8: {  // Lats
-          auto lats = dense_nodes.ReadPackedSint64();
-          int64_t last_lat = 0;
-          irs::containers::ReserveMore(dense_node_lats, lats.size());
-          for (auto lat : lats) {
-            last_lat += lat;
-            dense_node_lats.push_back(last_lat);
-          }
+          ReadDeltas(dense_nodes, dense_node_lats);
         } break;
         case 9: {  // Lons
-          auto lons = dense_nodes.ReadPackedSint64();
-          int64_t last_lon = 0;
-          irs::containers::ReserveMore(dense_node_lons, lons.size());
-          for (auto lon : lons) {
-            last_lon += lon;
-            dense_node_lons.push_back(last_lon);
-          }
+          ReadDeltas(dense_nodes, dense_node_lons);
         } break;
         case 10: {  // Tags
           auto tags = dense_nodes.ReadPackedUint32();
@@ -518,6 +574,9 @@ struct LocalState final : LocalTableFunctionState {
           for (auto tag : tags) {
             if (tag == 0) {
               auto len = dense_node_tags.size() - entry_offset;
+              if (len % 2 != 0) {
+                throw ParserException("An OSM node has a tag without a value");
+              }
               dense_node_tag_entries.push_back(list_entry_t{entry_offset, len});
               entry_offset = dense_node_tags.size();
             } else {
@@ -529,11 +588,24 @@ struct LocalState final : LocalTableFunctionState {
           dense_nodes.Skip();
       }
     }
+
+    const auto nodes = dense_node_ids.size();
+    if (dense_node_lats.size() != nodes || dense_node_lons.size() != nodes) {
+      throw ParserException(
+        "An OSM block has %d dense nodes, %d latitudes and %d longitudes",
+        nodes, dense_node_lats.size(), dense_node_lons.size());
+    }
+    if (!dense_node_tags.empty() && dense_node_tag_entries.size() != nodes) {
+      throw ParserException(
+        "An OSM block has %d dense nodes and the tags of %d", nodes,
+        dense_node_tag_entries.size());
+    }
   }
 
   void ScanWay(DataChunk& output, idx_t& index, idx_t capacity) {
     auto way = group_reader.ReadMessage();
 
+    std::optional<int64_t> id;
     ProtobufReader::PackedUint32 key_iter;
     ProtobufReader::PackedUint32 val_iter;
     ProtobufReader::PackedSint64 ref_iter;
@@ -541,13 +613,7 @@ struct LocalState final : LocalTableFunctionState {
     while (way.Next()) {
       switch (way.Tag()) {
         case 1: {  // ID
-          auto id = way.ReadInt64();
-          FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 1;
-          FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
-          FlatVector::SetNull(output.data[4], index, true);
-          FlatVector::SetNull(output.data[5], index, true);
-          FlatVector::SetNull(output.data[6], index, true);
-          FlatVector::SetNull(output.data[7], index, true);
+          id = way.ReadInt64();
         } break;
         case 2: {  // Tag Keys
           key_iter = way.ReadPackedUint32();
@@ -562,53 +628,14 @@ struct LocalState final : LocalTableFunctionState {
           way.Skip();
       }
     }
-    if (!key_iter.empty() && !val_iter.empty()) {
-      auto tag_count = key_iter.size();
-      auto total_tags = ListVector::GetListSize(output.data[2]);
-      ListVector::Reserve(output.data[2], total_tags + tag_count);
-      ListVector::SetListSize(output.data[2], total_tags + tag_count);
-      auto& tag_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[2])[index];
 
-      tag_entry.offset = total_tags;
-      tag_entry.length = tag_count;
-
-      auto& key_vector = MapVector::GetKeys(output.data[2]);
-      auto& value_vector = MapVector::GetValues(output.data[2]);
-
-      auto keys = key_iter.begin();
-      auto vals = val_iter.begin();
-      for (idx_t i = tag_entry.offset; i < tag_entry.offset + tag_count; i++) {
-        FlatVector::GetDataMutable<string_t>(key_vector)[i] =
-          StringVector::AddString(key_vector, string_table[*keys++]);
-        FlatVector::GetDataMutable<string_t>(value_vector)[i] =
-          StringVector::AddString(value_vector, string_table[*vals++]);
-      }
-    } else {
-      FlatVector::SetNull(output.data[2], index, true);
-    }
-
-    if (!ref_iter.empty()) {
-      auto ref_count = ref_iter.size();
-      auto total_refs = ListVector::GetListSize(output.data[3]);
-      ListVector::Reserve(output.data[3], total_refs + ref_count);
-      ListVector::SetListSize(output.data[3], total_refs + ref_count);
-      auto& ref_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[3])[index];
-      auto& ref_vector = ListVector::GetChildMutable(output.data[3]);
-      ref_entry.offset = total_refs;
-      ref_entry.length = ref_count;
-
-      auto ref_data = FlatVector::GetDataMutable<int64_t>(ref_vector);
-
-      int64_t last_ref = 0;
-      for (auto ref : ref_iter) {
-        last_ref += ref;
-        ref_data[total_refs++] = last_ref;
-      }
-    } else {
-      FlatVector::SetNull(output.data[3], index, true);
-    }
+    WriteId(output, index, ElementType::WAY, id);
+    WriteTags(output.data[2], index, key_iter, val_iter);
+    WriteRefs(output.data[3], index, ref_iter);
+    FlatVector::SetNull(output.data[4], index, true);
+    FlatVector::SetNull(output.data[5], index, true);
+    FlatVector::SetNull(output.data[6], index, true);
+    FlatVector::SetNull(output.data[7], index, true);
 
     index++;
   }
@@ -616,6 +643,7 @@ struct LocalState final : LocalTableFunctionState {
   void ScanRelation(DataChunk& output, idx_t& index, idx_t capacity) {
     auto relation = group_reader.ReadMessage();
 
+    std::optional<int64_t> id;
     ProtobufReader::PackedUint32 key_iter;
     ProtobufReader::PackedUint32 val_iter;
     ProtobufReader::PackedInt32 role_iter;
@@ -625,11 +653,7 @@ struct LocalState final : LocalTableFunctionState {
     while (relation.Next()) {
       switch (relation.Tag()) {
         case 1: {  // ID
-          auto id = relation.ReadInt64();
-          FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 2;
-          FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
-          FlatVector::SetNull(output.data[4], index, true);
-          FlatVector::SetNull(output.data[5], index, true);
+          id = relation.ReadInt64();
         } break;
         case 2: {  // Tag Keys
           key_iter = relation.ReadPackedUint32();
@@ -651,102 +675,41 @@ struct LocalState final : LocalTableFunctionState {
       }
     }
 
-    // Read tags
-    if (!key_iter.empty() && !val_iter.empty()) {
-      auto tag_count = key_iter.size();
-
-      auto total_tags = ListVector::GetListSize(output.data[2]);
-      ListVector::Reserve(output.data[2], total_tags + tag_count);
-      ListVector::SetListSize(output.data[2], total_tags + tag_count);
-      auto& tag_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[2])[index];
-
-      tag_entry.offset = total_tags;
-      tag_entry.length = tag_count;
-
-      auto& key_vector = MapVector::GetKeys(output.data[2]);
-      auto& value_vector = MapVector::GetValues(output.data[2]);
-
-      auto keys = key_iter.begin();
-      auto vals = val_iter.begin();
-      for (idx_t i = tag_entry.offset; i < tag_entry.offset + tag_count; i++) {
-        FlatVector::GetDataMutable<string_t>(key_vector)[i] =
-          StringVector::AddString(key_vector, string_table[*keys++]);
-        FlatVector::GetDataMutable<string_t>(value_vector)[i] =
-          StringVector::AddString(value_vector, string_table[*vals++]);
-      }
-    } else {
-      FlatVector::SetNull(output.data[2], index, true);
-    }
+    WriteId(output, index, ElementType::RELATION, id);
+    WriteTags(output.data[2], index, key_iter, val_iter);
+    WriteRefs(output.data[3], index, ref_iter);
+    FlatVector::SetNull(output.data[4], index, true);
+    FlatVector::SetNull(output.data[5], index, true);
 
     // Roles
     if (!role_iter.empty()) {
-      auto role_count = role_iter.size();
-
-      auto total_roles = ListVector::GetListSize(output.data[6]);
-      ListVector::Reserve(output.data[6], total_roles + role_count);
-      ListVector::SetListSize(output.data[6], total_roles + role_count);
-      auto& role_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[6])[index];
+      auto position = AppendList(output.data[6], index, role_iter.size());
       auto& role_vector = ListVector::GetChildMutable(output.data[6]);
-      role_entry.offset = total_roles;
-      role_entry.length = role_count;
-
-      auto roles = role_iter.begin();
-      for (idx_t i = role_entry.offset; i < role_entry.offset + role_count;
-           i++) {
-        auto& role_str = string_table[*roles++];
+      for (const auto role : role_iter) {
+        auto& role_str = String(static_cast<uint32_t>(role));
         if (role_str.empty()) {
-          FlatVector::SetNull(role_vector, i, true);
+          FlatVector::SetNull(role_vector, position, true);
         } else {
-          FlatVector::GetDataMutable<string_t>(role_vector)[i] =
+          FlatVector::GetDataMutable<string_t>(role_vector)[position] =
             StringVector::AddString(role_vector, role_str);
         }
+        position++;
       }
     } else {
       FlatVector::SetNull(output.data[6], index, true);
     }
 
-    // Refs
-    if (!ref_iter.empty()) {
-      auto ref_count = ref_iter.size();
-
-      auto total_refs = ListVector::GetListSize(output.data[3]);
-      ListVector::Reserve(output.data[3], total_refs + ref_count);
-      ListVector::SetListSize(output.data[3], total_refs + ref_count);
-      auto& ref_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[3])[index];
-      auto& ref_vector = ListVector::GetChildMutable(output.data[3]);
-      ref_entry.offset = total_refs;
-      ref_entry.length = ref_count;
-
-      auto ref_data = FlatVector::GetDataMutable<int64_t>(ref_vector);
-
-      int64_t last_ref = 0;
-      for (auto ref : ref_iter) {
-        last_ref += ref;
-        ref_data[total_refs++] = last_ref;
-      }
-    } else {
-      FlatVector::SetNull(output.data[3], index, true);
-    }
-
     // Types
     if (!type_iter.empty()) {
-      auto type_count = type_iter.size();
-
-      auto total_types = ListVector::GetListSize(output.data[7]);
-      ListVector::Reserve(output.data[7], total_types + type_count);
-      ListVector::SetListSize(output.data[7], total_types + type_count);
-      auto& type_entry =
-        FlatVector::GetDataMutable<list_entry_t>(output.data[7])[index];
-      auto& type_vector = ListVector::GetChildMutable(output.data[7]);
-      type_entry.offset = total_types;
-      type_entry.length = type_count;
-
-      auto type_data = FlatVector::GetDataMutable<uint8_t>(type_vector);
-      for (auto type : type_iter) {
-        type_data[total_types++] = (uint8_t)type;
+      auto position = AppendList(output.data[7], index, type_iter.size());
+      auto type_data = FlatVector::GetDataMutable<uint8_t>(
+        ListVector::GetChildMutable(output.data[7]));
+      for (const auto type : type_iter) {
+        if (type < 0 || type > static_cast<int32_t>(ElementType::RELATION)) {
+          throw ParserException(
+            "An OSM relation has a member of the unknown type %d", type);
+        }
+        type_data[position++] = static_cast<uint8_t>(type);
       }
     } else {
       FlatVector::SetNull(output.data[7], index, true);
@@ -771,13 +734,9 @@ struct LocalState final : LocalTableFunctionState {
       auto id = dense_node_ids[dense_node_index];
 
       id_data[index] = id;
-      kind_data[index] = 0;
-      lat_data[index] =
-        0.000000001 *
-        (lat_offset + (granularity * dense_node_lats[dense_node_index]));
-      lon_data[index] =
-        0.000000001 *
-        (lon_offset + (granularity * dense_node_lons[dense_node_index]));
+      kind_data[index] = static_cast<uint8_t>(ElementType::NODE);
+      lat_data[index] = Degrees(lat_offset, dense_node_lats[dense_node_index]);
+      lon_data[index] = Degrees(lon_offset, dense_node_lons[dense_node_index]);
 
       // Do we have tags in this block?
       if (!dense_node_tags.empty()) {
@@ -786,33 +745,11 @@ struct LocalState final : LocalTableFunctionState {
           // Dense nodes tags are stored as a list of key/value pairs,
           // therefore we need to divide the length by 2 to get the number of
           // tags
-          auto tag_count = entry.length / 2;
-
-          auto total_tags = ListVector::GetListSize(output.data[2]);
-          ListVector::Reserve(output.data[2], total_tags + tag_count);
-          ListVector::SetListSize(output.data[2], total_tags + tag_count);
-          auto& tag_entry =
-            FlatVector::GetDataMutable<list_entry_t>(output.data[2])[index];
-
-          tag_entry.offset = total_tags;
-          tag_entry.length = tag_count;
-
-          auto& key_vector = MapVector::GetKeys(output.data[2]);
-          auto& value_vector = MapVector::GetValues(output.data[2]);
-
-          idx_t t = entry.offset;
-          idx_t r = tag_entry.offset;
-          for (idx_t i = 0; i < tag_count; i++) {
-            auto key_id = dense_node_tags[t];
-            auto val_id = dense_node_tags[t + 1];
-
-            FlatVector::GetDataMutable<string_t>(key_vector)[r] =
-              StringVector::AddString(key_vector, string_table[key_id]);
-            FlatVector::GetDataMutable<string_t>(value_vector)[r] =
-              StringVector::AddString(value_vector, string_table[val_id]);
-
-            t += 2;
-            r += 1;
+          auto position = AppendList(output.data[2], index, entry.length / 2);
+          for (idx_t t = entry.offset; t < entry.offset + entry.length;
+               t += 2) {
+            WriteTag(output.data[2], position++, dense_node_tags[t],
+                     dense_node_tags[t + 1]);
           }
         } else {
           FlatVector::SetNull(output.data[2], index, true);

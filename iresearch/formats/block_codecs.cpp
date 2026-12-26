@@ -50,7 +50,6 @@ namespace duckdb {
 namespace {
 
 constexpr idx_t MIN_GROWN_BYTES = 64 * 1024;
-constexpr idx_t ZSTD_MAX_EXPANSION = 128 * 1024 / 4;
 constexpr idx_t DEFLATE_FLUSH_BYTES = 16;
 constexpr int GZIP_WINDOW_BITS = MAX_WBITS + 16;
 constexpr int DEFLATE_MEMORY_LEVEL = 8;
@@ -324,7 +323,7 @@ bool BlockDecompressor::Snappy(const_data_ptr_t src, idx_t src_size,
   size_t length;
   if (!snappy::GetUncompressedLength(const_char_ptr_cast(src), src_size,
                                      &length) ||
-      length > SnappyMaxUncompressedLength(src_size)) {
+      length > MaxUncompressedLength(BlockCodec::SNAPPY, src_size)) {
     error = "invalid uncompressed length";
     return false;
   }
@@ -363,7 +362,7 @@ bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output& out,
     return true;
   }
   const auto known = ZSTD_getFrameContentSize(src, src_size);
-  if (known / ZSTD_MAX_EXPANSION <= src_size) {
+  if (known <= MaxUncompressedLength(BlockCodec::ZSTD, src_size)) {
     out.Expect(std::max<idx_t>(known, 1));
   }
   return Stream(BlockCodec::ZSTD, src, src_size, out, error);

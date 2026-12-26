@@ -167,7 +167,7 @@ bool CanBeEmpty(const AvroNode& node) {
   }
 }
 
-idx_t ReadBlockCount(const AvroNode& item, const char*& pos, const char* end,
+idx_t ReadBlockCount(const AvroNode& node, const char*& pos, const char* end,
                      idx_t& bytes) {
   int64_t count = ReadLong(pos, end);
   bytes = DConstants::INVALID_INDEX;
@@ -178,7 +178,8 @@ idx_t ReadBlockCount(const AvroNode& item, const char*& pos, const char* end,
     count = -count;
     bytes = ReadLength(pos, end);
   }
-  const bool empty_items = CanBeEmpty(item);
+  const bool empty_items =
+    node.kind != AvroKind::MAP && CanBeEmpty(node.children[0]);
   if ((!empty_items && count > end - pos) ||
       (empty_items && count > MAX_EMPTY_ITEMS)) {
     ThrowData("an array or map block count exceeds its data");
@@ -191,7 +192,7 @@ void Skip(const AvroNode& node, const char*& pos, const char* end);
 void SkipBlocks(const AvroNode& node, const char*& pos, const char* end) {
   while (true) {
     idx_t bytes;
-    const idx_t count = ReadBlockCount(node.children[0], pos, end, bytes);
+    const idx_t count = ReadBlockCount(node, pos, end, bytes);
     if (count == 0) {
       return;
     }
@@ -350,7 +351,7 @@ void DecodeBlocks(const AvroNode& node, const char*& pos, const char* end,
   idx_t total = 0;
   while (true) {
     idx_t bytes;
-    const idx_t count = ReadBlockCount(node.children[0], pos, end, bytes);
+    const idx_t count = ReadBlockCount(node, pos, end, bytes);
     if (count == 0) {
       break;
     }

@@ -166,6 +166,7 @@ private:
 	void SkipSpace(bool may_idle = false);
 	bool FrameRecord(idx_t &record_end, bool may_idle);
 	bool EndArray();
+	[[gnu::noinline]] bool EndArrayAfterComma();
 	bool AfterArrayRecord(idx_t record_size);
 	void SkipArrayStart();
 	bool Parse(idx_t index, idx_t record, const char *data, idx_t size, idx_t readable);
@@ -177,7 +178,11 @@ private:
 	                              const std::vector<Vector *> &vectors);
 	JsonRecordResult ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
 	                                const std::vector<Vector *> &vectors);
-	[[gnu::noinline]] bool FindTwoSpellings(simdjson::ondemand::object &object, idx_t column_count);
+	[[gnu::noinline]] JsonRecordResult DirectRecordAgain(JsonRecordResult result, simdjson::ondemand::document &document,
+	                                                     simdjson::ondemand::object &object, const char *json, idx_t len,
+	                                                     idx_t readable, idx_t row, JsonDirectPass pass,
+	                                                     const std::vector<Vector *> &vectors);
+	bool FindTwoSpellings(simdjson::ondemand::object &object, idx_t column_count);
 	[[gnu::noinline]] JsonRecordResult CheckedFields(simdjson::ondemand::document &document,
 	                                                 simdjson::ondemand::object &object, const char *json, idx_t len,
 	                                                 idx_t readable, idx_t row, JsonDirectPass pass,

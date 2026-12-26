@@ -1070,6 +1070,10 @@ bool JsonScan::EndArray() {
 	return true;
 }
 
+bool JsonScan::EndArrayAfterComma() {
+	return after_comma && HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS) && EndArray();
+}
+
 bool JsonScan::AfterArrayRecord(idx_t record_size) {
 	SkipSpace();
 	if (cursor < size && data[cursor] == ',') {
@@ -1108,9 +1112,7 @@ bool JsonScan::NextRecords() {
 		if (idle) {
 			break;
 		}
-		if (cursor < size && data[cursor] == ']' && after_comma &&
-		    HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS)) {
-			EndArray();
+		if (ABSL_PREDICT_FALSE(cursor < size && data[cursor] == ']') && EndArrayAfterComma()) {
 			continue;
 		}
 		if ((line_start >= limit && global.format == JSONFormat::NEWLINE_DELIMITED) || cursor == size ||
@@ -1502,20 +1504,26 @@ JsonRecordResult JsonScan::DirectRecord(const char *json, idx_t len, idx_t reada
 	if (!OpenRecord(json, len, readable, document, object, opened)) {
 		return opened != JsonRecordResult::DECODED ? opened : NonObjectRecord(json, len, readable, row, pass, vectors);
 	}
-	auto found = direct_found.Data();
-	memset(found, 0, vectors.size());
-	auto result = global.has_properties
-	                  ? CheckedFields(document, object, json, len, readable, row, pass, vectors)
-	                  : DirectFields<false>(document, object, json, len, readable, row, pass, vectors);
+	memset(direct_found.Data(), 0, vectors.size());
+	const auto result = global.has_properties
+	                        ? CheckedFields(document, object, json, len, readable, row, pass, vectors)
+	                        : DirectFields<false>(document, object, json, len, readable, row, pass, vectors);
 	if (ABSL_PREDICT_TRUE(result < JsonRecordResult::RETRY)) {
 		return result;
 	}
+	return DirectRecordAgain(result, document, object, json, len, readable, row, pass, vectors);
+}
+
+JsonRecordResult JsonScan::DirectRecordAgain(JsonRecordResult result, simdjson::ondemand::document &document,
+                                             simdjson::ondemand::object &object, const char *json, idx_t len,
+                                             idx_t readable, idx_t row, JsonDirectPass pass,
+                                             const std::vector<Vector *> &vectors) {
 	if (result == JsonRecordResult::RETRY) {
 		document.rewind();
 		if (document.get_object().get(object)) {
 			return JsonRecordResult::SYNTAX;
 		}
-		memset(found, 0, vectors.size());
+		memset(direct_found.Data(), 0, vectors.size());
 		result = CheckedFields(document, object, json, len, readable, row, pass, vectors);
 		if (result < JsonRecordResult::RETRY) {
 			return result;

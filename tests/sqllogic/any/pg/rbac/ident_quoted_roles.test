@@ -195,6 +195,44 @@ db error: ERROR: permission denied for table ident_makak<slt:ignore>
 
 
 # ============================================================================
+# Only none in lowercase means no role.
+# ============================================================================
+
+statement ok
+CREATE ROLE "ident_None";
+
+
+statement ok
+ALTER ROLE "ident_None" RENAME TO "None";
+
+
+statement ok
+SET ROLE "None";
+
+
+query
+SELECT current_user, current_setting('role') AS role;
+----
+current_user	role
+None	None
+
+
+statement ok
+SET ROLE NONE;
+
+
+query
+SELECT current_user = session_user AS own, current_setting('role') AS role;
+----
+own	role
+t	none
+
+
+statement ok
+DROP ROLE "None";
+
+
+# ============================================================================
 # Cleanup. DROP with the exact quoted spelling.
 # ============================================================================
 

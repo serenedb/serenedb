@@ -1,89 +1,19 @@
 #include "iresearch/markdown/markdown_reader.hpp"
-#include "iresearch/markdown/markdown_copy.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/formats/row_input.hpp"
-#include "iresearch/function/replacement_scan.hpp"
+#include "iresearch/function/file_readers.hpp"
 #include "iresearch/main/error_manager.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 
 namespace duckdb {
-
-//===--------------------------------------------------------------------===//
-// Markdown File Name Recognition
-//===--------------------------------------------------------------------===//
-
-//! The final component of a path, i.e. everything after the last separator.
-static std::string PathFileName(const std::string &path) {
-	auto sep_pos = path.find_last_of("/\\");
-	return sep_pos == std::string::npos ? path : path.substr(sep_pos + 1);
-}
-
-//! Lowercased extension of a file name ("" when it has none), before a gzip or zstd suffix.
-static std::string LowerExtension(const std::string &file_name) {
-	// ASCII-only: a path byte >= 0x80 is negative as a signed char, which ::tolower
-	// is not defined for.
-	auto name = absl::AsciiStrToLower(file_name);
-	for (auto &compression : {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
-		if (IsFileCompressed(name, compression)) {
-			name.resize(name.size() - CompressionExtensionFromType(compression).size());
-			break;
-		}
-	}
-	auto dot_pos = name.find_last_of('.');
-	if (dot_pos == std::string::npos) {
-		return {};
-	}
-	return name.substr(dot_pos + 1);
-}
-
-static bool IsMarkdownExtension(const std::string &extension) {
-	return extension == "md" || extension == "markdown";
-}
-
-//! Does this path name a markdown file?
-//!
-//! Virtual filesystems supplied by other extensions decorate the path with a
-//! revision, query or fragment (`git://docs/SCHEMAS.md@HEAD`, `...md?version=2`,
-//! `...md#frag`), so the raw suffix is not `.md` even though the file behind it is
-//! markdown (issue #31). Two spellings of the file name are therefore accepted:
-//! the literal one, and the one with VFS decoration removed. Testing the literal
-//! name first means this check can only ever accept more than the plain suffix
-//! test did -- a local file that genuinely contains '@', '?' or '#' in its name,
-//! such as `my@file.md`, is still matched on its literal name and is never newly
-//! rejected.
-static bool IsMarkdownFileName(const std::string &path) {
-	// 1. The literal file name.
-	if (IsMarkdownExtension(LowerExtension(PathFileName(path)))) {
-		return true;
-	}
-
-	// 2. The same name with VFS decoration stripped. A query or fragment terminates
-	//    the path (RFC 3986) so it is cut from the whole string, while a '@revision'
-	//    suffix is cut from the final component only -- that way the '@' of a URI
-	//    authority such as `sftp://user@host/doc.md` is never mistaken for
-	//    decoration. Only this recognition test sees the stripped name -- the file is
-	//    always opened under the original, fully decorated path.
-	auto query_pos = path.find_first_of("?#");
-	auto undecorated = PathFileName(query_pos == std::string::npos ? path : path.substr(0, query_pos));
-	auto revision_pos = undecorated.find_last_of('@');
-	if (revision_pos != std::string::npos) {
-		undecorated = undecorated.substr(0, revision_pos);
-	}
-	return IsMarkdownExtension(LowerExtension(undecorated));
-}
 
 //===--------------------------------------------------------------------===//
 // File Path Resolution
@@ -174,7 +104,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 	for (auto &file : result) {
 		file.file_index = optional_idx();
 		// Check if the file names a markdown file (tolerating VFS decoration)
-		if (!IsMarkdownFileName(file.path) && file.path != "/dev/stdin") {
+		if (!HasExtension(file.path, kMarkdownExtensions) && file.path != "/dev/stdin") {
 			if (!ignore_errors) {
 				throw InvalidInputException("File is not a markdown file: %s", file.path);
 			}
@@ -272,40 +202,6 @@ MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOpti
 
 	return markdown_utils::ParseSections(content, options.min_level, effective_max_level, include_content,
 	                                     options.content_mode, options.max_content_length);
-}
-
-//===--------------------------------------------------------------------===//
-// Replacement Scan Support
-//===--------------------------------------------------------------------===//
-
-std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input) {
-	const auto &table_name = input.name.Name().GetIdentifierName();
-	if (!IsMarkdownFileName(table_name)) {
-		return nullptr;
-	}
-	auto &fs = FileSystem::GetFileSystem(context);
-	bool is_glob_pattern = false;
-	try {
-		is_glob_pattern = fs.HasGlob(table_name);
-	} catch (const NotImplementedException &) {
-	}
-
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::FromValue(Value(table_name)));
-	auto result = std::make_unique<TableFunctionRef>();
-	result->function = std::make_unique<FunctionExpression>("read_markdown", std::move(children));
-	if (!is_glob_pattern) {
-		result->alias = Identifier(fs.ExtractBaseName(table_name));
-	}
-	return std::move(result);
-}
-
-//===--------------------------------------------------------------------===//
-// Copy Support
-//===--------------------------------------------------------------------===//
-
-void RegisterMarkdownCopyFunctions(BuiltinFunctions &loader) {
-	MarkdownCopyFunction::Register(loader);
 }
 
 } // namespace duckdb

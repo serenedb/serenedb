@@ -1,0 +1,137 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "connector/table_write.h"
+
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/utils/parallel_for.hpp>
+#include <utility>
+
+#include "catalog/transaction.h"
+#include "search/search_table_changes.h"
+#include "search/writes.h"
+
+namespace sdb::connector {
+namespace {
+
+struct TableWriteSourceState final : duckdb::GlobalSourceState {
+  duckdb::ColumnDataScanState scan;
+};
+
+}  // namespace
+
+void WrittenRows::Add(duckdb::DataChunk& rows) {
+  count += rows.size();
+  if (returned) {
+    returned->Append(rows);
+  }
+}
+
+void WrittenRows::Take(WrittenRows& rows) {
+  count += rows.count;
+  if (rows.returned && rows.returned->Count() != 0) {
+    returned->Combine(*rows.returned);
+  }
+}
+
+void RemovedRows::Start(duckdb::ClientContext& context, search::Store& store,
+                        duckdb::RowIdHandling row_ids) {
+  if (row_ids != duckdb::RowIdHandling::ASSUME_UNIQUE) {
+    _once.emplace(
+      context.Transaction().Writes().PinnedVersion(context, store).Segments());
+  }
+}
+
+bool RemovedRows::Register(duckdb::DataChunk& chunk, duckdb::idx_t row_id) {
+  return !_once || _once->Register(chunk, row_id) != 0;
+}
+
+void RemovedRows::Add(const duckdb::Vector& row_ids,
+                      irs::DocRemovalBuilder& positions) const {
+  if (!_once) {
+    search::AddRowPositions(positions, row_ids);
+  }
+}
+
+void RemovedRows::Take(irs::DocRemovalBuilder& positions) {
+  if (!positions.Empty()) {
+    _positions.push_back(std::move(positions));
+  }
+}
+
+void RemovedRows::Remove(duckdb::ClientContext& context,
+                         const std::shared_ptr<search::Store>& store) {
+  auto positions =
+    _once ? std::move(*_once).Positions()
+          : irs::DocRemovalBuilder::Union(_positions, irs::On(context));
+  if (!positions.Empty()) {
+    context.Transaction().Writes().AddRemoval(context, store,
+                                              std::move(positions));
+  }
+}
+
+TableWrite::TableWrite(duckdb::PhysicalPlan& plan, catalog::Oid table,
+                       std::vector<duckdb::LogicalType> types,
+                       duckdb::idx_t estimated_cardinality, bool return_chunk)
+  : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+                             std::move(types), estimated_cardinality},
+    _table{table},
+    _return_chunk{return_chunk} {}
+
+void TableWrite::Start(duckdb::ClientContext& context,
+                       WrittenRows& rows) const {
+  if (_return_chunk) {
+    rows.returned.emplace(context, GetTypes());
+  }
+}
+
+std::unique_ptr<duckdb::GlobalSourceState> TableWrite::GetGlobalSourceState(
+  duckdb::ClientContext&) const {
+  auto state = std::make_unique<TableWriteSourceState>();
+  if (_return_chunk) {
+    sink_state->Cast<TableWriteState>().written.returned->InitializeScan(
+      state->scan);
+  }
+  return state;
+}
+
+duckdb::SourceResultType TableWrite::GetDataInternal(
+  duckdb::ExecutionContext&, duckdb::DataChunk& chunk,
+  duckdb::OperatorSourceInput& input) const {
+  auto& written = sink_state->Cast<TableWriteState>().written;
+  if (_return_chunk) {
+    written.returned->Scan(
+      input.global_state.Cast<TableWriteSourceState>().scan, chunk);
+    return chunk.size() == 0 ? duckdb::SourceResultType::FINISHED
+                             : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
+  }
+  chunk.SetCardinalityUnsafe(1);
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(written.count));
+  return duckdb::SourceResultType::FINISHED;
+}
+
+void ReportProgress(duckdb::ClientContext& context,
+                    const duckdb::DataChunk& chunk) {
+  if (const auto& progress = context.config.sink_progress_callback) {
+    progress(chunk.size(), chunk.GetAllocationSize());
+  }
+}
+
+}  // namespace sdb::connector

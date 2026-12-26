@@ -25,11 +25,11 @@ SELECT id FROM t WHERE i = 30
 id
 3
 
-# serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
 statement error
 INSERT INTO t VALUES (40, NULL)
 ----
-<REGEX>:.*(null value in column "id" of relation "t" violates not-null constraint|NOT NULL constraint failed: t\.id).*
+db error: ERROR: null value in column "id" of relation "t" violates not-null constraint
+DETAIL: Failing row contains (40, null).
 
 
 statement error multiple default values specified for column "bad" of table "t"

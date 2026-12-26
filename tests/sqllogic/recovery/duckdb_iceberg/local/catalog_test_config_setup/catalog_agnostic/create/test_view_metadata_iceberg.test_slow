@@ -55,12 +55,11 @@ select * from iceberg_view_metadata('my_datalake.default_${__DATABASE__}.this_vi
 <REGEX>:.*does not exist.*
 
 
-# a non-qualified name is rejected
-statement error
-select * from iceberg_view_metadata('vm_view');
+# a non-qualified name is found like in a query
+query
+select count(*) from iceberg_view_metadata('vm_view');
 ----
-<REGEX>:.*fully qualified view name.*
-
+1
 
 # Clean up
 statement ok

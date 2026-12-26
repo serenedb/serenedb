@@ -39,13 +39,13 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, st
 	// DESCRIBE always uses the compact describe rendering. Note that a bareword "SHOW name" may instead resolve to a
 	// setting value at execution time; that is a regular (non-describe) result, which ExecuteStatement detects from the
 	// result shape and renders with the default mode.
-	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.GetTableName().empty();
+	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.name.empty();
 	if (showref.show_type != duckdb::ShowType::DESCRIBE && !is_show) {
 		return false;
 	}
 	describe_table_name = "Describe";
-	if (!showref.GetTableName().empty()) {
-		describe_table_name = showref.GetTableName().GetIdentifierName();
+	if (!showref.name.empty()) {
+		describe_table_name = showref.name.name.GetIdentifierName();
 	} else if (showref.query && showref.query->type == duckdb::QueryNodeType::SELECT_NODE) {
 		auto &show_select = showref.query->Cast<duckdb::SelectNode>();
 		if (show_select.from_table->type == duckdb::TableReferenceType::BASE_TABLE) {
@@ -433,7 +433,8 @@ static void RenderTableMetadataCompact(ShellState &state, std::vector<ShellTable
 			absl::StrAppend(out, column.column_name, " ", column.column_type, column.is_primary_key ? " PK" : "");
 		});
 		state.Print(absl::StrCat(
-		    table.database_name, ".", table.schema_name, ".", table.table_name, table.is_view ? " (view" : " (table",
+		    table.database_name, table.database_name.empty() ? "" : ".", table.schema_name, ".", table.table_name,
+		    table.is_view ? " (view" : " (table",
 		    has_size ? ", ~" : "",
 		    has_size ? absl::StrCat(table.estimated_size.GetIndex()) : "",
 		    has_size ? " rows):" : "):", table.columns.empty() ? "" : " ", columns, "\n"));

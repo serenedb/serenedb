@@ -141,7 +141,7 @@ connection c_shlepach user=revx_shlepach password=revx_shlepach_pw
 statement error
 SELECT * FROM revx_vitalik;
 ----
-db error: ERROR: Table with name revx_vitalik does not exist!<slt:ignore>
+db error: ERROR: relation "revx_vitalik" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -157,7 +157,7 @@ connection c_shlepach user=revx_shlepach password=revx_shlepach_pw
 statement error
 INSERT INTO revx_vitalik VALUES (5, 'zhidky');
 ----
-db error: ERROR: Table with name revx_vitalik does not exist!<slt:ignore>
+db error: ERROR: relation "revx_vitalik" does not exist<slt:ignore>
 
 
 # ============================================================================
@@ -225,7 +225,7 @@ connection c_shlepach user=revx_shlepach password=revx_shlepach_pw
 statement error
 SELECT * FROM revx_vitalik;
 ----
-db error: ERROR: Table with name revx_vitalik does not exist!<slt:ignore>
+db error: ERROR: relation "revx_vitalik" does not exist<slt:ignore>
 
 
 # ============================================================================

@@ -20,6 +20,14 @@
         "aliases": ["lcase"]
     },
     {
+        "name": "initcap",
+        "parameters": "string",
+        "description": "Converts the first letter of each word in `string` to upper case and the other letters to lower case. A word is a run of letters and digits.",
+        "example": "initcap('hello WORLD')",
+        "categories": ["string"],
+        "type": "scalar_function"
+    },
+    {
         "name": "concat_ws",
         "parameters": "separator,std::string,...",
         "description": "Concatenates many strings, separated by `separator`. `NULL` inputs are skipped.",
@@ -126,6 +134,48 @@
         "categories": ["string"],
         "type": "scalar_function",
         "struct": "NFCNormalizeFun"
+    },
+    {
+        "name": "normalize",
+        "variants": [
+            {
+                "parameters": [{"name": "string", "type": "VARCHAR"}],
+                "description": "Converts `string` to the Unicode normalization form NFC.",
+                "example": "normalize('e\u0301')",
+                "categories": ["string"]
+            },
+            {
+                "parameters": [
+                    {"name": "string", "type": "VARCHAR"},
+                    {"name": "form", "type": "VARCHAR"}
+                ],
+                "description": "Converts `string` to the Unicode normalization form `form`: NFC, NFD, NFKC or NFKD.",
+                "example": "normalize('ﬁ', NFKC)",
+                "categories": ["string"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "is_normalized",
+        "variants": [
+            {
+                "parameters": [{"name": "string", "type": "VARCHAR"}],
+                "description": "Returns `true` if `string` is in the Unicode normalization form NFC.",
+                "example": "is_normalized('e\u0301')",
+                "categories": ["string"]
+            },
+            {
+                "parameters": [
+                    {"name": "string", "type": "VARCHAR"},
+                    {"name": "form", "type": "VARCHAR"}
+                ],
+                "description": "Returns `true` if `string` is in the Unicode normalization form `form`: NFC, NFD, NFKC or NFKD.",
+                "example": "is_normalized('ﬁ', 'NFKC')",
+                "categories": ["string"]
+            }
+        ],
+        "type": "scalar_function_set"
     },
     {
         "name": "length",
@@ -297,7 +347,7 @@
         "example": "string_split('hello-world', '-')",
         "categories": ["string"],
         "type": "scalar_function",
-        "aliases": ["str_split", "string_to_array", "split"]
+        "aliases": ["str_split", "split"]
     },
     {
         "name": "string_split_regex",
@@ -307,6 +357,31 @@
         "categories": ["regex"],
         "type": "scalar_function_set",
         "aliases": ["str_split_regex", "regexp_split_to_array"]
+    },
+    {
+        "name": "string_to_array",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "string", "type": "VARCHAR"},
+                    {"name": "separator", "type": "VARCHAR"}
+                ],
+                "description": "Splits the `string` along the `separator`.",
+                "example": "string_to_array('hello-world', '-')",
+                "categories": ["string"]
+            },
+            {
+                "parameters": [
+                    {"name": "string", "type": "VARCHAR"},
+                    {"name": "separator", "type": "VARCHAR"},
+                    {"name": "null_string", "type": "VARCHAR"}
+                ],
+                "description": "Splits the `string` along the `separator` and returns NULL for each part that equals `null_string`.",
+                "example": "string_to_array('a,,c', ',', '')",
+                "categories": ["string"]
+            }
+        ],
+        "type": "scalar_function_set"
     },
     {
         "name": "regexp_full_match",

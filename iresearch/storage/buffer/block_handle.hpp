@@ -17,6 +17,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
@@ -28,7 +29,6 @@ namespace duckdb {
 class BlockManager;
 class BufferHandle;
 class BufferManager;
-class DatabaseInstance;
 class BlockHandle;
 class InterruptListeners;
 struct EvictionQueue;

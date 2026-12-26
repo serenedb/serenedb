@@ -1,11 +1,8 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
 
 #include <absl/strings/str_join.h>
 
@@ -45,14 +42,17 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(const rest_a
 }
 
 rest_api_objects::Schema IcebergTableSchema::ToRESTObject() const {
-	JSONWriter writer;
-	auto root_object = writer.CreateObject();
-	writer.SetRoot(root_object);
-	IcebergCreateTableRequest::PopulateSchema(writer, root_object, *this);
-	auto schema_json = writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
-
-	auto parsed_doc = JSONDocument::Parse(schema_json.c_str(), schema_json.size());
-	return rest_api_objects::Schema::FromJSON(parsed_doc->GetRoot());
+	rest_api_objects::Schema result;
+	result.struct_type.type = "struct";
+	result.struct_type.fields.reserve(columns.size());
+	for (const auto &column : columns) {
+		result.struct_type.fields.push_back(std::make_unique<rest_api_objects::StructField>(column->ToRESTObject()));
+	}
+	result.object_1.schema_id = schema_id;
+	if (!identifier_field_ids.empty()) {
+		result.object_1.identifier_field_ids = identifier_field_ids;
+	}
+	return result;
 }
 
 void IcebergTableSchema::PopulateSourceIdMap(irs::containers::NodeHashMap<uint64_t, ColumnIndex> &source_to_column_id,

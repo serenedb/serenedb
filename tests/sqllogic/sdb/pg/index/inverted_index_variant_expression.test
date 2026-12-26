@@ -1,6 +1,4 @@
-# Indexing a VARIANT column with an inverted index is rejected: the
-# indexed-column allow-list at server/catalog/index.cpp only accepts
-# scalar primitive types, and VARIANT is not one of them.
+# Indexing a VARIANT column with an inverted index is rejected.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY variant_path_dict AS keyword() WITH (frequency);

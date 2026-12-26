@@ -1,0 +1,271 @@
+statement ok
+CREATE TABLE points AS SELECT 'POINT(nan 5)'::GEOMETRY AS geom UNION ALL SELECT 'POINT(1 1)'::GEOMETRY;
+
+query
+SELECT list(geom && 'POINT(100 5)'::GEOMETRY ORDER BY geom::VARCHAR) AS overlaps FROM points;
+----
+overlaps
+{f,t}
+
+query
+SELECT count(*) AS any_x FROM points WHERE geom && 'POINT(100 5)'::GEOMETRY;
+----
+any_x
+1
+
+query
+SELECT count(*) AS same_point FROM points WHERE geom && 'POINT(1 1)'::GEOMETRY;
+----
+same_point
+1
+
+statement ok
+CREATE TABLE persisted AS
+SELECT CASE WHEN i = 7 THEN 'POINT(nan 5)'::GEOMETRY ELSE ST_Point(i, 1) END AS geom FROM generate_series(0, 4999) i;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT count(*) FILTER (WHERE geom && 'POINT(100000 5)'::GEOMETRY) AS any_x, count(*) FILTER (WHERE geom && 'POINT(3 1)'::GEOMETRY) AS same_point FROM persisted;
+----
+any_x	same_point
+1	1
+
+query
+SELECT count(*) AS any_x FROM persisted WHERE geom && 'POINT(100000 5)'::GEOMETRY;
+----
+any_x
+1
+
+query
+SELECT count(*) AS same_point FROM persisted WHERE geom && 'POINT(3 1)'::GEOMETRY;
+----
+same_point
+1
+
+query
+SELECT count(*) AS before_the_nan FROM persisted WHERE ST_Intersects(geom, ST_MakeEnvelope(1, 0, 5, 2));
+----
+before_the_nan
+5
+
+query
+SELECT count(*) AS unknown FROM points WHERE geom && 'LINESTRING(1 1, nan nan)'::GEOMETRY;
+----
+unknown
+2
+
+query
+SELECT count(*) AS infinite FROM points WHERE geom && 'LINESTRING(-inf -inf, inf inf)'::GEOMETRY;
+----
+infinite
+2
+
+statement ok
+CREATE TABLE lon_lat (id INT, geom GEOMETRY('OGC:CRS84'));
+
+statement ok
+INSERT INTO lon_lat VALUES (1, 'POINT(179.9 0)'), (2, 'POLYGON((0 0, 1 0, nan nan, 0 1, 0 0))');
+
+query
+SELECT id FROM lon_lat WHERE ST_Intersects(geom, 'POLYGON((179.5 -0.5, 180 -0.5, 180 0.5, 179.5 0.5, 179.5 -0.5))'::GEOMETRY('OGC:CRS84')) ORDER BY id;
+----
+id
+1
+
+statement ok
+CREATE TABLE boxes AS
+SELECT i AS id, CASE WHEN i % 40 = 5 THEN 'POINT(nan 0)'::GEOMETRY ELSE ST_MakeEnvelope(i - 0.5, -1, i + 0.5, 1) END AS geom FROM generate_series(0, 199) i;
+
+statement ok
+CREATE TABLE centers AS SELECT i AS id, ST_Point(i, 0) AS geom FROM generate_series(0, 199) i;
+
+query
+SELECT count(*) AS joined, (SELECT count(*) FROM centers c, boxes b WHERE (c.geom && b.geom) IS TRUE) AS compared
+FROM centers c JOIN boxes b ON c.geom && b.geom;
+----
+joined	compared
+1195	1195
+
+query
+SELECT count(*) AS joined, (SELECT count(*) FROM centers c, boxes b WHERE ST_Intersects_Extent(c.geom, b.geom) IS TRUE) AS compared
+FROM centers c JOIN boxes b ON ST_Intersects_Extent(c.geom, b.geom);
+----
+joined	compared
+1195	1195
+
+query
+SELECT count(*) AS joined, (SELECT count(*) FROM centers c, boxes b WHERE ST_Intersects(c.geom, b.geom) IS TRUE) AS compared
+FROM centers c JOIN boxes b ON ST_Intersects(c.geom, b.geom);
+----
+joined	compared
+195	195
+
+query
+SELECT count(*) AS joined, (SELECT count(*) FROM centers c, boxes b WHERE (b.geom && c.geom) IS TRUE) AS compared
+FROM boxes b JOIN centers c ON b.geom && c.geom;
+----
+joined	compared
+1195	1195
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE clusters AS
+SELECT i AS id, ST_Point(i % 2 * 1000 + i / 2 % 25, i / 50) AS geom FROM generate_series(0, 4999) i
+UNION ALL SELECT -1, 'LINESTRING(0 0, nan nan, 1 1)'::GEOMETRY UNION ALL SELECT -1, 'LINESTRING(-1e300 -1e300, 1e300 1e300)'::GEOMETRY;
+
+statement ok
+CREATE TABLE areas AS
+SELECT CASE WHEN i = 0 THEN ST_MakeEnvelope(-1, -1, 2000, 200) ELSE ST_Point(-i, -i) END AS geom FROM generate_series(0, 9999) i;
+
+query
+SELECT count(*) AS found, count(*) FILTER (WHERE side <> previous) AS jumps_between_clusters
+FROM (SELECT side, lag(side) OVER () AS previous FROM (SELECT c.id % 2 AS side FROM areas a JOIN clusters c ON ST_Contains(a.geom, c.geom)) joined) streamed;
+----
+found	jumps_between_clusters
+5000	1
+
+statement ok
+RESET threads;
+
+query
+SELECT ST_Extent('LINESTRING(1 1, nan 2, 5 5)'::GEOMETRY) AS other_vertices, ST_Extent('POINT(1 nan)'::GEOMETRY) AS no_y, ST_Extent_Approx('POINT(1 nan)'::GEOMETRY) AS approx,
+       ST_Extent_Approx('POINT EMPTY'::GEOMETRY) AS approx_empty;
+----
+other_vertices	no_y	approx	approx_empty
+(1,1,5,5)	NULL	(1,-Infinity,1,Infinity)	NULL
+
+query
+SELECT ST_XMin(line) AS x_min, ST_XMax(line) AS x_max, ST_YMin(line) AS y_min, ST_YMax(line) AS y_max, ST_ZMin(line) AS z_min, ST_ZMax(line) AS z_max
+FROM (SELECT 'LINESTRING Z (nan 1 5, nan 2 6)'::GEOMETRY AS line) t;
+----
+x_min	x_max	y_min	y_max	z_min	z_max
+NULL	NULL	1	2	5	6
+
+query
+SELECT id, ST_XMin(line) AS x_min, ST_XMax(line) AS x_max, ST_YMin(line) AS y_min, ST_YMax(line) AS y_max, (ST_XMin(line), ST_XMax(line), ST_YMin(line), ST_YMax(line)) IS NOT DISTINCT FROM (ST_XMin(geom), ST_XMax(geom), ST_YMin(geom), ST_YMax(geom)) AS like_geometry
+FROM (SELECT id, geom, geom::LINESTRING_2D AS line FROM (VALUES (1, 'LINESTRING(nan 1, nan 2)'::GEOMETRY), (2, 'LINESTRING(inf 1, inf nan)'::GEOMETRY), (3, 'LINESTRING(-inf nan, -inf 5)'::GEOMETRY), (4, 'LINESTRING EMPTY'::GEOMETRY)) v(id, geom)) t
+ORDER BY id;
+----
+id	x_min	x_max	y_min	y_max	like_geometry
+1	NULL	NULL	1	2	t
+2	Infinity	Infinity	1	1	t
+3	-Infinity	-Infinity	5	5	t
+4	NULL	NULL	NULL	NULL	t
+
+query
+SELECT ST_AsText(ST_Extent_Agg('POINT(1 nan)'::GEOMETRY)) AS no_y, ST_AsText(ST_Extent_Agg('LINESTRING(1 nan, 2 3)'::GEOMETRY)) AS one_y;
+----
+no_y	one_y
+NULL	POLYGON ((1 3, 1 3, 2 3, 2 3, 1 3))
+
+query
+SELECT ST_Intersects_Extent('POINT(nan 5)'::GEOMETRY, 'POINT(100 5)'::GEOMETRY) AS any_x, 'POINT(nan 5)'::GEOMETRY && 'POINT(100 5)'::GEOMETRY AS operator, ST_Intersects_Extent('POINT(nan 5)'::GEOMETRY, 'POINT(100 6)'::GEOMETRY) AS other_y;
+----
+any_x	operator	other_y
+t	t	f
+
+query
+SELECT ST_MakeBox2D('POINT(1 nan)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) AS no_y, ST_MakeBox2D('POINT(3 4)'::GEOMETRY, 'POINT(1 nan)'::GEOMETRY) AS other_order, ST_MakeBox2D('POINT(nan 1)'::GEOMETRY, 'POINT(nan 2)'::GEOMETRY) AS no_x_at_all, ST_MakeBox2D('POINT Z (nan nan 5)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) AS only_z, ST_MakeBox2D('POINT ZM EMPTY'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) IS NULL AS of_empty;
+----
+no_y	other_order	no_x_at_all	only_z	of_empty
+(1,4,3,4)	(1,4,3,4)	(NaN,1,NaN,2)	(3,4,3,4)	t
+
+query
+SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY, box) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY, box) AS no_y, ST_Hilbert('LINESTRING(nan nan, nan nan)'::GEOMETRY, box) AS no_ordinate
+FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t;
+----
+no_x	no_y	no_ordinate
+1073741823	357913941	0
+
+query
+SELECT id, ST_Hilbert(outside::GEOMETRY, box) = ST_Hilbert(edge::GEOMETRY, box) AS like_the_edge
+FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t, (VALUES (1, 'POINT(inf 5)', 'POINT(10 5)'), (2, 'POINT(-inf 5)', 'POINT(0 5)'), (3, 'POINT(-3 5)', 'POINT(0 5)'), (4, 'POINT(5 1e300)', 'POINT(5 10)'), (5, 'LINESTRING(5 5, 45 5)', 'POINT(10 5)'), (6, 'POINT(5 inf)', 'POINT(5 10)')) v(id, outside, edge)
+ORDER BY id;
+----
+id	like_the_edge
+1	t
+2	t
+3	t
+4	t
+5	t
+6	t
+
+query
+SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY) AS no_y, ST_Hilbert('LINESTRING(3 5, nan 5)'::GEOMETRY) = ST_Hilbert('POINT(3 5)'::GEOMETRY) AS part_of_x, ST_Hilbert('POINT(1e300 5)'::GEOMETRY) AS huge, ST_Hilbert('POINT(-1e300 5)'::GEOMETRY) AS huge_negative;
+----
+no_x	no_y	part_of_x	huge	huge_negative
+2952769877	2773850453	t	2952753493	1342213802
+
+query
+SELECT ST_Hilbert('POINT(1 2)'::GEOMETRY) AS near_one, ST_Hilbert('POINT(4 8)'::GEOMETRY) AS further, ST_Hilbert('POINT(0.25 0.5)'::GEOMETRY) AS near_zero, ST_Hilbert('POINT(-200 -200)'::GEOMETRY) = ST_Hilbert('POINT(-200 -50)'::GEOMETRY) AS same;
+----
+near_one	further	near_zero	same
+2684349098	2684578474	2326489770	f
+
+# a curve without bounds visits a grid cell by cell, always moving on to a neighbor
+query
+SELECT count(DISTINCT code) AS codes, max(step) AS longest_step
+FROM (SELECT code, abs(x - lag(x) OVER w) + abs(y - lag(y) OVER w) AS step
+      FROM (SELECT x, y, ST_Hilbert(ST_Point(x, y)) AS code FROM range(64, 128) a(x), range(64, 128) b(y)) grid
+      WINDOW w AS (ORDER BY code)) steps;
+----
+codes	longest_step
+4096	1
+
+query
+SELECT ST_Hilbert(5, 5, box) AS on_the_edge, ST_Hilbert(6, 5, box) AS beyond_it, ST_Hilbert('POINT(1e300 5)'::GEOMETRY, box) AS far_away, ST_Hilbert(4, 5, box) AS before_it
+FROM (SELECT ST_Extent('LINESTRING(5 0, 5 10)'::GEOMETRY) AS box) t;
+----
+on_the_edge	beyond_it	far_away	before_it
+1073741823	1073741823	1073741823	1073741823
+
+query
+SELECT ST_Hilbert('LINESTRING(-1e300 0, 1e300 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wider_than_float, ST_Hilbert('LINESTRING(-3e38 0, 3e38 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wide_float,
+       ST_Hilbert('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY, box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_double, ST_Hilbert(ST_Extent('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY), box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_box
+FROM (SELECT ST_Extent('LINESTRING(-10 -10, 10 10)'::GEOMETRY) AS box) t;
+----
+wider_than_float	wide_float	wide_double	wide_box
+t	t	t	t
+
+statement error
+SELECT ST_Hilbert('POINT EMPTY'::GEOMETRY, ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY));
+----
+db error: ERROR: ST_Hilbert(geom, bounds) does not support empty geometries
+
+
+query
+SELECT ST_Distance('POINT(3 3)'::GEOMETRY, 'LINESTRING(nan nan, 1 1, 2 2)'::GEOMETRY) AS point_line, ST_Distance('LINESTRING(5 5, nan nan)'::GEOMETRY, 'POINT(5 5)'::GEOMETRY) AS no_segment,
+       ST_Distance('LINESTRING(0 0, 1 1, nan nan)'::GEOMETRY, 'LINESTRING(5 5, 6 6)'::GEOMETRY) AS lines, ST_Distance('LINESTRING(1 1, 6 6)'::GEOMETRY, 'LINESTRING(1 1, nan nan)'::GEOMETRY) AS lines_no_segment,
+       ST_Distance('LINESTRING(-1e200 0, 1e200 0)'::GEOMETRY, 'LINESTRING(0 -1, 0 1)'::GEOMETRY) AS huge_crossing;
+----
+point_line	no_segment	lines	lines_no_segment	huge_crossing
+1.4142135623730951	Infinity	5.656854249492381	Infinity	0
+
+query
+SELECT ST_Distance('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS polygon_without_a_number, ST_Contains('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS contains;
+----
+polygon_without_a_number	contains
+Infinity	f
+
+query
+SELECT ST_Distance(point::POINT_2D, line::LINESTRING_2D) AS point_line_2d, ST_Distance('LINESTRING(1 1)'::GEOMETRY::LINESTRING_2D, 'POINT(4 5)'::GEOMETRY::POINT_2D) AS one_vertex, ST_LineLocatePoint('LINESTRING(0 0, 1 1, nan nan)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS at_start
+FROM (SELECT 'POINT(3 3)'::GEOMETRY AS point, 'LINESTRING(nan nan, 1 1, 2 2)'::GEOMETRY AS line) t;
+----
+point_line_2d	one_vertex	at_start
+1.4142135623730951	5	0
+
+statement ok
+CREATE TABLE nan_bounds AS SELECT * FROM (VALUES ('POINT Z (1 2 3)'::GEOMETRY), ('POINT Z (nan 5 nan)'::GEOMETRY)) v(geom);
+
+query
+SELECT stats(geom) AS bounds FROM nan_bounds LIMIT 1;
+----
+bounds
+{"extent":{"x_max":Infinity,"x_min":-Infinity,"y_max":5.0,"y_min":2.0,"z_max":Infinity,"z_min":-Infinity},"has_empty_geom":false,"has_empty_part":false,"has_no_null":true,"has_non_empty_geom":true,"has_non_empty_part":true,"has_null":false}
+
+statement ok
+DROP TABLE nan_bounds;

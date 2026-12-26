@@ -10,8 +10,16 @@ SELECT current_setting('ca_cert_file');
 statement ok
 SET enable_server_cert_verification = true;
 
+onlyif duckdb
 statement error NULL is not a valid option for ca_cert_file
 SET ca_cert_file = NULL;
+
+skipif duckdb
+statement error
+SET ca_cert_file = NULL;
+----
+db error: ERROR: ca_cert_file setting cannot be NULL
+
 
 statement ok
 SET ca_cert_file = 'README.md';

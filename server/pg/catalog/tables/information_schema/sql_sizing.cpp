@@ -67,6 +67,7 @@ constexpr auto kSizing = Shape<kInfoSqlSizingSql, const SqlSizing>(
 
 }  // namespace
 
-SystemTable gInfoSqlSizing = SystemTableOf<StaticTable<kSizing, kSizings>>();
+constinit const SystemTable gInfoSqlSizing =
+  SystemTableOf<StaticTable<kSizing, kSizings>>();
 
 }  // namespace sdb::pg

@@ -1,53 +1,49 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/attach_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/parser/parsed_data/external_resource_options.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/types/value.hpp"
+#include <memory>
+#include <string>
+
 #include "iresearch/common/enums/on_create_conflict.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
 
-struct AttachInfo : public ParseInfo {
-public:
-	static constexpr const ParseInfoType TYPE = ParseInfoType::ATTACH_INFO;
+struct AttachInfo {
+  std::string ToString() const;
 
-public:
-	AttachInfo() : ParseInfo(TYPE) {
-	}
-
-	//! What to do on create conflict
-	OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
-	//! The alias of the attached database
-	Identifier name;
-	//! The path to the attached database
-	std::string path;
-	//! The path expression to the attached database
-	std::unique_ptr<ParsedExpression> parsed_path;
-	//! Set of (key, value) options
-	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> parsed_options;
-	//! Set of bound (key, value) options
-	irs::containers::NodeHashMap<std::string, Value> options;
-	//! Set iff parsed as `ATTACH TO [NEW TEMPORARY] EXTERNAL RESOURCE ...`: the resource to attach.
-	std::unique_ptr<ExternalResourceOptions> external_resource;
-
-public:
-	//! Copies this AttachInfo and returns an unique pointer to the new AttachInfo.
-	std::unique_ptr<AttachInfo> Copy() const;
-	std::string ToString() const;
-
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+  Identifier name;
+  std::shared_ptr<const ParsedExpression> path;
+  ParsedOptions options;
+  OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
 };
 
-} // namespace duckdb
+struct DetachInfo {
+  std::string ToString() const;
+
+  Identifier name;
+  bool if_exists = false;
+};
+
+}  // namespace duckdb

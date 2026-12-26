@@ -60,8 +60,8 @@ EmptyNeedleRemovalRule::EmptyNeedleRemovalRule(ExpressionRewriter &rewriter) : R
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::SOME;
 
-	static const case_insensitive_set_view_t functions {"prefix", "contains", "suffix", "||"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"prefix", "contains", "suffix", "||"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	root = std::move(func);
 }
 

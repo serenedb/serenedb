@@ -1,0 +1,31 @@
+query
+SELECT k, ST_AsText(ST_Extent_Agg(geom)) AS extent, sum(i) AS sum, list_sum(list(i)) AS list_sum
+FROM (SELECT i, i % 3 AS k, ST_Point(i, i) AS geom FROM range(5000) t(i)) points GROUP BY k ORDER BY k;
+----
+k	extent	sum	list_sum
+0	POLYGON ((0 0, 0 4998, 4998 4998, 4998 0, 0 0))	4165833	4165833
+1	POLYGON ((1 1, 1 4999, 4999 4999, 4999 1, 1 1))	4167500	4167500
+2	POLYGON ((2 2, 2 4997, 4997 4997, 4997 2, 2 2))	4164167	4164167
+
+query
+SELECT ST_AsText(ST_Extent_Agg(geom)) AS extent, ST_AsText(ST_Envelope_Agg(geom)) AS envelope, list_sum(list(i)) AS list_sum
+FROM (SELECT i, ST_Point(i, i) AS geom FROM range(5000) t(i)) points;
+----
+extent	envelope	list_sum
+POLYGON ((0 0, 0 4999, 4999 4999, 4999 0, 0 0))	POLYGON ((0 0, 0 4999, 4999 4999, 4999 0, 0 0))	12497500
+
+query
+SELECT ST_XMin(ST_Extent_Agg(geom)) AS x_min, quantile_cont(ST_X(geom), 0.25) AS quantile, ST_XMax(ST_Extent_Agg(geom)) AS x_max, median(ST_X(geom)) AS median
+FROM (SELECT ST_Point(i % 1000, i % 1000) AS geom FROM range(100000) t(i)) points;
+----
+x_min	quantile	x_max	median
+0	249.75	999	499.5
+
+query
+SELECT k, ST_AsText(ST_Extent_Agg(geom)) AS extent
+FROM (SELECT i % 3 AS k, CASE i % 3 WHEN 0 THEN ST_Point(i, -i) WHEN 1 THEN 'POINT EMPTY'::GEOMETRY END AS geom FROM range(50) t(i)) points GROUP BY k ORDER BY k;
+----
+k	extent
+0	POLYGON ((0 -48, 0 0, 48 0, 48 -48, 0 -48))
+1	NULL
+2	NULL

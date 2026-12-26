@@ -1,0 +1,73 @@
+show-column-names false
+
+# A quantile of TIMETZ values lies between two moments: they are ordered and interpolated in UTC
+query
+SELECT median(t), quantile_cont(t, 0.25), quantile_disc(t, 0.5) FROM (VALUES ('10:20:30+02'::TIMETZ), ('10:20:40+02'::TIMETZ)) v(t);
+----
+08:20:35+00	08:20:32.5+00	10:20:30+02
+
+query
+SELECT median(t), min(t) FROM (VALUES ('10:00:00+05'::TIMETZ), ('09:00:00+00'::TIMETZ)) v(t);
+----
+07:00:00+00	10:00:00+05
+
+query
+SELECT median(t) FROM (VALUES ('10:00:00+05'::TIMETZ), ('09:00:00+00'::TIMETZ), ('08:00:00-03'::TIMETZ)) v(t);
+----
+09:00:00+00
+
+query
+SELECT median(t) FROM (VALUES ('23:00:00-05'::TIMETZ), ('01:00:00+00'::TIMETZ)) v(t);
+----
+14:30:00+00
+
+query
+SELECT median(t) FROM (VALUES ('01:00:00+05'::TIMETZ), ('02:00:00+05'::TIMETZ)) v(t);
+----
+20:30:00+00
+
+query
+SELECT median(t), mad(t) FROM (VALUES ('10:20:30+02'::TIMETZ), ('10:20:30+02'::TIMETZ)) v(t);
+----
+10:20:30+02	00:00:00
+
+query
+SELECT quantile_cont(t, [0.0, 0.5, 1.0])::VARCHAR FROM (VALUES ('10:20:30+02'::TIMETZ), ('10:20:40+02'::TIMETZ)) v(t);
+----
+['10:20:30+02', '08:20:35+00', '10:20:40+02']
+
+query
+SELECT median(t) OVER (ORDER BY i ROWS 1 PRECEDING) FROM (VALUES (1, '10:00:00+05'::TIMETZ), (2, '09:00:00+00'::TIMETZ), (3, '08:00:00-03'::TIMETZ)) v(i, t);
+----
+10:00:00+05
+07:00:00+00
+10:00:00+00
+
+skipif duckdb
+query
+SELECT mad(t) FROM (VALUES ('10:20:30+02'::TIMETZ), ('10:20:40+02'::TIMETZ), ('10:21:30+02'::TIMETZ)) v(t);
+----
+00:00:10
+
+skipif duckdb
+query
+SELECT mad(t) FROM (VALUES ('23:00:00-05'::TIMETZ), ('23:30:00-05'::TIMETZ), ('01:00:00+00'::TIMETZ)) v(t);
+----
+00:30:00
+
+skipif duckdb
+query
+SELECT mad(t) OVER (ORDER BY i ROWS 1 PRECEDING) FROM (VALUES (1, '10:00:00+05'::TIMETZ), (2, '09:00:00+00'::TIMETZ), (3, '08:00:00-03'::TIMETZ)) v(i, t);
+----
+00:00:00
+02:00:00
+01:00:00
+
+skipif duckdb
+query
+SELECT count(*) FILTER (WHERE m IS DISTINCT FROM expected) FROM (
+    SELECT median(('00:00:00+00'::TIMETZ) + to_seconds(i)) OVER w AS m, CASE WHEN i < 100 THEN NULL ELSE '00:00:00+00'::TIMETZ + to_seconds(i - 50) END AS expected
+    FROM range(5000) r(i) WINDOW w AS (ORDER BY i ROWS 100 PRECEDING)
+) WHERE expected IS NOT NULL;
+----
+0

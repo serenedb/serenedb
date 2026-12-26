@@ -1804,6 +1804,18 @@ dtime_t InterpolateOperator::Operation(const dtime_t& lo, const double d,
 }
 
 template<>
+dtime_tz_t InterpolateOperator::Operation(const dtime_tz_t& lo, const double d,
+                                          const dtime_tz_t& hi) {
+  if (lo == hi) {
+    return lo;
+  }
+  const auto utc =
+    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros()));
+  const auto time = utc.value % Interval::MICROS_PER_DAY;
+  return {dtime_t(time < 0 ? time + Interval::MICROS_PER_DAY : time), 0};
+}
+
+template<>
 timestamp_t InterpolateOperator::Operation(const timestamp_t& lo,
                                            const double d,
                                            const timestamp_t& hi) {

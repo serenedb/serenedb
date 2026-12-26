@@ -42,22 +42,9 @@ class TableFilter {
   virtual void Serialize(Serializer& serializer) const;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (filter_type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast to type - table filter type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (filter_type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast to type - table filter type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return filter_type == T::TYPE;
   }
 };
 

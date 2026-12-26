@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -52,7 +53,7 @@ bool IsLowerCall(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   auto& name = func.Function().GetName();
   return (name == "lower" || name == "lcase") &&
          func.GetChildren().size() == 1 &&
@@ -67,7 +68,7 @@ std::unique_ptr<Expression> TryRewrite(const Expression& expr) {
        type != ExpressionType::COMPARE_NOTEQUAL)) {
     return nullptr;
   }
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   const Expression* lower = &BoundComparisonExpression::Left(comparison);
   const Expression* constant = &BoundComparisonExpression::Right(comparison);
   if (!IsLowerCall(*lower)) {
@@ -77,13 +78,13 @@ std::unique_ptr<Expression> TryRewrite(const Expression& expr) {
       constant->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  auto& value = constant->Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(*constant).GetValue();
   if (!IsFoldedPattern(value)) {
     return nullptr;
   }
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(
-    lower->Cast<BoundFunctionExpression>().GetChildren()[0]->Copy());
+    downCast<BoundFunctionExpression>(*lower).GetChildren()[0]->Copy());
   children.push_back(std::make_unique<BoundConstantExpression>(value));
   BoundScalarFunction function(type == ExpressionType::COMPARE_EQUAL
                                  ? ILikeFun::GetFunction()

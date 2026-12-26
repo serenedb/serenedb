@@ -10,6 +10,12 @@ statement ok
 CREATE DOMAIN dx_small AS dx_pos CHECK (VALUE < 100)
 
 statement ok
+CREATE DOMAIN dx_plain AS dx_pos
+
+statement ok
+ALTER DOMAIN dx_plain DROP DEFAULT
+
+statement ok
 CREATE TYPE dx_mood AS ENUM ('sad', 'happy')
 
 statement ok
@@ -22,7 +28,7 @@ statement ok
 CREATE TABLE dx_t (id int, a dx_pos, b dx_small, m dx_m, t dx_txt)
 
 statement ok
-INSERT INTO dx_t VALUES (1, 1, 3, 'happy', 'x')
+INSERT INTO dx_t VALUES (1, 1, 3, 'happy', 'x'), (2, 2, 4, 'sad', 'z')
 
 statement ok
 ALTER DOMAIN dx_pos ADD CONSTRAINT dx_pos_odd CHECK (VALUE % 2 = 1) NOT VALID
@@ -41,12 +47,20 @@ SELECT id, a, b, m, t FROM dx_t ORDER BY id
 ----
 id	a	b	m	t
 1	1	3	happy	x
+2	2	4	sad	z
 
 query
 SELECT conname, convalidated FROM pg_constraint WHERE conname = 'dx_pos_odd'
 ----
 conname	convalidated
 dx_pos_odd	f
+
+query
+SELECT typname, typdefault FROM pg_type WHERE typname IN ('dx_plain', 'dx_small') ORDER BY typname
+----
+typname	typdefault
+dx_plain	NULL
+dx_small	5
 
 statement error
 INSERT INTO dx_t VALUES (2, 4, 5, 'sad', 'y')

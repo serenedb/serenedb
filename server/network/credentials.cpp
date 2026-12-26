@@ -18,38 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/credentials.h"
+#include "network/credentials.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
-#include <openssl/sha.h>
 
 #include <cstring>
+#include <iresearch/utils/crypto_hash.hpp>
 
 namespace sdb::network {
-namespace {
-
-std::span<const uint8_t> Bytes(std::string_view text) {
-  return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
-}
-
-std::string_view Chars(std::span<const uint8_t> bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
-
-}  // namespace
-
-Sha256Digest Sha256(std::string_view data) {
-  Sha256Digest digest{};
-  SHA256_CTX sha{};
-  SHA256_Init(&sha);
-  SHA256_Update(&sha, data.data(), data.size());
-  SHA256_Final(digest.data(), &sha);
-  return digest;
-}
 
 std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
   std::string_view password) {
@@ -61,7 +41,7 @@ std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
     return std::nullopt;
   }
   irs::pg::ScramSecret secret;
-  if (!irs::pg::DeriveScramSecret(password, Bytes(verifier.salt),
+  if (!irs::pg::DeriveScramSecret(password, irs::AsBytes(verifier.salt),
                                   verifier.iterations, secret)) {
     return std::nullopt;
   }
@@ -72,14 +52,14 @@ std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
 
 irs::pg::ScramVerifier MockScramVerifier(std::string_view username,
                                          std::span<const uint8_t> nonce) {
-  std::string input{username};
-  input.append(Chars(nonce));
-  uint8_t digest[SHA256_DIGEST_LENGTH];
-  SHA256(reinterpret_cast<const uint8_t*>(input.data()), input.size(), digest);
-  static_assert(kScramSaltLen <= SHA256_DIGEST_LENGTH);
+  irs::Sha256 hash;
+  hash.Update(username);
+  hash.Update(std::as_bytes(nonce));
+  const auto digest = hash.Finish();
+  static_assert(kScramSaltLen <= irs::Sha256::kDigestSize);
   irs::pg::ScramVerifier verifier;
   verifier.iterations = kScramIterations;
-  verifier.salt.assign(reinterpret_cast<const char*>(digest), kScramSaltLen);
+  verifier.salt = irs::AsChars(digest).substr(0, kScramSaltLen);
   return verifier;
 }
 
@@ -143,14 +123,15 @@ std::optional<std::string> BuildScramVerifierString(std::string_view password) {
 std::string ScramVerifierToString(const irs::pg::ScramVerifier& verifier) {
   return absl::StrCat("SCRAM-SHA-256$", verifier.iterations, ":",
                       absl::Base64Escape(verifier.salt), "$",
-                      absl::Base64Escape(Chars(verifier.stored_key)), ":",
-                      absl::Base64Escape(Chars(verifier.server_key)));
+                      absl::Base64Escape(irs::AsChars(verifier.stored_key)),
+                      ":",
+                      absl::Base64Escape(irs::AsChars(verifier.server_key)));
 }
 
 bool VerifyCleartextAgainstScram(const irs::pg::ScramVerifier& verifier,
                                  std::string_view password) {
   irs::pg::ScramSecret secret;
-  return irs::pg::DeriveScramSecret(password, Bytes(verifier.salt),
+  return irs::pg::DeriveScramSecret(password, irs::AsBytes(verifier.salt),
                                     verifier.iterations, secret) &&
          irs::pg::ConstantTimeEqual(secret.stored_key, verifier.stored_key);
 }
@@ -166,7 +147,8 @@ bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
                                std::string_view username,
                                std::string_view cleartext) {
   const auto computed = irs::pg::BuildMd5Verifier(username, cleartext);
-  return irs::pg::ConstantTimeEqual(Bytes(computed), Bytes(stored_md5));
+  return irs::pg::ConstantTimeEqual(irs::AsBytes(computed),
+                                    irs::AsBytes(stored_md5));
 }
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,

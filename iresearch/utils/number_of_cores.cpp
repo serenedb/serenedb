@@ -18,17 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
-#include <absl/strings/string_view.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <sched.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
+#include <iresearch/utils/cgroup.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
 #include <optional>
@@ -36,7 +35,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <vector>
 
 namespace {
 
@@ -57,60 +55,15 @@ int64_t OnlineCores() {
   return hc > 0 ? static_cast<int64_t>(hc) : int64_t{1};
 }
 
-// CFS CPU quota as whole cores, rounded up (1.5 cores -> 2);
-// 0 = no quota. cgroup v2 unified first, then v1.
-int64_t CfsQuotaCores() {
-  // v2: /sys/fs/cgroup/cpu.max = "<quota> <period>" | "max <period>".
-  {
-    std::ifstream f("/sys/fs/cgroup/cpu.max");
-    std::string line;
-    if (std::getline(f, line)) {
-      const std::vector<std::string_view> parts = absl::StrSplit(
-        absl::StripAsciiWhitespace(line), ' ', absl::SkipEmpty());
-      if (parts.size() == 2 && parts[0] != "max") {
-        const auto period = ParseNumber<int64_t>(parts[1]);
-        const auto quota = ParseNumber<int64_t>(parts[0]);
-        if (period && *period > 0 && quota && *quota > 0) {
-          return static_cast<int64_t>(std::ceil(static_cast<double>(*quota) /
-                                                static_cast<double>(*period)));
-        }
-      }
-    }
+int64_t CpuQuota() {
+  const int64_t cgroup = irs::CgroupCpuQuota();
+  const char* allotted = std::getenv("SLURM_CPUS_ON_NODE");
+  const int64_t slurm =
+    allotted ? ParseNumber<int64_t>(allotted).value_or(0) : int64_t{0};
+  if (slurm <= 0) {
+    return cgroup;
   }
-  // v1: cpu.cfs_quota_us / cpu.cfs_period_us (quota -1 => unlimited).
-  for (const char* dir : {"/sys/fs/cgroup/cpu", "/sys/fs/cgroup/cpu,cpuacct"}) {
-    int64_t quota = -1;
-    int64_t period = 0;
-    std::ifstream qf(absl::StrCat(dir, "/cpu.cfs_quota_us"));
-    std::ifstream pf(absl::StrCat(dir, "/cpu.cfs_period_us"));
-    if (qf >> quota && pf >> period && quota > 0 && period > 0) {
-      return static_cast<int64_t>(
-        std::ceil(static_cast<double>(quota) / static_cast<double>(period)));
-    }
-  }
-  return 0;
-}
-
-// Parse a kernel "0-3,7" cpu list into the set of logical cpu ids.
-irs::containers::FlatHashSet<int64_t> ParseCpuList(std::string_view list) {
-  irs::containers::FlatHashSet<int64_t> cpus;
-  for (const std::string_view part : absl::StrSplit(list, ',')) {
-    const auto dash = part.find('-');
-    if (dash == std::string_view::npos) {
-      if (const auto cpu = ParseNumber<int64_t>(part)) {
-        cpus.insert(*cpu);
-      }
-    } else {
-      const auto lo = ParseNumber<int64_t>(part.substr(0, dash));
-      const auto hi = ParseNumber<int64_t>(part.substr(dash + 1));
-      if (lo && hi) {
-        for (int64_t c = *lo; c <= *hi; ++c) {
-          cpus.insert(c);
-        }
-      }
-    }
-  }
-  return cpus;
+  return cgroup != 0 ? std::min(cgroup, slurm) : slurm;
 }
 
 irs::containers::FlatHashSet<int64_t> AffinityCpuSet() {
@@ -127,35 +80,6 @@ irs::containers::FlatHashSet<int64_t> AffinityCpuSet() {
   }
 #endif
   return cpus;
-}
-
-irs::containers::FlatHashSet<int64_t> AllowedCpuSet() {
-  irs::containers::FlatHashSet<int64_t> cgroup;
-  for (const char* path : {"/sys/fs/cgroup/cpuset.cpus.effective",
-                           "/sys/fs/cgroup/cpuset/cpuset.cpus"}) {
-    std::ifstream f(path);
-    std::string list;
-    if (std::getline(f, list) && !list.empty()) {
-      cgroup = ParseCpuList(list);
-      if (!cgroup.empty()) {
-        break;
-      }
-    }
-  }
-  auto affinity = AffinityCpuSet();
-  if (cgroup.empty()) {
-    return affinity;
-  }
-  if (affinity.empty()) {
-    return cgroup;
-  }
-  irs::containers::FlatHashSet<int64_t> allowed;
-  for (const int64_t cpu : affinity) {
-    if (cgroup.contains(cpu)) {
-      allowed.insert(cpu);
-    }
-  }
-  return allowed;
 }
 
 // Map each logical cpu to its physical core (physical_id, core_id) from
@@ -193,8 +117,8 @@ CpuCoreMap() {
 }
 
 int64_t NumberOfCoresImpl() {
-  return irs::CountLogicalCores(OnlineCores(), CfsQuotaCores(),
-                                static_cast<int64_t>(AllowedCpuSet().size()));
+  return irs::CountLogicalCores(OnlineCores(), CpuQuota(),
+                                static_cast<int64_t>(AffinityCpuSet().size()));
 }
 
 }  // namespace
@@ -264,7 +188,7 @@ int64_t CountPhysicalCores() {
       // cgroup-aware logical count.
       return CountLogicalCores();
     }
-    return CountPhysicalCores(map, AllowedCpuSet(), CfsQuotaCores());
+    return CountPhysicalCores(map, AffinityCpuSet(), CpuQuota());
   }();
   return kCached;
 }

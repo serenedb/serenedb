@@ -1,16 +1,22 @@
-// Copyright 2017 The Abseil Authors.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      https://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2017 The Abseil Authors
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is The Abseil Authors
+////////////////////////////////////////////////////////////////////////////////
 
 // Benchmarks for absl random distributions as well as a selection of the
 // C++ standard library random distributions.
@@ -40,10 +46,6 @@
 #include <random>
 #include <type_traits>
 #include <vector>
-
-#ifdef USE_PCG_RANDOM
-#include "pcg_random.hpp"
-#endif
 
 namespace {
 
@@ -513,52 +515,6 @@ BM_CORE(Xorshift64);
 BM_CORE(SplitMix64);
 BM_CORE(Xoshiro256StarStar);
 
-#ifdef USE_PCG_RANDOM
-BM_BASIC(pcg64);
-BM_COPY(pcg64);
-BM_THREAD(pcg64);
-BM_EXTENDED(pcg64);
-
-BM_BASIC(pcg32);
-BM_COPY(pcg32);
-BM_EXTENDED(pcg32);
-BM_BASIC(pcg32_fast);
-BM_BASIC(pcg_engines::setseq_dxsm_64_32);
-BM_BASIC(pcg_engines::cm_setseq_dxsm_128_64);
-
-/*
-BM_BASIC(pcg64_oneseq);
-BM_COPY(pcg64_oneseq);
-BM_THREAD(pcg64_oneseq);
-BM_EXTENDED(pcg64_oneseq);
-
-BM_BASIC(pcg64_unique);
-BM_COPY(pcg64_unique);
-BM_THREAD(pcg64_unique);
-BM_EXTENDED(pcg64_unique);
-
-BM_BASIC(pcg64_oneseq);
-BM_COPY(pcg64_oneseq);
-BM_THREAD(pcg64_oneseq);
-BM_EXTENDED(pcg64_oneseq);
-
-BM_BASIC(pcg_engines::oneseq_dxsm_128_64);
-BM_COPY(pcg_engines::oneseq_dxsm_128_64);
-BM_THREAD(pcg_engines::oneseq_dxsm_128_64);
-BM_EXTENDED(pcg_engines::oneseq_dxsm_128_64);
-
-BM_BASIC(pcg64_once_insecure);
-BM_COPY(pcg64_once_insecure);
-BM_THREAD(pcg64_once_insecure);
-BM_EXTENDED(pcg64_once_insecure);
-
-BM_BASIC(pcg64_oneseq_once_insecure);
-BM_COPY(pcg64_oneseq_once_insecure);
-BM_THREAD(pcg64_oneseq_once_insecure);
-BM_EXTENDED(pcg64_oneseq_once_insecure);
-*/
-#endif
-
 /*
 BM_BASIC(std::minstd_rand0);
 BM_COPY(std::minstd_rand0);
@@ -594,18 +550,6 @@ BM_BASIC(randen_engine_32);
 BM_COPY(randen_engine_32);
 BM_THREAD(randen_engine_32);
 BM_EXTENDED(randen_engine_32);
-
-#ifdef USE_PCG_RANDOM
-BM_BASIC(pcg32_fast);
-BM_COPY(pcg32_fast);
-BM_THREAD(pcg32_fast);
-BM_EXTENDED(pcg32_fast);
-
-BM_BASIC(pcg32);
-BM_COPY(pcg32);
-BM_THREAD(pcg32);
-BM_EXTENDED(pcg32);
-#endif
 */
 
 }  // namespace

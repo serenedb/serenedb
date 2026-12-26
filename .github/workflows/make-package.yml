@@ -80,6 +80,7 @@ env:
   CARGO_TARGET_CACHE: /mnt/data/.cargo-target-sqllogic
   CARGO_HOME_CACHE: /mnt/data/.cargo-home-sqllogic
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
 
 jobs:
   package:
@@ -93,8 +94,18 @@ jobs:
       - lan
     permissions:
       contents: read
+      id-token: write
 
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
@@ -158,11 +169,13 @@ jobs:
         run: |
           DOCKER_USER="$(id -u):$(id -g)"
           EXTRA_FLAGS="${{ inputs.EXTRA_CMAKE_FLAGS }}"
+          source scripts/ci/ccache.sh
+          ccache_container
           docker run --rm \
             --label "serenedb.owner=$SDB_DOCKER_OWNER" \
             --user "$DOCKER_USER" \
             -e HOME=/serenedb \
-            -e CCACHE_DIR=/.ccache \
+            "${CCACHE_ARGS[@]}" \
             --cap-add=SYS_PTRACE \
             --security-opt seccomp=unconfined \
             --env-file ./docker.env \
@@ -177,7 +190,6 @@ jobs:
             -e BUILD_DIR=build \
             -e EXTRA_CMAKE_FLAGS="-DCMAKE_INSTALL_PREFIX=/usr${EXTRA_FLAGS:+ $EXTRA_FLAGS}" \
             -v "${WORKSPACE}:/serenedb" \
-            -v /mnt/data/.ccache:/.ccache \
             "${BUILD_IMAGE}" /serenedb/scripts/ci/build.bash serenedb
 
       - name: Package

@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
 
 constexpr auto kLanguage = Shape<kPgLanguageSql, const SystemLanguage>(
   Col<"oid">(&SystemLanguage::oid), Col<"lanname">(&SystemLanguage::name),
-  Col<"lanowner">([](const auto&) { return kRootUser; }),
+  Col<"lanowner">(kAlways<catalog::kBootstrapRole>),
   Col<"lanpltrusted">(&SystemLanguage::trusted),
   Col<"lanvalidator">(&SystemLanguage::validator));
 
 }  // namespace
 
-SystemTable gPgLanguage =
+constinit const SystemTable gPgLanguage =
   SystemTableOf<StaticTable<kLanguage, kSystemLanguages>>();
 
 }  // namespace sdb::pg

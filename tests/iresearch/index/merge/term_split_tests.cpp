@@ -115,7 +115,7 @@ absl::flat_hash_map<irs::field_id, size_t> TermParts(
 
 std::vector<std::string> MergePartFiles() {
   std::vector<std::string> files;
-  irs::Runtime::Get().Db().GetInternalFileSystem().ListFiles(
+  irs::Runtime::Get().InternalFiles().ListFiles(
     absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge"),
     [&](const std::string& name, bool) { files.push_back(name); });
   return files;
@@ -289,7 +289,7 @@ class TermSplitTest : public ::testing::Test {
       std::move(split_inputs),
       parts,
       irs::SplitDict::Target{
-        .fs = irs::Runtime::Get().Db().GetInternalFileSystem(),
+        .fs = irs::Runtime::Get().InternalFiles(),
         .root = "",
         .norms = nullptr,
         .scorer = nullptr,
@@ -460,8 +460,8 @@ TEST_P(TermSplitStatisticsTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
     auto stats = DictionaryStats(*merged);
     if (threads == 1) {
       whole = std::move(stats);
-      ASSERT_TRUE(absl::StrContains(whole, " root "));
-      ASSERT_TRUE(absl::StrContains(whole, " bound "));
+      ASSERT_TRUE(absl::StrContains(whole, " run "));
+      ASSERT_TRUE(absl::StrContains(whole, " best "));
       continue;
     }
     std::vector<std::string_view> lhs = absl::StrSplit(whole, '\n');
@@ -634,7 +634,7 @@ TEST_F(TermSplitTest, SplitMergesOnDiskReadTheirOwnPostings) {
                  reinterpret_cast<uintptr_t>(this));
   std::filesystem::create_directories(path);
   const absl::Cleanup remove = [&] { std::filesystem::remove_all(path); };
-  const tests::IndexDir out{irs::Runtime::Get().Db(), path.string()};
+  const tests::IndexDir out{path.string()};
   const irs::SegmentWriterOptions options{.field_options = &_field_options};
   const auto merged = MergeInto(out, inputs, options, 8);
   ASSERT_NE(nullptr, merged);

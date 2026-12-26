@@ -23,7 +23,6 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/constant_vector.hpp>
@@ -31,18 +30,19 @@
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/chat.h"
-#include "connector/functions/ai/common.h"
+#include "connector/functions/ai/chat.hpp"
+#include "connector/functions/ai/common.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -87,7 +87,7 @@ struct AggBindData final : public duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<AggBindData>();
+    const auto& o = irs::utils::downCast<AggBindData>(other);
     return endpoint == o.endpoint && chat == o.chat &&
            final_system == o.final_system &&
            partial_system == o.partial_system && max_context == o.max_context;
@@ -99,12 +99,12 @@ struct AggState {
 };
 
 struct AggOperation {
-  template<class STATE>
+  template<typename STATE>
   static void Initialize(STATE& state) {
     state.values = nullptr;
   }
 
-  template<class INPUT_TYPE, class STATE, class OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         duckdb::AggregateUnaryInput&) {
     if (state.values == nullptr) {
@@ -113,7 +113,7 @@ struct AggOperation {
     state.values->emplace_back(input.GetData(), input.GetSize());
   }
 
-  template<class INPUT_TYPE, class STATE, class OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 duckdb::AggregateUnaryInput& unary,
                                 duckdb::idx_t count) {
@@ -122,7 +122,7 @@ struct AggOperation {
     }
   }
 
-  template<class STATE, class OP>
+  template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       duckdb::AggregateInputData& input) {
     if (source.values == nullptr) {
@@ -141,7 +141,7 @@ struct AggOperation {
     }
   }
 
-  template<class STATE>
+  template<typename STATE>
   static void Destroy(STATE& state, duckdb::AggregateInputData&) {
     delete state.values;
   }
@@ -178,8 +178,8 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
   }
 
   auto bind = std::make_unique<AggBindData>(context);
-  bind->chat = BindChat(input, input.Role().is_superuser, name,
-                        summarize ? 1 : 2, 0.0, bind->endpoint);
+  bind->chat = BindChat(input, input.GetBinder(), name, summarize ? 1 : 2, 0.0,
+                        bind->endpoint);
   const auto max_context =
     FoldArgument(input, args.size() - 1, name, "max_context_chars");
   const auto chars =
@@ -198,7 +198,7 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
 std::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
   const duckdb::BoundAggregateFunction&,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  const auto& bind = bind_data->Cast<AggBindData>();
+  const auto& bind = irs::utils::downCast<AggBindData>(*bind_data);
   return std::make_unique<AILocalState>(bind.context, bind.endpoint);
 }
 
@@ -206,7 +206,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return duckdb::Utf8Proc::IsContinuation(text[i]);
+    return irs::utf8_utils::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {
@@ -378,8 +378,9 @@ void AggFinalize(duckdb::Vector& states,
                  duckdb::AggregateFinalizeInputData& input,
                  duckdb::Vector& result, duckdb::idx_t count,
                  duckdb::idx_t offset) {
-  const auto& bind = input.bind_data->Cast<AggBindData>();
-  const auto& exec = input.local_state->Cast<AILocalState>().exec;
+  const auto& bind = irs::utils::downCast<AggBindData>(*input.bind_data);
+  const auto& exec =
+    irs::utils::downCast<AILocalState>(*input.local_state).exec;
   const bool constant =
     states.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
   auto* const* data = constant

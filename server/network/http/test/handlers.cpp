@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/test/handlers.h"
+#include "network/http/test/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -40,11 +41,11 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/duckdb_copy_filesystem.h"
-#include "network/http/common.h"
-#include "network/http/copy_response.h"
-#include "network/http/handler.h"
-#include "pg/connection_context.h"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "network/http/common.hpp"
+#include "network/http/copy_response.hpp"
+#include "network/http/handler.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::network::http::test {
 namespace {
@@ -158,10 +159,11 @@ class CopyHandler final : public HttpHandler {
     std::unique_ptr<duckdb::QueryResult> result;
     try {
       for (auto& statement : sql.ExtractStatements(FlattenBody(request.body))) {
-        result = co_await context.RunStatement(std::move(statement));
+        result = co_await context.RunStatement(std::move(statement), nullptr);
         if (result->HasError()) {
           break;
         }
+        SDB_PARK_ONCE_ON_FAILURE("pause_between_statements");
       }
     } catch (const std::exception& e) {
       result = std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{e});

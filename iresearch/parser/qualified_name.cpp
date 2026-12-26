@@ -1,157 +1,245 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/qualified_name.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include <absl/strings/str_join.h>
+
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "catalog/search_path.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/planner/binding_alias.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
+namespace {
 
-void QualifiedName::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<std::vector<Identifier>>(100, "path", path);
-}
-
-QualifiedName QualifiedName::Deserialize(Deserializer &deserializer) {
-	QualifiedName result;
-	result.path = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(100, "path");
-	return result;
-}
-
-std::string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) const {
-	std::string result;
-	// render every qualification component (the path can hold a nested schema chain)
-	for (idx_t i = 0; i + 1 < path.size(); i++) {
-		auto &component = path[i];
-		if (component.empty()) {
-			continue;
-		}
-		if (mode == QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA && main_is_default && result.empty() &&
-		    i + 2 == path.size() && component == DEFAULT_SCHEMA) {
-			// the only qualification is the default schema - hide it
-			continue;
-		}
-		absl::StrAppend(&result, SQLIdentifier::ToString(component), ".");
-	}
-	return result;
+size_t PrefixOf(std::span<const Identifier> parts, size_t most) {
+  SDB_ASSERT(!parts.empty());
+  size_t prefix = 0;
+  while (prefix + 1 < parts.size() &&
+         parts[prefix] == sdb::catalog::kTemporarySchema) {
+    ++prefix;
+  }
+  if (parts.size() - prefix > most) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("improper qualified name (too many dotted names): ",
+              absl::StrJoin(parts, ".", SQLIdentifierFormatter{})));
+  }
+  return prefix;
 }
 
-std::string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
-	if (path.empty()) {
-		return {};
-	}
-	auto result = QualificationToString(mode);
-	result += SQLIdentifier::ToString(Name());
-	return result;
+}  // namespace
+
+QualifiedNameView::QualifiedNameView(std::span<const Identifier> parts) {
+  const auto prefix = PrefixOf(parts, 3);
+  const auto count = parts.size() - prefix;
+  temporary = prefix != 0;
+  name = parts.back();
+  if (count > 1) {
+    schema = parts[parts.size() - 2];
+  }
+  if (count > 2) {
+    place = parts[prefix];
+  }
 }
 
-//! This parses a superset of the strings that the actual SQL parser accepts: it allows whitespace, most special
-//! characters like ()'- and keywords without requiring double quotes. It only requires double quotes around .
-//! characters and doubled double quotes (which collapse into a single double quote). It's only possible to fully
-//! double quote a component or not quote it at all.
-std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, IdentifierCaseMode mode) {
-	std::vector<Identifier> result;
-	idx_t idx = 0;
-	while (idx < input.size()) {
-		std::string entry;
-		if (input[idx] == '"') {
-			if (!StringUtil::TryParseQuotedString(input, idx, entry)) {
-				throw ParserException("Unterminated quote in qualified name! (input: %s)", input);
-			}
-			if (entry.empty()) {
-				throw ParserException("Zero-length delimited identifier in qualified name! (input: %s)", input);
-			}
-			if (idx < input.size() && input[idx] != '.') {
-				throw ParserException("Unexpected character after a quoted identifier in a qualified name! (input: %s)",
-				                      input);
-			}
-		} else {
-			for (; idx < input.size() && input[idx] != '.'; idx++) {
-				if (input[idx] == '"') {
-					throw ParserException("Unexpected quote in the middle of a qualified name component! (input: %s)",
-					                      input);
-				}
-				entry += input[idx];
-			}
-			if (mode == IdentifierCaseMode::LOWERCASE) {
-				entry = absl::AsciiStrToLower(entry);
-			} else if (mode == IdentifierCaseMode::UPPERCASE) {
-				entry = absl::AsciiStrToUpper(entry);
-			}
-		}
-		result.emplace_back(std::move(entry));
-		if (idx < input.size()) {
-			idx++;
-		}
-	}
-	return result;
+std::string QualifiedNameView::ToString() const {
+  std::string result;
+  const auto append = [&](std::string_view part) {
+    if (!part.empty()) {
+      absl::StrAppend(&result, result.empty() ? "" : ".",
+                      SQLIdentifier::ToString(part));
+    }
+  };
+  if (temporary) {
+    append(sdb::catalog::kTemporarySchema);
+  }
+  append(place);
+  append(schema);
+  append(name);
+  return result;
 }
 
-hash_t QualifiedName::Hash() const {
-	// hash the full path - the qualification can be deeper than [catalog, schema]
-	hash_t result = duckdb::Hash<idx_t>(path.size());
-	for (auto &component : path) {
-		result = CombineHash(result, component.Hash());
-	}
-	return result;
+QualifiedName QualifiedName::FromParts(std::vector<Identifier> parts) {
+  const auto prefix = PrefixOf(parts, 3);
+  const auto count = parts.size() - prefix;
+  QualifiedName result;
+  result.temporary = prefix != 0;
+  result.name = std::move(parts.back());
+  if (count > 1) {
+    result.schema = std::move(parts[parts.size() - 2]);
+  }
+  if (count > 2) {
+    result.place = std::move(parts[prefix]);
+  }
+  return result;
 }
 
-bool QualifiedName::operator==(const QualifiedName &rhs) const {
-	// compare the full path - the qualification can be deeper than [catalog, schema]
-	if (path.size() != rhs.path.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < path.size(); i++) {
-		if (path[i] != rhs.path[i]) {
-			return false;
-		}
-	}
-	return true;
+QualifiedName QualifiedName::SchemaFromParts(std::vector<Identifier> parts) {
+  const auto prefix = PrefixOf(parts, 2);
+  const auto count = parts.size() - prefix;
+  QualifiedName result;
+  result.temporary = prefix != 0;
+  result.name = std::move(parts.back());
+  if (count > 1) {
+    result.place = std::move(parts[prefix]);
+  }
+  return result;
 }
 
-bool QualifiedName::operator!=(const QualifiedName &rhs) const {
-	return !(*this == rhs);
+std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
+  std::string_view text) {
+  idx_t pos = 0;
+  return SplitParts(text, pos, '\0');
 }
 
-QualifiedName QualifiedName::Parse(std::string_view input, IdentifierCaseMode mode) {
-	return FromPath(ParseComponents(input, mode));
+std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
+  std::string_view text, idx_t& pos, char end) {
+  std::vector<Identifier> parts;
+  const auto skip_spaces = [&] {
+    while (pos < text.size() && absl::ascii_isspace(text[pos])) {
+      ++pos;
+    }
+  };
+  while (true) {
+    skip_spaces();
+    std::string part;
+    if (pos < text.size() && text[pos] == '"') {
+      if (!StringUtil::TryParseQuotedString(text, pos, part)) {
+        return std::nullopt;
+      }
+    } else {
+      const auto start = pos;
+      while (pos < text.size() && text[pos] != '.' && text[pos] != end &&
+             !absl::ascii_isspace(text[pos])) {
+        ++pos;
+      }
+      if (start == pos) {
+        return std::nullopt;
+      }
+      part = absl::AsciiStrToLower(text.substr(start, pos - start));
+    }
+    parts.emplace_back(std::move(part));
+    skip_spaces();
+    if (pos == text.size() || text[pos] == end) {
+      return parts;
+    }
+    if (text[pos] != '.' || parts.back().empty()) {
+      return std::nullopt;
+    }
+    ++pos;
+  }
 }
 
-QualifiedColumnName::QualifiedColumnName() {
+std::optional<QualifiedName> QualifiedName::TryParse(std::string_view text) {
+  auto parts = SplitParts(text);
+  if (!parts) {
+    return std::nullopt;
+  }
+  return FromParts(std::move(*parts));
 }
-QualifiedColumnName::QualifiedColumnName(Identifier column_p) : column(std::move(column_p)) {
+
+QualifiedName QualifiedName::Parse(std::string_view text) {
+  auto result = TryParse(text);
+  if (!result) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+                    ERR_MSG("invalid name syntax"));
+  }
+  return std::move(*result);
 }
-QualifiedColumnName::QualifiedColumnName(Identifier table_p, Identifier column_p)
-    : table(std::move(table_p)), column(std::move(column_p)) {
+
+bool QualifiedName::EndsWith(const QualifiedNameView& written) const noexcept {
+  return name == written.name &&
+         (written.schema.empty() || schema == written.schema) &&
+         (written.place.empty() || place == written.place) &&
+         (!written.temporary || temporary);
 }
-QualifiedColumnName::QualifiedColumnName(const BindingAlias &alias, Identifier column_p)
-    : catalog(alias.GetCatalog()), schema(alias.GetSchema()), table(alias.GetAlias()), column(std::move(column_p)) {
+
+std::string QualifiedName::ToBuiltinString() const {
+  return schema.empty() || schema == irs::StaticStrings::kPgCatalogSchema
+           ? SQLIdentifier::ToString(name)
+           : QualifiedName{schema, name}.ToString();
+}
+
+size_t EndOfName(std::string_view text) noexcept {
+  size_t pos = 0;
+  while (pos < text.size()) {
+    if (text[pos] == '"') {
+      const auto end = text.find('"', pos + 1);
+      if (end == std::string_view::npos) {
+        return text.size();
+      }
+      pos = end + 1;
+    } else if (absl::ascii_isalnum(text[pos]) || text[pos] == '_' ||
+               text[pos] == '$' || text[pos] == '.' ||
+               !absl::ascii_isascii(text[pos])) {
+      ++pos;
+    } else {
+      break;
+    }
+  }
+  return pos;
+}
+
+std::vector<Identifier> QualifiedName::Parts() const {
+  std::vector<Identifier> parts;
+  parts.reserve(4);
+  if (temporary) {
+    parts.emplace_back(sdb::catalog::kTemporarySchema);
+  }
+  if (!place.empty()) {
+    parts.push_back(place);
+  }
+  if (!schema.empty()) {
+    parts.push_back(schema);
+  }
+  if (!name.empty()) {
+    parts.push_back(name);
+  }
+  return parts;
+}
+
+QualifiedColumnName QualifiedColumnName::FromParts(
+  std::vector<Identifier> parts) {
+  SDB_ASSERT(!parts.empty());
+  QualifiedColumnName result{std::move(parts.back())};
+  parts.pop_back();
+  if (!parts.empty()) {
+    result.table = QualifiedName::FromParts(std::move(parts));
+  }
+  return result;
 }
 
 std::string QualifiedColumnName::ToString() const {
-	return absl::StrCat(catalog.empty() ? std::string() : SQLIdentifier::ToString(catalog), catalog.empty() ? "" : ".",
-	                    schema.empty() ? std::string() : SQLIdentifier::ToString(schema), schema.empty() ? "" : ".",
-	                    table.empty() ? std::string() : SQLIdentifier::ToString(table), table.empty() ? "" : ".",
-	                    SQLIdentifier::ToString(column));
+  return absl::StrCat(table.ToString(), table.empty() ? "" : ".",
+                      SQLIdentifier::ToString(column));
 }
 
-std::string QualifiedColumnName::ToDisplayString() const {
-	return absl::StrCat(catalog.empty() ? std::string() : SQLQuotedIdentifier::ToString(catalog),
-	                    catalog.empty() ? "" : ".", schema.empty() ? std::string() : SQLQuotedIdentifier::ToString(schema),
-	                    schema.empty() ? "" : ".", table.empty() ? std::string() : SQLQuotedIdentifier::ToString(table),
-	                    table.empty() ? "" : ".", SQLQuotedIdentifier::ToString(column));
-}
-
-bool QualifiedColumnName::IsQualified() const {
-	return !catalog.empty() || !schema.empty() || !table.empty();
-}
-
-bool QualifiedColumnName::operator==(const QualifiedColumnName &rhs) const {
-	return catalog == rhs.catalog && schema == rhs.schema && table == rhs.table && column == rhs.column;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

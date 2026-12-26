@@ -23,9 +23,24 @@
 
 #include <bit>
 #include <climits>
+#include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/string.hpp>
 
 #include "tests_shared.hpp"
+
+TEST(string_tests, snake_case_name) {
+  enum class Status : uint8_t {
+    Ok = 1,
+    NotFound = 4,
+    HTTP2 = 9,
+    VeryLongNameWithMultipleWords = 20,
+  };
+  static_assert(irs::SnakeCaseName(Status::NotFound) == "not_found");
+  EXPECT_EQ(irs::SnakeCaseName(Status::Ok), "ok");
+  EXPECT_EQ(irs::SnakeCaseName(Status::HTTP2), "h_t_t_p2");
+  EXPECT_EQ(irs::SnakeCaseName(Status::VeryLongNameWithMultipleWords),
+            "very_long_name_with_multiple_words");
+}
 
 void ExpectSignEq(long double lhs, long double rhs) {
   EXPECT_TRUE((lhs == 0 && rhs == 0) || std::signbit(lhs) == std::signbit(rhs));

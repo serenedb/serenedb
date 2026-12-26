@@ -1,0 +1,134 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rown_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('rown_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name LIKE ''rown\_%''');
+
+
+statement ok
+CALL postgres_execute('rown_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION IF EXISTS rown_pub; DROP TABLE IF EXISTS rown_rows; END $$');
+
+
+statement ok
+CALL postgres_execute('rown_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE rown_rows (id int PRIMARY KEY, body text); INSERT INTO rown_rows SELECT g, md5(g::text) FROM generate_series(1, 20000) g; CREATE PUBLICATION rown_pub FOR TABLE rown_rows; END $$');
+
+
+statement ok
+CREATE TABLE rown_rows (id INTEGER PRIMARY KEY, body TEXT);
+
+
+statement ok
+CREATE TABLE rown_log (note TEXT, id INTEGER);
+
+
+statement ok
+CREATE TRIGGER rown_replica AFTER INSERT ON rown_rows REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO rown_log SELECT current_setting('rown.note', true), id FROM new_rows;
+
+
+statement ok
+ALTER TABLE rown_rows ENABLE REPLICA TRIGGER rown_replica;
+
+
+statement ok
+DROP ROLE IF EXISTS rown_owner;
+
+
+statement ok
+CREATE ROLE rown_owner SUPERUSER;
+
+
+statement ok
+ALTER ROLE rown_owner SET statement_timeout = '1ms';
+
+
+statement ok
+ALTER ROLE rown_owner IN DATABASE ${__DATABASE__} SET rown.note = 'stored';
+
+
+statement ok
+ALTER DATABASE ${__DATABASE__} SET default_transaction_read_only = on;
+
+
+statement ok
+SET ROLE rown_owner;
+
+
+statement ok
+CREATE SUBSCRIPTION rown_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rown_pub WITH (slot_name = 'rown_sub');
+
+
+statement ok
+RESET ROLE;
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n FROM rown_rows;
+----
+n
+20000
+
+
+statement ok
+CALL postgres_execute('rown_${__DATABASE__}', 'INSERT INTO rown_rows VALUES (20001, ''later'')');
+
+
+query ok retry 240 backoff 250ms
+SELECT note, count(*) AS n FROM rown_log GROUP BY note;
+----
+note	n
+stored	20001
+
+
+query
+SELECT apply_error_count, sync_error_count FROM pg_stat_subscription_stats WHERE subname = 'rown_sub';
+----
+apply_error_count	sync_error_count
+0	0
+
+
+connection reader
+statement error
+INSERT INTO rown_rows VALUES (0, 'client');
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+statement ok
+DROP SUBSCRIPTION rown_sub;
+
+
+statement ok
+ALTER DATABASE ${__DATABASE__} RESET default_transaction_read_only;
+
+
+statement ok
+DROP ROLE rown_owner;
+
+
+statement ok
+CALL postgres_execute('rown_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rown_pub; DROP TABLE rown_rows; END $$');
+
+
+statement ok
+DETACH rown_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

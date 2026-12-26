@@ -174,7 +174,7 @@ class DocList {
 
   irs::doc_id_t Next() noexcept {
     if (_next == _docs.size()) {
-      return _doc = irs::doc_limits::eof();
+      return _doc = irs::doc_limits::kEOF;
     }
     return _doc = _docs[_next++];
   }
@@ -212,7 +212,7 @@ class DocList {
  private:
   DocidsT _docs;
   size_t _next = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 struct NoAttrs : irs::AttributeProvider {
@@ -1564,14 +1564,14 @@ TEST(boolean_disjunction, seek) {
     const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
                                                        {1, 5, 6, 12, 29}};
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
       {1, 1},
       {2, 2},
       {5, 5},
       {8, 9},
       {13, 29},
       {45, 45},
-      {57, irs::doc_limits::eof()}};
+      {57, irs::doc_limits::kEOF}};
 
     auto root = MakeBucket(docs, irs::Occur::Should);
     AsDisjunction(root);
@@ -1589,10 +1589,10 @@ TEST(boolean_disjunction, seek) {
     const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
                                                        {1, 5, 6, 12, 29}};
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
-      {100000, irs::doc_limits::eof()},
-      {9, irs::doc_limits::eof()},
-      {12, irs::doc_limits::eof()}};
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
+      {100000, irs::doc_limits::kEOF},
+      {9, irs::doc_limits::kEOF},
+      {12, irs::doc_limits::kEOF}};
 
     auto root = MakeBucket(docs, irs::Occur::Should);
     AsDisjunction(root);
@@ -1610,9 +1610,9 @@ TEST(boolean_disjunction, seek) {
   {
     const std::vector<std::vector<irs::doc_id_t>> docs{{}, {}};
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
-      {6, irs::doc_limits::eof()},
-      {irs::doc_limits::invalid(), irs::doc_limits::eof()}};
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
+      {6, irs::doc_limits::kEOF},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kEOF}};
 
     auto root = MakeBucket(docs, irs::Occur::Should);
     AsDisjunction(root);
@@ -1706,13 +1706,13 @@ TEST(boolean_min_match, seek) {
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}, {1, 5, 6, 12, 29}};
 
   const std::vector<detail::SeekDoc> expected{
-    {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+    {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
     {1, 1},
     {2, 5},
     {6, 6},
     {7, 12},
     {29, 29},
-    {30, irs::doc_limits::eof()}};
+    {30, irs::doc_limits::kEOF}};
 
   auto root = MakeBucket(docs, irs::Occur::Should);
   root.SetMinShouldMatch(2);
@@ -1782,13 +1782,13 @@ TEST(boolean_conjunction, seek) {
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29, 45}, {1, 5, 6, 12, 29, 45}};
 
   const std::vector<detail::SeekDoc> expected{
-    {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+    {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
     {1, 1},
     {2, 5},
     {5, 5},
     {6, 45},
     {45, 45},
-    {46, irs::doc_limits::eof()}};
+    {46, irs::doc_limits::kEOF}};
 
   auto root = MakeBucket(docs, irs::Occur::Must);
 
@@ -1870,7 +1870,7 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
     auto node = prep.Query(0)->PlanFill(
       {.scorer = &sort, .fetcher = &fill_fetcher}, irs::ScoreMergeType::Sum);
     ASSERT_TRUE(bool(node));
-    const auto min = irs::doc_limits::min();
+    const auto min = irs::doc_limits::kMin;
     std::vector<uint64_t> mask(irs::detail::kWindowWords);
     std::vector<irs::score_t> scores(irs::detail::kWindowDocs);
     node->Fill(min, min + irs::detail::kWindowDocs, mask.data(), scores.data());
@@ -1931,7 +1931,7 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
     prep.Query(0)->PlanProbe({.scorer = &sort, .fetcher = &probe_fetcher}, 16);
   ASSERT_TRUE(bool(node));
   const auto probe_score = node->PrepareScore();
-  for (irs::doc_id_t doc = irs::doc_limits::min(); doc != 16; ++doc) {
+  for (irs::doc_id_t doc = irs::doc_limits::kMin; doc != 16; ++doc) {
     if (node->Probe(doc) != doc) {
       continue;
     }
@@ -1982,14 +1982,14 @@ TEST(boolean_exclusion, seek) {
 
   {
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
       {1, 2},
       {5, 7},
-      {irs::doc_limits::invalid(), 7},
+      {irs::doc_limits::kInvalid, 7},
       {9, 9},
       {45, 45},
       {43, 45},
-      {57, irs::doc_limits::eof()}};
+      {57, irs::doc_limits::kEOF}};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, included);
@@ -2006,13 +2006,13 @@ TEST(boolean_exclusion, seek) {
 
   {
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
-      {100000, irs::doc_limits::eof()},
-      {9, irs::doc_limits::eof()},
-      {12, irs::doc_limits::eof()},
-      {13, irs::doc_limits::eof()},
-      {45, irs::doc_limits::eof()},
-      {57, irs::doc_limits::eof()}};
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
+      {100000, irs::doc_limits::kEOF},
+      {9, irs::doc_limits::kEOF},
+      {12, irs::doc_limits::kEOF},
+      {13, irs::doc_limits::kEOF},
+      {45, irs::doc_limits::kEOF},
+      {57, irs::doc_limits::kEOF}};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, included);
@@ -2029,12 +2029,12 @@ TEST(boolean_exclusion, seek) {
 
   {
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
       {7, 7},
       {11, 11},
-      {irs::doc_limits::invalid(), 11},
+      {irs::doc_limits::kInvalid, 11},
       {45, 45},
-      {57, irs::doc_limits::eof()}};
+      {57, irs::doc_limits::kEOF}};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, included);
@@ -4098,7 +4098,7 @@ TEST(AndAcceptorFusion_test, joins_a_fuzzy_one_that_compares_bytes) {
   auto& fuzzy = Append<irs::ByEditDistance>(*root, irs::Occur::Must,
                                             kFieldTestField, "a\xC3\xA9");
   fuzzy.mutable_options()->max_distance = 1;
-  fuzzy.mutable_options()->bytes = true;
+  fuzzy.mutable_options()->unit = irs::TextUnit::Byte;
 
   irs::Filter::ptr filter = std::move(root);
   irs::Optimize(filter, {.fuse_acceptor_intersections = true});
@@ -4360,21 +4360,21 @@ TEST_P(BooleanFilterTestCase, or_sequential_multiple_segments) {
     {
       auto docs = prep.Execute(0);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(2, docs->Value());
+      ASSERT_EQ(1, docs->Value());
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     }
 
     {
       auto docs = prep.Execute(1);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(2, docs->Value());
+      ASSERT_EQ(1, docs->Value());
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     }
 
     {
       auto docs = prep.Execute(2);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(2, docs->Value());
+      ASSERT_EQ(1, docs->Value());
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     }
   }
@@ -4395,7 +4395,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldName, "V");  // 22
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{22}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{21}, rdr);
   }
 
   // name=W OR name=Z
@@ -4405,7 +4405,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldName, "C");  // 3
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{3, 23}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{2, 22}, rdr);
   }
 
   // name=A OR name=Q OR name=Z
@@ -4416,7 +4416,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldName, "Z");  // 26
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17, 26}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16, 25}, rdr);
   }
 
   // name=A OR name=Q OR same!=xyz
@@ -4430,7 +4430,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     }
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16}, rdr);
   }
 
   // (name=A OR name=Q) OR same!=xyz
@@ -4448,7 +4448,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     }
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16}, rdr);
   }
 
   // name=A OR name=Q OR name=Z OR same=invalid_term OR invalid_field=V
@@ -4461,7 +4461,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldInvalid, "V");
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17, 26}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16, 25}, rdr);
   }
 
   // search : all terms
@@ -4476,8 +4476,8 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4501,7 +4501,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddChild<irs::Empty>(root, irs::Occur::Should);
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // A sub-node holding nothing but a negation has no include side, so it
@@ -4532,8 +4532,8 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4559,7 +4559,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddChild<irs::All>(root, irs::Occur::Should);
     AddTerm(root, irs::Occur::Should, kFieldDuplicated, "abcd");
     root.SetMinShouldMatch(5);
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // optimization should adjust min_match same but with score to check scored
@@ -4573,7 +4573,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldDuplicated, "abcd");
     root.SetMinShouldMatch(5);
     irs::Scorer::ptr sort{std::make_unique<sort::CustomSort>()};
-    CheckQuery(*tests::Optimized(std::move(root)), std::span{&sort, 1}, Docs{1},
+    CheckQuery(*tests::Optimized(std::move(root)), std::span{&sort, 1}, Docs{0},
                rdr);
   }
 
@@ -4591,8 +4591,8 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     root.SetMinShouldMatch(3);
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4608,9 +4608,9 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     root.SetMinShouldMatch(3);
     irs::Scorer::ptr sort{std::make_unique<sort::CustomSort>()};
 
-    Docs expected{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11,
-                  12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-                  23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs expected{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
+                  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+                  22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
     CheckQuery(*tests::Optimized(std::move(root)), std::span{&sort, 1},
                expected, rdr);
@@ -4663,7 +4663,7 @@ TEST_P(BooleanFilterTestCase, and_sequential) {
     irs::BooleanFilter root;
     AddTerm(root, irs::Occur::Must, kFieldName, "V");  // 22
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{22}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{21}, rdr);
   }
 
   // duplicated=abcd AND same=xyz
@@ -4672,7 +4672,7 @@ TEST_P(BooleanFilterTestCase, and_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated,
             "abcd");                                     // 1,5,11,21,27,31
     AddTerm(root, irs::Occur::Must, kFieldSame, "xyz");  // 1..32
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -4682,7 +4682,7 @@ TEST_P(BooleanFilterTestCase, and_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     AddTerm(root, irs::Occur::Must, kFieldSame, "xyz");
     AddTerm(root, irs::Occur::Must, kFieldName, "A");  // 1
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // duplicated=abcd AND same=xyz AND name=B
@@ -4719,9 +4719,9 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential_ordered) {
   {
     const auto column_name = kFieldDuplicated;
 
-    std::vector<irs::doc_id_t> expected = {2,  3,  4,  6,  7,  8,  9,  10, 12,
-                                           13, 14, 15, 16, 17, 18, 19, 20, 22,
-                                           23, 24, 25, 26, 28, 29, 30, 32};
+    std::vector<irs::doc_id_t> expected = {1,  2,  3,  5,  6,  7,  8,  9,  11,
+                                           12, 13, 14, 15, 16, 17, 18, 19, 21,
+                                           22, 23, 24, 25, 27, 28, 29, 31};
 
     irs::BooleanFilter not_node;
     AddTerm(not_node, irs::Occur::MustNot, column_name, "abcd");
@@ -4815,9 +4815,9 @@ TEST_P(BooleanFilterTestCase, not_sequential_ordered) {
   {
     const auto column_name = kFieldDuplicated;
 
-    std::vector<irs::doc_id_t> expected = {2,  3,  4,  6,  7,  8,  9,  10, 12,
-                                           13, 14, 15, 16, 17, 18, 19, 20, 22,
-                                           23, 24, 25, 26, 28, 29, 30, 32};
+    std::vector<irs::doc_id_t> expected = {1,  2,  3,  5,  6,  7,  8,  9,  11,
+                                           12, 13, 14, 15, 16, 17, 18, 19, 21,
+                                           22, 23, 24, 25, 27, 28, 29, 31};
 
     irs::BooleanFilter root;
     {
@@ -4942,7 +4942,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsComplement(inner);
       AsComplement(outer);
     }
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // Lucene `+duplicated=abcd +(-(-(-(-(-name=A)))))`
@@ -4976,7 +4976,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AddTerm(*node, irs::Occur::MustNot, kFieldName, "A");
       AsComplement(*node);
     }
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -4999,8 +4999,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -5011,7 +5011,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       irs::BooleanFilter root;
       AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -5025,7 +5025,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
         AddTerm(sub, irs::Occur::MustNot, kFieldName, "A");
       }
       AsDisjunction(root);
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -5041,8 +5041,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -5055,7 +5055,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
       ASSERT_EQ(1, root.Size(irs::Occur::MustNot));
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -5072,7 +5072,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
         AddTerm(sub, irs::Occur::MustNot, kFieldName, "A");
       }
       AsDisjunction(root);
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -5093,8 +5093,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -5106,7 +5106,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "E");
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{11, 21, 27, 31}, rdr);
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{10, 20, 26, 30}, rdr);
     }
 
     // Lucene: both optional negations are nothing
@@ -5122,7 +5122,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
         AddTerm(sub, irs::Occur::MustNot, kFieldPrefix, "abcd");
       }
       AsDisjunction(root);
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -5143,8 +5143,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -5183,8 +5183,8 @@ TEST_P(BooleanFilterTestCase, not_and_conjunction_regression) {
 
   irs::Filter::ptr optimized = tests::Optimized(std::move(root));
   CheckQuery(*optimized,
-             Docs{2,  3,  4,  6,  7,  8,  9,  10, 12, 13, 14, 15, 16,
-                  17, 18, 19, 20, 22, 23, 24, 25, 26, 28, 29, 30, 32},
+             Docs{1,  2,  3,  5,  6,  7,  8,  9,  11, 12, 13, 14, 15,
+                  16, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 31},
              rdr);
 
   tests::PreparedFilter prepared{*optimized, rdr};
@@ -5249,8 +5249,8 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(not_node)),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -5273,7 +5273,7 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential) {
     AsComplement(inner);
     AsComplement(not_node);
 
-    CheckQuery(*tests::Optimized(std::move(not_node)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(not_node)), Docs{0}, rdr);
   }
 
   // Lucene `-(-(-(-(-name=A))))`
@@ -5304,8 +5304,8 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(not_node)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 }
@@ -5350,9 +5350,9 @@ TEST_P(BooleanFilterTestCase, exclusion_all_docs_in_optional_bucket) {
   AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
   root.SetMinShouldMatch(1);
 
-  const Docs expected{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
-                      13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                      24, 25, 26, 27, 28, 29, 30, 31, 32};
+  const Docs expected{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11,
+                      12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+                      23, 24, 25, 26, 27, 28, 29, 30, 31};
   CheckQuery(*tests::Optimized(std::move(root)), expected, rdr);
 
   // Scored, the all-docs clause is kept rather than erased, so the same node
@@ -5392,15 +5392,15 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AsComplement(root);
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
   {
     irs::BooleanFilter root;
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -5408,7 +5408,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     irs::BooleanFilter root;
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -5417,7 +5417,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
     AddTerm(root, irs::Occur::MustNot, kFieldName, "E");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{11, 21, 27, 31}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{10, 20, 26, 30}, rdr);
   }
 
   // Lucene `-(-name=A)`
@@ -5438,7 +5438,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(inner, irs::Occur::MustNot, kFieldName, "A");
     AsComplement(inner);
     AsComplement(root);
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   {
@@ -5447,8 +5447,8 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -5459,7 +5459,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     auto& inner = AddBool(root, irs::Occur::MustNot);
     AddTerm(inner, irs::Occur::MustNot, kFieldName, "A");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -5470,7 +5470,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     auto& inner = AddBool(root, irs::Occur::MustNot);
     AddTerm(inner, irs::Occur::MustNot, kFieldName, "A");
     AsComplement(inner);
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 }
 
@@ -5505,7 +5505,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
       AsDisjunction(root);
 
       CheckQuery(*tests::Optimized(std::move(root)),
-                 Docs{1, 2, 3, 5, 8, 11, 14, 17, 19, 21, 24, 27, 31}, rdr);
+                 Docs{0, 1, 2, 4, 7, 10, 13, 16, 18, 20, 23, 26, 30}, rdr);
     }
 
     // ((same=xyz AND duplicated=abcd) OR (same=xyz AND duplicated=vczc)) AND
@@ -5535,7 +5535,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
         AsDisjunction(child);
       }
 
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{24}, rdr);
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{23}, rdr);
     }
 
     // ((same=xyz AND duplicated=abcd) OR (name=A or name=C or NAME=P or
@@ -5591,7 +5591,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
       AsDisjunction(root);
 
       CheckQuery(*tests::Optimized(std::move(root)),
-                 Docs{1, 2, 3, 5, 8, 11, 14, 16, 17, 19, 21, 24, 27, 31}, rdr);
+                 Docs{0, 1, 2, 4, 7, 10, 13, 15, 16, 18, 20, 23, 26, 30}, rdr);
     }
 
     {
@@ -5617,8 +5617,8 @@ TEST_P(BooleanFilterTestCase, mixed) {
 
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
 
@@ -5649,7 +5649,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
       AsDisjunction(root);
 
       CheckQuery(*tests::Optimized(std::move(root)),
-                 Docs{1, 2, 3, 5, 8, 11, 14, 17, 19, 21, 24, 27, 31}, rdr);
+                 Docs{0, 1, 2, 4, 7, 10, 13, 16, 18, 20, 23, 26, 30}, rdr);
     }
   }
 }
@@ -5690,8 +5690,8 @@ TEST_P(BooleanFilterTestCase, mixed_ordered) {
     ASSERT_NE(nullptr, prepared.Query(0));
 
     std::vector<irs::doc_id_t> expected_docs{
-      1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
-      16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 30, 31, 32};
+      0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
+      15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31};
 
     auto expected_doc = expected_docs.begin();
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {

@@ -24,8 +24,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/pg/ident_map.h"
-#include "pg/catalog/tables/tables.h"
+#include "network/pg/ident_map.hpp"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -45,7 +45,7 @@ struct IdentRows {
   std::vector<IdentRow> rows;
 };
 
-SystemRows<IdentRow> LoadIdentMappings(SystemScan&) {
+SystemRows<IdentRow> LoadIdentMappings(duckdb::ClientContext&) {
   auto holder = std::make_shared<IdentRows>();
   const auto& map = *holder->map;
   holder->rows.reserve(map.lines.size());
@@ -72,7 +72,7 @@ constexpr auto kMapping = Shape<kPgIdentFileMappingsSql, const IdentRow>(
 
 }  // namespace
 
-SystemTable gPgIdentFileMappings =
+constinit const SystemTable gPgIdentFileMappings =
   SystemTableOf<ArrayTable<kMapping, &LoadIdentMappings>>();
 
 }  // namespace sdb::pg

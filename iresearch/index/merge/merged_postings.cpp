@@ -47,7 +47,7 @@ uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
-      const auto shift = remap->base_id - doc_limits::min();
+      const auto shift = remap->base_id;
       for (uint32_t i = 0; i != n; ++i) {
         docs[i] += shift;
       }
@@ -105,13 +105,12 @@ void SortedPostings::Settle(size_t i) {
       c.size = it->NextDocs(c.docs, c.freqs);
       c.at = 0;
       if (c.size == 0) {
-        c.head = doc_limits::eof();
+        c.head = doc_limits::kEOF;
         return;
       }
     }
-    const auto doc = c.docs[c.at];
-    if (!remap->IsMasked(doc)) {
-      c.head = remap->Remap(doc);
+    if (const auto doc = remap->Remap(c.docs[c.at]); !doc_limits::eof(doc)) {
+      c.head = doc;
       return;
     }
     if (_has_pos) {
@@ -147,7 +146,7 @@ uint32_t SortedPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   uint32_t n = 0;
   while (n != doc_limits::kBlockSize && !_heap.empty()) {
     const auto best = _heap.front();
-    doc_id_t rival_head = doc_limits::eof();
+    doc_id_t rival_head = doc_limits::kEOF;
     for (size_t child = 1; child != std::min<size_t>(3, _heap.size());
          ++child) {
       rival_head = std::min(rival_head, _cursors[_heap[child]].head);
@@ -259,7 +258,8 @@ void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
     while (const auto n = it->NextDocs(docs, freqs)) {
       for (uint32_t i = 0; i != n; ++i) {
         const auto freq = _has_freq ? freqs[i] : 0;
-        if (remap->IsMasked(docs[i])) {
+        const auto doc = remap->Remap(docs[i]);
+        if (doc_limits::eof(doc)) {
           if (_has_pos) {
             if (take != 0) {
               ReadPositions(*it, std::exchange(take, 0));
@@ -272,9 +272,8 @@ void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {
           it->SkipPositions(std::exchange(skip, 0));
         }
         SDB_ASSERT(_entries.size() < _entries.capacity());
-        _entries.push_back({.doc = remap->Remap(docs[i]),
-                            .freq = freq,
-                            .first = _pos.size() + take});
+        _entries.push_back(
+          {.doc = doc, .freq = freq, .first = _pos.size() + take});
         if (_has_pos) {
           take += freq;
         }

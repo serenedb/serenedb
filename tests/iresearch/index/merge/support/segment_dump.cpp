@@ -56,12 +56,11 @@ namespace {
 using irs::IndexFeatures;
 
 std::vector<irs::doc_id_t> Renumber(const irs::SegmentView& segment) {
-  const auto end =
-    static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
-  std::vector<irs::doc_id_t> out(end, irs::doc_limits::invalid());
+  const auto docs = segment.Docs();
+  std::vector<irs::doc_id_t> out(docs, irs::doc_limits::kInvalid);
   const auto* mask = segment.Deleted();
-  auto next = irs::doc_limits::min();
-  for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
+  auto next = irs::doc_limits::kMin;
+  for (uint32_t doc = 0; doc != docs; ++doc) {
     if (!mask || !mask->Contains(doc)) {
       out[doc] = next++;
     }
@@ -86,8 +85,9 @@ std::vector<uint32_t> DumpNorms(const irs::SegmentView& segment,
     const auto& region = norms->Region(r);
     values.resize(region.end_doc - region.first_doc);
     norms->Decode(region.first_doc, values.size(), values.data());
-    for (size_t i = 0; i != values.size(); ++i) {
-      const auto doc = static_cast<irs::doc_id_t>(region.first_doc + i);
+    const uint32_t first = region.first_doc;
+    for (uint32_t i = 0; i != values.size(); ++i) {
+      const auto doc = first + i;
       if (doc < renumber.size() && irs::doc_limits::valid(renumber[doc])) {
         out.push_back(values[i]);
       }
@@ -105,8 +105,9 @@ DumpField DumpOneField(const irs::SegmentView& segment,
   uint64_t postings = 0;
   for (auto it = reader.iterator(); it->next();) {
     DumpTerm term{.value = irs::bstring{it->value()}};
-    PostingsCursor cursor{PostingsOf(reader, it->cookie(), meta.index_features),
-                          meta.index_features, segment.Deleted()};
+    PostingsCursor cursor{
+      PostingsOf(reader, it->cookie(), meta.index_features, it->positions()),
+      meta.index_features, segment.Deleted()};
     for (auto doc = cursor.Next(); !irs::doc_limits::eof(doc);
          doc = cursor.Next()) {
       DumpPosting posting{.doc = renumber[doc], .freq = cursor.GetFreq()};
@@ -159,15 +160,14 @@ DumpColumn DumpOneColumn(const irs::SegmentReader& cs,
       rebuilt.Update(vec, take, hashes);
     }
     for (uint64_t k = 0; k != take; ++k) {
-      const auto doc = row + k + irs::doc_limits::min();
+      const auto doc = row + k;
       if (doc < renumber.size() && irs::doc_limits::valid(renumber[doc])) {
         out.values.push_back(ValueString(vec.GetValue(k)));
       }
     }
     row += take;
   }
-  for (auto doc = col.RowCount() + irs::doc_limits::min();
-       doc < renumber.size(); ++doc) {
+  for (auto doc = col.RowCount(); doc < renumber.size(); ++doc) {
     if (irs::doc_limits::valid(renumber[doc])) {
       out.values.emplace_back("NULL");
     }
@@ -202,13 +202,12 @@ void AppendPostings(const DumpTerm& term, IndexFeatures features,
 SegmentDump Permute(SegmentDump dump, std::span<const size_t> order) {
   std::vector<irs::doc_id_t> renumbered(order.size());
   for (size_t row = 0; row != order.size(); ++row) {
-    renumbered[order[row]] =
-      static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+    renumbered[order[row]] = row;
   }
   for (auto& field : dump.fields) {
     for (auto& term : field.terms) {
       for (auto& posting : term.postings) {
-        posting.doc = renumbered[posting.doc - irs::doc_limits::min()];
+        posting.doc = renumbered[posting.doc];
       }
       std::ranges::sort(term.postings, {}, &DumpPosting::doc);
     }
@@ -270,14 +269,13 @@ std::vector<std::string> DocSignatures(const SegmentDump& dump) {
   for (const auto& field : dump.fields) {
     for (const auto& term : field.terms) {
       for (const auto& posting : term.postings) {
-        absl::StrAppend(&out[posting.doc - irs::doc_limits::min()], "|t",
-                        field.id, ":", Escape(term.value), ":", posting.freq,
-                        ":", absl::StrJoin(posting.positions, ","), ":",
-                        absl::StrJoin(posting.offsets, ",",
-                                      [](std::string* s, const auto& o) {
-                                        absl::StrAppend(s, o.first, "-",
-                                                        o.second);
-                                      }));
+        absl::StrAppend(
+          &out[posting.doc], "|t", field.id, ":", Escape(term.value), ":",
+          posting.freq, ":", absl::StrJoin(posting.positions, ","), ":",
+          absl::StrJoin(posting.offsets, ",",
+                        [](std::string* s, const auto& o) {
+                          absl::StrAppend(s, o.first, "-", o.second);
+                        }));
       }
     }
     for (size_t row = 0; row != field.norms.size(); ++row) {
@@ -311,7 +309,7 @@ std::vector<duckdb::Value> LiveValues(const irs::SegmentView& segment,
       duckdb::Vector vec{col->Type(), STANDARD_VECTOR_SIZE};
       col->Scan(state, vec, take);
       for (uint64_t k = 0; k != take; ++k) {
-        const auto doc = row + k + irs::doc_limits::min();
+        const auto doc = row + k;
         if (doc < renumber.size() && irs::doc_limits::valid(renumber[doc])) {
           out.push_back(vec.GetValue(k));
         }
@@ -319,7 +317,7 @@ std::vector<duckdb::Value> LiveValues(const irs::SegmentView& segment,
       row += take;
     }
   }
-  for (auto doc = rows + irs::doc_limits::min(); doc < renumber.size(); ++doc) {
+  for (auto doc = rows; doc < renumber.size(); ++doc) {
     if (irs::doc_limits::valid(renumber[doc])) {
       out.emplace_back();
     }
@@ -366,7 +364,11 @@ std::string DictionaryStats(const irs::SegmentView& segment) {
       for (auto it = terms->iterator(); it->next();) {
         const auto& meta = it->cookie();
         absl::StrAppend(&out, irs::ViewCast<char>(it->value()), " ",
-                        meta.docs_count, " ", meta.freq, " d", meta.doc_delta);
+                        meta.docs_count, " ", meta.freq, " d", meta.first, "-",
+                        meta.last);
+        if (bounds && meta.docs_count > 1) {
+          append_bound(" best ", {meta.best_freq, meta.best_norm});
+        }
         if (meta.docs_count > irs::doc_limits::kBlockSize) {
           irs::BlockCursor<duckdb::InputFileReader> cursor;
           cursor.Arm(
@@ -374,7 +376,6 @@ std::string DictionaryStats(const irs::SegmentView& segment) {
           const duckdb::InputFileReader in{*terms->Handles().doc};
           const auto& index = cursor.Loaded(in);
           if (bounds) {
-            append_bound(" root ", index.Root());
             for (uint32_t r = 0; r != index.Runs(); ++r) {
               append_bound(" run ", index.RunBound(r));
             }
@@ -385,14 +386,6 @@ std::string DictionaryStats(const irs::SegmentView& segment) {
               append_bound(":", index.Bound(k));
             }
           }
-        } else if (bounds && meta.docs_count > 1) {
-          duckdb::InputFileReader in{*terms->Handles().doc};
-          in.Seek(meta.doc_start);
-          irs::bstring bound(in.Read<irs::byte_type>(), 0);
-          in.ReadData(bound.data(), bound.size());
-          absl::StrAppend(&out, " bound ",
-                          absl::BytesToHexString(
-                            irs::ViewCast<char>(irs::bytes_view{bound})));
         }
         absl::StrAppend(&out, "\n");
         auto seek = terms->iterator();
@@ -440,7 +433,7 @@ SegmentDump Concat(std::span<const SegmentDump> inputs) {
   std::map<irs::field_id, std::vector<uint32_t>> norms;
   std::set<irs::field_id> with_norms;
   std::map<irs::field_id, std::vector<std::string>> values;
-  irs::doc_id_t base = 0;
+  uint32_t base = 0;
   for (const auto& in : inputs) {
     for (const auto& [id, merged] : features) {
       const auto it = std::ranges::find(in.fields, id, &DumpField::id);
@@ -470,7 +463,7 @@ SegmentDump Concat(std::span<const SegmentDump> inputs) {
         out.insert(out.end(), in.docs, "NULL");
       }
     }
-    base += static_cast<irs::doc_id_t>(in.docs);
+    base += static_cast<uint32_t>(in.docs);
   }
 
   SegmentDump out{.docs = base};

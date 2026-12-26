@@ -19,12 +19,17 @@ add_library_unity(
   pipeline_prepare_finish_event.cpp
   pipeline_schedule.cpp
   progress_verifier.cpp
+  runtime_filter_schedule.cpp
   scan_read_ahead.cpp
+  sharded_counter.cpp
   task_executor.cpp
   task_scheduler.cpp
   task_scheduler_pool.cpp
   task_scheduler_queue.cpp
-  thread_context.cpp)
+  thread_context.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parallel>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_parallel>
+    PARENT_SCOPE
+)

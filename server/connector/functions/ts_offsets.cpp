@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_offsets.h"
+#include "connector/functions/ts_offsets.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -29,7 +29,6 @@
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -41,6 +40,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -49,21 +49,19 @@
 #include <span>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "connector/common.h"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "connector/highlight/highlight_types.h"
-#include "connector/highlight/memory_index.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
+#include "connector/highlight/highlight_types.hpp"
+#include "connector/highlight/memory_index.hpp"
 #include "connector/offsets_collector.hpp"
 #include "connector/offsets_writer.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "pg/connection_context.h"
 
 namespace sdb::connector {
 
 bool OffsetsBindData::Equals(const duckdb::FunctionData& other) const {
-  const auto& o = other.Cast<OffsetsBindData>();
+  const auto& o = irs::utils::downCast<OffsetsBindData>(other);
   return config == o.config && column_id == o.column_id &&
          dict_tokenizer == o.dict_tokenizer && limit == o.limit &&
          filter == o.filter;
@@ -83,7 +81,7 @@ class SortingOffsetTokenizer final
     return "sorting_offset_tokenizer";
   }
 
-  explicit SortingOffsetTokenizer(catalog::Tokenizer::TokenizerWrapper inner)
+  explicit SortingOffsetTokenizer(irs::analysis::TokenizerPool::Lease inner)
     : TypedTokenizer{irs::TokenTraits{.offsets = true}},
       _inner{std::move(inner)} {}
 
@@ -115,15 +113,15 @@ class SortingOffsetTokenizer final
   }
 
  private:
-  catalog::Tokenizer::TokenizerWrapper _inner;
+  irs::analysis::TokenizerPool::Lease _inner;
   irs::ValueAnalyzer _analyzer;
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
     irs::TokenTraits{.offsets = true}};
   std::vector<uint32_t> _order;
 };
 
-catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
-  catalog::Tokenizer::TokenizerWrapper tokenizer) {
+irs::analysis::TokenizerPool::Lease EnsureOffsets(
+  irs::analysis::TokenizerPool::Lease tokenizer) {
   const auto id = tokenizer->type();
   if (id == irs::Type<irs::analysis::UnionTokenizer>::id()) {
     THROW_SQL_ERROR(
@@ -133,7 +131,7 @@ catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
   }
   if (id == irs::Type<irs::analysis::SparseNGramTokenizer>::id()) {
     return {new SortingOffsetTokenizer(std::move(tokenizer)),
-            catalog::Tokenizer::Deleter{}};
+            irs::analysis::TokenizerPool::Deleter{}};
   }
   return tokenizer;
 }
@@ -142,8 +140,7 @@ constexpr auto kOffsetsFeatures =
   irs::IndexFeatures::Freq | irs::IndexFeatures::Pos | irs::IndexFeatures::Offs;
 
 struct IndexField {
-  void Reset(ColumnId column_id,
-             catalog::Tokenizer::TokenizerWrapper analyzer) {
+  void Reset(ColumnId column_id, irs::analysis::TokenizerPool::Lease analyzer) {
     id = static_cast<irs::field_id>(column_id);
     tokens = EnsureOffsets(std::move(analyzer));
   }
@@ -151,7 +148,7 @@ struct IndexField {
   irs::field_id Id() const noexcept { return id; }
 
   irs::field_id id{irs::field_limits::invalid()};
-  catalog::Tokenizer::TokenizerWrapper tokens;
+  irs::analysis::TokenizerPool::Lease tokens;
 };
 
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
@@ -167,14 +164,12 @@ auto& EnsureField(duckdb::ClientContext& context,
   }
 
   auto column_id = kStandaloneColumnId;
-  catalog::Tokenizer::TokenizerWrapper wrapper;
+  irs::analysis::TokenizerPool::Lease wrapper;
   if (bind.IsStandalone()) {
     wrapper =
       irs::analysis::TokenizerPool::Acquire(bind.dict_tokenizer, context);
   } else {
-    wrapper =
-      bind.tokenizers.Acquire(static_cast<irs::field_id>(bind.column_id))
-        .analyzer;
+    wrapper = bind.config->Acquire(context, bind.column_id).analyzer;
     column_id = bind.column_id;
   }
 
@@ -192,8 +187,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& expr = state.expr.Cast<duckdb::BoundFunctionExpression>();
-  if (!expr.BindInfo() || !expr.BindInfo()->Cast<OffsetsBindData>().filter) {
+  auto& expr =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr);
+  if (!expr.BindInfo() ||
+      !irs::utils::downCast<OffsetsBindData>(*expr.BindInfo()).filter) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
@@ -202,9 +199,9 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                "up, or use the standalone ts_offsets(dict, body, filter) "
                "form."));
   }
-  auto& bind = expr.BindInfo()->Cast<OffsetsBindData>();
-  auto& local_state = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<OffsetsLocalState>();
+  auto& bind = irs::utils::downCast<OffsetsBindData>(*expr.BindInfo());
+  auto& local_state = irs::utils::downCast<OffsetsLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   const auto count = args.size();
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
@@ -260,8 +257,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
   std::vector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
-    FillRowOffsets(entry.state, target, bind.limit, offsets);
+    FillRowOffsets(entry.state, r, bind.limit, offsets);
     WriteRowOffsets(result, r, offsets);
   }
 }
@@ -329,8 +325,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   auto match_expr = std::make_unique<duckdb::BoundFunctionExpression>(
     std::move(bound_at_at), std::move(at_at_children), nullptr);
   if (binder) {
-    match_expr->BoundRoleMutable() = binder->BoundRole();
-    match_expr->BoundSearchPathMutable() = binder->BoundSearchPath();
+    match_expr->SetScope(binder->GetRunScope());
   }
 
   auto column_getter = [column_id, dict_tokenizer,
@@ -381,7 +376,7 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
                     ERR_MSG("ts_offsets(): dict must not be NULL"));
   }
 
-  auto dict = BindDictionary(input, dict_name);
+  const auto* dict = BindDictionary(input, dict_name);
   if (!dict) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

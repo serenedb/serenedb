@@ -1,49 +1,33 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/typed_index.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <compare>
 
 #include "iresearch/common/constants.hpp"
 
 namespace duckdb {
 
 //! CRTP base for strongly typed index wrappers
-template <class T>
+template<typename T>
 struct TypedIndex {
-	TypedIndex() : index(DConstants::INVALID_INDEX) {
-	}
-	explicit TypedIndex(idx_t index) : index(index) {
-	}
+  TypedIndex() : index(DConstants::INVALID_INDEX) {}
+  explicit TypedIndex(idx_t index) : index(index) {}
 
-	idx_t index;
+  idx_t index;
 
-	bool IsValid() const {
-		return index != DConstants::INVALID_INDEX;
-	}
+  bool IsValid() const { return index != DConstants::INVALID_INDEX; }
 
-	friend bool operator==(const T &lhs, const T &rhs) {
-		return lhs.index == rhs.index;
-	}
-	friend bool operator!=(const T &lhs, const T &rhs) {
-		return lhs.index != rhs.index;
-	}
-	friend bool operator<(const T &lhs, const T &rhs) {
-		return lhs.index < rhs.index;
-	}
-	friend bool operator>(const T &lhs, const T &rhs) {
-		return lhs.index > rhs.index;
-	}
-	friend bool operator<=(const T &lhs, const T &rhs) {
-		return lhs.index <= rhs.index;
-	}
-	friend bool operator>=(const T &lhs, const T &rhs) {
-		return lhs.index >= rhs.index;
-	}
+  auto operator<=>(const TypedIndex& rhs) const = default;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -54,7 +54,6 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <limits>
 #include <map>
@@ -115,7 +114,7 @@ void Append(irs::SegmentWriter::Batch& doc, irs::field_id id,
   duckdb::Vector v{type, 1};
   v.SetValue(0, value);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v, 1);
+  cw.Append(static_cast<uint32_t>(doc.DocId()), v, 1);
 }
 
 std::vector<int64_t> KeysOf(Layout layout, size_t segment) {
@@ -140,9 +139,9 @@ std::vector<int64_t> KeysOf(Layout layout, size_t segment) {
 
 tests::IndexDir MemoryDir() {
   static constinit std::atomic<uint64_t> gDirs{0};
-  return {irs::Runtime::Get().Db(),
-          absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
-                       gDirs.fetch_add(1, std::memory_order_relaxed))};
+  return tests::IndexDir{
+    absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
+                 gDirs.fetch_add(1, std::memory_order_relaxed))};
 }
 
 struct Inputs {
@@ -291,7 +290,7 @@ std::string_view KeyExpression(Layout layout) {
 void BM_DuckDBOrder(benchmark::State& state) {
   const auto layout = static_cast<Layout>(state.range(0));
   const bool sorted = state.range(1) != 0;
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   const auto table = absl::StrCat("rows_", state.range(0));
   for (const auto& statement :
        {absl::StrCat("SET threads = ", state.range(2)),
@@ -352,7 +351,7 @@ void BM_OtelOrder(benchmark::State& state) {
     state.SkipWithError("SDB_BENCH_OTEL_PARQUET is not set");
     return;
   }
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   for (const auto& statement :
        {absl::StrCat("SET threads = ", state.range(1)),
         absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
@@ -453,7 +452,7 @@ const OtelInputs& OtelInputsOf(bool composite, std::string_view parquet) {
     return *cached;
   }
   cached = std::make_unique<OtelInputs>();
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   connection.Query(
     absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
                  "file_row_number // 625000 AS seg, file_row_number AS rn, "
@@ -639,7 +638,7 @@ std::vector<std::vector<int64_t>> AllKeys(Layout layout) {
 
 void BM_DuckDBSortPhases(benchmark::State& state) {
   const auto keys = AllKeys(static_cast<Layout>(state.range(0)));
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   auto& context = *connection.context;
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::UBIGINT};

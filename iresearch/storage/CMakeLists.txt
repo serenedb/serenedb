@@ -13,13 +13,16 @@ add_library_unity(
   block.cpp
   block_allocator.cpp
   block_copy_store.cpp
+  object_cache.cpp
   shared_object_cache.cpp
-  magic_bytes.cpp
   standard_buffer_manager.cpp
   temporary_file_manager.cpp
   storage_index.cpp
-  storage_info.cpp)
+  storage_info.cpp
+)
 target_compile_options(duckdb_storage PRIVATE -Wno-thread-safety-analysis)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_storage>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_storage>
+    PARENT_SCOPE
+)

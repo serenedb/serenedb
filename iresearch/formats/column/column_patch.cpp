@@ -510,8 +510,7 @@ void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
     irs::containers::ReserveMore(rows, chunk.offsets.size());
     for (const auto offset : chunk.offsets) {
-      const auto doc =
-        static_cast<doc_id_t>(first + offset + doc_limits::min());
+      const doc_id_t doc = first + offset;
       if (!rows.empty() && doc >> 16 != rows.back() >> 16) {
         docs.AddSorted(rows);
         rows.clear();
@@ -638,8 +637,7 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
   }
 }
 
-NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
-                                   const duckdb::LogicalType& type,
+NullColumnReader::NullColumnReader(field_id id, const duckdb::LogicalType& type,
                                    uint64_t rows)
   : NullColumnReader{id, type, NullBlocks(type, rows)} {}
 

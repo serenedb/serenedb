@@ -43,15 +43,15 @@ class PrunedReqOpt : public Root {
   template<typename Init>
   PrunedReqOpt(Table table, ColumnArgsFetcher& fetcher, size_t size,
                Init&& init)
-    : _optional{fetcher, size - 1,
-                [&](auto& leaf, size_t i) { init(leaf, i + 1); }},
-      _admit{table} {
+    : _optional{fetcher, size - 1, RestInit{init}}, _admit{table} {
     SDB_ASSERT(size > 1);
     init(_lead, 0);
   }
 
   PrunedReqOpt(PrunedReqOpt&&) = delete;
   PrunedReqOpt& operator=(PrunedReqOpt&&) = delete;
+
+  score_t OutsideMax() const noexcept final { return _optional.RootMax(); }
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     for (auto doc = _lead.Seek(min); doc < max;) {

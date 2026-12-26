@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <bit>
+#include <cstdint>
 #include <span>
 #include <utility>
 
+#include "iresearch/search/detail/clause_rank.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
@@ -39,7 +39,7 @@ inline constexpr size_t kMergeBlock = 8;
 
 inline IRS_FORCE_INLINE uint32_t CommonLanes(const doc_id_t* a,
                                              const doc_id_t* b) noexcept {
-  const auto lanes = simd::Load<simd::U32x8>(a);
+  const auto lanes = simd::Load<simd::I32x8>(a);
   return [&]<size_t... K>(std::index_sequence<K...>) IRS_FORCE_INLINE {
     return simd::MoveMask(std::bit_cast<simd::I8x32>(((lanes == b[K]) | ...)));
   }(std::make_index_sequence<kMergeBlock>{});
@@ -51,7 +51,7 @@ inline IRS_FORCE_INLINE bool WithinBlock(std::span<const doc_id_t> docs,
   if (docs.size() < kMergeBlock) {
     return docs.front() == doc;
   }
-  return simd::MoveMask(simd::Load<simd::U32x8>(docs.data()) == doc) != 0;
+  return simd::MoveMask(simd::Load<simd::I32x8>(docs.data()) == doc) != 0;
 }
 
 inline doc_id_t FirstCommon(std::span<const doc_id_t> a,
@@ -87,11 +87,13 @@ class ConjunctionLeaves {
   template<typename Index, typename Estimate, typename Make, typename Emit>
   ConjunctionLeaves(size_t size, Index&& index, Estimate&& estimate,
                     Make&& make, Emit&& emit)
-    : ConjunctionLeaves{
-        SortBy(
-          Order{size, [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
-          estimate),
-        make, emit} {}
+    : ConjunctionLeaves{Sorted(Order{size,
+                                     [&](ClauseRank& rank, size_t i) noexcept {
+                                       const uint32_t clause = index(i);
+                                       rank = {.cost = estimate(clause),
+                                               .clause = clause};
+                                     }}),
+                        make, emit} {}
 
   ConjunctionLeaves(ConjunctionLeaves&&) = delete;
   ConjunctionLeaves& operator=(ConjunctionLeaves&&) = delete;
@@ -131,23 +133,20 @@ class ConjunctionLeaves {
   Leaf& Lead() noexcept { return _leaves.front(); }
 
  private:
-  using Order = containers::Fixed<uint32_t, N>;
+  using Order = containers::Fixed<ClauseRank, N>;
 
-  template<typename Estimate>
-  static const Order& SortBy(Order&& order, Estimate& estimate) {
-    absl::c_sort(order, [&](uint32_t lhs, uint32_t rhs) {
-      return estimate(lhs) < estimate(rhs);
-    });
+  static const Order& Sorted(Order&& order) noexcept {
+    SortByCost(order);
     return order;
   }
 
   template<typename Make, typename Emit>
   ConjunctionLeaves(const Order& order, Make& make, Emit& emit)
     : _leaves{order.size(), std::piecewise_construct,
-              [&](size_t i) { return make(order[i]); }} {
+              [&](size_t i) { return make(order[i].clause); }} {
     SDB_ASSERT(!_leaves.empty());
     for (size_t i = 0; i != _leaves.size(); ++i) {
-      emit(order[i], _leaves[i]);
+      emit(order[i].clause, _leaves[i]);
     }
     if constexpr (kMergeable) {
       if (_leaves.size() > 1) {

@@ -28,6 +28,7 @@
 #include <iresearch/pg/types/geometric.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/range.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -37,62 +38,34 @@ namespace irs::pg {
 namespace {
 
 bool ReportsInputErrors(const duckdb::LogicalType& type) {
-  static constexpr std::array kAliases = {
-    kRegprocAlias,
-    kRegprocedureAlias,
-    kRegoperAlias,
-    kRegoperatorAlias,
-    kRegclassAlias,
-    kRegtypeAlias,
-    kRegcollationAlias,
-    kRegconfigAlias,
-    kRegdictionaryAlias,
-    kRegroleAlias,
-    kRegnamespaceAlias,
-    kTidAlias,
-    kPgLsnAlias,
-    kMacaddrAlias,
-    kMacaddr8Alias,
-    kInt2vectorAlias,
-    kOidvectorAlias,
-    kMoneyAlias,
-    kXmlAlias,
-    kInt4rangeAlias,
-    kInt8rangeAlias,
-    kNumrangeAlias,
-    kDaterangeAlias,
-    kTsrangeAlias,
-    kTstzrangeAlias,
-    kInt4multirangeAlias,
-    kInt8multirangeAlias,
-    kNummultirangeAlias,
-    kDatemultirangeAlias,
-    kTsmultirangeAlias,
-    kTstzmultirangeAlias,
-    kPointAlias,
-    kLineAlias,
-    kLsegAlias,
-    kBoxAlias,
-    kPathAlias,
-    kPolygonAlias,
-    kCircleAlias,
-    kAclitemAlias,
-  };
-  if (type.id() == duckdb::LogicalTypeId::BLOB) {
-    return !type.HasAlias();
+  switch (type.BaseOid()) {
+    case 0:
+      return type.id() == duckdb::LogicalTypeId::BLOB;
+    case kTid:
+    case kPgLsn:
+    case kMacaddr:
+    case kMacaddr8:
+    case kInt2Vector:
+    case kOidvector:
+    case kMoney:
+    case kXml:
+    case kAclitem:
+      return true;
+    default:
+      return IsRegLike(type) || IsRange(type) || IsMultirange(type) ||
+             GeometricOf(type);
   }
-  return absl::c_linear_search(kAliases, type.GetAlias());
 }
 
 duckdb::BoundCastInfo TextCast(duckdb::ClientContext& context,
                                const duckdb::LogicalType& type) {
   duckdb::GetCastFunctionInput input{context};
-  return duckdb::CastFunctionSet::Get(context).GetCastFunction(
+  return duckdb::CastFunctionSet::Get().GetCastFunction(
     duckdb::LogicalType::VARCHAR, type, input);
 }
 
-constexpr std::array kStringAliases = {&NAME, &CHARACTERDATA, &SQLIDENTIFIER,
-                                       &YESORNO};
+constexpr std::array kStringTypes = {&NAME, &CHARACTERDATA, &SQLIDENTIFIER,
+                                     &YESORNO};
 
 template<typename Cast, typename TextCost>
 void RegisterInputs(duckdb::CastFunctionSet& casts,
@@ -103,7 +76,7 @@ void RegisterInputs(duckdb::CastFunctionSet& casts,
     const duckdb::LogicalType source{text};
     casts.RegisterCastFunction(source, type, cast(), text_cost(source));
   }
-  for (const auto string : kStringAliases) {
+  for (const auto string : kStringTypes) {
     casts.RegisterCastFunction(string(), type, cast(), -1);
   }
 }
@@ -129,7 +102,8 @@ struct StorageCastState final : duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<StorageCastState>();
-  const auto& convert = parameters.cast_data->Cast<StorageCastData>().convert;
+  const auto& convert =
+    irs::utils::downCast<StorageCastData>(*parameters.cast_data).convert;
   if (convert.HasInitLocalState()) {
     duckdb::CastLocalStateParameters child{parameters, convert.GetCastData()};
     state->convert = convert.InitLocalState(child);
@@ -139,11 +113,13 @@ std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
 
 bool StorageCast(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& data = parameters.cast_data->Cast<StorageCastData>();
+  const auto& data =
+    irs::utils::downCast<StorageCastData>(*parameters.cast_data);
   duckdb::Vector storage{data.storage, count};
   duckdb::CastParameters convert{
     parameters, data.convert.GetCastData(),
-    parameters.local_state->Cast<StorageCastState>().convert.get()};
+    irs::utils::downCast<StorageCastState>(*parameters.local_state)
+      .convert.get()};
   const bool converted = data.convert.Cast(source, storage, count, convert);
   duckdb::CastParameters check{parameters, nullptr, nullptr};
   return data.check(storage, result, count, check) && converted;
@@ -170,7 +146,7 @@ bool TextInput::Cast(duckdb::string_t text, std::string* message) {
   _result.ResetFromCache(_cache);
   duckdb::FlatVector::GetDataMutable<duckdb::string_t>(_source)[0] = text;
   if (_reports) {
-    _state->Cast<InputState>().error.reset();
+    irs::utils::downCast<InputState>(*_state).error.reset();
   }
   duckdb::CastParameters parameters{_cast.GetCastData(), false, message,
                                     _state.get()};
@@ -199,7 +175,7 @@ std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
   if (Cast(text, &message)) {
     return std::nullopt;
   }
-  if (auto& error = _state->Cast<InputState>().error) {
+  if (auto& error = irs::utils::downCast<InputState>(*_state).error) {
     return std::move(*error);
   }
   return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -220,7 +196,8 @@ void InputError(irs::pg::SqlErrorData&& error,
   if (!parameters.local_state) {
     return;
   }
-  if (auto& state = parameters.local_state->Cast<InputState>(); !state.error) {
+  if (auto& state = irs::utils::downCast<InputState>(*parameters.local_state);
+      !state.error) {
     state.error = std::move(error);
   }
 }
@@ -258,7 +235,7 @@ duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType& source,
                                       const duckdb::LogicalType& target,
                                       duckdb::cast_function_t check) {
-  auto storage = target.WithAlias("");
+  auto storage = target.WithoutName();
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
           std::make_unique<StorageCastData>(std::move(storage),

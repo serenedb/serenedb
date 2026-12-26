@@ -26,7 +26,7 @@ CREATE OR REPLACE SCHEMA name [ AUTHORIZATION role ]
 
 | Part | Meaning |
 | --- | --- |
-| `name` | The name of the schema. It can't start with `pg_`. Write `database.name` to create the schema in another database of the server, or `parent.name` for a [nested schema](#nested-schemas). |
+| `name` | The name of the schema. It can't start with `pg_`. Write `database.name` to create the schema in another database of the server. A schema holds no other schemas: `a.b.c` is always the object `c` in the schema `b` of the database `a`. |
 | `IF NOT EXISTS` | Leaves a schema of that name as it is and reports success. |
 | `OR REPLACE` | [Replaces an empty schema](#replace-a-schema) of that name. It can't be combined with `IF NOT EXISTS`. |
 | `AUTHORIZATION role` | Makes `role` the owner of the schema. Without `name`, the schema is named after the role. `CURRENT_USER` and `CURRENT_ROLE` stand for the role the session acts as, and `SESSION_USER` for the role it logged in as. |
@@ -38,6 +38,8 @@ CREATE OR REPLACE SCHEMA name [ AUTHORIZATION role ]
 <a id="examples"></a>
 
 ## Query tables of several schemas
+
+`main` is an ordinary schema in SereneDB. An explicit `main.orders` keeps its schema in job bodies, trigger definitions and calls to `query_table('main.orders')`, even when `public.orders` also exists.
 
 Tables in different schemas can have the same name, such as `sales.orders` and `archive.orders`, and one query can read from all of them. This example adds a schema for the product catalog and joins its table with the orders:
 
@@ -99,23 +101,12 @@ In `psql`, `\dn` lists the schemas and their owners. In SQL, query `information_
 
 <SqlLogicTest id="reference/sql/statements/create-schema/drop" />
 
-## Nested schemas
-
-A schema can hold other schemas. Put the name of the parent in front, and name the objects inside with the full path:
-
-<SqlLogicTest id="reference/sql/statements/create-schema/nested" />
-
-`search_path` and `USE` take only schemas of the top level:
-
-<SqlLogicTest id="reference/sql/statements/create-schema/nested_search_path" />
-
-System views such as `pg_tables` and `information_schema.tables` show the last part of the path as the schema, `europe` in this example.
+<a id="nested-schemas"></a>
 
 ## Differences from PostgreSQL
 
-- `OR REPLACE` and nested schemas are additions to PostgreSQL.
+- `OR REPLACE` is an addition to PostgreSQL.
 - `CREATE SCHEMA` takes no further `CREATE` or `GRANT` statements after the name. `CREATE SCHEMA hr CREATE TABLE staff (id INTEGER)` is a syntax error, so write the two statements separately.
-- `COMMENT ON SCHEMA` fails with `Adding comments to schemas is not implemented`.
 
 ## See also
 

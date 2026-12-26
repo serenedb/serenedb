@@ -1,28 +1,40 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/row_number_rewriter.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
 #include <memory>
-#include "iresearch/planner/logical_operator.hpp"
+
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
 
-class Optimizer;
-
 class RowNumberRewriter {
-public:
-	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
+ public:
+  explicit RowNumberRewriter(ClientContext& context) : context(context) {}
 
-private:
-	std::unique_ptr<LogicalOperator> RewritePlan(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
-	bool CanOptimize(LogicalOperator &op);
-	std::unique_ptr<LogicalOperator> RewriteGet(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+  std::unique_ptr<LogicalOperator> Optimize(
+    std::unique_ptr<LogicalOperator> op);
+
+ private:
+  std::unique_ptr<LogicalOperator> RewritePlan(
+    std::unique_ptr<LogicalOperator> op, bool shows_output_order,
+    ColumnBindingReplacer& replacer);
+  bool CanOptimize(LogicalOperator& op);
+  std::unique_ptr<LogicalOperator> RewriteGet(
+    std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer);
+
+  ClientContext& context;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

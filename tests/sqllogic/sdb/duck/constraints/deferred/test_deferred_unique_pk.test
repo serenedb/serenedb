@@ -6,7 +6,7 @@ control comparemode duckdb
 statement ok
 CREATE TABLE t(i INTEGER PRIMARY KEY DEFERRED, j INTEGER UNIQUE DEFERRED);
 
-statement error NOT NULL constraint failed
+statement error violates not-null constraint
 INSERT INTO t VALUES (NULL, 1);
 
 statement ok

@@ -76,7 +76,7 @@ DictPart::DictPart(const FlushState& state, const BasicTermReader& terms,
   _pw.Prepare(state);
   BeginPostings(_pw, _props, terms.PayloadWriter(),
                 _docs.PrecomputedDocsCount());
-  _cursor = StartTerms(_assembler, terms, _props, width, &fsst, {});
+  _cursor = StartTerms(_assembler, _pw, terms, _props, width, &fsst, {});
   AppendOrdinal(_key_prefix, ordinal, ordinal_bytes);
 }
 
@@ -86,8 +86,8 @@ bool DictPart::Step(uint64_t budget) {
   }
   if (!_written) {
     if (!_cursor.Step(_pw, budget,
-                      [&](bytes_view term, const PostingMeta& meta) {
-                        AddTerm(term, meta);
+                      [&](bytes_view term, const PostingRecord& record) {
+                        AddTerm(term, record);
                       })) {
       return true;
     }
@@ -115,12 +115,12 @@ bool DictPart::FoldDocs(uint64_t& budget) {
   return true;
 }
 
-void DictPart::AddTerm(bytes_view term, const PostingMeta& meta) {
-  CountTerm(_terms, term, meta);
-  auto shifted = meta;
-  shifted.doc_start += kPartBase;
-  shifted.pos_start += kPartBase;
-  shifted.pay_start += kPartBase;
+void DictPart::AddTerm(bytes_view term, const PostingRecord& record) {
+  CountTerm(_terms, term, record);
+  auto shifted = record;
+  shifted.meta.doc_start += kPartBase;
+  shifted.pos.pos_start += kPartBase;
+  shifted.pos.pay_start += kPartBase;
   const bool owns = !_first || _terms.count > 1;
   AppendOrCut(
     _assembler, _key_prefix, term, shifted, [owns] { return owns; },
@@ -143,7 +143,7 @@ void DictPart::Cut() {
       .size = size,
       .records_bytes = records_bytes,
     });
-    records.Start(_props.index_features);
+    records.Start(_props.index_features, _pw.HasScoreBounds());
   });
 }
 

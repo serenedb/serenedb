@@ -30,9 +30,9 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
 
-#include "connector/index_source_factory.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/index_source_factory.hpp"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -203,7 +203,7 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
         }
         break;
       }
-      const auto row = hits[at].doc - irs::doc_limits::min();
+      const uint32_t row = hits[at].doc;
       const auto span = batcher.OpenWindow(row);
       if (span == 0) {
         break;
@@ -212,7 +212,7 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
       auto* out_scores = scored ? batcher.ScoreHead() : nullptr;
       duckdb::idx_t n = 0;
       while (at != hits.size() &&
-             (hits[at].doc - irs::doc_limits::min()) < row + span) {
+             static_cast<uint32_t>(hits[at].doc) < row + span) {
         out_docs[n] = hits[at].doc;
         if (out_scores != nullptr) {
           out_scores[n] = hits[at].score;
@@ -295,7 +295,6 @@ void EnsureIndexSource(duckdb::ClientContext& ctx, const ScanGlobalState& g,
       g.profile.get(),
       MakeIndexSource(ctx, g.Bind(), g.view.manifest,
                       g.lookup_projected_columns, g.projected_types,
-                      g.Bind().columns.ids,
                       const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
   }
 }
@@ -364,7 +363,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
                          l.answer_order.begin() +
                            std::min<size_t>(t.offset, l.answer_order.size()));
   }
-  l.emit_sel_data = duckdb::make_buffer<duckdb::SelectionData>(
+  l.emit_sel_data = std::make_shared<duckdb::SelectionData>(
     std::max<duckdb::idx_t>(1, l.answer_order.size()));
   l.emit_sel.Initialize(l.emit_sel_data);
 }
@@ -397,12 +396,11 @@ std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
   for (uint32_t i = 0; i < hits.size();) {
     const auto seg = hits[i].segment_idx;
     const SegmentRowGroups groups{g.reader[seg], g.rg_size};
-    const auto end =
-      groups.End(groups.Of(hits[i].doc - irs::doc_limits::min()));
+    const auto end = groups.End(groups.Of(static_cast<uint32_t>(hits[i].doc)));
     uint32_t j = i + 1;
     while (j < hits.size() && j - i < STANDARD_VECTOR_SIZE &&
            hits[j].segment_idx == seg &&
-           hits[j].doc - irs::doc_limits::min() < end) {
+           static_cast<uint32_t>(hits[j].doc) < end) {
       ++j;
     }
     units.push_back({.seg = seg, .first = i, .count = j - i});
@@ -428,9 +426,8 @@ void PrefetchColumns(
     for (; u < units.size() && units[u].seg == seg; ++u) {
       const auto& unit = units[u];
       batcher.CollectBlocks(
-        columns, hits[unit.first].doc - irs::doc_limits::min(),
-        hits[unit.first + unit.count - 1].doc - irs::doc_limits::min(),
-        extents);
+        columns, static_cast<uint32_t>(hits[unit.first].doc),
+        static_cast<uint32_t>(hits[unit.first + unit.count - 1].doc), extents);
     }
     if (!extents.empty()) {
       columns.File()->Prefetch(extents);

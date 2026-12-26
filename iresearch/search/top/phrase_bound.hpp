@@ -50,10 +50,10 @@ class PhraseBound {
   doc_id_t AdvanceBlock(Slots& slots, doc_id_t target) {
     const auto* const index = Index(slots);
     if (index == nullptr) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     _block = index->Find(_block, target);
-    return _block < index->Size() ? index->Last(_block) : doc_limits::eof();
+    return _block < index->Size() ? index->Last(_block) : doc_limits::kEOF;
   }
 
   template<typename Slots>

@@ -1,0 +1,119 @@
+control substitution on
+
+statement ok
+CREATE TABLE irpi (id INT, ns TIMESTAMP_NS, us TIMESTAMP);
+
+
+statement ok
+CREATE INDEX irpi_idx ON irpi USING inverted (id, ns, us);
+
+
+statement ok
+INSERT INTO irpi VALUES
+    (1, '2024-01-01', '2024-01-01'),
+    (2, 'infinity', 'infinity'),
+    (3, '-infinity', '-infinity'),
+    (4, '2262-04-11 23:47:16.854775806', '294247-01-01'),
+    (5, NULL, NULL),
+    (6, '1677-09-21 01:00:00', make_timestamp(-9223372036854775806));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) irpi;
+
+
+statement ok
+CREATE TABLE irpi_plain AS SELECT * FROM irpi;
+
+
+foreach relation irpi irpi_idx
+
+foreach op,value,result gt,2300-01-01,2 ge,2300-01-01,2 lt,2300-01-01,1346 gt,1600-01-01,1246 ge,1600-01-01,1246 lt,1600-01-01,3 le,1600-01-01,3
+
+query
+SELECT string_agg(id::TEXT, '' ORDER BY id) = '${result}' AS same FROM ${relation} WHERE ns @@ ts_${op}(TIMESTAMP '${value}');
+----
+same
+t
+
+endloop
+
+endloop
+
+
+query
+SELECT id FROM irpi WHERE ns @@ ts_between(TIMESTAMP '1500-01-01', TIMESTAMP '2300-01-01', true, true) ORDER BY id;
+----
+id
+1
+4
+6
+
+
+query
+SELECT string_agg(id::TEXT, '' ORDER BY id) AS ids FROM irpi WHERE ns @@ ts_lt(TIMESTAMP '1677-09-21 00:12:43.145224');
+----
+ids
+3
+
+
+foreach op,result gt,1246 ge,1246 lt,3 le,3
+
+query
+SELECT string_agg(id::TEXT, '' ORDER BY id) = '${result}' AS same FROM irpi WHERE us @@ ts_${op}(DATE '290309-12-21 (BC)');
+----
+same
+t
+
+endloop
+
+
+foreach op,result >,1246 >=,1246 <,3 <=,3
+
+foreach relation irpi irpi_idx
+
+query
+SELECT string_agg(id::TEXT, '' ORDER BY id) = '${result}' AS same FROM ${relation} WHERE ns ${op} TIMESTAMP '1600-01-01';
+----
+same
+t
+
+endloop
+
+foreach relation irpi_plain irpi irpi_idx
+
+query
+SELECT string_agg(id::TEXT, '' ORDER BY id) = '${result}' AS same FROM ${relation} WHERE ns::TIMESTAMP ${op} TIMESTAMP '1600-01-01';
+----
+same
+t
+
+endloop
+
+endloop
+
+
+query
+SELECT id, ns::TIMESTAMP < TIMESTAMP '1600-01-01' AS before FROM irpi_plain ORDER BY id;
+----
+id	before
+1	f
+2	f
+3	t
+4	f
+5	NULL
+6	f
+
+
+query
+SELECT id FROM irpi WHERE ns > TIMESTAMP '2300-01-01' ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT count(*) AS n FROM irpi WHERE id @@ ts_gt(3000000000);
+----
+n
+0

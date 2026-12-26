@@ -155,10 +155,10 @@ struct GoldenCase {
 };
 
 constexpr GoldenCase kGoldenCases[] = {
-  {101, 0xa323555c28b50a15ULL},
-  {202, 0x95362bbe8721b0f6ULL},
-  {303, 0x73029a66f17f9c33ULL},
-  {404, 0x5b9e2bddbfe5ce3cULL},
+  {101, 0x94a6cc0663379ff7ULL},
+  {202, 0x8b383931acd037b0ULL},
+  {303, 0xb7723702d060d3a6ULL},
+  {404, 0xd3851c566d191b5dULL},
 };
 
 TEST(MergeGoldenTest, MergedContentMatchesTheRecording) {

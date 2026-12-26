@@ -1,507 +1,497 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
-#include "iresearch/planner/tableref/bound_joinref.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/expression_binder/where_binder.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/planner/operator/logical_merge_into.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression_binder/insert_binder.hpp"
-#include "iresearch/parser/tableref/joinref.hpp"
-#include "iresearch/parser/expression/default_expression.hpp"
-#include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
-#include "iresearch/planner/operator/logical_update.hpp"
-#include "iresearch/planner/expression_binder/projection_binder.hpp"
-#include "iresearch/planner/expression_iterator.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <algorithm>
+
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "connector/relation_plan.hpp"
+#include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/parsed_data/write_info.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
+#include "iresearch/parser/tableref/joinref.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression_binder/insert_binder.hpp"
+#include "iresearch/planner/expression_binder/projection_binder.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_merge_into.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
-std::vector<std::unique_ptr<ParsedExpression>> GenerateColumnReferences(Binder &binder, const std::vector<BindingAlias> &aliases,
-                                                              const std::vector<Identifier> &names) {
-	std::vector<std::unique_ptr<ParsedExpression>> result;
-	D_ASSERT(aliases.size() == names.size());
+struct MergeRows {
+  std::unique_ptr<Expression> Project(std::unique_ptr<Expression> value) const {
+    auto type = value->GetReturnType();
+    const auto position =
+      ColumnBinding::PushExpression(projected, std::move(value));
+    return std::make_unique<BoundColumnRefExpression>(
+      std::move(type), ColumnBinding{projection, position});
+  }
 
-	for (idx_t c = 0; c < aliases.size(); c++) {
-		auto colref = binder.bind_context.CreateColumnReference(aliases[c], names[c],
-		                                                        ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
-		result.push_back(std::move(colref));
-	}
-	return result;
+  const WriteTarget& target;
+  const LogicalGet& get;
+  std::span<const StarColumn> source;
+  TableIndex projection;
+  std::vector<std::unique_ptr<Expression>>& projected;
+  bool returns_rows;
+  bool inserts_checked;
+};
+
+namespace {
+
+using sdb::catalog::AclMode;
+
+bool ReadsWholeSource(const MergeIntoAction& action) {
+  switch (action.action_type) {
+    case MergeActionType::MERGE_INSERT:
+      return action.column_order == InsertColumnOrder::INSERT_BY_NAME ||
+             (action.expressions.empty() && !action.default_values);
+    case MergeActionType::MERGE_UPDATE:
+      return !action.update_info;
+    default:
+      return false;
+  }
 }
 
-std::unique_ptr<BoundMergeIntoAction>
-Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, LogicalGet &get, TableIndex proj_index,
-                        std::vector<std::unique_ptr<Expression>> &expressions, MergeIntoAction &action,
-                        const std::vector<BindingAlias> &source_aliases, const std::vector<Identifier> &source_names,
-                        const RelationChecks &target, bool inserts_checked) {
-	auto result = std::make_unique<BoundMergeIntoAction>();
-	result->action_type = action.action_type;
-	result->on_conflict_update = action.on_conflict_update;
-	if (action.condition) {
-		ProjectionBinder proj_binder(*this, context, proj_index, expressions, "WHERE clause");
-		proj_binder.target_type = LogicalType::BOOLEAN;
-		auto cond = proj_binder.Bind(action.condition);
-		result->condition = std::move(cond);
-	}
-	switch (action.action_type) {
-	case MergeActionType::MERGE_UPDATE: {
-		if (!action.update_info) {
-			// empty update list - generate it
-			action.update_info = std::make_unique<UpdateSetInfo>();
-			if (action.column_order == InsertColumnOrder::INSERT_BY_NAME) {
-				for (idx_t i = 0; i < source_names.size(); i++) {
-					if (action.exclude_columns.count(source_names[i])) {
-						continue;
-					}
-					action.update_info->columns.push_back(source_names[i]);
-					action.update_info->expressions.push_back(bind_context.CreateColumnReference(
-					    source_aliases[i], source_names[i], ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS));
-				}
-			} else {
-				// UPDATE BY POSITION - get the name list from the table
-				for (auto &col : table.GetColumns().Physical()) {
-					action.update_info->columns.push_back(col.Name());
-				}
-				if (source_names.size() != action.update_info->columns.size()) {
-					throw BinderException(
-					    "Data provided for UPDATE did not match column count in table - expected %d columns but got %d",
-					    action.update_info->columns.size(), source_names.size());
-				}
-				action.update_info->expressions = GenerateColumnReferences(*this, source_aliases, source_names);
-			}
-		}
-		std::unique_ptr<LogicalOperator> fake_root;
-		BindUpdateSet(proj_index, fake_root, *action.update_info, table, target, result->columns,
-		              merge_into.bound_defaults, result->expressions, expressions);
-		RequireIndexCalls(table, target, result->columns);
-
-		// bind any additional columns that need to be bound for update constraints
-		// FIXME: this is pretty hacky
-		// construct a dummy projection and update
-		LogicalProjection proj(proj_index, std::move(expressions));
-		LogicalUpdate update(table);
-		update.return_chunk = merge_into.return_chunk;
-		update.columns = std::move(result->columns);
-		update.expressions = std::move(result->expressions);
-		update.bound_defaults = std::move(merge_into.bound_defaults);
-		update.bound_constraints = std::move(merge_into.bound_constraints);
-		update.update_is_del_and_insert = false;
-		update.update_column_count = 0;
-
-		// call BindUpdateConstraints -- storage-derived decisions (an index
-		// update forces delete+insert) come from the scan-bound table when the
-		// catalog delegates storage, exactly as plan UPDATE does.
-		auto storage_table = get.GetTable();
-		if (storage_table && storage_table.get() != &table) {
-			storage_table->BindUpdateConstraints(*this, get, proj, update, context);
-		} else {
-			table.BindUpdateConstraints(*this, get, proj, update, context);
-		}
-
-		// move all moved values back
-		merge_into.bound_defaults = std::move(update.bound_defaults);
-		merge_into.bound_constraints = std::move(update.bound_constraints);
-		expressions = std::move(proj.expressions);
-		result->columns = std::move(update.columns);
-		result->expressions = std::move(update.expressions);
-		result->update_is_del_and_insert = update.update_is_del_and_insert;
-		result->update_column_count = update.update_column_count;
-		result->old_value_positions = std::move(update.old_value_positions);
-		result->old_value_inputs = std::move(update.old_value_inputs);
-		result->in_place_unchanged_rows = update.in_place_unchanged_rows;
-		break;
-	}
-	case MergeActionType::MERGE_INSERT: {
-		RequireIndexCalls(table, target, nullptr);
-		if (action.column_order == InsertColumnOrder::INSERT_BY_NAME) {
-			// INSERT BY NAME - get the name list from the source binder and push it into the table
-			if (!action.insert_columns.empty()) {
-				throw InternalException("INSERT BY NAME cannot be combined with a column list");
-			}
-			action.insert_columns = source_names;
-		}
-		std::vector<LogicalIndex> named_column_map;
-		std::vector<LogicalType> expected_types;
-		physical_index_vector_t<idx_t> column_index_map;
-		BindInsertColumnList(table, action.insert_columns, action.default_values, named_column_map, expected_types,
-		                     column_index_map);
-
-		std::vector<ColumnBinding> insert_bindings;
-		std::vector<LogicalType> insert_types;
-		const bool listed = !action.expressions.empty();
-		if (!action.default_values && !listed) {
-			// no expressions: *
-			// expand source bindings
-			action.expressions = GenerateColumnReferences(*this, source_aliases, source_names);
-		}
-		CheckInsertColumnCountMismatch(expected_types.size(), action.expressions.size(), !action.insert_columns.empty(),
-		                               table.name);
-		if (!inserts_checked) {
-			RequireColumns(table, target, AclMode::Insert,
-			               std::span<const LogicalIndex>(named_column_map)
-			                   .first(MinValue<idx_t>(action.expressions.size(), named_column_map.size())));
-		}
-		// explicit expressions - plan them
-		for (idx_t i = 0; i < action.expressions.size(); i++) {
-			auto &column = table.GetColumns().GetColumn(named_column_map[i]);
-			if (!inserts_checked && column.Generated() &&
-			    action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
-				if (listed) {
-					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
-					                      column.Name().GetIdentifierName());
-				}
-				throw BinderException("Cannot insert into a generated column \"%s\"", column.Name().GetIdentifierName());
-			}
-
-			InsertBinder insert_binder(*this, context);
-			insert_binder.target_type = table.GetExpectedTypeForInsert(column);
-
-			TryReplaceDefaultExpression(action.expressions[i], table, column);
-			auto insert_expr = insert_binder.Bind(action.expressions[i]);
-			auto insert_type = insert_expr->GetReturnType();
-			auto expr_index = ColumnBinding::PushExpression(expressions, std::move(insert_expr));
-			insert_bindings.emplace_back(proj_index, expr_index);
-			insert_types.push_back(std::move(insert_type));
-		}
-
-		// Fill the non-generated columns' value expressions, then inline the stored generated ones against them
-		// (same single-projection model as INSERT/COPY -- no BoundReferenceExpression in the plan).
-		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
-		idx_t phys_idx = 0;
-		for (auto &col : table.GetColumns().Physical()) {
-			if (col.Category() != TableColumnType::GENERATED_STORED) {
-				auto storage_idx = col.StorageOid();
-				auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
-				if (mapped_index == DConstants::INVALID_INDEX) {
-					result->expressions[phys_idx] = merge_into.bound_defaults[storage_idx]->Copy();
-				} else {
-					result->expressions[phys_idx] = table.GetDefaultExpressionForColumn(
-					    context, insert_types[mapped_index], col.Type(), insert_bindings[mapped_index],
-					    *merge_into.bound_defaults[storage_idx]);
-				}
-			}
-			phys_idx++;
-		}
-		ComputeStoredGeneratedColumns(table, result->expressions);
-		break;
-	}
-	case MergeActionType::MERGE_ERROR: {
-		// bind the error message (if any)
-		for (auto &expr : action.expressions) {
-			ProjectionBinder proj_binder(*this, context, proj_index, expressions, "Error Message");
-			proj_binder.target_type = LogicalType::VARCHAR;
-			auto error_msg = proj_binder.Bind(expr);
-			result->expressions.push_back(std::move(error_msg));
-		}
-		break;
-	}
-	case MergeActionType::MERGE_DELETE:
-	case MergeActionType::MERGE_DO_NOTHING:
-		// DELETE / DO NOTHING have nothing extra to bind
-		break;
-	default:
-		throw InternalException("Unsupported merge action type");
-	}
-	return result;
+std::vector<std::unique_ptr<ParsedExpression>> AsWritten(
+  BindContext& names, std::span<const StarColumn> source) {
+  std::vector<std::unique_ptr<ParsedExpression>> written;
+  written.reserve(source.size());
+  for (const auto& column : source) {
+    auto& value = written.emplace_back(column.expression->Copy());
+    const bool is_column =
+      value->GetExpressionType() == ExpressionType::COLUMN_REF;
+    ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
+      *value, [&](ColumnRefExpression& reference) {
+        auto& parts = reference.ColumnNamesMutable();
+        auto name = std::move(parts.back());
+        parts.pop_back();
+        const auto table =
+          names.GetBinding(QualifiedNameView{parts}, {.name = name});
+        SDB_ASSERT(table);
+        parts = {table->KnownAs().name, std::move(name)};
+        reference.column = is_column ? column.source.column : 0;
+        reference.resolved = false;
+      });
+  }
+  return written;
 }
 
-void RewriteMergeBindings(std::unique_ptr<Expression> &expr, const std::vector<ColumnBinding> &source_bindings,
-                          TableIndex new_table_index) {
-	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    expr, [&](BoundColumnRefExpression &bound_colref, std::unique_ptr<Expression> &expr) {
-		    for (idx_t i = 0; i < source_bindings.size(); i++) {
-			    if (bound_colref.Binding() == source_bindings[i]) {
-				    bound_colref.BindingMutable().table_index = new_table_index;
-				    bound_colref.BindingMutable().column_index = ProjectionIndex(i);
-			    }
-		    }
-	    });
+JoinType JoinOf(bool keeps_source, bool keeps_target) {
+  if (keeps_source) {
+    return keeps_target ? JoinType::OUTER : JoinType::LEFT;
+  }
+  return keeps_target ? JoinType::RIGHT : JoinType::INNER;
 }
 
-void RewriteMergeBindings(LogicalOperator &op, const std::vector<ColumnBinding> &source_bindings,
-                          TableIndex new_table_index) {
-	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [&](std::unique_ptr<Expression> *child) { RewriteMergeBindings(*child, source_bindings, new_table_index); });
+}  // namespace
+
+void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
+                             BoundMergeIntoAction& result) {
+  const auto& target = rows.target;
+  if (!action.update_info) {
+    action.update_info = std::make_unique<UpdateSetInfo>();
+    auto& set = *action.update_info;
+    const bool by_name =
+      action.column_order == InsertColumnOrder::INSERT_BY_NAME;
+    if (!by_name) {
+      if (auto recorder = GetRecorder()) {
+        recorder->Star(target.node);
+      }
+      const auto writable = target.Writable();
+      if (rows.source.size() != writable.size()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Data provided for UPDATE did not match column count in "
+                  "table - expected ",
+                  writable.size(), " columns but got ", rows.source.size()));
+      }
+      set.columns.reserve(writable.size());
+      for (const auto column : writable) {
+        set.columns.push_back(target.names.bound[column]);
+      }
+    }
+    set.expressions.reserve(rows.source.size());
+    for (const auto& [expression, source] : rows.source) {
+      if (by_name) {
+        if (action.exclude_columns.contains(source.name)) {
+          continue;
+        }
+        set.columns.push_back(source.name);
+      }
+      set.expressions.push_back(expression->Copy());
+    }
+  }
+  AssignedValues assigned{
+    .projection = rows.projection,
+    .projected = rows.projected,
+    .columns = result.columns,
+    .values = result.expressions,
+  };
+  BindAssignments(*action.update_info, target, rows.get, nullptr, assigned);
+  result.update_column_count = result.columns.size();
+  RequireIndexCalls(target, result.columns);
+  result.update_is_del_and_insert =
+    BindUpdatedRow(target, rows.get, rows.returns_rows, assigned);
 }
 
-void CheckMergeAction(MergeActionCondition condition, MergeActionType action_type) {
-	if (condition == MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET) {
-		switch (action_type) {
-		case MergeActionType::MERGE_UPDATE:
-		case MergeActionType::MERGE_DELETE:
-			throw ParserException("WHEN NOT MATCHED (BY TARGET) cannot be combined with UPDATE or DELETE actions - as "
-			                      "there is no corresponding row in the target to update or delete.\nDid you mean to "
-			                      "use WHEN MATCHED or WHEN NOT MATCHED BY SOURCE?");
-		default:
-			break;
-		}
-	}
+void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
+                             BoundMergeIntoAction& result) {
+  const auto& target = rows.target;
+  RequireIndexCalls(target, nullptr);
+  if (rows.inserts_checked && !target.source) {
+    SDB_ASSERT(rows.source.size() == target.rows.size());
+    result.expressions.reserve(rows.source.size());
+    for (const auto& column : rows.source) {
+      auto value = column.expression->Copy();
+      result.expressions.push_back(
+        rows.Project(InsertBinder{*this, context}.Bind(value)));
+    }
+    return;
+  }
+  if (action.column_order == InsertColumnOrder::INSERT_BY_NAME) {
+    SDB_ASSERT(action.insert_columns.empty());
+    action.insert_columns.reserve(rows.source.size());
+    for (const auto& column : rows.source) {
+      action.insert_columns.push_back(column.source.name);
+    }
+  }
+  const bool whole_source =
+    action.expressions.empty() && !action.default_values;
+  if (whole_source) {
+    action.expressions.reserve(rows.source.size());
+    for (const auto& column : rows.source) {
+      action.expressions.push_back(column.expression->Copy());
+    }
+  }
+  const auto columns = [&] -> std::vector<uint32_t> {
+    if (!action.insert_columns.empty()) {
+      return BindInsertColumns(target, action.insert_columns);
+    }
+    if (action.default_values) {
+      return {};
+    }
+    if (whole_source && rows.inserts_checked) {
+      if (auto recorder = GetRecorder()) {
+        recorder->Star(target.node);
+      }
+      SDB_ASSERT(rows.source.size() == target.rows.size());
+      return target.rows;
+    }
+    if (const auto given = action.expressions.size(),
+        writable = target.Writable().size();
+        whole_source && given != writable && given != target.listed.size()) {
+      target.RefuseValues(writable, given);
+    }
+    return ColumnsOfValues(
+      target, action.expressions.size(), [&](size_t value) {
+        return action.expressions[value]->GetExpressionType() ==
+               ExpressionType::VALUE_DEFAULT;
+      });
+  }();
+  CheckInsertCount(target, columns.size(), action.expressions.size());
+  auto indexes = IndexesOf(target, columns);
+  if (!rows.inserts_checked) {
+    RequireColumns(target, AclMode::Insert, columns);
+  }
+  OmitServerDefaults(target, columns, {&action.expressions, 1}, indexes);
+
+  std::vector<std::unique_ptr<Expression>> given(columns.size());
+  for (size_t i = 0; i < columns.size(); ++i) {
+    const auto column = columns[i];
+    const auto& known = target.columns[column];
+    auto& expression = action.expressions[i];
+    const bool is_default =
+      expression->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
+    if (target.IsGenerated(column)) {
+      if (!is_default && !rows.inserts_checked) {
+        target.RefuseInsert(column);
+      }
+      continue;
+    }
+    if (is_default) {
+      if (target.ServerFills() &&
+          indexes[PhysicalIndex{known.in_row}] == DConstants::INVALID_INDEX) {
+        continue;
+      }
+      expression = DefaultOf(target, column);
+    }
+    InsertBinder binder{*this, context};
+    if (!target.KeepsGivenType(column)) {
+      binder.target_type = *known.type;
+    }
+    given[i] = rows.Project(binder.Bind(expression));
+  }
+  auto& row = result.expressions;
+  row = BindInsertedRow(
+    target, indexes, [&](idx_t position) { return std::move(given[position]); },
+    result.columns);
+  if (!target.has_stored_generated) {
+    return;
+  }
+  const auto row_index = GenerateTableIndex();
+  BindGeneratedColumns(target, row_index, row);
+  for (const auto column : target.rows) {
+    if (!target.IsStoredGenerated(column)) {
+      continue;
+    }
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      row[target.columns[column].in_row],
+      [&](BoundColumnRefExpression& reference,
+          std::unique_ptr<Expression>& used) {
+        if (reference.Binding().table_index != row_index) {
+          return;
+        }
+        auto& value = row[reference.Binding().column_index];
+        if (value->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+          value = rows.Project(std::move(value));
+        }
+        used = value->Copy();
+      });
+  }
 }
 
-BoundStatement Binder::Bind(MergeIntoStatement &stmt) {
-	return Bind(*stmt.node);
+std::unique_ptr<BoundMergeIntoAction> Binder::BindMergeAction(
+  MergeIntoAction& action, const MergeRows& rows) {
+  auto result = std::make_unique<BoundMergeIntoAction>();
+  result->action_type = action.action_type;
+  result->on_conflict_update = action.on_conflict_update;
+  const auto bind = [&](std::unique_ptr<ParsedExpression>& expression,
+                        const LogicalType& type, std::string_view clause) {
+    ProjectionBinder binder{*this, context, rows.projection, rows.projected,
+                            std::string{clause}};
+    binder.target_type = type;
+    return binder.Bind(expression);
+  };
+  if (action.condition) {
+    result->condition =
+      bind(action.condition, LogicalType::BOOLEAN, "WHERE clause");
+  }
+  switch (action.action_type) {
+    case MergeActionType::MERGE_UPDATE:
+      BindMergeUpdate(action, rows, *result);
+      break;
+    case MergeActionType::MERGE_INSERT:
+      BindMergeInsert(action, rows, *result);
+      break;
+    case MergeActionType::MERGE_ERROR:
+      for (auto& message : action.expressions) {
+        result->expressions.push_back(
+          bind(message, LogicalType::VARCHAR, "Error Message"));
+      }
+      break;
+    case MergeActionType::MERGE_DELETE:
+    case MergeActionType::MERGE_DO_NOTHING:
+      break;
+  }
+  return result;
 }
 
-BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
-	// bind the target table
-	auto target_binder = Binder::CreateBinder(context, this);
-	auto table_alias = node.target->alias;
-	const bool deletes = absl::c_any_of(node.actions, [](const auto &condition) {
-		return absl::c_any_of(condition.second, [](const std::unique_ptr<MergeIntoAction> &action) {
-			return action->action_type == MergeActionType::MERGE_DELETE;
-		});
-	});
-	auto bound_table =
-	    target_binder->BindTarget(*node.target, TableRefUse::DML_TARGET, deletes ? AclMode::Delete : AclMode::NoRights);
-	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("Can only merge into base tables!");
-	}
-	auto &target_get = bound_table.plan->Cast<LogicalGet>();
-	auto table_ptr = target_get.GetTable();
-	if (!table_ptr) {
-		throw BinderException("Can only merge into base tables!");
-	}
-	if (target_get.function.verify_dml_target) {
-		target_get.function.verify_dml_target(context, target_get.bind_data.get());
-	}
-	auto resolved = target_binder->bind_context.GetBinding(target_get.table_index)->GetStandardEntry();
-	if (resolved && resolved->type == CatalogType::TABLE_ENTRY) {
-		table_ptr = &resolved->Cast<TableCatalogEntry>();
-	}
-	auto &table = *table_ptr;
-	const auto target = NewRelationChecks();
-
-	bool has_triggers = false;
-	auto transaction = table.ParentCatalog().GetCatalogTransaction(context);
-	table.ScanTriggers(transaction, [&](CatalogEntry &) { has_triggers = true; });
-	if (has_triggers && !global_binder_state->trigger_expanded_tables.count(table)) {
-		// if the table is not in the trigger_expanded tables, it means that we're on a top level MERGE INTO
-		throw NotImplementedException("MERGE INTO is not supported on tables with triggers");
-	}
-
-	if (!table.temporary) {
-		// update of persistent table: not read only!
-		auto &properties = GetStatementProperties();
-		// modification type depends on actions
-		DatabaseModificationType modification;
-		for (auto &action_condition : node.actions) {
-			for (auto &action : action_condition.second) {
-				switch (action->action_type) {
-				case MergeActionType::MERGE_UPDATE:
-					modification |= DatabaseModificationType::UPDATE_DATA;
-					break;
-				case MergeActionType::MERGE_DELETE:
-					modification |= DatabaseModificationType::DELETE_DATA;
-					break;
-				case MergeActionType::MERGE_INSERT:
-					modification |= DatabaseModificationType::INSERT_DATA;
-					break;
-				default:
-					break;
-				}
-			}
-		}
-		properties.RegisterDBModify(table.GetStorageCatalog(context), context, modification);
-	}
-
-	// bind the source
-	auto source_binder = Binder::CreateBinder(context, this);
-	auto source_binding = source_binder->Bind(*node.source);
-
-	// get the source names/types and collect source table indices for validation
-	std::vector<BindingAlias> source_aliases;
-	std::vector<Identifier> source_names;
-	for (auto &binding_entry : source_binder->bind_context.GetBindingsList()) {
-		auto &binding = *binding_entry;
-		auto &column_names = binding.GetColumnNames();
-		for (idx_t c = 0; c < column_names.size(); c++) {
-			source_aliases.push_back(binding.GetBindingAlias());
-			source_names.push_back(column_names[c]);
-		}
-	}
-	// bind the WHEN NOT MATCHED BY SOURCE / TARGET merge actions
-	auto &get = bound_table.plan->Cast<LogicalGet>();
-	auto merge_into = std::make_unique<LogicalMergeInto>(table);
-	merge_into->return_chunk = !node.returning_list.empty();
-	merge_into->table_index = GenerateTableIndex();
-	auto proj_index = GenerateTableIndex();
-	std::vector<std::unique_ptr<Expression>> projection_expressions;
-
-	// bind table constraints/default values in case these are referenced
-	BindDefaultValues(table, merge_into->bound_defaults);
-
-	merge_into->bound_constraints = BindConstraints(table);
-
-	// must be set before ANY action is bound: update actions bound with return_chunk
-	// project every table column (PhysicalUpdate builds the full RETURNING row from them)
-	if (!node.returning_list.empty()) {
-		merge_into->return_chunk = true;
-	}
-
-	for (auto &entry : node.actions) {
-		if (entry.first == MergeActionCondition::WHEN_MATCHED) {
-			continue;
-		}
-		auto &action_binder =
-		    entry.first == MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET ? *source_binder : *target_binder;
-		std::vector<std::unique_ptr<BoundMergeIntoAction>> bound_actions;
-		for (auto &action : entry.second) {
-			CheckMergeAction(entry.first, action->action_type);
-			bound_actions.push_back(action_binder.BindMergeAction(*merge_into, table, get, proj_index,
-			                                                      projection_expressions, *action, source_aliases,
-			                                                      source_names, target, inserts_checked));
-		}
-		merge_into->actions.emplace(entry.first, std::move(bound_actions));
-	}
-
-	// bind the join between the source and target
-	// our conditions determine the join type we need
-	// if we have WHEN NOT MATCHED BY SOURCE we need all source rows -> RIGHT join
-	// if we have WHEN NOT MATCHED BY TARGET we need all target rows -> LEFT join
-	// if we have both                                               -> FULL join
-	// if we only have WHEN MATCHED we only need matches             -> INNER join
-	JoinRef join;
-	auto has_not_matched_by_source = node.actions.count(MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE) > 0;
-	auto has_not_matched_by_target = node.actions.count(MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET) > 0;
-	if (has_not_matched_by_source && has_not_matched_by_target) {
-		join.type = JoinType::OUTER;
-	} else if (has_not_matched_by_source) {
-		join.type = JoinType::RIGHT;
-	} else if (has_not_matched_by_target) {
-		join.type = JoinType::LEFT;
-	} else {
-		join.type = JoinType::INNER;
-	}
-	join.left = std::make_unique<BoundRefWrapper>(std::move(source_binding), std::move(source_binder));
-	join.right = std::make_unique<BoundRefWrapper>(std::move(bound_table), std::move(target_binder));
-	if (node.join_condition) {
-		join.condition = std::move(node.join_condition);
-	} else {
-		join.using_columns = std::move(node.using_columns);
-	}
-	auto bound_join_node = Bind(join);
-
-	auto root = std::move(bound_join_node.plan);
-	auto join_ref = std::reference_wrapper<LogicalOperator>(*root);
-	while (join_ref.get().children.size() == 1) {
-		join_ref = *join_ref.get().children[0];
-	}
-	if (join_ref.get().children.size() != 2) {
-		throw NotImplementedException("Expected a join after binding a join operator - but got a %s",
-		                              join_ref.get().type);
-	}
-	// kind of hacky, CreatePlan turns a RIGHT join into a LEFT join so the children get reversed from what we need
-	bool inverted = join.type == JoinType::RIGHT;
-	auto &source = join_ref.get().children[inverted ? 1 : 0];
-
-	// bind WHEN_MATCHED merge actions (can contain references to both source and target)
-	for (auto &entry : node.actions) {
-		if (entry.first != MergeActionCondition::WHEN_MATCHED) {
-			continue;
-		}
-		std::vector<std::unique_ptr<BoundMergeIntoAction>> bound_actions;
-		for (auto &action : entry.second) {
-			CheckMergeAction(entry.first, action->action_type);
-			bound_actions.push_back(BindMergeAction(*merge_into, table, get, proj_index, projection_expressions,
-			                                        *action, source_aliases, source_names, target, inserts_checked));
-		}
-		merge_into->actions.emplace(entry.first, std::move(bound_actions));
-	}
-
-	// plan merge action subqueries
-	for (auto &expr : projection_expressions) {
-		PlanSubqueries(expr, root);
-	}
-
-	if (has_not_matched_by_source) {
-		// if we have "has_not_matched_by_source" we need to push an extra marker into the source
-		// this marker tells us if we have found a source match or not
-		auto new_proj_index = GenerateTableIndex();
-		auto source_bindings = source->GetColumnBindings();
-		auto proj = LogicalProjection::CreateIdentity(new_proj_index, std::move(source));
-
-		// insert the source marker
-		auto marker = std::make_unique<BoundConstantExpression>(Value::INTEGER(42));
-		marker->SetAlias("source_marker");
-		ColumnBinding source_marker;
-		auto source_marker_idx = ColumnBinding::PushExpression(proj->expressions, std::move(marker));
-		source_marker = ColumnBinding(new_proj_index, source_marker_idx);
-		source = std::move(proj);
-
-		// rewrite "column_bindings" in the join to refer to the new projection we have just pushed
-		for (auto &expr : projection_expressions) {
-			RewriteMergeBindings(expr, source_bindings, new_proj_index);
-		}
-		RewriteMergeBindings(*root, source_bindings, new_proj_index);
-		RewriteMergeBindings(join_ref, source_bindings, new_proj_index);
-		RewriteMergeBindings(*merge_into, source_bindings, new_proj_index);
-
-		// push a reference
-		merge_into->source_marker = projection_expressions.size();
-		auto marker_ref = std::make_unique<BoundColumnRefExpression>(LogicalType::INTEGER, source_marker);
-		marker_ref->SetAlias("source_marker");
-		projection_expressions.push_back(std::move(marker_ref));
-	}
-
-	// Check if we have a DELETE action
-	bool has_delete_action = false;
-	for (auto &entry : merge_into->actions) {
-		for (auto &action : entry.second) {
-			if (action->action_type == MergeActionType::MERGE_DELETE) {
-				has_delete_action = true;
-				break;
-			}
-		}
-		if (has_delete_action) {
-			break;
-		}
-	}
-
-	// If RETURNING is present and we have a DELETE action, add all physical columns to the scan
-	// so the delete passes them through. Generated columns will be computed in the RETURNING projection by the binder.
-	if (has_delete_action && !node.returning_list.empty()) {
-		auto &target_binding = join_ref.get().children[inverted ? 0 : 1];
-		BindDeleteReturningColumns(table, get, merge_into->delete_return_columns, projection_expressions,
-		                           *target_binding);
-	}
-
-	merge_into->row_id_start = projection_expressions.size();
-	// Row ID columns must remain last: PhysicalMergeInto treats the trailing columns as one composite key.
-	BindRowIdColumns(table, get, projection_expressions);
-
-	auto proj = std::make_unique<LogicalProjection>(proj_index, std::move(projection_expressions));
-	proj->AddChild(std::move(root));
-
-	merge_into->AddChild(std::move(proj));
-
-	if (!node.returning_list.empty()) {
-		auto merge_table_index = merge_into->table_index;
-		std::unique_ptr<LogicalOperator> index_as_logicaloperator = std::move(merge_into);
-
-		// add the merge_action virtual column
-		virtual_column_map_t virtual_columns;
-		virtual_columns.insert(std::make_pair(VIRTUAL_COLUMN_START, TableColumn("merge_action", LogicalType::VARCHAR)));
-		return BindReturning(node, std::move(node.returning_list), table, target, table_alias, merge_table_index,
-		                     std::move(index_as_logicaloperator), std::move(virtual_columns));
-	}
-
-	BoundStatement result;
-	result.plan = std::move(merge_into);
-	result.names = {"Count"};
-	result.types = {LogicalType::BIGINT};
-
-	auto &properties = GetStatementProperties();
-	properties.result_eagerness = ResultEagerness::FORCED;
-	if (!IsInsideSubquery()) {
-		properties.return_type = StatementReturnType::CHANGED_ROWS;
-	}
-	return result;
+BoundStatement Binder::Bind(MergeIntoStatement& statement) {
+  return Bind(*statement.node);
 }
 
-} // namespace duckdb
+BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
+  const auto has_action = [&](auto matches) {
+    return absl::c_any_of(node.actions, [&](const auto& group) {
+      return absl::c_any_of(
+        group.second, [&](const auto& action) { return matches(*action); });
+    });
+  };
+  const bool deletes = has_action([](const MergeIntoAction& action) {
+    return action.action_type == MergeActionType::MERGE_DELETE;
+  });
+  auto target_binder = CreateBinder(context, this);
+  auto scan =
+    target_binder->BindTarget(*node.target, TableRefUse::DML_TARGET,
+                              deletes ? AclMode::Delete : AclMode::NoRights);
+  const auto target = target_binder->TargetOf(scan, *node.target, "merge into");
+  if (!inserts_checked) {
+    if (auto expanded = TryExpandTriggers(node, target)) {
+      return std::move(*expanded);
+    }
+  }
+
+  auto source_binder = CreateBinder(context, this);
+  auto source = source_binder->Bind(*node.source);
+  std::vector<StarColumn> source_columns;
+  if (has_action(ReadsWholeSource)) {
+    for (const auto& table : source_binder->bind_context.GetBindingsList()) {
+      NoteStar(*table);
+    }
+    source_columns =
+      source_binder->bind_context.ColumnsOfStar(StarExpression{});
+  }
+  if (has_action([](const MergeIntoAction& action) {
+        return action.column_order == InsertColumnOrder::INSERT_BY_NAME;
+      })) {
+    std::vector<Identifier> names;
+    names.reserve(source_columns.size());
+    for (auto& column : source_columns) {
+      names.push_back(std::move(column.source.name));
+    }
+    names = SpellLike(target.names.bound, std::move(names));
+    if (auto recorder = GetRecorder(); recorder && !inserts_checked) {
+      recorder->MergeColumns(
+        target.node, names,
+        AsWritten(source_binder->bind_context, source_columns));
+    }
+    for (size_t i = 0; i < names.size(); ++i) {
+      source_columns[i].source.name = std::move(names[i]);
+    }
+  }
+
+  auto merge = std::make_unique<LogicalMergeInto>(
+    target.relation, GetRunScope(), GenerateTableIndex());
+  merge->return_chunk = !node.returning_list.empty();
+  const auto& get = downCast<LogicalGet>(*scan.plan);
+  std::vector<std::unique_ptr<Expression>> projected;
+  const MergeRows rows{
+    .target = target,
+    .get = get,
+    .source = source_columns,
+    .projection = GenerateTableIndex(),
+    .projected = projected,
+    .returns_rows = merge->return_chunk,
+    .inserts_checked = inserts_checked,
+  };
+  const auto bind_actions = [&](Binder& binder,
+                                MergeActionCondition condition) {
+    const auto actions = node.actions.find(condition);
+    if (actions == node.actions.end()) {
+      return false;
+    }
+    auto& bound = merge->actions[condition];
+    bound.reserve(actions->second.size());
+    for (auto& action : actions->second) {
+      if (condition == MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET &&
+          (action->action_type == MergeActionType::MERGE_UPDATE ||
+           action->action_type == MergeActionType::MERGE_DELETE)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("WHEN NOT MATCHED (BY TARGET) cannot be combined with UPDATE "
+                  "or DELETE actions - as there is no corresponding row in the "
+                  "target to update or delete.\nDid you mean to use WHEN "
+                  "MATCHED or WHEN NOT MATCHED BY SOURCE?"));
+      }
+      bound.push_back(binder.BindMergeAction(*action, rows));
+    }
+    return true;
+  };
+  const bool keeps_target = bind_actions(
+    *target_binder, MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE);
+  const bool keeps_source = bind_actions(
+    *source_binder, MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET);
+
+  JoinRef join{JoinRefType::REGULAR};
+  join.type = JoinOf(keeps_source, keeps_target);
+  join.left = std::make_unique<BoundRefWrapper>(std::move(source),
+                                                std::move(source_binder));
+  join.right = std::make_unique<BoundRefWrapper>(std::move(scan),
+                                                 std::move(target_binder));
+  join.condition = std::move(node.join_condition);
+  if (!join.condition) {
+    join.using_columns = std::move(node.using_columns);
+  }
+  auto root = Bind(join).plan;
+  auto* joined = root.get();
+  while (joined->children.size() == 1) {
+    joined = joined->children[0].get();
+  }
+  SDB_ASSERT(joined->children.size() == 2);
+  const size_t source_side = join.type == JoinType::RIGHT ? 1 : 0;
+
+  bind_actions(*this, MergeActionCondition::WHEN_MATCHED);
+  for (auto& value : projected) {
+    PlanSubqueries(value, root);
+  }
+
+  const auto mark = [&](std::unique_ptr<LogicalOperator>& side,
+                        std::string_view name) {
+    const auto known = side->GetColumnBindings();
+    auto marked =
+      LogicalProjection::CreateIdentity(GenerateTableIndex(), std::move(side));
+    CorrelatedColumnBindingReplacer replacer;
+    replacer.AddReplacements(known, marked->GetColumnBindings());
+    replacer.stop_operator = *marked;
+    auto marker = std::make_unique<BoundConstantExpression>(Value::INTEGER(42));
+    marker->SetAlias(name);
+    const auto position =
+      ColumnBinding::PushExpression(marked->expressions, std::move(marker));
+    const ColumnBinding marker_binding{marked->table_index, position};
+    side = std::move(marked);
+    replacer.VisitOperator(*root);
+    for (auto& value : projected) {
+      replacer.VisitExpression(&value);
+    }
+    projected.push_back(std::make_unique<BoundColumnRefExpression>(
+      name, LogicalType::INTEGER, marker_binding));
+  };
+  if (keeps_target) {
+    merge->source_marker = projected.size();
+    mark(joined->children[source_side], "source_marker");
+  }
+  if (deletes && merge->return_chunk) {
+    merge->delete_return_columns = BindOldRow(target, get, projected);
+  }
+  merge->row_id_start = projected.size();
+  BindRowId(get, projected);
+  if (projected.size() == merge->row_id_start) {
+    mark(joined->children[1 - source_side], "target_marker");
+  }
+
+  auto values =
+    std::make_unique<LogicalProjection>(rows.projection, std::move(projected));
+  values->AddChild(std::move(root));
+  EvaluateOnce(*values);
+  merge->AddChild(std::move(values));
+  if (node.returning_list.empty()) {
+    return CountOf(std::move(merge));
+  }
+  const auto index = merge->table_index;
+  auto returned = target.RowColumns();
+  auto result = BindReturning(std::move(node.returning_list),
+                              WrittenRows(node, target, index, returned));
+  ReturnVirtual(node, target, index, returned, result);
+  result.plan->AddChild(std::move(merge));
+  return result;
+}
+
+}  // namespace duckdb

@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <faiss/utils/utils.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -113,12 +111,11 @@ CentroidsBuildParams DeepParams() {
   };
 }
 
-void WriteVectorColumn(const ::tests::IndexDir& dir,
-                       duckdb::DatabaseInstance& db, field_id id, uint32_t d,
+void WriteVectorColumn(const ::tests::IndexDir& dir, field_id id, uint32_t d,
                        std::span<const float> data) {
   const uint64_t n = data.size() / d;
   const auto atype = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
-  ColWriter w{db, dir.Tracker("seg")};
+  ColWriter w{dir.Tracker("seg")};
   auto& cw = w.OpenColumn(id, atype, {.row_group_size = 4096});
   uint64_t pos = 0;
   while (pos < n) {
@@ -300,8 +297,7 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
 }
 
 TEST(centroids_meta_test, an_unknown_metric_is_refused) {
-  duckdb::DuckDB db = ::tests::NewInstance();
-  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   dir.Seal("seg", [](duckdb::BinarySerializer& out) {
     out.WriteList(kSegIvf, "ivf", 1,
                   [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
@@ -470,13 +466,11 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  duckdb::DuckDB db = ::tests::NewInstance();
-  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, *db.instance, kVec, d, data);
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  WriteVectorColumn(dir, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
   SegmentReader r{
-    dir.Db(),
     format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
                             dir.Written("seg").Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),
@@ -498,13 +492,11 @@ TEST(centroids_builder_test,
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  duckdb::DuckDB db = ::tests::NewInstance();
-  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, *db.instance, kVec, d, data);
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  WriteVectorColumn(dir, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
   SegmentReader r{
-    dir.Db(),
     format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
                             dir.Written("seg").Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),
@@ -773,21 +765,21 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
   auto data = MakeAnisotropic(d, n, 11);
 
   auto rotation = TrainPcaRotation(data.data(), n, d);
-  ASSERT_EQ(rotation.A.size(), size_t{d} * d);
+  ASSERT_EQ(rotation.size(), size_t{d} * d);
 
   for (uint32_t i = 0; i < d; ++i) {
     for (uint32_t j = i; j < d; ++j) {
       double dot = 0.0;
       for (uint32_t t = 0; t < d; ++t) {
-        dot += static_cast<double>(rotation.A[size_t{i} * d + t]) *
-               rotation.A[size_t{j} * d + t];
+        dot += static_cast<double>(rotation[size_t{i} * d + t]) *
+               rotation[size_t{j} * d + t];
       }
       ASSERT_NEAR(dot, i == j ? 1.0 : 0.0, 2e-3) << "i=" << i << " j=" << j;
     }
   }
 
   std::vector<float> rotated(data.size());
-  rotation.apply_noalloc(n, data.data(), rotated.data());
+  ApplyRotation(rotation.data(), d, n, data.data(), rotated.data());
 
   for (size_t i = 0; i + 1 < 32; ++i) {
     const float* a = data.data() + i * d;
@@ -806,7 +798,7 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
   }
 
   std::vector<float> one(d);
-  rotation.apply_noalloc(1, data.data(), one.data());
+  ApplyRotation(rotation.data(), d, 1, data.data(), one.data());
   for (uint32_t t = 0; t < d; ++t) {
     ASSERT_NEAR(one[t], rotated[t], 1e-4) << "dim " << t;
   }
@@ -823,10 +815,10 @@ TEST(pca_rotation_test, eigenvalues_are_descending) {
   const size_t n = 2048;
   auto data = MakeAnisotropic(d, n, 5);
   auto rotation = TrainPcaRotation(data.data(), n, d);
-  ASSERT_EQ(rotation.A.size(), size_t{d} * d);
+  ASSERT_EQ(rotation.size(), size_t{d} * d);
 
   std::vector<float> rotated(data.size());
-  rotation.apply_noalloc(n, data.data(), rotated.data());
+  ApplyRotation(rotation.data(), d, n, data.data(), rotated.data());
 
   std::vector<double> energy(d, 0.0);
   for (size_t i = 0; i < n; ++i) {
@@ -1036,7 +1028,7 @@ TEST(matrix_qr_test, blocked_qr_orthonormal_and_spanning) {
       x = nd(rng);
     }
     std::vector<float> q = a;
-    faiss::matrix_qr(m, n, q.data());
+    irs::MatrixQr(m, n, q.data());
 
     for (int i = 0; i < n; ++i) {
       for (int j = i; j < n; ++j) {
@@ -1068,6 +1060,35 @@ TEST(matrix_qr_test, blocked_qr_orthonormal_and_spanning) {
         const double want = a[r + static_cast<size_t>(col) * m];
         ASSERT_NEAR(p, want, 2e-3 * (1.0 + std::fabs(want)))
           << "m=" << m << " n=" << n << " col=" << col << " r=" << r;
+      }
+    }
+  }
+}
+
+TEST(rotation_test, applied_rotation_matches_rows_and_transpose_inverts_it) {
+  for (const uint32_t d : {1U, 8U, 31U, 64U, 100U}) {
+    const auto r = irs::MakeRotation(d, 7 + d);
+    ASSERT_EQ(r.size(), size_t{d} * d);
+    std::mt19937 rng{d};
+    std::normal_distribution<float> nd{0.f, 1.f};
+    for (const size_t n : {size_t{1}, size_t{2}, size_t{37}}) {
+      std::vector<float> x(n * d);
+      for (auto& v : x) {
+        v = nd(rng);
+      }
+      std::vector<float> y(n * d);
+      irs::ApplyRotation(r.data(), d, n, x.data(), y.data());
+      std::vector<float> row(d);
+      for (size_t i = 0; i < n; ++i) {
+        irs::RotateVector(r.data(), x.data() + i * d, row.data(), d);
+        for (uint32_t j = 0; j < d; ++j) {
+          ASSERT_NEAR(y[i * d + j], row[j], 1e-4f) << d << " " << n;
+        }
+      }
+      std::vector<float> back(n * d);
+      irs::ApplyRotationTransposed(r.data(), d, n, y.data(), back.data());
+      for (size_t i = 0; i < n * d; ++i) {
+        ASSERT_NEAR(back[i], x[i], 1e-4f) << d << " " << n;
       }
     }
   }

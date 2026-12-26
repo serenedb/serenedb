@@ -302,7 +302,7 @@ CREATE FUNCTION shared.upper(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'cap
 
 connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb
 statement ok
-USE system;
+USE postgres;
 
 
 connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb
@@ -470,7 +470,7 @@ DROP FUNCTION public.ebsr_read_vault;
 
 query
 SELECT count(*) > 0 AS terminated FROM pg_stat_activity
-WHERE datname IN ('ebsr_libdb', 'ebsr_appdb') AND pg_terminate_backend(pid);
+WHERE CASE WHEN datname IN ('ebsr_libdb', 'ebsr_appdb') THEN pg_terminate_backend(pid) ELSE false END;
 ----
 terminated
 t

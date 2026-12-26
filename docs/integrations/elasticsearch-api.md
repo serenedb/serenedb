@@ -7,11 +7,13 @@ sidebar_position: 5
 split: headings
 ---
 
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
 # Elasticsearch API
 
 A SereneDB server can answer a subset of the Elasticsearch REST API over HTTP. Code and tools written for Elasticsearch, such as the official client libraries, ingestion jobs that post to `_bulk` and `curl` scripts, can create indices, write documents and search them without changes, as long as they stay inside the subset this page describes.
 
-Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md).
+Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md).
 
 ## Enabling the API
 
@@ -212,8 +214,11 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
 - Deleting a document returns `200 deleted` or, if the ID is absent, `404 not_found`.
 - A document is one JSON object. Reading or deleting from a missing index returns `404 index_not_found_exception`.
 - An ID is at most 512 bytes and cannot be empty.
+- Conditional writes are not supported: `if_seq_no`, `if_primary_term`, `version` and `version_type` fail with `400 action_request_validation_exception`.
+- There are no ingest pipelines: a write with a `pipeline` URL parameter fails with `400 illegal_argument_exception`.
+- When requests write the same document at the same time, each write replaces the one before it. A request that keeps losing to other writers fails with `429 es_rejected_execution_exception`, which clients retry.
 
-A mapped field takes a single JSON value. An array fails with `400 mapper_parsing_exception`, and so does a value the field does not accept:
+A mapped field takes a single JSON value. An array fails with `400 document_parsing_exception`, and so does a value the field does not accept:
 
 | Mapping type | Accepts |
 |---|---|
@@ -245,9 +250,32 @@ The first write of `draft` adds it to the mapping.
 
 - Follow `index` or `create` with a document line. A `delete` action needs an `_id` and takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
-- A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates an ID. An empty string fails that item. Unsupported action parameters and missing delete IDs fail the request before any write.
-- Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts.
+- A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing delete IDs fail the request before any write. `routing` and `_type` are accepted and have no effect. A parameter set to `null` counts as missing.
+- Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
+
+### Inspecting bulk requests in SQL
+
+Use `sdb_es_bulk_actions(default_index, ndjson)` to check a bulk request without writing documents. Pass an empty string as the default index when every action specifies its own `_index`. The function returns one row per action. Order by `ordinal` to see the actions in request order, starting at 1.
+
+<SqlLogicTest id="integrations/elasticsearch-api/bulk_actions" />
+
+Within each index, repeating an ID starts another batch so that writes to that ID stay in order. `batch_start` gives the ordinal of the first action in the batch. A delete has a NULL `_source`. An empty ID on an index or create action has an `error` and a NULL `batch_start`. Invalid action lines fail the whole query.
+
+The function reads the action metadata and returns document lines as supplied. It does not check document mappings, index privileges or conflicts with stored documents. An omitted ID produces a fresh ID on every execution, including a later HTTP write.
+
+### Applying bulk requests in SQL
+
+Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents to existing indices. The arguments follow the same rules as `sdb_es_bulk_actions`. The following example uses an index named `articles_bulk` with a `title` field.
+
+<SqlLogicTest id="integrations/elasticsearch-api/apply_bulk" />
+
+Each row gives the request ordinal, action, index, document ID, result and error. The result is `created`, `updated`, `deleted` or `not_found`. A failed item has a NULL result and an error message. A malformed action fails the whole statement before any writes.
+
+The function runs with your privileges and requires `SELECT` on `_id` in addition to the write privileges listed above. The writes participate in the SQL transaction. Use `ROLLBACK` to undo successful actions. Filtering the output or limiting the rows you read can hide action results, and a query that needs no rows, such as one with `LIMIT 0`, writes nothing. Use the inspection function to preview a request.
+
+The rest of the statement sees the indices as they were before the function ran. It cannot update or delete rows of an index the function wrote to; use a second statement for that.
 
 ### Refresh and request bodies
 
@@ -359,7 +387,7 @@ In the URL, `size` and `from` apply unless the body sets them, `explain=true` ex
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
-| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries) |
+| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The rest of this page uses that name.
 
@@ -374,10 +402,10 @@ A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The
 
 - `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
 - `must_not` excludes the documents that match any of its clauses.
-- Without `must` or `filter`, at least one `should` clause has to match.
+- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses.
+- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -569,9 +597,10 @@ Errors use the Elasticsearch envelope:
 |---|---|---|
 | 400 | `parsing_exception` | the body is not a JSON object, a `term` or `range` number is malformed, or a `_count` body has keys other than `query` |
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
-| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse |
+| 400 | `mapper_parsing_exception` | an invalid mapping |
+| 400 | `document_parsing_exception` | a document or value that does not parse |
 | 400 | `strict_dynamic_mapping_exception` | a document introduces a field on an index with `dynamic` set to `"strict"` |
-| 400 | `action_request_validation_exception` | a bulk request lacks an index or a required ID, or supplies an oversized ID for indexing |
+| 400 | `action_request_validation_exception` | a delete action without an ID; a conditional write |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
@@ -580,7 +609,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
-| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope:

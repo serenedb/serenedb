@@ -55,7 +55,7 @@ class Runs {
     }
   }
 
-  uint64_t SkipBefore(doc_id_t doc) {
+  uint64_t SkipBefore(uint32_t doc) {
     uint64_t skipped = 0;
     while (!Empty() && Front().max < doc) {
       skipped += uint64_t{Front().max} - Front().min + 1;
@@ -79,8 +79,8 @@ class Runs {
 void AddRanks(const DocMap& map, uint64_t from, uint64_t to,
               DocumentMaskBuilder& out) {
   if (!map.targets) {
-    out.AddRange(static_cast<doc_id_t>(map.base + (from - map.rank_begin)),
-                 static_cast<doc_id_t>(map.base + (to - map.rank_begin)));
+    out.AddRange(map.base + (from - map.rank_begin),
+                 map.base + (to - map.rank_begin));
     return;
   }
   for (auto rank = from; rank != to; ++rank) {
@@ -108,7 +108,7 @@ void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
   }
   size_t ranks = 0;
   size_t runs = 0;
-  doc_id_t last = doc_limits::invalid();
+  doc_id_t last = doc_limits::kInvalid;
   for (const auto doc : docs) {
     if (!doc_limits::eof(doc)) {
       runs += ranks == 0 || last + 1 != doc;
@@ -130,7 +130,7 @@ void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
   }
   const auto first = maps.size();
   auto rank = window.rank_begin;
-  for (const auto doc : docs) {
+  for (const uint32_t doc : docs) {
     if (doc_limits::eof(doc)) {
       continue;
     }
@@ -260,7 +260,7 @@ bool MapDocs(std::span<const DocMap> maps, const DocumentMask& docs,
   while (const auto count = cursor.ReadRuns(runs)) {
     for (const auto& run : std::span{runs}.first(count)) {
       masked += holes.SkipBefore(run.min);
-      const uint64_t rank = run.min - doc_limits::min() - masked;
+      const uint64_t rank = run.min - masked;
       const uint64_t end = rank + (uint64_t{run.max} - run.min + 1);
       while (next != maps.size() && maps[next].rank_end <= rank) {
         ++next;
@@ -305,9 +305,8 @@ void MapRows(std::span<const DocMap> maps, std::span<const uint64_t> rows,
   };
   for (size_t i = 0; i < rows.size(); ++i) {
     SDB_ASSERT(i == 0 || rows[i - 1] <= rows[i]);
-    const auto doc = static_cast<doc_id_t>(rows[i] + doc_limits::min());
-    masked += holes.SkipBefore(doc);
-    if (!holes.Empty() && holes.Front().min <= doc) {
+    masked += holes.SkipBefore(rows[i]);
+    if (!holes.Empty() && holes.Front().min <= rows[i]) {
       continue;
     }
     const uint64_t rank = rows[i] - masked;
@@ -321,8 +320,7 @@ void MapRows(std::span<const DocMap> maps, std::span<const uint64_t> rows,
     if (rank < maps[next].rank_begin) {
       continue;
     }
-    mapped.push_back(
-      {.index = i, .row = TargetOf(maps[next], rank) - doc_limits::min()});
+    mapped.push_back({.index = i, .row = TargetOf(maps[next], rank)});
   }
   flush();
 }

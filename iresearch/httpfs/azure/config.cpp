@@ -27,13 +27,15 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
-#include <cstdlib>
 #include <iresearch/cloud/azure/credentials.hpp>
+#include <iresearch/cloud/command.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace irs::httpfs::azure {
 namespace {
@@ -65,19 +67,18 @@ std::string Setting(duckdb::optional_ptr<duckdb::FileOpener> opener,
   return {};
 }
 
-std::string Text(const duckdb::KeyValueSecret& secret, const char* key,
-                 bool required = false) {
-  auto value = secret.TryGetValue(duckdb::Identifier{key}, required);
+std::string Text(const duckdb::KeyValueSecret& secret, const char* key) {
+  const auto value = secret.TryGetValue(key);
   return value.IsNull() ? std::string{} : value.ToString();
 }
 
-bool Matches(std::string_view connection, std::string_view account) {
-  const auto at = connection.find("AccountName=");
-  if (at == std::string_view::npos) {
-    throw duckdb::InvalidInputException(
-      "A invalid connection string has been provided.");
+std::string Required(const duckdb::KeyValueSecret& secret, const char* key) {
+  auto value = Text(secret, key);
+  if (value.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("secret \"", secret.GetName(), "\" has no ", key));
   }
-  return connection.substr(at + 12, account.size()) == account;
+  return value;
 }
 
 void Proxy(http::Options& options, std::string_view proxy, std::string username,
@@ -107,6 +108,79 @@ void Apply(const ConnectionString& connection, Service service,
 
 std::string AccountUrl(std::string_view account, std::string_view endpoint) {
   return absl::StrCat("https://", account, ".", endpoint);
+}
+
+std::string_view DefaultEndpoint(Service service) {
+  return service == Service::Blob ? "blob.core.windows.net"
+                                  : "dfs.core.windows.net";
+}
+
+void Apply(const duckdb::KeyValueSecret& secret, const Url& url,
+           Service service, Config& config) {
+  auto proxy = Text(secret, "http_proxy");
+  if (proxy.empty()) {
+    proxy = cloud::Env("HTTP_PROXY");
+  }
+  Proxy(config.options, proxy, Text(secret, "proxy_user_name"),
+        Text(secret, "proxy_password"));
+  const std::string_view provider = secret.GetProvider();
+  if (provider == "config") {
+    if (const auto text = Text(secret, "connection_string"); !text.empty()) {
+      const auto connection = ConnectionString::Parse(text);
+      if (url.qualified && connection.account != url.account) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("The provided connection string does not match the storage "
+                  "account named ",
+                  url.account));
+      }
+      Apply(connection, service, config);
+      return;
+    }
+  } else {
+    config.auth = AuthKind::Bearer;
+  }
+  if (provider == "credential_chain") {
+    const auto chain = Text(secret, "chain");
+    config.tokens = irs::azure::Chain(chain.empty() ? "default" : chain,
+                                      config.options.proxy);
+  } else if (provider == "managed_identity") {
+    const irs::azure::Identity identity{Text(secret, "client_id"),
+                                        Text(secret, "object_id"),
+                                        Text(secret, "resource_id")};
+    if (int{!identity.client_id.empty()} + int{!identity.object_id.empty()} +
+          int{!identity.resource_id.empty()} >
+        1) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Only 1 of client_id, object_id, or resource_id, may be "
+                "specified with provider managed_identity"));
+    }
+    config.tokens = irs::azure::Managed(identity);
+  } else if (provider == "service_principal") {
+    const auto tenant = Required(secret, "tenant_id");
+    const auto client = Required(secret, "client_id");
+    if (const auto certificate = Text(secret, "client_certificate_path");
+        !certificate.empty() && Text(secret, "client_secret").empty()) {
+      config.tokens = irs::azure::ClientCertificate(tenant, client, certificate,
+                                                    config.options.proxy);
+    } else {
+      config.tokens = irs::azure::ClientSecret(
+        tenant, client, Required(secret, "client_secret"),
+        config.options.proxy);
+    }
+  } else if (provider == "access_token") {
+    config.bearer = Required(secret, "access_token");
+  }
+  if (url.qualified) {
+    config.account = url.account;
+    config.base = AccountUrl(url.account, url.endpoint);
+    return;
+  }
+  config.account = Required(secret, "account_name");
+  const auto endpoint = Text(secret, "endpoint");
+  config.base = AccountUrl(
+    config.account, endpoint.empty() ? DefaultEndpoint(service) : endpoint);
 }
 
 }  // namespace
@@ -240,119 +314,40 @@ ConnectionString ConnectionString::Parse(std::string_view text) {
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
                const std::string& path, const Url& url, Service service) {
   Config config;
-  const std::string_view endpoint =
-    service == Service::Blob ? "blob.core.windows.net" : "dfs.core.windows.net";
-  duckdb::FileOpenerInfo info{path};
-  config.options = http::ReadOptions(opener, &info);
+  config.options = http::ReadOptions(opener);
   if (!httpfs::Setting(opener, "httpfs_connection_caching", true)) {
     config.options.keep_alive = false;
   }
-  auto manager = duckdb::FileOpener::TryGetSecretManager(opener);
-  auto transaction = duckdb::FileOpener::TryGetCatalogTransaction(opener);
-  duckdb::SecretMatch match;
-  if (manager && transaction) {
-    match = manager->LookupSecret(*transaction, path, "azure");
-  }
-  if (match.HasMatch()) {
-    const auto& secret = match.GetSecret().Cast<duckdb::KeyValueSecret>();
-    auto proxy = Text(secret, "http_proxy");
-    if (proxy.empty()) {
-      if (const char* environment = std::getenv("HTTP_PROXY")) {
-        proxy = environment;
-      }
+  if (opener) {
+    const duckdb::KeyValueSecretReader reader{*opener, path, "azure"};
+    if (const auto* secret = reader.Secret()) {
+      Apply(*secret, url, service, config);
+      return config;
     }
-    Proxy(config.options, proxy, Text(secret, "proxy_user_name"),
-          Text(secret, "proxy_password"));
-    const auto& provider = secret.GetProvider().GetIdentifierName();
-    auto account_url = [&] {
-      if (url.qualified) {
-        config.account = url.account;
-        return AccountUrl(url.account, url.endpoint);
-      }
-      config.account = Text(secret, "account_name", true);
-      auto custom = Text(secret, "endpoint");
-      return AccountUrl(config.account, custom.empty() ? endpoint : custom);
-    };
-    if (provider == "config") {
-      const auto connection = Text(secret, "connection_string");
-      if (!connection.empty()) {
-        if (url.qualified && !Matches(connection, url.account)) {
-          throw duckdb::InvalidInputException(
-            "The provided connection string does not match the storage "
-            "account named %s",
-            url.account);
-        }
-        Apply(ConnectionString::Parse(connection), service, config);
-        return config;
-      }
-      config.base = account_url();
-    } else if (provider == "credential_chain") {
-      auto chain = Text(secret, "chain");
-      config.tokens = irs::azure::Chain(chain.empty() ? "default" : chain,
-                                        config.options.proxy);
-      config.auth = AuthKind::Bearer;
-      config.base = account_url();
-    } else if (provider == "managed_identity") {
-      irs::azure::Identity identity{Text(secret, "client_id"),
-                                    Text(secret, "object_id"),
-                                    Text(secret, "resource_id")};
-      if (int{!identity.client_id.empty()} + int{!identity.object_id.empty()} +
-            int{!identity.resource_id.empty()} >
-          1) {
-        throw duckdb::InvalidInputException(
-          "Only 1 of client_id, object_id, or resource_id, may be specified "
-          "with provider managed_identity");
-      }
-      config.tokens = irs::azure::Managed(identity);
-      config.auth = AuthKind::Bearer;
-      config.base = account_url();
-    } else if (provider == "service_principal") {
-      const auto tenant = Text(secret, "tenant_id", true);
-      const auto client = Text(secret, "client_id", true);
-      const auto client_secret = Text(secret, "client_secret");
-      const auto certificate = Text(secret, "client_certificate_path");
-      if (!client_secret.empty()) {
-        config.tokens = irs::azure::ClientSecret(tenant, client, client_secret,
-                                                 config.options.proxy);
-      } else if (!certificate.empty()) {
-        config.tokens = irs::azure::ClientCertificate(
-          tenant, client, certificate, config.options.proxy);
-      } else {
-        throw duckdb::InvalidInputException(
-          "Failed to fetch key 'client_secret' or 'client_certificate_path' "
-          "from secret 'service_principal' of type 'azure'");
-      }
-      config.auth = AuthKind::Bearer;
-      config.base = account_url();
-    } else if (provider == "access_token") {
-      config.bearer = Text(secret, "access_token", true);
-      config.auth = AuthKind::Bearer;
-      config.base = account_url();
-    } else {
-      throw duckdb::InvalidInputException(
-        "Unsupported provider type %s for azure", provider);
-    }
-    return config;
   }
   Proxy(config.options, Setting(opener, "azure_http_proxy"),
         Setting(opener, "azure_proxy_user_name"),
         Setting(opener, "azure_proxy_password"));
   if (service == Service::Dfs) {
     if (!url.qualified) {
-      throw duckdb::InvalidInputException(
-        "Cannot identify the storage account from path '%s'. To connect "
-        "anonymously to a storage account easier a fully qualified path has "
-        "to be provided or secret must be created.",
-        path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Cannot identify the storage account from path '", path,
+                "'. To connect anonymously to a storage account easier a fully "
+                "qualified path has to be provided or secret must be "
+                "created."));
     }
     config.account = url.account;
     config.base = AccountUrl(url.account, url.endpoint);
     return config;
   }
-  const auto connection = Setting(opener, "azure_storage_connection_string");
-  if (!connection.empty() && Matches(connection, url.account)) {
-    Apply(ConnectionString::Parse(connection), service, config);
-    return config;
+  if (const auto text = Setting(opener, "azure_storage_connection_string");
+      !text.empty()) {
+    const auto connection = ConnectionString::Parse(text);
+    if (url.account.empty() || connection.account == url.account) {
+      Apply(connection, service, config);
+      return config;
+    }
   }
   auto custom = url.endpoint;
   if (custom.empty()) {
@@ -361,9 +356,11 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   config.account =
     url.account.empty() ? Setting(opener, "azure_account_name") : url.account;
   if (config.account.empty()) {
-    throw duckdb::InvalidInputException("No valid Azure credentials found!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("No valid Azure credentials found!"));
   }
-  config.base = AccountUrl(config.account, custom.empty() ? endpoint : custom);
+  config.base = AccountUrl(config.account,
+                           custom.empty() ? DefaultEndpoint(service) : custom);
   if (const auto chain = Setting(opener, "azure_credential_chain");
       !chain.empty()) {
     config.tokens = irs::azure::Chain(chain, config.options.proxy);
@@ -373,10 +370,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
 }
 
 std::string Sign(std::string_view key, std::string_view text) {
-  const auto digest = HmacSha256(
-    {reinterpret_cast<const uint8_t*>(key.data()), key.size()}, text);
-  return absl::Base64Escape(
-    {reinterpret_cast<const char*>(digest.data()), digest.size()});
+  return absl::Base64Escape(AsChars(HmacSha256(AsBytes(key), text)));
 }
 
 }  // namespace irs::httpfs::azure

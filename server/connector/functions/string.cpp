@@ -18,16 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/string.h"
+#include "connector/functions/string.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
-#include <openssl/evp.h>
 #include <re2/re2.h>
 #include <simdutf.h>
 #include <util/utf.h>
@@ -35,10 +36,13 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <bit>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/blob.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -46,96 +50,57 @@
 #include <iresearch/function/scalar/string_common.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/pg/encoding.hpp>
 #include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
 #include <optional>
-#include <utf8proc_wrapper.hpp>
 
-#include "connector/common.h"
-#include "pg/catalog/oids.h"
-#include "pg/sql_utils.h"
+#include "connector/common.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/sql_utils.hpp"
 
 namespace sdb::connector {
 namespace {
 
-// PostgreSQL initcap: capitalize first letter of each word, lowercase the rest.
-// Word boundaries are any non-alphanumeric character.
-void InitcapFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                     duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t input) -> duckdb::string_t {
-      auto len = input.GetSize();
-      auto data = input.GetData();
-      auto target = duckdb::StringVector::EmptyString(result, len);
-      auto output = target.GetDataWriteable();
-
-      bool new_word = true;
-      for (duckdb::idx_t i = 0; i < len; i++) {
-        auto c = static_cast<unsigned char>(data[i]);
-        if (std::isalpha(c)) {
-          output[i] =
-            static_cast<char>(new_word ? std::toupper(c) : std::tolower(c));
-          new_word = false;
-        } else {
-          output[i] = data[i];
-          new_word = true;
-        }
-      }
-      target.Finalize();
-      return target;
-    });
+template<int DigitBits>
+uint64_t EightDigits(uint64_t bits) {
+  constexpr auto kDigits = [](int count, uint64_t copies) {
+    return ((uint64_t{1} << count * DigitBits) - 1) * copies;
+  };
+  bits &= kDigits(8, 1);
+  bits = (bits | bits << (32 - 4 * DigitBits)) & kDigits(4, 0x0000000100000001);
+  bits = (bits | bits << (16 - 2 * DigitBits)) & kDigits(2, 0x0001000100010001);
+  bits = (bits | bits << (8 - DigitBits)) & kDigits(1, 0x0101010101010101);
+  return bits | 0x3030303030303030;
 }
 
-// to_bin(int32/int64) -> text -- ported from PgToBin
-template<typename T>
-void ToBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                   duckdb::Vector& result) {
+template<typename T, int DigitBits>
+void ToDigitsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                      duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     args.data[0], result, args.size(), [&](T value) -> duckdb::string_t {
-      using U = std::make_unsigned_t<T>;
-      U uval = static_cast<U>(value);
-      if (uval == 0) {
-        return duckdb::StringVector::AddString(result, "0");
-      }
-      char buf[sizeof(U) * 8];
-      int pos = sizeof(buf);
-      while (uval > 0) {
-        buf[--pos] = '0' + (uval & 1);
-        uval >>= 1;
-      }
-      return duckdb::StringVector::AddString(result, buf + pos,
-                                             sizeof(buf) - pos);
-    });
-}
-
-// to_oct(int32/int64) -> text -- ported from PgToOct
-template<typename T>
-void ToOctFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                   duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](T value) -> duckdb::string_t {
-      using U = std::make_unsigned_t<T>;
-      U uval = static_cast<U>(value);
-      if (uval == 0) {
-        return duckdb::StringVector::AddString(result, "0");
-      }
-      char buf[sizeof(U) * 3];
-      int pos = sizeof(buf);
-      while (uval > 0) {
-        buf[--pos] = '0' + (uval & 7);
-        uval >>= 3;
-      }
-      return duckdb::StringVector::AddString(result, buf + pos,
-                                             sizeof(buf) - pos);
+      uint64_t bits = static_cast<std::make_unsigned_t<T>>(value);
+      const auto size =
+        std::max((std::bit_width(bits) + DigitBits - 1) / DigitBits, 1);
+      std::array<char, 64> digits;
+      auto* const end = digits.data() + digits.size();
+      auto* out = end;
+      do {
+        out -= sizeof(uint64_t);
+        absl::big_endian::Store64(out, EightDigits<DigitBits>(bits));
+        bits >>= 8 * DigitBits;
+      } while (bits != 0);
+      return duckdb::StringVector::AddString(result, end - size, size);
     });
 }
 
@@ -144,7 +109,8 @@ void BlobPositionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t, int64_t>(
     args.data[0], args.data[1], result, args.size(),
-    [](duckdb::string_t data, duckdb::string_t search) -> int64_t {
+    [](const duckdb::string_t& data,
+       const duckdb::string_t& search) -> int64_t {
       const auto location = duckdb::FindStrInStr(data, search);
       return location == duckdb::DConstants::INVALID_INDEX
                ? 0
@@ -156,7 +122,7 @@ void GetByteFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<duckdb::string_t, int32_t, int32_t>(
     args.data[0], args.data[1], result, args.size(),
-    [](duckdb::string_t data, int32_t offset) -> int32_t {
+    [](const duckdb::string_t& data, int32_t offset) -> int32_t {
       if (offset < 0 || offset >= static_cast<int32_t>(data.GetSize())) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         ERR_MSG("index ", offset, " out of valid range, 0..",
@@ -172,7 +138,7 @@ void SetByteFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::TernaryExecutor::Execute<duckdb::string_t, int32_t, int32_t,
                                    duckdb::string_t>(
     args.data[0], args.data[1], args.data[2], result,
-    [&](duckdb::string_t data, int32_t offset,
+    [&](const duckdb::string_t& data, int32_t offset,
         int32_t value) -> duckdb::string_t {
       if (offset < 0 || offset >= static_cast<int32_t>(data.GetSize())) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -193,7 +159,7 @@ void GetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<duckdb::string_t, int64_t, int32_t>(
     args.data[0], args.data[1], result, args.size(),
-    [](duckdb::string_t data, int64_t bit_offset) -> int32_t {
+    [](const duckdb::string_t& data, int64_t bit_offset) -> int32_t {
       if (bit_offset < 0 ||
           bit_offset >= static_cast<int64_t>(data.GetSize()) * 8) {
         THROW_SQL_ERROR(
@@ -213,7 +179,7 @@ void SetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int32_t,
                                    duckdb::string_t>(
     args.data[0], args.data[1], args.data[2], result,
-    [&](duckdb::string_t data, int64_t bit_offset,
+    [&](const duckdb::string_t& data, int64_t bit_offset,
         int32_t value) -> duckdb::string_t {
       if (bit_offset < 0 ||
           bit_offset >= static_cast<int64_t>(data.GetSize()) * 8) {
@@ -243,7 +209,7 @@ struct LastEncoding {
   int32_t encoding = -1;
 };
 
-int32_t Encoding(LastEncoding& last, duckdb::string_t name,
+int32_t Encoding(LastEncoding& last, const duckdb::string_t& name,
                  std::string_view role) {
   if (last.encoding < 0 || name.AsView() != last.name) {
     last.name = name.AsView();
@@ -295,7 +261,8 @@ void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t data, duckdb::string_t name) -> duckdb::string_t {
+    [&](const duckdb::string_t& data,
+        const duckdb::string_t& name) -> duckdb::string_t {
       const auto encoding = Encoding(last, name, "source");
       const auto bytes = data.AsView();
       switch (encoding) {
@@ -304,7 +271,7 @@ void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
           [[fallthrough]];
         case pg::kUtf8Encoding:
           CheckEncoding(pg::kUtf8Encoding, bytes);
-          return duckdb::StringVector::AddString(result, data);
+          return duckdb::StringVector::CopyString(result, data);
         case pg::kLatin1Encoding: {
           CheckEncoding(encoding, bytes);
           auto text = duckdb::StringVector::EmptyString(
@@ -328,12 +295,13 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t data, duckdb::string_t name) -> duckdb::string_t {
+    [&](const duckdb::string_t& data,
+        const duckdb::string_t& name) -> duckdb::string_t {
       const auto encoding = Encoding(last, name, "destination");
       switch (encoding) {
         case pg::kSqlAsciiEncoding:
         case pg::kUtf8Encoding:
-          return duckdb::StringVector::AddStringOrBlob(result, data);
+          return duckdb::StringVector::CopyBlob(result, data);
         case pg::kLatin1Encoding: {
           const auto text = data.AsView();
           auto bytes = duckdb::StringVector::EmptyString(
@@ -347,7 +315,7 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
               ERR_MSG(
                 "character with byte sequence ",
                 ByteSequence(text.substr(converted.count),
-                             duckdb::Utf8Proc::ClassifyLead(
+                             irs::utf8_utils::ClassifyLead(
                                static_cast<uint8_t>(text[converted.count]))
                                .claimed),
                 " in encoding \"UTF8\" has no equivalent in encoding "
@@ -375,7 +343,7 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
-    [&](duckdb::string_t input) -> duckdb::string_t {
+    [&](const duckdb::string_t& input) -> duckdb::string_t {
       const auto str = input.AsView();
       if (!pg::RequiresQuotes(str)) {
         return input;
@@ -391,68 +359,10 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 void OctetLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(), [](duckdb::string_t input) -> int64_t {
+    args.data[0], result, args.size(),
+    [](const duckdb::string_t& input) -> int64_t {
       return static_cast<int64_t>(input.GetSize());
     });
-}
-
-// string_to_array(text, delimiter, null_string) -> text[]
-// 3-arg form: splits then replaces null_string matches with NULL.
-// When null_string is NULL, behaves like 2-arg form (no NULL replacement).
-void StringToArray3Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                            duckdb::Vector& result) {
-  const auto count = args.size();
-  auto strings = args.data[0].Values<duckdb::string_t>();
-  auto delims = args.data[1].Values<duckdb::string_t>();
-  auto null_strs = args.data[2].Values<duckdb::string_t>();
-  auto rows =
-    duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(result,
-                                                                         count);
-
-  std::vector<std::string_view> parts;
-  for (duckdb::idx_t i = 0; i < count; i++) {
-    auto str = strings[i];
-    auto delim = delims[i];
-    if (!str.IsValid() || !delim.IsValid()) {
-      rows.WriteNull();
-      continue;
-    }
-    auto null_str = null_strs[i];
-    const bool has_null_str = null_str.IsValid();
-    std::string_view ns;
-    if (has_null_str) {
-      ns = null_str.GetValue().AsView();
-    }
-    const auto s = str.GetValue().AsView();
-    const auto d = delim.GetValue().AsView();
-
-    parts.clear();
-    if (d.empty()) {
-      parts.push_back(s);
-    } else {
-      size_t pos = 0;
-      while (pos <= s.size()) {
-        auto found = s.find(d, pos);
-        if (found == std::string_view::npos) {
-          parts.push_back(s.substr(pos));
-          break;
-        }
-        parts.push_back(s.substr(pos, found - pos));
-        pos = found + d.size();
-      }
-    }
-
-    size_t j = 0;
-    for (auto& child : rows.WriteList(parts.size())) {
-      if (has_null_str && parts[j] == ns) {
-        child.WriteNull();
-      } else {
-        child.WriteValue(duckdb::string_t{
-          parts[j].data(), static_cast<uint32_t>(parts[j].size())});
-      }
-      ++j;
-    }
-  }
 }
 
 std::unique_ptr<duckdb::FunctionData> EncodeBind(
@@ -473,10 +383,11 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t data, duckdb::string_t fmt) -> duckdb::string_t {
+    [&](const duckdb::string_t& data,
+        const duckdb::string_t& fmt) -> duckdb::string_t {
       auto format = fmt.AsView();
       auto input = data.AsView();
-      if (format == "hex") {
+      if (absl::EqualsIgnoreCase(format, "hex")) {
         auto target =
           duckdb::StringVector::EmptyString(result, input.size() * 2);
         absl::BytesToHexStringInternal(
@@ -485,18 +396,29 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         target.Finalize();
         return target;
       }
-      if (format == "base64") {
+      if (absl::EqualsIgnoreCase(format, "base64")) {
+        constexpr size_t kLineBytes = 57;
+        const auto lines = input.size() / kLineBytes;
         auto target = duckdb::StringVector::EmptyString(
-          result, duckdb::Blob::ToBase64Size(data));
-        duckdb::Blob::ToBase64(data, target.GetDataWriteable());
+          result, duckdb::Blob::ToBase64Size(data) + lines);
+        auto* out = target.GetDataWriteable();
+        for (size_t line = 0; line < lines; ++line) {
+          const duckdb::string_t bytes{input.substr(0, kLineBytes)};
+          duckdb::Blob::ToBase64(bytes, out);
+          out += duckdb::Blob::ToBase64Size(bytes);
+          *out++ = '\n';
+          input.remove_prefix(kLineBytes);
+        }
+        duckdb::Blob::ToBase64(duckdb::string_t{input}, out);
         target.Finalize();
         return target;
       }
-      if (format == "escape") {
-        // PG escape format -- same as byteaout escape
-        auto required = irs::pg::ByteaOutEscapeLength(input);
-        auto target = duckdb::StringVector::EmptyString(result, required);
-        irs::pg::ByteaOutEscape(target.GetDataWriteable(), input);
+      if (absl::EqualsIgnoreCase(format, "escape")) {
+        auto target = duckdb::StringVector::EmptyString(
+          result,
+          irs::pg::ByteaOutEscapeLength(input, irs::pg::ByteaEscape::Encode));
+        irs::pg::ByteaOutEscape(target.GetDataWriteable(), input,
+                                irs::pg::ByteaEscape::Encode);
         target.Finalize();
         return target;
       }
@@ -511,57 +433,39 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t data, duckdb::string_t fmt) -> duckdb::string_t {
+    [&](const duckdb::string_t& data,
+        const duckdb::string_t& fmt) -> duckdb::string_t {
       auto format = fmt.AsView();
       auto input = data.AsView();
-      if (format == "hex") {
-        auto blob_size = input.size() / 2;
-        auto target = duckdb::StringVector::EmptyString(result, blob_size);
-        auto out = target.GetDataWriteable();
-        for (size_t i = 0; i < input.size(); i += 2) {
-          auto hex_val = [](char c) -> int {
-            if (c >= '0' && c <= '9') {
-              return c - '0';
-            }
-            if (c >= 'a' && c <= 'f') {
-              return 10 + c - 'a';
-            }
-            if (c >= 'A' && c <= 'F') {
-              return 10 + c - 'A';
-            }
-            return -1;
-          };
-          int h1 = hex_val(input[i]);
-          int h2 = (i + 1 < input.size()) ? hex_val(input[i + 1]) : -1;
-          if (h1 < 0 || h2 < 0) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid hexadecimal data"));
-          }
-          *out++ = static_cast<char>((h1 << 4) | h2);
+      const auto read = [&](size_t capacity, auto&& parse) {
+        auto target = duckdb::StringVector::EmptyString(result, capacity);
+        duckdb::idx_t size = 0;
+        const duckdb::TextParsed parsed =
+          parse(target.GetDataWriteable(), size);
+        if (!parsed.Ok()) {
+          THROW_SQL_ERROR_FROM_DATA(irs::pg::ByteaInputError(input, parsed));
         }
-        target.Finalize();
+        target.SetSizeAndFinalize(static_cast<uint32_t>(size), capacity);
         return target;
+      };
+      if (absl::EqualsIgnoreCase(format, "hex")) {
+        return read(input.size() / 2, [&](char* out, duckdb::idx_t& size) {
+          return duckdb::TextParse::HexBlob(input.data(), 0, input.size(), out,
+                                            size);
+        });
       }
-      if (format == "base64") {
+      if (absl::EqualsIgnoreCase(format, "escape")) {
+        return read(input.size(), [&](char* out, duckdb::idx_t& size) {
+          return duckdb::TextParse::EscapeBlob(input.data(), input.size(), out,
+                                               size);
+        });
+      }
+      if (absl::EqualsIgnoreCase(format, "base64")) {
         auto blob = duckdb::Blob::FromBase64(data);
         return duckdb::StringVector::AddStringOrBlob(result, blob);
       }
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("unrecognized encoding: \"", format, "\""));
-    });
-}
-
-// normalize(text [, form]) -> text: Unicode normalization
-// TODO: call ICU nfc_normalize when available
-void NormalizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                       duckdb::Vector& result) {
-  // Both 1-arg and 2-arg forms just do NFC (the only form we support for now).
-  // The 2-arg form accepts the form name but currently ignores it since
-  // the implementation only does identity for ASCII / NFC passthrough.
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t input) -> duckdb::string_t {
-      return duckdb::StringVector::AddString(result, input);
     });
 }
 
@@ -668,7 +572,7 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("unrecognized format() type specifier \"",
-                  fmt.substr(i - 1, duckdb::Utf8Proc::ClassifyLead(
+                  fmt.substr(i - 1, irs::utf8_utils::ClassifyLead(
                                       static_cast<uint8_t>(piece.type))
                                       .claimed),
                   "\""),
@@ -707,7 +611,7 @@ struct FormatBindData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& rhs = other.Cast<FormatBindData>();
+    const auto& rhs = irs::utils::downCast<FormatBindData>(other);
     return format == rhs.format && arguments == rhs.arguments;
   }
 
@@ -755,9 +659,11 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto count = args.size();
   auto ncols = args.ColumnCount();
   const auto& bind_info =
-    state.expr.Cast<duckdb::BoundFunctionExpression>().BindInfo();
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .BindInfo();
   const auto* constant =
-    bind_info ? &bind_info->Cast<FormatBindData>().pieces : nullptr;
+    bind_info ? &irs::utils::downCast<FormatBindData>(*bind_info).pieces
+              : nullptr;
 
   // Flatten all vectors
   std::vector<duckdb::UnifiedVectorFormat> vdata(ncols);
@@ -873,7 +779,7 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void QuoteLiteralFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](duckdb::string_t input) {
+    args.data[0], result, args.size(), [&](const duckdb::string_t& input) {
       return duckdb::StringVector::AddString(result,
                                              pg::QuoteLiteral(input.AsView()));
     });
@@ -925,7 +831,8 @@ void LikeEscapeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t pattern, duckdb::string_t escape) -> duckdb::string_t {
+    [&](const duckdb::string_t& pattern,
+        const duckdb::string_t& escape) -> duckdb::string_t {
       const auto escape_text = escape.AsView();
       if (!ValidLikeEscape(escape_text)) {
         THROW_SQL_ERROR(
@@ -936,106 +843,6 @@ void LikeEscapeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       return duckdb::StringVector::AddString(
         result, LikeEscapePattern(pattern.AsView(), escape_text));
     });
-}
-
-// ---------------------------------------------------------------------------
-// UTF-8 helpers for regexp_instr (same as server/pg/functions/regexp.cpp)
-// ---------------------------------------------------------------------------
-
-size_t Utf8CharCount(const char* begin, size_t byte_len) {
-  auto* it = reinterpret_cast<const irs::byte_type*>(begin);
-  auto* end = it + byte_len;
-  size_t count = 0;
-  while (it < end) {
-    it = irs::utf8_utils::Next(it, end);
-    ++count;
-  }
-  return count;
-}
-
-size_t Utf8NextCharPos(const char* begin, size_t byte_len, size_t pos) {
-  if (pos >= byte_len) {
-    return pos + 1;  // past end - just bump to terminate loop
-  }
-  auto* it = reinterpret_cast<const irs::byte_type*>(begin) + pos;
-  auto* end = reinterpret_cast<const irs::byte_type*>(begin) + byte_len;
-  it = irs::utf8_utils::Next(it, end);
-  return static_cast<size_t>(it -
-                             reinterpret_cast<const irs::byte_type*>(begin));
-}
-
-size_t Utf8Advance(const char* begin, size_t byte_len, size_t n) {
-  auto* it = reinterpret_cast<const irs::byte_type*>(begin);
-  auto* end = it + byte_len;
-  for (size_t i = 0; i < n && it < end; ++i) {
-    it = irs::utf8_utils::Next(it, end);
-  }
-  return static_cast<size_t>(it -
-                             reinterpret_cast<const irs::byte_type*>(begin));
-}
-
-// ---------------------------------------------------------------------------
-// regexp_instr -- no DuckDB equivalent, needs C++
-// Ported from Velox PgRegexpInstr / PgRegexpInstr4.
-// ---------------------------------------------------------------------------
-
-// Bind data: caches the compiled RE2 when the pattern is a constant.
-struct RegexpBindData : public duckdb::FunctionData {
-  std::unique_ptr<re2::RE2> compiled;  // non-null when pattern is constant
-
-  explicit RegexpBindData(std::unique_ptr<re2::RE2> re)
-    : compiled(std::move(re)) {}
-
-  std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    if (compiled) {
-      return std::make_unique<RegexpBindData>(
-        std::make_unique<re2::RE2>(compiled->pattern(), compiled->options()));
-    }
-    return std::make_unique<RegexpBindData>(nullptr);
-  }
-
-  bool Equals(const duckdb::FunctionData& other_p) const final {
-    auto& other = other_p.Cast<RegexpBindData>();
-    if (!compiled && !other.compiled) {
-      return true;
-    }
-    if (!compiled || !other.compiled) {
-      return false;
-    }
-    return compiled->pattern() == other.compiled->pattern();
-  }
-};
-
-struct RegexpLocalState final : duckdb::FunctionLocalState {
-  explicit RegexpLocalState(const re2::RE2& compiled)
-    : re{compiled.pattern(), compiled.options()} {}
-
-  re2::RE2 re;
-};
-
-re2::RE2::Options OwnedRegexOptions() {
-  re2::RE2::Options options{re2::RE2::Quiet};
-  options.set_thread_safe(false);
-  options.set_valid_utf8(true);
-  return options;
-}
-
-std::unique_ptr<duckdb::FunctionLocalState> RegexpInitLocalState(
-  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
-  auto& info = bind_data->Cast<RegexpBindData>();
-  if (!info.compiled) {
-    return nullptr;
-  }
-  return std::make_unique<RegexpLocalState>(*info.compiled);
-}
-
-std::unique_ptr<re2::RE2> CompileConstantPattern(
-  duckdb::BindScalarFunctionInput& input) {
-  if (auto val = input.TryGetConstant(1); val && !val->IsNull()) {
-    return std::make_unique<re2::RE2>(val->ToString(), OwnedRegexOptions());
-  }
-  return nullptr;
 }
 
 bool MatchesSingleBytes(std::string_view pattern) {
@@ -1050,119 +857,153 @@ bool MatchesSingleBytes(std::string_view pattern) {
   return false;
 }
 
-std::unique_ptr<duckdb::FunctionData> RegexpInstrBind(
+std::unique_ptr<duckdb::FunctionData> RegexpBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto re = CompileConstantPattern(input);
-  if (re && !re->ok()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
-                    ERR_MSG("invalid regular expression: ", re->error()));
+  re2::RE2::Options options{re2::RE2::Quiet};
+  options.set_thread_safe(false);
+  options.set_valid_utf8(true);
+  const auto constant = input.TryGetConstant(1);
+  std::string pattern;
+  const bool compiled =
+    duckdb::regexp_util::TryParseConstantPattern(constant, pattern) &&
+    re2::RE2{pattern, options}.ok();
+  bool fallible =
+    compiled ? MatchesSingleBytes(pattern) : !constant || !constant->IsNull();
+  for (duckdb::idx_t i = 2; i != input.GetArguments().size(); ++i) {
+    const auto position = input.TryGetConstant(i);
+    fallible |=
+      !position || (!position->IsNull() && position->GetValue<int64_t>() < 1);
   }
-  if (!re && !input.TryGetConstant(1)) {
+  if (fallible) {
     input.GetBoundFunction().SetFallible();
   }
-  return std::make_unique<RegexpBindData>(std::move(re));
+  return std::make_unique<duckdb::RegexpExtractBindData>(
+    options, std::move(pattern), compiled, 0);
 }
 
-std::unique_ptr<duckdb::FunctionData> RegexpMatchBind(
-  duckdb::BindScalarFunctionInput& input) {
-  auto re = CompileConstantPattern(input);
-  const bool invalid = re && !re->ok();
-  if (invalid) {
-    re.reset();
+[[noreturn]] IRS_NO_INLINE void ThrowBelowOne(std::string_view parameter,
+                                              int64_t value) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("invalid value for parameter \"", parameter, "\": ", value));
+}
+
+size_t SearchStart(re2::StringPiece input, int64_t start) {
+  const auto skipped = static_cast<size_t>(start - 1);
+  const auto position =
+    duckdb::CharacterOffset(input.data(), input.size(), skipped);
+  const bool behind_end =
+    position == input.size() &&
+    duckdb::Utf8CharacterCount(input.data(), position) < skipped;
+  return position + behind_end;
+}
+
+constexpr int64_t kEveryMatch = std::numeric_limits<int64_t>::max();
+
+template<typename T, int64_t kDefaultN, typename Answer>
+void SearchRows(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                duckdb::Vector& result, const Answer& answer) {
+  using Text = duckdb::string_t;
+  duckdb::RegexRowPattern patterns{state};
+  const auto check = [](int64_t start, int64_t n) {
+    if (start < 1) [[unlikely]] {
+      ThrowBelowOne("start", start);
+    }
+    if (n < 1) [[unlikely]] {
+      ThrowBelowOne("n", n);
+    }
+  };
+  const auto search = [&](const auto& next_match, re2::StringPiece input,
+                          int64_t start, int64_t n) {
+    duckdb::idx_t position = start == 1 ? 0 : SearchStart(input, start);
+    re2::StringPiece match;
+    int64_t found = 0;
+    while (found != n && next_match(input, position, match)) {
+      if (++found % duckdb::regexp_util::MATCHES_PER_INTERRUPT_CHECK == 0) {
+        state.InterruptCheck();
+      }
+    }
+    return answer(input, match, found, n);
+  };
+  const auto columns = args.ColumnCount();
+  const auto is_constant = [](const duckdb::Vector& argument) {
+    return argument.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+           !duckdb::ConstantVector::IsNull(argument);
+  };
+  if (std::all_of(args.data.begin() + 1, args.data.end(), is_constant) &&
+      duckdb::VectorOperations::HasNotNull(args.data[0])) {
+    const auto constant = [&]<typename V>(duckdb::idx_t column, V missing) {
+      return column < columns
+               ? *duckdb::ConstantVector::GetData<V>(args.data[column])
+               : missing;
+    };
+    const auto start = constant(2, int64_t{1});
+    const auto n = constant(3, kDefaultN);
+    check(start, n);
+    patterns.WithNextMatch(constant(1, Text{}), [&](const auto& next_match) {
+      if (start == 1 && n == 1) {
+        duckdb::UnaryExecutor::Execute<Text, T>(
+          args.data[0], result, [&](const Text& text) {
+            const auto input = text.AsView();
+            duckdb::idx_t position = 0;
+            re2::StringPiece match;
+            const int64_t found = next_match(input, position, match);
+            return answer(input, match, found, 1);
+          });
+        return;
+      }
+      duckdb::UnaryExecutor::Execute<Text, T>(
+        args.data[0], result, [&](const Text& text) {
+          return search(next_match, text.AsView(), start, n);
+        });
+    });
+    return;
   }
-  if (invalid ||
-      (re ? MatchesSingleBytes(re->pattern()) : !input.TryGetConstant(1))) {
-    input.GetBoundFunction().SetFallible();
+  const auto search_row = [&](const Text& text, const Text& pattern,
+                              int64_t start = 1, int64_t n = kDefaultN) {
+    check(start, n);
+    return patterns.WithNextMatch(pattern, [&](const auto& next_match) {
+      return search(next_match, text.AsView(), start, n);
+    });
+  };
+  if (columns == 2) {
+    duckdb::VariadicExecutor::Execute<T, Text, Text>(args, result, search_row);
+  } else if (columns == 3) {
+    duckdb::VariadicExecutor::Execute<T, Text, Text, int64_t>(args, result,
+                                                              search_row);
+  } else {
+    duckdb::VariadicExecutor::Execute<T, Text, Text, int64_t, int64_t>(
+      args, result, search_row);
   }
-  return std::make_unique<RegexpBindData>(std::move(re));
+}
+
+void RegexpCountFunction(duckdb::DataChunk& args,
+                         duckdb::ExpressionState& state,
+                         duckdb::Vector& result) {
+  SearchRows<int64_t, kEveryMatch>(
+    args, state, result,
+    [](re2::StringPiece, re2::StringPiece, int64_t found, int64_t) {
+      return found;
+    });
 }
 
 void RegexpInstrFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
-  bool has_start_n = args.ColumnCount() == 4;
-
-  auto local = duckdb::ExecuteFunctionState::GetFunctionState(state);
-  re2::RE2* compiled = local ? &local->Cast<RegexpLocalState>().re : nullptr;
-  const auto row_options = OwnedRegexOptions();
-
-  std::vector<duckdb::UnifiedVectorFormat> vdata(args.ColumnCount());
-  for (duckdb::idx_t c = 0; c < args.ColumnCount(); c++) {
-    args.data[c].ToUnifiedFormat(vdata[c]);
-  }
-
-  auto result_data = duckdb::FlatVector::GetDataMutable<int64_t>(result);
-
-  for (duckdb::idx_t row = 0; row < args.size(); row++) {
-    auto text_idx = vdata[0].sel->get_index(row);
-    auto pat_idx = vdata[1].sel->get_index(row);
-    if (!vdata[0].validity.RowIsValid(text_idx) ||
-        !vdata[1].validity.RowIsValid(pat_idx)) {
-      duckdb::FlatVector::ValidityMutable(result).SetInvalid(row);
-      continue;
-    }
-
-    auto text = duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
-      vdata[0])[text_idx];
-    auto pattern =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(vdata[1])[pat_idx];
-
-    int64_t start_char = 1;
-    int64_t n = 1;
-    if (has_start_n) {
-      auto s_idx = vdata[2].sel->get_index(row);
-      auto n_idx = vdata[3].sel->get_index(row);
-      if (!vdata[2].validity.RowIsValid(s_idx) ||
-          !vdata[3].validity.RowIsValid(n_idx)) {
-        duckdb::FlatVector::ValidityMutable(result).SetInvalid(row);
-        continue;
-      }
-      start_char =
-        duckdb::UnifiedVectorFormat::GetData<int64_t>(vdata[2])[s_idx];
-      n = duckdb::UnifiedVectorFormat::GetData<int64_t>(vdata[3])[n_idx];
-    }
-
-    std::optional<re2::RE2> row_re;
-    re2::RE2* re = compiled;
-    if (!re) {
-      row_re.emplace(pattern.AsView(), row_options);
-      if (!row_re->ok()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
-          ERR_MSG("invalid regular expression: ", row_re->error()));
-      }
-      re = &*row_re;
-    }
-
-    re2::StringPiece input = text.AsView();
-    re2::StringPiece match;
-    size_t pos = start_char > 1
-                   ? Utf8Advance(text.GetData(), text.GetSize(),
-                                 static_cast<size_t>(start_char - 1))
-                   : 0;
-    int64_t count = 0;
-
-    while (
-      re->Match(input, pos, text.GetSize(), re2::RE2::UNANCHORED, &match, 1)) {
-      ++count;
-      if (count == n) {
-        size_t byte_offset = match.data() - input.data();
-        result_data[row] =
-          static_cast<int64_t>(Utf8CharCount(text.GetData(), byte_offset)) + 1;
-        goto next_row;
-      }
-      pos = match.data() + match.size() - input.data();
-      if (match.size() == 0) {
-        pos = Utf8NextCharPos(text.GetData(), text.GetSize(), pos);
-      }
-    }
-    result_data[row] = 0;
-  next_row:;
-  }
+  SearchRows<int64_t, 1>(args, state, result,
+                         [](re2::StringPiece input, re2::StringPiece match,
+                            int64_t found, int64_t n) -> int64_t {
+                           if (found != n) {
+                             return 0;
+                           }
+                           return duckdb::Utf8CharacterCount(
+                                    input.data(), match.data() - input.data()) +
+                                  1;
+                         });
 }
 
 bool IsCharBoundary(const char* it, const char* end) {
-  return it == end || !duckdb::Utf8Proc::IsContinuation(*it);
+  return it == end || !irs::utf8_utils::IsContinuation(*it);
 }
 
 void VerifyWholeCharacters(re2::StringPiece part, re2::StringPiece input) {
@@ -1174,75 +1015,69 @@ void VerifyWholeCharacters(re2::StringPiece part, re2::StringPiece input) {
   duckdb::regexp_util::VerifyUTF8Result(part.data(), part.size());
 }
 
-// regexp_match(text, pattern) -> text[]
-// Returns capture groups from the first match. If no capture groups,
-// returns the full match. Returns NULL if no match.
-// Ported from Velox PgRegexpMatch.
+IRS_NO_INLINE duckdb::string_t WholeCharacters(re2::StringPiece part,
+                                               re2::StringPiece input) {
+  VerifyWholeCharacters(part, input);
+  return duckdb::string_t{part.data(), static_cast<uint32_t>(part.size())};
+}
+
+void RegexpSubstrFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  SearchRows<duckdb::string_t, 1>(
+    args, state, result,
+    [](re2::StringPiece input, re2::StringPiece match, int64_t found,
+       int64_t n) -> std::optional<duckdb::string_t> {
+      if (found != n) {
+        return std::nullopt;
+      }
+      return WholeCharacters(match, input);
+    });
+  const auto count = args.size();
+  if (result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
+      duckdb::FlatVector::Validity(result).CountValid(count) == 0) {
+    duckdb::ConstantVector::SetNull(result, duckdb::count_t{count});
+    return;
+  }
+  duckdb::StringVector::AddHeapReference(result, args.data[0]);
+}
+
 void RegexpMatchFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
   const auto count = args.size();
-  auto texts = args.data[0].Values<duckdb::string_t>();
-  auto patterns = args.data[1].Values<duckdb::string_t>();
+  const auto texts = args.data[0].Values<duckdb::string_t>();
+  const auto patterns = args.data[1].Values<duckdb::string_t>();
   auto rows =
     duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(result,
                                                                          count);
-  auto local = duckdb::ExecuteFunctionState::GetFunctionState(state);
-  re2::RE2* compiled = local ? &local->Cast<RegexpLocalState>().re : nullptr;
-  const auto row_options = OwnedRegexOptions();
+  duckdb::StringVector::AddHeapReference(
+    duckdb::ListVector::GetChildMutable(result), args.data[0]);
+  duckdb::RegexRowPattern row_pattern{state};
   std::vector<re2::StringPiece> groups;
 
   for (duckdb::idx_t row = 0; row < count; row++) {
-    auto text_value = texts[row];
-    auto pattern_value = patterns[row];
-    if (!text_value.IsValid() || !pattern_value.IsValid()) {
+    const auto text = texts[row];
+    const auto pattern = patterns[row];
+    if (!text.IsValid() || !pattern.IsValid()) {
       rows.WriteNull();
       continue;
     }
-    const auto& text = text_value.GetValue();
-    std::optional<re2::RE2> row_re;
-    re2::RE2* re = compiled;
-    if (!re) {
-      const auto& pattern = pattern_value.GetValue();
-      row_re.emplace(pattern.AsView(), row_options);
-      if (!row_re->ok()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
-          ERR_MSG("invalid regular expression: ", row_re->error()));
-      }
-      re = &*row_re;
-    }
-
-    re2::StringPiece input = text.AsView();
-    const int num_groups = re->NumberOfCapturingGroups();
-
-    if (num_groups == 0) {
-      re2::StringPiece match;
-      if (!re->Match(input, 0, text.GetSize(), re2::RE2::UNANCHORED, &match,
-                     1)) {
-        rows.WriteNull();
-        continue;
-      }
-      VerifyWholeCharacters(match, input);
-      for (auto& child : rows.WriteList(1)) {
-        child.WriteValue(duckdb::string_t::Unsafe(match));
-      }
-      continue;
-    }
-
-    groups.resize(static_cast<size_t>(num_groups) + 1);
-    if (!re->Match(input, 0, text.GetSize(), re2::RE2::UNANCHORED,
-                   groups.data(), num_groups + 1)) {
+    auto& re = row_pattern.Get(pattern.GetValue());
+    const re2::StringPiece input = text.GetValue().AsView();
+    const size_t captures = re.NumberOfCapturingGroups();
+    groups.resize(captures + 1);
+    if (!re.Match(input, 0, input.size(), re2::RE2::UNANCHORED, groups.data(),
+                  static_cast<int>(groups.size()))) {
       rows.WriteNull();
       continue;
     }
-
-    int group = 1;
-    for (auto& child : rows.WriteList(static_cast<duckdb::idx_t>(num_groups))) {
-      if (groups[group].data()) {
-        VerifyWholeCharacters(groups[group], input);
-        child.WriteValue(duckdb::string_t{
-          groups[group].data(), static_cast<uint32_t>(groups[group].size())});
+    const auto* group = groups.data() + (captures != 0);
+    for (auto& child : rows.WriteList(std::max<size_t>(captures, 1))) {
+      if (group->data()) {
+        VerifyWholeCharacters(*group, input);
+        child.WriteStringRef(duckdb::string_t{
+          group->data(), static_cast<uint32_t>(group->size())});
       } else {
         child.WriteNull();
       }
@@ -1271,7 +1106,7 @@ void ByteaTrimFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [](duckdb::string_t data, duckdb::string_t set) {
+    [](const duckdb::string_t& data, const duckdb::string_t& set) {
       return duckdb::string_t{
         TrimBytes<kLeft, kRight>(data.AsView(), set.AsView())};
     });
@@ -1318,14 +1153,14 @@ void ByteaSubstringFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     duckdb::BinaryExecutor::Execute<duckdb::string_t, int64_t,
                                     duckdb::string_t>(
       args.data[0], args.data[1], result, args.size(),
-      [](duckdb::string_t data, int64_t start) {
+      [](const duckdb::string_t& data, int64_t start) {
         return duckdb::string_t{ByteaSubstring(data.AsView(), start)};
       });
   } else {
     duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int64_t,
                                      duckdb::string_t>(
       args.data[0], args.data[1], args.data[2], result,
-      [](duckdb::string_t data, int64_t start, int64_t length) {
+      [](const duckdb::string_t& data, int64_t start, int64_t length) {
         return duckdb::string_t{ByteaSubstring(data.AsView(), start, length)};
       });
   }
@@ -1386,7 +1221,7 @@ void ByteaOverlayFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 void ByteaBitLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(), [](duckdb::string_t data) {
+    args.data[0], result, args.size(), [](const duckdb::string_t& data) {
       return static_cast<int64_t>(data.GetSize()) * 8;
     });
 }
@@ -1394,7 +1229,7 @@ void ByteaBitLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 void ByteaReverseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](duckdb::string_t data) {
+    args.data[0], result, args.size(), [&](const duckdb::string_t& data) {
       auto target = duckdb::StringVector::EmptyString(result, data.GetSize());
       absl::c_reverse_copy(data.AsView(), target.GetDataWriteable());
       target.Finalize();
@@ -1405,7 +1240,7 @@ void ByteaReverseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 void Crc32Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
                    duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(), [](duckdb::string_t data) {
+    args.data[0], result, args.size(), [](const duckdb::string_t& data) {
       return static_cast<int64_t>(crc32_z(
         0, reinterpret_cast<const Bytef*>(data.GetData()), data.GetSize()));
     });
@@ -1414,27 +1249,26 @@ void Crc32Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
 void Crc32cFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(), [](duckdb::string_t data) {
+    args.data[0], result, args.size(), [](const duckdb::string_t& data) {
       return static_cast<int64_t>(
         static_cast<uint32_t>(absl::ComputeCrc32c(data.AsView())));
     });
 }
 
-template<const EVP_MD* (*Digest)()>
+template<typename Hash>
 void ShaFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                  duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](duckdb::string_t data) {
-      std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-      unsigned int size = 0;
-      if (EVP_Digest(data.GetData(), data.GetSize(), digest.data(), &size,
-                     Digest(), nullptr) != 1) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("could not compute ", EVP_MD_get0_name(Digest()), " hash"));
-      }
-      return duckdb::StringVector::AddStringOrBlob(
-        result, reinterpret_cast<const char*>(digest.data()), size);
+    args.data[0], result, args.size(), [&](const duckdb::string_t& data) {
+      Hash hash;
+      hash.Update(data.AsView());
+      auto digest =
+        duckdb::StringVector::EmptyString(result, Hash::kDigestSize);
+      hash.Finish(std::span<uint8_t, Hash::kDigestSize>{
+        reinterpret_cast<uint8_t*>(digest.GetDataWriteable()),
+        Hash::kDigestSize});
+      digest.Finalize();
+      return digest;
     });
 }
 
@@ -1633,7 +1467,7 @@ void UnistrFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   std::string out;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](duckdb::string_t text) {
+    args.data[0], result, args.size(), [&](const duckdb::string_t& text) {
       out.clear();
       Unistr(text.AsView(), out);
       return duckdb::StringVector::AddString(result, out);
@@ -1672,31 +1506,8 @@ bool LikePatternEndsWithEscape(std::string_view pattern) {
   return (pattern.size() - escapes_begin) % 2 == 1;
 }
 
-void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
-  duckdb::ScalarFunction initcap{
-    "initcap",
-    {duckdb::LogicalType::VARCHAR},
-    duckdb::LogicalType::VARCHAR,
-    InitcapFunction,
-  };
-  loader.AddFunction(initcap);
-
-  // string_to_array(text, delim, null_string) -> text[]
-  {
-    duckdb::ScalarFunction func{
-      "string_to_array",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-       duckdb::LogicalType::VARCHAR},
-      duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
-      StringToArray3Function};
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    loader.AddFunction(func);
-  }
-
-  // format(text, ...) -> text  (PG-compatible, overrides DuckDB's fmt-style
-  // format)
+void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
+  // format(text, ...) -> text
   {
     duckdb::ScalarFunction func{"format",
                                 {duckdb::LogicalType::VARCHAR},
@@ -1705,25 +1516,7 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
                                 PgFormatBind};
     func.GetSignature().AddArgs("args", duckdb::LogicalType::ANY);
     func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    duckdb::CreateScalarFunctionInfo info{std::move(func)};
-    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.AddFunction(std::move(info));
-  }
-
-  // normalize(text [, form]) -> text
-  {
-    duckdb::ScalarFunctionSet normalize_set("normalize");
-    normalize_set.AddFunction(
-      duckdb::ScalarFunction{"normalize",
-                             {duckdb::LogicalType::VARCHAR},
-                             duckdb::LogicalType::VARCHAR,
-                             NormalizeFunction});
-    normalize_set.AddFunction(duckdb::ScalarFunction{
-      "normalize",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
-      duckdb::LogicalType::VARCHAR,
-      NormalizeFunction});
-    loader.AddFunction(normalize_set);
+    loader.AddFunction(std::move(func));
   }
 
   // encode(bytea, text) -> text
@@ -1750,25 +1543,22 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
                                             duckdb::LogicalType::BIGINT,
                                             OctetLengthFunction});
 
-  // to_bin(int32), to_bin(int64)
-  loader.AddFunction(duckdb::ScalarFunction{"to_bin",
-                                            {duckdb::LogicalType::INTEGER},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToBinFunction<int32_t>});
-  loader.AddFunction(duckdb::ScalarFunction{"to_bin",
-                                            {duckdb::LogicalType::BIGINT},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToBinFunction<int64_t>});
-
-  // to_oct(int32), to_oct(int64)
-  loader.AddFunction(duckdb::ScalarFunction{"to_oct",
-                                            {duckdb::LogicalType::INTEGER},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToOctFunction<int32_t>});
-  loader.AddFunction(duckdb::ScalarFunction{"to_oct",
-                                            {duckdb::LogicalType::BIGINT},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToOctFunction<int64_t>});
+  for (const auto& [name, integer, bigint] :
+       {std::tuple{"to_bin", ToDigitsFunction<int32_t, 1>,
+                   ToDigitsFunction<int64_t, 1>},
+        std::tuple{"to_oct", ToDigitsFunction<int32_t, 3>,
+                   ToDigitsFunction<int64_t, 3>}}) {
+    duckdb::ScalarFunctionSet set{name};
+    set.AddFunction(duckdb::ScalarFunction{name,
+                                           {duckdb::LogicalType::INTEGER},
+                                           duckdb::LogicalType::VARCHAR,
+                                           integer});
+    set.AddFunction(duckdb::ScalarFunction{name,
+                                           {duckdb::LogicalType::BIGINT},
+                                           duckdb::LogicalType::VARCHAR,
+                                           bigint});
+    loader.AddFunction(std::move(set));
+  }
 
   loader.AddFunction(duckdb::ScalarFunction{
     "position",
@@ -1879,42 +1669,31 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
       {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
       duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
       RegexpMatchFunction,
-      RegexpMatchBind,
+      RegexpBind,
       nullptr,
-      RegexpInitLocalState};
+      duckdb::RegexInitLocalState};
     func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     loader.AddFunction(func);
   }
 
-  // regexp_count -- implemented as macro in default_functions.cpp
-
-  // regexp_instr(text, pattern) / regexp_instr(text, pattern, start, n)
-  {
-    duckdb::ScalarFunctionSet regexp_instr_set("regexp_instr");
-    duckdb::ScalarFunction instr{
-      "regexp_instr",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
-      duckdb::LogicalType::BIGINT,
-      RegexpInstrFunction,
-      RegexpInstrBind,
-      nullptr,
-      RegexpInitLocalState};
-    regexp_instr_set.AddFunction(instr);
-    duckdb::ScalarFunction instr_from{
-      "regexp_instr",
-      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-       duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
-      duckdb::LogicalType::BIGINT,
-      RegexpInstrFunction,
-      RegexpInstrBind,
-      nullptr,
-      RegexpInitLocalState};
-    regexp_instr_set.AddFunction(instr_from);
-    loader.AddFunction(regexp_instr_set);
+  for (const auto& [name, type, function, most] :
+       {std::tuple{"regexp_count", duckdb::LogicalType::BIGINT,
+                   RegexpCountFunction, size_t{3}},
+        std::tuple{"regexp_instr", duckdb::LogicalType::BIGINT,
+                   RegexpInstrFunction, size_t{4}},
+        std::tuple{"regexp_substr", duckdb::LogicalType::VARCHAR,
+                   RegexpSubstrFunction, size_t{4}}}) {
+    duckdb::ScalarFunctionSet set{name};
+    for (std::vector<duckdb::LogicalType> arguments(
+           2, duckdb::LogicalType::VARCHAR);
+         arguments.size() <= most;
+         arguments.push_back(duckdb::LogicalType::BIGINT)) {
+      set.AddFunction(duckdb::ScalarFunction{name, arguments, type, function,
+                                             RegexpBind, nullptr,
+                                             duckdb::RegexInitLocalState});
+    }
+    loader.AddFunction(std::move(set));
   }
-
-  // regexp_substr, regexp_count -- implemented as macros in
-  // default_functions.cpp
 
   // similar_to_escape -- lives in duckdb (src/function/scalar/string/like.cpp),
   // next to like_escape and to the parser rewrite that emits the call.
@@ -1929,12 +1708,9 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   loader.AddFunction(duckdb::ScalarFunction{
     "rtrim", {blob, blob}, blob, ByteaTrimFunction<false, true>});
   {
-    duckdb::ScalarFunctionSet set{"btrim"};
-    for (const auto& function :
-         loader.GetFunction(duckdb::Identifier{"trim"}).functions.functions) {
-      set.AddFunction(function);
-    }
-    loader.AddFunction(set);
+    auto btrim = loader.GetFunction("trim").functions;
+    btrim.SetName("btrim");
+    loader.AddFunction(std::move(btrim));
   }
   for (const std::string_view name : {"substring", "substr"}) {
     loader.AddFunction(duckdb::ScalarFunction{
@@ -1969,12 +1745,9 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
          OperatorAlias{"like", "~~"},
          OperatorAlias{"notlike", "!~~"},
        }) {
-    duckdb::ScalarFunctionSet set{duckdb::Identifier{name}};
-    for (const auto& function :
-         loader.GetFunction(duckdb::Identifier{source}).functions.functions) {
-      set.AddFunction(function);
-    }
-    loader.AddFunction(set);
+    auto set = loader.GetFunction(source).functions;
+    set.SetName(duckdb::Identifier{name});
+    loader.AddFunction(std::move(set));
   }
 
   loader.AddFunction(duckdb::ScalarFunction{
@@ -1982,11 +1755,11 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   loader.AddFunction(duckdb::ScalarFunction{
     "crc32c", {blob}, duckdb::LogicalType::BIGINT, Crc32cFunction});
   loader.AddFunction(
-    duckdb::ScalarFunction{"sha224", {blob}, blob, ShaFunction<EVP_sha224>});
+    duckdb::ScalarFunction{"sha224", {blob}, blob, ShaFunction<irs::Sha224>});
   loader.AddFunction(
-    duckdb::ScalarFunction{"sha384", {blob}, blob, ShaFunction<EVP_sha384>});
+    duckdb::ScalarFunction{"sha384", {blob}, blob, ShaFunction<irs::Sha384>});
   loader.AddFunction(
-    duckdb::ScalarFunction{"sha512", {blob}, blob, ShaFunction<EVP_sha512>});
+    duckdb::ScalarFunction{"sha512", {blob}, blob, ShaFunction<irs::Sha512>});
 
   {
     duckdb::ScalarFunctionSet set{"parse_ident"};

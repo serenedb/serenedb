@@ -1,0 +1,48 @@
+# DOCS_TEST: bulk_actions
+
+# DOCS_TEST_BODY
+
+query
+SELECT ordinal, action, _index, _id, batch_start
+FROM sdb_es_bulk_actions('articles', '{"index":{"_id":"a"}}
+{"title":"Search"}
+{"create":{"_id":"b"}}
+{"title":"Ranking"}
+{"delete":{"_id":"a"}}
+')
+ORDER BY ordinal;
+----
+ordinal	action	_index	_id	batch_start
+1	index	articles	a	1
+2	create	articles	b	1
+3	delete	articles	a	3
+
+# DOCS_TEST: apply_bulk
+
+statement ok
+CALL es_create_index('articles_bulk', '{"mappings":{"properties":{"title":{"type":"text"}}}}');
+
+# DOCS_TEST_BODY
+
+query
+SELECT ordinal, action, _id, result, error
+FROM sdb_es_apply_bulk('articles_bulk', '{"index":{"_id":"a"}}
+{"title":"Search"}
+{"create":{"_id":"a"}}
+{"title":"Ranking"}
+{"index":{"_id":"a"}}
+{"title":"Ranking"}
+{"delete":{"_id":"a"}}
+')
+ORDER BY ordinal;
+----
+ordinal	action	_id	result	error
+1	index	a	created	NULL
+2	create	a	NULL	document already exists
+3	index	a	updated	NULL
+4	delete	a	deleted	NULL
+
+# DOCS_TEST_END
+
+statement ok
+CALL es_drop_index('articles_bulk');

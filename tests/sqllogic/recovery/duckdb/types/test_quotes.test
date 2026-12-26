@@ -66,8 +66,8 @@ ORDER BY view_name;
 ----
 v_dbl	CREATE VIEW public.v_dbl AS SELECT CAST(1.0 AS double);
 v_huge	CREATE VIEW public.v_huge AS SELECT CAST(1 AS hugeint);
-v_int	CREATE VIEW public.v_int AS SELECT CAST(1 AS INTEGER);
-v_small	CREATE VIEW public.v_small AS SELECT CAST(1 AS SMALLINT);
+v_int	CREATE VIEW public.v_int AS SELECT CAST(1 AS integer);
+v_small	CREATE VIEW public.v_small AS SELECT CAST(1 AS smallint);
 v_tiny	CREATE VIEW public.v_tiny AS SELECT CAST(1 AS tinyint);
 v_ubig	CREATE VIEW public.v_ubig AS SELECT CAST(1 AS ubigint);
 v_uhuge	CREATE VIEW public.v_uhuge AS SELECT CAST(1 AS uhugeint);

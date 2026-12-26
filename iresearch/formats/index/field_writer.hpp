@@ -132,16 +132,16 @@ class FieldWriter final : public FieldSink {
   void BeginIndexes();
   bool StepIndexes(uint64_t& budget);
   void EndIndexes();
-  void AddTerm(bytes_view term, const PostingMeta& meta);
+  void AddTerm(bytes_view term, const PostingRecord& record);
   void Begin(field_id id, DictRef dict) noexcept;
   void BeginDict(DictRef dict, const BasicTermReader& reader,
                  const FieldProperties& props, uint64_t precomputed_docs_count);
   void EndDict();
   void BeginSlot(field_id id, DictRef dict);
-  void EndSlot(field_id id, const PostingMeta& meta);
+  void EndSlot(field_id id, const PostingRecord& posting);
   bool OwnsBlock() const noexcept;
-  void Add(bytes_view term, const PostingMeta& meta);
-  void Commit(bytes_view term, const PostingMeta& meta);
+  void Add(bytes_view term, const PostingRecord& record);
+  void Commit(bytes_view term, const PostingRecord& record);
   void AssignOrdinal();
   void FeedIndex(const BlockBuilder& block);
   void Cut();
@@ -179,7 +179,7 @@ class FieldWriter final : public FieldSink {
 
   struct SlotJob {
     TermPostings* docs = nullptr;
-    PostingMeta meta;
+    PostingRecord record;
     field_id id = field_limits::invalid();
   };
 

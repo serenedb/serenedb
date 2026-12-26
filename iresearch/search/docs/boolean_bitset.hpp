@@ -41,27 +41,28 @@ class BooleanBitset : public Root {
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
     constexpr auto kBits = detail::BitsetStorage::kBits;
-    constexpr auto kMin = detail::BitsetStorage::kMin;
     const auto* const words = _set.Words();
     const uint64_t total = uint64_t{_set.WordCount()} * kBits;
-    const uint64_t lo = min - kMin;
-    const uint64_t hi =
-      std::min<uint64_t>(doc_limits::eof(max) ? total : max - kMin, total);
+    const uint32_t lo = min;
+    const uint64_t hi = std::min<uint64_t>(
+      doc_limits::eof(max) ? total : static_cast<uint32_t>(max), total);
     if (lo >= hi) {
       return 0;
     }
-    const auto first = static_cast<uint32_t>(lo / kBits);
-    const auto last = static_cast<uint32_t>((hi - 1) / kBits);
+    const uint32_t first = lo / kBits;
+    const uint32_t last = (hi - 1) / kBits;
+    if (lo % kBits == 0 && hi % kBits == 0) {
+      return MaterializeRange(lo, words + first, last - first + 1, out) - out;
+    }
     const auto head = words[first] & HeadMask(lo);
     if (first == last) {
-      return static_cast<uint32_t>(
-        MaterializeWord(kMin + first * kBits, head & TailMask(hi), out) - out);
+      return MaterializeWord(first * kBits, head & TailMask(hi), out) - out;
     }
-    auto* end = MaterializeWord(kMin + first * kBits, head, out);
-    end = MaterializeRange(kMin + (first + 1) * kBits, words + first + 1,
+    auto* end = MaterializeWord(first * kBits, head, out);
+    end = MaterializeRange((first + 1) * kBits, words + first + 1,
                            last - first - 1, end);
-    end = MaterializeWord(kMin + last * kBits, words[last] & TailMask(hi), end);
-    return static_cast<uint32_t>(end - out);
+    end = MaterializeWord(last * kBits, words[last] & TailMask(hi), end);
+    return end - out;
   }
 
  private:
@@ -78,12 +79,11 @@ inline constexpr FoldEmit kFoldEmit<docs::Root::ptr>{0.0, 1.0, true};
 
 template<>
 struct BitsetNode<docs::Root::ptr> {
-  template<typename P>
   static docs::Root::ptr Make(BitsetBuckets&& buckets,
                               const duckdb::InputFile* doc, doc_id_t docs_count,
                               TableFilter*) {
     return std::make_unique<docs::BooleanBitset>(
-      BuildBitset<P>(buckets, doc, docs_count));
+      BuildBitset(buckets, doc, docs_count));
   }
 };
 

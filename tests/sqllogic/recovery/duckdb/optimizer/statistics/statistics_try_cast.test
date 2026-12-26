@@ -6,7 +6,7 @@ control substitution on
 # description: Statistics with try cast
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 CREATE TABLE integers AS SELECT range i FROM range(5)

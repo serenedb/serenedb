@@ -44,7 +44,7 @@ class PieceTermReader final : public TermReader {
   PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                   uint32_t width) noexcept;
 
-  void Add(bytes_view term, const PostingMeta& meta);
+  void Add(bytes_view term, const PostingRecord& record);
   void Seal(uint64_t docs, uint64_t total_freq);
 
   SeekTermIterator::ptr iterator() const final;
@@ -85,7 +85,10 @@ class PieceTermReader final : public TermReader {
     return bytes_view{_terms}.substr(entry.begin, entry.size);
   }
   const PostingMeta& MetaAt(size_t i) const noexcept {
-    return _entries[i].meta;
+    return _entries[i].record.meta;
+  }
+  const PostingPositions& PositionsAt(size_t i) const noexcept {
+    return _entries[i].record.pos;
   }
   size_t LowerBound(bytes_view term) const noexcept;
   size_t Find(bytes_view term) const noexcept;
@@ -98,7 +101,7 @@ class PieceTermReader final : public TermReader {
   struct Entry {
     uint32_t begin = 0;
     uint32_t size = 0;
-    PostingMeta meta;
+    PostingRecord record;
   };
 
   const SegmentReader* _owner;
@@ -125,7 +128,7 @@ class PieceFieldWriter final : public FieldSink {
 
  private:
   PieceTermReader& BeginSlot(field_id id, DictRef dict);
-  void EndSlot(PieceTermReader& field, const PostingMeta& posting);
+  void EndSlot(PieceTermReader& field, const PostingRecord& posting);
 
   PostingsWriter _pw;
   SegmentReader* _fields;

@@ -1,190 +1,326 @@
-#include "iresearch/parser/expression/function_expression.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <utility>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_replace.h>
+
+#include <iterator>
+#include <string_view>
+#include <utility>
+
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/function/match_recognize.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
 
-FunctionExpression::FunctionExpression() : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION) {
+struct FunctionWord {
+  std::string_view word;
+  std::string_view name;
+};
+
+constexpr FunctionWord kFunctionWords[]{
+  {"current_catalog", "current_database"},
+  {"current_date", "current_date"},
+  {"current_role", "current_role"},
+  {"current_schema", "current_schema"},
+  {"current_time", "get_current_time"},
+  {"current_timestamp", "get_current_timestamp"},
+  {"current_user", "current_user"},
+  {"localtime", "current_localtime"},
+  {"localtimestamp", "current_localtimestamp"},
+  {"session_user", "session_user"},
+  {"system_user", "system_user"},
+  {"user", "current_user"},
+};
+
+struct OperatorFunction {
+  std::string_view symbol;
+  std::string_view function;
+  size_t operands = 2;
+  std::string_view flag;
+};
+
+constexpr OperatorFunction kOperatorFunctions[]{
+  {.symbol = "~", .function = "regexp_matches"},
+  {.symbol = "~*", .function = "regexp_matches", .flag = "i"},
+  {.symbol = "#>", .function = "pg_json_extract_path"},
+  {.symbol = "#>>", .function = "pg_json_extract_path_text"},
+  {.symbol = "LIKE", .function = "like_escape", .operands = 3},
+  {.symbol = "ILIKE", .function = "ilike_escape", .operands = 3},
+  {.symbol = "FINAL", .function = MATCH_RECOGNIZE_FINAL_MARKER, .operands = 1},
+  {.symbol = "RUNNING",
+   .function = MATCH_RECOGNIZE_RUNNING_MARKER,
+   .operands = 1},
+};
+
+constexpr std::string_view kSimilar = "SIMILAR TO";
+constexpr std::string_view kSimilarFunction = "regexp_full_match";
+constexpr std::string_view kSimilarPattern = "similar_to_escape";
+
+const std::vector<FunctionArgument>* ArgumentsOf(
+  const FunctionArgument& argument, std::string_view function) {
+  const auto& expression = argument.GetExpression();
+  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return nullptr;
+  }
+  const auto& call = downCast<FunctionExpression>(expression);
+  return call.FunctionName() == function ? &call.GetArguments() : nullptr;
 }
 
-FunctionExpression::FunctionExpression(const QualifiedName &function_name,
-                                       std::vector<std::unique_ptr<ParsedExpression>> children_p,
-                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys_p,
-                                       bool distinct, bool is_operator, bool export_state_p)
-    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION), is_operator(is_operator),
-      distinct(distinct), export_state(export_state_p),
-      qualified_name(
-          function_name.WithName(Identifier(absl::AsciiStrToLower(function_name.Name().GetIdentifierName())))),
-      filter(std::move(filter)), order_bys(std::move(order_bys_p)) {
-	arguments.reserve(children_p.size());
-	for (auto &child : children_p) {
-		arguments.emplace_back(std::move(child));
-	}
-	D_ASSERT(!function_name.Name().empty());
-	if (!order_bys) {
-		order_bys = std::make_unique<OrderModifier>();
-	}
+std::string SimilarToString(const std::vector<FunctionArgument>& operands) {
+  if (operands.size() != 2) {
+    return {};
+  }
+  const auto* sides = ArgumentsOf(operands.back(), "||");
+  const auto* pattern = sides && sides->size() == 2
+                          ? ArgumentsOf(sides->back(), kSimilarPattern)
+                          : nullptr;
+  if (!pattern || pattern->empty()) {
+    return {};
+  }
+  return absl::StrCat("(", operands.front().ToString(), " ", kSimilar, " ",
+                      absl::StrJoin(*pattern, " ESCAPE ", ToStringFormatter()),
+                      ")");
 }
 
-FunctionExpression::FunctionExpression(const Identifier &function_name, std::vector<std::unique_ptr<ParsedExpression>> children_p,
-                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys,
-                                       bool distinct, bool is_operator, bool export_state_p)
-    : FunctionExpression(QualifiedName(function_name), std::move(children_p), std::move(filter), std::move(order_bys),
-                         distinct, is_operator, export_state_p) {
+std::string AsOperator(const FunctionExpression& call) {
+  const auto& arguments = call.GetArguments();
+  if (call.FunctionName() == kSimilarFunction) {
+    return SimilarToString(arguments);
+  }
+  std::vector<std::string> operands;
+  operands.reserve(arguments.size());
+  for (const auto& argument : arguments) {
+    operands.push_back(argument.ToString());
+  }
+  return OperatorToString(call.GetQualifiedName(), operands);
 }
 
-FunctionExpression::FunctionExpression(const QualifiedName &function_name, std::vector<FunctionArgument> children,
-                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys_p,
-                                       bool distinct, bool is_operator, bool export_state)
-    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION), is_operator(is_operator),
-      distinct(distinct), export_state(export_state),
-      qualified_name(
-          function_name.WithName(Identifier(absl::AsciiStrToLower(function_name.Name().GetIdentifierName())))),
-      arguments(std::move(children)), filter(std::move(filter)), order_bys(std::move(order_bys_p)) {
-	D_ASSERT(!function_name.Name().empty());
-	if (!order_bys) {
-		this->order_bys = std::make_unique<OrderModifier>();
-	}
+}  // namespace
+
+std::string OperatorToString(const QualifiedName& function,
+                             std::span<const std::string> operands) {
+  const auto* known =
+    absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
+      return entry.function == function.name &&
+             operands.size() == entry.operands + !entry.flag.empty() &&
+             (entry.flag.empty() ||
+              operands.back() == SQLString::ToString(entry.flag));
+    });
+  if (known != std::end(kOperatorFunctions)) {
+    if (known->operands == 1) {
+      return absl::StrCat("(", known->symbol, " ", operands[0], ")");
+    }
+    const bool has_escape = known->operands == 3;
+    return absl::StrCat("(", operands[0], " ", known->symbol, " ", operands[1],
+                        has_escape ? " ESCAPE " : "",
+                        has_escape ? operands[2] : std::string{}, ")");
+  }
+  if (operands.size() > 2 || function.name == kSimilarFunction) {
+    return {};
+  }
+  const auto symbol = [&] -> std::string {
+    if (!function.IsQualified()) {
+      return function.name.GetIdentifierName();
+    }
+    QualifiedNameView holder{function};
+    holder.name = {};
+    return absl::StrCat("OPERATOR(", holder.ToString(), ".",
+                        function.name.GetIdentifierName(), ")");
+  }();
+  return operands.size() == 1
+           ? absl::StrCat("(", symbol, "(", operands[0], "))")
+           : absl::StrCat("(", operands[0], " ", symbol, " ", operands[1], ")");
 }
 
-FunctionExpression::FunctionExpression(const Identifier &function_name, std::vector<FunctionArgument> children,
-                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys,
-                                       bool distinct, bool is_operator, bool export_state)
-    : FunctionExpression(QualifiedName(function_name), std::move(children), std::move(filter), std::move(order_bys),
-                         distinct, is_operator, export_state) {
+FunctionExpression::FunctionExpression()
+  : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION} {}
+
+FunctionExpression::FunctionExpression(QualifiedName function_name,
+                                       std::vector<FunctionArgument> children,
+                                       std::unique_ptr<ParsedExpression> filter,
+                                       std::unique_ptr<OrderModifier> order_bys,
+                                       bool distinct, bool is_operator,
+                                       bool export_state)
+  : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION},
+    is_operator{is_operator},
+    distinct{distinct},
+    export_state{export_state},
+    qualified_name{std::move(function_name)},
+    arguments{std::move(children)},
+    filter{std::move(filter)},
+    order_bys{std::move(order_bys)} {
+  SDB_ASSERT(!qualified_name.name.empty());
+  if (!this->order_bys) {
+    this->order_bys = std::make_unique<OrderModifier>();
+  }
 }
 
-std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &function_name,
-                                                           std::vector<std::unique_ptr<ParsedExpression>> children) {
-	auto result = std::make_unique<FunctionExpression>(function_name, std::move(children));
-	result->builtin = true;
-	return result;
+FunctionExpression::FunctionExpression(
+  QualifiedName function_name,
+  std::vector<std::unique_ptr<ParsedExpression>> children,
+  std::unique_ptr<ParsedExpression> filter,
+  std::unique_ptr<OrderModifier> order_bys, bool distinct, bool is_operator,
+  bool export_state)
+  : FunctionExpression{
+      std::move(function_name),
+      std::vector<FunctionArgument>{std::make_move_iterator(children.begin()),
+                                    std::make_move_iterator(children.end())},
+      std::move(filter),
+      std::move(order_bys),
+      distinct,
+      is_operator,
+      export_state} {}
+
+std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(
+  Identifier name, std::vector<std::unique_ptr<ParsedExpression>> children,
+  sdb::catalog::Kind kind) {
+  auto result =
+    std::make_unique<FunctionExpression>(std::move(name), std::move(children));
+  result->reference.builtin = kind;
+  return result;
 }
 
-std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &function_name,
-                                                           std::vector<FunctionArgument> arguments) {
-	auto result = std::make_unique<FunctionExpression>(function_name, std::move(arguments));
-	result->builtin = true;
-	return result;
+std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(
+  Identifier name, std::vector<FunctionArgument> arguments,
+  sdb::catalog::Kind kind) {
+  auto result =
+    std::make_unique<FunctionExpression>(std::move(name), std::move(arguments));
+  result->reference.builtin = kind;
+  return result;
+}
+
+std::unique_ptr<FunctionExpression> FunctionExpression::OfKeyword(
+  std::string_view word) {
+  const auto* entry = absl::c_find_if(
+    kFunctionWords,
+    [&](const FunctionWord& function) { return function.word == word; });
+  if (entry == std::end(kFunctionWords)) {
+    return nullptr;
+  }
+  auto result = Builtin(Identifier{entry->name},
+                        std::vector<std::unique_ptr<ParsedExpression>>{});
+  result->from_keyword = true;
+  if (entry->name != word) {
+    result->SetAlias(Identifier{word});
+  }
+  return result;
+}
+
+std::unique_ptr<FunctionExpression> FunctionExpression::SimilarPattern(
+  std::vector<std::unique_ptr<ParsedExpression>> pattern) {
+  std::vector<std::unique_ptr<ParsedExpression>> sides;
+  sides.push_back(ConstantExpression::String("(?s)"));
+  sides.push_back(Builtin(Identifier{kSimilarPattern}, std::move(pattern)));
+  auto result = Builtin(Identifier{"||"}, std::move(sides));
+  result->is_operator = true;
+  return result;
+}
+
+std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
+  std::string_view symbol,
+  std::vector<std::unique_ptr<ParsedExpression>> operands) {
+  auto result = [&] {
+    if (symbol == kSimilar) {
+      std::vector<std::unique_ptr<ParsedExpression>> pattern{
+        std::make_move_iterator(operands.begin() + 1),
+        std::make_move_iterator(operands.end())};
+      operands.resize(1);
+      operands.push_back(SimilarPattern(std::move(pattern)));
+      return Builtin(Identifier{kSimilarFunction}, std::move(operands));
+    }
+    const auto* known =
+      absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
+        return entry.symbol == symbol && entry.operands == operands.size();
+      });
+    if (known == std::end(kOperatorFunctions)) {
+      return std::make_unique<FunctionExpression>(Identifier{symbol},
+                                                  std::move(operands));
+    }
+    if (!known->flag.empty()) {
+      operands.push_back(ConstantExpression::String(std::string{known->flag}));
+    }
+    return Builtin(Identifier{known->function}, std::move(operands));
+  }();
+  result->is_operator = true;
+  return result;
 }
 
 std::string FunctionExpression::ToString() const {
-	if (is_operator) {
-		// built-in operator
-		D_ASSERT(!distinct);
-		if (arguments.size() == 1) {
-			if (absl::StrContains(qualified_name.Name().GetIdentifierName(), "__postfix")) {
-				return absl::StrCat("((", arguments[0].ToString(), ")",
-				                    absl::StrReplaceAll(qualified_name.Name().GetIdentifierName(), {{"__postfix", ""}}),
-				                    ")");
-			}
-			return absl::StrCat("(", qualified_name.Name().GetIdentifierName(), "(", arguments[0].ToString(), "))");
-		}
-		if (arguments.size() == 2) {
-			return absl::StrCat("(", arguments[0].ToString(), " ", qualified_name.Name().GetIdentifierName(), " ",
-			                    arguments[1].ToString(), ")");
-		}
-	}
-	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
-	const bool ordered = order_bys && !order_bys->orders.empty();
-	return absl::StrCat(builtin ? std::string() : qualified_name.QualificationToString(),
-	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
-	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
-	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
-	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : std::string(), ")",
-	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : std::string(), filter ? ")" : "",
-	                    export_state ? " EXPORT_STATE" : "");
-}
-
-void FunctionExpression::Verify() const {
-	D_ASSERT(!qualified_name.Name().empty());
+  const std::string_view name = qualified_name.name;
+  if (from_keyword) {
+    return absl::AsciiStrToUpper(
+      absl::c_find_if(kFunctionWords, [&](const FunctionWord& function) {
+        return function.name == name;
+      })->word);
+  }
+  if (is_operator) {
+    SDB_ASSERT(!distinct);
+    if (auto text = AsOperator(*this); !text.empty()) {
+      return text;
+    }
+  }
+  const bool ordered = order_bys && !order_bys->orders.empty();
+  const bool counts_rows =
+    IsBuiltin() && name == "count_star" && arguments.empty();
+  return absl::StrCat(
+    counts_rows   ? "count"
+    : IsBuiltin() ? qualified_name.ToBuiltinString()
+                  : qualified_name.ToString(),
+    "(", distinct ? "DISTINCT " : "", counts_rows && !ordered ? "*" : "",
+    absl::StrJoin(arguments, ", ", ToStringFormatter()),
+    ordered && !arguments.empty() ? " " : "", ordered ? "ORDER BY " : "",
+    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter())
+            : std::string{},
+    ")", filter ? " FILTER (WHERE " : "",
+    filter ? filter->ToString() : std::string{}, filter ? ")" : "",
+    export_state ? " EXPORT_STATE" : "");
 }
 
 optional_ptr<ParsedExpression> FunctionExpression::IsLambdaFunction() {
-	// Ignore the ->> operator (JSON extension).
-	if (qualified_name.Name() == "->>") {
-		return nullptr;
-	}
-	// Check the children for lambda expressions.
-	for (auto &child : arguments) {
-		if (child.GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
-			return *child.GetExpressionMutable();
-		}
-	}
-	return nullptr;
+  for (auto& argument : arguments) {
+    if (argument.GetExpression().GetExpressionClass() ==
+        ExpressionClass::LAMBDA) {
+      return *argument.GetExpressionMutable();
+    }
+  }
+  return nullptr;
 }
 
 idx_t FunctionExpression::PositionalArgumentCount() const {
-	const bool named_or_star = absl::c_any_of(arguments, [](const FunctionArgument &argument) {
-		return argument.HasName() || argument.GetExpression().GetExpressionClass() == ExpressionClass::STAR;
-	});
-	return named_or_star ? DConstants::INVALID_INDEX : arguments.size();
+  const bool named_or_star =
+    absl::c_any_of(arguments, [](const FunctionArgument& argument) {
+      return argument.HasName() ||
+             argument.GetExpression().GetExpressionClass() ==
+               ExpressionClass::STAR;
+    });
+  return named_or_star ? DConstants::INVALID_INDEX : arguments.size();
 }
 
-void FunctionExpression::Serialize(Serializer &serializer) const {
-	ParsedExpression::Serialize(serializer);
-	const bool serenedb = serializer.ShouldSerialize(StorageVersion::SDB_V1);
-	const auto written = builtin && !serenedb ? QualifiedName(Identifier::SystemCatalog(), Identifier::DefaultSchema(),
-	                                                          qualified_name.Name())
-	                                          : qualified_name;
-	serializer.WritePropertyWithDefault<Identifier>(200, "function_name", written.Name());
-	serializer.WritePropertyWithDefault<Identifier>(201, "schema", written.Schema());
-	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(203, "filter", filter);
-	serializer.WritePropertyWithDefault<std::unique_ptr<OrderModifier>>(204, "order_bys", order_bys);
-	serializer.WritePropertyWithDefault<bool>(205, "distinct", distinct);
-	serializer.WritePropertyWithDefault<bool>(206, "is_operator", is_operator);
-	serializer.WritePropertyWithDefault<bool>(207, "export_state", export_state);
-	serializer.WritePropertyWithDefault<Identifier>(208, "catalog", written.Catalog());
-	serializer.WritePropertyWithDefault<std::vector<FunctionArgument>>(209, "arguments", arguments);
-	serializer.WriteProperty<QualifiedName>(210, "qualified_name", written);
-	if (serenedb) {
-		serializer.WritePropertyWithDefault<bool>(16584, "from_operator", from_operator);
-		serializer.WritePropertyWithDefault<bool>(16585, "builtin", builtin);
-	}
-}
-
-std::unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &deserializer) {
-	auto result = std::unique_ptr<FunctionExpression>(new FunctionExpression());
-	auto function_name = deserializer.ReadPropertyWithDefault<Identifier>(200, "function_name");
-	auto schema = deserializer.ReadPropertyWithDefault<Identifier>(201, "schema");
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(203, "filter", result->filter);
-	auto order_bys = deserializer.ReadPropertyWithDefault<std::unique_ptr<ResultModifier>>(204, "order_bys");
-	result->order_bys = irs::utils::downCast<OrderModifier>(std::move(order_bys));
-	deserializer.ReadPropertyWithDefault<bool>(205, "distinct", result->distinct);
-	deserializer.ReadPropertyWithDefault<bool>(206, "is_operator", result->is_operator);
-	deserializer.ReadPropertyWithDefault<bool>(207, "export_state", result->export_state);
-	auto catalog = deserializer.ReadPropertyWithDefault<Identifier>(208, "catalog");
-	result->SetQualifiedName(std::move(catalog), std::move(schema), std::move(function_name));
-	deserializer.ReadPropertyWithDefault<std::vector<FunctionArgument>>(209, "arguments", result->arguments);
-
-	auto qualified_name =
-	    deserializer.ReadPropertyWithExplicitDefault<QualifiedName>(210, "qualified_name", QualifiedName());
-	if (!qualified_name.Path().empty()) {
-		result->SetQualifiedName(std::move(qualified_name));
-	}
-	deserializer.ReadPropertyWithDefault<bool>(16584, "from_operator", result->from_operator);
-	deserializer.ReadPropertyWithDefault<bool>(16585, "builtin", result->builtin);
-	auto &read_name = result->qualified_name;
-	if (read_name.Path().size() == 3 && read_name.Catalog() == Identifier::SystemCatalog() &&
-	    read_name.Schema() == Identifier::DefaultSchema()) {
-		result->builtin = true;
-		read_name = QualifiedName(read_name.Name());
-	}
-
-	return std::move(result);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

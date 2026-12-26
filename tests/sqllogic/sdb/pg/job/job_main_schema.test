@@ -1,0 +1,40 @@
+statement ok
+CREATE SCHEMA main;
+
+statement ok
+CREATE TABLE main.job_target (x INT);
+
+statement ok
+CREATE TABLE public.job_target (x INT);
+
+statement ok
+CREATE JOB drop_in_main AFTER 1 HOUR SUSPENDED AS DROP TABLE main.job_target;
+
+statement ok
+EXECUTE JOB drop_in_main;
+
+query
+SELECT table_schema FROM information_schema.tables
+WHERE table_catalog = current_database() AND table_name = 'job_target' ORDER BY table_schema;
+----
+table_schema
+public
+
+query
+SELECT body FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name = 'drop_in_main';
+----
+body
+DROP TABLE main.job_target
+
+statement ok
+CREATE JOB make_in_main AFTER 1 HOUR SUSPENDED AS 'CREATE TABLE main.job_copy AS SELECT 42 AS x';
+
+statement ok
+EXECUTE JOB make_in_main;
+
+query
+SELECT x FROM main.job_copy;
+----
+x
+42

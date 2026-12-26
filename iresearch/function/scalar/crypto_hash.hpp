@@ -1,74 +1,160 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// crypto_hash.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/encryption_state.hpp"
-#include "iresearch/main/client_context.hpp"
+#include <absl/strings/escaping.h>
+
+#include <string_view>
+#include <vector>
+
+#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector/dictionary_vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {
 
+template<typename Hash>
 struct LocalState : public FunctionLocalState {
-	LocalState(std::shared_ptr<EncryptionUtil> encryption_util_p, CryptoHashFunction function)
-	    : encryption_util(std::move(encryption_util_p)) {
-		D_ASSERT(encryption_util);
-		hash_state = encryption_util->CreateHashState(function);
-		D_ASSERT(hash_state);
-	}
-
-	std::shared_ptr<EncryptionUtil> encryption_util;
-	std::unique_ptr<CryptoHashState> hash_state;
+  std::vector<std::string_view> messages;
+  std::vector<idx_t> rows;
+  std::vector<irs::Digest<Hash::kDigestSize>> digests;
 };
 
-template <CryptoHashFunction FUNCTION>
-std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &, FunctionData *) {
-	auto &context = state.GetContext();
-	auto &config = DBConfig::GetConfig(context);
-	if (!config.options.force_mbedtls && config.encryption_util && config.encryption_util->SupportsHash(FUNCTION)) {
-		return std::make_unique<LocalState>(config.encryption_util, FUNCTION);
-	}
-	return std::make_unique<LocalState>(context.db->GetMbedTLSUtil(config.options.force_mbedtls), FUNCTION);
+template<typename Hash>
+std::unique_ptr<FunctionLocalState> InitLocalState(
+  ExpressionState&, const BoundFunctionExpression&, FunctionData*) {
+  return std::make_unique<LocalState<Hash>>();
 }
 
-struct StringData {
-	StringData(CryptoHashState &hash_state, StringHeap &heap) : hash_state(hash_state), heap(heap) {
-	}
-
-	CryptoHashState &hash_state;
-	StringHeap &heap;
-};
-
-struct NumberData {
-	explicit NumberData(CryptoHashState &hash_state) : hash_state(hash_state) {
-	}
-
-	CryptoHashState &hash_state;
-};
-
-template <CryptoHashFunction FUNCTION>
-struct StringOperator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &, idx_t, StringData &data) {
-		auto hash = data.heap.EmptyString(CryptoHash::GetHexDigestSize(FUNCTION));
-		data.hash_state.HashHex(const_data_ptr_cast(input.GetData()), input.GetSize(), hash.GetDataWriteable());
-		hash.Finalize();
-		return hash;
-	}
-};
-
-inline LocalState &GetLocalState(ExpressionState &state) {
-	return ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
+template<typename Hash, typename RESULT_TYPE, typename WRITE>
+void HashFlat(LocalState<Hash>& local, const Vector& input, idx_t count,
+              Vector& result, WRITE& write) {
+  UnifiedVectorFormat format;
+  input.ToUnifiedFormat(format);
+  const auto* strings = UnifiedVectorFormat::GetData<string_t>(format);
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  if (result.size() != count) {
+    FlatVector::SetSize(result, count);
+  }
+  auto* out = FlatVector::GetDataMutable<RESULT_TYPE>(result);
+  auto& validity = FlatVector::ValidityMutable(result);
+  validity.Reset(count);
+  local.rows.clear();
+  if (format.validity.CannotHaveNull()) {
+    local.messages.resize(count);
+    for (idx_t row = 0; row < count; row++) {
+      local.messages[row] = strings[format.sel->get_index(row)].AsView();
+    }
+  } else {
+    local.messages.clear();
+    for (idx_t row = 0; row < count; row++) {
+      const auto index = format.sel->get_index(row);
+      if (format.validity.RowIsValid(index)) {
+        local.messages.push_back(strings[index].AsView());
+        local.rows.push_back(row);
+      } else {
+        validity.SetInvalid(row);
+      }
+    }
+  }
+  local.digests.resize(local.messages.size());
+  Hash::HashEach(local.messages, local.digests);
+  if (local.rows.empty()) {
+    for (idx_t row = 0; row < local.digests.size(); row++) {
+      out[row] = write(result, local.digests[row]);
+    }
+    return;
+  }
+  for (idx_t i = 0; i < local.rows.size(); i++) {
+    out[local.rows[i]] = write(result, local.digests[i]);
+  }
 }
 
-} // namespace crypto_hash_scalar
-} // namespace duckdb
+template<typename Hash, typename RESULT_TYPE, typename WRITE>
+void Execute(DataChunk& args, ExpressionState& state, Vector& result,
+             WRITE write) {
+  auto& local =
+    downCast<LocalState<Hash>>(*ExecuteFunctionState::GetFunctionState(state));
+  const auto& input = args.data[0];
+  const auto count = args.size();
+  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    result.SetVectorType(VectorType::CONSTANT_VECTOR);
+    if (result.size() != count) {
+      FlatVector::SetSize(result, count);
+    }
+    if (ConstantVector::IsNull(input)) {
+      ConstantVector::SetNull(result, true);
+      return;
+    }
+    ConstantVector::Validity(result).SetValid(0);
+    Hash hash;
+    hash.Update(ConstantVector::GetData<string_t>(input)->AsView());
+    ConstantVector::GetData<RESULT_TYPE>(result)[0] =
+      write(result, hash.Finish());
+    return;
+  }
+  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    const auto dictionary_size = DictionaryVector::DictionarySize(input);
+    const auto& values = DictionaryVector::Child(input);
+    if (dictionary_size.IsValid() && dictionary_size.GetIndex() * 2 <= count &&
+        values.GetVectorType() == VectorType::FLAT_VECTOR) {
+      HashFlat<Hash, RESULT_TYPE>(local, values, dictionary_size.GetIndex(),
+                                  result, write);
+      result.Dictionary(result, dictionary_size.GetIndex(),
+                        DictionaryVector::SelVector(input), count);
+      return;
+    }
+  }
+  HashFlat<Hash, RESULT_TYPE>(local, input, count, result, write);
+}
+
+template<typename Hash>
+void HexFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  Execute<Hash, string_t>(
+    args, state, result,
+    [](Vector& result, const irs::Digest<Hash::kDigestSize>& digest) {
+      auto hex = StringVector::EmptyString(result, 2 * digest.size());
+      absl::BytesToHexStringInternal(digest.data(), hex.GetDataWriteable(),
+                                     digest.size());
+      hex.Finalize();
+      return hex;
+    });
+}
+
+template<typename Hash>
+ScalarFunctionSet HashFunctions(Identifier name,
+                                const Identifier& string_parameter,
+                                const LogicalType& result_type,
+                                scalar_function_t function) {
+  ScalarFunctionSet set(std::move(name));
+  ScalarFunction string_fun({}, result_type, function, nullptr, nullptr,
+                            InitLocalState<Hash>);
+  string_fun.GetSignature().AddParameter(string_parameter,
+                                         LogicalType::VARCHAR);
+  set.AddFunction(string_fun);
+  ScalarFunction blob_fun({}, result_type, function, nullptr, nullptr,
+                          InitLocalState<Hash>);
+  blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
+  set.AddFunction(blob_fun);
+  return set;
+}
+
+}  // namespace crypto_hash_scalar
+}  // namespace duckdb

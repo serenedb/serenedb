@@ -102,6 +102,8 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
+  PostingPositions positions() const final { return _cursor.Positions(); }
+
  private:
   SeekResult Seek(bytes_view term) {
     const auto result = _cursor.SeekGe(term);
@@ -160,14 +162,13 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
   _first_record = head.first_record;
   _last_entry = head.last_entry;
   if (const auto& table = head.fsst_table; !table.empty()) {
-    _fsst = std::make_unique<duckdb_fsst_decoder_t>();
-    const auto consumed = duckdb_fsst_import(
-      _fsst.get(), reinterpret_cast<const unsigned char*>(table.data()),
-      table.size());
+    _fsst = std::make_unique<fsst::Decoder>();
+    const auto consumed = fsst::Import(
+      *_fsst, reinterpret_cast<const uint8_t*>(table.data()), table.size());
     if (consumed != table.size()) {
       Corrupted("FSST table", head.id);
     }
-    bytes += sizeof(duckdb_fsst_decoder_t);
+    bytes += sizeof(fsst::Decoder);
   }
   store.Account(bytes);
 }
@@ -430,9 +431,10 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
     const auto entry =
       Find(view, Probe{keys.data() + probe.key, probe.size}, Fsst(), from);
     if (entry != kNoEntry) {
-      found(probe.index, records.Holds(entry)
+      const auto& meta = records.Holds(entry)
                            ? records.Meta()
-                           : records.Read(*this, view, parsed, entry));
+                           : records.Read(*this, view, parsed, entry);
+      found(probe.index, meta, [&] { return records.Positions(); });
     }
   }
 }

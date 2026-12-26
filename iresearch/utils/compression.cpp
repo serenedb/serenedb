@@ -100,13 +100,10 @@ class StripWriter {
 
  private:
   void Flush() noexcept {
-    std::array<uint32_t, kStripBlock> words{};
-    duckdb::BitpackingPrimitives::PackBlock<uint32_t>(
-      reinterpret_cast<duckdb::data_ptr_t>(words.data()), _values.data(),
+    duckdb::BitpackingPrimitives::PackBuffer<uint32_t, true>(
+      _at, _values.data(), kStripBlock,
       static_cast<duckdb::bitpacking_width_t>(_width));
-    const auto bytes = size_t{_width} * sizeof(uint32_t);
-    std::memcpy(_at, words.data(), bytes);
-    _at += bytes;
+    _at += size_t{_width} * sizeof(uint32_t);
     _size = 0;
   }
 
@@ -143,13 +140,10 @@ class StripReader {
     if (_in.size() - _at < bytes) {
       return false;
     }
-    std::array<uint32_t, kStripBlock> words{};
-    std::memcpy(words.data(), _in.data() + _at, bytes);
-    _at += bytes;
     duckdb::BitpackingPrimitives::UnPackBlock<uint32_t>(
-      reinterpret_cast<duckdb::data_ptr_t>(_values.data()),
-      reinterpret_cast<duckdb::const_data_ptr_t>(words.data()),
+      reinterpret_cast<duckdb::data_ptr_t>(_values.data()), _in.data() + _at,
       static_cast<duckdb::bitpacking_width_t>(_width));
+    _at += bytes;
     _used = 0;
     return true;
   }

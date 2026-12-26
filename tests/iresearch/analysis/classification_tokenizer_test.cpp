@@ -183,8 +183,7 @@ TEST(classification_tokenizer_test, test_load) {
 }
 
 TEST(classification_tokenizer_test, model_is_shared_between_instances) {
-  auto db = tests::NewInstance();
-  auto& cache = db.instance->GetSharedObjectCache();
+  duckdb::SharedObjectCache cache;
   const auto make = [&] {
     return irs::analysis::ClassificationTokenizer::Make(
       irs::analysis::ClassificationTokenizer::Options{

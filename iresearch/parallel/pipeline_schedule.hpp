@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parallel/pipeline_schedule.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -17,47 +20,74 @@ namespace duckdb {
 class MetaPipeline;
 class Pipeline;
 
-enum class PipelineScheduleStageType : uint8_t { INITIALIZE, EXECUTE, PREPARE_FINISH, FINISH, COMPLETE };
-enum class PipelineScheduleMode : uint8_t { COMPLETE, ACTIVE_SUBSET };
+enum class PipelineScheduleStageType : uint8_t {
+  INITIALIZE,
+  EXECUTE,
+  PREPARE_FINISH,
+  FINISH,
+  COMPLETE,
+};
+enum class PipelineScheduleMode : uint8_t {
+  COMPLETE,
+  ACTIVE_SUBSET,
+};
+enum class PipelineScheduleGraph : uint8_t {
+  SCHEDULED,
+  WITH_ANALYSIS,
+};
 
 struct PipelineScheduleStage {
-	PipelineScheduleStage(PipelineScheduleStageType type, std::shared_ptr<Pipeline> pipeline);
+  PipelineScheduleStage(PipelineScheduleStageType type,
+                        std::shared_ptr<Pipeline> pipeline);
 
-	PipelineScheduleStageType type;
-	std::shared_ptr<Pipeline> pipeline;
-	std::vector<idx_t> dependencies;
+  PipelineScheduleStageType type;
+  std::shared_ptr<Pipeline> pipeline;
+  std::vector<idx_t> dependencies;
+  std::vector<idx_t> analysis_dependencies;
 };
 
 struct PipelineScheduleExternalInputDependency {
-	PipelineScheduleExternalInputDependency(idx_t dependent_p, idx_t dependency_index_p, Pipeline &consumer_p)
-	    : dependent(dependent_p), dependency_index(dependency_index_p), consumer(consumer_p) {
-	}
+  PipelineScheduleExternalInputDependency(idx_t dependent_p,
+                                          idx_t dependency_index_p,
+                                          Pipeline& consumer_p)
+    : dependent(dependent_p),
+      dependency_index(dependency_index_p),
+      consumer(consumer_p) {}
 
-	idx_t dependent;
-	idx_t dependency_index;
-	std::reference_wrapper<Pipeline> consumer;
+  idx_t dependent;
+  idx_t dependency_index;
+  std::reference_wrapper<Pipeline> consumer;
 };
 
 struct PipelineScheduleEdge {
-	PipelineScheduleEdge(idx_t dependent_p, idx_t dependency_p, optional_ptr<Pipeline> external_input_consumer_p)
-	    : dependent(dependent_p), dependency(dependency_p), external_input_consumer(external_input_consumer_p) {
-	}
+  PipelineScheduleEdge(idx_t dependent_p, idx_t dependency_p,
+                       optional_ptr<Pipeline> external_input_consumer_p)
+    : dependent(dependent_p),
+      dependency(dependency_p),
+      external_input_consumer(external_input_consumer_p) {}
 
-	idx_t dependent;
-	idx_t dependency;
-	optional_ptr<Pipeline> external_input_consumer;
+  idx_t dependent;
+  idx_t dependency;
+  optional_ptr<Pipeline> external_input_consumer;
 };
 
 struct PipelineSchedule {
-	std::vector<PipelineScheduleStage> stages;
-	std::vector<std::reference_wrapper<Pipeline>> initialize_on_schedule_pipelines;
-	std::vector<PipelineScheduleExternalInputDependency> external_input_dependencies;
+  std::vector<PipelineScheduleStage> stages;
+  std::vector<std::reference_wrapper<Pipeline>>
+    initialize_on_schedule_pipelines;
+  std::vector<PipelineScheduleExternalInputDependency>
+    external_input_dependencies;
 
-	bool HasCycle() const;
-	std::vector<PipelineScheduleEdge> GetCycle() const;
+  bool HasCycle(
+    PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const;
+  std::vector<PipelineScheduleEdge> GetCycle(
+    PipelineScheduleGraph graph = PipelineScheduleGraph::WITH_ANALYSIS) const;
 };
 
-std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
-                                                   PipelineScheduleMode mode = PipelineScheduleMode::COMPLETE);
+std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
+  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  PipelineScheduleMode mode = PipelineScheduleMode::COMPLETE);
+void AddRuntimeFilterDependencies(PipelineSchedule& schedule);
+void ScheduleRuntimeFilters(PipelineSchedule& schedule);
 
-} // namespace duckdb
+}  // namespace duckdb

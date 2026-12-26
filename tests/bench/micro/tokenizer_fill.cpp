@@ -121,6 +121,32 @@ const std::vector<std::string>& CjkCorpus() {
   return corpus;
 }
 
+const std::vector<std::string>& ProseCorpus() {
+  static const auto corpus = [] {
+    const char* sentences[] = {
+      "The quick brown fox jumps over the lazy dog. ",
+      "Mr. Smith arrived at 3.30 p.m. and left early! ",
+      "Did the U.S. delegation agree?\n",
+      "Быстрая коричневая лиса прыгает через ленивую собаку. ",
+      "日本語のテキストを分割する。中文测试文本分词性能。",
+      "\"Quoted,\" she said. (Parenthetical.) Next one.\r\n\r\n",
+      "Ελληνικό κείμενο για δοκιμή; Τέλος.\xE2\x80\xA9",
+      "Crème brûlée, naïve café, résumé e\xCC\x81te\xCC\x81.\n\n",
+    };
+    std::vector<std::string> out;
+    out.reserve(kValues);
+    for (size_t i = 0; i < kValues; ++i) {
+      std::string v;
+      for (size_t s = 0; s < 6; ++s) {
+        v += sentences[(i * 5 + s * 3) % 8];
+      }
+      out.push_back(std::move(v));
+    }
+    return out;
+  }();
+  return corpus;
+}
+
 const std::vector<std::string>& TextMixedCorpus() {
   static const auto corpus = [] {
     auto out = TextCorpus();
@@ -786,18 +812,13 @@ std::vector<duckdb::string_t> AsValues(const std::vector<std::string>& corpus) {
   return values;
 }
 
-struct Binder {
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::Connection con{db};
-};
-
-constinit std::unique_ptr<Binder> gBinder;
+constinit std::unique_ptr<duckdb::Connection> gBinder;
 
 duckdb::ClientContext& BinderContext() {
   if (!gBinder) {
-    gBinder = std::make_unique<Binder>();
+    gBinder = std::make_unique<duckdb::Connection>();
   }
-  return *gBinder->con.context;
+  return *gBinder->context;
 }
 
 irs::analysis::Tokenizer::ptr MakeBound(Factory make) {
@@ -917,6 +938,12 @@ Tokenizer::ptr MakeNormLower() {
   NormalizingTokenizer::Options opts;
   opts.locale = duckdb::text::Locale::FromName("en");
   opts.case_convert = Case::Lower;
+  return NormalizingTokenizer::Make(std::move(opts), tests::MakeCtx());
+}
+
+Tokenizer::ptr MakeNormNfc() {
+  NormalizingTokenizer::Options opts;
+  opts.locale = duckdb::text::Locale::FromName("en");
   return NormalizingTokenizer::Make(std::move(opts), tests::MakeCtx());
 }
 
@@ -1045,14 +1072,14 @@ Tokenizer::ptr MakeDelimiter() {
 Tokenizer::ptr MakeSql(std::string expression) {
   return tests::MakeBound(irs::analysis::TokenizerOptions{SqlTokenizer::Options{
                             .expression = std::move(expression)}},
-                          duckdb::LogicalType::VARCHAR, *gBinder->con.context);
+                          duckdb::LogicalType::VARCHAR, *gBinder->context);
 }
 
 Tokenizer::ptr MakeFilterPredicate(std::string predicate) {
   return tests::MakeBound(
     irs::analysis::TokenizerOptions{
       FilterTokensTokenizer::Options{.predicate = std::move(predicate)}},
-    duckdb::LogicalType::VARCHAR, *gBinder->con.context);
+    duckdb::LogicalType::VARCHAR, *gBinder->context);
 }
 
 Tokenizer::ptr MakeSqlUpper() { return MakeSql("upper(input)"); }
@@ -1372,6 +1399,14 @@ Tokenizer::ptr MakeTextGrapheme() {
      .accept = TextTokenizer::Options::Accept::Graphic,
      .convert = Case::None},
     tests::MakeCtx());
+}
+
+template<TextTokenizer::Options::Separate Separate>
+Tokenizer::ptr MakeTextSeparate() {
+  return TextTokenizer::Make({.separate = Separate,
+                              .accept = TextTokenizer::Options::Accept::Any,
+                              .convert = Case::None},
+                             tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeIcuText() {
@@ -1810,6 +1845,28 @@ BENCHMARK_CAPTURE(BM_Fill, text_unicode, &MakeText, &TextUnicodeCorpus)
   ->Unit(benchmark::kMillisecond);
 TOKENIZER_BENCH(text_grapheme, MakeTextGrapheme, TextCorpus);
 TOKENIZER_BENCH(text_grapheme_cjk, MakeTextGrapheme, CjkCorpus);
+BENCHMARK_CAPTURE(BM_Fill, text_grapheme_prose, &MakeTextGrapheme, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, text_sentence,
+                  &MakeTextSeparate<TextTokenizer::Options::Separate::Sentence>,
+                  &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, text_line,
+                  &MakeTextSeparate<TextTokenizer::Options::Separate::Line>,
+                  &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(
+  BM_Fill, text_paragraph,
+  &MakeTextSeparate<TextTokenizer::Options::Separate::Paragraph>, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_nfc_prose, &MakeNormNfc, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_lower_prose, &MakeNormLower, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_fold_prose, &MakeNormFold, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Fill, norm_nfd_prose, &MakeNormNfd, &ProseCorpus)
+  ->Unit(benchmark::kMillisecond);
 TOKENIZER_BENCH(icu_text, MakeIcuText, TextCorpus);
 BENCHMARK_CAPTURE(BM_Fill, icu_text_unicode, &MakeIcuText, &TextUnicodeCorpus)
   ->Unit(benchmark::kMillisecond);

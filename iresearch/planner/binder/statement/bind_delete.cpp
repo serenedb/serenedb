@@ -1,180 +1,99 @@
-#include "iresearch/parser/statement/delete_statement.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "connector/relation_plan.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/where_binder.hpp"
-#include "iresearch/planner/expression_binder/returning_binder.hpp"
+#include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_delete.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-
-#include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-BoundStatement Binder::Bind(DeleteStatement &stmt) {
-	return Bind(*stmt.node);
+BoundStatement Binder::Bind(DeleteStatement& statement) {
+  return Bind(*statement.node);
 }
 
-std::vector<QualifiedName> Binder::TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table) {
-	std::vector<QualifiedName> result;
-	auto &catalog = table.ParentCatalog();
-	auto transaction = catalog.GetCatalogTransaction(context);
-	for (auto &owned : catalog.OwnedEntries(transaction, table)) {
-		auto &entry = owned.get();
-		result.push_back(
-		    QualifiedName::FromCatalogSchema(catalog.GetName(), entry.ParentSchemaPath(transaction), entry.name));
-	}
-	return result;
+BoundStatement Binder::BindNode(DeleteQueryNode& node) {
+  auto scan = BindTarget(*node.table, TableRefUse::DML_TARGET,
+                         sdb::catalog::AclMode::Delete);
+  const auto target = TargetOf(scan, *node.table, "delete from");
+  if (auto expanded = TryExpandTriggers(node, target)) {
+    return std::move(*expanded);
+  }
+  const auto& get = downCast<LogicalGet>(*scan.plan);
+  auto root = std::move(scan.plan);
+  std::unique_ptr<LogicalOperator> others;
+  for (auto& clause : node.using_clauses) {
+    const auto binder = CreateBinder(context, this);
+    auto other = binder->Bind(*clause);
+    others = others ? LogicalCrossProduct::Create(std::move(others),
+                                                  std::move(other.plan))
+                    : std::move(other.plan);
+    MoveCorrelatedExpressions(*binder);
+    bind_context.AddContext(std::move(binder->bind_context));
+  }
+  if (others) {
+    root = LogicalCrossProduct::Create(std::move(root), std::move(others));
+  }
+  if (node.condition) {
+    WhereBinder binder{*this, context};
+    auto condition = binder.Bind(node.condition);
+    PlanSubqueries(condition, root);
+    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
+    filter->AddChild(std::move(root));
+    root = std::move(filter);
+  }
+
+  auto remove = std::make_unique<LogicalDelete>(target.relation, GetRunScope(),
+                                                GenerateTableIndex());
+  remove->row_id_handling = node.using_clauses.empty()
+                              ? RowIdHandling::ASSUME_UNIQUE
+                              : RowIdHandling::KEEP_FIRST;
+  BindRowId(get, remove->expressions);
+  if (node.returning_list.empty()) {
+    remove->AddChild(std::move(root));
+    return CountOf(std::move(remove));
+  }
+  remove->return_chunk = true;
+  remove->return_columns = BindOldRow(target, get, remove->expressions);
+  remove->AddChild(std::move(root));
+  const auto index = remove->table_index;
+  auto returned = target.RowColumns();
+  auto result = BindReturning(std::move(node.returning_list),
+                              WrittenRows(node, target, index, returned));
+  ReturnVirtual(node, target, index, returned, result);
+  for (auto i = target.rows.size(); i < returned.size(); ++i) {
+    remove->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
+  }
+  result.plan->AddChild(std::move(remove));
+  return result;
 }
 
-void Binder::VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table) {
-	std::vector<idx_t> group {table.oid};
-	for (auto &target : node.truncate_group) {
-		auto name = BindTableName(entry_retriever, target->Cast<BaseTableRef>().GetQualifiedName());
-		group.push_back(entry_retriever.GetEntry<TableCatalogEntry>(AclMode::NoRights, name).oid);
-	}
-	for (auto &entry : table.ReferencingTables(context)) {
-		auto &referencing = entry.get();
-		if (absl::c_linear_search(group, referencing.oid)) {
-			continue;
-		}
-		auto extra_info = Exception::InitializeExtraInfo("UNSUPPORTED", optional_idx());
-		if (entry_retriever.Shows(referencing)) {
-			extra_info["detail"] = absl::StrCat("Table \"", referencing.name.GetIdentifierName(), "\" references \"",
-			                                    table.name.GetIdentifierName(), "\".");
-			extra_info["hint"] = absl::StrCat("Truncate table \"", referencing.name.GetIdentifierName(),
-			                                  "\" at the same time, or use TRUNCATE ... CASCADE.");
-		} else {
-			extra_info["detail"] = absl::StrCat("Another table references \"", table.name.GetIdentifierName(), "\".");
-		}
-		throw CatalogException(extra_info, "cannot truncate a table referenced in a foreign key constraint");
-	}
-}
-
-BoundStatement Binder::BindNode(DeleteQueryNode &node) {
-	// visit the table reference
-	auto bound_table =
-	    BindTarget(*node.table, TableRefUse::DML_TARGET, node.is_truncate ? AclMode::Truncate : AclMode::Delete);
-	auto root = std::move(bound_table.plan);
-	if (root->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("Can only delete from base table");
-	}
-	auto &get = root->Cast<LogicalGet>();
-	auto table_ptr = get.GetTable();
-	if (!table_ptr) {
-		throw BinderException("Can only delete from base table");
-	}
-	if (get.function.verify_dml_target) {
-		get.function.verify_dml_target(context, get.bind_data.get());
-	}
-	auto &table = *table_ptr;
-	const auto target = NewRelationChecks();
-
-	if (auto expanded = TryExpandTriggers(node, table, TriggerEventType::DELETE_EVENT)) {
-		return std::move(*expanded);
-	}
-	if (auto expanded = TryExpandRowTriggers(node, node.returning_list, table, TriggerEventType::DELETE_EVENT)) {
-		return std::move(*expanded);
-	}
-
-	if (!table.temporary) {
-		// delete from persistent table: not read only!
-		auto &properties = GetStatementProperties();
-		properties.RegisterDBModify(table.GetStorageCatalog(context), context, DatabaseModificationType::DELETE_DATA);
-	}
-
-	// plan any tables from the various using clauses
-	if (!node.using_clauses.empty()) {
-		std::unique_ptr<LogicalOperator> child_operator;
-		for (auto &using_clause : node.using_clauses) {
-			// bind the using clause
-			auto using_binder = Binder::CreateBinder(context, this);
-			auto op = using_binder->Bind(*using_clause);
-			if (child_operator) {
-				// already bound a child: create a cross product to unify the two
-				child_operator = LogicalCrossProduct::Create(std::move(child_operator), std::move(op.plan));
-			} else {
-				child_operator = std::move(op.plan);
-			}
-			bind_context.AddContext(std::move(using_binder->bind_context));
-		}
-		if (child_operator) {
-			root = LogicalCrossProduct::Create(std::move(root), std::move(child_operator));
-		}
-	}
-
-	// project any additional columns required for the condition
-	std::unique_ptr<Expression> condition;
-	if (node.condition) {
-		WhereBinder binder(*this, context);
-		condition = binder.Bind(node.condition);
-
-		PlanSubqueries(condition, root);
-		auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-		filter->AddChild(std::move(root));
-		root = std::move(filter);
-	}
-	// create the delete node
-	auto del = std::make_unique<LogicalDelete>(table, GenerateTableIndex());
-	del->bound_constraints = BindConstraints(table);
-	del->row_id_handling = node.using_clauses.empty() ? RowIdHandling::ASSUME_UNIQUE : RowIdHandling::KEEP_FIRST;
-	del->is_truncate = node.is_truncate;
-	if (node.is_truncate) {
-		VerifyTruncateGroup(node, table);
-	}
-
-	auto columns_as_expressions = table.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
-	if (columns_as_expressions) {
-		// Bind the row id before the table columns so it remains the first delete expression.
-		BindRowIdColumns(table, get, del->expressions);
-	}
-
-	if (!node.returning_list.empty()) {
-		// Add all physical columns for RETURNING
-		if (columns_as_expressions) {
-			BindDeleteReturningColumns(table, get, del->return_columns, del->expressions, get);
-		} else {
-			BindDeleteReturningColumns(table, get, del->return_columns);
-		}
-	}
-
-	del->AddChild(std::move(root));
-
-	if (!columns_as_expressions) {
-		// Bind external table row IDs after the returning columns to preserve their scan layout.
-		BindRowIdColumns(table, get, del->expressions);
-	}
-
-	if (!node.returning_list.empty()) {
-		del->return_chunk = true;
-
-		auto update_table_index = GenerateTableIndex();
-		del->table_index = update_table_index;
-
-		auto &returned_virtual_columns = del->returning_virtual_columns;
-		std::unique_ptr<LogicalOperator> del_as_logicaloperator = std::move(del);
-		// Include virtual columns (like rowid) so they can be referenced in RETURNING
-		auto virtual_columns = table.GetVirtualColumns();
-		return BindReturning(node, std::move(node.returning_list), table, target, node.table->alias, update_table_index,
-		                     std::move(del_as_logicaloperator), std::move(virtual_columns), &returned_virtual_columns);
-	}
-	BoundStatement result;
-	result.plan = std::move(del);
-	result.names = {"Count"};
-	result.types = {LogicalType::BIGINT};
-
-	auto &properties = GetStatementProperties();
-	properties.result_eagerness = ResultEagerness::FORCED;
-	if (!IsInsideSubquery()) {
-		properties.return_type = StatementReturnType::CHANGED_ROWS;
-	}
-
-	return result;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

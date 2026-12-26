@@ -5,12 +5,14 @@ add_library_unity(
   bind_setop_node.cpp
   bind_recursive_cte_node.cpp
   bind_cte_node.cpp
-  bind_table_macro_node.cpp
   bind_trigger_expansion.cpp
   plan_query_node.cpp
   plan_select_node.cpp
   plan_setop.cpp
-  plan_subquery.cpp)
+  plan_subquery.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_bind_query_node>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_bind_query_node>
+    PARENT_SCOPE
+)

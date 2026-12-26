@@ -1,74 +1,186 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
+#include <algorithm>
 #include <bit>
 
 #include "iresearch/common/swar.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "re2/literal_finder.h"
-#include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
 
-//! Decodes one codepoint and returns its length - throws an InternalException on invalid UTF-8
-idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint);
-void FillRepeated(ExpressionState &state, char *data, idx_t unit_size, idx_t size);
+//! Decodes one codepoint and returns its length - throws an InternalException
+//! on invalid UTF-8
+idx_t DecodeCodepoint(const char* input, idx_t size, int32_t& codepoint);
+void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
+                  idx_t size);
 inline uint64_t Utf8ContinuationBytes(uint64_t word) {
-	return word & ~(word << 1) & SwarWord::MSB;
+  return word & ~(word << 1) & SwarWord::MSB;
 }
 
-inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
-	idx_t continuation = 0;
-	idx_t i = 0;
-	for (; i + SwarWord::SIZE <= n; i += SwarWord::SIZE) {
-		continuation += std::popcount(Utf8ContinuationBytes(Load<uint64_t>(const_data_ptr_cast(input + i))));
-	}
-	if (i == n) {
-		return n - continuation;
-	}
-	if (n >= SwarWord::SIZE) {
-		const auto unseen = ~uint64_t(0) << ((SwarWord::SIZE - (n - i)) * 8);
-		const auto last = Load<uint64_t>(const_data_ptr_cast(input + n - SwarWord::SIZE));
-		return n - continuation - std::popcount(Utf8ContinuationBytes(last) & unseen);
-	}
-	for (; i < n; i++) {
-		continuation += Utf8Proc::IsContinuation(input[i]);
-	}
-	return n - continuation;
+inline idx_t Utf8CharacterCount(const char* input, idx_t n) {
+  idx_t continuation = 0;
+  idx_t i = 0;
+  for (; i + SwarWord::SIZE <= n; i += SwarWord::SIZE) {
+    continuation += std::popcount(
+      Utf8ContinuationBytes(Load<uint64_t>(const_data_ptr_cast(input + i))));
+  }
+  if (i == n) {
+    return n - continuation;
+  }
+  if (n >= SwarWord::SIZE) {
+    const auto unseen = ~uint64_t(0) << ((SwarWord::SIZE - (n - i)) * 8);
+    const auto last =
+      Load<uint64_t>(const_data_ptr_cast(input + n - SwarWord::SIZE));
+    return n - continuation -
+           std::popcount(Utf8ContinuationBytes(last) & unseen);
+  }
+  for (; i < n; i++) {
+    continuation += irs::utf8_utils::IsContinuation(input[i]);
+  }
+  return n - continuation;
 }
-idx_t SegmentedGraphemeCount(const char *input, idx_t size);
-idx_t LowerCase(const char *input_data, idx_t input_length, char *result_data, idx_t result_capacity);
-idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
-                   const duckdb_re2::LiteralFinder &finder);
-string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t length);
-string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_t length);
-string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64_t length);
-//! Whether the offset and length are within the range supported by substring - it throws for values outside of it
+
+inline idx_t CharacterOffset(const char* data, idx_t size, idx_t chars) {
+  auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
+  if (ascii == chars) {
+    return chars;
+  }
+  idx_t seen = ascii;
+  for (idx_t i = ascii; i < size; i++) {
+    if (!irs::utf8_utils::IsContinuation(data[i])) {
+      if (seen == chars) {
+        return i;
+      }
+      seen++;
+    }
+  }
+  return size;
+}
+
+template<typename Write>
+string_t WriteBoundedString(StringHeap& heap, size_t size, size_t bound,
+                            Write&& write) {
+  char local[64];
+  if (size <= string_t::INLINE_LENGTH && bound <= sizeof(local)) {
+    return heap.AddBlob(local, write(local));
+  }
+  auto& arena = heap.GetAllocator();
+  auto data = arena.Allocate(bound);
+  const size_t length = write(char_ptr_cast(data));
+  SDB_ASSERT(length <= bound);
+  if (length <= string_t::INLINE_LENGTH) {
+    const string_t result(const_char_ptr_cast(data),
+                          UnsafeNumericCast<uint32_t>(length));
+    arena.ShrinkHead(bound);
+    return result;
+  }
+  if (length > string_t::MAX_STRING_SIZE) {
+    string_t::ThrowTooLarge(length);
+  }
+  arena.ShrinkHead(bound - length);
+  return string_t(const_char_ptr_cast(data),
+                  UnsafeNumericCast<uint32_t>(length));
+}
+inline idx_t FindByte(const unsigned char* haystack, idx_t haystack_size,
+                      unsigned char byte) {
+  const auto location =
+    static_cast<const unsigned char*>(memchr(haystack, byte, haystack_size));
+  return location ? UnsafeNumericCast<idx_t>(location - haystack)
+                  : DConstants::INVALID_INDEX;
+}
+inline bool UseFinder(idx_t haystack_size, idx_t needle_size) {
+  return needle_size > 1 && haystack_size >= needle_size + 31;
+}
+idx_t FindWithFinder(const re2::LiteralFinder& finder,
+                     absl::string_view literal, const unsigned char* haystack,
+                     idx_t haystack_size);
+idx_t FindShort(const unsigned char* haystack, idx_t haystack_size,
+                const unsigned char* needle, idx_t needle_size);
+idx_t FindSeveralBytes(const unsigned char* haystack, idx_t haystack_size,
+                       const unsigned char* needle, idx_t needle_size);
+idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s);
+inline idx_t FindStrInStr(const unsigned char* haystack, idx_t haystack_size,
+                          const unsigned char* needle, idx_t needle_size) {
+  D_ASSERT(needle_size > 0);
+  return needle_size == 1
+           ? FindByte(haystack, haystack_size, *needle)
+           : FindSeveralBytes(haystack, haystack_size, needle, needle_size);
+}
+inline idx_t FindStrInStr(const unsigned char* haystack, idx_t haystack_size,
+                          const unsigned char* needle, idx_t needle_size,
+                          const re2::LiteralFinder& finder) {
+  D_ASSERT(needle_size > 0);
+  if (needle_size == 1) {
+    return FindByte(haystack, haystack_size, *needle);
+  }
+  if (UseFinder(haystack_size, needle_size)) {
+    const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
+    return FindWithFinder(finder, literal, haystack, haystack_size);
+  }
+  return FindShort(haystack, haystack_size, needle, needle_size);
+}
+string_t SubstringASCII(Vector& result, const string_t& input, int64_t offset,
+                        int64_t length);
+string_t SubstringUnicode(Vector& result, const string_t& input, int64_t offset,
+                          int64_t length);
+string_t SubstringGrapheme(Vector& result, const string_t& input,
+                           int64_t offset, int64_t length);
+//! Whether the offset and length are within the range supported by substring -
+//! it throws for values outside of it
 bool SubstringInSupportedRange(int64_t offset, int64_t length);
-std::unique_ptr<BaseStatistics> PropagateStringSliceStats(FunctionStatisticsInput &input, idx_t start_character_index,
-                                                     optional_idx character_count);
+std::unique_ptr<BaseStatistics> PropagateStringSliceStats(
+  FunctionStatisticsInput& input, idx_t start_character_index,
+  optional_idx character_count);
 //! Common util zonemap pruning for `prefix(s, constant)`.
-FilterPropagateResult PrefixFilterPrune(const FunctionStatisticsPruneInput &input);
+FilterPropagateResult PrefixFilterPrune(
+  const FunctionStatisticsPruneInput& input);
 
 ScalarFunction GetStringContains();
-DUCKDB_API bool Glob(const char *s, idx_t slen, const char *pattern, idx_t plen, bool allow_question_mark = true);
+bool Glob(const char* s, idx_t slen, const char* pattern, idx_t plen,
+          bool allow_question_mark = true);
 
-template <class TA, class TR>
-static inline TR Length(TA input) {
-	return UnsafeNumericCast<TR>(Utf8CharacterCount(input.GetData(), input.GetSize()));
+inline bool IsAscii(const string_t& text) {
+  return text.IsInlined()
+           ? !irs::simd::AnyHighBit(std::bit_cast<irs::simd::U8x16>(text))
+           : irs::utf8_utils::IsAscii(text.GetData(), text.GetSize());
 }
 
-template <class TA, class TR>
-static inline TR GraphemeCount(TA input) {
-	auto input_data = input.GetData();
-	auto input_length = input.GetSize();
-	if (Utf8Proc::AsciiPrefix(input_data, input_length) == input_length) {
-		// ASCII: every byte is a grapheme cluster
-		return UnsafeNumericCast<TR>(input_length);
-	}
-	return UnsafeNumericCast<TR>(SegmentedGraphemeCount(input_data, input_length));
+template<typename TA, typename TR>
+static inline TR Length(const TA& input) {
+  if (input.IsInlined()) {
+    const auto text = std::bit_cast<irs::simd::U8x16>(input);
+    return UnsafeNumericCast<TR>(
+      input.GetSize() -
+      irs::simd::CountTrue((text & uint8_t(0xC0)) == uint8_t(0x80)));
+  }
+  return UnsafeNumericCast<TR>(
+    Utf8CharacterCount(input.GetData(), input.GetSize()));
 }
 
-} // namespace duckdb
+template<typename TA, typename TR>
+static inline TR GraphemeCount(const TA& input) {
+  if (IsAscii(input)) {
+    // ASCII: every byte is a grapheme cluster
+    return UnsafeNumericCast<TR>(input.GetSize());
+  }
+  return UnsafeNumericCast<TR>(
+    irs::utf8_utils::CountGraphemes(input.GetData(), input.GetSize()));
+}
+
+}  // namespace duckdb

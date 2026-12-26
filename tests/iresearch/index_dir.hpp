@@ -38,7 +38,6 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -82,13 +81,13 @@ struct IndexOptions {
 };
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
   std::unique_ptr<const irs::SegmentReader> columns = nullptr);
 
 class EmptySegment final : private irs::WrittenSegment,
                            public irs::SegmentView {
  public:
-  explicit EmptySegment(irs::doc_id_t docs);
+  explicit EmptySegment(uint32_t docs);
 };
 
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds);
@@ -129,9 +128,8 @@ class Reader {
 
 class IndexDir {
  public:
-  IndexDir(duckdb::DatabaseInstance& db, std::string_view root);
-  IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-           std::string_view root);
+  explicit IndexDir(std::string_view root);
+  IndexDir(duckdb::FileSystem& fs, std::string_view root);
 
   std::unique_ptr<duckdb::BufferedFileWriter> Create(
     std::string_view name) const;
@@ -145,7 +143,6 @@ class IndexDir {
   void Compact(std::string_view name) const;
   std::vector<std::string> Files() const;
 
-  duckdb::DatabaseInstance& Db() const noexcept { return _state->db; }
   duckdb::FileSystem& Fs() const noexcept { return _state->fs; }
   const std::string& Root() const noexcept { return _state->root; }
   StorageKind Kind() const noexcept { return _state->kind; }
@@ -198,12 +195,10 @@ class IndexDir {
   };
 
   struct State {
-    State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-          std::string root, StorageKind kind,
+    State(duckdb::FileSystem& fs, std::string root, StorageKind kind,
           std::shared_ptr<Segments> segments, bool owner);
     ~State();
 
-    duckdb::DatabaseInstance& db;
     duckdb::FileSystem& fs;
     std::string root;
     StorageKind kind;
@@ -221,7 +216,7 @@ class IndexDir {
 
 class WriteScratch {
  public:
-  WriteScratch(duckdb::DatabaseInstance& db, std::string_view root);
+  explicit WriteScratch(std::string_view root);
   WriteScratch(const WriteScratch&) = delete;
   WriteScratch& operator=(const WriteScratch&) = delete;
 

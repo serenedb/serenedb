@@ -33,7 +33,6 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parser/query_parser.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
@@ -45,18 +44,13 @@
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 
-#include "examples.h"
-#include "segments.h"
+#include "examples.hpp"
+#include "segments.hpp"
 
 // This example demonstrates the core iresearch workflow:
 //   1. Create a segment session over a memory:// root
 //   2. Define fields and index documents (inverted index + cs stored values)
 //   3. Parse Lucene-syntax queries and execute them (count + top-K with BM25)
-
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 // Stored-value column ids. Field-name -> field_id mapping is the caller's
 // responsibility in the new cs (column lookups are id-based, not by name).
@@ -70,10 +64,10 @@ inline constexpr irs::field_id kBodyColumnId = 2;
 struct TextField {
   irs::field_id id;
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{
-    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
-                                       {.input = duckdb::LogicalTypeId::VARCHAR,
-                                        .cache = Db().GetSharedObjectCache()})};
+  irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
+    irs::analysis::TextTokenizer::Options{},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = irs::Runtime::Get().SharedObjects()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -107,8 +101,7 @@ void AppendStoredText(irs::ColumnWriter& cw, irs::doc_id_t doc,
   auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v);
   slots[0] = duckdb::StringVector::AddStringOrBlob(v, text.data(), text.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
-  cw.Append(row, v, /*count=*/1);
+  cw.Append(static_cast<uint32_t>(doc), v, /*count=*/1);
 }
 
 // Helper: index a single document with two text fields. Stored text bytes
@@ -182,7 +175,7 @@ size_t CountMatches(std::span<const irs::SegmentView> reader,
     if (!plan) {
       continue;
     }
-    count += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+    count += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
   }
   return count;
 }
@@ -342,7 +335,7 @@ void QueryExclusion(std::span<const irs::SegmentView> reader,
 
 // Read back stored field values from the per-segment .col writer. Title
 // and body live as BLOB columns at `kTitleColumnId` / `kBodyColumnId`;
-// each doc-id maps to row `doc_id - doc_limits::min()` in the column.
+// each doc-id maps to row `doc_id` in the column.
 void ReadStoredFields(std::span<const irs::SegmentView> reader) {
   std::cout << "=== Stored Fields ===\n";
   for (size_t seg_idx = 0; seg_idx < reader.size(); ++seg_idx) {
@@ -368,7 +361,7 @@ void ReadStoredFields(std::span<const irs::SegmentView> reader) {
         duckdb::FlatVector::GetData<duckdb::string_t>(title_vec)[0];
       const auto& body_slot =
         duckdb::FlatVector::GetData<duckdb::string_t>(body_vec)[0];
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const auto doc = static_cast<irs::doc_id_t>(row);
       std::cout << "  doc=" << doc << "\n    title: \""
                 << std::string_view{title_slot.GetData(),
                                     static_cast<size_t>(title_slot.GetSize())}
@@ -412,7 +405,6 @@ void CompactIndex(examples::Segments& segments) {
 }
 
 int BasicMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
   irs::Runtime runtime;
 
   {
@@ -420,9 +412,9 @@ int BasicMain() {
     auto tokenizer = irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{},
       {.input = duckdb::LogicalTypeId::VARCHAR,
-       .cache = Db().GetSharedObjectCache()});
+       .cache = runtime.SharedObjects()});
 
-    examples::Segments segments{Db(), "memory://basic"};
+    examples::Segments segments{"memory://basic"};
 
     BuildIndex(segments);
 

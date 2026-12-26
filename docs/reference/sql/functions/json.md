@@ -3,7 +3,8 @@ redirect_from:
     - /docs/data_import_and_export/json/creating_json
     - /docs/data_import_and_export/json/json_functions
     - /docs/data_import_and_export/json/sql_to_and_from_json
-title: JSON functions
+title: "JSON functions: extract, build, export JSON"
+sidebar_label: JSON functions
 description: Read values out of JSON, build JSON from SQL values and rows, turn JSON into rows or nested types, and write query results as JSON files.
 sidebar_position: 14
 split: headings
@@ -25,7 +26,7 @@ The `->` and `->>` operators read one member of a `JSON` value. Give them a memb
 | `json_extract_string(json, key_or_index)` |                          | `->>`    | Like `->`, with the result as `VARCHAR`. |
 | `json_value(json, path)`                  |                          |          | The scalar at a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901) or JSONPath (`$.…`) `path`, or `NULL` when the value there is an array or object. |
 
-The `->` operator binds loosely, because it also writes [lambda functions](./lists-and-arrays.md). Put `->` in parentheses when it is part of a larger expression, such as a comparison with `=`:
+`->` and `->>` apply before a comparison, `IN` or `IS NULL`, and after a cast (see [operator precedence](../expressions/operators.md#operator-precedence)). A comparison with the extracted value needs no parentheses, a cast of it does:
 
 <SqlLogicTest id="reference/sql/functions/json/example_001" />
 
@@ -87,6 +88,8 @@ A `LIST` of keys reads all of them in one call, which is faster and takes less m
 
 These scalar functions describe a JSON value. Every function except `json_valid(json)` fails on invalid JSON.
 
+When a comparison in `json_contains` or `json_merge_patch_diff` exceeds the available stack, the query fails with `stack depth limit exceeded`. You can continue using the same session.
+
 A function that takes a path reads only the keys along that path. It returns the value found there as written, minus the white space outside strings: a number keeps its text, so `1.50` stays `1.50`. An error elsewhere in the document, or inside the returned value, is not reported. Wildcards and `..` return their matches in the order of the document. After `SET json_strict_paths = true`, the function checks the whole document first:
 
 <SqlLogicTest id="reference/sql/functions/json/example_056" />
@@ -127,7 +130,7 @@ More examples, on a table with one document:
 
 <SqlLogicTest id="reference/sql/functions/json/example_022" />
 
-The dot syntax of `STRUCT` values doesn't read the members of a `JSON` value: it returns `NULL`. Use `->` or `->>` instead:
+The dot syntax of `STRUCT` values reads the members of a `JSON` value too, with the same result as `->`:
 
 <SqlLogicTest id="reference/sql/functions/json/example_023" />
 
@@ -202,7 +205,7 @@ PostgreSQL also accepts `to_json(orders.*)`, which fails in SereneDB with `STAR 
 
 <SqlLogicTest id="reference/sql/functions/json/json_object" />
 
-To leave out the keys without a value, pass the result to `json_strip_nulls`.
+To leave out the keys without a value, pass the result to `json_strip_nulls`. It keeps the nulls of an array. With `true` as its second argument it leaves those out too: `json_strip_nulls('[1, null]'::JSON, true)` is `[1]`.
 
 Each key is text. Cast a key of another type, which PostgreSQL's `json_build_object` converts by itself:
 

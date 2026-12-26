@@ -33,12 +33,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
@@ -51,9 +49,9 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
-#include "utf8proc_wrapper.hpp"
 
 namespace bench_regexp {
 
@@ -151,7 +149,6 @@ class FieldList {
     }
 
     bool operator==(const Iterator& rhs) const { return _it == rhs._it; }
-    bool operator!=(const Iterator& rhs) const { return _it != rhs._it; }
 
     difference_type operator-(const Iterator& rhs) const {
       return _it - rhs._it;
@@ -202,8 +199,7 @@ class EuroparlBodyTemplate {
 };
 
 // Splits a UTF-8 byte range on a delimiter rune, yielding string columns.
-// Copied from tests/iresearch/index/doc_generator.cpp; iterates
-// codepoints via duckdb's utf8proc wrapper.
+// Copied from tests/iresearch/index/doc_generator.cpp.
 template<typename OctetIterator>
 class BreakIterator {
  public:
@@ -223,7 +219,6 @@ class BreakIterator {
   bool operator==(const BreakIterator& rhs) const {
     return _wbegin == rhs._wbegin && _wend == rhs._wend;
   }
-  bool operator!=(const BreakIterator& rhs) const { return !(*this == rhs); }
 
   bool Done() const { return _wbegin == _end; }
 
@@ -239,7 +234,7 @@ class BreakIterator {
     while (it != _end) {
       const OctetIterator prev = it;
       int sz = 0;
-      const auto cp = duckdb::Utf8Proc::UTF8ToCodepoint(
+      const auto cp = irs::utf8_utils::Utf8ToCodepoint(
         &*it, sz, static_cast<size_t>(std::distance(it, _end)));
       it += sz > 0 ? sz : 1;
       if (static_cast<uint32_t>(cp) == _delim) {
@@ -299,7 +294,7 @@ namespace {
 // Configuration
 
 constexpr std::string_view kEuroparlFallbackPath =
-  "resources/tests/iresearch/europarl.subset.big.txt";
+  "tests/resources/iresearch/europarl.subset.big.txt";
 
 using bench_regexp::kFieldId;
 
@@ -341,10 +336,7 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = tmp_root.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{tmp_root.string()};
 
   tests::IndexOptions options;
   auto writer = dir.Session(std::move(options));
@@ -483,7 +475,7 @@ void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
       if (!plan) {
         continue;
       }
-      per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      per_iter += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
     benchmark::DoNotOptimize(per_iter);
   }

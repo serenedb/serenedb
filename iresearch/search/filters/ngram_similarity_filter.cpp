@@ -73,11 +73,13 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   }
 
   state.metas.reserve(terms_count);
+  state.positions.reserve(terms_count);
 
   size_t term_idx = 0;
   auto term = field->iterator();
   for (const auto& ngram : ngrams) {
     if (term->seek(ngram)) {
+      state.positions.emplace_back(term->positions());
       const auto& meta = state.metas.emplace_back(term->cookie());
       if (ngram_collector) {
         ngram_collector->Term(ctx.thread, term_idx).Collect(meta);
@@ -96,7 +98,7 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
 
   if (state.metas.size() == 1) {
     return MakeTermQuery(segment, field, state.metas.front(), ctx.boost * boost,
-                         ctx.Record());
+                         ctx.Record(), false, state.positions.front());
   }
 
   auto query = std::make_unique<NGramSimilarityQuery>(

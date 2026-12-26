@@ -1,62 +1,57 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_insert.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/planner/logical_operator.hpp"
+#include <memory>
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/index_vector.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
+#include "iresearch/parser/parsed_data/write_info.hpp"
+#include "iresearch/planner/operator/logical_write.hpp"
+#include "search/conflict_target.hpp"
 
 namespace duckdb {
-struct CreateInfo;
-class TableCatalogEntry;
 
-class Index;
+class LogicalInsert final : public LogicalWrite {
+ public:
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_INSERT;
 
-//! LogicalInsert represents an insertion of data into a base table
-class LogicalInsert : public LogicalOperator {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_INSERT;
+  LogicalInsert(sdb::catalog::Relation relation,
+                std::shared_ptr<const sdb::catalog::RunScope> scope,
+                TableIndex table_index)
+    : LogicalWrite{TYPE, std::move(relation), std::move(scope), table_index} {}
 
-public:
-	LogicalInsert(TableCatalogEntry &table, TableIndex table_index);
+  std::vector<ColumnBinding> GetColumnBindings() final;
 
-	std::vector<std::vector<std::unique_ptr<Expression>>> insert_values;
-	//! The expected types for the INSERT statement (obtained from the column types)
-	std::vector<LogicalType> expected_types;
-	//! The base table to insert into
-	TableCatalogEntry &table;
-	TableIndex table_index;
-	//! if returning option is used, return actual chunk to projection
-	bool return_chunk;
-	//! The default statements used by the table
-	std::vector<std::unique_ptr<Expression>> bound_defaults;
-	//! The constraints used by the table
-	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
-	OnConflictAction action_type = OnConflictAction::THROW;
-	irs::containers::NodeHashSet<column_t> on_conflict_filter;
-	std::vector<PhysicalIndex> set_columns;
-	bool replace_in_place = false;
+  OnConflictAction action_type = OnConflictAction::THROW;
+  bool replace_in_place = false;
+  sdb::search::ConflictTarget conflict_target;
+  std::vector<PhysicalIndex> set_columns;
+  std::vector<PhysicalIndex> columns;
+  std::vector<column_t> returning_virtual_columns;
+  std::shared_ptr<const OnConflictInfo> on_conflict;
 
-public:
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-
-protected:
-	std::vector<ColumnBinding> GetColumnBindings() override;
-	void ResolveTypes() override;
-
-	idx_t EstimateCardinality(ClientContext &context) override;
-	std::vector<TableIndex> GetTableIndex() const override;
-	std::string GetName() const override;
-
-private:
-	LogicalInsert(ClientContext &context, const std::unique_ptr<CreateInfo> table_info);
+ protected:
+  void ResolveTypes() final;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

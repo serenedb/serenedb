@@ -25,6 +25,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <bit>
+#include <concepts>
 #include <optional>
 #include <type_traits>
 
@@ -33,6 +34,33 @@
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
+
+IRS_FORCE_INLINE inline uint64_t LoadPartial64(const uint8_t* in,
+                                               size_t size) noexcept {
+  if (size >= 4) {
+    const uint64_t low = absl::little_endian::Load32(in);
+    const uint64_t high = absl::little_endian::Load32(in + size - 4);
+    return low | (high << (8 * (size - 4)));
+  }
+  if (size == 0) {
+    return 0;
+  }
+  return uint64_t{in[0]} | (uint64_t{in[size / 2]} << (8 * (size / 2))) |
+         (uint64_t{in[size - 1]} << (8 * (size - 1)));
+}
+
+template<typename Combine, std::same_as<uint8_t>... Bytes>
+IRS_FORCE_INLINE uint64_t CountSetBits(size_t size, Combine&& combine,
+                                       const Bytes*... bytes) noexcept {
+  constexpr size_t kStep = sizeof(uint64_t);
+  uint64_t total = 0;
+  size_t at = 0;
+  for (; at + kStep <= size; at += kStep) {
+    total += std::popcount(combine(absl::little_endian::Load64(bytes + at)...));
+  }
+  return total +
+         std::popcount(combine(LoadPartial64(bytes + at, size - at)...));
+}
 
 template<typename T, size_t N = sizeof(T)>
 struct bytes_io;

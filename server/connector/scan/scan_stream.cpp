@@ -26,9 +26,9 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/column_id.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/column_id.hpp"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -112,7 +112,7 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g,
   uint64_t row = 0;
   auto position = g.segments[l.unit.seg].first_row;
   for (duckdb::idx_t i = 0; i != n; ++i) {
-    const uint64_t next = docs[i] - irs::doc_limits::min();
+    const uint64_t next = docs[i];
     position += next - row - DeletedRows(segment, row, next);
     row = next;
     if (g.sampling.KeepsRow(position)) {
@@ -165,10 +165,9 @@ void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
         ? std::min<uint64_t>(
             l.stop_row, (row / STANDARD_VECTOR_SIZE + 1) * STANDARD_VECTOR_SIZE)
         : l.stop_row;
-    const auto width =
-      static_cast<irs::doc_id_t>(std::min<uint64_t>(span, end - row));
-    const auto min = irs::doc_limits::min() + static_cast<irs::doc_id_t>(row);
-    const auto max = min + width;
+    const uint32_t width = std::min<uint64_t>(span, end - row);
+    const irs::doc_id_t min = row;
+    const irs::doc_id_t max = min + width;
     auto n = [&] {
       if constexpr (Scored) {
         return l.root->Run(min, max, batcher.WindowHead(), batcher.ScoreHead());

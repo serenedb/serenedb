@@ -9,7 +9,7 @@ foreach(lang C CXX)
     )
 endforeach()
 
-sdb_update_module(sqllogictest-rs stringzilla)
+sdb_update_module(sqllogictest-rs)
 
 ################################################################################
 ## JEMALLOC
@@ -61,6 +61,7 @@ sdb_add_module(fast_float)
 set(SIMDJSON_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 set(SIMDJSON_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 set(SIMDJSON_DEVELOPMENT_CHECKS ${SDB_DEV} CACHE BOOL "" FORCE)
+set(SIMDJSON_HAS_BIT_HEADER ON)
 sdb_add_module(simdjson)
 
 ################################################################################
@@ -211,14 +212,6 @@ if(SDB_GTEST)
 endif()
 
 ################################################################################
-### tcmalloc library
-################################################################################
-
-if(SDB_ALLOC STREQUAL "TC")
-    sdb_add_module(tcmalloc)
-endif()
-
-################################################################################
 ### googletest library
 ################################################################################
 
@@ -233,14 +226,11 @@ sdb_add_module(googletest NO_WARNINGS)
 set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
+set(HAVE_STD_REGEX ON)
+set(HAVE_GNU_POSIX_REGEX OFF)
+set(HAVE_POSIX_REGEX ON)
+set(HAVE_STEADY_CLOCK ON)
 sdb_add_module(benchmark)
-
-################################################################################
-### fastText library
-################################################################################
-
-# TODO(mbkkt) make it submodule
-add_subdirectory(fastText)
 
 ################################################################################
 ### BLAS
@@ -256,6 +246,7 @@ set(NO_AFFINITY 1 CACHE BOOL "" FORCE)
 set(NO_LAPACK 0 CACHE BOOL "" FORCE)
 set(C_LAPACK 1 CACHE BOOL "" FORCE)
 set(BUILD_SINGLE 1 CACHE BOOL "" FORCE)
+set(BUILD_WITHOUT_LAPACKE 1 CACHE BOOL "" FORCE)
 set(NO_CBLAS 1 CACHE BOOL "" FORCE)
 set(CMAKE_Fortran_COMPILER NOTFOUND CACHE FILEPATH "" FORCE)
 if(SDB_SANITIZE MATCHES "^Memory")
@@ -293,23 +284,6 @@ if(ARCH_AMD64 AND DYNAMIC_ARCH)
         target_compile_options(kernel_${_core} PRIVATE $<$<CONFIG:Debug>:-O2>)
     endforeach()
 endif()
-
-################################################################################
-### pcg, header-only
-################################################################################
-add_library(pcg INTERFACE)
-target_include_directories(pcg INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/pcg)
-
-################################################################################
-### faiss library
-################################################################################
-set(FAISS_OPT_LEVEL "dd")
-set(FAISS_ENABLE_GPU OFF CACHE BOOL "" FORCE)
-set(FAISS_ENABLE_PYTHON OFF CACHE BOOL "" FORCE)
-set(FAISS_ENABLE_EXTRAS OFF CACHE BOOL "" FORCE)
-sdb_add_module(faiss)
-set_property(TARGET faiss PROPERTY INTERFACE_COMPILE_OPTIONS "")
-target_link_libraries(faiss PUBLIC pcg)
 
 ################################################################################
 ## snowball stemmer
@@ -419,7 +393,7 @@ else()
 endif()
 set(ROARING_USE_CPM OFF CACHE BOOL "" FORCE)
 set(TEST_DATA_DIR tests/testdata/)
-set(BENCHMARK_DATA_DIR benchmarks/realdata/)
+set(BENCHMARK_DATA_DIR ../../tests/resources/croaring/realdata/)
 sdb_add_module(croaring COVERAGE)
 unset(TEST_DATA_DIR)
 unset(BENCHMARK_DATA_DIR)
@@ -477,17 +451,6 @@ target_include_directories(
     libcmark-gfm-extensions_static
     INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/cmark-gfm/extensions
 )
-
-################################################################################
-## libraries bundled with the DuckDB-derived code in iresearch/
-################################################################################
-
-add_subdirectory(fastpforlib)
-add_subdirectory(fsst)
-add_subdirectory(mbedtls)
-add_subdirectory(shapelib)
-add_subdirectory(skiplist)
-add_subdirectory(utf8proc)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at

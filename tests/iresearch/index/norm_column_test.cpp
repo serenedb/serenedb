@@ -43,10 +43,7 @@
 
 namespace {
 
-class NormColumnTest : public ::testing::Test {
- protected:
-  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
-};
+class NormColumnTest : public ::testing::Test {};
 
 bool HasNormFile(const tests::IndexDir& dir, std::string_view segment_name) {
   return dir.Has(irs::FileName(segment_name, irs::kNormExt));
@@ -64,7 +61,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
   std::vector<uint32_t> decoded;
   for (size_t r = 0; r < col.RegionCount(); ++r) {
     const auto& region = col.Region(r);
-    const auto first = region.first_doc - irs::doc_limits::min();
+    const auto first = region.first_doc;
     decoded.assign(region.end_doc - region.first_doc, 0);
     col.Decode(region.first_doc, decoded.size(), decoded.data());
     for (size_t i = 0; i < decoded.size(); ++i) {
@@ -72,9 +69,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
     }
   }
 
-  const auto doc = [](uint64_t row) {
-    return static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t row) -> irs::doc_id_t { return row; };
   auto reader = irs::MakePersistedNormReader(col);
   ASSERT_NE(nullptr, reader);
   for (uint64_t i = 0; i < expected.size(); ++i) {
@@ -82,17 +77,49 @@ void AssertNormReads(const irs::NormColumnReader& col,
   }
 
   std::array<irs::doc_id_t, irs::kPostingBlock> block_docs;
-  std::array<uint32_t, irs::kPostingBlock> block_values;
+  std::array<uint32_t, irs::PostingNorms::extent> block_values;
+  std::vector<irs::byte_type> bit_bytes;
+  const auto bits_of = [&] {
+    const auto origin = block_docs.front() & ~irs::doc_id_t{63};
+    const uint32_t count = (block_docs.back() - origin) / 64 + 1;
+    bit_bytes.assign(count * sizeof(uint64_t), 0);
+    for (const auto d : block_docs) {
+      const uint32_t bit = d - origin;
+      bit_bytes[bit / 8] |= static_cast<irs::byte_type>(1U << (bit % 8));
+    }
+    return irs::PostingBits{
+      .words = bit_bytes.data(), .count = count, .origin = origin};
+  };
+  const auto assert_block = [&](uint64_t first) {
+    reader->GetPostingBlock(block_docs, block_values, irs::doc_limits::kInvalid,
+                            {});
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      ASSERT_EQ(block_values[i], expected[block_docs[i]])
+        << "first=" << first << " i=" << i;
+    }
+    block_values.fill(0);
+    reader->GetPostingBlock(block_docs, block_values, irs::doc_limits::kInvalid,
+                            bits_of());
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      ASSERT_EQ(block_values[i], expected[block_docs[i]])
+        << "bits first=" << first << " i=" << i;
+    }
+  };
   for (uint64_t first = 0; first + block_docs.size() <= expected.size();
        first += 100) {
     for (size_t i = 0; i < block_docs.size(); ++i) {
       block_docs[i] = doc(first + i);
     }
-    reader->GetPostingBlock(block_docs, block_values,
-                            irs::doc_limits::invalid());
-    for (size_t i = 0; i < block_docs.size(); ++i) {
-      ASSERT_EQ(block_values[i], expected[first + i])
-        << "first=" << first << " i=" << i;
+    assert_block(first);
+  }
+  for (const uint64_t gap : {2, 3, 5}) {
+    for (uint64_t first = 0;
+         first + (block_docs.size() - 1) * gap < expected.size();
+         first += 700) {
+      for (size_t i = 0; i < block_docs.size(); ++i) {
+        block_docs[i] = doc(first + i * gap);
+      }
+      assert_block(first);
     }
   }
 
@@ -110,6 +137,33 @@ void AssertNormReads(const irs::NormColumnReader& col,
     }
   }
 
+  constexpr uint64_t kDense = 192;
+  constexpr uint64_t kStride = 5;
+  for (uint64_t first = 0;
+       first + kDense + (block_docs.size() - kDense) * kStride <=
+       expected.size();
+       first += 1000) {
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      block_docs[i] =
+        doc(first + (i < kDense ? i : kDense + (i - kDense) * kStride));
+    }
+    assert_block(first);
+  }
+
+  std::vector<irs::doc_id_t> run_docs(37);
+  std::vector<uint32_t> run_values(run_docs.size());
+  for (uint64_t first = 0; first + run_docs.size() <= expected.size();
+       first += 333) {
+    for (size_t i = 0; i < run_docs.size(); ++i) {
+      run_docs[i] = doc(first + i);
+    }
+    reader->Get(run_docs, run_values);
+    for (size_t i = 0; i < run_docs.size(); ++i) {
+      ASSERT_EQ(run_values[i], expected[first + i])
+        << "first=" << first << " i=" << i;
+    }
+  }
+
   std::vector<irs::doc_id_t> sparse_docs;
   for (uint64_t i = 0; i < expected.size(); ++i) {
     if (expected[i] > 255 || i % 97 == 0) {
@@ -119,8 +173,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
   std::vector<uint32_t> sparse_values(sparse_docs.size());
   reader->Get(sparse_docs, sparse_values);
   for (size_t i = 0; i < sparse_docs.size(); ++i) {
-    ASSERT_EQ(sparse_values[i],
-              expected[sparse_docs[i] - irs::doc_limits::min()])
+    ASSERT_EQ(sparse_values[i], expected[sparse_docs[i]])
       << "doc=" << sparse_docs[i];
   }
 }
@@ -129,7 +182,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
 
 TEST_F(NormColumnTest, Ctor) {
   // Fresh writer + fresh norm column => Id matches, RowCount == 0.
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     irs::SegmentNormsWriter w{dir.Tracker("ctor_seg")};
     auto& nw = w.Open(/*id=*/1, /*row_group_size=*/128);
@@ -152,7 +205,7 @@ TEST_F(NormColumnTest, Ctor) {
 TEST_F(NormColumnTest, FlushEmpty) {
   // --- (1) Rollback path on a norm-only writer ----------------------------
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       irs::SegmentNormsWriter w{dir.Tracker("flush_empty_rb")};
       auto& nw = w.Open(/*id=*/3, /*row_group_size=*/128);
@@ -168,10 +221,10 @@ TEST_F(NormColumnTest, FlushEmpty) {
   // exists, the typed column has one row, the norm column has one
   // implicit zero-padded row (NonZeroCount == 0, Sum == 0).
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     std::unique_ptr<irs::SegmentReader> index;
     {
-      irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
+      irs::ColWriter w{dir.Tracker("flush_empty_typed")};
       irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed")};
       norms.Open(/*id=*/3, /*row_group_size=*/128);
       auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BIGINT);
@@ -206,7 +259,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
 
   // (1) All zeros.
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 256;
     constexpr uint32_t kRowGroupSize = 64;  // 4 row groups
     irs::SegmentNormsWriter w{dir.Tracker("dup_zero")};
@@ -222,15 +275,13 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->NonZeroCount(), 0u);
     const auto reader = irs::MakePersistedNormReader(*col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
-      EXPECT_EQ(
-        reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())), 0u)
-        << "i=" << i;
+      EXPECT_EQ(reader->Get(i), 0u) << "i=" << i;
     }
   }
 
   // (2) All same non-zero value (matches the legacy test name's intent).
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 5000;
     constexpr uint32_t kRepeatedValue = 42;
     constexpr uint32_t kRowGroupSize = 1024;
@@ -247,10 +298,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->NonZeroCount(), kRowCount);
     const auto reader = irs::MakePersistedNormReader(*col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
-      EXPECT_EQ(
-        reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())),
-        kRepeatedValue)
-        << "i=" << i;
+      EXPECT_EQ(reader->Get(i), kRepeatedValue) << "i=" << i;
     }
     // Multi-row-group: with 1024 RG size + 5000 rows we expect 5 row groups.
     ASSERT_EQ(col->RegionCount(), 5u);
@@ -261,7 +309,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
   }
 
   {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 300;
     constexpr uint32_t kRepeatedValue = 7;
     constexpr uint32_t kRowGroupSize = 100;
@@ -299,7 +347,7 @@ TEST_F(NormColumnTest, RareLargeValues) {
   }
   expected[2058] = 255;
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("rare")};
   auto& nw = w.Open(9, kRowGroupSize);
   for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -330,7 +378,7 @@ TEST_F(NormColumnTest, RareLargeValuesEveryRowGroup) {
   }
 
   for (const uint32_t row_group_size : {512u, 4096u}) {
-    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     irs::SegmentNormsWriter w{dir.Tracker("rare_all")};
     auto& nw = w.Open(9, row_group_size);
     for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -360,7 +408,7 @@ TEST_F(NormColumnTest, CrowdedBucketOverflows) {
   }
   expected[kRowCount - 1] = 1u << 31;
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("crowded")};
   auto& nw = w.Open(9, kRowCount);
   for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -391,7 +439,7 @@ TEST_F(NormColumnTest, WideRegions) {
     expected[i] = static_cast<uint32_t>(i % 3 == 0 ? 100000 + i : i);
   }
 
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("wide")};
   auto& nw = w.Open(9, 2048);
   for (uint64_t i = 0; i < kRowCount; ++i) {
@@ -411,7 +459,7 @@ TEST_F(NormColumnTest, WideRegions) {
 
 TEST_F(NormColumnTest, StreamedColumnsWithoutRegionsPadToTheSegment) {
   constexpr uint64_t kRowCount = 100;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("padded")};
   w.Stream(9);
   auto written = w.Commit(kRowCount);
@@ -434,7 +482,7 @@ TEST_F(NormColumnTest, StreamedRegions) {
   };
   constexpr uint64_t kRowCount = 7000;
   std::vector<uint32_t> expected;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::unique_ptr<irs::SegmentReader> index;
   {
     irs::SegmentNormsWriter w{dir.Tracker("streamed")};
@@ -483,7 +531,7 @@ TEST_F(NormColumnTest, AnInOrderSortedFlushPadsOneRowGroupAtATime) {
 #else
   constexpr uint64_t kRowCount = uint64_t{1} << 18;
   constexpr uint32_t kRowGroup = 8192;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::unique_ptr<irs::SegmentReader> index;
   {
     irs::SegmentNormsWriter w{dir.Tracker("in_order")};
@@ -508,7 +556,7 @@ TEST_F(NormColumnTest, StagedNormsCountEverythingTheirValuesHold) {
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
 #else
   constexpr uint64_t kRowCount = 3000;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   irs::SegmentNormsWriter w{dir.Tracker("staged")};
   w.SetDeferred(true);
   auto& nw = w.Open(9, 8192);
@@ -548,10 +596,9 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   const auto file = tests::OpenBytes(bytes);
   const irs::NormColumnReader column{1, meta, file.get()};
   const auto reader = irs::MakePersistedNormReader(column);
-  EXPECT_EQ(reader->Get(irs::doc_limits::min() + 1), 2u);
-  EXPECT_ANY_THROW(reader->Get(irs::doc_limits::min()));
-  std::array<irs::doc_id_t, 2> docs{irs::doc_limits::min() + 1,
-                                    irs::doc_limits::min() + kWideEvery};
+  EXPECT_EQ(reader->Get(1), 2u);
+  EXPECT_ANY_THROW(reader->Get(irs::doc_limits::kMin));
+  std::array<irs::doc_id_t, 2> docs{1, kWideEvery};
   std::array<uint32_t, 2> values{};
   EXPECT_ANY_THROW(reader->Get(docs, values));
 }

@@ -18,14 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_bootstrap.h"
+#include "docs/docs_bootstrap.hpp"
 
 #include <cstdint>
 #include <cstring>
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
@@ -33,7 +32,7 @@
 #include <string_view>
 #include <vector>
 
-#include "docs/builder/docs_loader.h"
+#include "docs/builder/docs_loader.hpp"
 
 namespace sdb::docs {
 namespace {
@@ -64,9 +63,9 @@ bool BuildDocsIndex(const std::filesystem::path& corpus,
                     const std::filesystem::path& image) {
   std::string data;
   try {
-    data = irs::ReadWhole<std::string>(
-      duckdb::QueryContext{}, irs::Runtime::Get().Db().GetInternalFileSystem(),
-      corpus.string());
+    data = irs::ReadWhole<std::string>(duckdb::QueryContext{},
+                                       irs::Runtime::Get().InternalFiles(),
+                                       corpus.string());
   } catch (const std::exception& e) {
     SDB_ERROR(STARTUP, "cannot read the docs corpus '", corpus.string(),
               "': ", duckdb::ErrorData{e}.RawMessage());

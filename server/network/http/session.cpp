@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/session.h"
+#include "network/http/session.hpp"
 
 namespace sdb::network {
 
@@ -274,12 +274,14 @@ yaclib::Task<> HttpSession::Serve() {
         auto refused = http::HttpStatus::None;
         if (_login) {
           const auto authorization = request.Header(HttpHeader::Authorization);
-          const auto digest = Sha256(authorization);
+          irs::Sha256 hash;
+          hash.Update(authorization);
+          const auto digest = hash.Finish();
           if (!KnownLogin(digest)) {
-            const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
-            auto login = co_await http::Authenticate(
-              _credentials, authorization, _anonymous_role, _peer,
-              DatabaseName(), _host, *this);
+            pg::LoginMark mark;
+            auto login =
+              co_await http::Authenticate(authorization, _anonymous_role, _peer,
+                                          DatabaseName(), _host, *this);
             refused = login.status;
             if (refused == http::HttpStatus::None) {
               if (_conn && login.context == _identity) {
@@ -287,9 +289,10 @@ yaclib::Task<> HttpSession::Serve() {
               } else if (_conn) {
                 ReleaseConnection();
               }
+              mark.Keep(login.context.role);
+              _login_mark = std::move(mark);
               _authorization_digest = digest;
               _identity = std::move(login.context);
-              _login_auth_epoch = auth_epoch;
               _login_valid_until = login.valid_until;
             }
           }

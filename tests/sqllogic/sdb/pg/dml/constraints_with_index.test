@@ -1,8 +1,5 @@
 # Constraints, generated columns, and ON CONFLICT on a table that ALSO carries
 # an inverted index, so every write drives the commit-time search-index sink.
-# NOT NULL / CHECK error texts embed the per-test random database name, so only
-# that leading component is masked with <slt:ignore>; the rest is the user's own
-# relation, column and CHECK body, which the rows are stored under.
 
 
 statement ok
@@ -29,13 +26,15 @@ INSERT INTO cwi_con VALUES (1, 'valid row', 5);
 statement error
 INSERT INTO cwi_con VALUES (2, NULL, 5);
 ----
-db error: ERROR: NOT NULL constraint failed: cwi_con.body
+db error: ERROR: null value in column "body" of relation "cwi_con" violates not-null constraint
+DETAIL: Failing row contains (2, null, 5).
 
 
 statement error
 INSERT INTO cwi_con VALUES (3, 'bad check', -1);
 ----
-db error: ERROR: CHECK constraint failed on table "cwi_con" with expression CHECK((n > 0))
+db error: ERROR: new row for relation "cwi_con" violates check constraint "cwi_con_n_check"
+DETAIL: Failing row contains (3, bad check, -1).
 
 
 # Only the valid row is indexed; the two rejected rows never reached it.
@@ -57,8 +56,7 @@ statement ok
 DROP TABLE cwi_con;
 
 
-# --- CHECK referencing a function is bound facade-side (engine-supplied) and
-# has no parsed counterpart on the store table, yet is enforced on insert ---
+# --- CHECK that calls a function ---
 
 
 statement ok
@@ -76,7 +74,8 @@ INSERT INTO cwi_fncheck VALUES (1, 'okay');
 statement error
 INSERT INTO cwi_fncheck VALUES (2, 'no');
 ----
-db error: ERROR: CHECK constraint failed on table <slt:ignore>
+db error: ERROR: new row for relation "cwi_fncheck" violates check constraint "cwi_fncheck_body_check"
+DETAIL: Failing row contains (2, no).
 
 
 statement ok

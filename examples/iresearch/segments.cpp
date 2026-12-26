@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "segments.h"
+#include "segments.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <functional>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
 #include <string>
 #include <utility>
 
 namespace examples {
 
-Segments::Segments(duckdb::DatabaseInstance& db, std::string_view root)
+Segments::Segments(std::string_view root)
   : _directory{std::make_shared<const irs::SegmentDirectory>(
-      db, duckdb::FileSystem::GetFileSystem(db), std::string{root},
+      irs::Runtime::Get().Files(), std::string{root},
       std::make_shared<irs::ReleasedSegments>(),
       std::make_shared<irs::HnswBases>(), false)},
     _fields{std::make_shared<const irs::FunctionFieldOptions>(
@@ -75,7 +75,7 @@ void Segments::Remove(const irs::DocRemoval& removal) {
     if (it->deleted) {
       deleted.Merge(*it->deleted);
     }
-    if (deleted.Count() >= it->segment->Docs()) {
+    if (deleted.Count() >= static_cast<size_t>(it->segment->Docs())) {
       _segments.erase(it);
       continue;
     }
@@ -101,7 +101,7 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   }
   irs::MergeWriter merger{_directory, {.field_options = _fields.get()}};
   merger.Reset(sources);
-  duckdb::Connection connection{_directory->Db()};
+  duckdb::Connection connection;
   auto segment = merger.Flush(*connection.context, irs::NextSegmentId(*_ids));
   if (!segment) {
     return 0;

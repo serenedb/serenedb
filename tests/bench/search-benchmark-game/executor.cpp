@@ -18,8 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "executor.h"
+#include "executor.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
 
@@ -27,6 +28,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/common/allocator.hpp>
@@ -48,12 +50,14 @@
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
 
-#include "index_builder.h"
-#include "server/utils/wyhash.h"
+#include "index_builder.hpp"
+#include "line_source.hpp"
+#include "server/utils/wyhash.hpp"
 #include "test_resources.hpp"
 
 namespace bench {
@@ -86,14 +90,14 @@ bool StripSuffix(std::string_view& name, std::string_view suffix) {
 
 }  // namespace
 
-tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root) {
+tests::Reader OpenIndex(std::string_view root) {
+  auto& fs = irs::Runtime::Get().Files();
   const auto text = irs::ReadWhole<std::string>(
     duckdb::QueryContext{}, fs, fs.JoinPath(root, kSegmentListFile));
   std::vector<irs::WrittenSegment> segments;
   for (auto& segment :
        irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
-                              db, fs, std::string{root}, nullptr,
+                              fs, std::string{root}, nullptr,
                               std::make_shared<irs::HnswBases>(), false),
                             text)) {
     segments.push_back({.segment = std::move(segment)});
@@ -152,15 +156,81 @@ Executor::Executor(std::string_view path)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
-    _reader{OpenIndex(
-      ::irs::Runtime::Get().Db(),
-      duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)} {}
+    _reader{OpenIndex(path)} {
+  LoadSeeds();
+}
 
 Executor::Executor(tests::Reader reader)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
-    _reader{std::move(reader)} {}
+    _reader{std::move(reader)} {
+  LoadSeeds();
+}
+
+void Executor::LoadSeeds() {
+  const char* mode = std::getenv("IRS_SEEDING");
+  const std::string_view seeding = mode ? mode : "on";
+  if (seeding == "on") {
+    return;
+  }
+  if (seeding == "off") {
+    _seeding = false;
+    return;
+  }
+  if (seeding != "read" && seeding != "write") {
+    throw std::runtime_error{"IRS_SEEDING is on, off, read or write"};
+  }
+  const char* path = std::getenv("IRS_SEEDING_FILE");
+  if (!path) {
+    throw std::runtime_error{
+      "IRS_SEEDING=read and write need IRS_SEEDING_FILE"};
+  }
+  if (seeding == "write") {
+    _seed_out = std::fopen(path, "a");
+    if (!_seed_out) {
+      throw std::runtime_error{"cannot open IRS_SEEDING_FILE"};
+    }
+    return;
+  }
+  LineSource input{path};
+  if (!input.Ok()) {
+    throw std::runtime_error{"cannot open IRS_SEEDING_FILE"};
+  }
+  for (std::string_view line; input.Next(line);) {
+    const auto score_at = line.rfind('\t');
+    irs::score_t score = 0;
+    if (score_at == std::string_view::npos ||
+        fast_float::from_chars(line.data() + score_at + 1,
+                               line.data() + line.size(), score)
+            .ec != std::errc{}) {
+      throw std::runtime_error{"IRS_SEEDING_FILE has a line without a score"};
+    }
+    _seeds[line.substr(0, score_at)] = score;
+  }
+}
+
+irs::score_t Executor::SeedOf(size_t k, std::string_view query) const {
+  if (_seeds.empty()) {
+    return std::numeric_limits<irs::score_t>::lowest();
+  }
+  const auto it = _seeds.find(absl::StrCat(k, "\t", query));
+  return it == _seeds.end() ? std::numeric_limits<irs::score_t>::lowest()
+                            : it->second - std::abs(it->second) * 0x1p-20f;
+}
+
+void Executor::RecordSeed(size_t k, std::string_view query,
+                          size_t count) const {
+  if (!_seed_out || count < k) {
+    return;
+  }
+  auto kth = std::numeric_limits<irs::score_t>::max();
+  for (const auto& hit : _results) {
+    kth = std::min(kth, hit.score);
+  }
+  absl::FPrintF(_seed_out, "%d\t%s\t%.9g\n", k, query, kth);
+  std::fflush(_seed_out);
+}
 
 size_t Executor::ExecuteTopK(size_t k, std::string_view query) {
   ResetResults(k);
@@ -170,8 +240,10 @@ size_t Executor::ExecuteTopK(size_t k, std::string_view query) {
     return 0;
   }
   auto count =
-    irs::ExecuteTopK(_reader, *filter, *_scorer, k, true, std::span{_results});
+    irs::ExecuteTopK(_reader, *filter, *_scorer, k, true, std::span{_results},
+                     SeedOf(k, query), _seeding);
   _result_count = std::min<size_t>(k, count);
+  RecordSeed(k, query, count);
   return count;
 }
 
@@ -211,7 +283,7 @@ size_t Executor::ExecuteCount(std::string_view query) {
     if (!plan) {
       throw std::runtime_error{"no count plan for this query"};
     }
-    count += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+    count += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
   }
   return count;
 }
@@ -239,9 +311,8 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
     if (!plan) {
       throw std::runtime_error{"no docs plan for this query"};
     }
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kEmitWindow) {
+    const irs::doc_id_t end = segment.Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n = plan->Run(min, max, _emit_docs.data());
       if (n == 0) {
@@ -291,9 +362,8 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
     if (!plan) {
       throw std::runtime_error{"no scored plan for this query"};
     }
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kEmitWindow) {
+    const irs::doc_id_t end = segment.Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n =
         plan->Run(min, max, _emit_docs.data(), _emit_scores.data());

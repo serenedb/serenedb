@@ -194,7 +194,7 @@ struct Data {
   std::vector<bstring> keys;
   std::vector<irs::doc_id_t> docs;
   std::vector<uint32_t> starts;
-  irs::doc_id_t doc_count = 0;
+  uint32_t doc_count = 0;
   std::vector<bstring> hits;
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
@@ -218,8 +218,7 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
@@ -241,12 +240,11 @@ void Write(Data& data) {
 }
 
 void Open(Data& data) {
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
     *data.fields->Fields(1).front());
 }
@@ -254,14 +252,14 @@ void Open(Data& data) {
 void SingleDocs(Data& data, std::mt19937_64& rng) {
   const size_t terms = data.keys.size();
   data.docs.resize(terms);
-  std::iota(data.docs.begin(), data.docs.end(), irs::doc_limits::min());
+  std::iota(data.docs.begin(), data.docs.end(), irs::doc_limits::kMin);
   const auto shape = data.variant.shape;
   if (shape == Shape::Random || shape == Shape::TimestampsShuffled) {
     absl::c_shuffle(data.docs, rng);
   }
   data.starts.resize(terms + 1);
   std::iota(data.starts.begin(), data.starts.end(), uint32_t{0});
-  data.doc_count = static_cast<irs::doc_id_t>(terms);
+  data.doc_count = terms;
 }
 
 void ListDocs(Data& data, std::mt19937_64& rng) {
@@ -280,7 +278,7 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
   while (next != terms && active.size() != kListWindow) {
     active.push_back(next++);
   }
-  irs::doc_id_t doc = irs::doc_limits::min();
+  irs::doc_id_t doc = irs::doc_limits::kMin;
   for (; !active.empty(); ++doc) {
     const size_t slot = rng() % active.size();
     const uint32_t term = active[slot];
@@ -295,11 +293,12 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
       active.pop_back();
     }
   }
-  data.doc_count = doc - 1;
+  data.doc_count = doc;
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(Variant variant) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->variant == variant) {
     return *gData;
   }
@@ -398,7 +397,7 @@ void Probes(benchmark::State& state, size_t count, Probe&& probe) {
 uint64_t SumDocs(const Data& data, const irs::PostingMeta& meta) {
   uint64_t sum = 0;
   data.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
-    sum += doc;
+    sum += static_cast<uint32_t>(doc);
     return true;
   });
   return sum;
@@ -468,7 +467,9 @@ void LookupBatch(benchmark::State& state, Variant variant) {
     uint64_t sum = 0;
     data.field->LookupBatch(
       batch.size(), [&](size_t i) { return bytes_view{batch[i]}; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(
@@ -668,6 +669,8 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gData.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

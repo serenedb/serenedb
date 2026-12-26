@@ -1,25 +1,14 @@
-CommentStatement <- 'COMMENT' 'ON' CommentOnType CommentTarget 'IS' CommentValue
-CommentRoutineStatement <- 'COMMENT' 'ON' GrantRoutineKind RoutineSignature 'IS' CommentValue
-
-CommentTarget <- DottedIdentifier / CommentStringLiteralIdentifier
-CommentStringLiteralIdentifier <- StringLiteralIdentifier
-
-CommentOnType <-    CommentTable / CommentSequence / CommentMacroTable / CommentMacro /
-                    CommentView / CommentDatabase / CommentIndex / CommentSchema / CommentType / CommentDomain /
-                    CommentColumn / CommentRole
-
-CommentTable <- 'TABLE'
-CommentSequence <- 'SEQUENCE'
-CommentMacroTable <- 'MACRO' 'TABLE'
-CommentMacro <- 'MACRO'
-CommentView <- 'VIEW'
-CommentDatabase <- 'DATABASE'
-CommentIndex <- 'INDEX'
-CommentSchema <- 'SCHEMA'
-CommentType <- 'TYPE'
-CommentDomain <- 'DOMAIN'
-CommentColumn <- 'COLUMN'
-CommentRole <- 'ROLE'
+CommentStatement <- 'COMMENT' 'ON' CommentTarget 'IS' CommentValue
+CommentTarget <- CommentRoutine / CommentColumn / CommentDomainConstraint / CommentConstraint / CommentTrigger / CommentPlace / CommentNamed
+CommentRoutine <- RoutineKind RoutineSignature
+CommentColumn <- 'COLUMN' DottedIdentifier
+CommentDomainConstraint <- 'CONSTRAINT' ColId 'ON' 'DOMAIN' QualifiedName
+CommentConstraint <- 'CONSTRAINT' ColId 'ON' QualifiedName
+CommentTrigger <- 'TRIGGER' ColId 'ON' QualifiedName
+CommentPlace <- CommentPlaceType PlaceName
+CommentPlaceType <- 'DATABASE' / 'ROLE' / 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
+CommentNamed <- CommentNamedType QualifiedName
+CommentNamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('MACRO' 'TABLE') / 'MACRO' / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'INDEX' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 
 CommentValue <- NullLiteral / StringLiteralValue
 StringLiteralValue <- StringLiteral

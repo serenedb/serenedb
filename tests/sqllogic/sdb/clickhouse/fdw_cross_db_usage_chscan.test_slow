@@ -1,18 +1,11 @@
 control substitution on
 
-# Cross-database USAGE enforcement on a FOREIGN SERVER. A server is a database
-# child, but its live attachment alias is instance-global -- so a session in a
-# DIFFERENT database resolves the foreign catalog by name and can scan it. USAGE
-# must be enforced there too. The bug: the query-time check resolved the server
-# scoped to the CALLER's current database (GetForeignServer(ctx.GetDatabaseId(),
-# alias)); for a reference from another database that returned null and the gate
-# was SILENTLY SKIPPED -> any role could read the shared server's data from a
-# second database (PUBLIC has CONNECT on every database by default). The fix
-# resolves the server across ALL databases (names are globally unique). This
-# test pins that: same-database and cross-database denials/grants must match.
+# Cross-database USAGE enforcement on a FOREIGN SERVER. A server belongs to the
+# instance, so a session in any database finds it by name. USAGE must be enforced
+# in each of them (PUBLIC has CONNECT on every database by default): the denials
+# and grants are the same in the database it was created from and in another one.
 #
-# Needs a live ClickHouse (the _chscan suffix launches one); a server is eagerly
-# attached at CREATE, so a permitted CREATE actually connects. Unique names
+# Needs a live ClickHouse (the _chscan suffix launches one). Unique names
 # (xdb_*) -- tests run in parallel against one serened. Multi-line `statement
 # error` bodies end on TWO blank lines, else they swallow the rest of the file.
 
@@ -30,7 +23,7 @@ DROP ROLE IF EXISTS xdb_user;
 statement ok
 CREATE ROLE xdb_user LOGIN PASSWORD 'xdb_pw';
 
-# The server lives in the DEFAULT test database.
+# The server is created from the DEFAULT test database.
 statement ok
 CREATE SERVER xdb_srv FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest');
@@ -39,9 +32,8 @@ CREATE SERVER xdb_srv FOREIGN DATA WRAPPER clickhouse_fdw
 statement ok
 CREATE DATABASE xdb_other;
 
-# The foreign catalog is instance-global: the superuser, connected to the OTHER
-# database, still resolves xdb_srv and scans it (proving cross-database
-# references reach the scan, hence the enforcement path). Superuser is exempt.
+# The superuser, connected to the OTHER database, finds xdb_srv and scans it.
+# Superuser is exempt.
 connection c_su_other database=xdb_other
 query
 SELECT count(*) AS n FROM xdb_srv.chtest.vedernikoff;
@@ -50,21 +42,19 @@ n
 6
 
 # The non-superuser, connected to the OTHER database, has no USAGE on xdb_srv.
-# This is the bypass: the pre-fix per-database resolve found nothing here and
-# skipped the check, leaking rows. The global resolve now denies.
 connection c_user_other user=xdb_user password=xdb_pw database=xdb_other
 statement error
 SELECT count(*) FROM xdb_srv.chtest.vedernikoff;
 ----
-db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist because schema "xdb_srv<slt:ignore>
+db error: ERROR: relation "xdb_srv.chtest.vedernikoff" does not exist<slt:ignore>
 
 
-# Same denial in the server's OWN database (behaviour was already correct here).
+# Same denial in the database that it was created from.
 connection c_user_home user=xdb_user password=xdb_pw
 statement error
 SELECT count(*) FROM xdb_srv.chtest.vedernikoff;
 ----
-db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist because schema "xdb_srv<slt:ignore>
+db error: ERROR: relation "xdb_srv.chtest.vedernikoff" does not exist<slt:ignore>
 
 
 # GRANT USAGE lets both the cross-database and home sessions through.
@@ -95,14 +85,14 @@ connection c_user_other user=xdb_user password=xdb_pw database=xdb_other
 statement error
 SELECT count(*) FROM xdb_srv.chtest.vedernikoff;
 ----
-db error: ERROR: Table with name "xdb_srv.chtest.vedernikoff" does not exist because schema "xdb_srv<slt:ignore>
+db error: ERROR: relation "xdb_srv.chtest.vedernikoff" does not exist<slt:ignore>
 
 
 # Cleanup.
 connection default
 query
 SELECT count(*) AS terminated FROM pg_stat_activity
-WHERE datname = 'xdb_other' AND pg_terminate_backend(pid);
+WHERE CASE WHEN datname = 'xdb_other' THEN pg_terminate_backend(pid) ELSE false END;
 ----
 terminated
 2

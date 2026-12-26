@@ -24,7 +24,7 @@
 #include <iresearch/utils/command.hpp>
 #include <string_view>
 
-#include "examples.h"
+#include "examples.hpp"
 
 namespace {
 

@@ -20,7 +20,6 @@
 
 #include "iresearch/cloud/token.hpp"
 
-#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -120,10 +119,6 @@ std::string FormEncode(std::string_view value) {
   return out;
 }
 
-std::string Base64Url(std::string_view bytes) {
-  return absl::WebSafeBase64Escape(bytes);
-}
-
 std::string SignRs256(std::string_view private_key_pem,
                       std::string_view message) {
   ERR_clear_error();
@@ -155,7 +150,8 @@ std::string SignRs256(std::string_view private_key_pem,
     throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
                                                 OpenSslError());
   }
-  std::string signature(size, '\0');
+  std::string signature;
+  signature.resize_and_overwrite(size, [](char*, size_t n) { return n; });
   if (EVP_DigestSign(context.get(),
                      reinterpret_cast<unsigned char*>(signature.data()), &size,
                      data, message.size()) != 1) {

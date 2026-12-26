@@ -84,8 +84,9 @@ void TakeParameters(ParsedFunction& function,
       parameter.name = {};
     }
     if (!positional && parameter.name.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                      ERR_MSG("a parameter of a macro needs a name"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("syntax error: a parameter of a macro needs a name"));
     }
     if (!parameter.name.empty() && !names.insert(parameter.name).second) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
@@ -278,8 +279,9 @@ ParameterClause PEGTransformerFactory::TransformTypedParameter(
   PEGTransformer& transformer, ParameterClause parameter,
   const LogicalType& type) {
   if (parameter.name.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("the name of a parameter is a single word"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("syntax error: the name of a parameter is a single word"));
   }
   parameter.type = type;
   return parameter;

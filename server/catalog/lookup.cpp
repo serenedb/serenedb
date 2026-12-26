@@ -135,6 +135,21 @@ bool HasTypes(const duckdb::FunctionSignature& signature,
   return next == types.size();
 }
 
+bool IsProcedureOf(const Object& function,
+                   std::span<const duckdb::LogicalType> types) {
+  if (function.header.kind != Kind::Function) {
+    return false;
+  }
+  const auto& definition = function.As<FunctionDefinition>();
+  return definition.type == FunctionDefinition::Type::Procedure &&
+         absl::c_equal(definition.parameters, types,
+                       [](const Parameter& parameter,
+                          const duckdb::LogicalType& type) {
+                         return parameter.type &&
+                                IsSameCatalogType(*parameter.type, type);
+                       });
+}
+
 template<typename Fits>
 bool AnyOverload(const Object& builtin, Fits&& fits) {
   return irs::Resolve<BuiltinFunctionAxis>(
@@ -949,6 +964,13 @@ Functions Search::FindExactly(std::span<const duckdb::LogicalType> types) {
                           [&](const duckdb::FunctionSignature& signature) {
                             return HasTypes(signature, types);
                           })) {
+            found.push_back(function.get());
+          }
+        });
+    } else {
+      in.version->ForEachFunction(
+        schema, _name.name, [&](const ObjectPtr& function) {
+          if (IsProcedureOf(*function, types)) {
             found.push_back(function.get());
           }
         });

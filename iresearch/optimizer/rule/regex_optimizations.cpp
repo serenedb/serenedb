@@ -28,17 +28,6 @@
 
 namespace duckdb {
 
-RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  func->function = std::make_unique<SpecificFunctionMatcher>("regexp_matches");
-  func->policy = SetMatcher::Policy::SOME_ORDERED;
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-
-  root = std::move(func);
-}
-
 struct LikeString {
   bool exists = true;
   bool escaped = false;
@@ -172,9 +161,8 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
 }
 
 std::unique_ptr<Expression> RegexOptimizationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[2].get());
   D_ASSERT(root.GetChildrenMutable().size() == 2 ||
@@ -190,7 +178,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
     downCast<RegexpMatchesBindData>(*root.BindInfo().get());
 
   auto constant_value =
-    ExpressionExecutor::EvaluateScalar(GetContext(), constant_expr);
+    ExpressionExecutor::EvaluateScalar(rewriter.context, constant_expr);
   D_ASSERT(constant_value.type() == constant_expr.GetReturnType());
 
   re2::RE2::Options parsed_options = regexp_bind_data.options;
@@ -233,7 +221,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
     auto parameter = std::make_unique<BoundConstantExpression>(
       Value(std::move(escaped_like_string.like_string)));
     auto contains = BindBuiltinScalarFunction(
-      GetContext(), "contains", std::move(root.GetChildrenMutable()));
+      rewriter.context, "contains", std::move(root.GetChildrenMutable()));
 
     contains->GetChildrenMutable()[1] = std::move(parameter);
 
@@ -256,7 +244,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
   }
 
   auto like_expression = BindBuiltinScalarFunction(
-    GetContext(), LikeFun::Name, std::move(root.GetChildrenMutable()));
+    rewriter.context, LikeFun::Name, std::move(root.GetChildrenMutable()));
 
   // Clear the bind info, as the LikeFun bind info is not valid for this new
   // expression.
@@ -266,17 +254,6 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
     Value(std::move(like_string.like_string)));
   like_expression->GetChildrenMutable()[1] = std::move(parameter);
   return std::move(like_expression);
-}
-
-RegexpReplaceExtractRule::RegexpReplaceExtractRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  func->function = std::make_unique<SpecificFunctionMatcher>("regexp_replace");
-  func->policy = SetMatcher::Policy::SOME_ORDERED;
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-  root = std::move(func);
 }
 
 static bool RegexpHasWholeTextAnchors(re2::Regexp* regexp) {
@@ -293,9 +270,8 @@ static bool RegexpHasWholeTextAnchors(re2::Regexp* regexp) {
 // original pattern is preserved; any regexp_extract pattern simplification
 // belongs in a separate optimization.
 std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (!root.BindInfo()) {
     return nullptr;

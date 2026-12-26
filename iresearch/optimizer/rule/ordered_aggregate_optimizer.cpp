@@ -16,20 +16,11 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-OrderedAggregateOptimizer::OrderedAggregateOptimizer(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // we match on an OR expression within a LogicalFilter node
-  root = std::make_unique<ExpressionMatcher>();
-  root->expr_class = ExpressionClass::BOUND_AGGREGATE;
-}
 
 std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
   ClientContext& context, BoundAggregateExpression& aggr,
@@ -66,9 +57,8 @@ std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
 }
 
 std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& aggr = downCast<BoundAggregateExpression>(bindings[0].get());
 
   // only apply to LogicalAggregate nodes

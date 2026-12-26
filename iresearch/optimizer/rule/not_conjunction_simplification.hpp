@@ -17,14 +17,22 @@ namespace duckdb {
 
 // Applies De Morgan's law: NOT(a AND b) -> (NOT a) OR (NOT b), NOT(a OR b) ->
 // (NOT a) AND (NOT b)
-class NotConjunctionSimplificationRule : public Rule {
+class NotConjunctionSimplificationRule final : public Rule {
  public:
-  explicit NotConjunctionSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr NotConjunctionSimplificationRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr ExpressionType kTypes[] = {ExpressionType::OPERATOR_NOT};
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_OPERATOR),
+    .types = kTypes,
+  };
 };
 
 }  // namespace duckdb

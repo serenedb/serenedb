@@ -15,13 +15,28 @@
 
 namespace duckdb {
 
-class ContainsToInClauseRule : public Rule {
+class ContainsToInClauseRule final : public Rule {
  public:
-  explicit ContainsToInClauseRule(ExpressionRewriter& rewriter);
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  constexpr ContainsToInClauseRule() : Rule{kPattern} {}
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {
+    "contains", "list_contains", "list_has", "array_contains", "array_has"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {.is = ExpressionPattern::Is::Foldable},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

@@ -1,6 +1,5 @@
 add_subdirectory(compressed_materialization)
 add_subdirectory(join_order)
-add_subdirectory(matcher)
 add_subdirectory(pullup)
 add_subdirectory(pushdown)
 add_subdirectory(relation_statistics)
@@ -33,6 +32,7 @@ add_library_unity(
   distance_checks.cpp
   multi_stage_aggregate_rewriter.cpp
   expression_heuristics.cpp
+  expression_pattern.cpp
   expression_rewriter.cpp
   filter_statistics.cpp
   filter_combiner.cpp

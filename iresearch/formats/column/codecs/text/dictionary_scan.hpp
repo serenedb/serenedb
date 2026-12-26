@@ -214,7 +214,7 @@ struct DictionaryFetch final : SegmentScanState {
   }
 
   bool MeasuresWhole(const_data_ptr_t base) {
-    if constexpr (Sorted(Leaf::kCodec)) {
+    if constexpr (kReadsChains<Leaf>) {
       return LengthsPayWhole<Leaf>(frames.header,
                                    frames.leaf.Walked() + frames.order.size());
     } else {

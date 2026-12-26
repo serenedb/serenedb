@@ -951,16 +951,16 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
-    self._running = self._merger.Start(
+    auto running = self._merger.Start(
       **self._lease, self._id, [&self] { return self.Progress(); },
       &self._workers);
     self._entry.emplace(
       GetSearchEngine().Registry(),
       DescribeMerge(self._id, self._store->_db_id, self._store->_id,
                     self._origin, self._views),
-      *self._running);
+      *running);
+    self._running = std::move(running);
   } catch (const std::exception& e) {
-    self._running.reset();
     self._error = absl::InternalError(
       absl::StrCat("compaction of table ", self._store->_id,
                    " failed: ", duckdb::ErrorData{e}.RawMessage()));

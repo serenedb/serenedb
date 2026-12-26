@@ -116,7 +116,7 @@ struct ParserContext {
   // moved.
   void AddClause(Conjunction conj) {
     Place(conj == Conjunction::And);
-    _list = {.pending = std::move(_built),
+    _list = {.pending = _built_is_blank ? nullptr : std::move(_built),
              .pending_mod = last_mod,
              .pending_and = conj == Conjunction::And};
   }
@@ -173,6 +173,7 @@ struct ParserContext {
     *f.mutable_dict() = Dict();
     f.mutable_options()->term =
       tokens.empty() ? irs::bytes_view{text} : tokens.front().AsBytesView();
+    _built_is_blank = tokens.empty() && FieldTokenizer();
     return f;
   }
 
@@ -200,6 +201,7 @@ struct ParserContext {
     _list = std::move(open.outer);
     auto& node = *open.node;
     _built = std::move(open.node);
+    _built_is_blank = node.Empty();
     _open.pop_back();
     current_root = &irs::utils::downCast<irs::BooleanFilter>(*parent_root);
     return node;
@@ -275,6 +277,7 @@ struct ParserContext {
     auto& f = *phrase;
     phrase = nullptr;
     f.options().CheckWidth();
+    _built_is_blank = f.options().empty();
     return f;
   }
 
@@ -550,6 +553,7 @@ struct ParserContext {
     auto filter = std::make_unique<Filter>();
     auto& ref = *filter;
     _built = std::move(filter);
+    _built_is_blank = false;
     return ref;
   }
 
@@ -610,6 +614,7 @@ struct ParserContext {
   ClauseList _list;
   const irs::analysis::Tokenizer* _tokens_for{nullptr};
   irs::Filter::ptr _built;
+  bool _built_is_blank = false;
   std::vector<OpenGroup> _open;
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,

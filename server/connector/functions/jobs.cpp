@@ -20,152 +20,207 @@
 
 #include "connector/functions/jobs.h"
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <absl/strings/str_cat.h>
+
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table/catalog_listing.hpp>
-#include <iresearch/main/attached_database.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <magic_enum/magic_enum.hpp>
-#include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <utility>
+#include <variant>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/job.h"
-#include "connector/functions/run_listing.h"
+#include "catalog/definition.h"
+#include "catalog/lookup.h"
+#include "catalog/print.h"
+#include "catalog/rights.h"
+#include "catalog/view.h"
 #include "jobs/scheduler.h"
 
 namespace sdb::connector {
 namespace {
 
+namespace listed = duckdb::listed;
+
 using duckdb::Col;
 
-struct ListedJob {
-  duckdb::SchemaCatalogEntry& schema;
-  catalog::JobCatalogEntry& entry;
+struct JobRow : duckdb::ListedObject {
   JobStatus status;
-  bool scheduled = false;
 };
 
-bool Ran(const ListedJob& row) { return row.status.run_count > 0; }
-
-bool Failed(const ListedJob& row) {
-  return Ran(row) && !row.status.last_run.success;
+const catalog::JobDefinition& DefinitionOf(const JobRow& row) {
+  return row.object->As<catalog::JobDefinition>();
 }
 
-std::optional<duckdb::timestamp_tz_t> TimeIf(bool known,
-                                             duckdb::timestamp_t time) {
-  return known ? std::optional{duckdb::timestamp_tz_t{time}} : std::nullopt;
+duckdb::LogicalType TimeType() { return duckdb::LogicalType::TIMESTAMP_TZ; }
+
+duckdb::Value Time(duckdb::timestamp_t value) {
+  return duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{value});
 }
 
-constexpr auto kInterval = [] -> duckdb::LogicalType {
-  return duckdb::LogicalType::INTERVAL;
-};
+duckdb::Value TimeIf(bool known, duckdb::timestamp_t value) {
+  return known ? Time(value) : duckdb::Value{TimeType()};
+}
+
+bool Ran(const JobRow& row) { return row.status.run_count != 0; }
+
+std::string BodyOf(const JobRow& row) {
+  const auto& work = DefinitionOf(row).work;
+  if (const auto* script = std::get_if<std::string>(&work)) {
+    return *script;
+  }
+  const auto& view = *row.schema->view;
+  const catalog::Printer printer{view, view.PlaceOf(*row.object)};
+  return absl::StrCat("REINDEX INDEX ",
+                      printer.Name(view.Get(std::get<catalog::Oid>(work))));
+}
 
 constexpr std::tuple kJobColumns{
-  Col{"database_name", duckdb::listed::DATABASE_NAME},
-  Col{"database_oid", duckdb::listed::DATABASE_OID},
-  Col{"schema_name", duckdb::listed::SCHEMA_NAME},
-  Col{"job_name", duckdb::listed::NAME},
-  Col{"job_oid", duckdb::listed::OID},
-  Col{"schedule", [](auto& row) { return row.entry.Schedule().ToString(); }},
-  Col{
-    "schedule_kind",
-    [](auto& row) { return magic_enum::enum_name(row.entry.Schedule().kind); }},
-  Col{"schedule_interval",
-      [](auto& row) -> auto& { return row.entry.Schedule().interval; },
-      kInterval},
-  Col{"schedule_offset",
-      [](auto& row) -> auto& { return row.entry.Schedule().offset; },
-      kInterval},
-  Col{"schedule_randomize",
-      [](auto& row) -> auto& { return row.entry.Schedule().randomize; },
-      kInterval},
-  Col{"suspended", [](auto& row) { return row.entry.Suspended(); }},
-  Col{"running", [](auto& row) { return row.status.running > 0; }},
-  Col{"next_run",
-      [](auto& row) {
-        return TimeIf(row.scheduled && !row.status.suspended,
-                      row.status.next_run);
+  Col{"database_name", listed::kDatabaseName},
+  Col{"database_oid", listed::kDatabaseOid},
+  Col{"schema_name", listed::kSchemaName},
+  Col{"job_name", listed::kName},
+  Col{"job_oid", listed::kOid},
+  Col{"schedule",
+      [](const JobRow& row) {
+        return catalog::ScheduleText(DefinitionOf(row).schedule);
       }},
+  Col{"schedule_kind",
+      [](const JobRow& row) {
+        return magic_enum::enum_name(DefinitionOf(row).schedule.kind);
+      }},
+  Col{"schedule_interval",
+      [](const JobRow& row) {
+        return duckdb::Value::INTERVAL(DefinitionOf(row).schedule.interval);
+      },
+      [] { return duckdb::LogicalType::INTERVAL; }},
+  Col{"schedule_offset",
+      [](const JobRow& row) {
+        return duckdb::Value::INTERVAL(DefinitionOf(row).schedule.offset);
+      },
+      [] { return duckdb::LogicalType::INTERVAL; }},
+  Col{"schedule_randomize",
+      [](const JobRow& row) {
+        return duckdb::Value::INTERVAL(DefinitionOf(row).schedule.randomize);
+      },
+      [] { return duckdb::LogicalType::INTERVAL; }},
+  Col{"suspended",
+      [](const JobRow& row) { return DefinitionOf(row).suspended; }},
+  Col{"running", [](const JobRow& row) { return row.status.running != 0; }},
+  Col{"next_run",
+      [](const JobRow& row) {
+        return TimeIf(row.status.scheduled, row.status.next_run);
+      },
+      TimeType},
   Col{"last_start",
-      [](auto& row) { return TimeIf(Ran(row), row.status.last_run.start); }},
+      [](const JobRow& row) {
+        return TimeIf(Ran(row), row.status.last_run.start);
+      },
+      TimeType},
   Col{"last_finish",
-      [](auto& row) { return TimeIf(Ran(row), row.status.last_run.finish); }},
+      [](const JobRow& row) {
+        return TimeIf(Ran(row), row.status.last_run.finish);
+      },
+      TimeType},
   Col{"last_status",
-      [](auto& row) {
-        return Ran(row) ? std::optional{Failed(row) ? "failed" : "success"}
-                        : std::nullopt;
+      [](const JobRow& row) -> std::optional<std::string_view> {
+        if (!Ran(row)) {
+          return std::nullopt;
+        }
+        return row.status.last_run.success ? "success" : "failed";
       }},
   Col{"last_error",
-      [](auto& row) {
-        return Failed(row) ? &row.status.last_run.error : nullptr;
+      [](const JobRow& row) {
+        const auto& run = row.status.last_run;
+        return Ran(row) && !run.success ? &run.error : nullptr;
       }},
-  Col{"run_count", [](auto& row) { return row.status.run_count; }},
-  Col{"failure_count", [](auto& row) { return row.status.failure_count; }},
-  Col{"comment", duckdb::listed::COMMENT},
-  Col{"body",
-      [](auto& row) {
-        return duckdb::CreateJobInfo::BodyToString(row.entry.Body());
-      }},
-  Col{"sql", duckdb::listed::SQL},
+  Col{"run_count", [](const JobRow& row) { return row.status.run_count; }},
+  Col{"failure_count",
+      [](const JobRow& row) { return row.status.failure_count; }},
+  Col{"comment", listed::kComment},
+  Col{"body", BodyOf},
+  Col{"sql", listed::kSql},
+  Col{"temporary", listed::kTemporary},
 };
 
-duckdb::ListedRows<ListedJob> ListJobs(duckdb::ClientContext& context,
-                                       duckdb::TableFunctionInitInput& input) {
-  std::vector<ListedJob> rows;
-  const auto holds_jobs = [](duckdb::AttachedDatabase& database) {
-    return catalog::IsSereneDB(database.GetCatalog()) && !database.IsReadOnly();
-  };
-  const duckdb::CatalogEntryRetriever retriever{
-    context, duckdb::Role(context, input.bound_role)};
-  for (duckdb::SchemaCatalogEntry& schema :
-       duckdb::Catalog::GetAllSchemas(retriever, false, holds_jobs)) {
-    duckdb::Catalog::ScanListedEntries(
-      retriever, schema, duckdb::CatalogType::JOB_ENTRY,
-      [&](duckdb::CatalogEntry& entry) {
-        rows.emplace_back(schema, entry.Cast<catalog::JobCatalogEntry>());
-      });
+duckdb::CatalogRows<JobRow> ListJobs(duckdb::ClientContext& context,
+                                     duckdb::TableFunctionInitInput& input) {
+  auto catalog = duckdb::ListCatalog(context, input);
+  catalog::Observer observer{context.View(), *catalog.role};
+  std::vector<JobRow> rows;
+  for (auto& found : duckdb::ListObjects(
+         context, catalog, catalog::NameSet::Jobs, {catalog::Kind::Job})) {
+    const auto* job = found.object->running.get();
+    if (!job || !observer.Sees(*found.object)) {
+      continue;
+    }
+    auto status = found.object->RunningAs<JobState>().Status();
+    rows.push_back({std::move(found), std::move(status)});
   }
-  for (auto& row : rows) {
-    auto& state = *row.entry.State();
-    absl::MutexLock lock{&state.mutex};
-    row.status = state.status;
-    row.scheduled = state.timer != 0;
+  return {std::move(catalog), std::move(rows)};
+}
+
+constexpr std::tuple kRunColumns{
+  Col{"database_name",
+      [](const JobRunRecord& run) -> const auto& { return run.place; }},
+  Col{"schema_name",
+      [](const JobRunRecord& run) -> const auto& { return run.schema; }},
+  Col{"job_name",
+      [](const JobRunRecord& run) -> const auto& { return run.name; }},
+  Col{"trigger",
+      [](const JobRunRecord& run) -> std::string_view {
+        return run.manual ? "manual" : "schedule";
+      }},
+  Col{"start_time", [](const JobRunRecord& run) { return Time(run.start); },
+      TimeType},
+  Col{"finish_time", [](const JobRunRecord& run) { return Time(run.finish); },
+      TimeType},
+  Col{"success", [](const JobRunRecord& run) { return run.success; }},
+  Col{
+    "error",
+    [](const JobRunRecord& run) { return run.success ? nullptr : &run.error; }},
+};
+
+duckdb::ListedRows<JobRunRecord> ListRuns(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  std::vector<JobRunRecord> rows;
+  auto* scheduler = JobScheduler::Instance();
+  if (!scheduler) {
+    return rows;
+  }
+  const auto& view = context.View();
+  const auto& role = catalog::RunRole(context, input.scope);
+  catalog::Observer observer{view, role};
+  for (auto& run : scheduler->GetHistory()) {
+    const auto& place = view.Find(run.place_oid);
+    if (!place || !observer.Sees(*place)) {
+      continue;
+    }
+    if (!role.superuser) {
+      const auto& job = view.Find(run.job_oid);
+      if (!job || !observer.Sees(*job)) {
+        continue;
+      }
+    }
+    rows.push_back(std::move(run));
   }
   return rows;
 }
 
-constexpr std::tuple kJobRunColumns{
-  Col{"database_name", &JobRunRecord::catalog},
-  Col{"schema_name", &JobRunRecord::schema},
-  Col{"job_name", &JobRunRecord::name},
-  Col{"trigger", [](auto& run) { return run.manual ? "manual" : "schedule"; }},
-  Col{"start_time", kRunStart},
-  Col{"finish_time", kRunFinish},
-  Col{"success", &JobRunRecord::success},
-  Col{"error", [](auto& run) { return run.success ? nullptr : &run.error; }},
-};
-
-duckdb::ListedRows<JobRunRecord> ListJobRuns(
-  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto* scheduler = JobScheduler::Instance();
-  return VisibleRuns<catalog::JobCatalogEntry>(
-    context, input,
-    scheduler ? scheduler->GetHistory() : std::vector<JobRunRecord>{});
-}
-
 }  // namespace
 
-void RegisterJobFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterJobFunctions(duckdb::BuiltinFunctions& loader) {
+  auto jobs =
+    duckdb::ListingFunction<kJobColumns, ListJobs,
+                            duckdb::CatalogListingBindData::Bind>("sdb_jobs");
+  jobs.pushdown_complex_filter = duckdb::CatalogListingBindData::PushFilters;
+  loader.AddFunction(std::move(jobs));
   loader.AddFunction(
-    duckdb::ListingFunction<kJobColumns, ListJobs>("sdb_jobs"));
-  loader.AddFunction(
-    duckdb::ListingFunction<kJobRunColumns, ListJobRuns>("sdb_job_runs"));
+    duckdb::ListingFunction<kRunColumns, ListRuns>("sdb_job_runs"));
 }
 
 }  // namespace sdb::connector

@@ -41,7 +41,7 @@ EXECUTE JOB name
 DROP JOB [ IF EXISTS ] name [ CASCADE | RESTRICT ]
 ```
 
-`interval` is an interval literal (`INTERVAL '15 minutes'`, `INTERVAL (2 * 3) MINUTE`), the short form `<number> <unit>`, repeatable (`30 SECONDS`, `1 HOUR`, `1 MONTH`, `1 WEEK 2 DAYS`, `5 DAYS 2 HOURS`), or any constant expression in parentheses (`(INTERVAL '1 hour' * 2)`); it is evaluated once, when the statement runs. The body is one statement, or a string constant, usually dollar-quoted (`AS $$ ... $$`), that holds one or more statements. A string without a statement, such as one that holds only a comment, fails with `CREATE JOB body cannot be empty`. The body is parsed when the job is created, with the settings of the creating session such as `integer_division`, so a syntax error fails `CREATE JOB`, and it cannot use parameters. One statement, quoted or not, is stored as normalized SQL text, which keeps the meaning that parse gave it. The statements of a string of several are stored as written and parsed again at every run, with the settings of the job's session, as a function body is when it is called. The `body` column of `sdb_jobs()` shows them. A transaction statement cannot be the whole body, and neither can `EXPLAIN` of a transaction statement or of a statement that runs as several statements. A statement that runs as several statements, such as `TRUNCATE` of several tables or with `RESTART IDENTITY` or `CASCADE`, `ALTER TABLE ... ADD COLUMN` with `NOT NULL`, `UNIQUE`, `PRIMARY KEY` or a default that is not a constant, or `DROP ROLE` with several roles, has to be in a string: unquoted, `CREATE JOB` fails with `CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$`. A `PIVOT` that takes its values from the data has to be in a string too, or list its values with `IN (...)`: unquoted, it fails `CREATE JOB`, as in a view.
+`interval` is an interval literal (`INTERVAL '15 minutes'`, `INTERVAL (2 * 3) MINUTE`), the short form `<number> <unit>`, repeatable (`30 SECONDS`, `1 HOUR`, `1 MONTH`, `1 WEEK 2 DAYS`, `5 DAYS 2 HOURS`), or any constant expression in parentheses (`(INTERVAL '1 hour' * 2)`); it is evaluated once, when the statement runs. The body is one statement, or a string constant, usually dollar-quoted (`AS $$ ... $$`), that holds one or more statements. A string without a statement, such as one that holds only a comment, fails with `CREATE JOB body cannot be empty`. A syntax error in the body fails `CREATE JOB`, and the body cannot use parameters. It is stored as written and parsed again at every run, with the settings of the job's session, as a function body is when it is called. The `body` column of `sdb_jobs()` shows it. A body without quotes cannot be a transaction statement or `EXPLAIN` of one. A `PIVOT` that takes its values from the data has to be in a string, or list its values with `IN (...)`: without quotes, it fails `CREATE JOB`, as in a view.
 
 A run executes the statements of the body in order: each commits on its own unless the body groups them with `BEGIN` and `COMMIT`, and the first one that fails ends the run, leaving committed what committed before it. A transaction the body leaves open, by ending before its `COMMIT` or failing inside it, is rolled back when the run ends. The body is bound again on every run, so it always sees the current definition of the objects it references, and a missing table, column or privilege fails the run rather than `CREATE JOB`. When a statement of the body drops its own job, the run ends there and counts as a success: the statements after it do not run. Dropping or replacing the job from another session cancels the statement that is running, and the run fails without the statements after it. A job can that way run once and remove itself:
 
@@ -86,7 +86,7 @@ Scheduled runs execute in the background, like index maintenance, so a long job 
 
 ## Running a job on demand
 
-`EXECUTE JOB` runs the body once, synchronously, and reports the body's error if it fails. The body runs in the job's own session, exactly as a scheduled run would, so its effects commit independently of the calling transaction. Canceling the calling statement, its `statement_timeout`, terminating its session or stopping the server cancels the statement of the body that is running, and the run fails without the statements after it. It works for suspended jobs too and does not change the schedule of an `EVERY` job; for an `AFTER` job the next run is counted from the end of this one. It fails if the job is already running, unless the job is `CONCURRENT`.
+`EXECUTE JOB` runs the body once, synchronously, and reports the body's error if it fails. The body runs in the job's own session, exactly as a scheduled run would, so its effects commit independently of the calling transaction. It works for suspended jobs too and does not change the schedule of an `EVERY` job; for an `AFTER` job the next run is counted from the end of this one. It fails if the job is already running, unless the job is `CONCURRENT`.
 
 A body can run another job with `EXECUTE JOB`: that job runs in a session of its own while the calling run waits for it. A chain of such calls holds at most [`sdb_job_max_depth`](../../settings.md#query-execution-and-the-optimizer) runs, 16 by default: a `CONCURRENT` job that executes itself, directly or through other jobs, fails with `Max job depth limit of 16 exceeded`, and every run in the chain is recorded as failed.
 
@@ -96,31 +96,29 @@ A body can run another job with `EXECUTE JOB`: that job runs in a session of its
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_004" />
 
-While a run is in progress, `pg_stat_activity` shows its session with a `pid` of its own, the job's owner in `usename` and the statement of the body that is running in `query`. `pg_cancel_backend(pid)` and `pg_terminate_backend(pid)` both end that run, with the rights they need for any other session of the owner: the statements after the current one don't run, `sdb_job_runs()` records the run as failed, and the job keeps its schedule.
-
 ## Security
 
 A job runs **as its owner**, the role that created it, in a session of its own: the body is checked against the owner's privileges, exactly as if the owner had typed it. Creating a job needs the `CREATE` privilege on the schema. Only the owner (or a member of the owning role, or a superuser) can alter, drop or execute the job; the owner of its schema can drop it too. `ALTER JOB ... RENAME TO` also needs `CREATE` on the schema, unless a superuser runs it. `ALTER JOB ... OWNER TO` hands the job to another role, which from then on is the identity the job runs as. A role that is not a superuser must be able to `SET ROLE` to the new owner, who needs `CREATE` on the schema.
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_005" />
 
-The job session's search path holds the job's schema alone, without `"$user"` and `public`, and the session reads **global** settings; session settings of the role that created the job do not apply. Built-in functions and the system catalogs stay reachable, but a job outside `public` must qualify the tables of other schemas, `public` included. A body that names a table it cannot find still creates the job, and fails when it runs:
+The job's session starts in the database that `CREATE JOB` ran in, with the [search path](./use.md#relationship-to-search_path) of that moment, so the names in the body find the same tables whichever schema the job itself is in. Everything else is as in a client's session of the owner: it starts with the settings that [`ALTER ROLE ... SET`](./alter-role.md) and [`ALTER DATABASE ... SET`](../../../operate/configure.md#defaults-for-roles-and-databases) store, `statement_timeout` among them. What the session that created the job had `SET` does not apply, except [`integer_division`](../../settings.md#configuration-reference): it decides what `/` in the body means, so the job keeps the value of that moment. The job's session has no temporary tables. When the body names one of the creating session, `CREATE JOB` sends a notice that the job will not see it. A body that names a table it cannot find still creates the job, and fails when it runs:
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_010" />
 
-A search path holds only top-level schemas, so a job in a nested schema (`CREATE JOB outer.inner.job ...`) runs with the database's default search path (`"$user", public`), as a new session in that database would, instead of its own schema. Qualify the names in the body of such a job (`INSERT INTO outer.inner.events ...`).
+The owner needs `CONNECT` on the database that the job runs in: without it, or when the database does not accept connections, the run fails.
 
 ## Jobs in other databases
 
-A job can live in any SereneDB database, not only the current one; wherever it lives it runs as its owner, in its own database, with its own schema as the search path:
+A job can live in any SereneDB database, not only the current one. It still runs in the database that it was created from, so write the full names of the tables in the other one:
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_006" />
 
-Jobs exist only in SereneDB databases, like text search dictionaries: a job in another attached database is rejected with `Jobs are not supported in schema <schema>`.
+A [foreign server](./create-server.md) holds no jobs: creating one there fails with `cannot have jobs on server "<server>"`. Its tables can be used in the body.
 
 ## Temporary jobs
 
-`CREATE TEMPORARY JOB` creates the job in the session's temporary database, `temp`, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, it is not persisted, and it is dropped when the session ends, which interrupts a run in progress, and by `DISCARD TEMP` and `DISCARD ALL`. Its runs see what the session's own statements see: they connect to the session's database, so `current_database()` is that database, and the session's temporary objects come first on the search path, so the body names the session's temporary tables and the database's tables alike:
+`CREATE TEMPORARY JOB` creates the job in the session's schema `pg_temp`, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, it is not persisted, and it is dropped when the session ends, which interrupts a run in progress, and by `DISCARD TEMP` and `DISCARD ALL`. Its runs share the temporary objects of the session, so the body names the session's temporary tables and the database's tables alike:
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_011" />
 

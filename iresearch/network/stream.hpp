@@ -131,11 +131,11 @@ class Stream final {
   }
   void Wake();
   void Interrupt();
-  void HearInterrupts() noexcept { _hears_interrupts = true; }
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
   bool Write(std::span<const asio_ns::const_buffer> pieces);
   bool Write();
+  Status WriteUntil(Clock::time_point until);
 
   Pieces& Outgoing() noexcept { return _outgoing; }
 
@@ -225,8 +225,6 @@ class Stream final {
  private:
   friend struct TlsGlue;
 
-  class Statement;
-
   template<typename Deliver, typename Handler>
   struct ReadOp {
     Stream* stream;
@@ -296,16 +294,28 @@ class Stream final {
   };
 
   template<typename Handler>
-  void WaitReadable(Handler&& handler) {
+  void WaitFor(asio_ns::socket_base::wait_type what, Handler&& handler) {
     _socket.async_wait(
-      asio_ns::socket_base::wait_read,
-      [handler = std::forward<Handler>(handler)](
-        const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+      what, [handler = std::forward<Handler>(handler)](
+              const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+  }
+
+  template<typename Handler>
+  void WaitReadable(Handler&& handler) {
+    WaitFor(asio_ns::socket_base::wait_read, std::forward<Handler>(handler));
+  }
+
+  template<typename Handler>
+  void WaitWritable(Handler&& handler) {
+    WaitFor(asio_ns::socket_base::wait_write, std::forward<Handler>(handler));
   }
 
   template<typename Enough, typename Handler>
   struct FillOp;
 
+  template<typename Arm>
+  asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
+                                 size_t& bytes, bool& expired);
   template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
   template<typename Arm>
@@ -346,7 +356,6 @@ class Stream final {
   bool _injected = false;
   bool _timed_out = false;
   bool _certificate_requested = false;
-  bool _hears_interrupts = false;
   bool _wait_canceled = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;

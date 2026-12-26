@@ -10,7 +10,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/network/asio_ns.hpp"
-#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/runtime/async_runtime.hpp"
 
 namespace duckdb {
 
@@ -33,7 +33,7 @@ struct InterruptListeners::State final : std::enable_shared_from_this<InterruptL
 		}
 		armed = ticks.GetIndex();
 		if (!timer) {
-			timer.emplace(irs::Runtime::Get().IoPool().Next().Context());
+			timer.emplace(irs::AsyncRuntime::Get().IoPool().Next().Context());
 		}
 		timer->expires_after(
 		    std::chrono::nanoseconds(TimePoint::ToNanos(static_cast<int64_t>(armed) - TimePoint::Now())));
@@ -78,11 +78,6 @@ void InterruptListeners::Clear() {
 
 void InterruptListeners::SetDeadline(optional_idx ticks) {
 	state->deadline.store(ticks, std::memory_order_relaxed);
-}
-
-bool InterruptListeners::Raised() {
-	absl::MutexLock guard(&state->lock);
-	return state->interrupted || state->Passed();
 }
 
 void InterruptListeners::Listen(InterruptListener &listener) {

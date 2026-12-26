@@ -65,6 +65,7 @@ static_assert(BOOST_PFR_ENABLED);
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/fixed_string.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/std.hpp"
@@ -73,21 +74,6 @@ namespace irs::utils {
 namespace detail {
 
 struct Empty {};
-
-template<size_t N>
-struct FixedString {
-  constexpr FixedString() = default;
-  constexpr FixedString(const char (&part)[N + 1]) noexcept {
-    std::copy_n(part, N, std::begin(value));
-  }
-
-  constexpr operator std::string_view() const noexcept { return {value, N}; }
-
-  char value[N + 1]{};
-};
-
-template<size_t N>
-FixedString(const char (&part)[N]) -> FixedString<N - 1>;
 
 }  // namespace detail
 
@@ -230,6 +216,25 @@ template<typename T>
                           magic_enum::enum_type_name<T>()));
 }
 
+template<typename T>
+concept IsFlags = magic_enum::customize::enum_range<T>::is_flags;
+
+template<typename T>
+constexpr bool IsEnumValue(std::underlying_type_t<T> raw) {
+  if constexpr (IsFlags<T>) {
+    constexpr auto kUnknown = [] {
+      std::underlying_type_t<T> known = 0;
+      for (const auto flag : magic_enum::enum_values<T>()) {
+        known |= std::to_underlying(flag);
+      }
+      return ~known;
+    }();
+    return (raw & kUnknown) == 0;
+  } else {
+    return magic_enum::enum_contains<T>(raw);
+  }
+}
+
 }  // namespace detail
 
 template<typename T>
@@ -281,7 +286,8 @@ auto FieldsOf(T& value) {
   if constexpr (detail::HasSerdeFields<T>) {
     return SerdeFields(value);
   } else {
-    return boost::pfr::structure_tie(value);
+    auto& [... fields] = value;
+    return std::tie(fields...);
   }
 }
 
@@ -402,11 +408,10 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
     } else if constexpr (std::is_enum_v<T>) {
       std::underlying_type_t<T> raw;
       self(raw, src);
-      const auto v = magic_enum::enum_cast<T>(raw);
-      if (!v) [[unlikely]] {
+      if (!detail::IsEnumValue<T>(raw)) [[unlikely]] {
         detail::ThrowInvalidEnum<T>(static_cast<int64_t>(raw));
       }
-      value = *v;
+      value = static_cast<T>(raw);
     } else if constexpr (std::is_same_v<T, char>) {
       value = static_cast<char>(src.ReadUnsignedInt8());
     } else if constexpr (std::is_same_v<T, int8_t>) {
@@ -453,8 +458,10 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       value.reset();
       const bool present = src.OnNullableBegin();
       if (present) {
-        value = std::make_shared<typename T::element_type>();
-        self(*value, src);
+        auto element =
+          std::make_shared<std::remove_const_t<typename T::element_type>>();
+        self(*element, src);
+        value = std::move(element);
       }
       src.OnNullableEnd();
     } else if constexpr (kIsVariant<T>) {
@@ -635,7 +642,7 @@ void WriteTuple(Sink& b, const U& in, const A& arg = {}) {
       b.OnListEnd();
     } else if constexpr (std::is_enum_v<T>) {
       const auto raw = std::to_underlying(value);
-      if (!magic_enum::enum_cast<T>(raw)) [[unlikely]] {
+      if (!detail::IsEnumValue<T>(raw)) [[unlikely]] {
         detail::ThrowInvalidEnum<T>(static_cast<int64_t>(raw));
       }
       self(raw);

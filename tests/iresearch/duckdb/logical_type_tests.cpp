@@ -35,32 +35,58 @@
 
 namespace {
 
-using duckdb::DBConfig;
 using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
+using duckdb::RuntimeConfig;
 
-TEST(logical_type_test, alias_preserves_shared_list_and_its_child) {
+constexpr sdb::catalog::Oid kOid = 70001;
+constexpr sdb::catalog::Oid kOtherOid = 70002;
+
+TEST(logical_type_test, naming_preserves_shared_list_and_its_child) {
   const auto base = LogicalType::LIST(LogicalType::INTEGER);
   const auto shared = base;
   ASSERT_EQ(&base.GetTypeInfo(), &shared.GetTypeInfo());
 
-  const auto aliased = base.WithAlias("MY_LIST");
-  EXPECT_FALSE(base.HasAlias());
-  EXPECT_FALSE(shared.HasAlias());
-  EXPECT_EQ("MY_LIST", aliased.GetAlias());
-  EXPECT_EQ(base.InternalType(), aliased.InternalType());
+  const auto named = base.WithOid(kOid, "my_list");
+  EXPECT_FALSE(base.IsNamed());
+  EXPECT_FALSE(shared.IsNamed());
+  EXPECT_EQ(kOid, named.Oid());
+  EXPECT_EQ("my_list", named.Name());
+  EXPECT_EQ(base.InternalType(), named.InternalType());
   EXPECT_EQ(LogicalType{LogicalType::INTEGER},
-            duckdb::ListType::GetChildType(aliased));
+            duckdb::ListType::GetChildType(named));
 }
 
-TEST(logical_type_test, replacing_an_alias_keeps_the_original) {
-  const auto first = LogicalType::LIST(LogicalType::INTEGER).WithAlias("FIRST");
-  const auto second = first.WithAlias("SECOND");
-  EXPECT_EQ("FIRST", first.GetAlias());
-  EXPECT_EQ("SECOND", second.GetAlias());
+TEST(logical_type_test, takes_a_type_that_is_a_part_of_it) {
+  auto type = LogicalType::LIST(LogicalType::LIST(LogicalType::INTEGER));
+  type = duckdb::ListType::GetChildType(type);
+  EXPECT_EQ(LogicalType::LIST(LogicalType::INTEGER), type);
+  type = LogicalType::INTEGER_LITERAL(duckdb::Value::INTEGER(42));
+  type = duckdb::IntegerLiteral::GetType(type);
+  EXPECT_EQ(LogicalType{LogicalType::INTEGER}, type);
 }
 
-TEST(logical_type_test, aliased_enum_keeps_its_dictionary) {
+TEST(logical_type_test, renaming_keeps_the_original) {
+  const auto first =
+    LogicalType::LIST(LogicalType::INTEGER).WithOid(kOid, "first");
+  const auto second = first.WithOid(kOid, "second");
+  EXPECT_EQ("first", first.Name());
+  EXPECT_EQ("second", second.Name());
+}
+
+TEST(logical_type_test, named_types_are_equal_by_oid) {
+  const auto list = LogicalType::LIST(LogicalType::INTEGER);
+  const auto named = list.WithOid(kOid, "a");
+  EXPECT_EQ(named, list.WithOid(kOid, "renamed"));
+  EXPECT_NE(named, list.WithOid(kOtherOid, "a"));
+  EXPECT_NE(named, list);
+  EXPECT_NE(list, named);
+  EXPECT_EQ(LogicalType::LIST(named),
+            LogicalType::LIST(list.WithOid(kOid, "renamed")));
+  EXPECT_NE(LogicalType::LIST(named), LogicalType::LIST(list));
+}
+
+TEST(logical_type_test, named_enum_keeps_its_dictionary) {
   duckdb::Vector values{LogicalType::VARCHAR, 2};
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
   data[0] = duckdb::StringVector::AddString(values, "a");
@@ -68,21 +94,21 @@ TEST(logical_type_test, aliased_enum_keeps_its_dictionary) {
   const auto base = LogicalType::ENUM(values, 2);
   const auto shared = base;
 
-  const auto aliased = base.WithAlias("MOOD");
-  EXPECT_FALSE(base.HasAlias());
-  EXPECT_FALSE(shared.HasAlias());
-  EXPECT_EQ("MOOD", aliased.GetAlias());
-  EXPECT_EQ(2U, duckdb::EnumType::GetSize(aliased));
-  EXPECT_EQ(1, duckdb::EnumType::GetPos(aliased, "b"));
-  EXPECT_EQ(-1, duckdb::EnumType::GetPos(aliased, "c"));
+  const auto named = base.WithOid(kOid, "mood");
+  EXPECT_FALSE(base.IsNamed());
+  EXPECT_FALSE(shared.IsNamed());
+  EXPECT_EQ("mood", named.Name());
+  EXPECT_EQ(2U, duckdb::EnumType::GetSize(named));
+  EXPECT_EQ(1, duckdb::EnumType::GetPos(named, "b"));
+  EXPECT_EQ(-1, duckdb::EnumType::GetPos(named, "c"));
 }
 
-TEST(logical_type_test, empty_alias_preserves_the_unaliased_type) {
+TEST(logical_type_test, without_a_name_the_type_is_the_one_before) {
   const LogicalType integer{LogicalTypeId::INTEGER};
-  const auto unchanged = integer.WithAlias("");
+  const auto unchanged = integer.WithoutName();
   EXPECT_EQ(&integer.GetTypeInfo(), &unchanged.GetTypeInfo());
   EXPECT_EQ(integer, unchanged);
-  EXPECT_EQ(integer, integer.WithAlias("x").WithAlias(""));
+  EXPECT_EQ(integer, integer.WithOid(kOid, "x").WithoutName());
 }
 
 TEST(logical_type_test, extension_modifiers_leave_shared_types_unchanged) {
@@ -126,7 +152,7 @@ TEST(logical_type_test, move_construction_leaves_the_id_without_parameters) {
   EXPECT_FALSE(list.HasParameters());
 }
 
-TEST(logical_type_test, aliases_do_not_supply_type_parameters) {
+TEST(logical_type_test, names_do_not_supply_type_parameters) {
   const LogicalType list{LogicalTypeId::LIST};
   const LogicalType decimal{LogicalTypeId::DECIMAL};
   EXPECT_FALSE(list.HasParameters());
@@ -136,11 +162,11 @@ TEST(logical_type_test, aliases_do_not_supply_type_parameters) {
   EXPECT_TRUE(LogicalType::DECIMAL(4, 1).HasParameters());
   EXPECT_FALSE(LogicalType{LogicalType::INTEGER}.HasParameters());
 
-  const auto aliased = list.WithAlias("L");
-  EXPECT_FALSE(aliased.HasParameters());
-  EXPECT_EQ("L", aliased.ToString());
+  const auto named = list.WithOid(kOid, "l");
+  EXPECT_FALSE(named.HasParameters());
+  EXPECT_EQ("l", named.ToString());
   EXPECT_EQ(duckdb::PhysicalType::INVALID,
-            decimal.WithAlias("D").InternalType());
+            decimal.WithOid(kOid, "d").InternalType());
 }
 
 TEST(logical_type_test, equality_is_symmetric_across_type_info_kinds) {
@@ -199,37 +225,31 @@ TEST(logical_type_test, concrete_types_are_complete_and_placeholders_are_not) {
 
 TEST(logical_type_test, parses_config_scalars_lists_and_arrays) {
   EXPECT_EQ(LogicalType{LogicalType::INTEGER},
-            DBConfig::ParseLogicalType("integer"));
-  EXPECT_EQ(LogicalType{LogicalType::ANY}, DBConfig::ParseLogicalType("any"));
+            RuntimeConfig::ParseLogicalType("integer"));
+  EXPECT_EQ(LogicalType{LogicalType::ANY},
+            RuntimeConfig::ParseLogicalType("any"));
   EXPECT_EQ(LogicalType::LIST(LogicalType::ANY),
-            DBConfig::ParseLogicalType("ANY[]"));
+            RuntimeConfig::ParseLogicalType("ANY[]"));
   EXPECT_EQ(LogicalType::LIST(LogicalType::VARCHAR),
-            DBConfig::ParseLogicalType("VARCHAR[]"));
+            RuntimeConfig::ParseLogicalType("VARCHAR[]"));
   EXPECT_EQ(LogicalType::ARRAY(LogicalType::ANY, 3),
-            DBConfig::ParseLogicalType("ANY[3]"));
+            RuntimeConfig::ParseLogicalType("ANY[3]"));
   EXPECT_EQ(LogicalType::ARRAY(LogicalType::FLOAT, 42),
-            DBConfig::ParseLogicalType("FLOAT[42]"));
+            RuntimeConfig::ParseLogicalType("FLOAT[42]"));
   EXPECT_EQ(
     LogicalType::ARRAY(LogicalType::VARCHAR, duckdb::ArrayType::MAX_ARRAY_SIZE),
-    DBConfig::ParseLogicalType("VARCHAR[100000]"));
+    RuntimeConfig::ParseLogicalType("VARCHAR[100000]"));
 }
 
-TEST(logical_type_test, parses_config_maps_and_unions) {
+TEST(logical_type_test, parses_config_maps) {
   EXPECT_EQ(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
-            DBConfig::ParseLogicalType("MAP(VARCHAR, VARCHAR)"));
+            RuntimeConfig::ParseLogicalType("MAP(VARCHAR, VARCHAR)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::ANY),
-            DBConfig::ParseLogicalType("MAP(ANY,ANY)"));
+            RuntimeConfig::ParseLogicalType("MAP(ANY,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::INTEGER, LogicalType::ANY),
-            DBConfig::ParseLogicalType("MAP(INTEGER,ANY)"));
+            RuntimeConfig::ParseLogicalType("MAP(INTEGER,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::DOUBLE),
-            DBConfig::ParseLogicalType("MAP(ANY, DOUBLE)"));
-  EXPECT_EQ(
-    LogicalType::UNION({
-      {"num", LogicalType::INTEGER},
-      {"v", LogicalType::VARCHAR},
-      {"f", LogicalType::FLOAT},
-    }),
-    DBConfig::ParseLogicalType("UNION(num INTEGER, v VARCHAR, f FLOAT)"));
+            RuntimeConfig::ParseLogicalType("MAP(ANY, DOUBLE)"));
 }
 
 TEST(logical_type_test, parses_nested_config_types) {
@@ -238,26 +258,26 @@ TEST(logical_type_test, parses_nested_config_types) {
     {"month", LogicalType::BIGINT},
     {"day", LogicalType::BIGINT},
   });
-  EXPECT_EQ(date, DBConfig::ParseLogicalType(
+  EXPECT_EQ(date, RuntimeConfig::ParseLogicalType(
                     "STRUCT(year BIGINT, month BIGINT, day BIGINT)"));
   EXPECT_EQ(LogicalType::LIST(date),
-            DBConfig::ParseLogicalType(
+            RuntimeConfig::ParseLogicalType(
               "STRUCT(year BIGINT, month BIGINT, day BIGINT)[]"));
 
   const auto strings = LogicalType::LIST(LogicalType::VARCHAR);
   EXPECT_EQ(LogicalType::LIST(strings),
-            DBConfig::ParseLogicalType("VARCHAR[][]"));
+            RuntimeConfig::ParseLogicalType("VARCHAR[][]"));
   EXPECT_EQ(LogicalType::ARRAY(strings, 3),
-            DBConfig::ParseLogicalType("VARCHAR[][3]"));
+            RuntimeConfig::ParseLogicalType("VARCHAR[][3]"));
   EXPECT_EQ(LogicalType::MAP(strings, LogicalType::FLOAT),
-            DBConfig::ParseLogicalType("MAP(VARCHAR[],FLOAT)"));
+            RuntimeConfig::ParseLogicalType("MAP(VARCHAR[],FLOAT)"));
 
   const auto mixed = LogicalType::STRUCT({
     {"my_list", LogicalType::LIST(LogicalType::ANY)},
     {"my_array", LogicalType::ARRAY(LogicalType::VARCHAR, 2)},
     {"my_map", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
   });
-  EXPECT_EQ(mixed, DBConfig::ParseLogicalType(
+  EXPECT_EQ(mixed, RuntimeConfig::ParseLogicalType(
                      "STRUCT(my_list ANY[], my_array VARCHAR[2], my_map "
                      "MAP(VARCHAR,VARCHAR))"));
 }

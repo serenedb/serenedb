@@ -106,7 +106,7 @@ SQL has no statement that defines a custom CRS, and a database can't store a cus
 
 ### Working with Geometries in Different Coordinate Reference Systems
 
-With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
+With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. The `&&` operator compares bounding boxes without this check. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
 
 SereneDB records and checks the CRS, but it doesn't convert coordinates from one CRS to another, so there is no `ST_Transform`. Load geometries in the CRS you want to work in.
 

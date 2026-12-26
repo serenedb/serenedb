@@ -19,9 +19,6 @@ Sanctioned exceptions:
     this exact type (planner.cpp, Planner::CreatePlan) and binds the prepared
     statement again once the parameter values are known, so a bind callback
     that cannot type an unresolved parameter must raise it
-  - `throw SourceMoved`                 -- REINDEX catches this exact type
-    (duckdb_reindex_function.cpp, RunReindex) and runs the pass again; an
-    error with a sqlstate would end the run
   - allowlisted paths below, each a subsystem whose exceptions never reach
     the pg wire.
 """
@@ -49,7 +46,6 @@ ALLOWED_EXPRS = (
     "irs::SqlException",
     "duckdb::NotImplementedException",
     "duckdb::ParameterNotResolvedException",
-    "SourceMoved",
 )
 
 
@@ -102,8 +98,7 @@ def main() -> int:
             "(iresearch/utils/pg/sql_exception_macro.hpp). Sanctioned: bare `throw;`, "
             "`throw irs::SqlException{...}`, "
             "`throw duckdb::NotImplementedException`, "
-            "`throw duckdb::ParameterNotResolvedException`, "
-            "`throw SourceMoved`, and the allowlisted "
+            "`throw duckdb::ParameterNotResolvedException`, and the allowlisted "
             "subsystems in scripts/check_no_raw_throw.py.",
             file=sys.stderr,
         )

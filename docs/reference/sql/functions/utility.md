@@ -297,7 +297,7 @@ Returns the ID of the current session, which `pg_stat_activity` shows in its `pi
 
 #### `pg_cancel_backend(pid)`
 
-Cancels the statement that the session with the ID `pid` is running. The session stays connected; `pg_terminate_backend(pid)` closes it, and none of its further statements runs, even if the server has received them already. On the session of a [job](../statements/create-job.md#monitoring), both end the run. Both return `true`, or `false` with a warning if there is no such session. A role can call them on its own sessions; [privileges](../../../operate/security/privileges.md#predefined-roles) describes who may call them on the sessions of other roles.
+Cancels the statement that the session with the ID `pid` is running. The session stays connected; `pg_terminate_backend(pid)` closes it. Both return `true`, or `false` with a warning if there is no such session. A role can call them on its own sessions; [privileges](../../../operate/security/privileges.md#predefined-roles) describes who may call them on the sessions of other roles.
 
 #### `pg_database_size(database)`
 
@@ -465,6 +465,8 @@ The argument must be known before the query starts, such as a literal or a param
 A prepared statement can take the table name as a parameter:
 
 <SqlLogicTest id="reference/sql/functions/utility/query_table_prepared" />
+
+A table's name that a macro or a function takes as an argument and hands to `query_table` belongs to the caller: it finds the caller's tables, temporary ones included, also when the macro is in another database or has a `search_path` of its own. The default of a parameter, and a name that the body builds, are looked up like the other names in strings of the body.
 
 With the [`COLUMNS` expression](../expressions/star.md#columns-expression), `query_table` makes table macros that work on any table. This one returns the largest value of every column:
 

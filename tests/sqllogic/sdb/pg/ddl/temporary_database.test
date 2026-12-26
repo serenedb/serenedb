@@ -1,0 +1,394 @@
+control substitution on
+
+# ATTACH without a type makes a database of the session: nobody else sees it, it
+# takes part in transactions, and DISCARD or the end of the session drops it.
+
+statement ok
+ATTACH ':memory:' AS tmpdb_one;
+
+
+statement ok
+CREATE TABLE tmpdb_one.public.t (a INT PRIMARY KEY, b TEXT);
+
+
+statement count 2
+INSERT INTO tmpdb_one.public.t VALUES (1, 'one'), (2, 'two');
+
+
+query
+SELECT b FROM tmpdb_one.public.t WHERE a = 2;
+----
+b
+two
+
+
+query
+SELECT b FROM pg_temp.tmpdb_one.public.t WHERE a = 1;
+----
+b
+one
+
+
+statement error
+SELECT b FROM tmpdb_one.t;
+----
+db error: ERROR: relation "tmpdb_one.t" does not exist
+HINT: "tmpdb_one" is a database. Write the schema too: tmpdb_one.public.t.
+
+
+statement error
+INSERT INTO tmpdb_one.public.t VALUES (1, 'again');
+----
+db error: ERROR: duplicate key value violates unique constraint "t_pkey"
+DETAIL: Key (a)=(1) already exists.
+
+
+query
+SELECT count(*) AS n FROM pg_database WHERE datname = 'tmpdb_one';
+----
+n
+1
+
+
+# Another session doesn't see it and can have its own of that name.
+connection tmpdb_other
+statement error
+SELECT b FROM tmpdb_one.public.t;
+----
+db error: ERROR: relation "tmpdb_one.public.t" does not exist
+DETAIL: There is no database or server "tmpdb_one" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection tmpdb_other
+query
+SELECT count(*) AS n FROM pg_database WHERE datname = 'tmpdb_one';
+----
+n
+0
+
+
+connection tmpdb_other
+statement error
+DETACH tmpdb_one;
+----
+db error: ERROR: "tmpdb_one" is not attached to this session
+
+
+connection tmpdb_other
+statement ok
+ATTACH ':memory:' AS tmpdb_one;
+
+
+connection tmpdb_other
+statement ok
+CREATE TABLE tmpdb_one.public.t (c INT);
+
+
+connection tmpdb_other
+query
+SELECT count(*) AS n FROM tmpdb_one.public.t;
+----
+n
+0
+
+
+# A session has one of a name.
+statement error
+ATTACH ':memory:' AS tmpdb_one;
+----
+db error: ERROR: database "tmpdb_one" already exists
+
+
+statement ok
+ATTACH IF NOT EXISTS ':memory:' AS tmpdb_one;
+
+
+query
+SELECT count(*) AS n FROM tmpdb_one.public.t;
+----
+n
+2
+
+
+# What belongs to databases that others can use is refused.
+statement error
+ALTER DATABASE tmpdb_one CONNECTION LIMIT 3;
+----
+db error: ERROR: a temporary database has no limits of connections
+
+
+statement error
+ALTER DATABASE tmpdb_one SET threads = 2;
+----
+db error: ERROR: a temporary database has no settings of its own
+
+
+statement ok
+USE tmpdb_one;
+
+
+query
+SELECT current_database() AS d, current_schema() AS s, (SELECT count(*) FROM t) AS n;
+----
+d	s	n
+tmpdb_one	public	2
+
+
+statement error
+ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC;
+----
+db error: ERROR: a temporary database has no default privileges
+
+
+statement error
+CREATE SUBSCRIPTION tmpdb_sub CONNECTION 'host=127.0.0.1' PUBLICATION tmpdb_pub;
+----
+db error: ERROR: a temporary database has no subscriptions
+
+
+statement error
+DETACH tmpdb_one;
+----
+db error: ERROR: cannot detach the currently open database
+HINT: Choose another place with USE first.
+
+
+statement error
+DROP DATABASE tmpdb_one;
+----
+db error: ERROR: cannot drop the currently open database
+HINT: Choose another place with USE first.
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+# What uses it belongs to the session too, and a stored object can't use it.
+statement ok
+CREATE VIEW tmpdb_view AS SELECT b FROM tmpdb_one.public.t WHERE a = 2;
+
+
+query
+SELECT v.b, c.relpersistence AS persistence FROM tmpdb_view v, pg_class c WHERE c.relname = 'tmpdb_view';
+----
+b	persistence
+two	t
+
+
+statement error
+CREATE VIEW public.tmpdb_stored_view AS SELECT b FROM tmpdb_one.public.t;
+----
+db error: ERROR: cannot create a permanent view over temporary table pg_temp.tmpdb_one.public.t
+HINT: Leave out the schema to create a temporary view.
+
+
+statement ok
+CREATE SEQUENCE tmpdb_one.public.s;
+
+
+statement ok
+CREATE TABLE tmpdb_stored (a INT);
+
+
+statement error
+ALTER TABLE tmpdb_stored ALTER COLUMN a SET DEFAULT nextval('tmpdb_one.public.s');
+----
+db error: ERROR: cannot use temporary sequence pg_temp.tmpdb_one.public.s in permanent table "tmpdb_stored"
+
+
+statement error
+DETACH tmpdb_one;
+----
+db error: ERROR: cannot drop database pg_temp.tmpdb_one because other objects depend on it
+DETAIL: view pg_temp.tmpdb_view depends on table pg_temp.tmpdb_one.public.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# Making one and dropping it take part in the transaction.
+statement ok
+BEGIN;
+
+
+statement ok
+DROP DATABASE tmpdb_one CASCADE;
+
+
+statement error
+SELECT b FROM tmpdb_view;
+----
+db error: ERROR: relation "tmpdb_view" does not exist<slt:ignore>
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT b FROM tmpdb_view;
+----
+b
+two
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ATTACH ':memory:' AS tmpdb_two;
+
+
+statement ok
+CREATE TABLE tmpdb_two.public.t AS SELECT 7 AS a;
+
+
+statement ok
+USE tmpdb_two;
+
+
+query
+SELECT a FROM t;
+----
+a
+7
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_database() = '${__DATABASE__}' AS back;
+----
+back
+t
+
+
+statement error
+SELECT a FROM tmpdb_two.public.t;
+----
+db error: ERROR: relation "tmpdb_two.public.t" does not exist<slt:ignore>
+
+
+# A database of the instance may have the same name. The name means mine, unless
+# the path names pg_temp behind another entry.
+statement ok
+CREATE DATABASE tmpdb_both_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE tmpdb_both_${__DATABASE__}.public.t AS SELECT 'stored' AS place;
+
+
+statement ok
+ATTACH ':memory:' AS tmpdb_both_${__DATABASE__};
+
+
+statement error
+SELECT place FROM tmpdb_both_${__DATABASE__}.public.t;
+----
+db error: ERROR: relation "tmpdb_both_<slt:ignore>.public.t" does not exist<slt:ignore>
+
+
+statement ok
+CREATE TABLE tmpdb_both_${__DATABASE__}.public.t AS SELECT 'mine' AS place;
+
+
+query
+SELECT place FROM tmpdb_both_${__DATABASE__}.public.t;
+----
+place
+mine
+
+
+connection tmpdb_other
+query
+SELECT place FROM tmpdb_both_${__DATABASE__}.public.t;
+----
+place
+stored
+
+
+statement ok
+SET search_path = public, pg_temp;
+
+
+query
+SELECT (SELECT place FROM tmpdb_both_${__DATABASE__}.public.t) AS of_path, (SELECT place FROM pg_temp.tmpdb_both_${__DATABASE__}.public.t) AS of_session;
+----
+of_path	of_session
+stored	mine
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP DATABASE tmpdb_both_${__DATABASE__};
+
+
+query
+SELECT place FROM tmpdb_both_${__DATABASE__}.public.t;
+----
+place
+stored
+
+
+statement ok
+DROP DATABASE tmpdb_both_${__DATABASE__};
+
+
+# DISCARD drops them, and the session goes back to the database of its login.
+statement ok
+ATTACH ':memory:' AS tmpdb_three;
+
+
+statement ok
+USE tmpdb_three;
+
+
+statement ok
+CREATE TABLE t (a INT);
+
+
+statement ok
+DISCARD TEMP;
+
+
+query
+SELECT current_database() = '${__DATABASE__}' AS back, (SELECT count(*) FROM pg_database WHERE datname LIKE 'tmpdb_%') AS left_over;
+----
+back	left_over
+t	0
+
+
+statement error
+SELECT b FROM tmpdb_view;
+----
+db error: ERROR: relation "tmpdb_view" does not exist<slt:ignore>
+
+
+statement ok
+ATTACH ':memory:' AS tmpdb_three;
+
+
+statement ok
+USE tmpdb_three;
+
+
+statement ok
+DISCARD ALL;
+
+
+query
+SELECT current_database() = '${__DATABASE__}' AS back, (SELECT count(*) FROM pg_database WHERE datname LIKE 'tmpdb_%') AS left_over;
+----
+back	left_over
+t	0
+
+
+statement ok
+DROP TABLE tmpdb_stored;

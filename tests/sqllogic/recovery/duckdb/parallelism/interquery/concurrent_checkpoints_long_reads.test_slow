@@ -9,10 +9,10 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.integers(i INTEGER);
+CREATE TABLE db.public.integers(i INTEGER);
 
 statement ok
-INSERT INTO db.integers FROM range(1000000);
+INSERT INTO db.public.integers FROM range(1000000);
 
 concurrentloop threadid 0 10
 
@@ -24,7 +24,7 @@ SELECT sleep_ms(10)
 
 onlyif threadid=0
 statement ok
-UPDATE db.integers SET i=i+1 WHERE i%${k}=0
+UPDATE db.public.integers SET i=i+1 WHERE i%${k}=0
 
 onlyif threadid=0
 statement maybe there are other write transactions active
@@ -34,6 +34,6 @@ endloop
 
 onlyif threadid>0
 statement ok
-SELECT COUNT(*), SUM(i), SUM(sleep_ms(case when i%2=0 then 1 else 1 end)) FROM db.integers WHERE i%(973+${threadid})=0
+SELECT COUNT(*), SUM(i), SUM(sleep_ms(case when i%2=0 then 1 else 1 end)) FROM db.public.integers WHERE i%(973+${threadid})=0
 
 endloop

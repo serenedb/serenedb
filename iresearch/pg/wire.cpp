@@ -262,10 +262,11 @@ void WriteSslRequest(duckdb::message::Buffer& out) {
   });
 }
 
-void WriteCancelRequest(duckdb::message::Buffer& out, std::string_view key) {
+void WriteCancelRequest(duckdb::message::Buffer& out,
+                        std::string_view backend_key) {
   WriteUntypedFrame(out, [&](Writer& w) {
     absl::big_endian::Store32(w.Alloc(kInt32), CANCEL_REQUEST_CODE);
-    WriteBytes(w, key);
+    w.Write(backend_key);
   });
 }
 

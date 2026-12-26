@@ -67,11 +67,7 @@ DROP JOB IF EXISTS jd_renamed;
 
 
 statement ok
-DROP SCHEMA IF EXISTS jd_outer CASCADE;
-
-
-statement ok
-DROP TABLE IF EXISTS jd_nested_runs;
+DROP SCHEMA IF EXISTS jd_inner CASCADE;
 
 
 statement ok
@@ -91,14 +87,14 @@ SELECT job_name, schema_name, schedule, schedule_kind, suspended, running, body
 FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_babsky';
 ----
 job_name	schema_name	schedule	schedule_kind	suspended	running	body
-jd_babsky	public	AFTER INTERVAL '01:00:00'	AFTER	f	f	INSERT INTO jd_skuf (VALUES ('arelav', 1))
+jd_babsky	public	AFTER INTERVAL '01:00:00'	AFTER	f	f	INSERT INTO jd_skuf VALUES ('arelav', 1)
 
 
 query
 SELECT replace(sql, current_database() || '.', '') AS sql FROM sdb_jobs() WHERE job_name = 'jd_babsky';
 ----
 sql
-CREATE JOB public.jd_babsky AFTER INTERVAL '01:00:00' AS INSERT INTO jd_skuf (VALUES ('arelav', 1));
+CREATE JOB public.jd_babsky AFTER INTERVAL '01:00:00' AS INSERT INTO jd_skuf VALUES ('arelav', 1);
 
 
 query
@@ -147,7 +143,7 @@ query
 SELECT schedule, body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_babsky';
 ----
 schedule	body
-AFTER INTERVAL '01:00:00'	INSERT INTO jd_skuf (VALUES ('arelav', 1))
+AFTER INTERVAL '01:00:00'	INSERT INTO jd_skuf VALUES ('arelav', 1)
 
 
 statement ok
@@ -158,7 +154,7 @@ query
 SELECT schedule, body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_babsky';
 ----
 schedule	body
-EVERY INTERVAL '00:30:00'	INSERT INTO jd_skuf (VALUES ('vedernikoff', 2))
+EVERY INTERVAL '00:30:00'	INSERT INTO jd_skuf VALUES ('vedernikoff', 2)
 
 
 statement error
@@ -494,19 +490,19 @@ ALTER JOB IF EXISTS jd_kostya SUSPEND;
 statement error
 ALTER JOB jd_kostya SUSPEND;
 ----
-db error: ERROR: Job with name jd_kostya does not exist!<slt:ignore>
+db error: ERROR: job "jd_kostya" does not exist<slt:ignore>
 
 
 statement error
 EXECUTE JOB jd_kostya;
 ----
-db error: ERROR: Job with name jd_kostya does not exist!<slt:ignore>
+db error: ERROR: job "jd_kostya" does not exist<slt:ignore>
 
 
 statement error
 DROP JOB jd_kostya;
 ----
-db error: ERROR: Job with name jd_kostya does not exist!<slt:ignore>
+db error: ERROR: job "jd_kostya" does not exist<slt:ignore>
 
 
 statement ok
@@ -573,25 +569,6 @@ SELECT schema_name, job_name FROM sdb_jobs() WHERE database_name = current_datab
 ----
 schema_name	job_name
 jd_androed	jd_nested
-
-
-statement ok
-BEGIN;
-
-
-statement ok
-ALTER SCHEMA jd_androed RENAME TO jd_flying;
-
-
-query
-SELECT schema_name, job_name FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_nested';
-----
-schema_name	job_name
-jd_flying	jd_nested
-
-
-statement ok
-ROLLBACK;
 
 
 statement error
@@ -727,28 +704,53 @@ CREATE JOB jd_invalid AFTER 1 HOUR AS SELECT $1;
 db error: ERROR: <slt:ignore>CREATE JOB cannot have parameters<slt:ignore>
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS TRUNCATE jd_missing, jd_other;
-----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+statement ok
+CREATE TABLE jd_emptied (n SERIAL, note text);
+
+
+statement ok
+INSERT INTO jd_emptied (note) VALUES ('a'), ('b');
+
+
+statement ok
+CREATE JOB jd_truncate AFTER 1 HOUR SUSPENDED AS TRUNCATE jd_emptied, jd_skuf_missing RESTART IDENTITY;
 
 
 statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS TRUNCATE jd_missing RESTART IDENTITY;
+EXECUTE JOB jd_truncate;
 ----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+db error: ERROR: relation "jd_skuf_missing" does not exist<slt:ignore>
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS ALTER TABLE jd_missing ADD COLUMN c INT NOT NULL DEFAULT 0;
+statement ok
+CREATE OR REPLACE JOB jd_truncate AFTER 1 HOUR SUSPENDED AS TRUNCATE jd_emptied RESTART IDENTITY;
+
+
+statement ok
+EXECUTE JOB jd_truncate;
+
+
+statement ok
+CREATE JOB jd_add_column AFTER 1 HOUR SUSPENDED AS ALTER TABLE jd_emptied ADD COLUMN c INT NOT NULL DEFAULT 7;
+
+
+statement ok
+EXECUTE JOB jd_add_column;
+
+
+query
+INSERT INTO jd_emptied (note) VALUES ('c') RETURNING *;
 ----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+n	note	c
+1	c	7
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS ALTER TABLE jd_missing ADD COLUMN r DOUBLE DEFAULT random();
-----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+statement ok
+DROP JOB jd_truncate, jd_add_column;
+
+
+statement ok
+DROP TABLE jd_emptied;
 
 
 statement ok
@@ -779,10 +781,10 @@ query
 SELECT job_name, body FROM sdb_jobs() WHERE database_name = current_database() AND starts_with(job_name, 'jd_drop_') ORDER BY job_name;
 ----
 job_name	body
-jd_drop_dict	DROP TEXT SEARCH DICTIONARY jd_dict, jd_dict_missing;
-jd_drop_proc	DROP PROCEDURE jd_proc(INTEGER);
-jd_drop_roles	DROP ROLE IF EXISTS jd_role_a, jd_role_b;
-jd_drop_server	DROP SERVER IF EXISTS jd_server_a, jd_server_b CASCADE;
+jd_drop_dict	DROP TEXT SEARCH DICTIONARY jd_dict, jd_dict_missing
+jd_drop_proc	DROP PROCEDURE jd_proc(INTEGER)
+jd_drop_roles	DROP ROLE IF EXISTS jd_role_a, jd_role_b
+jd_drop_server	DROP SERVER IF EXISTS jd_server_a, jd_server_b CASCADE
 
 
 statement ok
@@ -834,17 +836,11 @@ query
 SELECT body, run_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_show_tables';
 ----
 body	run_count	last_status
-PRAGMA show_tables;	1	success
+PRAGMA show_tables	1	success
 
 
 statement ok
 DROP JOB jd_show_tables;
-
-
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS EXPLAIN ANALYZE TRUNCATE jd_missing CASCADE;
-----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements
 
 
 statement error
@@ -865,7 +861,7 @@ query
 SELECT body, run_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_profiling';
 ----
 body	run_count	last_status
-PRAGMA disable_profiling;	1	success
+PRAGMA disable_profiling	1	success
 
 
 statement ok
@@ -876,16 +872,27 @@ statement ok
 CREATE TABLE jd_pivot (c text, n int);
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS PIVOT jd_pivot ON c USING sum(n);
-----
-db error: ERROR: PIVOT statements with pivot elements extracted from the data cannot be used in jobs.
-In order to use PIVOT in a job the PIVOT values must be manually specified, e.g.:
-PIVOT ... ON c IN (val1, val2, ...)
+statement ok
+INSERT INTO jd_pivot VALUES ('a', 1), ('b', 2);
 
 
 statement ok
-INSERT INTO jd_pivot VALUES ('a', 1), ('b', 2);
+CREATE JOB jd_pivot_bare AFTER 1 HOUR SUSPENDED AS PIVOT jd_pivot ON c USING sum(n);
+
+
+statement ok
+EXECUTE JOB jd_pivot_bare;
+
+
+query
+SELECT body, run_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_pivot_bare';
+----
+body	run_count	last_status
+PIVOT jd_pivot ON c USING sum(n)	1	success
+
+
+statement ok
+DROP JOB jd_pivot_bare;
 
 
 statement ok
@@ -1048,44 +1055,6 @@ DROP TABLE jd_calls;
 
 
 statement ok
-CREATE SCHEMA jd_outer;
-
-
-statement ok
-CREATE SCHEMA jd_outer.jd_inner;
-
-
-statement ok
-CREATE TABLE jd_nested_runs (n int);
-
-
-statement ok
-CREATE JOB jd_outer.jd_inner.jd_nested EVERY 1 HOUR AS INSERT INTO public.jd_nested_runs VALUES (1);
-
-
-query
-SELECT schema_name, job_name, schedule FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_nested';
-----
-schema_name	job_name	schedule
-jd_inner	jd_nested	EVERY INTERVAL '01:00:00'
-
-
-statement ok
-EXECUTE JOB jd_outer.jd_inner.jd_nested;
-
-
-query
-SELECT count(*) AS n FROM jd_nested_runs;
-----
-n
-1
-
-
-statement ok
-DROP TABLE jd_nested_runs;
-
-
-statement ok
 CREATE SCHEMA jd_inner;
 
 
@@ -1094,44 +1063,37 @@ CREATE TABLE jd_inner.jd_shadow (n int);
 
 
 statement ok
-CREATE TABLE jd_outer.jd_inner.jd_shadow (n int);
-
-
-statement ok
-CREATE JOB jd_outer.jd_inner.jd_unqualified AFTER 1 HOUR SUSPENDED AS INSERT INTO jd_shadow VALUES (1);
+CREATE JOB jd_inner.jd_unqualified AFTER 1 HOUR SUSPENDED AS INSERT INTO jd_shadow VALUES (1);
 
 
 statement error
-EXECUTE JOB jd_outer.jd_inner.jd_unqualified;
+EXECUTE JOB jd_inner.jd_unqualified;
 ----
-db error: ERROR: Table with name jd_shadow does not exist!<slt:ignore>
-
-
-query
-SELECT (SELECT count(*) FROM jd_inner.jd_shadow) AS top_level, (SELECT count(*) FROM jd_outer.jd_inner.jd_shadow) AS nested;
-----
-top_level	nested
-0	0
+db error: ERROR: relation "jd_shadow" does not exist<slt:ignore>
 
 
 statement ok
-DROP JOB jd_outer.jd_inner.jd_unqualified;
+SET search_path = jd_inner;
+
+
+statement ok
+CREATE OR REPLACE JOB jd_unqualified AFTER 1 HOUR SUSPENDED AS INSERT INTO jd_shadow VALUES (1);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+EXECUTE JOB jd_inner.jd_unqualified;
+
+
+query
+SELECT count(*) AS n FROM jd_inner.jd_shadow;
+----
+n
+1
 
 
 statement ok
 DROP SCHEMA jd_inner CASCADE;
-
-
-statement ok
-DROP JOB jd_outer.jd_inner.jd_nested;
-
-
-query
-SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_nested';
-----
-count
-0
-
-
-statement ok
-DROP SCHEMA jd_outer CASCADE;

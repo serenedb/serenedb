@@ -29,10 +29,7 @@ public:
 
 	void Interrupt();
 	void Clear();
-	//! Interrupts whoever listens from now on when [ticks] pass
 	void SetDeadline(optional_idx ticks);
-	//! Whether a listener would be interrupted at once
-	bool Raised();
 	void Listen(InterruptListener &listener);
 	void Unlisten(InterruptListener &listener);
 	//! Waits for [duration] or an interrupt, whichever comes first: false on an interrupt

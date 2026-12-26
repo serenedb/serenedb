@@ -13,8 +13,10 @@ CREATE JOB eji_slow EVERY 1 DAY SUSPENDED AS $$ SELECT pg_sleep(10); INSERT INTO
 
 
 connection eji_stopped
-statement async error connection closed
+statement async error
 EXECUTE JOB eji_slow;
+----
+db error: FATAL: terminating connection due to administrator command
 
 
 connection default

@@ -46,7 +46,8 @@ enum class JSONReadFlags : uint32_t {
 	BIGNUM_AS_RAW = 1 << 3,
 	NUMBER_AS_RAW = 1 << 4,
 	VALIDATE_PATHS = 1 << 5,
-	VALIDATED = 1 << 6
+	VALIDATED = 1 << 6,
+	INF_AND_NAN_AS_RAW = 1 << 7
 };
 
 constexpr JSONReadFlags operator|(JSONReadFlags a, JSONReadFlags b) {
@@ -87,8 +88,8 @@ struct JSONNodeRange {
 			return *node;
 		}
 		Iterator &operator++();
-		bool operator!=(const Iterator &other) const {
-			return remaining != other.remaining;
+		bool operator==(const Iterator &other) const {
+			return remaining == other.remaining;
 		}
 	};
 
@@ -474,6 +475,7 @@ public:
 	void StartArray();
 	void EndArray();
 	void Value(const JSONNode &node);
+	void ValueWithoutNulls(const JSONNode &node, bool in_arrays);
 	void Value(const JSONBuildValue &value);
 	char *RawSpace(idx_t n) {
 		BeforeValue();

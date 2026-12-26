@@ -5,6 +5,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
@@ -198,13 +199,21 @@ static FilterPropagateResult IntersectsExtentFilterPrune(const FunctionStatistic
 	return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-ScalarFunction StIntersectsExtentFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction);
+static ScalarFunction IntersectsExtent(bind_scalar_function_t bind) {
+	ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction, bind);
 	function.GetSignature()
 	    .AddParameter("geom1", LogicalType::GEOMETRY())
 	    .AddParameter("geom2", LogicalType::GEOMETRY());
 	function.SetFilterPruneCallback(IntersectsExtentFilterPrune);
 	return function;
+}
+
+ScalarFunction StIntersectsExtentFun::GetFunction() {
+	return IntersectsExtent(GeoTypes::PropagateCRS);
+}
+
+ScalarFunction ExtentsOverlapFun::GetFunction() {
+	return IntersectsExtent(nullptr);
 }
 
 static Value GetCRSValue(const LogicalType &logical_type) {
@@ -253,7 +262,6 @@ ScalarFunction StCrsFun::GetFunction() {
 }
 
 static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
 	// Check if the CRS is set in the second argument
@@ -265,7 +273,7 @@ static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) 
 	const auto &crs_str = StringValue::Get(crs_val);
 
 	// Try to convert to identify
-	const auto lookup = CoordinateReferenceSystem::TryIdentify(context, crs_str);
+	const auto lookup = CoordinateReferenceSystem::TryIdentify(crs_str);
 	if (lookup) {
 		bound_function.SetReturnType(LogicalType::GEOMETRY(lookup->GetDefinition()));
 	} else {
@@ -413,7 +421,7 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 	UnaryExecutor::Execute<string_t, double>(input.data[0], result, [&](const string_t &geom_str) {
 		const auto data = const_data_ptr_cast(geom_str.GetData());
 		const auto size = geom_str.GetSize();
-		const auto meta = LoadLE<uint32_t>(data + sizeof(uint8_t));
+		const auto meta = absl::little_endian::Load32(data + sizeof(uint8_t));
 
 		const auto type_id = (meta & 0x0000FFFF) % 1000;
 		const auto flag_id = (meta & 0x0000FFFF) / 1000;
@@ -431,7 +439,7 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 			return std::optional<double>();
 		}
 
-		const auto value = LoadLE<double>(data + offset);
+		const auto value = absl::little_endian::Load<double>(data + offset);
 		if (std::isnan(value)) {
 			return std::optional<double>();
 		}

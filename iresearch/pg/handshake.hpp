@@ -111,11 +111,11 @@ class Handshake {
   Outcome Failure() const noexcept { return _failure; }
   uint32_t ProtocolVersion() const noexcept { return _version; }
   int ServerVersion() const noexcept { return _server_version; }
-  const std::string& CancelKey() const noexcept { return _cancel_key; }
   std::string_view Parameter(std::string_view name) const noexcept;
   const std::vector<ServerParameter>& Parameters() const noexcept {
     return _parameters;
   }
+  const std::string& BackendKey() const noexcept { return _backend_key; }
 
  private:
   Step Fail(int errcode, std::string message);
@@ -144,7 +144,7 @@ class Handshake {
   SqlErrorData _error;
   std::string _text;
   std::vector<ServerParameter> _parameters;
-  std::string _cancel_key;
+  std::string _backend_key;
 };
 
 void StoreParameter(std::vector<ServerParameter>& parameters,

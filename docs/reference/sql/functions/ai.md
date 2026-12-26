@@ -127,7 +127,9 @@ Each call names its secret with `secret_name`. When it doesn't, the function use
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/default_secret" hideResult />
 
-A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which a restart [resets](../../settings.md#change-a-setting): create the secret with `CREATE PERSISTENT SECRET` and set the default again after each start.
+A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which takes only the name of a [persistent secret](../../../data/object-storage/credentials.md#persistent-secrets). A restart [resets](../../settings.md#change-a-setting) it, so set the default again after each start.
+
+A view, a generated column and everything else that is stored can name only a persistent secret as well.
 
 ## Common parameters {#parameters}
 
@@ -334,7 +336,7 @@ Because each call is a request, materialize results you reuse, for example in a 
 
 ### Classify rows as they are written {#ai_system_one_on_write}
 
-A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`:
+A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`. The secret has to be [persistent](../../../data/object-storage/credentials.md#persistent-secrets), because every session that writes the table uses it:
 
 <SqlLogicTest id="reference/sql/functions/ai_kev/generated_column" />
 
@@ -374,7 +376,7 @@ An AI function spends almost all of its time waiting for the provider, so each c
 - In a query without `ORDER BY`, a constant `LIMIT` below 8192 is applied before the AI calls in the `SELECT` list, so `SELECT ai_generate(...) FROM t LIMIT 10` sends 10 requests. With `ORDER BY ... LIMIT`, the AI calls in the `SELECT` list run for every row before the sort; to call them only for the rows that remain, sort and limit in a subquery: `SELECT ai_generate(body) FROM (SELECT body FROM t ORDER BY id LIMIT 10) s`.
 - Calls inside `CASE`, `COALESCE`, `AND`, `OR` and `TRY` run only for the rows that reach them.
 - `ai_agg` and `ai_summarize_agg` gather each group's values first, then send the requests of all groups in a chunk together.
-- Cancelling a query, its [`statement_timeout`](../../settings.md#session-and-postgresql-compatibility) and disconnecting end its requests at once, those in flight included.
+- Cancelling a query or disconnecting stops new requests at once. Requests already in flight finish, or give up after `sdb_ai_request_timeout`.
 - A request that fails the query, such as a wrong API key, or any failed request while `sdb_ai_throw_on_error` is `true`, stops the requests of its chunk that were not sent yet.
 - A client that fetches rows in pages, for example JDBC with `setFetchSize`, runs AI calls only for the chunks it has fetched, so closing its cursor early sends no more requests.
 

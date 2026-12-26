@@ -20,52 +20,94 @@
 
 #include "connector/functions/stack_trace.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/function/table/listing_function.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/settings.hpp>
-#include <tuple>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-#include "query/config.h"
 #include "server/utils/stack_trace.h"
 
 namespace sdb::connector {
 namespace {
 
-constexpr auto kSymbols = [] {
-  return duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
-};
+constexpr char kSdbStackTrace[] = "sdb_stack_trace";
 
-constexpr std::tuple kStackColumns{
-  duckdb::Col{"tid", &ThreadStack::tid},
-  duckdb::Col{"thread_name", &ThreadStack::name},
-  duckdb::Col{"frames", &ThreadStack::frames},
-  duckdb::Col{"symbols", [](auto&) { return duckdb::Value{}; }, kSymbols},
-};
-
-duckdb::ListedRows<ThreadStack> ListStacks(duckdb::ClientContext& context,
-                                           duckdb::TableFunctionInitInput&) {
+struct StackTraceState final : duckdb::GlobalTableFunctionState {
   std::vector<ThreadStack> stacks;
+  size_t offset = 0;
+};
+
+std::unique_ptr<duckdb::FunctionData> StackTraceBind(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  const auto add = [&](std::string_view name, duckdb::LogicalType type) {
+    names.emplace_back(name);
+    return_types.emplace_back(std::move(type));
+  };
+  add("tid", duckdb::LogicalType::INTEGER);
+  add("thread_name", duckdb::LogicalType::VARCHAR);
+  add("frames", duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT));
+  add("symbols", duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR));
+  return nullptr;
+}
+
+std::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  auto result = std::make_unique<StackTraceState>();
   {
     duckdb::TaskScheduler::BlockingScope blocking;
-    stacks =
-      CollectStacks(context, std::chrono::milliseconds{irs::GetIntSetting(
-                               context, "sdb_stack_trace_timeout")});
+    result->stacks = CollectStacks(
+      context,
+      std::chrono::milliseconds{
+        duckdb::Settings::Get<"sdb_stack_trace_timeout", uint32_t>(context)});
   }
   context.InterruptCheck();
-  return stacks;
+  return result;
+}
+
+void StackTraceExecute(duckdb::ClientContext& context,
+                       duckdb::TableFunctionInput& input,
+                       duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<StackTraceState>();
+  const auto count =
+    std::min<size_t>(state.stacks.size() - state.offset, STANDARD_VECTOR_SIZE);
+  auto tids = duckdb::FlatVector::Writer<int32_t>(output.data[0], count);
+  auto names =
+    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[1], count);
+  auto frames = duckdb::FlatVector::Writer<duckdb::VectorListType<int64_t>>(
+    output.data[2], count);
+  auto symbols =
+    duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(
+      output.data[3], count);
+  for (const auto& stack :
+       std::span{state.stacks}.subspan(state.offset, count)) {
+    tids.WriteValue(stack.tid);
+    names.WriteValue(duckdb::string_t{stack.name});
+    size_t i = 0;
+    for (auto& frame : frames.WriteList(stack.frames.size())) {
+      frame.WriteValue(static_cast<int64_t>(stack.frames[i++]));
+    }
+    symbols.WriteNull();
+  }
+  state.offset += count;
+  output.CheckCardinality(count);
 }
 
 }  // namespace
 
-void RegisterStackTraceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-  auto function =
-    duckdb::ListingFunction<kStackColumns, ListStacks>("sdb_stack_trace");
+void RegisterStackTraceFunction(duckdb::BuiltinFunctions& loader) {
+  duckdb::TableFunction function{
+    kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit};
   function.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(std::move(function));
 }

@@ -1,8 +1,9 @@
 control substitution on
 
 
+# The connections of the concurrent loop use it too.
 statement ok
-CREATE SECRET coiled (
+CREATE PERSISTENT SECRET coiled (
     TYPE S3,
     SCOPE 's3://test-bucket-public/${__DATABASE__}/timeseries/',
     ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
@@ -49,7 +50,7 @@ COPY (SELECT 1 AS i FROM range(4300 * 2048)) TO 's3://test-bucket-public/${__DAT
 endloop
 
 statement ok
-CREATE OR REPLACE SECRET coiled (
+CREATE OR REPLACE PERSISTENT SECRET coiled (
     TYPE S3,
     SCOPE 's3://test-bucket-public/${__DATABASE__}/timeseries/',
     ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',

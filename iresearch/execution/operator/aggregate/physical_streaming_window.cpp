@@ -127,8 +127,7 @@ public:
 	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::Get(client)) {
 	}
 
-	~StreamingWindowState() override {
-	}
+	~StreamingWindowState() override = default;
 
 	void Initialize(ClientContext &client, DataChunk &input, const std::vector<std::unique_ptr<Expression>> &expressions) {
 		states.resize(expressions.size());

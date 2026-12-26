@@ -27,9 +27,10 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/pg/client.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
@@ -40,72 +41,50 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/wait.hpp>
 
-#include "network/pg/protocol_state.h"
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/progress.h"
+#include "catalog/session.h"
+#include "network/cancel_registry.h"
+#include "pg/connection_context.h"
 #include "replication/publisher_session.h"
 
-namespace duckdb {
-
-class AttachedDatabase;
-class SQLStatement;
-class TableCatalogEntry;
-
-}  // namespace duckdb
-namespace sdb {
-
-class ConnectionContext;
-struct SystemConnection;
-
-}  // namespace sdb
-namespace sdb::catalog {
-
-class SereneDBCatalog;
-class SubscriptionCatalogEntry;
-
-}  // namespace sdb::catalog
-namespace irs::pg {
-
-class CopyInBatches;
-
-}  // namespace irs::pg
 namespace sdb::replication {
 
 struct ReplicationTarget {
-  duckdb::idx_t subscription_oid = 0;
-  duckdb::idx_t database_oid = 0;
-  std::string database_name;
-  std::string subscription_name;
-  irs::pg::ConnInfo conninfo;
+  catalog::Oid subscription = 0;
+  catalog::Oid database = 0;
+  catalog::Oid owner = 0;
+  std::string name;
+  std::string owner_name;
+  irs::pg::ConnInfo connection;
   std::vector<std::string> publications;
   std::string slot_name;
+  catalog::SubscriptionDefinition::Origin origin =
+    catalog::SubscriptionDefinition::Origin::Any;
+  uint64_t start_lsn = 0;
+  uint64_t skip_lsn = 0;
+  std::vector<catalog::TableProgress> tables;
   bool binary = false;
   bool streaming = false;
   bool disable_on_error = false;
   bool run_as_owner = false;
   bool require_password = false;
-  std::string origin = "any";
-  uint64_t start_lsn = 0;
-  uint64_t skip_lsn = 0;
-  duckdb::idx_t owner_id = 0;
-  std::string owner_name;
-  std::vector<duckdb::SubscriptionRelation> relations;
-
-  bool operator==(const ReplicationTarget&) const = default;
 };
 
 struct SyncTable {
-  std::string schema;
-  std::string table;
+  catalog::PublishedTable name;
   std::vector<std::string> columns;
   std::optional<std::string> row_filter;
+  size_t position = 0;
+  catalog::Oid owner = 0;
+  catalog::Oid local = 0;
   bool partitioned = false;
   bool generated = false;
-  duckdb::idx_t owner = 0;
-  duckdb::idx_t local = 0;
-  size_t relation = 0;
-  duckdb::idx_t sync_id = 0;
 };
 
-void CheckTargetColumns(std::string_view schema, std::string_view table,
+void CheckTargetColumns(const catalog::PublishedTable& table,
                         const std::vector<std::string>& missing,
                         const std::vector<std::string>& generated);
 
@@ -113,7 +92,7 @@ class ScopedJob {
  public:
   template<typename Func>
   explicit ScopedJob(Func&& func)
-    : _job{irs::Runtime::Get().Run(std::forward<Func>(func))} {}
+    : _job{irs::AsyncRuntime::Get().Run(std::forward<Func>(func))} {}
   ScopedJob(ScopedJob&&) noexcept = default;
   ScopedJob& operator=(ScopedJob&&) = delete;
   ~ScopedJob() {
@@ -155,34 +134,35 @@ class SyncSession {
   bool Query(std::string_view sql, irs::pg::Result* result = nullptr);
   bool SyncOne(SyncTable& table, uint64_t lsn, bool binary);
   bool SetupApplyConnection();
-  void FinishApply();
   void Fail(const irs::pg::SqlErrorData& error);
   void Fail(int errcode, std::string message);
   void ApplyFailed(irs::pg::SqlErrorData error);
-  duckdb::optional_ptr<duckdb::TableCatalogEntry> LookupTable(
-    std::string_view schema, std::string_view table);
-  catalog::SereneDBCatalog& Catalog() const;
-  catalog::SubscriptionCatalogEntry* VisibleSubscription() const;
-  catalog::SubscriptionCatalogEntry& RequireSubscription() const;
+  const catalog::ObjectPtr& LookupTable(
+    const catalog::PublishedTable& name) const;
+  void Advance(catalog::ProgressChange change) const;
   int64_t RunPrepared(duckdb::PreparedStatement& prepared);
-  void UseRole(duckdb::idx_t table_owner);
+  void UseRole(catalog::Oid table_owner);
+
+  bool InBlock() const noexcept {
+    return _conn && !_conn->context->Session().AutoCommit();
+  }
+  void OpenBlock() { _conn->context->Session().OpenImplicitBlock(); }
+  bool CommitBlock();
+  void RollbackBlock();
 
   ReplicationTarget _target;
   irs::pg::Connection _publisher;
-  std::shared_ptr<duckdb::AttachedDatabase> _database;
-  std::unique_ptr<SystemConnection> _system;
-  duckdb::Connection* _conn = nullptr;
+  std::optional<duckdb::Connection> _conn;
+  network::CancelToken _token;
   ConnectionContext* _connection_ctx = nullptr;
-  std::optional<network::pg::ImplicitTxnState> _txn_state;
   std::atomic<bool> _disable_requested{false};
   std::atomic<bool> _transient{false};
   std::atomic<bool> _interrupted{false};
   irs::pg::SqlErrorData _error;
   irs::pg::SqlErrorData _apply_error;
-  bool _in_txn = false;
 
  private:
-  bool BeginSync(SyncTable& table);
+  void BeginSync(SyncTable& table);
   bool CopyTable(const SyncTable& table, bool binary);
   bool FeedCopy(irs::pg::CopyInBatches& batches,
                 absl::FunctionRef<void()> wait_space);

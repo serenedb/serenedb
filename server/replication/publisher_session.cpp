@@ -20,11 +20,31 @@
 
 #include "replication/publisher_session.h"
 
-#include <iresearch/common/exception.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
+#include "catalog/definition.h"
+
 namespace sdb::replication {
+
+Publisher PublisherOf(const catalog::CatalogVersion& stored,
+                      const catalog::Object& subscription) {
+  const auto& definition = subscription.As<catalog::SubscriptionDefinition>();
+  const auto owner = subscription.header.owner;
+  const auto* rights = stored.Roles().Find(owner);
+  const bool superuser = rights && rights->superuser;
+  Publisher publisher{
+    .connection = irs::pg::ParseConnInfo(definition.connection, superuser),
+    .require_password = definition.password_required && !superuser,
+  };
+  if (publisher.connection.user.empty()) {
+    if (const auto& role = stored.Find(owner)) {
+      publisher.connection.user = role->header.name;
+    }
+  }
+  return publisher;
+}
 
 bool ConnectPublisher(irs::pg::Connection& connection,
                       const irs::pg::ConnInfo& conninfo,
@@ -43,9 +63,12 @@ bool ConnectPublisher(irs::pg::Connection& connection,
 }
 
 PublisherResult CallPublisher(
-  const irs::pg::ConnInfo& conninfo, std::string_view application_name,
+  const duckdb::ClientContext& context, const irs::pg::ConnInfo& conninfo,
+  std::string_view application_name,
   bool require_password, absl::FunctionRef<bool(irs::pg::Connection&)> body) {
   irs::pg::Connection connection;
+  connection.WatchInterrupts(&context);
+  const duckdb::TaskScheduler::BlockingScope blocking;
   PublisherResult result;
   result.connected =
     ConnectPublisher(connection, conninfo, application_name, require_password);
@@ -53,14 +76,13 @@ PublisherResult CallPublisher(
     result.server_version = connection.ServerVersion();
     try {
       result.ok = body(connection);
-    } catch (const duckdb::InterruptException&) {
-      throw;
     } catch (const std::exception& ex) {
       result.error = irs::pg::ToSqlError(ex);
       return result;
     }
   }
   if (!result.ok) {
+    context.InterruptCheck();
     result.error = connection.Error();
   }
   return result;

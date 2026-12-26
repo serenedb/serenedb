@@ -74,7 +74,7 @@ statement ok
 DROP TABLE test.t CASCADE;
 
 # dropping the table also caused the view to be dropped
-statement error Table with name v does not exist!
+statement error relation "test.v" does not exist
 SELECT * FROM test.v
 
 endloop

@@ -69,7 +69,7 @@ connection c_ved user=cju_vedernikoff password=cju_vedernikoff_pw
 statement error
 SELECT cju_iceberg.av FROM cju_iceberg LEFT JOIN cju_mop ON cju_iceberg.id = cju_mop.id;
 ----
-db error: ERROR: Table with name cju_mop does not exist!<slt:ignore>
+db error: ERROR: relation "cju_mop" does not exist<slt:ignore>
 
 
 # Control: drop cju_mop from the query entirely and the same projection of the

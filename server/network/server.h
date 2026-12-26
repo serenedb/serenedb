@@ -29,7 +29,6 @@
 
 #include "network/acceptor.h"
 #include "network/cancel_registry.h"
-#include "network/credentials.h"
 #include "network/listen_spec.h"
 #include "network/tls_context.h"
 
@@ -51,7 +50,6 @@ class Server final {
 
  private:
   void StartListeners();
-  void SetupAuth();
 
   irs::network::IoThreadPool& _pool;
   const ServerConfig _config;
@@ -61,7 +59,6 @@ class Server final {
   // Every accepted session's Run() future; the slot is taken by the acceptor
   // at spawn and the initial hold is released by ~Server().
   yaclib::WaitGroup<> _sessions{1};
-  std::unique_ptr<network::CredentialProvider> _credentials;
 
   std::vector<std::unique_ptr<network::AcceptorBase>> _listeners;
 };

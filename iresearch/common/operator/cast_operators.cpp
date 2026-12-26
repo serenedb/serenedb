@@ -10,7 +10,6 @@
 #include "iresearch/common/operator/subtract.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -37,6 +36,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 namespace duckdb {
 
@@ -1659,7 +1659,7 @@ uintptr_t CastToPointer::Operation(string_t input) {
 	}
 	uint64_t address = 0;
 	for (idx_t i = 2; i < size; i++) {
-		if (!absl::ascii_isxdigit(data[i]) || address > (NumericLimits<uint64_t>::Maximum() >> 4)) {
+		if (!absl::ascii_isxdigit(data[i]) || address > (std::numeric_limits<uint64_t>::max() >> 4)) {
 			throw ConversionException("Could not convert string '%s' to a pointer", input.AsView());
 		}
 		address = (address << 4) | StringUtil::GetHexValue(data[i]);
@@ -2215,12 +2215,13 @@ string_t StringCastFromDecimal::Operation(hugeint_t input, uint8_t width, uint8_
 //===--------------------------------------------------------------------===//
 template <class T, class OP = NumericHelper>
 bool TryCastBoolToDecimal(bool input, T &result, CastParameters &parameters, uint8_t width, uint8_t scale) {
-	if (width > scale) {
-		result = UnsafeNumericCast<T>(input ? OP::POWERS_OF_TEN[scale] : 0);
-		return true;
-	} else {
-		return TryCast::Operation<bool, T>(input, result);
+	if (input && width <= scale) {
+		HandleCastError::AssignError(absl::StrCat("Could not cast value true to DECIMAL(", width, ",", scale, ")"),
+		                             parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		return false;
 	}
+	result = UnsafeNumericCast<T>(input ? OP::POWERS_OF_TEN[scale] : 0);
+	return true;
 }
 
 template <>

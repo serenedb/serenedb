@@ -7,7 +7,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = 'OPTIMIZED_ONLY';
+SET explain_output = 'OPTIMIZED_ONLY';
 
 statement ok
 CREATE TABLE regex_values(s VARCHAR);
@@ -25,7 +25,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT s FROM regex_values WHERE regexp_full_match(s, 'foo');
 ----
-logical_opt	<REGEX>:(?s).*regexp_full_match.*s >= 'foo'::BLOB.*s <= 'foo'::BLOB.*
+logical_opt	<REGEX>:(?s).*regexp_full_match.*s >= '\\x666f6f'::BLOB.*s <= '\\x666f6f'::BLOB.*
 
 statement ok
 SET disabled_optimizers = '';

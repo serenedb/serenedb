@@ -23,7 +23,7 @@ INSERT INTO dates VALUES ('10 days', '-infinity', '0 days', '1970-01-05'),
 	('10 days', 'infinity', '0 days', '1970-01-01'),
 ;
 
-# the dates are read as text: serened sends a BC date as text with a negative year, unlike its binary form (https://github.com/serenedb/serenedb/issues/1571)
+# the dates are read as text to keep DuckDB's (BC): serened prints a date column as PostgreSQL does, 0044-06-15 BC
 query rowsort
 select d::TEXT, time_bucket('3 days'::interval, d)::TEXT from dates;
 ----
@@ -453,8 +453,16 @@ select time_bucket('1 month'::interval, '5881580-07-10'::date)::TEXT;
 statement error
 select time_bucket('1 week'::interval, '290309-12-21 (BC)'::date);
 
+onlyif duckdb
 statement error
 select time_bucket('1 week'::interval, '290309-12-22 (BC)'::date);
+
+# as above
+skipif duckdb
+query
+select time_bucket('1 week'::interval, '290309-12-22 (BC)'::date)::TEXT;
+----
+290309-12-22 (BC)
 
 statement error
 select time_bucket('1 day'::interval, '290309-12-21 (BC)'::date);

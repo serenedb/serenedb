@@ -9,10 +9,6 @@ SET threads=4;
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,unused_columns';
 
-statement ok
-SET VARIABLE check_filters = NOT current_setting('debug_force_external')
-    AND NOT current_setting('debug_disable_optimizer') AND NOT current_setting('debug_verify_serializer');
-
 # This domain exceeds the scan's small exact-filter budget and needs the join-selected bitmap.
 statement ok
 CREATE TABLE build_keys AS SELECT i * 40 AS k FROM range(1750000) t(i);
@@ -33,14 +29,13 @@ CALL disable_logging();
 
 # Hash finalize reserves the exact bitmap once. Unique membership subsequently releases the bucket array.
 query
-SELECT NOT getvariable('check_filters') OR (
-    count(*) FILTER (WHERE event='PublishRuntimeFilter' AND info['kind']='PREFIX_RANGE')=1
+SELECT count(*) FILTER (WHERE event='PublishRuntimeFilter' AND info['kind']='PREFIX_RANGE')=1
     AND count(*) FILTER (WHERE event='Lookup' AND info['backend']='membership')=1
     AND count(*) FILTER (WHERE event='BuildReservation' AND info['build_size']=info['reservation'])=2
     AND max(info['build_size']::BIGINT) FILTER (WHERE event='BuildReservation')
         - max(info['build_size']::BIGINT) FILTER (WHERE event='Finalize')=8750064
     AND min(info['build_size']::BIGINT) FILTER (WHERE event='BuildReservation')
-        < max(info['build_size']::BIGINT) FILTER (WHERE event='Finalize'))
+        < max(info['build_size']::BIGINT) FILTER (WHERE event='Finalize')
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin';
 ----
 true
@@ -64,11 +59,10 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_filters') OR (
-    count(*) FILTER (WHERE event='Lookup' AND info['backend']='membership')=0
+SELECT count(*) FILTER (WHERE event='Lookup' AND info['backend']='membership')=0
     AND count(*) FILTER (WHERE event='BuildReservation' AND info['build_size']=info['reservation'])=1
     AND max(info['build_size']::BIGINT) FILTER (WHERE event='BuildReservation')
-        - max(info['build_size']::BIGINT) FILTER (WHERE event='Finalize')=8750064)
+        - max(info['build_size']::BIGINT) FILTER (WHERE event='Finalize')=8750064
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin';
 ----
 true
@@ -92,7 +86,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_filters') OR count(*)=1 FROM sdb_logs_parsed('PhysicalOperator')
+SELECT count(*)=1 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='JoinHashTable' AND event='Build' AND info['probe_filter']='BLOOM_FILTER';
 ----
 true

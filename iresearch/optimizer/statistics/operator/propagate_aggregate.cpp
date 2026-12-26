@@ -98,8 +98,8 @@ bool TryGetMinMaxColumnInfo(const Expression &expr, MinMaxColumnInfo &info) {
 	if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		const auto &col_ref = expr.Cast<BoundColumnRefExpression>();
 		info.binding = col_ref.Binding();
-		info.input_type = col_ref.GetReturnType();
-		info.result_type = col_ref.GetReturnType();
+		info.input_type = col_ref.GetReturnType().Base();
+		info.result_type = info.input_type;
 		return true;
 	}
 	if (!BoundCastExpression::IsCast(expr)) {
@@ -111,11 +111,12 @@ bool TryGetMinMaxColumnInfo(const Expression &expr, MinMaxColumnInfo &info) {
 		return false;
 	}
 	const auto &col_ref = cast_child.Cast<BoundColumnRefExpression>();
-	if (!IsSafeMinMaxCast(col_ref.GetReturnType(), BoundCastExpression::TargetType(cast))) {
+	auto input_type = col_ref.GetReturnType().Base();
+	if (!IsSafeMinMaxCast(input_type, BoundCastExpression::TargetType(cast))) {
 		return false;
 	}
 	info.binding = col_ref.Binding();
-	info.input_type = col_ref.GetReturnType();
+	info.input_type = std::move(input_type);
 	info.result_type = BoundCastExpression::TargetType(cast);
 	return true;
 }
@@ -131,7 +132,7 @@ StatsValue TryGetValueFromStats(const PartitionStatistics &stats, const StorageI
 	if (!column_stats) {
 		return StatsValue::UNKNOWN;
 	}
-	if (!stats.partition_row_group->MinMaxIsExact(storage_index) || stats.partition_row_group->HasPendingWrites()) {
+	if (!stats.partition_row_group->MinMaxIsExact(storage_index)) {
 		return StatsValue::UNKNOWN;
 	}
 	if (!column_stats->CanHaveNoNull()) {
@@ -153,6 +154,9 @@ StatsValue TryGetValueFromStats(const PartitionStatistics &stats, const StorageI
 		}
 	}
 	result = comparator.GetVal(*column_stats);
+	if (result.type().HasBase()) {
+		result = result.WithType(result.type().Base());
+	}
 	if (result.type() == result_type) {
 		return StatsValue::FOUND;
 	}
@@ -294,16 +298,19 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 	std::vector<idx_t> scan_partition_indices;
 	// we can keep execute eager aggregate if all partitions could be either filtered entirely or remained entirely
 	if (get.table_filters.HasFilters()) {
-		std::map<StorageIndex, std::reference_wrapper<TableFilter>> filter_storage_index_map;
-		for (auto &entry : get.table_filters) {
-			auto filter_idx = entry.GetIndex();
-			auto &filter = entry.Filter();
-			auto &column_index = get.GetColumnIndex(filter_idx);
-			StorageIndex storage_index;
-			if (!get.TryGetStorageIndex(column_index, storage_index)) {
+		struct ColumnFilter {
+			StorageIndex column;
+			const ExpressionFilter &filter;
+		};
+		std::vector<ColumnFilter> filters;
+		filters.reserve(get.table_filters.FilterCount());
+		for (const auto &entry : get.table_filters) {
+			StorageIndex column;
+			if (!get.TryGetStorageIndex(get.GetColumnIndex(entry.GetIndex()), column)) {
 				return;
 			}
-			filter_storage_index_map.emplace(storage_index, filter);
+			filters.emplace_back(std::move(column), ExpressionFilter::GetExpressionFilter(
+			                                            entry.Filter(), "AggregateStats::CheckPartitionFilters"));
 		}
 		std::vector<PartitionStatistics> precomputed_partition_stats;
 		for (idx_t partition_idx = 0; partition_idx < partition_stats.size(); partition_idx++) {
@@ -312,22 +319,16 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 				return;
 			}
 			auto filter_result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
-			for (auto &entry : filter_storage_index_map) {
-				auto &storage_index = entry.first;
-				auto &filter = entry.second;
-				auto prg = stats.partition_row_group;
-				if (!prg) {
-					return;
-				}
-				auto column_stats = prg->GetColumnStatistics(storage_index);
-				if (!column_stats || !prg->MinMaxIsExact(storage_index) || prg->HasPendingWrites()) {
-					// a partition the statistics cannot settle is scanned
+			for (const auto &[column, filter] : filters) {
+				auto &row_group = *stats.partition_row_group;
+				const auto column_stats = row_group.MinMaxIsExact(column) ? row_group.GetColumnStatistics(column)
+				                                                          : optionally_owned_ptr<const BaseStatistics>();
+				if (!column_stats) {
+					// a partition the statistics cannot settle is scanned, unless another filter rules it out
 					filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
-					break;
+					continue;
 				}
-				auto &expr_filter =
-				    ExpressionFilter::GetExpressionFilter(filter.get(), "AggregateStats::CheckPartitionFilters");
-				auto col_filter_result = expr_filter.CheckStatistics(context, *column_stats);
+				auto col_filter_result = filter.CheckStatistics(context, *column_stats);
 				if (col_filter_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
 					// all data in this partition is filtered out, remove this partition entirely
 					filter_result = FilterPropagateResult::FILTER_ALWAYS_FALSE;
@@ -435,8 +436,8 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 				// For min: COALESCE(least(pre_min, agg_min), pre_min)
 				// For max: COALESCE(greatest(pre_max, agg_max), pre_max)
 				auto &pre_val_expr = agg_results[i];
-				Identifier merge_func((fun_name == "min") ? "least" : "greatest");
-				auto merged = optimizer.BindScalarFunction(merge_func, pre_val_expr->Copy(), std::move(agg_col_ref));
+				auto merged = optimizer.BindScalarFunction(fun_name == "min" ? "least" : "greatest", pre_val_expr->Copy(),
+				                                           std::move(agg_col_ref));
 				auto coalesce =
 				    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
 				coalesce->GetChildrenMutable().push_back(std::move(merged));
@@ -543,7 +544,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	aggr.distinct_validity = distinct_validity;
 
 	const auto is_ungrouped = aggr.groups.empty();
-	const auto grouping_set_count = MaxValue<idx_t>(aggr.grouping_sets.size(), 1);
+	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);
 	const auto empty_set_count = NumericCast<idx_t>(
 	    absl::c_count_if(aggr.grouping_sets, [](const GroupingSet &grouping_set) { return grouping_set.empty(); }));
 	// after we propagate statistics - try to directly execute aggregates using statistics

@@ -7,7 +7,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -55,6 +55,10 @@ struct RangeFunctionBindData : public TableFunctionData {
 		}
 	}
 
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RangeFunctionBindData>(*this);
+	}
+
 	idx_t cardinality;
 };
 
@@ -90,16 +94,16 @@ struct RangeFunctionGlobalState : public GlobalTableFunctionState {
 
 static idx_t RangeMorselSize(ClientContext &context, optional_ptr<const OperatorPartitionInfo> partition_info) {
 	if (!partition_info || !partition_info->RequiresBatchIndex() || !partition_info->preferred_batch_size.IsValid() ||
-	    ClientConfig::GetConfig(context).verify_parallelism) {
+	    context.config.verify_parallelism) {
 		return STANDARD_VECTOR_SIZE;
 	}
 	auto vector_count =
 	    (partition_info->preferred_batch_size.GetIndex() + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-	return MaxValue<idx_t>(vector_count, 1) * STANDARD_VECTOR_SIZE;
+	return std::max<idx_t>(vector_count, 1) * STANDARD_VECTOR_SIZE;
 }
 
 static idx_t RangeMorselCount(idx_t count, idx_t morsel_size) {
-	return MaxValue<idx_t>(1, count / morsel_size);
+	return std::max<idx_t>(1, count / morsel_size);
 }
 
 static bool NextRangeMorsel(std::atomic<idx_t> &next_index, idx_t morsel_size, idx_t count, idx_t &begin, idx_t &end,
@@ -135,7 +139,7 @@ static double RangeFunctionProgress(ClientContext &context, const FunctionData *
 	if (total == 0) {
 		return 0;
 	}
-	auto generated = MinValue<idx_t>(state.generated_values.load(std::memory_order_relaxed), total);
+	auto generated = std::min<idx_t>(state.generated_values.load(std::memory_order_relaxed), total);
 	return 100.0 * static_cast<double>(generated) / static_cast<double>(total);
 }
 
@@ -231,7 +235,7 @@ static void GenerateRangeParameters(idx_t row_id, RangeFunctionLocalState &resul
 			row_count += 1;
 		}
 		if (!Hugeint::TryCast<idx_t>(row_count, result.row_count)) {
-			result.row_count = NumericLimits<idx_t>::Maximum();
+			result.row_count = std::numeric_limits<idx_t>::max();
 		}
 	}
 }
@@ -251,7 +255,7 @@ static OperatorResultType RangeSourceFunction(RangeFunctionLocalState &state, Da
 	if (!Hugeint::TryCast<int64_t>(current_value, current_value_i64)) {
 		return OperatorResultType::NEED_MORE_INPUT;
 	}
-	auto count = MinValue<idx_t>(state.morsel_end - state.current_idx, STANDARD_VECTOR_SIZE);
+	auto count = std::min<idx_t>(state.morsel_end - state.current_idx, STANDARD_VECTOR_SIZE);
 	output.data[0].Sequence(current_value_i64, Hugeint::Cast<int64_t>(state.increment), count);
 	state.current_idx += count;
 	global_state.generated_values.fetch_add(count, std::memory_order_relaxed);
@@ -310,7 +314,7 @@ static OperatorResultType RangeFunction(ExecutionContext &context, TableFunction
 			continue;
 		}
 		int64_t offset = increment < 0 ? 1 : -1;
-		idx_t remaining = MinValue<idx_t>(
+		idx_t remaining = std::min<idx_t>(
 		    Hugeint::Cast<idx_t>((end - current_value + (increment + offset)) / increment), STANDARD_VECTOR_SIZE);
 		// set the result vector as a sequence vector
 		output.data[0].Sequence(current_value_i64, Hugeint::Cast<int64_t>(increment), remaining);
@@ -406,6 +410,10 @@ struct RangeDateTimeBindData : public TableFunctionData {
 		return true;
 	}
 
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RangeDateTimeBindData>(*this);
+	}
+
 	idx_t cardinality;
 	bool sequenced = false;
 	timestamp_t start;
@@ -487,7 +495,7 @@ static double RangeDateTimeProgress(ClientContext &context, const FunctionData *
 		if (state.count == 0) {
 			return 0;
 		}
-		auto generated = MinValue<idx_t>(state.generated.load(std::memory_order_relaxed), state.count);
+		auto generated = std::min<idx_t>(state.generated.load(std::memory_order_relaxed), state.count);
 		return 100.0 * static_cast<double>(generated) / static_cast<double>(state.count);
 	}
 	auto start = static_cast<double>(state.start.load(std::memory_order_relaxed));
@@ -496,7 +504,7 @@ static double RangeDateTimeProgress(ClientContext &context, const FunctionData *
 		return 0;
 	}
 	auto fraction = (static_cast<double>(state.current.load(std::memory_order_relaxed)) - start) / range;
-	return 100.0 * MaxValue<double>(MinValue<double>(fraction, 1.0), 0.0);
+	return 100.0 * std::max<double>(0.0, std::min<double>(1.0, fraction));
 }
 
 struct RangeDateTimeLocalState : public LocalTableFunctionState {
@@ -602,7 +610,7 @@ static OperatorResultType RangeDateTimeSequence(RangeDateTimeLocalState &state, 
 	                     state.morsel_end, state.batch_index)) {
 		return OperatorResultType::NEED_MORE_INPUT;
 	}
-	auto count = MinValue<idx_t>(state.morsel_end - state.current_idx, STANDARD_VECTOR_SIZE);
+	auto count = std::min<idx_t>(state.morsel_end - state.current_idx, STANDARD_VECTOR_SIZE);
 	auto value = Hugeint::Cast<int64_t>(hugeint_t(global_state.sequence_start.value) +
 	                                    hugeint_t(global_state.step_micros) * hugeint_t(state.current_idx));
 	auto result_data = FlatVector::ScatterWriter<timestamp_t>(output.data[0]);
@@ -759,17 +767,17 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(generate_series);
 }
 
-void BuiltinFunctions::RegisterTableFunctions() {
-	GlobTableFunction::RegisterFunction(*this);
-	RangeTableFunction::RegisterFunction(*this);
-	RepeatTableFunction::RegisterFunction(*this);
-	SummaryTableFunction::RegisterFunction(*this);
-	UnnestTableFunction::RegisterFunction(*this);
-	RepeatRowTableFunction::RegisterFunction(*this);
-	CSVSnifferFunction::RegisterFunction(*this);
-	ReadBlobFunction::RegisterFunction(*this);
-	ReadTextFunction::RegisterFunction(*this);
-	QueryTableFunction::RegisterFunction(*this);
+void RegisterTableFunctions(BuiltinFunctions &builtins) {
+	GlobTableFunction::RegisterFunction(builtins);
+	RangeTableFunction::RegisterFunction(builtins);
+	RepeatTableFunction::RegisterFunction(builtins);
+	SummaryTableFunction::RegisterFunction(builtins);
+	UnnestTableFunction::RegisterFunction(builtins);
+	RepeatRowTableFunction::RegisterFunction(builtins);
+	CSVSnifferFunction::RegisterFunction(builtins);
+	ReadBlobFunction::RegisterFunction(builtins);
+	ReadTextFunction::RegisterFunction(builtins);
+	QueryTableFunction::RegisterFunction(builtins);
 }
 
 } // namespace duckdb

@@ -194,14 +194,13 @@ static idx_t WriteTimestamp(const T &input, char *data) {
 
 	if constexpr (!T::TIMEZONED) {
 		if (T::PRECISION == timestamp_ns_t::PRECISION) {
-			int64_t days;
-			int64_t time;
-			SplitCivilDays<CIVIL_NANOS_PER_DAY>(Cast::Operation<T, timestamp_ns_t>(input).value, 0, days, time);
-			if (const auto size = FormatCivilTimestamp<9>(data, days, static_cast<uint64_t>(time))) {
+			if (const auto size =
+			        FormatCivilInstant<CIVIL_NANOS_PER_DAY>(data, Cast::Operation<T, timestamp_ns_t>(input).value)) {
 				return size;
 			}
 		} else {
-			if (const auto size = FormatCivilMicros(data, Cast::Operation<T, timestamp_us_t>(input).value)) {
+			if (const auto size =
+			        FormatCivilInstant<CIVIL_MICROS_PER_DAY>(data, Cast::Operation<T, timestamp_us_t>(input).value)) {
 				return size;
 			}
 		}
@@ -283,12 +282,12 @@ duckdb::string_t StringCast::Operation(timestamp_ns_t input, StringHeap &heap) {
 
 template <>
 duckdb::string_t StringCast::Operation(duckdb::string_t input, StringHeap &heap) {
-	return heap.AddBlob(input);
+	return heap.CopyBlob(input);
 }
 
 idx_t TimeTzToStringCast::Write(dtime_tz_t value, char *data) {
 	const auto length = TimeToStringCast::Write(value.time(), data);
-	return length + Time::WriteUTCOffset(value.offset(), true, data + length);
+	return length + Time::WriteUTCOffset(value.offset(), data + length);
 }
 
 template <>

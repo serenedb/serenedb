@@ -103,7 +103,7 @@ query
 SELECT regexp_replace(indexdef, ' WITH \(.*', '') AS def FROM pg_indexes WHERE indexname = 'la_v'
 ----
 def
-CREATE INDEX la_v ON public.la USING inverted (id, emb ivf (metric=l2, quant=sq8))
+CREATE INDEX la_v ON public.la USING inverted (id, emb ivf (metric = 'l2', quant = 'sq8'))
 
 
 query

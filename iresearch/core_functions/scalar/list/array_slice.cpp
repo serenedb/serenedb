@@ -1,8 +1,10 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/common/string_util.hpp"
+#include <cstdlib>
 #include <utility>
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -40,7 +42,7 @@ namespace {
 template <typename INDEX_TYPE>
 idx_t CalculateSliceLength(idx_t begin, idx_t end, INDEX_TYPE step, bool svalid) {
 	if (step < 0) {
-		step = AbsValue(step);
+		step = std::abs(step);
 	}
 	if (step == 0 && svalid) {
 		throw InvalidInputException("Slice step cannot be zero");
@@ -134,10 +136,10 @@ void ClampIndex(INDEX_TYPE &index, const INPUT_TYPE &value, const INDEX_TYPE len
 template <typename INPUT_TYPE, typename INDEX_TYPE, typename OP>
 bool ClampSlice(const INPUT_TYPE &value, INDEX_TYPE &begin, INDEX_TYPE &end) {
 	// Clamp offsets
-	begin = (begin != 0 && begin != (INDEX_TYPE)NumericLimits<int64_t>::Minimum()) ? begin - 1 : begin;
+	begin = (begin != 0 && begin != (INDEX_TYPE)std::numeric_limits<int64_t>::min()) ? begin - 1 : begin;
 
 	bool is_min = false;
-	if (begin == (INDEX_TYPE)NumericLimits<int64_t>::Minimum()) {
+	if (begin == (INDEX_TYPE)std::numeric_limits<int64_t>::min()) {
 		begin++;
 		is_min = true;
 	}
@@ -153,7 +155,7 @@ bool ClampSlice(const INPUT_TYPE &value, INDEX_TYPE &begin, INDEX_TYPE &end) {
 	}
 	ClampIndex(begin, value, length, is_min);
 	ClampIndex(end, value, length, false);
-	end = MaxValue<INDEX_TYPE>(begin, end);
+	end = std::max<INDEX_TYPE>(begin, end);
 
 	return true;
 }
@@ -320,6 +322,7 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput &input) {
 	D_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 	D_ASSERT(bound_function.GetArguments().size() == 3 || bound_function.GetArguments().size() == 4);
 
+	FunctionBinder::DropDomain(context, arguments[0]);
 	switch (arguments[0]->GetReturnType().id()) {
 	case LogicalTypeId::ARRAY: {
 		// Cast to list

@@ -10,7 +10,7 @@ statement ok
 CREATE TABLE t AS SELECT i::INTEGER AS i, (i % 7)::INTEGER AS j, i::VARCHAR AS s, DATE '2020-01-01' + i::INTEGER AS d, TIMESTAMP '2020-01-01' + INTERVAL (i) HOUR AS ts, (['sad', 'ok', 'happy'][i % 3 + 1])::mood AS e FROM range(100) tbl(i);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # a NOT over a comparison, an arithmetic function, a CASE, an IN list and a NOT over another comparison type
 statement ok
@@ -35,7 +35,7 @@ SELECT count(*) FROM t WHERE NOT (i = 1) AND i + 0 > 5 AND CASE WHEN true THEN s
 query
 EXPLAIN SELECT s LIKE 'ab%', regexp_matches(s, 'ab'), date_part('year', d), least(i, i), [i, j][1], replace(s, 'a', 'a'), contains(s, ''), s || '' || s FROM t
 ----
-logical_opt	<REGEX>:(?s).*prefix\(s, 'ab'\).*contains\(s, 'ab'\).*"year"\(d\).*constant_or_null\(true, s\).*s \|\| s.*
+logical_opt	<REGEX>:(?s).*prefix\(s, 'ab'\).*contains\(s, 'ab'\).*year\(d\).*constant_or_null\(true, s\).*s \|\| s.*
 
 query
 EXPLAIN SELECT s LIKE 'ab%', regexp_matches(s, 'ab'), date_part('year', d), least(i, i), [i, j][1], replace(s, 'a', 'a'), contains(s, ''), s || '' || s FROM t
@@ -46,7 +46,7 @@ logical_opt	<!REGEX>:(?s).*(~~|regexp_matches|date_part|least|replace|''|\[i, j\
 query
 EXPLAIN SELECT CONTAINS(s, ''), DATE_PART('year', d), Regexp_Matches(s, 'ab'), REPLACE(s, 'a', 'a') FROM t
 ----
-logical_opt	<REGEX>:(?s).*constant_or_null\(true, s\).*"year"\(d\).*contains\(s, 'ab'\).*
+logical_opt	<REGEX>:(?s).*constant_or_null\(true, s\).*year\(d\).*contains\(s, 'ab'\).*
 
 query
 SELECT count(*) FROM t WHERE Regexp_Matches(s, '9') AND DATE_PART('year', d) = 2020 AND CONTAINS(s, '') AND REPLACE(s, 'a', 'a') = s
@@ -105,7 +105,7 @@ SELECT max(DISTINCT i) OVER (), i + (1 + 2) FROM t WHERE i = 5
 query
 EXPLAIN SELECT date_part('year', d), count(*) FROM t WHERE date_part('month', d) = 2 GROUP BY date_part('year', d)
 ----
-logical_opt	<REGEX>:(?s).*"year"\(d\).*"month"\(d\) = 2.*
+logical_opt	<REGEX>:(?s).*year\(d\).*month\(d\) = 2.*
 
 query
 SELECT date_part('year', d), count(*) FROM t WHERE date_part('month', d) = 2 GROUP BY date_part('year', d)

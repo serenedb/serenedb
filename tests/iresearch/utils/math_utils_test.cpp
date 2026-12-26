@@ -21,11 +21,52 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <cmath>
 #include <iresearch/utils/math_utils.hpp>
+#include <limits>
 
 #include "tests_shared.hpp"
 
 namespace math = irs::math;
+
+namespace {
+
+template<typename T>
+class StdMinMaxTest : public testing::Test {
+ protected:
+  static constexpr T kNaN = std::numeric_limits<T>::quiet_NaN();
+
+  static T AtRunTime(T value) {
+    volatile T hidden = value;
+    return hidden;
+  }
+  static T Min(T first, T second) {
+    return std::min(AtRunTime(first), AtRunTime(second));
+  }
+  static T Max(T first, T second) {
+    return std::max(AtRunTime(first), AtRunTime(second));
+  }
+};
+
+using StdMinMaxTypes = testing::Types<float, double>;
+TYPED_TEST_SUITE(StdMinMaxTest, StdMinMaxTypes);
+
+TYPED_TEST(StdMinMaxTest, nan_stays_only_as_the_first_argument) {
+  ASSERT_TRUE(std::isnan(this->Min(this->kNaN, 1)));
+  ASSERT_TRUE(std::isnan(this->Max(this->kNaN, 1)));
+  ASSERT_EQ(1, this->Min(1, this->kNaN));
+  ASSERT_EQ(1, this->Max(1, this->kNaN));
+}
+
+TYPED_TEST(StdMinMaxTest, equal_zeros_give_the_first_argument) {
+  ASSERT_FALSE(std::signbit(this->Min(0.0, -0.0)));
+  ASSERT_TRUE(std::signbit(this->Min(-0.0, 0.0)));
+  ASSERT_FALSE(std::signbit(this->Max(0.0, -0.0)));
+  ASSERT_TRUE(std::signbit(this->Max(-0.0, 0.0)));
+}
+
+}  // namespace
 
 TEST(math_utils, DivCeil64) {
   ASSERT_EQ(7, math::DivCeil64(49, 7));

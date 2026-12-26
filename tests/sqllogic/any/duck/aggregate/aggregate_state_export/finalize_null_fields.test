@@ -1,0 +1,30 @@
+# A state whose fields are NULL is an empty state, alone and after a full batch
+# of other states.
+
+query
+SELECT finalize(to_aggregate_state({'count': NULL, 'value': NULL::HUGEINT}, 'avg', ['BIGINT'])) AS r;
+----
+r
+NULL
+
+statement ok
+CREATE TABLE states AS
+SELECT to_aggregate_state(
+    CASE WHEN i < 2048 THEN {'count': 5, 'value': 10::HUGEINT}
+         ELSE {'count': NULL, 'value': NULL::HUGEINT} END,
+    'avg', ['BIGINT']) AS s
+FROM range(3000) t(i);
+
+query
+SELECT finalize(s) AS r, count(*) AS n FROM states GROUP BY r ORDER BY r NULLS LAST;
+----
+r	n
+2	2048
+NULL	952
+
+query
+SELECT finalize(combine(s, s)) AS r, count(*) AS n FROM states GROUP BY r ORDER BY r NULLS LAST;
+----
+r	n
+2	2048
+NULL	952

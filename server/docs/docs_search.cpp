@@ -44,7 +44,6 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/parser/query_parser.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -79,7 +78,6 @@
 namespace sdb::docs {
 namespace {
 
-constexpr std::string_view kIndexKey = "sdb_docs_index";
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 constexpr std::string_view kSpaces = " \t\n\v\f\r";
 
@@ -201,8 +199,7 @@ bool OfKind(const Object& object, std::string_view kind) {
   return kind.empty() || absl::EqualsIgnoreCase(object.kind, kind);
 }
 
-void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
-               std::span<const IndexFile> files,
+void LoadIndex(duckdb::MemoryFileSystem& fs, std::span<const IndexFile> files,
                search::StoreVersion& version) {
   const auto root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "docs");
   for (const auto& file : files) {
@@ -217,7 +214,7 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
       ERR_MSG("the documentation index carries no ", kSegmentsFile));
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
+    fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
   auto opened = irs::OpenSegmentList(
     directory, {reinterpret_cast<const char*>(segments->bytes.data()),
                 segments->bytes.size()});
@@ -231,9 +228,8 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
 
 class EmbeddedIndex {
  public:
-  EmbeddedIndex(duckdb::DatabaseInstance& db,
-                std::span<const IndexFile> files) {
-    LoadIndex(db, _fs, files, _version);
+  explicit EmbeddedIndex(std::span<const IndexFile> files) {
+    LoadIndex(_fs, files, _version);
   }
 
   const search::StoreVersion& Version() const noexcept { return _version; }
@@ -243,17 +239,13 @@ class EmbeddedIndex {
   search::StoreVersion _version;
 };
 
-class DocsIndex final : public duckdb::ObjectCacheEntry {
+class DocsIndex {
  public:
-  explicit DocsIndex(duckdb::DatabaseInstance& db)
+  DocsIndex()
     : _layout{ReadLayout(GetDocsIndex())},
       _object_layout{ReadObjectLayout(GetObjectsIndex())},
-      _docs{db, GetDocsIndex()},
-      _objects{db, GetObjectsIndex()} {}
-
-  static std::string ObjectType() { return std::string{kIndexKey}; }
-  std::string GetObjectType() final { return ObjectType(); }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
+      _docs{GetDocsIndex()},
+      _objects{GetObjectsIndex()} {}
 
   const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
@@ -272,20 +264,21 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
   return irs::analysis::TextTokenizer::Make(
     {}, {.input = duckdb::LogicalTypeId::VARCHAR,
-         .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
+         .cache = irs::Runtime::Get().SharedObjects()});
 }
 
-std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
+std::shared_ptr<DocsIndex> AcquireIndex() {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return db.GetObjectCache().GetOrCreate<DocsIndex>(kIndexKey, db);
+  return duckdb::GlobalObjectCache::Get().GetOrCreate<DocsIndex>(
+    irs::Runtime::Get().Objects());
 }
 
 template<typename Body>
-auto WithIndex(duckdb::DatabaseInstance& db, Body&& body)
+auto WithIndex(Body&& body)
   -> decltype(body(std::declval<const DocsIndex&>())) {
-  const auto index = AcquireIndex(db);
+  const auto index = AcquireIndex();
   if (!index) {
     return {};
   }
@@ -1110,35 +1103,32 @@ std::string SiteRoute(std::string_view link) {
   return absl::StrCat(absl::StrJoin(parts, "/"), rest.substr(hash));
 }
 
-std::optional<Entry> FindByPath(duckdb::DatabaseInstance& db,
-                                std::string_view path) {
+std::optional<Entry> FindByPath(std::string_view path) {
   if (path.empty()) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex([&](const DocsIndex& index) {
     return PageEntry(index, path, Content::Include);
   });
 }
 
-std::optional<Entry> ResolveLink(duckdb::DatabaseInstance& db,
-                                 std::string_view link, std::string_view base,
+std::optional<Entry> ResolveLink(std::string_view link, std::string_view base,
                                  Content content) {
   const auto route = SiteRoute(absl::StripAsciiWhitespace(link));
   link = route;
   if (link.empty() || connector::IsExternal(link)) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex([&](const DocsIndex& index) {
     return ResolveIn(index, link, base, content);
   });
 }
 
-std::vector<Entry> Lookup(duckdb::DatabaseInstance& db, std::string_view name,
-                          Content content) {
+std::vector<Entry> Lookup(std::string_view name, Content content) {
   if (name.empty()) {
     return {};
   }
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex([&](const DocsIndex& index) {
     const irs::field_id title[] = {index.Fields().title.terms};
     const auto filter = Parse(AnyWord(name), index, title);
     if (!filter) {
@@ -1176,9 +1166,8 @@ std::vector<Entry> Lookup(duckdb::DatabaseInstance& db, std::string_view name,
   });
 }
 
-std::vector<Object> Objects(duckdb::DatabaseInstance& db,
-                            std::string_view kind) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+std::vector<Object> Objects(std::string_view kind) {
+  return WithIndex([&](const DocsIndex& index) {
     const auto field = index.ObjectFields().kind;
     const auto wanted = absl::AsciiStrToLower(absl::StripAsciiWhitespace(kind));
     constexpr auto kKinds = irs::StringLayout::kStrings;
@@ -1188,18 +1177,15 @@ std::vector<Object> Objects(duckdb::DatabaseInstance& db,
   });
 }
 
-std::vector<Object> FindObjects(duckdb::DatabaseInstance& db,
-                                std::string_view name, std::string_view kind) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    return NamedObjects(index, name, kind);
-  });
+std::vector<Object> FindObjects(std::string_view name, std::string_view kind) {
+  return WithIndex(
+    [&](const DocsIndex& index) { return NamedObjects(index, name, kind); });
 }
 
-std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
-                                      std::string_view prefix,
+std::vector<std::string> CompleteName(std::string_view prefix,
                                       std::string_view kind, size_t limit,
                                       std::span<const std::string> extra) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex([&](const DocsIndex& index) {
     const auto wanted = absl::StripAsciiWhitespace(kind);
     std::vector<std::string> names;
     irs::containers::FlatHashSet<std::string> seen;
@@ -1231,10 +1217,9 @@ std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
   });
 }
 
-std::vector<Entry> ListPrefix(duckdb::DatabaseInstance& db,
-                              std::string_view prefix, bool pages_only,
+std::vector<Entry> ListPrefix(std::string_view prefix, bool pages_only,
                               Content content) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex([&](const DocsIndex& index) {
     return SortedByPath(
       CollectMatches(index, *PathPrefix(index.Fields(), prefix), content,
                      [&](std::string_view path) {
@@ -1243,11 +1228,10 @@ std::vector<Entry> ListPrefix(duckdb::DatabaseInstance& db,
   });
 }
 
-std::vector<Entry> Children(duckdb::DatabaseInstance& db,
-                            std::string_view path) {
+std::vector<Entry> Children(std::string_view path) {
   const auto depth = HeadingDepth(path);
   const auto page = absl::StrCat(path, "#");
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex([&](const DocsIndex& index) {
     return SortedByPath(
       CollectMatches(index, *PathPrefix(index.Fields(), page), Content::Omit,
                      [&](std::string_view found) {
@@ -1256,9 +1240,8 @@ std::vector<Entry> Children(duckdb::DatabaseInstance& db,
   });
 }
 
-std::vector<std::string> CompletePath(duckdb::DatabaseInstance& db,
-                                      std::string_view prefix, size_t limit) {
-  const auto paths = ListPaths(db, prefix);
+std::vector<std::string> CompletePath(std::string_view prefix, size_t limit) {
+  const auto paths = ListPaths(prefix);
   std::vector<std::string> out;
   const auto offer = [&](std::string_view candidate) {
     if (out.size() < limit && candidate.starts_with(prefix) &&
@@ -1277,9 +1260,8 @@ std::vector<std::string> CompletePath(duckdb::DatabaseInstance& db,
   return out;
 }
 
-std::vector<std::string> ListPaths(duckdb::DatabaseInstance& db,
-                                   std::string_view prefix) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+std::vector<std::string> ListPaths(std::string_view prefix) {
+  return WithIndex([&](const DocsIndex& index) {
     std::vector<std::string> paths;
     ForEachMatch(index, *PathPrefix(index.Fields(), prefix), Content::Omit,
                  [&](EntryScanner& fetcher, irs::doc_id_t doc) {
@@ -1290,16 +1272,14 @@ std::vector<std::string> ListPaths(duckdb::DatabaseInstance& db,
   });
 }
 
-std::optional<Entry> EntryAt(duckdb::DatabaseInstance& db,
-                             std::string_view path, Content content) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    return ExactPath(index, path, content);
-  });
+std::optional<Entry> EntryAt(std::string_view path, Content content) {
+  return WithIndex(
+    [&](const DocsIndex& index) { return ExactPath(index, path, content); });
 }
 
-std::vector<Entry> Search(duckdb::DatabaseInstance& db, std::string_view query,
-                          size_t limit, Content content, std::string& error) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+std::vector<Entry> Search(std::string_view query, size_t limit, Content content,
+                          std::string& error) {
+  return WithIndex([&](const DocsIndex& index) {
     std::vector<Entry> hits;
     if (const auto filter = Compile(query, index, error)) {
       hits = RunScored(index, *filter, limit, content);
@@ -1319,9 +1299,8 @@ std::vector<Entry> Search(duckdb::DatabaseInstance& db, std::string_view query,
   });
 }
 
-std::vector<Entry> Candidates(duckdb::DatabaseInstance& db,
-                              std::string_view name, size_t limit) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+std::vector<Entry> Candidates(std::string_view name, size_t limit) {
+  return WithIndex([&](const DocsIndex& index) {
     const auto query = Similar(name);
     const auto text = index.Fields().Text();
     const std::span<const irs::field_id> all{text};

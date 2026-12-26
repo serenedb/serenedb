@@ -1,7 +1,6 @@
 control substitution on
 
-# Regression for the metadata-PK lookup materialiser
-# (server/connector/index_source_external_db_key.cpp).
+# Regression for reading matched rows by the primary key of the server's table.
 #
 # A source row deleted AFTER an inverted index was built leaves a stale posting
 # in the iresearch index. When the lookup re-fetches matched rows by PK

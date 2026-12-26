@@ -1,0 +1,150 @@
+# description: Custom prefix operators as operands of other operators; the basic forms are in
+# any/pg/duckdb/parser/custom_prefix_operator.test
+
+# a prefix operator can be the operand of a higher-precedence binary operator
+query
+SELECT 1 + @ -5;
+----
+?column?
+6
+
+query
+SELECT 'a' || @ -1;
+----
+?column?
+a1
+
+query
+SELECT 2 ^ @ -3;
+----
+?column?
+8
+
+query
+SELECT 3 % @ -2;
+----
+?column?
+1
+
+query
+SELECT 1 + @ @ -5;
+----
+?column?
+6
+
+query
+SELECT 1 + - @ -5;
+----
+?column?
+-4
+
+# the operand of a prefix operator extends over arithmetic but stops at generic and comparison operators
+query
+SELECT 1 + @ 5 * 2;
+----
+?column?
+11
+
+query
+SELECT 1 + @ -2 - 1;
+----
+?column?
+4
+
+query
+SELECT 1 * @ 2 + 3;
+----
+?column?
+5
+
+query
+SELECT @ -2 | 1;
+----
+?column?
+3
+
+query
+SELECT @ -2 || 'x';
+----
+?column?
+2x
+
+query
+SELECT @ -5 << 1;
+----
+?column?
+10
+
+query
+SELECT 1 + @ 2 << 1;
+----
+?column?
+6
+
+query
+SELECT @ -2 = 2;
+----
+?column?
+t
+
+query
+SELECT 1 + @ 5 = 11;
+----
+?column?
+f
+
+query
+SELECT 'a' || @ -1 || 'b';
+----
+?column?
+a1b
+
+# unknown prefix operators are still a binder error
+statement error
+SELECT -@ 5;
+----
+<REGEX>:.*function "-@" does not exist.*
+
+
+# |/ is PostgreSQL's square root
+query
+SELECT 1 + |/ 4;
+----
+?column?
+3
+
+# operators with comparison precedence cannot be used as prefix operators
+statement error
+SELECT ~~ 'a';
+
+# star and minus keep their existing meaning
+query
+SELECT count(*) FROM range(3);
+----
+count
+3
+
+query
+SELECT typeof(-2147483648);
+----
+typeof
+INTEGER
+
+query
+SELECT 1 - -1;
+----
+?column?
+2
+
+# nested prefix operators
+statement ok
+SELECT @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ 1;
+
+statement ok
+SELECT - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - ~ 1;
+
+statement ok
+SELECT @ @ 1;
+
+statement ok
+SELECT - - ~ 1;

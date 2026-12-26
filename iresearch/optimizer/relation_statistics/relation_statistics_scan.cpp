@@ -1,6 +1,6 @@
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "connector/relation_plan.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -22,8 +22,8 @@ static idx_t CapMinMaxDistinctCount(uint64_t distinct_count, idx_t base_table_ca
 	if (base_table_cardinality == 0 || distinct_count == 0) {
 		return 0;
 	}
-	auto capped_distinct_count = MinValue<idx_t>(distinct_count, base_table_cardinality);
-	return capped_distinct_count == NumericLimits<idx_t>::Maximum() ? 0 : capped_distinct_count;
+	auto capped_distinct_count = std::min<idx_t>(distinct_count, base_table_cardinality);
+	return capped_distinct_count == std::numeric_limits<idx_t>::max() ? 0 : capped_distinct_count;
 }
 
 static idx_t GetMinMaxSpanDistinctCount(uint64_t span, idx_t base_table_cardinality) {
@@ -137,7 +137,7 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 	RelationStats result;
 	auto base_table_cardinality = get.EstimateSourceCardinality(context);
 	auto cardinality_after_filters = base_table_cardinality;
-	result.table_name = get.GetTable() ? get.GetTable()->name : Identifier(get.GetName());
+	result.table_name = get.relation ? Identifier(sdb::connector::NameOf(*get.relation)) : Identifier(get.GetName());
 
 	if (get.table_filters.HasFilters()) {
 		bool has_non_optional_filters = false;
@@ -151,7 +151,7 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 					continue;
 				}
 				cardinality_after_filters =
-				    MinValue(cardinality_after_filters,
+				    std::min(cardinality_after_filters,
 				             InspectTableFilter(base_table_cardinality, entry.Filter(), *column_statistics));
 			}
 			if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
@@ -160,7 +160,7 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 		}
 		if (cardinality_after_filters == base_table_cardinality && has_non_optional_filters) {
 			cardinality_after_filters =
-			    MaxValue<idx_t>(LossyNumericCast<idx_t>(double(base_table_cardinality) * DEFAULT_SELECTIVITY), 1);
+			    std::max<idx_t>(LossyNumericCast<idx_t>(double(base_table_cardinality) * DEFAULT_SELECTIVITY), 1);
 		}
 		if (base_table_cardinality == 0) {
 			cardinality_after_filters = 0;
@@ -249,7 +249,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression &expr, 
 			if (cardinality == 0) {
 				return 0;
 			}
-			return MaxValue<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(cardinality) *
+			return std::max<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(cardinality) *
 			                                               (1.0 - RelationStatisticsHelper::DEFAULT_SELECTIVITY)),
 			                       1);
 		}
@@ -258,7 +258,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression &expr, 
 		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
 		for (auto &child : conjunction.GetChildren()) {
 			cardinality_after_filters =
-			    MinValue(cardinality_after_filters, InspectFilterExpression(cardinality, *child, base_stats));
+			    std::min(cardinality_after_filters, InspectFilterExpression(cardinality, *child, base_stats));
 		}
 		return cardinality_after_filters;
 	}

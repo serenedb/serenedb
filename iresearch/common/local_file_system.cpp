@@ -3,6 +3,7 @@
 #include "iresearch/common/checksum.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
@@ -14,7 +15,7 @@
 #include "iresearch/common/windows.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
@@ -33,6 +34,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <queue>
 #include <span>
 #include <sys/stat.h>
 #include <type_traits>
@@ -228,39 +230,31 @@ bool LocalFileSystem::IsPipe(const std::string &filename, optional_ptr<FileOpene
 #define O_DIRECT 0
 #endif
 
-static idx_t GetLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-	if (!db) {
-		return 0;
-	}
-	return Settings::Get<DebugLocalFileSystemDelayMsSetting>(*db);
-}
+namespace {
 
-static void ApplyLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-	auto delay_ms = GetLocalFileSystemDelay(db);
-	if (delay_ms > 0) {
-		ThreadUtil::SleepMs(delay_ms);
+void DelayIfSlow() {
+	SDB_IF_FAILURE("slow_local_file_io") {
+		ThreadUtil::SleepMs(5);
 	}
 }
 
-static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {
-	ApplyLocalFileSystemDelay(FileOpener::TryGetDatabase(opener));
-}
+} // namespace
 
-static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
-	return db ? Settings::Get<FsyncModeSetting>(*db) : FileSyncMode::STANDARD;
+static FileSyncMode SyncMode() {
+	auto *runtime = irs::Runtime::Find();
+	return runtime ? Settings::Get<FsyncModeSetting>(runtime->Config()) : FileSyncMode::STANDARD;
 }
 
 struct UnixFileHandle : public FileHandle {
 public:
-	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags, optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), db(db) {
+	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags)
+	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd) {
 	}
 	~UnixFileHandle() override {
 		UnixFileHandle::Close();
 	}
 
 	int fd;
-	optional_ptr<DatabaseInstance> db;
 
 	// Kept for logging purposes
 	idx_t current_pos = 0;
@@ -490,7 +484,6 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 	}
 
 	// Open the file
-	ApplyLocalFileSystemDelay(opener);
 	int fd = open(path.c_str(), open_flags, filesec);
 
 	if (fd == -1) {
@@ -519,7 +512,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 
 	TryAcquireFileLock(*this, fd, path, flags);
 
-	auto file_handle = std::make_unique<UnixFileHandle>(*this, path, fd, flags, FileOpener::TryGetDatabase(opener));
+	auto file_handle = std::make_unique<UnixFileHandle>(*this, path, fd, flags);
 	if (flags.OverwriteExistingFile() && StatsInternal(fd, path).file_type == FileType::FILE_TYPE_REGULAR) {
 		Truncate(*file_handle, 0);
 	}
@@ -551,10 +544,10 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 
 bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
 #if defined(__linux__) && defined(RWF_NOWAIT)
-	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (GetLocalFileSystemDelay(unix_handle.db) > 0) {
+	SDB_IF_FAILURE("slow_local_file_io") {
 		return false;
 	}
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
 	const auto bytes_to_read = nr_bytes;
 	const auto start = location;
 	auto read_buffer = char_ptr_cast(buffer);
@@ -576,9 +569,9 @@ bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, id
 }
 
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+	DelayIfSlow();
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 	auto read_buffer = char_ptr_cast(buffer);
 	while (nr_bytes > 0) {
@@ -602,8 +595,8 @@ void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, i
 }
 
 void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	iovec vectors[IOV_MAX];
 	for (idx_t next = 0; next < targets.size();) {
 		if (!targets[next].data || targets[next].size == 0) {
@@ -643,8 +636,8 @@ void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileRead
 }
 
 int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 	int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
 	if (bytes_read == -1) {
@@ -659,8 +652,8 @@ int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes
 }
 
 void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 	auto write_buffer = char_ptr_cast(buffer);
 
@@ -688,14 +681,14 @@ void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, 
 }
 
 int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
+	DelayIfSlow();
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	ApplyLocalFileSystemDelay(unix_handle.db);
 	int fd = unix_handle.fd;
 
 	auto bytes_to_write = nr_bytes;
 	while (bytes_to_write > 0) {
 		auto bytes_to_write_this_call =
-		    MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
+		    std::min<idx_t>(idx_t(std::numeric_limits<int32_t>::max()), idx_t(bytes_to_write));
 		int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
 		if (current_bytes_written <= 0 || idx_t(current_bytes_written) > bytes_to_write_this_call) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -791,8 +784,6 @@ void LocalFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 
 FileExistence LocalFileSystem::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                   optional_ptr<ErrorData> error) {
-	ApplyLocalFileSystemDelay(opener);
-
 	if (directory.empty()) {
 		return FileExistence::MISSING;
 	}
@@ -820,7 +811,6 @@ bool LocalFileSystem::CreateDirectoryExtended(const std::string &directory, cons
 	if (options.mode != CreateDirectoryMode::SINGLE) {
 		throw InternalException("Unknown CreateDirectoryMode");
 	}
-	ApplyLocalFileSystemDelay(opener);
 	auto normalized_dir = ExpandPath(directory, opener);
 	if (mkdir(normalized_dir.c_str(), options.owner_only ? 0700 : 0755) == 0) {
 		if (options.sync) {
@@ -1002,7 +992,7 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	auto fsync_mode = SyncMode(unix_handle.db);
+	auto fsync_mode = SyncMode();
 	if (fsync_mode == FileSyncMode::NONE) {
 		return;
 	}
@@ -1032,7 +1022,7 @@ void LocalFileSystem::FileSync(FileHandle &handle) {
 void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes) {
 #ifdef __linux__
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	if (SyncMode(unix_handle.db) == FileSyncMode::NONE) {
+	if (SyncMode() == FileSyncMode::NONE) {
 		return;
 	}
 	::sync_file_range(unix_handle.fd, NumericCast<off64_t>(location), NumericCast<off64_t>(nr_bytes),
@@ -1041,7 +1031,7 @@ void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr
 }
 
 void LocalFileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
-	if (SyncMode(FileOpener::TryGetDatabase(opener)) == FileSyncMode::NONE) {
+	if (SyncMode() == FileSyncMode::NONE) {
 		return;
 	}
 	auto path = ExpandPath(directory, opener);
@@ -1246,9 +1236,9 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	for (idx_t at = 0; at < nr_bytes; at += WILL_NEED_CHUNK) {
-		const auto chunk = MinValue(WILL_NEED_CHUNK, nr_bytes - at);
+		const auto chunk = std::min(WILL_NEED_CHUNK, nr_bytes - at);
 #ifdef __APPLE__
 		radvisory advice;
 		advice.ra_offset = NumericCast<off_t>(location + at);
@@ -1264,7 +1254,7 @@ void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	Prefetch(location, nr_bytes);
 #ifdef MADV_POPULATE_READ
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
@@ -1278,7 +1268,7 @@ std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr
 	if (location >= size) {
 		return {0, 0};
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = AlignValue(location, page);
 	const auto end = (location + nr_bytes) / page * page;
@@ -1308,7 +1298,7 @@ bool UnixMemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return true;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
@@ -1365,7 +1355,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	// needs to be remapped; read-only mappings just span the existing file.
 	idx_t mapping_size;
 	if (open_write) {
-		mapping_size = MaxValue<idx_t>(initial_file_size, options.reserve_size);
+		mapping_size = std::max<idx_t>(initial_file_size, options.reserve_size);
 		if (initial_file_size < mapping_size) {
 			if (ftruncate(fd, NumericCast<off_t>(mapping_size)) != 0) {
 				int saved_errno = errno;
@@ -1525,9 +1515,8 @@ static FileMetadata StatsFromDirInfo(const FILE_ID_BOTH_DIR_INFO &entry) {
 
 struct WindowsFileHandle : public FileHandle {
 public:
-	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags,
-	                  optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, path, flags), position(0), fd(fd), db(db) {
+	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags)
+	    : FileHandle(file_system, path, flags), position(0), fd(fd) {
 	}
 	~WindowsFileHandle() override {
 		Close();
@@ -1535,7 +1524,6 @@ public:
 
 	idx_t position;
 	HANDLE fd;
-	optional_ptr<DatabaseInstance> db;
 
 public:
 	void Close() override {
@@ -1686,7 +1674,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 		auto abs_path = WindowsUtil::UnicodeToUTF8(unicode_path.c_str());
 		throw IOException("Cannot open file \"%s\": %s%s", abs_path, error, extended_error);
 	}
-	auto handle = std::make_unique<WindowsFileHandle>(*this, path.c_str(), hFile, flags, FileOpener::TryGetDatabase(opener));
+	auto handle = std::make_unique<WindowsFileHandle>(*this, path.c_str(), hFile, flags);
 	if (flags.OpenForAppending()) {
 		auto file_size = GetFileSize(*handle);
 		SetFilePointer(*handle, file_size);
@@ -1775,7 +1763,7 @@ static DWORD FSInternalWrite(FileHandle &handle, HANDLE hFile, void *buffer, int
 static int64_t FSWrite(FileHandle &handle, HANDLE hFile, void *buffer, int64_t nr_bytes, idx_t location) {
 	int64_t bytes_written = 0;
 	while (nr_bytes > 0) {
-		auto bytes_to_write = MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
+		auto bytes_to_write = std::min<idx_t>(idx_t(std::numeric_limits<int32_t>::max()), idx_t(nr_bytes));
 		DWORD current_bytes_written = FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
 		if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -2036,7 +2024,7 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
 	auto &windows_handle = handle.Cast<WindowsFileHandle>();
-	auto fsync_mode = windows_handle.db ? Settings::Get<FsyncModeSetting>(*windows_handle.db) : FileSyncMode::STANDARD;
+	auto fsync_mode = SyncMode();
 	if (fsync_mode == FileSyncMode::NONE) {
 		return;
 	}
@@ -2346,7 +2334,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	// needs to be remapped; read-only mappings just span the existing file.
 	idx_t mapping_size;
 	if (open_write) {
-		mapping_size = MaxValue<idx_t>(initial_file_size, options.reserve_size);
+		mapping_size = std::max<idx_t>(initial_file_size, options.reserve_size);
 		if (initial_file_size < mapping_size) {
 			// Sparse so the SetEndOfFile below doesn't allocate the untouched range.
 			DWORD bytes_returned = 0;

@@ -17,7 +17,6 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/exception.hpp"

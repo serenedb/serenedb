@@ -11,7 +11,6 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include <absl/synchronization/mutex.h>
 #include <optional>
@@ -28,6 +27,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 
+#include <limits>
 #include <span>
 
 namespace duckdb {
@@ -166,7 +166,7 @@ private:
 	friend class ExternalFileCache;
 
 	static constexpr idx_t CHUNK = 512;
-	static constexpr int64_t NO_DEADLINE = NumericLimits<int64_t>::Maximum();
+	static constexpr int64_t NO_DEADLINE = std::numeric_limits<int64_t>::max();
 	struct Chunk {
 		ExternalFileCacheSlot slots[CHUNK] {};
 	};
@@ -379,13 +379,13 @@ private:
 			return 0;
 		}
 		const auto first = offset / PageResidency::PAGE_SIZE;
-		const auto last = (MinValue(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+		const auto last = (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
 		const auto pages = residency.Test(first, last);
 		if (pages > last - first) {
 			return nr_bytes;
 		}
 		const auto warm = (first + pages) * PageResidency::PAGE_SIZE;
-		return warm - MinValue(warm, offset);
+		return warm - std::min(warm, offset);
 	}
 	//! Whether the residency map of a paged file has every one of the bytes and the calling thread still trusts it
 	[[gnu::always_inline]] bool Trusted(idx_t offset, idx_t nr_bytes) const noexcept {
@@ -478,13 +478,12 @@ public:
 	static constexpr idx_t MAX_READ_AHEAD = 8ULL * 1024ULL * 1024ULL;
 
 public:
-	explicit ExternalFileCache(DatabaseInstance &db);
+	ExternalFileCache();
 	~ExternalFileCache();
 
-	static ExternalFileCache &Get(DatabaseInstance &db);
 	static ExternalFileCache &Get(ClientContext &context);
 	//! A pin owning a new buffer of [size] bytes for a read the cache does not keep
-	static FilePin AllocateUncached(DatabaseInstance &db, idx_t size);
+	static FilePin AllocateUncached(idx_t size);
 
 	//! Registers an open of [path] whose metadata is [current], reading missing blocks from [source], which may be
 	//! set later. It shares the blocks of an earlier open that [current] validates; without [validate] it shares them
@@ -652,7 +651,6 @@ private:
 	                bool background, optional_ptr<FileReadProgress> progress);
 
 private:
-	DatabaseInstance &db;
 	BufferManager &buffer_manager;
 
 	mutable absl::Mutex file_lock;

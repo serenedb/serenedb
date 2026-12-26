@@ -13,6 +13,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/core_functions/scalar/interval_range.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
@@ -66,13 +67,17 @@ struct ICUListRange : public ICUDateFunc {
       increment_value = ListIncrementValue(row_idx);
     }
 
-    uint64_t ListLength(idx_t row_idx, TZCalendar& calendar) {
+    uint64_t ListLength(idx_t row_idx, TZCalendar& calendar,
+                        ExpressionState& state) {
       timestamp_tz_t start_value;
       timestamp_tz_t end_value;
       interval_t increment_value;
       GetListValues(row_idx, start_value, end_value, increment_value);
-      return ListLength(start_value, end_value, increment_value,
-                        INCLUSIVE_BOUND, calendar);
+      return IntervalRangeLength(start_value, end_value, increment_value,
+                                 INCLUSIVE_BOUND, state,
+                                 [&](timestamp_tz_t value, interval_t step) {
+                                   return Add(calendar, value, step);
+                                 });
     }
 
     void Increment(timestamp_tz_t& input, interval_t increment,
@@ -85,55 +90,6 @@ struct ICUListRange : public ICUDateFunc {
     VectorIterator<timestamp_tz_t> start_value_data;
     VectorIterator<timestamp_tz_t> end_value_data;
     VectorIterator<interval_t> increment_value_data;
-
-    uint64_t ListLength(timestamp_tz_t start_value, timestamp_tz_t end_value,
-                        interval_t increment_value, bool inclusive_bound,
-                        TZCalendar& calendar) {
-      constexpr interval_t ZERO{0, 0, 0};
-      const bool is_positive = increment_value > ZERO;
-      const bool is_negative = increment_value < ZERO;
-      if (!is_negative && !is_positive) {
-        // interval is 0: no result
-        return 0;
-      }
-      // We don't allow infinite bounds because they generate errors or infinite
-      // loops
-      if (!start_value.IsFinite() || !end_value.IsFinite()) {
-        throw InvalidInputException("Interval infinite bounds not supported");
-      }
-
-      if (start_value > end_value && is_positive) {
-        return 0;
-      }
-      if (start_value < end_value && is_negative) {
-        return 0;
-      }
-      int64_t total_values = 0;
-      if (is_negative) {
-        // negative interval, start_value is going down
-        while (inclusive_bound ? start_value >= end_value
-                               : start_value > end_value) {
-          start_value = Add(calendar, start_value, increment_value);
-          total_values++;
-          if (total_values > std::numeric_limits<uint32_t>::max()) {
-            throw InvalidInputException(
-              "Lists larger than 2^32 elements are not supported");
-          }
-        }
-      } else {
-        // positive interval, start_value is going up
-        while (inclusive_bound ? start_value <= end_value
-                               : start_value < end_value) {
-          start_value = Add(calendar, start_value, increment_value);
-          total_values++;
-          if (total_values > std::numeric_limits<uint32_t>::max()) {
-            throw InvalidInputException(
-              "Lists larger than 2^32 elements are not supported");
-          }
-        }
-      }
-      return total_values;
-    }
   };
 
   template<bool INCLUSIVE_BOUND>
@@ -155,7 +111,7 @@ struct ICUListRange : public ICUDateFunc {
         list_writer.WriteNull();
         continue;
       }
-      const auto length = info.ListLength(i, calendar);
+      const auto length = info.ListLength(i, calendar, state);
       auto list = list_writer.WriteDynamicList();
 
       timestamp_tz_t range_value = info.StartListValue(i);
@@ -166,6 +122,9 @@ struct ICUListRange : public ICUDateFunc {
           info.Increment(range_value, increment, calendar);
         }
         list.WriteElement().WriteValue(range_value);
+        if ((range_idx + 1) % RANGE_CHECK_ELEMENTS == 0) {
+          state.InterruptCheck();
+        }
       }
     }
     result.Verify();

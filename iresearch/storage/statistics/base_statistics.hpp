@@ -140,10 +140,10 @@ class BaseStatistics {
   std::optional<hugeint_t> Total() const {
     return has_total ? std::optional(stats_union.total) : std::nullopt;
   }
-  void SetTotal(hugeint_t total) {
-    D_ASSERT(TotalOf(type) != StatsTotal::NONE);
-    has_total = true;
-    stats_union.total = total;
+  void SetTotal(std::optional<hugeint_t> total) {
+    D_ASSERT(!total || TotalOf(type) != StatsTotal::NONE);
+    has_total = total.has_value();
+    stats_union.total = total.value_or(hugeint_t(0));
   }
   void AddTotal(hugeint_t part);
 
@@ -205,8 +205,8 @@ class BaseStatistics {
   bool has_null;
   //! Whether or not the segment can contain values that are not null
   bool has_no_null;
-  bool has_total : 1;
-  idx_t null_count : 47;
+  bool has_total;
+  idx_t null_count;
   //! estimate that one may have even if distinct_stats==nullptr
   idx_t distinct_count;
   //! Numeric and String stats

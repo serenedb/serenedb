@@ -593,11 +593,8 @@ void NumericStats::Deserialize(Deserializer& deserializer,
     DeserializeNumericStatsValue(result.GetType(), numeric_stats.max,
                                  numeric_stats.has_max, object);
   });
-  if (const auto sum =
-        deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(202,
-                                                                       "sum")) {
-    result.SetTotal(*sum);
-  }
+  result.SetTotal(
+    deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(202, "sum"));
 }
 
 child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {

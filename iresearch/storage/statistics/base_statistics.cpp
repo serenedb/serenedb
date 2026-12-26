@@ -30,7 +30,6 @@ BaseStatistics::BaseStatistics()
     has_total(false),
     null_count(0),
     distinct_count(0) {
-  static_assert(sizeof(BaseStatistics) == 120);
   memset(&stats_union, 0, sizeof(stats_union));
 }
 

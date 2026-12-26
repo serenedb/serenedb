@@ -189,9 +189,6 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
     gstate.types.push_back(json_data.types[col_id]);
     gstate.column_ids.push_back(col_idx);
     gstate.column_indices.push_back(column_index);
-    if (!json_data.feature_columns.empty()) {
-      gstate.feature_columns.push_back(json_data.feature_columns[col_id]);
-    }
   }
   if (gstate.names.size() < json_data.key_names.size()) {
     gstate.transform_options.error_unknown_key = false;

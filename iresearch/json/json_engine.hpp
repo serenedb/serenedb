@@ -22,7 +22,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
@@ -92,7 +91,6 @@ struct JsonScanColumns {
   std::vector<LogicalType> types;
   std::vector<column_t> column_ids;
   std::vector<ColumnIndex> column_indices;
-  std::vector<JSONFeatureColumn> feature_columns;
   std::vector<idx_t> key_columns;
   idx_t file_row_number = DConstants::INVALID_INDEX;
   std::vector<JsonScanFilter> filters;

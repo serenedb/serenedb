@@ -21,6 +21,7 @@
 #include "iresearch/json/json_engine.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -239,8 +240,14 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     if (!PathOf(*children[0], path, text) || text) {
       return false;
     }
-    path.push_back(StringValue::Get(key));
-    return true;
+    const auto& field = StringValue::Get(key);
+    path.push_back(field);
+    return absl::c_count_if(
+             StructType::GetChildTypes(children[0]->GetReturnType()),
+             [&](const auto& child) {
+               return absl::EqualsIgnoreCase(child.first.GetIdentifierName(),
+                                             field);
+             }) == 1;
   }
   const bool is_member = name == "json_extract_path_text";
   if (!is_member && name != "json_extract_string" && name != "->>") {
@@ -608,7 +615,7 @@ void JsonScanGlobal::PlanDirect() {
     return;
   }
   const idx_t column_count = columns.names.size();
-  features = !columns.feature_columns.empty();
+  features = !bind.feature_columns.empty();
   filtered.assign(column_count, false);
   for (auto& filter : columns.filters) {
     if (filter.name.IsValid()) {
@@ -623,27 +630,23 @@ void JsonScanGlobal::PlanDirect() {
       filtered[i];
   }
   key_names.resize(column_count);
-  for (idx_t i = 0; i < column_count; i++) {
-    if (features) {
-      const auto& feature = columns.feature_columns[i];
-      key_names[i] = feature.key;
-      (feature.from_properties ? property_keys : keys).Add(feature.key, i);
-      has_properties = has_properties || feature.from_properties;
-    } else {
-      key_names[i] = columns.names[i];
+  D_ASSERT(columns.key_columns.size() == bind.key_names.size());
+  std::vector<JsonKey> names;
+  std::vector<JsonKey> properties;
+  names.reserve(bind.key_names.size());
+  for (idx_t i = 0; i < bind.key_names.size(); i++) {
+    const auto& key =
+      features ? bind.feature_columns[i].key : bind.key_names[i];
+    const bool property = features && bind.feature_columns[i].from_properties;
+    const auto column = columns.key_columns[i];
+    (property ? properties : names).push_back({key, column});
+    if (column != DConstants::INVALID_INDEX) {
+      key_names[column] = key;
+      has_properties = has_properties || property;
     }
   }
-  if (!features) {
-    D_ASSERT(columns.key_columns.size() == bind.key_names.size());
-    const case_insensitive_set_view_t read(columns.names.begin(),
-                                           columns.names.end());
-    for (idx_t i = 0; i < columns.key_columns.size(); i++) {
-      if (columns.key_columns[i] != DConstants::INVALID_INDEX ||
-          read.contains(bind.key_names[i])) {
-        keys.Add(bind.key_names[i], columns.key_columns[i]);
-      }
-    }
-  }
+  keys.Assign(names);
+  property_keys.Assign(properties);
   walked.assign(column_count, false);
   if (options.record_type == JSONRecordType::RECORDS && !features) {
     for (auto& filter : columns.filters) {

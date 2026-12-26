@@ -20,6 +20,7 @@
 
 #include "iresearch/json/json_direct.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
@@ -133,9 +134,25 @@ std::string JsonObjectErrorMessage(JsonObjectError error,
   }
 }
 
-void JsonKeyMap::Add(const std::string& name, idx_t column) {
-  keys.emplace(name, column);
-  folded_keys.emplace(name, column);
+void JsonKeyMap::Assign(std::span<const JsonKey> names) {
+  const auto is_read = [](const JsonKey& key) {
+    return key.column != DConstants::INVALID_INDEX;
+  };
+  const bool reads_all = absl::c_all_of(names, is_read);
+  case_insensitive_set_view_t read;
+  if (!reads_all) {
+    for (const auto& key : names) {
+      if (is_read(key)) {
+        read.insert(key.name);
+      }
+    }
+  }
+  for (const auto& [name, column] : names) {
+    if (reads_all || read.contains(name)) {
+      keys.emplace(name, column);
+      folded_keys.emplace(name, column);
+    }
+  }
 }
 
 void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
@@ -233,25 +250,28 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
         node.kind = JsonDirectKind::STRUCT;
         const idx_t child_count = StructType::GetChildCount(type);
         const idx_t projected = index ? index->ChildIndexCount() : child_count;
-        std::vector<bool> kept(child_count, false);
+        std::vector<JsonKey> keys;
+        keys.reserve(child_count);
+        for (const auto& child : StructType::GetChildTypes(type)) {
+          keys.push_back(
+            {child.first.GetIdentifierName(), DConstants::INVALID_INDEX});
+        }
         irs::containers::ReserveMore(node.children, projected);
         irs::containers::ReserveMore(node.names, projected);
         irs::containers::ReserveMore(node.slots, projected);
         for (idx_t i = 0; i < projected; i++) {
           const idx_t slot =
             index ? index->GetChildIndex(i).GetPrimaryIndex() : i;
-          const auto& name =
-            StructType::GetChildName(type, slot).GetIdentifierName();
-          kept[slot] = true;
+          keys[slot].column = i;
           node.slots.push_back(slot);
-          node.names.push_back(name);
-          node.keys.Add(name, i);
+          node.names.emplace_back(keys[slot].name);
           node.children.push_back(
             PlanJsonNode(nodes, StructType::GetChildType(type, slot),
                          index ? &index->GetChildIndex(i) : nullptr, plan));
         }
+        node.keys.Assign(keys);
         for (idx_t slot = 0; slot < child_count; slot++) {
-          if (!kept[slot]) {
+          if (keys[slot].column == DConstants::INVALID_INDEX) {
             node.unprojected.push_back(slot);
           }
         }

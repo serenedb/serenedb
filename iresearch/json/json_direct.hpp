@@ -23,6 +23,7 @@
 #include <absl/base/optimization.h>
 
 #include <cmath>
+#include <span>
 
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/json_document.hpp"
@@ -114,9 +115,14 @@ enum class JsonFieldIntercept : uint8_t {
   STOP,
 };
 
+struct JsonKey {
+  std::string_view name;
+  idx_t column;
+};
+
 class JsonKeyMap {
  public:
-  void Add(const std::string& name, idx_t column);
+  void Assign(std::span<const JsonKey> names);
   [[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(
     std::vector<JsonKeyHint>& hints, idx_t position,
     std::string_view key) const;

@@ -128,7 +128,6 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
       groups == Groups::Several && begin <= window.begin && window.end <= end;
   }
   if (one_group && end <= _known_end) {
-    _attempts.Succeed();
     return Groups::One;
   }
   const bool one_vector =
@@ -139,12 +138,13 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
 }
 
 Groups GroupKeys::Look(uint64_t begin, uint64_t end,
-                       const duckdb::FileRange& block, bool entered) {
-  const auto paused = [&](const KeyAttempts::Wait& wait, uint64_t until) {
-    if (Pays(wait, until, block)) {
+                       const duckdb::FileRange& block, bool entered,
+                       KeyAttempts::Wait& wait) {
+  const auto paused = [&](const KeyAttempts::Wait& attempt, uint64_t until) {
+    if (Pays(attempt, until, block)) {
       return false;
     }
-    _known_end = wait.next - _rows_before - (until - begin);
+    _known_end = attempt.next - _rows_before - (until - begin);
     return true;
   };
   const auto until = std::max(end, _known_end);
@@ -171,15 +171,14 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
     }
     const auto unread = FirstUnread(begin, end);
     if (unread != end &&
-        paused(_attempts.looks, std::max(end, unread + STANDARD_VECTOR_SIZE))) {
+        paused(wait, std::max(end, unread + STANDARD_VECTOR_SIZE))) {
       return Groups::Several;
     }
-    if (!OneRun(begin, end)) {
+    if (!OneRun(begin, end, wait)) {
       _known_end = end;
       return Groups::Several;
     }
   }
-  _attempts.Succeed();
   return Groups::One;
 }
 
@@ -254,10 +253,10 @@ const GroupKeys::Window* GroupKeys::Find(uint64_t row) const {
   return row < window.end ? &window : nullptr;
 }
 
-bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
+bool GroupKeys::OneRun(uint64_t begin, uint64_t end, KeyAttempts::Wait& wait) {
   if (end - FirstUnread(begin, end) > STANDARD_VECTOR_SIZE &&
       !SameEnds(begin, end)) {
-    _attempts.looks.Fail(_rows_before + end, STANDARD_VECTOR_SIZE);
+    wait.Fail(_rows_before + end, STANDARD_VECTOR_SIZE);
     return false;
   }
   uint64_t read = 0;
@@ -273,7 +272,7 @@ bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
                                duckdb::Value::NotDistinctFrom);
     if (!joined || window->NextStart(row) < std::min(end, window->end)) {
       if (read != 0) {
-        _attempts.looks.Fail(_rows_before + window->end, read);
+        wait.Fail(_rows_before + window->end, read);
       }
       return false;
     }

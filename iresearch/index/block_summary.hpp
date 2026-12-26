@@ -37,8 +37,8 @@ namespace irs {
 class BlockSummary final : public BlockChoice {
  public:
   BlockSummary(const SegmentView& segment, const ColumnReader& column,
-               const ScanColumn& output, Answer answer, GroupKeys& keys,
-               SummaryCounts* counts);
+               const ColumnstoreProjection& projection, GroupKeys& keys,
+               KeyAttempts& attempts, SummaryCounts* counts);
 
   BlockSource Expect(size_t block) final {
     return SourceOf(block, Decide(block, false));
@@ -67,6 +67,8 @@ class BlockSummary final : public BlockChoice {
   const ScanColumn _output;
   const bool _bounds;
   GroupKeys& _keys;
+  KeyAttempts& _attempts;
+  KeyAttempts::Wait& _wait;
   SummaryCounts* const _counts;
   std::vector<Filter> _others;
   bool _keeps_non_empty = false;

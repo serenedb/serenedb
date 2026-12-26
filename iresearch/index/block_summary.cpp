@@ -57,15 +57,18 @@ bool HoldsOnlyNonEmpty(const duckdb::BaseStatistics& stats) {
 }  // namespace
 
 BlockSummary::BlockSummary(const SegmentView& segment,
-                           const ColumnReader& column, const ScanColumn& output,
-                           Answer answer, GroupKeys& keys,
+                           const ColumnReader& column,
+                           const ColumnstoreProjection& projection,
+                           GroupKeys& keys, KeyAttempts& attempts,
                            SummaryCounts* counts)
   : BlockChoice{column.DataBlocks().size()},
     _segment{segment},
     _column{column},
-    _output{output},
-    _bounds{answer == Answer::Bounds},
+    _output{projection.output},
+    _bounds{projection.answer == Answer::Bounds},
     _keys{keys},
+    _attempts{attempts},
+    _wait{attempts.looks[projection.output_slot]},
     _counts{counts} {}
 
 void BlockSummary::FinishBind(const ColFilterChain& filters) {
@@ -138,10 +141,11 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
     return Reject(block, end);
   }
   if (groups == GroupKeys::Groups::Unknown) {
-    groups = _keys.Look(begin, end, Needs(blocks[block]), entered);
+    groups = _keys.Look(begin, end, Needs(blocks[block]), entered, _wait);
   }
   switch (groups) {
     case GroupKeys::Groups::One:
+      _attempts.proofs = _wait = {};
       return reads[block] = read;
     case GroupKeys::Groups::Several:
       return Reject(block, _keys.KnownEnd());
@@ -241,6 +245,7 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
     _counts{counts},
     _rows_before{attempts.rows} {
   attempts.rows += segment.Docs();
+  attempts.looks.resize(scope.answers.size());
   if (!absl::c_all_of(scope.keys, [&](const auto& key) {
         return HoldsStatistics(segment.Column(key.field), key.type);
       })) {
@@ -273,8 +278,8 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
     _columns.reserve(_scope.answers.size());
   }
   SDB_ASSERT(_columns.size() < _columns.capacity());
-  return &_columns.emplace_back(_segment, column, projection.output,
-                                projection.answer, *_keys, _counts);
+  return &_columns.emplace_back(_segment, column, projection, *_keys, _attempts,
+                                _counts);
 }
 
 void Summaries::FinishBind(const ColFilterChain& filters) {

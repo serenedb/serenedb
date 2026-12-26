@@ -53,11 +53,9 @@ struct KeyAttempts {
     uint64_t next = 0;
   };
 
-  void Succeed() noexcept { proofs = looks = {}; }
-
   uint64_t rows = 0;
   Wait proofs;
-  Wait looks;
+  std::vector<Wait> looks;
 };
 
 class GroupKeys {
@@ -80,7 +78,7 @@ class GroupKeys {
   }
   Groups Compare(uint64_t begin, uint64_t end);
   Groups Look(uint64_t begin, uint64_t end, const duckdb::FileRange& block,
-              bool entered);
+              bool entered, KeyAttempts::Wait& wait);
   uint64_t KnownEnd() const noexcept { return _known_end; }
 
  private:
@@ -111,7 +109,7 @@ class GroupKeys {
             const duckdb::FileRange& block) const;
   Proof Prove(uint64_t begin, uint64_t end) const;
   bool InMemory(uint64_t begin, uint64_t end) const;
-  bool OneRun(uint64_t begin, uint64_t end);
+  bool OneRun(uint64_t begin, uint64_t end, KeyAttempts::Wait& wait);
   bool SameEnds(uint64_t begin, uint64_t end);
   KeyScan& Scan();
   const Window* Find(uint64_t row) const;

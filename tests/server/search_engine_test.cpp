@@ -31,7 +31,7 @@
 #include <thread>
 #include <vector>
 
-#include "search/engine.h"
+#include "search/engine.hpp"
 
 namespace sdb::search {
 namespace {

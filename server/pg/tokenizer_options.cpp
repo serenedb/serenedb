@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/tokenizer_options.h"
+#include "pg/tokenizer_options.hpp"
 
 #include <absl/strings/match.h>
 

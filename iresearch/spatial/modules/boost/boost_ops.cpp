@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -90,25 +91,33 @@ void Prune(BoostMultiPoint& multi) {
               multi.end());
 }
 
-BoostGeometry Collapse(BoostMultiPolygon&& multi) {
+template<typename MULTI>
+BoostGeometry Collapse(MULTI multi) {
+  if (multi.empty()) {
+    return BoostGeometry(EmptyPart<typename MULTI::value_type>());
+  }
   if (multi.size() == 1) {
-    return BoostGeometry(BoostSingle{std::move(multi[0])});
+    return BoostGeometry(BoostSingle{std::move(multi.front())});
   }
   return BoostGeometry(BoostSingle{std::move(multi)});
 }
 
-BoostGeometry Collapse(BoostMultiLinestring&& multi) {
-  if (multi.size() == 1) {
-    return BoostGeometry(BoostSingle{std::move(multi[0])});
+BoostGeometry Collapsed(const BoostPoint& first, const BoostPoint& last) {
+  if (bg::equals(first, last)) {
+    return BoostGeometry(BoostSingle{first});
   }
-  return BoostGeometry(BoostSingle{std::move(multi)});
+  return BoostGeometry(BoostSingle{BoostLinestring{first, last}});
 }
 
-BoostGeometry Collapse(BoostMultiPoint&& multi) {
-  if (multi.size() == 1) {
-    return BoostGeometry(BoostSingle{multi[0]});
+template<typename G>
+void KeepBothEnds(G& geom) {
+  if constexpr (std::is_same_v<G, BoostLinestring>) {
+    if (geom.size() == 1) {
+      geom.push_back(geom.front());
+    }
+  } else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
+    absl::c_for_each(geom, KeepBothEnds<BoostLinestring>);
   }
-  return BoostGeometry(BoostSingle{std::move(multi)});
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -549,6 +558,20 @@ BoostPoint InteriorPointOfPolygons(std::span<const BoostPolygon> polygons) {
 
 BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
                       const BoostGeometry& rhs_geom) {
+  const auto lhs_empty = lhs_geom.IsEmpty();
+  const auto rhs_empty = rhs_geom.IsEmpty();
+  if (lhs_empty || rhs_empty) {
+    switch (op) {
+      case BoostOverlay::INTERSECTION:
+        return rhs_empty ? rhs_geom : lhs_geom;
+      case BoostOverlay::DIFFERENCE:
+        return lhs_geom;
+      case BoostOverlay::UNION:
+        return lhs_empty ? rhs_geom : lhs_geom;
+      case BoostOverlay::SYM_DIFFERENCE:
+        return rhs_empty ? lhs_geom : rhs_geom;
+    }
+  }
   const auto& lhs = Only(lhs_geom);
   const auto& rhs = Only(rhs_geom);
 
@@ -693,6 +716,10 @@ BoostGeometry ConvexHull(const BoostGeometry& geom) {
     boost::variant2::visit([&](const auto& g) { bg::convex_hull(g, hull); },
                            geom.Single());
   }
+  const auto& ring = hull.outer();
+  if (ring.size() == 4 && bg::equals(ring[0], ring[2])) {
+    return Collapsed(ring[0], ring[1]);
+  }
   return BoostGeometry(BoostSingle{std::move(hull)});
 }
 
@@ -722,14 +749,8 @@ BoostGeometry Envelope(const BoostGeometry& geom) {
 
   // A degenerate extent collapses to the shape it actually covers, the way
   // PostGIS reports it.
-  if (xmin == xmax && ymin == ymax) {
-    return BoostGeometry(BoostSingle{BoostPoint{xmin, ymin}});
-  }
   if (xmin == xmax || ymin == ymax) {
-    BoostLinestring line;
-    line.push_back(BoostPoint{xmin, ymin});
-    line.push_back(BoostPoint{xmax, ymax});
-    return BoostGeometry(BoostSingle{std::move(line)});
+    return Collapsed(BoostPoint{xmin, ymin}, BoostPoint{xmax, ymax});
   }
 
   BoostPolygon poly;
@@ -751,6 +772,7 @@ BoostGeometry Simplify(const BoostGeometry& geom, const double tolerance) {
       } else {
         G out;
         bg::simplify(g, out, tolerance);
+        KeepBothEnds(out);
         return BoostGeometry(BoostSingle{std::move(out)});
       }
     },
@@ -780,39 +802,66 @@ BoostGeometry PointOnSurface(const BoostGeometry& geom) {
   return BoostGeometry(BoostSingle{point});
 }
 
+namespace {
+
+BoostMultiPoint PointsOfOddCount(const BoostMultiPoint& points) {
+  auto order =
+    std::views::iota(size_t{0}, points.size()) | std::ranges::to<std::vector>();
+  absl::c_stable_sort(order, [&](const size_t left, const size_t right) {
+    return ComparePoints(points[left], points[right]) < 0;
+  });
+  std::vector<size_t> odd;
+  for (const auto same :
+       order | std::views::chunk_by([&](const size_t left, const size_t right) {
+         return ComparePoints(points[left], points[right]) == 0;
+       })) {
+    if (absl::c_distance(same) % 2 != 0) {
+      odd.push_back(same.back());
+    }
+  }
+  absl::c_sort(odd);
+  BoostMultiPoint result;
+  result.reserve(odd.size());
+  absl::c_transform(odd, std::back_inserter(result),
+                    [&](const size_t at) { return points[at]; });
+  return result;
+}
+
+}  // namespace
+
 BoostGeometry Boundary(const BoostGeometry& geom) {
   const auto& single = Only(geom);
   return boost::variant2::visit(
     [](const auto& g) -> BoostGeometry {
       using G = std::decay_t<decltype(g)>;
-      if constexpr (std::is_same_v<G, BoostPolygon>) {
+      if constexpr (DimOfType<G>() == 2) {
         BoostMultiLinestring rings;
-        AppendRings(g, rings);
-        return Collapse(std::move(rings));
-      } else if constexpr (std::is_same_v<G, BoostMultiPolygon>) {
-        BoostMultiLinestring rings;
-        for (const auto& poly : g) {
-          AppendRings(poly, rings);
-        }
-        return Collapse(std::move(rings));
-      } else if constexpr (DimOfType<G>() == 1) {
-        BoostMultiPoint ends;
-        if constexpr (std::is_same_v<G, BoostLinestring>) {
-          if (!g.empty() && !bg::equals(g.front(), g.back())) {
-            ends.push_back(g.front());
-            ends.push_back(g.back());
-          }
+        if constexpr (std::is_same_v<G, BoostPolygon>) {
+          AppendRings(g, rings);
         } else {
-          for (const auto& line : g) {
-            if (!line.empty() && !bg::equals(line.front(), line.back())) {
-              ends.push_back(line.front());
-              ends.push_back(line.back());
-            }
-          }
+          absl::c_for_each(
+            g, [&](const BoostPolygon& poly) { AppendRings(poly, rings); });
+        }
+        return rings.empty() ? BoostGeometry(BoostSingle{std::move(rings)})
+                             : Collapse(std::move(rings));
+      } else if constexpr (std::is_same_v<G, BoostLinestring>) {
+        BoostMultiPoint ends;
+        if (!g.empty() && !bg::equals(g.front(), g.back())) {
+          ends.push_back(g.front());
+          ends.push_back(g.back());
         }
         return BoostGeometry(BoostSingle{std::move(ends)});
+      } else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
+        BoostMultiPoint ends;
+        for (const auto& line : g) {
+          if (!line.empty()) {
+            ends.push_back(line.front());
+            ends.push_back(line.back());
+          }
+        }
+        return BoostGeometry(BoostSingle{PointsOfOddCount(ends)});
       } else {
-        return BoostGeometry(BoostSingle{BoostMultiPoint{}});
+        return BoostGeometry(EmptyPart<G>());
       }
     },
     single);
@@ -834,6 +883,7 @@ BoostGeometry RemoveRepeatedPoints(const BoostGeometry& geom) {
       } else {
         G out = g;
         bg::unique(out);
+        KeepBothEnds(out);
         return BoostGeometry(BoostSingle{std::move(out)});
       }
     },
@@ -857,17 +907,19 @@ bool IsValid(const BoostGeometry& geom) {
 }
 
 bool IsSimple(const BoostGeometry& geom) {
-  if (geom.IsCollection()) {
-    for (const auto& part : geom.Parts()) {
-      if (!boost::variant2::visit(
-            [](const auto& g) { return bg::is_simple(g); }, part)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  return boost::variant2::visit([](const auto& g) { return bg::is_simple(g); },
-                                geom.Single());
+  return absl::c_all_of(geom.Parts(), [](const BoostSingle& part) {
+    return boost::variant2::visit(
+      [](const auto& g) {
+        if (bg::is_simple(g)) {
+          return true;
+        }
+        auto distinct = g;
+        bg::unique(distinct);
+        return bg::num_points(distinct) != bg::num_points(g) &&
+               bg::is_simple(distinct);
+      },
+      part);
+  });
 }
 
 bool IsRing(const BoostGeometry& geom) {

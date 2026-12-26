@@ -159,7 +159,8 @@ bool ColumnReader::AllValuesAreNull() const {
   // for repeated columns the null_count/num_values statistics do not reliably
   // indicate that every value is NULL (num_values counts leaf slots, not rows),
   // so we only trust this for non-repeated columns
-  if (MaxRepeat() != 0 || !chunk || !chunk->__isset.meta_data) {
+  if (MaxRepeat() != 0 || !HasDefines() || !chunk ||
+      !chunk->__isset.meta_data) {
     return false;
   }
   auto& chunk_meta = chunk->meta_data;
@@ -200,8 +201,16 @@ void ColumnReader::InitializeRead(idx_t row_group_idx_p,
                                   ThriftFileTransport& transport_p) {
   D_ASSERT(ColumnIndex() < columns.size());
   chunk = &columns[ColumnIndex()];
+  page_ordinal = 0;
   transport = &transport_p;
   D_ASSERT(chunk);
+
+  if (chunk->crypto_metadata.__isset.ENCRYPTION_WITH_COLUMN_KEY) {
+    throw InvalidInputException(
+      "Failed to read file \"%s\": the column \"%s\" is encrypted with a key "
+      "of its own, which is not supported",
+      Reader().GetFileName(), Schema().name);
+  }
   D_ASSERT(chunk->__isset.meta_data);
 
   if (chunk->__isset.file_path) {
@@ -209,6 +218,20 @@ void ColumnReader::InitializeRead(idx_t row_group_idx_p,
       "Failed to read file \"%s\": Only inlined data files are supported (no "
       "references)",
       Reader().GetFileName());
+  }
+
+  if (const auto& crypto = reader.metadata->crypto_metadata) {
+    aad_crypto_metadata.Initialize(
+      ParquetCrypto::UniqueFileIdentifier(crypto->encryption_algorithm),
+      reader.GetFileMetadata()->row_groups[row_group_idx_p].ordinal,
+      NumericCast<int16_t>(ColumnIndex()));
+    is_encrypted =
+      chunk->__isset.crypto_metadata || aad_crypto_metadata.IsEmpty();
+  } else if (chunk->__isset.crypto_metadata) {
+    throw InvalidInputException(
+      "Failed to read file \"%s\": the column \"%s\" is encrypted and the "
+      "footer of the file isn't, which is not supported",
+      Reader().GetFileName(), Schema().name);
   }
 
   if (chunk->meta_data.data_page_offset < 0) {
@@ -278,7 +301,7 @@ bool ColumnReader::PageIsFilteredOut(
     // the page has been filtered out!
     // skip forward
     auto& trans = *transport;
-    trans.Skip(page_hdr.compressed_page_size);
+    trans.Skip(StoredPageSize(page_hdr));
     page_rows_available = is_v1 ? v1_header.num_values : v2_header.num_values;
   }
 
@@ -287,9 +310,9 @@ bool ColumnReader::PageIsFilteredOut(
 
 void ColumnReader::ReadEncrypted(PageHeader& page_hdr) {
   aad_crypto_metadata.module =
-    ParquetCrypto::GetModuleHeader(*chunk, aad_crypto_metadata.page_ordinal);
+    ParquetCrypto::GetModuleHeader(*chunk, page_ordinal);
   aad_crypto_metadata.page_ordinal = ParquetCrypto::GetFinalPageOrdinal(
-    *chunk, aad_crypto_metadata.module, aad_crypto_metadata.page_ordinal);
+    *chunk, aad_crypto_metadata.module, page_ordinal);
   header_plain = reader.ReadEncrypted(*transport, aad_crypto_metadata);
   ThriftCompactReader header(header_plain.get(), header_plain.GetSize());
   ThriftRead(header, header_arena, page_hdr);
@@ -298,8 +321,7 @@ void ColumnReader::ReadEncrypted(PageHeader& page_hdr) {
 void ColumnReader::ReadDataEncrypted(const data_ptr_t buffer,
                                      const uint32_t buffer_size,
                                      PageType::type page_type) {
-  aad_crypto_metadata.module = ParquetCrypto::GetModule(
-    *chunk, page_type, aad_crypto_metadata.page_ordinal);
+  aad_crypto_metadata.module = ParquetCrypto::GetModule(*chunk, page_type);
   aad_crypto_metadata.page_ordinal = ParquetCrypto::GetFinalPageOrdinal(
     *chunk, aad_crypto_metadata.module, aad_crypto_metadata.page_ordinal);
   reader.ReadDataEncrypted(*transport, buffer, buffer_size,
@@ -308,7 +330,7 @@ void ColumnReader::ReadDataEncrypted(const data_ptr_t buffer,
 
 void ColumnReader::Read(PageHeader& page_hdr) {
   header_arena.Reset();
-  if (reader.parquet_options.encryption_config) {
+  if (is_encrypted) {
     ReadEncrypted(page_hdr);
   } else {
     ReadThrift(*transport, header_arena, reader.allocator, header_copy,
@@ -318,7 +340,7 @@ void ColumnReader::Read(PageHeader& page_hdr) {
 
 void ColumnReader::ReadData(const data_ptr_t buffer, const uint32_t buffer_size,
                             PageType::type page_type) {
-  if (reader.parquet_options.encryption_config) {
+  if (is_encrypted) {
     ReadDataEncrypted(buffer, buffer_size, page_type);
   } else {
     reader.ReadData(*transport, buffer, buffer_size);
@@ -326,7 +348,7 @@ void ColumnReader::ReadData(const data_ptr_t buffer, const uint32_t buffer_size,
 }
 
 const_data_ptr_t ColumnReader::BorrowData(uint32_t size) {
-  if (reader.parquet_options.encryption_config) {
+  if (is_encrypted) {
     return nullptr;
   }
   auto& trans = *transport;
@@ -380,7 +402,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
       NumericCast<idx_t>(is_v1 ? page_hdr.data_page_header.num_values
                                : page_hdr.data_page_header_v2.num_values);
     if (rows_to_skip >= page_num_values) {
-      trans.Skip(page_hdr.compressed_page_size);
+      trans.Skip(StoredPageSize(page_hdr));
       page_is_filtered_out = true;
       page_rows_available = page_num_values;
       return;
@@ -422,26 +444,27 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   D_ASSERT(page_hdr.type == PageType::DATA_PAGE_V2);
 
   AllocateBlock(page_hdr.uncompressed_page_size);
+  const auto page_body_size = PageBodySize(page_hdr);
   bool uncompressed = false;
   if (page_hdr.data_page_header_v2.__isset.is_compressed &&
       !page_hdr.data_page_header_v2.is_compressed) {
     uncompressed = true;
   }
   if (chunk->meta_data.codec == CompressionCodec::UNCOMPRESSED) {
-    if (page_hdr.compressed_page_size != page_hdr.uncompressed_page_size) {
+    uncompressed = true;
+  }
+  if (uncompressed) {
+    if (page_body_size !=
+        NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
       // LCOV_EXCL_START
       const auto& file_name = Reader().GetFileName();
       throw InvalidInputException(
         "Parquet file (%s) corrupted: uncompressed page size mismatch "
         "(expected %d, actual: %d)",
-        file_name, page_hdr.uncompressed_page_size,
-        page_hdr.compressed_page_size);
+        file_name, page_hdr.uncompressed_page_size, page_body_size);
       // LCOV_EXCL_STOP
     }
-    uncompressed = true;
-  }
-  if (uncompressed) {
-    ReadData(block->ptr, page_hdr.compressed_page_size, page_hdr.type);
+    ReadData(block->ptr, page_body_size, page_hdr.type);
     return;
   }
 
@@ -474,8 +497,7 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
       Reader().GetFileName());
     // LCOV_EXCL_STOP
   }
-  if (static_cast<uint64_t>(page_hdr.compressed_page_size) <
-      uncompressed_bytes) {
+  if (page_body_size < uncompressed_bytes) {
     // LCOV_EXCL_START
     throw InvalidInputException(
       "Failed to read file \"%s\": header inconsistency, compressed_page_size "
@@ -485,9 +507,18 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
     // LCOV_EXCL_STOP
   }
 
-  ReadData(block->ptr, uncompressed_bytes, page_hdr.type);
+  ResizeableBuffer page_buffer;
+  const_data_ptr_t compressed = nullptr;
+  if (is_encrypted) {
+    page_buffer.resize(GetAllocator(), page_body_size + 1);
+    ReadData(page_buffer.ptr, page_body_size, page_hdr.type);
+    memcpy(block->ptr, page_buffer.ptr, uncompressed_bytes);
+    compressed = page_buffer.ptr + uncompressed_bytes;
+  } else {
+    ReadData(block->ptr, uncompressed_bytes, page_hdr.type);
+  }
 
-  auto compressed_bytes = page_hdr.compressed_page_size - uncompressed_bytes;
+  auto compressed_bytes = page_body_size - uncompressed_bytes;
 
   if (compressed_bytes == 0 &&
       static_cast<uint64_t>(page_hdr.uncompressed_page_size) >
@@ -502,12 +533,13 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   }
 
   if (compressed_bytes > 0) {
-    ResizeableBuffer compressed_buffer;
-    auto compressed = BorrowData(compressed_bytes);
     if (!compressed) {
-      compressed_buffer.resize(GetAllocator(), compressed_bytes);
-      ReadData(compressed_buffer.ptr, compressed_bytes, page_hdr.type);
-      compressed = compressed_buffer.ptr;
+      compressed = BorrowData(compressed_bytes);
+    }
+    if (!compressed) {
+      page_buffer.resize(GetAllocator(), compressed_bytes);
+      ReadData(page_buffer.ptr, compressed_bytes, page_hdr.type);
+      compressed = page_buffer.ptr;
     }
     DecompressInternal(chunk->meta_data.codec, compressed, compressed_bytes,
                        block->ptr + uncompressed_bytes,
@@ -525,26 +557,31 @@ void ColumnReader::AllocateBlock(idx_t size) {
   block->len = size;
 }
 
+uint32_t ColumnReader::PageBodySize(const PageHeader& page_hdr) const {
+  const auto size = NumericCast<uint32_t>(page_hdr.compressed_page_size);
+  if (!is_encrypted || aad_crypto_metadata.IsEmpty()) {
+    return size;
+  }
+  // If there is a file aad (identifier), this means that the Encrypted file
+  // is written by Arrow Arrow adds the bytes for encryption (len + nonce +
+  // tag) to the compressed page size
+  if (size < ParquetCrypto::FRAMING_BYTES) {
+    throw InvalidInputException(
+      "Parquet file (%s) corrupted: compressed page size %d is smaller than "
+      "its encryption framing",
+      reader.GetFileName(), page_hdr.compressed_page_size);
+  }
+  return size - ParquetCrypto::FRAMING_BYTES;
+}
+
+uint32_t ColumnReader::StoredPageSize(const PageHeader& page_hdr) const {
+  return is_encrypted ? PageBodySize(page_hdr) + ParquetCrypto::FRAMING_BYTES
+                      : NumericCast<uint32_t>(page_hdr.compressed_page_size);
+}
+
 void ColumnReader::PreparePage(PageHeader& page_hdr) {
   AllocateBlock(page_hdr.uncompressed_page_size);
-  uint32_t compressed_page_size = page_hdr.compressed_page_size;
-
-  if (chunk->__isset.crypto_metadata) {
-    if (!reader.metadata->crypto_metadata) {
-      throw InvalidInputException(
-        "File is encrypted but no file crypto metadata is set");
-    }
-    const auto file_aad = ParquetCrypto::UniqueFileIdentifier(
-      reader.metadata->crypto_metadata->encryption_algorithm);
-    if (!file_aad.empty()) {
-      // If there is a file aad (identifier), this means that the Encrypted file
-      // is written by Arrow Arrow adds the bytes for encryption (len + nonce +
-      // tag) to the compressed page size
-      compressed_page_size -=
-        (ParquetCrypto::LENGTH_BYTES + ParquetCrypto::NONCE_BYTES +
-         ParquetCrypto::TAG_BYTES);
-    }
-  }
+  const auto compressed_page_size = PageBodySize(page_hdr);
 
   if (chunk->meta_data.codec == CompressionCodec::UNCOMPRESSED) {
     if (compressed_page_size !=
@@ -702,9 +739,7 @@ idx_t ColumnReader::ReadPageHeaders(idx_t max_read,
                                     optional_ptr<const TableFilter> filter,
                                     optional_ptr<TableFilterState> filter_state,
                                     idx_t rows_to_skip) {
-  int8_t page_ordinal = 0;
   while (page_rows_available == 0) {
-    aad_crypto_metadata.page_ordinal = page_ordinal;
     PrepareRead(filter, filter_state, rows_to_skip);
     page_ordinal++;
   }
@@ -863,7 +898,13 @@ void ColumnReader::Select(ColumnReaderInput& input, Vector& result,
     DirectSelect(input, result, sel, approved_tuple_count);
     return;
   }
-  Read(input, result);
+  const auto rows_read = Read(input, result);
+  if (rows_read != num_values) {
+    throw InvalidInputException(
+      "Failed to read file \"%s\": column \"%s\" has %llu rows instead of "
+      "%llu",
+      Reader().GetFileName(), Schema().name, rows_read, num_values);
+  }
 }
 
 void ColumnReader::DirectSelect(ColumnReaderInput& input, Vector& result,

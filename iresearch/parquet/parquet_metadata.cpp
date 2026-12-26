@@ -508,6 +508,13 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
   idx_t row_group_idx = row_idx / column_schemas.size();
 
   auto& row_group = meta_data->row_groups[row_group_idx];
+  if (row_group.columns.size() != column_schemas.size()) {
+    throw InvalidInputException(
+      "Failed to read file \"%s\": metadata is corrupt. Row group %llu has "
+      "%llu columns instead of %llu",
+      reader.file.path, row_group_idx, row_group.columns.size(),
+      column_schemas.size());
+  }
 
   auto& column = row_group.columns[col_idx];
   auto& column_schema = column_schemas[col_idx];
@@ -886,8 +893,10 @@ void ParquetFileMetadataProcessor::ReadRow(
   // format_version
   output[4].get().Append(Value::BIGINT(meta_data->version));
   // encryption_algorithm
-  output[5].get().Append(ParquetElementString(
-    meta_data->encryption_algorithm, meta_data->__isset.encryption_algorithm));
+  output[5].get().Append(ParquetElementStringVal(
+    meta_data->encryption_algorithm.__isset.AES_GCM_V1 ? "AES_GCM_V1"
+                                                       : "AES_GCM_CTR_V1",
+    meta_data->__isset.encryption_algorithm));
   // footer_signing_key_metadata
   output[6].get().Append(
     ParquetElementStringVal(meta_data->footer_signing_key_metadata,
@@ -998,9 +1007,10 @@ void ParquetBloomProbeProcessor::ReadRow(
   auto& column_schema =
     reader.root_schema->children[probe_column_idx.GetIndex()];
   auto bloom_excludes =
-    hash_strategy && ParquetStatisticsUtils::BloomFilterExcludes(
-                       *filter, column.meta_data, *transport, *allocator,
-                       column_schema, *hash_strategy);
+    hash_strategy &&
+    ParquetStatisticsUtils::BloomFilterExcludes(
+      *filter, column.meta_data, *transport, *allocator, column_schema,
+      *hash_strategy, reader, row_group.ordinal);
 
   output[0].get().Append(Value(reader.file.path));
   output[1].get().Append(Value::BIGINT(NumericCast<int64_t>(row_idx)));

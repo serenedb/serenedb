@@ -37,7 +37,7 @@ namespace {
 //! Throw if reading 'size' bytes starting at 'ptr' would read past the end of
 //! the value buffer
 void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
-  if (ptr + size > end) {
+  if (ptr > end || size > static_cast<idx_t>(end - ptr)) {
     throw IOException(
       "Data corruption detected, read of length_in_bytes (%d) would exceed "
       "buffer capacity",
@@ -81,6 +81,8 @@ struct BinaryObjectReader {
       count = LoadChecked<uint8_t>(data, end);
       data += sizeof(uint8_t);
     }
+    CheckBinaryRead(
+      data, count * field_id_size + (count + 1) * field_offset_size, end);
     field_ids = data;
     field_offsets = data + (count * field_id_size);
     values =
@@ -132,6 +134,7 @@ struct BinaryArrayReader {
       count = LoadChecked<uint8_t>(data, end);
       data += sizeof(uint8_t);
     }
+    CheckBinaryRead(data, (count + 1) * field_offset_size, end);
     field_offsets = data;
     values =
       field_offsets + (NumericCast<idx_t>(count + 1) * field_offset_size);
@@ -430,8 +433,12 @@ void ParquetVariantIterator::BeginRow(idx_t row) {
 
 const VariantMetadata& ParquetVariantIterator::GetMetadata() const {
   if (!current_metadata) {
+    const auto entry = metadata[current_row];
+    if (!entry.IsValid()) {
+      throw IOException("Data corruption detected, VARIANT metadata is NULL");
+    }
     current_metadata =
-      std::make_unique<VariantMetadata>(metadata[current_row].GetValueUnsafe());
+      std::make_unique<VariantMetadata>(entry.GetValueUnsafe());
   }
   return *current_metadata;
 }

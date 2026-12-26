@@ -13,6 +13,7 @@
 
 #include <string.h>
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -20,6 +21,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
@@ -58,6 +60,13 @@ void DeltaByteArrayDecoder::ReadDbpData(Allocator& allocator,
 }
 
 void DeltaByteArrayDecoder::InitializePage() {
+  auto& schema = reader.Schema();
+  if (schema.parquet_type != duckdb_parquet::Type::BYTE_ARRAY &&
+      schema.parquet_type != duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY) {
+    throw InvalidInputException(
+      "DELTA_BYTE_ARRAY encoding is only supported for BYTE_ARRAY or "
+      "FIXED_LEN_BYTE_ARRAY data");
+  }
   auto& block = *reader.block;
   auto& allocator = reader.reader.allocator;
   idx_t prefix_count, suffix_count;
@@ -85,7 +94,6 @@ void DeltaByteArrayDecoder::InitializePage() {
   // Decode DELTA_BYTE_ARRAY into plain Parquet page format
   // Plain format for BYTE_ARRAY: [4-byte length][data] repeated
   // Plain format for FIXED_LEN_BYTE_ARRAY: [data] repeated (no length prefix)
-  auto& schema = reader.Schema();
   bool is_fixed_len =
     (schema.parquet_type == duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY);
   idx_t fixed_len = is_fixed_len ? schema.type_length : 0;
@@ -94,18 +102,29 @@ void DeltaByteArrayDecoder::InitializePage() {
   idx_t total_size = 0;
   idx_t max_len = 0;
   for (idx_t i = 0; i < prefix_count; i++) {
-    idx_t len = prefix_data[i] + suffix_data[i];
+    const auto len = idx_t{prefix_data[i]} + suffix_data[i];
+    if (len >= std::numeric_limits<uint32_t>::max()) {
+      throw InvalidInputException(
+        "DELTA_BYTE_ARRAY - value length is out of range - corrupt file?");
+    }
     if (is_fixed_len && len != fixed_len) {
       throw std::runtime_error(
         "DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: decoded length does not "
         "match type length");
     }
-    total_size += len;
+    if (!TryAddOperator::Operation<idx_t, idx_t, idx_t>(total_size, len,
+                                                        total_size)) {
+      throw InvalidInputException(
+        "DELTA_BYTE_ARRAY - total length is too large - corrupt file?");
+    }
     max_len = std::max(max_len, len);
   }
 
-  if (!is_fixed_len) {
-    total_size += prefix_count * sizeof(uint32_t);
+  if (!is_fixed_len &&
+      !TryAddOperator::Operation<idx_t, idx_t, idx_t>(
+        total_size, prefix_count * sizeof(uint32_t), total_size)) {
+    throw InvalidInputException(
+      "DELTA_BYTE_ARRAY - total length is too large - corrupt file?");
   }
 
   plain_data->resize(allocator, total_size);
@@ -114,9 +133,9 @@ void DeltaByteArrayDecoder::InitializePage() {
 
   auto output = plain_data->ptr;
   for (idx_t i = 0; i < prefix_count; i++) {
-    auto prefix_len = prefix_data[i];
-    auto suffix_len = suffix_data[i];
-    auto value_len = prefix_len + suffix_len;
+    const idx_t prefix_len = prefix_data[i];
+    const idx_t suffix_len = suffix_data[i];
+    const auto value_len = prefix_len + suffix_len;
 
     if (prefix_len > prev_len) {
       throw std::runtime_error(

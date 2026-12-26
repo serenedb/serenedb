@@ -11,7 +11,10 @@
 
 #include "iresearch/parquet/writer/enum_column_writer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <utility>
+#include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/assert.hpp"
@@ -43,15 +46,27 @@ class EnumStatisticsState : public StringStatisticsState {
   bool MaxIsExact() override { return false; }
 };
 
+class EnumColumnWriterState : public PrimitiveColumnWriterState {
+ public:
+  EnumColumnWriterState(ParquetWriter& writer,
+                        duckdb_parquet::RowGroup& row_group, idx_t col_idx,
+                        idx_t enum_count)
+    : PrimitiveColumnWriterState(writer, row_group, col_idx),
+      seen_enum(enum_count, false) {}
+
+  std::vector<bool> seen_enum;
+};
+
 }  // namespace
 
 class EnumWriterPageState : public ColumnWriterPageState {
  public:
-  explicit EnumWriterPageState(uint32_t bit_width)
-    : encoder(bit_width), written_value(false) {}
+  EnumWriterPageState(uint32_t bit_width, std::vector<bool>& seen_enum)
+    : encoder(bit_width), written_value(false), seen_enum(seen_enum) {}
 
   RleBpEncoder encoder;
   bool written_value;
+  std::vector<bool>& seen_enum;
 };
 
 EnumColumnWriter::EnumColumnWriter(ParquetWriter& writer,
@@ -61,7 +76,14 @@ EnumColumnWriter::EnumColumnWriter(ParquetWriter& writer,
                           std::move(schema_path_p)) {
   bit_width =
     RleBpDecoder::ComputeBitWidthFromValueCount(EnumType::GetSize(Type()));
-  seen_enum.resize(EnumType::GetSize(Type()), false);
+}
+
+std::unique_ptr<ColumnWriterState> EnumColumnWriter::InitializeWriteState(
+  duckdb_parquet::RowGroup& row_group) {
+  auto result = std::make_unique<EnumColumnWriterState>(
+    writer, row_group, row_group.columns.size(), EnumType::GetSize(Type()));
+  RegisterToRowGroup(row_group);
+  return result;
 }
 
 std::unique_ptr<ColumnWriterStatistics>
@@ -86,7 +108,7 @@ void EnumColumnWriter::WriteEnumInternal(WriteStream& temp_writer,
         page_state.written_value = true;
       }
       page_state.encoder.WriteValue(temp_writer, ptr[r]);
-      seen_enum[ptr[r]] = true;
+      page_state.seen_enum[ptr[r]] = true;
     }
   }
 }
@@ -117,7 +139,8 @@ void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
 
 std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
   PrimitiveColumnWriterState& state, idx_t page_idx) {
-  return std::make_unique<EnumWriterPageState>(bit_width);
+  return std::make_unique<EnumWriterPageState>(
+    bit_width, downCast<EnumColumnWriterState>(state).seen_enum);
 }
 
 void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
@@ -142,11 +165,13 @@ bool EnumColumnWriter::HasDictionary(PrimitiveColumnWriterState& state) {
 }
 
 idx_t EnumColumnWriter::DictionarySize(PrimitiveColumnWriterState& state_p) {
-  return EnumType::GetSize(Type());
+  return absl::c_count(downCast<EnumColumnWriterState>(state_p).seen_enum,
+                       true);
 }
 
 void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
                                        ColumnWriterStatistics* stats_p) {
+  const auto& seen_enum = downCast<EnumColumnWriterState>(state).seen_enum;
   auto& stats = downCast<StringStatisticsState>(*stats_p);
   auto& enum_values = EnumType::GetValuesInsertOrder(Type());
   auto enum_count = EnumType::GetSize(Type());

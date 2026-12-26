@@ -11,6 +11,8 @@
 
 #include "iresearch/parquet/parquet_statistics.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <bit>
 #include <cmath>
 #include <memory>
@@ -41,9 +43,11 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/parquet/parquet_crypto.hpp"
 #include "iresearch/parquet/parquet_decimal_utils.hpp"
 #include "iresearch/parquet/parquet_float16.hpp"
 #include "iresearch/parquet/parquet_interval.hpp"
+#include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/parquet/parquet_timestamp.hpp"
 #include "iresearch/parquet/reader/string_column_reader.hpp"
 #include "iresearch/parquet/reader/uuid_column_reader.hpp"
@@ -373,6 +377,9 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
         UUIDValueConversion::ReadParquetUUID(const_data_ptr_cast(stats.data()));
       return Value::UUID(uuid_val);
     }
+    case LogicalTypeId::SQLNULL:
+    case LogicalTypeId::INTERVAL:
+      return Value();
     default:
       throw InternalException("Unsupported type for stats %s", type.ToString());
   }
@@ -629,14 +636,14 @@ ParquetStatisticsUtils::TransformParquetStatistics(
           auto& stats_types = GeometryStats::GetTypes(geo_stats);
 
           // if types are set but empty, that still means "any type" - so we
-          // leave stats_types as-is (unknown) otherwise, clear and set to the
-          // actual types
+          // leave stats_types as-is (unknown)
 
-          if (!types.empty()) {
-            stats_types.Clear();
-            for (auto& geom_type : types) {
-              stats_types.AddWKBType(geom_type);
-            }
+          auto listed_types = GeometryTypeSet::Empty();
+          if (!types.empty() &&
+              absl::c_all_of(types, [&](const auto geom_type) {
+                return listed_types.TryAddWKBType(geom_type);
+              })) {
+            stats_types = listed_types;
           }
         }
       }
@@ -745,7 +752,7 @@ ParquetStatisticsUtils::TransformColumnStatistics(
     if (parquet_stats.__isset.null_count && parquet_stats.null_count == 0) {
       row_group_stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
     }
-    if (parquet_stats.__isset.null_count &&
+    if (schema.max_define != 0 && parquet_stats.__isset.null_count &&
         parquet_stats.null_count == column_chunk.meta_data.num_values) {
       row_group_stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
     }
@@ -1259,7 +1266,8 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   const duckdb_parquet::ColumnMetaData& column_meta_data,
   ThriftFileTransport& transport, Allocator& allocator,
   const ParquetColumnSchema& schema,
-  ParquetBloomFilterHashStrategy hash_strategy) {
+  ParquetBloomFilterHashStrategy hash_strategy, const ParquetReader& reader,
+  int16_t row_group_ordinal) {
   if (!HasFilterConstants(duckdb_filter, hash_strategy) ||
       !column_meta_data.__isset.bloom_filter_offset ||
       column_meta_data.bloom_filter_offset <= 0) {
@@ -1290,11 +1298,22 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   }
 
   duckdb_parquet::BloomFilterHeader filter_header;
-  // TODO the bloom filter could be encrypted, too, so need to double check that
-  // this is NOT the case
   ArenaAllocator header_arena(allocator);
   ResizeableBuffer header_copy;
-  ReadThrift(transport, header_arena, allocator, header_copy, filter_header);
+  AllocatedData header_plain;
+  CryptoMetaData crypto{allocator};
+  const auto& file_crypto = reader.metadata->crypto_metadata;
+  if (file_crypto) {
+    crypto.Initialize(
+      ParquetCrypto::UniqueFileIdentifier(file_crypto->encryption_algorithm),
+      row_group_ordinal, NumericCast<int16_t>(schema.column_index),
+      ParquetCrypto::BLOOM_FILTER_HEADER);
+    header_plain = reader.ReadEncrypted(transport, crypto);
+    ThriftCompactReader header(header_plain.get(), header_plain.GetSize());
+    ThriftRead(header, header_arena, filter_header);
+  } else {
+    ReadThrift(transport, header_arena, allocator, header_copy, filter_header);
+  }
   if (!filter_header.algorithm.__isset.BLOCK ||
       !filter_header.compression.__isset.UNCOMPRESSED ||
       !filter_header.hash.__isset.XXHASH) {
@@ -1309,25 +1328,31 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   if (bloom_filter_data_size % sizeof(ParquetBloomBlock) != 0) {
     return false;
   }
+  const auto stored_size =
+    bloom_filter_data_size + (file_crypto ? ParquetCrypto::FRAMING_BYTES : 0);
   if (bloom_filter_data_start < bloom_filter_start ||
-      bloom_filter_data_size > transport.GetSize() ||
-      bloom_filter_data_start > transport.GetSize() - bloom_filter_data_size) {
+      stored_size > transport.GetSize() ||
+      bloom_filter_data_start > transport.GetSize() - stored_size) {
     return false;
   }
   if (bloom_filter_length > 0) {
     auto bloom_filter_header_size =
       bloom_filter_data_start - bloom_filter_start;
     if (bloom_filter_header_size > bloom_filter_length ||
-        bloom_filter_data_size !=
-          bloom_filter_length - bloom_filter_header_size) {
+        stored_size != bloom_filter_length - bloom_filter_header_size) {
       return false;
     }
   }
 
   auto new_buffer =
     std::make_unique<ResizeableBuffer>(allocator, bloom_filter_data_size);
-  transport.read(new_buffer->ptr,
-                 UnsafeNumericCast<uint32_t>(bloom_filter_data_size));
+  const auto bitset_size = UnsafeNumericCast<uint32_t>(bloom_filter_data_size);
+  if (file_crypto) {
+    crypto.SetModule(ParquetCrypto::BLOOM_FILTER_BITSET);
+    reader.ReadDataEncrypted(transport, new_buffer->ptr, bitset_size, crypto);
+  } else {
+    transport.read(new_buffer->ptr, bitset_size);
+  }
   ParquetBloomFilter bloom_filter(std::move(new_buffer));
   return ApplyBloomFilter(duckdb_filter, bloom_filter, schema, hash_strategy);
 }

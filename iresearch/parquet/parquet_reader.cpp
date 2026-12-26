@@ -291,14 +291,9 @@ static uint64_t DetermineAcceptedColumnGap(ClientContext& context,
 static void ParseParquetFooter(
   const_data_ptr_t buffer, const std::string& file_path, idx_t file_size,
   const std::shared_ptr<const ParquetEncryptionConfig>& encryption_config,
-  uint32_t& footer_len, bool& footer_encrypted) {
+  idx_t& footer_len, bool& footer_encrypted) {
   if (memcmp(buffer + 4, "PAR1", 4) == 0) {
     footer_encrypted = false;
-    if (encryption_config) {
-      throw InvalidInputException(
-        "File '%s' is not encrypted, but 'encryption_config' was set",
-        file_path);
-    }
   } else if (memcmp(buffer + 4, "PARE", 4) == 0) {
     footer_encrypted = true;
     if (!encryption_config) {
@@ -331,7 +326,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
   }
 
   bool footer_encrypted;
-  uint32_t footer_len;
+  idx_t footer_len;
   // footer size is not provided - read it from the back
   if (!footer_size.IsValid()) {
     // We have to do two reads here:
@@ -373,7 +368,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
       transport.Prefetch(metadata_pos, footer_len);
     }
   } else {
-    footer_len = UnsafeNumericCast<uint32_t>(footer_size.GetIndex());
+    footer_len = footer_size.GetIndex();
     if (footer_len == 0 || file_size < 12 + footer_len) {
       throw InvalidInputException(
         "Invalid footer length provided for file '%s'", file_handle.GetPath());
@@ -388,7 +383,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
     transport.GetReadHead(metadata_pos)
       ->CopyTo(footer_end, footer_len, sizeof(footer_end));
 
-    uint32_t read_footer_len;
+    idx_t read_footer_len;
     ParseParquetFooter(footer_end, file_handle.GetPath(), file_size,
                        encryption_config, read_footer_len, footer_encrypted);
     if (read_footer_len != footer_len) {
@@ -411,8 +406,14 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
         "supported",
         file_handle.GetPath());
     }
+    if (footer->crypto.encryption_algorithm.AES_GCM_V1.supply_aad_prefix) {
+      throw InvalidInputException(
+        "File '%s' is encrypted with an AAD prefix that it doesn't store, "
+        "which is not supported",
+        file_handle.GetPath());
+    }
     const auto file_aad =
-      footer->crypto.encryption_algorithm.AES_GCM_V1.aad_file_unique;
+      ParquetCrypto::UniqueFileIdentifier(footer->crypto.encryption_algorithm);
     CryptoMetaData aad_crypto_metadata = CryptoMetaData(allocator);
 
     if (!file_aad.empty()) {
@@ -1052,6 +1053,53 @@ static bool IsGeometryType(const SchemaElement& s_ele,
   return false;
 }
 
+static bool IsVariantBinaryColumn(const ParquetColumnSchema& schema) {
+  const auto is_binary = schema.type.id() == LogicalTypeId::BLOB ||
+                         schema.type.id() == LogicalTypeId::VARCHAR;
+  return schema.children.empty() && is_binary &&
+         schema.parquet_type == duckdb_parquet::Type::BYTE_ARRAY;
+}
+
+static bool HasNonBinaryShreddedValue(const ParquetColumnSchema& typed_value) {
+  if (typed_value.type.id() != LogicalTypeId::STRUCT &&
+      typed_value.type.id() != LogicalTypeId::LIST) {
+    return false;
+  }
+  return absl::c_any_of(typed_value.children, [](const auto& group) {
+    return absl::c_any_of(group.children, [](const auto& child) {
+      return child.name == "value" ? !IsVariantBinaryColumn(child)
+                                   : child.name == "typed_value" &&
+                                       HasNonBinaryShreddedValue(child);
+    });
+  });
+}
+
+static void ValidateVariantColumn(
+  const std::string& file, std::string_view column,
+  const std::vector<ParquetColumnSchema>& children) {
+  if (children.size() < 2) {
+    throw InvalidInputException(
+      "Failed to read Parquet file \"%s\": VARIANT column \"%s\" must have a "
+      "'metadata' and a 'value' column",
+      file, std::string{column});
+  }
+  for (const auto& child : children) {
+    if (child.name == "metadata" || child.name == "value") {
+      if (!IsVariantBinaryColumn(child)) {
+        throw InvalidInputException(
+          "Failed to read Parquet file \"%s\": the '%s' column of VARIANT "
+          "column \"%s\" must be a binary BYTE_ARRAY column",
+          file, child.name, std::string{column});
+      }
+    } else if (HasNonBinaryShreddedValue(child)) {
+      throw InvalidInputException(
+        "Failed to read Parquet file \"%s\": the 'value' column of a shredded "
+        "field of VARIANT column \"%s\" must be a binary BYTE_ARRAY column",
+        file, std::string{column});
+    }
+  }
+}
+
 ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   idx_t depth, idx_t max_define, idx_t max_repeat, idx_t& next_schema_idx,
   idx_t& next_file_idx, ClientContext& context) {
@@ -1203,6 +1251,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
 
       LogicalType result_type;
       if (is_variant) {
+        ValidateVariantColumn(file.path, s_ele.name, child_schemas);
         result_type = LogicalType::VARIANT();
       } else {
         result_type = LogicalType::STRUCT(std::move(struct_types));
@@ -1443,7 +1492,10 @@ ParquetReader::ParquetReader(
     }
   } else if (parquet_options.encryption_config) {
     throw InvalidInputException(
-      "File '%s' is not encrypted, but 'encryption_config' was set",
+      GetFileMetadata()->__isset.encryption_algorithm
+        ? "File '%s' has encrypted columns and an unencrypted footer, which is "
+          "not supported"
+        : "File '%s' is not encrypted, but 'encryption_config' was set",
       file_handle->GetPath());
   }
   interval_bloom_filter_version =
@@ -1906,13 +1958,6 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
   auto col_idx = MultiFileLocalIndex(i);
   auto& column_reader = state.GetColumnReader(col_idx);
 
-  // keep track of column and row group ordinal if data is encrypted
-  if (metadata->crypto_metadata &&
-      metadata->crypto_metadata->encryption_algorithm.__isset.AES_GCM_CTR_V1) {
-    column_reader.InitializeCryptoMetadata(
-      metadata->crypto_metadata->encryption_algorithm, GetGroup(state).ordinal);
-  }
-
   if (group.num_rows < 0) {
     throw InvalidInputException(
       "Failed to read file \"%s\": metadata is corrupt. Row group has invalid "
@@ -1960,7 +2005,7 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
               *bloom_filter,
               group.columns[bloom_reader->ColumnIndex()].meta_data,
               *state.transport, allocator, bloom_reader->Schema(),
-              *hash_strategy)) {
+              *hash_strategy, *this, group.ordinal)) {
           prune_result = FilterPropagateResult::FILTER_ALWAYS_FALSE;
         }
       }
@@ -2633,12 +2678,6 @@ void ParquetReader::DecodeRemainingColumns(ParquetReaderScanState& state,
     }
     auto& result_vector = result.data[i];
     auto& child_reader = state.GetColumnReader(col_idx);
-    if (metadata->crypto_metadata &&
-        metadata->crypto_metadata->encryption_algorithm.__isset.AES_GCM_V1) {
-      child_reader.InitializeCryptoMetadata(
-        metadata->crypto_metadata->encryption_algorithm,
-        GetGroup(state).ordinal);
-    }
     ColumnReaderInput reader_input(result.size(), define_ptr, repeat_ptr);
     child_reader.Select(reader_input, result_vector, state.sel, filter_count);
   }
@@ -2764,12 +2803,6 @@ AsyncResult ParquetReader::Process(ClientContext& context,
       auto file_col_idx = column_ids[col_idx];
       auto& result_vector = result.data[i];
       auto& child_reader = state.GetColumnReader(col_idx);
-      if (metadata->crypto_metadata &&
-          metadata->crypto_metadata->encryption_algorithm.__isset.AES_GCM_V1) {
-        child_reader.InitializeCryptoMetadata(
-          metadata->crypto_metadata->encryption_algorithm,
-          GetGroup(state).ordinal);
-      }
       ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
       auto rows_read = child_reader.Read(reader_input, result_vector);
       if (rows_read != scan_count) {

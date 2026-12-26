@@ -599,7 +599,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::INTERVAL:
       return std::make_unique<StandardColumnWriter<
-        interval_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
+        interval_exact_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::ENUM:
       return std::make_unique<EnumColumnWriter>(writer, std::move(schema),
@@ -634,6 +634,11 @@ struct NumericLimits<double_na_equal> {
   static constexpr bool IsSigned() { return std::is_signed<double>::value; }
   static constexpr bool IsIntegral() { return std::is_integral<double>::value; }
 };
+
+template<>
+hash_t Hash(interval_exact_t val) {
+  return Hash<interval_t>(val);
+}
 
 template<>
 hash_t Hash(ParquetIntervalTargetType val) {

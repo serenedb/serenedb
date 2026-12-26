@@ -47,8 +47,6 @@ class StructColumnWriterState : public ColumnWriterState {
   duckdb_parquet::RowGroup& row_group;
   idx_t col_idx;
   std::vector<std::unique_ptr<ColumnWriterState>> child_states;
-  //! Null structs before PrepareWrite adds ancestor nulls to null_count
-  idx_t own_null_count = 0;
 };
 
 std::unique_ptr<ColumnWriterState> StructColumnWriter::InitializeWriteState(
@@ -120,7 +118,6 @@ void StructColumnWriter::Prepare(ColumnWriterState& state_p,
   HandleRepeatLevels(state_p, parent, count);
   HandleDefineLevels(state_p, parent, validity, count, PARQUET_DEFINE_VALID,
                      MaxDefine() - 1);
-  state.own_null_count = state.null_count;
   auto& child_vectors = StructVector::GetEntries(vector);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     child_writers[child_idx]->Prepare(*state.child_states[child_idx], &state_p,
@@ -149,8 +146,6 @@ void StructColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
 void StructColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
   auto& state = downCast<StructColumnWriterState>(state_p);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
-    // we add the null count of the struct to the null count of the children
-    state.child_states[child_idx]->null_count += state_p.null_count;
     child_writers[child_idx]->PrepareWrite(*state.child_states[child_idx]);
   }
 }
@@ -158,8 +153,7 @@ void StructColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
 void StructColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
   auto& state = downCast<StructColumnWriterState>(state_p);
   auto num_values = state.definition_levels.size() - state.parent_null_count;
-  writer.FlushNestedColumnStats(SchemaIndex(), state.own_null_count,
-                                num_values);
+  writer.FlushNestedColumnStats(SchemaIndex(), state.null_count, num_values);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     child_writers[child_idx]->FinalizeWrite(*state.child_states[child_idx]);
   }

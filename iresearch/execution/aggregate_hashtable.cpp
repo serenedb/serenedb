@@ -144,6 +144,7 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
   partitioned_data->InitializeAppendState(
     partitioned_append, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   new_rows.clear();
+  state.dict_state.dictionary_id.clear();
 }
 
 void GroupedAggregateHashTable::AppendGroups(const SelectionVector& sel,
@@ -204,6 +205,7 @@ void GroupedAggregateHashTable::Abandon(const idx_t new_capacity) {
 }
 
 void GroupedAggregateHashTable::Repartition() {
+  D_ASSERT(!adopted_rows);
   auto old = AcquirePartitionedData();
   D_ASSERT(old->GetPartitions().size() !=
            partitioned_data->GetPartitions().size());
@@ -2508,7 +2510,6 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   keeps_new_rows = false;
   enable_hll = false;
   hll = HyperLogLog();
-  state.dict_state.dictionary_id.clear();
 
   // Compute effective capacity based on the previous iteration's actual group
   // count. This avoids clearing a large pointer table (O(max_capacity)) when

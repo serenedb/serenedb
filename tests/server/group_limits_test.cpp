@@ -33,6 +33,7 @@
 #include <iresearch/common/radix_partitioning.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/aggregate_hashtable.hpp>
 #include <iresearch/execution/group_limits.hpp>
@@ -601,6 +602,43 @@ duckdb::AggregateObject CountOfRows() {
           sizeof(int64_t),
           duckdb::AggregateType::NON_DISTINCT,
           duckdb::PhysicalType::INT64};
+}
+
+TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
+  constexpr size_t kEntries = 100;
+  constexpr size_t kRows = 1000;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  duckdb::GroupedAggregateHashTable table{context, allocator, types,
+                                          std::vector<LogicalType>{},
+                                          std::vector{CountOfRows()}};
+  const auto dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
+    LogicalType::BIGINT, kEntries);
+  duckdb::SelectionVector sel{kRows};
+  for (size_t i = 0; i != kRows; ++i) {
+    FlatVector::GetDataMutable<int64_t>(dictionary->data)[i % kEntries] =
+      static_cast<int64_t>(i % kEntries);
+    sel.set_index(i, i % kEntries);
+  }
+  const auto add_rows = [&] {
+    duckdb::DataChunk chunk;
+    chunk.InitializeEmpty(types);
+    chunk.data[0].Dictionary(dictionary, sel, kRows);
+    chunk.SetChildCardinality(kRows);
+    duckdb::DataChunk payload;
+    table.AddChunk(chunk, payload, {0});
+  };
+  add_rows();
+  table.SetRadixBits(3);
+  table.Repartition();
+  table.Resize(table.Capacity());
+  add_rows();
+  EXPECT_EQ(kEntries, table.Count());
+  const auto count_offset = table.GetLayout().GetAggrOffset();
+  for (const auto* const row : table.AllRows()) {
+    ASSERT_EQ(2 * kRows / kEntries, duckdb::Load<int64_t>(row + count_offset));
+  }
 }
 
 TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {

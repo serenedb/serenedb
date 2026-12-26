@@ -124,3 +124,26 @@ k	c	is_median
 2	171	1
 
 endloop
+
+# Texts that come back in the vectors after a decision how to limit their groups
+
+statement ok
+CREATE TABLE repeated_texts AS SELECT i, 't' || (CASE WHEN hash(i, 5) % 2 = 0 THEN NULL ELSE (hash(i, 6) % 200000)::BIGINT END) AS k FROM range(200000) t(i);
+
+statement ok
+CREATE TABLE every_text AS SELECT k, count(*) AS c, sum(i) AS s FROM repeated_texts GROUP BY k;
+
+statement ok
+SET threads = 2;
+
+foreach run 1 2 3 4 5 6 7 8 9 10
+
+query
+SELECT count(*) AS found, count(*) FILTER (WHERE every.c IS DISTINCT FROM l.c OR every.s IS DISTINCT FROM l.s) AS wrong
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM repeated_texts GROUP BY k LIMIT 40000) l
+LEFT JOIN every_text every ON every.k IS NOT DISTINCT FROM l.k;
+----
+found	wrong
+40000	0
+
+endloop

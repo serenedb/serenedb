@@ -20,17 +20,6 @@
 
 namespace duckdb {
 
-static std::pair<idx_t, idx_t> PadCountChars(const idx_t len, const char* data,
-                                             const idx_t size) {
-  //  Count how much of str will fit in the output
-  if (size <= len) {
-    return std::pair<idx_t, idx_t>(size, Utf8CharacterCount(data, size));
-  }
-  auto nbytes = CharacterOffset(data, size, len);
-  return std::pair<idx_t, idx_t>(
-    nbytes, nbytes == size ? Utf8CharacterCount(data, size) : len);
-}
-
 static idx_t PaddingByteCount(const idx_t len, const string_t& pad) {
   //  Count the bytes InsertPadding will write
   auto data = pad.GetData();
@@ -39,8 +28,8 @@ static idx_t PaddingByteCount(const idx_t len, const string_t& pad) {
     return 0;
   }
   auto pad_chars =
-    PadCountChars(std::numeric_limits<idx_t>::max(), data, size).second;
-  auto remainder = PadCountChars(len % pad_chars, data, size).first;
+    Utf8PrefixCount(std::numeric_limits<idx_t>::max(), data, size).second;
+  auto remainder = Utf8PrefixCount(len % pad_chars, data, size).first;
   return (len / pad_chars) * size + remainder;
 }
 
@@ -50,7 +39,7 @@ static string_t PadString(ExpressionState& state, Vector& result,
                           const string_t& pad) {
   const char* name = LEFT ? "LPAD" : "RPAD";
   auto data_str = str.GetData();
-  auto written = PadCountChars(len, data_str, str.GetSize());
+  auto written = Utf8PrefixCount(len, data_str, str.GetSize());
   auto padding_chars = len - written.second;
   if (padding_chars > 0 && pad.GetSize() == 0) {
     throw InvalidInputException("Insufficient padding in %s.", name);

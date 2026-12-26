@@ -41,6 +41,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <span>
 
 #include "connector/common.hpp"
@@ -311,6 +312,13 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
   return 1.0 / (1.0 + static_cast<double>(hit_offset_in_passage));
 }
 
+highlight::HitRange WholeCharacters(std::string_view doc,
+                                    highlight::HitRange hit) noexcept {
+  return {
+    irs::utf8_utils::CharacterStart(doc, hit.first),
+    hit.second == 0 ? 0 : irs::utf8_utils::CharacterEnd(doc, hit.second - 1)};
+}
+
 std::span<const highlight::Passage> GetPassages(
   BreakIterator& sentence_iter, std::string_view doc, HitsView view,
   size_t max_fragments, std::vector<highlight::Passage>& passages) {
@@ -327,7 +335,8 @@ std::span<const highlight::Passage> GetPassages(
   for (size_t cursor = 0; cursor < view.size();) {
     highlight::Passage passage;
     const auto hit_start = view[cursor].first;
-    const auto start = sentence_iter.Preceding(size_t{hit_start} + 1);
+    const auto start =
+      sentence_iter.Preceding(irs::utf8_utils::CharacterEnd(doc, hit_start));
     passage.range.byte_start =
       start == BreakIterator::DONE ? 0 : static_cast<uint32_t>(start);
     const auto end = sentence_iter.Next();
@@ -374,9 +383,9 @@ duckdb::string_t RenderHighlightAll(duckdb::Vector& result,
   size_t pos = 0;
   uint32_t cursor = 0;
   for (size_t i = 0; i < view.size();) {
-    auto [start, end] = view[i++];
+    auto [start, end] = WholeCharacters(doc, view[i++]);
     while (i < view.size() && view[i].first <= end) {
-      end = std::max(end, view[i++].second);
+      end = std::max(end, WholeCharacters(doc, view[i++]).second);
     }
     Append(dst, pos, doc.substr(cursor, start - cursor));
     Append(dst, pos, opts.start_sel);

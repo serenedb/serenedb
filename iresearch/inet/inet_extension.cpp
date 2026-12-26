@@ -30,11 +30,12 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/inet/inet_html.hpp"
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_type.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/pg/types/logical.hpp"
+#include "iresearch/utils/html_char_ref.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -80,21 +81,6 @@ static hugeint_t to_compatible_address(uhugeint_t new_addr,
 //----------------------------------------------------------------------------------------------------------------------
 // HTML ESCAPE
 //----------------------------------------------------------------------------------------------------------------------
-struct HTMLEscapeBuffer {
-  std::unique_ptr<char[]> buffer;
-  idx_t size = 0;
-
-  char* GetData() { return buffer.get(); }
-  void Allocate(idx_t new_size) {
-    if (new_size <= size) {
-      // already have enough space
-      return;
-    }
-    buffer = std::unique_ptr<char[]>(new char[new_size]);
-    size = new_size;
-  }
-};
-
 static const EntityEscaper HTML_ESCAPER("&<>");
 static const EntityEscaper HTML_QUOTE_ESCAPER("&<>\"'");
 
@@ -106,6 +92,59 @@ static string_t EscapeHTML(Vector& result, const string_t& input,
   escaped.Finalize();
   return escaped;
 }
+
+namespace {
+
+void AppendUnescaped(std::string& out, uint32_t codepoint) {
+  if (codepoint == '\r') {
+    out += "\\r";
+    return;
+  }
+  if (codepoint >= 0x80 && codepoint <= 0x9F) {
+    absl::StrAppend(&out, "\\x", absl::Hex(codepoint));
+    return;
+  }
+  const bool is_control = (codepoint < 0x20 && codepoint != '\t' &&
+                           codepoint != '\n' && codepoint != '\f') ||
+                          codepoint == 0x7F;
+  const bool is_noncharacter = (codepoint >= 0xFDD0 && codepoint <= 0xFDEF) ||
+                               (codepoint & 0xFFFE) == 0xFFFE;
+  if (is_control || is_noncharacter) {
+    return;
+  }
+  char bytes[irs::utf8_utils::kMaxCharSize];
+  out.append(bytes, irs::utf8_utils::FromChar32(codepoint, bytes));
+}
+
+string_t UnescapeHTML(Vector& result, const string_t& input,
+                      std::string& unescaped) {
+  const auto text = input.AsView();
+  const char* const end = text.data() + text.size();
+  const char* pos = text.data();
+  const char* copied = pos;
+  unescaped.clear();
+  while (const auto* amp =
+           static_cast<const char*>(memchr(pos, '&', end - pos))) {
+    const auto ref = irs::ParseHtmlCharRef(amp, end);
+    if (!ref.end) {
+      pos = amp + 1;
+      continue;
+    }
+    unescaped.append(copied, amp);
+    AppendUnescaped(unescaped, ref.cp[0]);
+    if (ref.cp[1] != 0) {
+      AppendUnescaped(unescaped, ref.cp[1]);
+    }
+    pos = copied = ref.end;
+  }
+  if (copied == text.data()) {
+    return input;
+  }
+  unescaped.append(copied, end);
+  return StringVector::AddString(result, unescaped);
+}
+
+}  // namespace
 
 template<bool WITH_MASK, bool JSON = false>
 static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
@@ -1147,21 +1186,12 @@ static void HtmlEscapeQuoteFunction(DataChunk& args, ExpressionState& state,
 
 static void HtmlUnescapeFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
-  HTMLEscapeBuffer buffer;
+  std::string unescaped;
   UnaryExecutor::Execute<string_t, string_t>(
-    args.data[0], result, args.size(), [&](string_t input) {
-      auto input_data = input.GetData();
-      auto input_size = input.GetSize();
-
-      // Compute the result size
-      auto result_size =
-        inet_html_unescaped_get_required_size(input_data, input_size);
-      buffer.Allocate(result_size);
-      auto result_data = buffer.GetData();
-      inet_html_unescape(input_data, input_size, result_data, result_size);
-
-      return StringVector::AddString(result, result_data, result_size);
+    args.data[0], result, args.size(), [&](const string_t& input) {
+      return UnescapeHTML(result, input, unescaped);
     });
+  StringVector::AddHeapReference(result, args.data[0]);
 }
 
 //----------------------------------------------------------------------------------------------------------------------

@@ -1,0 +1,30 @@
+# CR LF is one grapheme cluster, also in a text that is all ASCII, where DuckDB 2.0.1 counts two
+
+query
+SELECT length_grapheme('a' || chr(13) || chr(10) || 'b') AS pair, length_grapheme(chr(13) || 'a' || chr(10)) AS apart, length_grapheme(chr(10) || chr(13)) AS reversed, length_grapheme(repeat('x', 40) || chr(13) || chr(10)) AS long
+----
+pair	apart	reversed	long
+3	3	2	41
+
+query
+SELECT count(*) AS wrong
+FROM range(70) t(before), range(70) u(after)
+WHERE length_grapheme(repeat('a', before::INT) || chr(13) || chr(10) || repeat('b', after::INT)) <> before + 1 + after
+   OR length_grapheme(repeat('a', before::INT) || 'é' || repeat('b', after::INT)) <> before + 1 + after
+----
+wrong
+0
+
+query
+SELECT substring_grapheme('é' || crlf || 'b', -2, 1) = crlf AS after_a_letter, substring_grapheme('éa' || crlf || 'b', -3) = 'a' || crlf || 'b' AS from_the_end, substring_grapheme('a' || crlf || 'b', 2, 1) = crlf AS from_the_start, substring_grapheme('a' || crlf || 'b', 1, 1) = 'a' AS before, substring_grapheme('ab' || crlf, -2, 1) = 'b' AS second_last
+FROM (SELECT chr(13) || chr(10) AS crlf) t
+----
+after_a_letter	from_the_end	from_the_start	before	second_last
+t	t	t	t	t
+
+query
+SELECT left_grapheme('a' || crlf || 'b', 2) = 'a' || crlf AS from_the_left, right_grapheme('a' || crlf || 'b', 2) = crlf || 'b' AS from_the_right
+FROM (SELECT chr(13) || chr(10) AS crlf) t
+----
+from_the_left	from_the_right
+t	t

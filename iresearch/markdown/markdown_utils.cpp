@@ -16,6 +16,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <simdutf.h>
 
 #include <algorithm>
 #include <cctype>
@@ -29,6 +30,7 @@
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 // Include actual Markdown parser headers
@@ -670,16 +672,17 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
   const std::string_view markdown_str = StripFrontmatter(after_bom);
 
   // Word count (approximate)
+  idx_t words = 0;
   bool in_word = false;
   for (const char c : markdown_str) {
-    const bool is_space = std::isspace(static_cast<unsigned char>(c)) != 0;
-    if (!is_space && !in_word) {
-      stats.word_count++;
-    }
+    const bool is_space = c == ' ' || (c >= '\t' && c <= '\r');
+    words += !is_space && !in_word;
     in_word = !is_space;
   }
+  stats.word_count = words;
 
-  stats.char_count = markdown_str.length();
+  stats.char_count =
+    simdutf::count_utf8(markdown_str.data(), markdown_str.size());
   stats.line_count =
     markdown_str.ends_with('\n') || markdown_str.ends_with('\r') ? 1 : 0;
   size_t line_position = 0;
@@ -2379,6 +2382,28 @@ static void ScrubInlineCode(std::string_view line, std::string& scrubbed) {
   }
 }
 
+static bool IsTagCharacter(uint32_t c, bool first) {
+  if (c < 0x80) {
+    return absl::ascii_isalpha(c) || c == '_' ||
+           (!first && (absl::ascii_isdigit(c) || c == '/' || c == '-'));
+  }
+  const char category = irs::utf8_utils::CharPrimaryCategory(c);
+  return category == 'L' || (!first && (category == 'M' || category == 'N'));
+}
+
+static size_t TagLength(std::string_view text) {
+  const auto* begin = reinterpret_cast<const irs::byte_type*>(text.data());
+  const auto* end = begin + text.size();
+  const auto* at = begin;
+  for (const auto* character = at; at != end; character = at) {
+    if (!IsTagCharacter(irs::utf8_utils::ToChar32(at, end),
+                        character == begin)) {
+      return static_cast<size_t>(character - begin);
+    }
+  }
+  return text.size();
+}
+
 std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   std::vector<MarkdownTag> tags;
   if (markdown_str_in.empty()) {
@@ -2424,29 +2449,15 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
       if (k > 0 && !std::isspace(static_cast<unsigned char>(scrubbed[k - 1]))) {
         continue;
       }
-      size_t t = k + 1;
-      if (t >= scrubbed.size()) {
-        continue;
-      }
-      const char c0 = scrubbed[t];
-      if (!(std::isalpha(static_cast<unsigned char>(c0)) || c0 == '_')) {
+      const auto length = TagLength(std::string_view(scrubbed).substr(k + 1));
+      if (length == 0) {
         continue;  // first tag char must be a letter or underscore
       }
-      const size_t tag_start = t;
-      while (t < scrubbed.size()) {
-        const char c = scrubbed[t];
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' ||
-            c == '/' || c == '-') {
-          t++;
-        } else {
-          break;
-        }
-      }
       MarkdownTag tag;
-      tag.tag = scrubbed.substr(tag_start, t - tag_start);
+      tag.tag = scrubbed.substr(k + 1, length);
       tag.line_number = line_number;
       tags.push_back(std::move(tag));
-      k = t - 1;  // resume after the tag (the for-loop's ++ advances to t)
+      k += length;
     }
   }
   return tags;

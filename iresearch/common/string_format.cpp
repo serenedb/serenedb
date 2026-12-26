@@ -30,7 +30,7 @@
 
 #include "fmt/format.h"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/function/scalar/string_common.hpp"
 
 namespace duckdb {
 namespace {
@@ -327,18 +327,19 @@ void AppendPrintfInteger(std::string& out, PrintfInteger value,
 
 void AppendPrintfString(std::string& out, std::string_view value,
                         const PrintfSpecs& specs) {
-  if (specs.precision >= 0 &&
-      static_cast<idx_t>(specs.precision) < value.size()) {
-    value = value.substr(0, static_cast<idx_t>(specs.precision));
+  const idx_t limit =
+    specs.precision >= 0 ? static_cast<idx_t>(specs.precision) : value.size();
+  if (specs.width == 0) {
+    out += limit < value.size()
+             ? value.substr(
+                 0, Utf8CharacterOffset(value.data(), value.size(), limit))
+             : value;
+    return;
   }
-  idx_t code_points = 0;
-  for (auto c : value) {
-    if (!irs::utf8_utils::IsContinuation(c)) {
-      code_points++;
-    }
-  }
-  AppendPadded(out, specs, code_points,
-               [&](std::string& target) { target += value; });
+  const auto [size, characters] =
+    Utf8PrefixCount(limit, value.data(), value.size());
+  AppendPadded(out, specs, characters,
+               [&](std::string& target) { target += value.substr(0, size); });
 }
 
 class GroupingPunct : public std::numpunct<char> {

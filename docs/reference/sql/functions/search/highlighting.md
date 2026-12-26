@@ -30,7 +30,7 @@ Wraps the tokens of `text` located at `offsets` in markup. `offsets` is an `INTE
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
 | `text` | `VARCHAR` | The document text to render. `NULL` text yields `NULL`. |
-| `offsets` | `INTEGER[]` | Interleaved `start, end` byte pairs, sorted ascending by `start`. Must have an even length; `NULL` yields `NULL`. |
+| `offsets` | `INTEGER[]` | Interleaved `start, end` byte pairs, sorted ascending by `start`. Must have an even length; `NULL` yields `NULL`. An offset inside a character stands for the whole character. |
 | `options` | `VARCHAR` | Optional comma-separated `key = value` string. Must be a constant — per-row option expressions are rejected at bind time. |
 
 <SqlLogicTest id="sql/functions/full_text_search/ts_highlight" />

@@ -24,8 +24,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/query_location.hpp"

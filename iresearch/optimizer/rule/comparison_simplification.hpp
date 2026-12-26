@@ -19,26 +19,49 @@ namespace duckdb {
 
 // The Comparison Simplification rule rewrites comparisons with a constant NULL
 // (i.e. [x = NULL] => [NULL])
-class ComparisonSimplificationRule : public Rule {
+class ComparisonSimplificationRule final : public Rule {
  public:
-  explicit ComparisonSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr ComparisonSimplificationRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kSide[] = {
+    {.is = ExpressionPattern::Is::Foldable},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .types = kComparisons,
+    .children = kSide,
+    .match = ExpressionPattern::Children::SomeInAnyOrder,
+  };
 };
 
 //! Rewrites top-level filter equality between row constructors into scalar
 //! equalities.
-class RowComparisonSimplificationRule : public Rule {
+class RowComparisonSimplificationRule final : public Rule {
  public:
-  explicit RowComparisonSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr RowComparisonSimplificationRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kSides[] = {
+    {.classes = Classes(ExpressionClass::BOUND_FUNCTION)},
+    {.classes = Classes(ExpressionClass::BOUND_FUNCTION)},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .types = kEqual,
+    .children = kSides,
+    .match = ExpressionPattern::Children::AllInAnyOrder,
+  };
 };
 
 }  // namespace duckdb

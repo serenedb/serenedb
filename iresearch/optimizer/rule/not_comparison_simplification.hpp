@@ -18,14 +18,21 @@
 namespace duckdb {
 
 // Rewrites NOT(comparison) into the negated comparison: NOT(a > b) -> a <= b
-class NotComparisonSimplificationRule : public Rule {
+class NotComparisonSimplificationRule final : public Rule {
  public:
-  explicit NotComparisonSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr NotComparisonSimplificationRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr ExpressionType kTypes[] = {ExpressionType::OPERATOR_NOT};
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_OPERATOR),
+    .types = kTypes,
+  };
 };
 
 }  // namespace duckdb

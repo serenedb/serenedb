@@ -113,7 +113,9 @@ bool S3FileSystem::CanHandleFile(const std::string& path) {
   if (MatchBuiltin(path)) {
     return true;
   }
-  if (path.find("://") == std::string::npos) {
+  const auto scheme = path.find("://");
+  if (scheme == std::string::npos ||
+      ReservedScheme(std::string_view{path}.substr(0, scheme))) {
     return false;
   }
   return Match(path, AliasPrefixes(Runtime::Get().Config())).has_value();

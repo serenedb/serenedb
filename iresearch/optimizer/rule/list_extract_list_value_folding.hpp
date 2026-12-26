@@ -17,14 +17,29 @@
 
 namespace duckdb {
 
-class ListExtractListValueFoldingRule : public Rule {
+class ListExtractListValueFoldingRule final : public Rule {
  public:
-  explicit ListExtractListValueFoldingRule(ExpressionRewriter& rewriter);
+  constexpr ListExtractListValueFoldingRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"list_extract",
+                                                    "array_extract"};
+  static constexpr std::string_view kList[] = {"list_value"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {.classes = Classes(ExpressionClass::BOUND_FUNCTION), .functions = kList},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

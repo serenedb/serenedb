@@ -188,6 +188,8 @@ class BucketRewrite {
 
 using bucket_rewrite_t = std::unique_ptr<BucketRewrite> (*)(
   ClientContext& context, const BoundFunctionExpression& expr);
+using execution_rewrite_t =
+  std::unique_ptr<Expression> (*)(BoundFunctionExpression& expr);
 
 struct ScalarFunctionCallbacks {
   bool operator==(const ScalarFunctionCallbacks& other) const noexcept;
@@ -206,6 +208,7 @@ struct ScalarFunctionCallbacks {
   function_deserialize_t deserialize = nullptr;
   propagate_filter_t filter_prune = nullptr;
   bucket_rewrite_t bucket_rewrite = nullptr;
+  execution_rewrite_t execution_rewrite = nullptr;
 };
 
 [[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
@@ -327,6 +330,13 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   }
   void SetBucketRewriteCallback(bucket_rewrite_t callback) noexcept {
     callbacks.bucket_rewrite = callback;
+  }
+
+  execution_rewrite_t GetExecutionRewriteCallback() const noexcept {
+    return callbacks.execution_rewrite;
+  }
+  void SetExecutionRewriteCallback(execution_rewrite_t callback) noexcept {
+    callbacks.execution_rewrite = callback;
   }
 
   bool HasToStringCallback() const noexcept { return callbacks.to_string; }

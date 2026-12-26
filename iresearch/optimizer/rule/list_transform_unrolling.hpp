@@ -17,14 +17,22 @@
 
 namespace duckdb {
 
-class ListTransformUnrollingRule : public Rule {
+class ListTransformUnrollingRule final : public Rule {
  public:
-  explicit ListTransformUnrollingRule(ExpressionRewriter& rewriter);
+  constexpr ListTransformUnrollingRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {
+    "list_transform", "array_transform", "list_apply", "array_apply", "apply"};
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+  };
 };
 
 }  // namespace duckdb

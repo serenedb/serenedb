@@ -18,21 +18,35 @@
 
 namespace duckdb {
 
-class TimeStampComparison : public Rule {
+class TimeStampComparison final : public Rule {
  public:
-  explicit TimeStampComparison(ExpressionRewriter& rewriter);
+  constexpr TimeStampComparison() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
-
-  std::unique_ptr<Expression> ApplyRule(BoundFunctionExpression* expr,
-                                        ScalarFunction function,
-                                        std::string pattern, bool is_not_like);
+    bool& changes_made, bool is_root) const final;
 
  private:
-  ClientContext& context;
+  // an equality comparison between a timestamp column cast to DATE and a
+  // foldable DATE constant
+  static constexpr ExpressionPattern kColumn[] = {
+    {.classes = Classes(ExpressionClass::BOUND_COLUMN_REF),
+     .type = {.is = TypePattern::Is::Id, .id = LogicalTypeId::TIMESTAMP}},
+  };
+  static constexpr ExpressionPattern kSides[] = {
+    {.children = kColumn,
+     .match = ExpressionPattern::Children::First,
+     .is = ExpressionPattern::Is::Cast,
+     .type = {.is = TypePattern::Is::Id, .id = LogicalTypeId::DATE}},
+    {.is = ExpressionPattern::Is::Foldable},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .types = kEqual,
+    .children = kSides,
+    .match = ExpressionPattern::Children::AllInAnyOrder,
+  };
 };
 
 }  // namespace duckdb

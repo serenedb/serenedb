@@ -14,21 +14,27 @@
 #include <span>
 
 #include "iresearch/optimizer/rule.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
 
-class BoundFunctionExpression;
-
-class ConcatFlatteningRule : public Rule {
+class ConcatFlatteningRule final : public Rule {
  public:
-  explicit ConcatFlatteningRule(ExpressionRewriter& rewriter);
+  constexpr ConcatFlatteningRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
 
   static bool IsConcatOperator(const BoundFunctionExpression& function);
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"||"};
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+  };
 };
 
 }  // namespace duckdb

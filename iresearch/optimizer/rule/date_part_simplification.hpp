@@ -19,14 +19,30 @@ namespace duckdb {
 
 // The DatePart Simplification rule rewrites date_part with a constant specifier
 // into a specialized function (e.g. date_part('year', x) => year(x))
-class DatePartSimplificationRule : public Rule {
+class DatePartSimplificationRule final : public Rule {
  public:
-  explicit DatePartSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr DatePartSimplificationRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"date_part"};
+  // only the single-part overload is simplified - the struct overload takes a
+  // constant LIST of part names
+  static constexpr ExpressionPattern kArguments[] = {
+    {.classes = Classes(ExpressionClass::BOUND_CONSTANT),
+     .type = {.is = TypePattern::Is::Plain, .id = LogicalTypeId::VARCHAR}},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

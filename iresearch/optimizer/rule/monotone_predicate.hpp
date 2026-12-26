@@ -26,20 +26,41 @@
 
 namespace duckdb {
 
-class MonotonePredicateRule : public Rule {
+class MonotonePredicateRule final : public Rule {
  public:
   using zone_transitions_t = bool (*)(ClientContext& context, int64_t from,
                                       int64_t to,
                                       std::vector<int64_t>& transitions);
 
-  explicit MonotonePredicateRule(ExpressionRewriter& rewriter);
+  constexpr MonotonePredicateRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
 
   static zone_transitions_t zone_transitions;
+
+ private:
+  static constexpr ExpressionType kTypes[] = {
+    ExpressionType::COMPARE_EQUAL,
+    ExpressionType::COMPARE_NOTEQUAL,
+    ExpressionType::COMPARE_LESSTHAN,
+    ExpressionType::COMPARE_GREATERTHAN,
+    ExpressionType::COMPARE_LESSTHANOREQUALTO,
+    ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+    ExpressionType::COMPARE_DISTINCT_FROM,
+    ExpressionType::COMPARE_NOT_DISTINCT_FROM,
+    ExpressionType::COMPARE_BETWEEN,
+    ExpressionType::COMPARE_IN,
+    ExpressionType::CONJUNCTION_AND,
+    ExpressionType::CONJUNCTION_OR};
+  static constexpr ExpressionPattern kPattern{
+    .classes =
+      Classes(ExpressionClass::BOUND_FUNCTION, ExpressionClass::BOUND_OPERATOR,
+              ExpressionClass::BOUND_CONJUNCTION),
+    .types = kTypes,
+  };
 };
 
 }  // namespace duckdb

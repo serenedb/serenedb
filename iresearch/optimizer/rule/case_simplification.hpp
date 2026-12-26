@@ -19,14 +19,19 @@ namespace duckdb {
 
 // The Case Simplification rule rewrites cases with a constant check (i.e. [CASE
 // WHEN 1=1 THEN x ELSE y END] => x)
-class CaseSimplificationRule : public Rule {
+class CaseSimplificationRule final : public Rule {
  public:
-  explicit CaseSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr CaseSimplificationRule() : Rule{kPattern} {}
 
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_CASE),
+  };
 };
 
 }  // namespace duckdb

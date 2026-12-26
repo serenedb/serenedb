@@ -19,18 +19,23 @@
 
 namespace duckdb {
 
-class OrderedAggregateOptimizer : public Rule {
+class OrderedAggregateOptimizer final : public Rule {
  public:
-  explicit OrderedAggregateOptimizer(ExpressionRewriter& rewriter);
+  constexpr OrderedAggregateOptimizer() : Rule{kPattern} {}
 
   static std::unique_ptr<Expression> Apply(
     ClientContext& context, BoundAggregateExpression& aggr,
     std::span<const std::unique_ptr<Expression>> groups,
     optional_ptr<std::vector<GroupingSet>> grouping_sets, bool& changes_made);
   std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
+    ExpressionRewriter& rewriter, LogicalOperator& op,
     std::span<const std::reference_wrapper<Expression>> bindings,
-    bool& changes_made, bool is_root) override;
+    bool& changes_made, bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_AGGREGATE),
+  };
 };
 
 }  // namespace duckdb

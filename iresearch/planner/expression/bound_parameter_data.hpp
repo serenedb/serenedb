@@ -38,7 +38,6 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const;
-	static std::shared_ptr<BoundParameterData> Deserialize(Deserializer &deserializer);
 
 private:
 	LogicalType GetDefaultType(const LogicalType &type) {

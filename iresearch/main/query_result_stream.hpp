@@ -35,6 +35,9 @@ public:
 
 	DUCKDB_API bool HasError() const;
 	DUCKDB_API const std::string &GetError() const;
+	const ErrorData &GetErrorObject() const {
+		return handle->GetErrorObject();
+	}
 
 	DUCKDB_API const std::vector<LogicalType> &GetTypes() const;
 	DUCKDB_API const std::vector<Identifier> &GetNames() const;

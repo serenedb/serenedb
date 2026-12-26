@@ -1,0 +1,75 @@
+control substitution on
+
+statement ok
+CREATE TYPE pglf_mood AS ENUM ('a', 'b');
+
+
+statement ok
+CREATE TABLE pglf (id INT, e pglf_mood);
+
+
+statement ok
+INSERT INTO pglf SELECT i, (CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END)::pglf_mood FROM generate_series(1, 10) g(i);
+
+
+statement ok
+ATTACH 'host=' || host(inet_server_addr()) || ' port=' || inet_server_port() || ' user=postgres password=postgres dbname=' || current_database() AS pglf_${__DATABASE__} (TYPE postgres);
+
+
+query
+SELECT id FROM pglf_${__DATABASE__}.public.pglf WHERE e = 'a' ORDER BY id LIMIT 3;
+----
+id
+2
+4
+6
+
+
+query
+SELECT id FROM pglf_${__DATABASE__}.public.pglf WHERE e = 'a' ORDER BY id LIMIT 2 OFFSET 1;
+----
+id
+4
+6
+
+
+query
+SELECT count(*) AS n FROM (SELECT id FROM pglf_${__DATABASE__}.public.pglf WHERE e = 'a' LIMIT 3) q;
+----
+n
+3
+
+
+query
+SELECT count(*) AS n FROM (SELECT id FROM pglf_${__DATABASE__}.public.pglf WHERE rowid IS NOT NULL LIMIT 3) q;
+----
+n
+3
+
+
+query
+SELECT id FROM pglf_${__DATABASE__}.public.pglf WHERE id > 4 ORDER BY id LIMIT 2;
+----
+id
+5
+6
+
+
+# The filter is sent, so the limit is.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM pglf_${__DATABASE__}.public.pglf WHERE id > 4 ORDER BY id LIMIT 2;
+----
+QUERY PLAN
+POSTGRES_SCAN (est=1) Table: public.pglf; Pushed Order: "ORDER BY \\"id\\" ASC NULLS LAST"; Pushed Limit: LIMIT 2; Projections: id; Column Filter: ((id > 4) AND optional: Dynamic Filter (id < ?))
+
+
+statement ok
+DETACH pglf_${__DATABASE__};
+
+
+statement ok
+DROP TABLE pglf;
+
+
+statement ok
+DROP TYPE pglf_mood;

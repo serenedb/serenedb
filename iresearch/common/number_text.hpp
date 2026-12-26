@@ -921,5 +921,7 @@ template <>
 char *NumberText::WriteFloat<NumberText::DuckDB, float>(float value, char *out);
 template <>
 char *NumberText::WriteFloat<NumberText::Json, double>(double value, char *out);
+template <>
+char *NumberText::WriteFloat<NumberText::Json, float>(float value, char *out);
 
 } // namespace duckdb

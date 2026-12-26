@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
@@ -18,6 +17,8 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -113,7 +114,7 @@ public:
 
 	//! Cap the bitmap size without reducing its desired bits per key.
 	void Initialize(ClientContext &context_p, idx_t number_of_rows,
-	                idx_t max_bitmap_bytes = NumericLimits<idx_t>::Maximum(),
+	                idx_t max_bitmap_bytes = std::numeric_limits<idx_t>::max(),
 	                Initialization initialization = Initialization::IMMEDIATE);
 	//! Deferred initialization must cover disjoint ranges of [0,total) before insertion begins.
 	void InitializeRange(idx_t begin, idx_t end, idx_t total);
@@ -150,9 +151,11 @@ public:
 		return published;
 	}
 	//! Marks the filter as handed to a probe-side consumer: it must stay immutable afterwards
-	void MarkPublished() {
+	void EnsurePublished() {
 		D_ASSERT(initialized && sealed);
-		published = true;
+		if (!published) {
+			published = true;
+		}
 	}
 
 	static idx_t GetNumberOfSectors(idx_t number_of_rows);
@@ -229,9 +232,11 @@ public:
 	bool IsPublished() const {
 		return published;
 	}
-	void MarkPublished() {
+	void EnsurePublished() {
 		D_ASSERT(IsInitialized());
-		published = true;
+		if (!published) {
+			published = true;
+		}
 	}
 	static bool SupportedType(const LogicalType &type);
 	static std::unique_ptr<PrefixRangeFilter> CreatePrefixRangeFilter(const LogicalType &key_type);

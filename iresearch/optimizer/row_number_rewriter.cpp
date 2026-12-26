@@ -35,7 +35,7 @@ static bool ShowsInputOrder(LogicalOperator &op, const bool shows_output_order) 
 		return shows_output_order;
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_TOP_N:
-	case LogicalOperatorType::LOGICAL_CREATE_TABLE:
+	case LogicalOperatorType::LOGICAL_FILL_TABLE:
 		return false;
 	case LogicalOperatorType::LOGICAL_DISTINCT:
 		return op.Cast<LogicalDistinct>().distinct_type != DistinctType::DISTINCT;
@@ -43,8 +43,7 @@ static bool ShowsInputOrder(LogicalOperator &op, const bool shows_output_order) 
 		return absl::c_any_of(op.expressions, DependsOnInputOrder);
 	case LogicalOperatorType::LOGICAL_INSERT: {
 		const auto &insert = op.Cast<LogicalInsert>();
-		return insert.return_chunk || insert.action_type != OnConflictAction::THROW ||
-		       HasVolatile(insert.bound_defaults);
+		return insert.return_chunk || insert.action_type != OnConflictAction::THROW;
 	}
 	default:
 		return true;

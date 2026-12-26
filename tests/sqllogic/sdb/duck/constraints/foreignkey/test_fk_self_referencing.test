@@ -9,7 +9,7 @@ CREATE TABLE employee(
 	name VARCHAR,
 	FOREIGN KEY(managerid) REFERENCES employee(emp_id));
 ----
-<REGEX>:.*does not have a column named.*
+db error: ERROR: column "emp_id" referenced in foreign key constraint does not exist
 
 
 statement ok
@@ -119,20 +119,24 @@ SELECT * FROM employee WHERE managerid = 2;
 ----
 5	2	Juliet	
 
-# serened refuses this rename too, though a renamed column's constraints should follow it: https://github.com/serenedb/serenedb/issues/2451
-statement error
+# serened renames a column of a foreign key, and the key follows it, as PostgreSQL does
+statement ok
 ALTER TABLE employee RENAME COLUMN managerid TO managerid_new;
-----
-<REGEX>:.*is involved in the foreign key constraint.*
 
+query
+SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'employee'::regclass AND contype = 'f';
+----
+FOREIGN KEY (managerid_new) REFERENCES employee(id)
 
 statement ok
 ALTER TABLE employee RENAME COLUMN name TO name_new;
 
+# both ends of the key need types that compare
 statement error
 ALTER TABLE employee ALTER COLUMN id SET DATA TYPE TEXT;
 ----
-<REGEX>:.*Cannot change the type of a column that has a UNIQUE or PRIMARY KEY constraint specified.*
+db error: ERROR: foreign key constraint "employee_managerid_fkey" cannot be implemented
+DETAIL: Key columns "managerid_new" of the referencing table and "id" of the referenced table are of incompatible types: integer and text.
 
 
 statement ok
@@ -141,12 +145,14 @@ ALTER TABLE employee ALTER COLUMN name_new SET DATA TYPE TEXT;
 statement error
 ALTER TABLE employee DROP COLUMN id;
 ----
-<REGEX>:.*there is a PRIMARY KEY constraint that depends on it.*
+db error: ERROR: cannot drop column id of table employee because other objects depend on it
+DETAIL: constraint employee_managerid_fkey on table employee depends on <slt:ignore>
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # serened drops the foreign key with its column, as PostgreSQL does
 statement ok
-ALTER TABLE employee DROP COLUMN managerid;
+ALTER TABLE employee DROP COLUMN managerid_new;
 
 statement ok
 ALTER TABLE employee DROP COLUMN name_new;

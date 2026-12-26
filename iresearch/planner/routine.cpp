@@ -21,6 +21,7 @@
 #include "iresearch/planner/routine.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
@@ -312,6 +313,16 @@ std::vector<Candidate> CandidatesOf(
   return candidates;
 }
 
+std::string_view KindOf(const catalog::Object& routine) {
+  const auto& definition = routine.As<catalog::FunctionDefinition>();
+  if (definition.type == catalog::FunctionDefinition::Type::Procedure) {
+    return "Procedure";
+  }
+  return IsMacro(definition) && !catalog::IsBuiltin(routine.header.oid)
+           ? "Macro"
+           : "Function";
+}
+
 [[noreturn]] void ThrowNoSingleMatch(
   Binder& binder, const FunctionExpression& call,
   std::span<const catalog::Object* const> overloads,
@@ -331,15 +342,16 @@ std::vector<Candidate> CandidatesOf(
       absl::StrAppend(&candidates, "\n\t", CandidateOf(view, *function));
     }
   }
+  const auto kind = KindOf(*overloads.front());
   THROW_SQL_ERROR(
     ERR_CODE(none ? ERRCODE_UNDEFINED_FUNCTION : ERRCODE_AMBIGUOUS_FUNCTION),
-    ERR_MSG("Macro ", SQLIdentifier::ToString(overloads.front()->header.name),
+    ERR_MSG(kind, " ", SQLIdentifier::ToString(overloads.front()->header.name),
             none ? "() does not support the supplied arguments. You might need "
                    "to add explicit type casts."
                  : "() has multiple overloads that match the supplied "
                    "arguments.\nIn order to select one, please supply all "
                    "arguments by name, and/or add explicit type casts.",
-            "\nCandidate macros:", candidates),
+            "\nCandidate ", absl::AsciiStrToLower(kind), "s:", candidates),
     CURSOR_POS(call.GetQueryLocation().CursorPosition()));
 }
 
@@ -508,7 +520,8 @@ RoutineCall ChooseRoutine(Binder& binder,
       if (named != 0) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+          ERR_MSG(KindOf(*overloads.front()), " ",
+                  SQLQuotedIdentifier::ToString(name),
                   "() has positional argument following named argument"),
           CURSOR_POS(call.GetQueryLocation().CursorPosition()));
       }
@@ -518,7 +531,8 @@ RoutineCall ChooseRoutine(Binder& binder,
                               each.GetName())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+        ERR_MSG(KindOf(*overloads.front()), " ",
+                SQLQuotedIdentifier::ToString(name),
                 "() has named argument repeated ",
                 SQLQuotedIdentifier::ToString(each.GetName())),
         CURSOR_POS(call.GetQueryLocation().CursorPosition()));

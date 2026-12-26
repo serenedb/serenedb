@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_unconditional_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ class LogicalLookupJoin : public LogicalUnconditionalJoin {
                     std::vector<std::unique_ptr<Expression>> row_ids);
 
  public:
-  LogicalGet& GetSource() { return children[1]->Cast<LogicalGet>(); }
+  LogicalGet& GetSource() { return downCast<LogicalGet>(*children[1]); }
 
   idx_t EstimateCardinality(ClientContext& context) override;
 

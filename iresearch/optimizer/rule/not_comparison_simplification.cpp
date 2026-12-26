@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ std::unique_ptr<Expression> NotComparisonSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& not_expr = bindings[0].get().Cast<BoundOperatorExpression>();
+  auto& not_expr = downCast<BoundOperatorExpression>(bindings[0].get());
   D_ASSERT(not_expr.GetExpressionType() == ExpressionType::OPERATOR_NOT);
   D_ASSERT(not_expr.GetChildren().size() == 1);
 
@@ -42,7 +43,7 @@ std::unique_ptr<Expression> NotComparisonSimplificationRule::Apply(
     return nullptr;
   }
 
-  auto& comparison = child->Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(*child);
   auto negated_type =
     NegateComparisonExpression(comparison.GetExpressionType());
 

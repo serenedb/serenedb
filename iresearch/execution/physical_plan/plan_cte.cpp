@@ -15,6 +15,7 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,7 @@ static SubtreeShape GetSubtreeShape(const LogicalOperator& op, SHAPES& shapes) {
     result.contains_recursive_cte |= child_shape.contains_recursive_cte;
   }
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    shapes[op.Cast<LogicalMaterializedCTE>().table_index] = {
+    shapes[downCast<LogicalMaterializedCTE>(op).table_index] = {
       first_child_has_side_effects, result.contains_recursive_cte};
   }
   return result;
@@ -112,7 +113,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
 
   auto& cte = Make<PhysicalCTE>(op.ctename, op.table_index, right.types, left,
                                 right, op.estimated_cardinality);
-  auto& cast_cte = cte.Cast<PhysicalCTE>();
+  auto& cast_cte = downCast<PhysicalCTE>(cte);
   cast_cte.working_table = working_table;
   cast_cte.exchange = exchange;
   cast_cte.cte_scans = materialized_ctes[op.table_index];

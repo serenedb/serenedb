@@ -19,12 +19,13 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static const Identifier& BoundFunctionName(ExpressionState& state) {
-  const auto& lstate = state.Cast<ExecuteFunctionState>();
-  return lstate.expr.Cast<BoundFunctionExpression>().Function().GetName();
+  const auto& lstate = downCast<ExecuteFunctionState>(state);
+  return downCast<BoundFunctionExpression>(lstate.expr).Function().GetName();
 }
 
 static void ThrowNullElements(const Identifier& func_name,

@@ -28,9 +28,9 @@
 #include <tuple>
 #include <vector>
 
-#include "catalog/names.h"
-#include "every_kind.h"
-#include "objects.h"
+#include "catalog/names.hpp"
+#include "every_kind.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

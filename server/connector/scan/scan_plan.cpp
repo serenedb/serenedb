@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_plan.h"
+#include "connector/scan/scan_plan.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
@@ -48,16 +48,16 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "catalog/names.h"
-#include "connector/column_id.h"
-#include "connector/explain_output.h"
-#include "connector/index_source_factory.h"
+#include "catalog/names.hpp"
+#include "connector/column_id.hpp"
+#include "connector/explain_output.hpp"
+#include "connector/index_source_factory.hpp"
 #include "connector/offsets_writer.hpp"
-#include "connector/row_position.h"
-#include "connector/scan/deferred_check.h"
-#include "connector/scan/scan_state.h"
-#include "connector/term_dict.h"
-#include "connector/vector_explain.h"
+#include "connector/row_position.hpp"
+#include "connector/scan/deferred_check.hpp"
+#include "connector/scan/scan_state.hpp"
+#include "connector/term_dict.hpp"
+#include "connector/vector_explain.hpp"
 
 namespace sdb::connector {
 namespace {

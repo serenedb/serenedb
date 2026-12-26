@@ -6,6 +6,4 @@ add_subdirectory(shapefile)
 add_subdirectory(mvt)
 add_subdirectory(wkb)
 
-set(EXTENSION_SOURCES
-    ${EXTENSION_SOURCES}
-    PARENT_SCOPE)
+set(EXTENSION_SOURCES ${EXTENSION_SOURCES} PARENT_SCOPE)

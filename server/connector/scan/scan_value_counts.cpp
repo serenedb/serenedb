@@ -42,8 +42,8 @@
 #include <utility>
 #include <vector>
 
-#include "connector/full_scanner.h"
-#include "connector/scan/scan_state.h"
+#include "connector/full_scanner.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -40,9 +40,9 @@
 #include <memory>
 #include <vector>
 
-#include "connector/column_id.h"
-#include "connector/optimizer/plan_index.h"
-#include "connector/scan/scan_bind.h"
+#include "connector/column_id.hpp"
+#include "connector/optimizer/plan_index.hpp"
+#include "connector/scan/scan_bind.hpp"
 
 namespace sdb::optimizer {
 namespace {

@@ -27,7 +27,7 @@
 #include <span>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"

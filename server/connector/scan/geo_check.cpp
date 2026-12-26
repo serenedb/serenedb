@@ -28,7 +28,7 @@
 #include <utility>
 #include <variant>
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {

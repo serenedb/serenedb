@@ -34,8 +34,7 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 
 	// Bind the alias.
 	BindResult alias_result;
-	auto found_alias = !binder.KnowsFurtherOut(col_ref) &&
-	                   column_alias_binder.BindAlias(*this, expr_ptr, depth, root_expression, alias_result);
+	auto found_alias = column_alias_binder.BindAlias(*this, expr_ptr, depth, root_expression, alias_result);
 	if (found_alias) {
 		if (depth > 0) {
 			throw BinderException("Having clause cannot reference alias %s in correlated subquery", column_name);
@@ -91,7 +90,7 @@ void ExpressionBinder::QualifyColumnNames(HavingBinder &having_binder, std::uniq
 }
 
 bool HavingBinder::ClaimsAlias(ColumnRefExpression &colref) {
-	return column_alias_binder.DoesColumnAliasExist(colref);
+	return column_alias_binder.DoesColumnAliasExist(binder, colref);
 }
 
 } // namespace duckdb

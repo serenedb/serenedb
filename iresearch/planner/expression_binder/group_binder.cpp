@@ -6,6 +6,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/common/marked_name.hpp"
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -102,7 +103,7 @@ void GroupBinder::ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindS
 	// move the expression that this refers to into the group expression
 	expr_ptr = std::move(node.select_list[select_list_idx]);
 	// now replace the original expression in the select list with a reference to this group
-	Identifier alias(absl::StrCat(select_list_idx));
+	Identifier alias(absl::StrCat(kGroupedItem, select_list_idx));
 	bind_state.group_alias_map.Set(alias, group_index);
 	node.select_list[select_list_idx] = std::make_unique<ColumnRefExpression>(std::move(alias));
 }
@@ -113,7 +114,7 @@ bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t de
 	// failed to bind the column and the node is the root expression with depth = 0
 	// check if refers to an alias in the select clause
 
-	if (!bind_state.HasAlias(colref)) {
+	if (!bind_state.HasAlias(binder, colref)) {
 		// no matching alias found
 		return false;
 	}

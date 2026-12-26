@@ -39,7 +39,7 @@ public:
 	idx_t PlaceOf(idx_t position) const;
 	idx_t ItemAt(Binder &binder, idx_t position) const;
 	void NoteItem(Binder &binder, idx_t item) const;
-	bool HasAlias(const ColumnRefExpression &written) const;
+	bool HasAlias(const Binder &binder, const ColumnRefExpression &written) const;
 	NameMatch FindAlias(Binder &binder, const ColumnRefExpression &written) const;
 	NameMatch FindOutputExactly(Binder &binder, const ColumnRefExpression &written) const;
 	NameMatch FindOutput(Binder &binder, const ColumnRefExpression &written) const;
@@ -60,6 +60,7 @@ public:
 	ProjectionIndex GetFinalIndex(idx_t index) const;
 
 private:
+	NameMatch AliasOf(const Binder &binder, const ColumnRefExpression &written) const;
 	NameMatch TakeItem(Binder &binder, const ColumnRefExpression &written, NameMatch match) const;
 
 	//! The set of referenced aliases

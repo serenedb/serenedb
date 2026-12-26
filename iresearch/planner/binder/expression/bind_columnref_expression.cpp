@@ -102,8 +102,7 @@ BindResult ExpressionBinder::BindExpression(
   ErrorData error;
   auto qualified = QualifyColumnName(written, error);
   if (!qualified) {
-    if (IsPotentialAlias(written) &&
-        !binder.KnowsFurtherOut(written)) {
+    if (IsPotentialAlias(written)) {
       BindResult alias;
       if (TryResolveAliasReference(written, depth, root_expression, alias,
                                    expr_ptr)) {

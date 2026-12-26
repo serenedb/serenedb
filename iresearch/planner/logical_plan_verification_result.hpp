@@ -52,8 +52,6 @@ enum class LogicalPlanVerificationConstructType {
 };
 
 struct LogicalPlanVerificationFunctionIdentity {
-	std::string catalog;
-	std::string schema;
 	std::string name;
 	std::vector<LogicalType> arguments;
 	LogicalType return_type;

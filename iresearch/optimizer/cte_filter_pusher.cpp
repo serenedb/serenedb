@@ -55,7 +55,7 @@ void CTEFilterPusher::ClearDependencies(LogicalOperator &op) {
 
 static bool CallsWritingFunction(const Expression &expr) {
 	return (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	        expr.Cast<BoundFunctionExpression>().Function().HasModifiedDatabasesCallback()) ||
+	        expr.Cast<BoundFunctionExpression>().Function().RequiresOrderedExecution()) ||
 	       ExpressionIterator::AnyChild(expr, CallsWritingFunction);
 }
 

@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/filter_combiner.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/execution/expression_executor.hpp"

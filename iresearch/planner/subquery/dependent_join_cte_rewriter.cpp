@@ -1818,12 +1818,10 @@ bool GeneratedDedupRefEliminator::CanRemoveNegatedMembership(LogicalOperator &in
 		return false;
 	}
 	auto &get = input.Cast<LogicalGet>();
-	auto table = get.GetTable();
 	// Bare native scans are a conservative scope restriction. Broader inputs may have
 	// evaluation effects or benefit from keeping the domain restriction.
-	if (!table || table->ParentCatalog().Supports(RemoteCapability::IS_REMOTE) || !get.children.empty() ||
-	    !get.expressions.empty() || get.table_filters.HasFilters() || get.dynamic_filters ||
-	    get.has_pushed_projection || get.extra_info.sample_options) {
+	if (!get.GetTable() || !get.children.empty() || !get.expressions.empty() || get.table_filters.HasFilters() ||
+	    get.dynamic_filters || get.has_pushed_projection || get.extra_info.sample_options) {
 		return false;
 	}
 	for (auto &condition : conditions) {

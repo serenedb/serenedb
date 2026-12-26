@@ -2,9 +2,8 @@
 
 namespace duckdb {
 
-std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree> IcebergDeleteData::CreateIterator() const {
-	std::unique_ptr<roaring::api::roaring64_iterator_t, RoaringIteratorFree> iterator(
-	    roaring::api::roaring64_iterator_create(invalid_rows.get()));
+IcebergRowIterator IterateRows(const roaring::api::roaring64_bitmap_t &rows) {
+	IcebergRowIterator iterator(roaring::api::roaring64_iterator_create(&rows));
 	if (!iterator) {
 		throw OutOfMemoryException("Failed to allocate Iceberg delete iterator");
 	}
@@ -25,7 +24,7 @@ idx_t IcebergDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionV
 	// Seek independently for each range: filters can be consumed out of order or
 	// concurrently, while the shared bitmap remains immutable.
 	using namespace roaring::api;
-	auto deleted = data->CreateIterator();
+	auto deleted = IterateRows(*data->invalid_rows);
 	roaring64_iterator_move_equalorlarger(deleted.get(), start);
 	bool is_deleted[STANDARD_VECTOR_SIZE] = {false};
 	constexpr idx_t BATCH_SIZE = 256;

@@ -896,7 +896,7 @@ PROJECTION (est=1) Projections: lc, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: fex_idx; Lookup: search; TsDict: lower(cat); Projections: sdb_inverted_index_term$lower(cat), sdb_inverted_index_term_count$lower(cat)
       Index Filter:
-        Term {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Value: alpha}
+        Term {Field: split_by_non_alpha(body, case := 'lower'); Value: alpha}
 
 # The indexed expression projected by a subquery directly over the scan
 # (no WHERE in between) converts too.
@@ -951,7 +951,7 @@ PROJECTION (est=1) Projections: lc, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: fes_idx; Lookup: search; TsDict: lc; Projections: sdb_inverted_index_term$lc, sdb_inverted_index_term_count$lc
       Index Filter:
-        Term {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Value: alpha}
+        Term {Field: split_by_non_alpha(body, case := 'lower'); Value: alpha}
 
 # Expression keys join grouping sets as the single nullable key.
 statement ok
@@ -1111,7 +1111,7 @@ PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
     IRESEARCH_SCAN (est=2) Index: fvw_idx; TsDict: severitytext; Projections: sdb_inverted_index_term$severitytext, sdb_inverted_index_term_count$severitytext
       Index Filter:
         Or
-          Terms {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Values: 'error', 'failed'}
+          Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'error', 'failed'}
 
 query TI
 SELECT SeverityText AS sev, count(*) AS n FROM fvw_idx

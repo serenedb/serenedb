@@ -57,10 +57,10 @@ public:
 	static idx_t EstimateDistinctCardinality(const std::vector<DistinctCount> &distinct_counts, idx_t input_cardinality);
 	static idx_t EstimateFilterCardinality(const LogicalOperator &input, const RelationStats &input_stats,
 	                                       const std::vector<std::reference_wrapper<LogicalOperator>> &filters);
-
-private:
 	static std::unique_ptr<BaseStatistics> GetColumnStatistics(LogicalGet &get, ClientContext &context,
 	                                                      const ColumnIndex &column_id);
+
+private:
 	static DistinctCount GetDistinctCount(LogicalGet &get, ClientContext &context, const ColumnIndex &column_id,
 	                                      idx_t base_table_cardinality);
 };

@@ -181,9 +181,9 @@ WITH RECURSIVE m(k,n) AS MATERIALIZED (
 2
 
 query
-SELECT current_setting('enable_logging')::INTEGER;
+SELECT current_setting('enable_logging');
 ----
-0
+off
 
 # Eliminating a contradictory seed arm would remove the only reader of this sequence value.
 statement ok

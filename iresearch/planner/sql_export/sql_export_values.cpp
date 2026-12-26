@@ -302,7 +302,6 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ToSQL(LogicalPlanSQLExportConte
 		values->expected_names.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 	}
 	BoundExpressionSQLExportContext expression_context;
-	expression_context.client_context = &export_context.GetClientContext();
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(get);
 	idx_t expression_ordinal = 0;
 	for (auto &row : get.expressions) {
@@ -340,8 +339,7 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ExportSQLInput(LogicalPlanSQLEx
 	if (child.HasError()) {
 		return LogicalPlanSQLExportResult::Failure(child);
 	}
-	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(export_context.GetClientContext(), {child.GetValue()});
+	auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()});
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(get);
 	auto select = std::make_unique<SelectNode>();
 	select->from_table = LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
@@ -364,7 +362,7 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ExportSQLInput(LogicalPlanSQLEx
 			arguments.emplace_back(LogicalPlanSQLExportHelpers::FieldIdentifier(column),
 			                       std::move(expression.GetValue()));
 		}
-		auto value = SQLExportHelpers::SystemFunction("struct_pack", std::move(arguments));
+		auto value = FunctionExpression::Builtin("struct_pack", std::move(arguments));
 		if (row + 1 == get.expressions.size()) {
 			cases->ElseMutable() = std::move(value);
 		} else {
@@ -399,7 +397,7 @@ LogicalPlanSQLExportResult LogicalPlanSQLExportContext::ExportRow(std::unique_pt
 	// Keep row evaluation below consumers that can filter or limit emitted rows.
 	std::vector<std::unique_ptr<ParsedExpression>> list_arguments;
 	list_arguments.push_back(std::move(value));
-	auto list = SQLExportHelpers::SystemFunction("list_value", std::move(list_arguments));
+	auto list = FunctionExpression::Builtin("list_value", std::move(list_arguments));
 	std::vector<std::unique_ptr<ParsedExpression>> unnest_arguments;
 	unnest_arguments.push_back(std::move(list));
 	auto unnest = std::make_unique<FunctionExpression>(Identifier("unnest"), std::move(unnest_arguments));

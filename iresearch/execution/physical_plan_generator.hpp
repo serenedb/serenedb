@@ -14,7 +14,6 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/planner/joinside.hpp"
-#include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -84,7 +83,6 @@ public:
 	explicit PhysicalPlanGenerator(ClientContext &context);
 	~PhysicalPlanGenerator();
 
-	LogicalDependencyList dependencies;
 	//! Recursive CTEs require at least one ChunkScan, referencing the working_table.
 	//! This data structure is used to establish it.
 	irs::containers::NodeHashMap<TableIndex, std::shared_ptr<ColumnDataCollection>> recursive_cte_tables;
@@ -133,19 +131,16 @@ public:
 protected:
 	PhysicalOperator &CreatePlan(LogicalAggregate &op);
 	PhysicalOperator &CreatePlan(LogicalAnyJoin &op);
+	PhysicalOperator &CreatePlan(LogicalBuildIndex &op);
 	PhysicalOperator &CreatePlan(LogicalColumnDataGet &op);
+	PhysicalOperator &CreatePlan(LogicalCommand &op);
 	PhysicalOperator &CreatePlan(LogicalComparisonJoin &op);
-	PhysicalOperator &CreatePlan(LogicalCopyDatabase &op);
-	PhysicalOperator &CreatePlan(LogicalCreate &op);
-	PhysicalOperator &CreatePlan(LogicalCreateTable &op);
-	PhysicalOperator &CreatePlan(LogicalCreateIndex &op);
-	PhysicalOperator &CreatePlan(LogicalCreateSecret &op);
 	PhysicalOperator &CreatePlan(LogicalCrossProduct &op);
 	PhysicalOperator &CreatePlan(LogicalDelete &op);
 	PhysicalOperator &CreatePlan(LogicalDummyScan &expr);
 	PhysicalOperator &CreatePlan(LogicalEmptyResult &op);
 	PhysicalOperator &CreatePlan(LogicalExpressionGet &op);
-	PhysicalOperator &CreatePlan(LogicalExport &op);
+	PhysicalOperator &CreatePlan(LogicalFillTable &op);
 	PhysicalOperator &CreatePlan(LogicalFilter &op);
 	PhysicalOperator &CreatePlan(LogicalGet &op);
 	PhysicalOperator &CreatePlan(LogicalLimit &op);
@@ -168,19 +163,6 @@ protected:
 	PhysicalOperator &CreatePlan(LogicalSecureView &op);
 	PhysicalOperator &CreatePlan(LogicalSet &op);
 	PhysicalOperator &CreatePlan(LogicalReset &op);
-	PhysicalOperator &CreatePlan(LogicalAlter &op);
-	PhysicalOperator &CreatePlan(LogicalAttach &op);
-	PhysicalOperator &CreatePlan(LogicalConnect &op);
-	PhysicalOperator &CreatePlan(LogicalExternalResource &op);
-	PhysicalOperator &CreatePlan(LogicalDetach &op);
-	PhysicalOperator &CreatePlan(LogicalDisconnect &op);
-	PhysicalOperator &CreatePlan(LogicalDiscard &op);
-	PhysicalOperator &CreatePlan(LogicalCheckpoint &op);
-	PhysicalOperator &CreatePlan(LogicalExecuteJob &op);
-	PhysicalOperator &CreatePlan(LogicalReindex &op);
-	PhysicalOperator &CreatePlan(LogicalDrop &op);
-	PhysicalOperator &CreatePlan(LogicalTransaction &op);
-	PhysicalOperator &CreatePlan(LogicalVacuum &op);
 	PhysicalOperator &CreatePlan(LogicalUnnest &op);
 	PhysicalOperator &CreatePlan(LogicalRecursiveCTE &op);
 	PhysicalOperator &CreatePlan(LogicalMaterializedCTE &op);

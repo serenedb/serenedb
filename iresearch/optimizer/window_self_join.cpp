@@ -6,7 +6,6 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
-#include "iresearch/planner/operator/logical_prepare.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -181,9 +180,6 @@ bool WindowSelfJoinOptimizer::CanOptimize(const LogicalOperator &op) {
 std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::unique_ptr<LogicalOperator> op,
                                                                       ColumnBindingReplacer &replacer) {
 	StackDepth::Check();
-	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-		parameter_data = op->Cast<LogicalPrepare>().prepared->value_map;
-	}
 	for (auto &child : op->children) {
 		child = OptimizeInternal(std::move(child), replacer);
 	}
@@ -212,7 +208,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::
 	std::unique_ptr<LogicalOperator> shared_input;
 	std::unique_ptr<LogicalOperator> aggregate_input;
 	if (!CTEInlining::EndsInAggregate(*input)) {
-		LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
+		LogicalOperatorDeepCopy deep_copy(optimizer.binder);
 		aggregate_input = deep_copy.TryDeepCopy(*input, PlanCopyRows::MUST_MATCH);
 	}
 	if (!aggregate_input) {

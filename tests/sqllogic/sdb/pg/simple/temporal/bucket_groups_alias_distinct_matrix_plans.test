@@ -108,7 +108,7 @@ QUERY PLAN
 ORDER_BY (est=31606) Order By: #1 ASC
   PROJECTION (est=31606) Projections: #1, #0
     PROJECTION (est=31606) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
-      PERFECT_HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: "\\"first\\"(#1)"
+      PERFECT_HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: first(#1)
         PROJECTION (est=50001) Projections: #1, #0
           PROJECTION (est=50001) Projections: ts, __internal_date_trunc_bucket(ts, 3600000000, 0)
             IRESEARCH_SCAN (est=50001) Table: g; Projections: ts

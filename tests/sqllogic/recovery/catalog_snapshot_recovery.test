@@ -1,0 +1,122 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE csr_dropped (id INT);
+
+
+statement ok
+CREATE SEQUENCE csr_seq;
+
+
+query
+SELECT nextval('csr_seq') AS a, nextval('csr_seq') AS b;
+----
+a	b
+1	2
+
+
+statement ok
+CREATE TABLE csr_kept (id INT);
+
+
+statement ok
+INSERT INTO csr_kept VALUES (1), (2);
+
+
+statement ok
+DROP TABLE csr_dropped;
+
+
+statement ok
+ALTER TABLE csr_kept RENAME TO csr_renamed;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TABLE csr_after (id INT);
+
+
+connection checkpointer
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+
+connection checkpointer
+statement async ok
+CHECKPOINT;
+
+
+connection creator
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+
+connection creator
+statement ok
+CREATE TABLE csr_during (id INT);
+
+
+connection creator
+statement ok
+DROP TABLE csr_after;
+
+
+connection creator
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+
+wait
+
+
+connection creator
+statement ok
+INSERT INTO csr_during VALUES (3);
+
+
+connection creator
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection creator
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT relname FROM pg_class WHERE relname LIKE 'csr_%' ORDER BY relname;
+----
+relname
+csr_during
+csr_renamed
+csr_seq
+
+
+connection after_crash
+query
+SELECT count(*) AS n FROM csr_renamed;
+----
+n
+2
+
+
+connection after_crash
+query
+SELECT id FROM csr_during;
+----
+id
+3
+
+
+connection after_crash
+query
+SELECT nextval('csr_seq') > 2 AS above;
+----
+above
+t

@@ -6,7 +6,7 @@ statement ok
 create schema my_schema;
 
 statement ok
-use my_schema;
+SET search_path = my_schema;
 
 statement ok
 create table t1 (i json);

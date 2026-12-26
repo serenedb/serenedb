@@ -12,7 +12,6 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 #include "iresearch/planner/subquery/has_volatile_expressions.hpp"
-#include "iresearch/planner/operator/logical_prepare.hpp"
 
 #include "iresearch/function/scalar/generic_functions.hpp"
 
@@ -148,13 +147,6 @@ static bool EndsInDummyScan(const LogicalOperator &op) {
 }
 
 CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperator> &op) {
-	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-		// we are in a prepare statement, if we have to copy an operator during inlining,
-		// we have to be careful to use the correct parameter data
-		auto &prepare = op->Cast<LogicalPrepare>();
-		parameter_data = prepare.prepared->value_map;
-	}
-
 	// traverse children first, so we can inline the deepest CTEs first
 	if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
 		auto definition = TryInlining(op->children[0]);
@@ -282,7 +274,7 @@ idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<i
 		std::unique_ptr<LogicalProjection> projection;
 		if (copied_rows) {
 			// there are multiple references to the CTE, we need to copy it
-			LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
+			LogicalOperatorDeepCopy deep_copy(optimizer.binder);
 			auto copy = deep_copy.TryDeepCopy(*definition, *copied_rows);
 			if (!copy) {
 				// if we have to copy the lhs of a CTE, but we cannot copy the operator, we have to

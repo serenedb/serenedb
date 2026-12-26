@@ -54,7 +54,7 @@ public:
 	std::vector<ColumnBinding> GetColumnBindings() override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 	idx_t EstimateCardinality(ClientContext &context) override;
 	std::vector<TableIndex> GetTableIndex() const override;
 	std::string GetName() const override;

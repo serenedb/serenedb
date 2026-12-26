@@ -6,10 +6,10 @@ statement ok
 CREATE DATABASE mdb;
 
 statement ok
-CREATE MACRO mdb.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
+CREATE MACRO mdb.public.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
 
 statement ok
-CREATE MACRO mdb.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCHAR) AS TABLE (SELECT 42 AS v);
+CREATE MACRO mdb.public.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCHAR) AS TABLE (SELECT 42 AS v);
 
 statement ok
 CHECKPOINT mdb;
@@ -25,11 +25,11 @@ BEGIN;
 
 connection con1
 statement ok
-DROP MACRO mdb.f(VARCHAR);
+DROP MACRO mdb.public.f(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.caller() AS mdb.f(1);
+CREATE FUNCTION mdb.public.caller() RETURNS int RETURN mdb.public.f(1);
 
 connection con1
 statement ok
@@ -40,7 +40,7 @@ statement ok
 COMMIT;
 
 query
-SELECT mdb.caller();
+SELECT mdb.public.caller();
 ----
 caller
 2
@@ -55,11 +55,11 @@ BEGIN;
 
 connection con1
 statement ok
-DROP MACRO TABLE mdb.tm(VARCHAR);
+DROP MACRO TABLE mdb.public.tm(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.table_caller() AS TABLE SELECT * FROM mdb.tm(1);
+CREATE FUNCTION mdb.public.table_caller() RETURNS TABLE (v int) BEGIN ATOMIC SELECT * FROM mdb.public.tm(1); END;
 
 connection con1
 statement ok
@@ -70,23 +70,23 @@ statement ok
 COMMIT;
 
 query
-SELECT v FROM mdb.table_caller();
+SELECT v FROM mdb.public.table_caller();
 ----
 v
 2
 
 # The dependency commits first: the removal of a member it does not use commits.
 statement ok
-DROP MACRO mdb.caller;
+DROP FUNCTION mdb.public.caller;
 
 statement ok
-DROP MACRO TABLE mdb.table_caller;
+DROP FUNCTION mdb.public.table_caller;
 
 statement ok
-CREATE OR REPLACE MACRO mdb.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
+CREATE OR REPLACE MACRO mdb.public.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
 
 statement ok
-CREATE OR REPLACE MACRO mdb.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCHAR) AS TABLE (SELECT 42 AS v);
+CREATE OR REPLACE MACRO mdb.public.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCHAR) AS TABLE (SELECT 42 AS v);
 
 connection con1
 statement ok
@@ -98,11 +98,11 @@ BEGIN;
 
 connection con1
 statement ok
-DROP MACRO mdb.f(VARCHAR);
+DROP MACRO mdb.public.f(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.caller() AS mdb.f(1);
+CREATE FUNCTION mdb.public.caller() RETURNS int RETURN mdb.public.f(1);
 
 connection con2
 statement ok
@@ -122,11 +122,11 @@ BEGIN;
 
 connection con1
 statement ok
-DROP MACRO TABLE mdb.tm(VARCHAR);
+DROP MACRO TABLE mdb.public.tm(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO mdb.table_caller() AS TABLE SELECT * FROM mdb.tm(1);
+CREATE FUNCTION mdb.public.table_caller() RETURNS TABLE (v int) BEGIN ATOMIC SELECT * FROM mdb.public.tm(1); END;
 
 connection con2
 statement ok
@@ -137,14 +137,14 @@ statement ok
 COMMIT;
 
 query
-SELECT mdb.f(1), mdb.caller(), (SELECT v FROM mdb.table_caller());
+SELECT mdb.public.f(1), mdb.public.caller(), (SELECT v FROM mdb.public.table_caller());
 ----
 f	caller	v
 2	2	2
 
 # A later commit must also survive recovery after the concurrent transactions.
 statement ok
-CREATE TABLE mdb.after_races AS SELECT 99 AS i;
+CREATE TABLE mdb.public.after_races AS SELECT 99 AS i;
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -156,38 +156,38 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT mdb.f(1), mdb.caller(), (SELECT i FROM mdb.after_races), (SELECT v FROM mdb.table_caller());
+SELECT mdb.public.f(1), mdb.public.caller(), (SELECT i FROM mdb.public.after_races), (SELECT v FROM mdb.public.table_caller());
 ----
 f	caller	i	v
 2	2	99	2
 
 statement ok
-CREATE OR REPLACE MACRO mdb.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
+CREATE OR REPLACE MACRO mdb.public.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
 
 statement ok
-CREATE OR REPLACE MACRO mdb.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCHAR) AS TABLE (SELECT 42 AS v);
+CREATE OR REPLACE MACRO mdb.public.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCHAR) AS TABLE (SELECT 42 AS v);
 
 # Own earlier member drops are visible when committing a subsequently created dependency.
 statement ok
 BEGIN;
 
 statement ok
-DROP MACRO mdb.caller;
+DROP FUNCTION mdb.public.caller;
 
 statement ok
-DROP MACRO TABLE mdb.table_caller;
+DROP FUNCTION mdb.public.table_caller;
 
 statement ok
-DROP MACRO mdb.f(VARCHAR);
+DROP MACRO mdb.public.f(VARCHAR);
 
 statement ok
-DROP MACRO TABLE mdb.tm(VARCHAR);
+DROP MACRO TABLE mdb.public.tm(VARCHAR);
 
 statement ok
-CREATE MACRO mdb.caller() AS mdb.f(1);
+CREATE FUNCTION mdb.public.caller() RETURNS int RETURN mdb.public.f(1);
 
 statement ok
-CREATE MACRO mdb.table_caller() AS TABLE SELECT * FROM mdb.tm(1);
+CREATE FUNCTION mdb.public.table_caller() RETURNS TABLE (v int) BEGIN ATOMIC SELECT * FROM mdb.public.tm(1); END;
 
 statement ok
 COMMIT;
@@ -202,7 +202,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT mdb.caller(), (SELECT v FROM mdb.table_caller());
+SELECT mdb.public.caller(), (SELECT v FROM mdb.public.table_caller());
 ----
 caller	v
 2	2
@@ -228,7 +228,7 @@ COMMENT ON FUNCTION comment_subject(INTEGER) IS 'still the same overloads';
 
 connection con2
 statement ok
-CREATE MACRO comment_caller() AS comment_subject(1);
+CREATE FUNCTION comment_caller() RETURNS int RETURN comment_subject(1);
 
 connection con1
 statement ok
@@ -262,7 +262,7 @@ DROP MACRO rollback_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO rollback_caller() AS rollback_subject(1);
+CREATE FUNCTION rollback_caller() RETURNS int RETURN rollback_subject(1);
 
 connection con1
 statement ok
@@ -296,7 +296,7 @@ DROP MACRO removed_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO removed_caller() AS removed_subject('a');
+CREATE FUNCTION removed_caller() RETURNS int RETURN removed_subject('a');
 
 connection con1
 statement ok
@@ -306,7 +306,7 @@ connection con2
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "removed_subject" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "removed_subject"
 
 
 statement ok
@@ -326,15 +326,18 @@ DROP MACRO removed_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO removed_caller() AS removed_subject('a');
+CREATE FUNCTION removed_caller() RETURNS int RETURN removed_subject('a');
 
 connection con2
 statement ok
 COMMIT;
 
 connection con1
-statement error Could not commit DROP
+statement error
 COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "removed_subject"
+
 
 query
 SELECT removed_subject('a'), removed_caller();
@@ -360,7 +363,7 @@ COMMENT ON FUNCTION comment_order(INTEGER) IS 'first';
 
 connection con2
 statement ok
-CREATE MACRO comment_order_caller() AS comment_order(1);
+CREATE FUNCTION comment_order_caller() RETURNS int RETURN comment_order(1);
 
 connection con2
 statement ok
@@ -397,7 +400,7 @@ DROP MACRO other_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO kept_caller() AS kept_subject(1);
+CREATE FUNCTION kept_caller() RETURNS int RETURN kept_subject(1);
 
 connection con1
 statement ok
@@ -424,7 +427,7 @@ DROP MACRO other_subject(VARCHAR);
 
 connection con2
 statement ok
-CREATE MACRO kept_caller_2() AS kept_subject(2);
+CREATE FUNCTION kept_caller_2() RETURNS int RETURN kept_subject(2);
 
 connection con2
 statement ok

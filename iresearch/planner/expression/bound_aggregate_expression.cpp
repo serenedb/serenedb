@@ -1,7 +1,6 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/function/function_serialization.hpp"
@@ -87,7 +86,7 @@ bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {
 }
 
 bool BoundAggregateExpression::IsNullWithoutRows() const {
-	return function.GetProperties().GetNullHandling() != FunctionNullHandling::SPECIAL_HANDLING &&
+	return function.GetNullHandling() != FunctionNullHandling::SPECIAL_HANDLING &&
 	       Expression::PropagatesNullValues();
 }
 
@@ -117,7 +116,7 @@ void BoundAggregateExpression::Serialize(Serializer &serializer) const {
 	Expression::Serialize(serializer);
 	serializer.WriteProperty(200, "return_type", return_type);
 	serializer.WriteProperty(201, "children", children);
-	FunctionSerializer::Serialize(serializer, function, bind_info.get());
+	WriteFunction(serializer, function, bind_info.get());
 	serializer.WriteProperty(203, "aggregate_type", aggr_type);
 	serializer.WritePropertyWithDefault(204, "filter", filter, std::unique_ptr<Expression>());
 	serializer.WritePropertyWithDefault(205, "order_bys", order_bys, std::unique_ptr<BoundOrderModifier>());
@@ -127,13 +126,13 @@ void BoundAggregateExpression::Serialize(Serializer &serializer) const {
 std::unique_ptr<Expression> BoundAggregateExpression::Deserialize(Deserializer &deserializer) {
 	auto return_type = deserializer.ReadProperty<LogicalType>(200, "return_type");
 	auto children = deserializer.ReadProperty<std::vector<std::unique_ptr<Expression>>>(201, "children");
-	auto entry = FunctionSerializer::Deserialize<BoundAggregateFunction, AggregateFunctionCatalogEntry>(
-	    deserializer, CatalogType::AGGREGATE_FUNCTION_ENTRY, children, return_type);
+	auto resolved = ReadAggregateFunction(deserializer, children, return_type);
 	auto aggregate_type = deserializer.ReadProperty<AggregateType>(203, "aggregate_type");
 	auto filter =
 	    deserializer.ReadPropertyWithExplicitDefault<std::unique_ptr<Expression>>(204, "filter", std::unique_ptr<Expression>());
-	auto result = std::make_unique<BoundAggregateExpression>(std::move(entry.first), std::move(children), std::move(filter),
-	                                                  std::move(entry.second), aggregate_type);
+	auto result =
+	    std::make_unique<BoundAggregateExpression>(std::move(resolved.function), std::move(children), std::move(filter),
+	                                               std::move(resolved.bind_data), aggregate_type);
 	deserializer.ReadPropertyWithExplicitDefault(205, "order_bys", result->order_bys, std::unique_ptr<BoundOrderModifier>());
 	deserializer.ReadPropertyWithExplicitDefault(206, "state_export", result->state_export_mode,
 	                                             AggregateStateExportMode::NONE);

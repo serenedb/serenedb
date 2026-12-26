@@ -1,5 +1,6 @@
 #include "iresearch/planner/expression_nullability.hpp"
 
+#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -216,13 +217,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 		    column_index.GetPrimaryIndex() == DConstants::INVALID_INDEX) {
 			return false;
 		}
-		std::unique_ptr<BaseStatistics> stats;
-		if (get.function.statistics_extended) {
-			TableFunctionGetStatisticsInput input(get.bind_data.get(), column_index);
-			stats = get.function.statistics_extended(context, input);
-		} else if (get.function.statistics) {
-			stats = get.function.statistics(context, get.bind_data.get(), column_index.GetPrimaryIndex());
-		}
+		const auto stats = RelationStatisticsHelper::GetColumnStatistics(get, context, column_index);
 		// unknown statistics must not count as proof of non-nullability
 		return stats && stats->CanHaveNoNull() && !stats->CanHaveNull();
 	}

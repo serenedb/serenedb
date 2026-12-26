@@ -1229,7 +1229,7 @@ query
 EXPLAIN (FORMAT compact) SELECT list(DISTINCT x ORDER BY x) AS a1, first(DISTINCT x ORDER BY x) AS a2 FROM mx;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: list_sort(#0, 'ASCENDING', 'NULLS LAST'), a2
+PROJECTION (est=1) Projections: list_sort(#0), a2
   CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=7) Table: mx; Projections: x
     PROJECTION (est=1) Projections: #0, #1

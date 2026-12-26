@@ -1,242 +1,215 @@
-#include "iresearch/function/table_function.hpp"
-#include "iresearch/function/partition_stats.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/planner/binder.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <algorithm>
+#include "iresearch/function/table_function.hpp"
+
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
-optional_idx TableFunctionBindInput::BoundRole() const {
-	return binder ? binder->BoundRole() : optional_idx();
+std::unique_ptr<FunctionData> BindSuccess(ClientContext&,
+                                          TableFunctionBindInput&,
+                                          std::vector<LogicalType>& types,
+                                          std::vector<Identifier>& names) {
+  types.emplace_back(LogicalType::BOOLEAN);
+  names.emplace_back("success");
+  return nullptr;
 }
 
-GlobalTableFunctionState::~GlobalTableFunctionState() = default;
-
-LocalTableFunctionState::~LocalTableFunctionState() = default;
-
-PartitionStatistics::PartitionStatistics() : row_start(0), count(0), count_type(CountType::COUNT_APPROXIMATE) {
+TableFunctionInitInput::TableFunctionInitInput(
+  optional_ptr<const FunctionData> bind_data, std::vector<column_t> column_ids,
+  const std::vector<idx_t>& projection_ids,
+  optional_ptr<TableFilterSet> filters,
+  optional_ptr<SampleOptions> sample_options,
+  optional_ptr<const PhysicalOperator> op)
+  : bind_data{bind_data},
+    column_ids{std::move(column_ids)},
+    projection_ids{projection_ids},
+    filters{filters},
+    sample_options{sample_options},
+    op{op} {
+  column_indexes.reserve(this->column_ids.size());
+  for (const auto column : this->column_ids) {
+    column_indexes.emplace_back(column);
+  }
 }
 
-TableFunctionInfo::~TableFunctionInfo() = default;
-
-BaseTableFunction::BaseTableFunction(table_function_t function_, table_function_bind_t bind,
-                                     table_function_init_global_t init_global, table_function_init_local_t init_local)
-    : bind(bind), bind_replace(nullptr), bind_operator(nullptr), init_global(init_global), init_local(init_local),
-      function(function_), in_out_function(nullptr), in_out_function_final(nullptr), statistics(nullptr),
-      statistics_extended(nullptr), dependency(nullptr), cardinality(nullptr), get_metrics(nullptr),
-      pushdown_complex_filter(nullptr), pushdown_expression(nullptr), to_string(nullptr), table_scan_progress(nullptr),
-      get_partition_data(nullptr), get_bind_info(nullptr), projection_expression_pushdown(nullptr),
-      get_multi_file_reader(nullptr), supports_pushdown_type(nullptr), supports_pushdown_extract(nullptr),
-      get_partition_info(nullptr), get_partition_stats(nullptr), get_virtual_columns(nullptr),
-      get_row_id_columns(nullptr), set_scan_order(nullptr), serialize(nullptr), deserialize(nullptr),
-      projection_pushdown(false), filter_pushdown(false), filter_prune(false), sampling_pushdown(false),
-      late_materialization(false), return_type(TableFunctionReturnType::TABLE_RETURNING_FUNCTION) {
+TableFunctionInitInput::TableFunctionInitInput(
+  optional_ptr<const FunctionData> bind_data,
+  std::vector<ColumnIndex> column_indexes,
+  const std::vector<idx_t>& projection_ids,
+  optional_ptr<TableFilterSet> filters,
+  optional_ptr<SampleOptions> sample_options,
+  optional_ptr<const PhysicalOperator> op)
+  : bind_data{bind_data},
+    column_indexes{std::move(column_indexes)},
+    projection_ids{projection_ids},
+    filters{filters},
+    sample_options{sample_options},
+    op{op} {
+  column_ids.reserve(this->column_indexes.size());
+  for (const auto& column : this->column_indexes) {
+    column_ids.push_back(column.GetPrimaryIndex());
+  }
 }
 
-TableFunction::TableFunction(Identifier name, const std::vector<LogicalType> &arguments, table_function_t function_,
-                             table_function_bind_t bind, table_function_init_global_t init_global,
+bool TableFunctionInitInput::CanRemoveFilterColumns() const {
+  if (projection_ids.empty()) {
+    return false;
+  }
+  if (projection_ids.size() != column_ids.size()) {
+    return true;
+  }
+  for (idx_t i = 0; i < projection_ids.size(); ++i) {
+    if (projection_ids[i] != i) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool TableFunctionInput::HandleBlocked(AsyncResult& blocked) {
+  SDB_ASSERT(blocked.GetResultType() == AsyncResultType::BLOCKED);
+  if (results_execution_mode == AsyncResultsExecutionMode::TASK_EXECUTOR) {
+    async_result = std::move(blocked);
+    return true;
+  }
+  blocked.ExecuteTasksSynchronously();
+  SDB_ENSURE(blocked.GetResultType() == AsyncResultType::HAVE_MORE_OUTPUT);
+  return false;
+}
+
+TableFunction::TableFunction(Identifier name, FunctionSignature signature,
+                             table_function_t function,
+                             table_function_bind_t bind,
+                             table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-    : BaseTableFunction(function_, bind, init_global, init_local),
-      SimpleFunction(std::move(name), arguments, LogicalType::INVALID) {
-}
+  : BaseTableFunction{function, bind, init_global, init_local},
+    SimpleFunction{std::move(name), std::move(signature)} {}
 
-TableFunction::TableFunction(Identifier name, const std::vector<LogicalType> &arguments, std::nullptr_t,
-                             table_function_bind_t bind, table_function_init_global_t init_global,
+TableFunction::TableFunction(FunctionSignature signature,
+                             table_function_t function,
+                             table_function_bind_t bind,
+                             table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-    : BaseTableFunction(nullptr, bind, init_global, init_local),
-      SimpleFunction(std::move(name), arguments, LogicalType::INVALID) {
-}
+  : TableFunction{Identifier{}, std::move(signature), function, bind,
+                  init_global,  init_local} {}
 
-TableFunction::TableFunction(Identifier name, FunctionSignature signature, table_function_t function_,
-                             table_function_bind_t bind, table_function_init_global_t init_global,
+TableFunction::TableFunction(Identifier name,
+                             std::vector<LogicalType> arguments,
+                             table_function_t function,
+                             table_function_bind_t bind,
+                             table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-    : BaseTableFunction(function_, bind, init_global, init_local),
-      SimpleFunction(std::move(name), std::move(signature)) {
-}
+  : TableFunction{std::move(name),
+                  FunctionSignature{std::move(arguments), LogicalType::INVALID},
+                  function,
+                  bind,
+                  init_global,
+                  init_local} {}
 
-TableFunction::TableFunction(FunctionSignature signature, table_function_t function_, table_function_bind_t bind,
-                             table_function_init_global_t init_global, table_function_init_local_t init_local)
-    : BaseTableFunction(function_, bind, init_global, init_local), SimpleFunction("", std::move(signature)) {
-}
-
-TableFunction::TableFunction(Identifier name, FunctionSignature signature, std::nullptr_t, table_function_bind_t bind,
-                             table_function_init_global_t init_global, table_function_init_local_t init_local)
-    : BaseTableFunction(nullptr, bind, init_global, init_local), SimpleFunction(std::move(name), std::move(signature)) {
-}
-
-BoundTableFunction::BoundTableFunction() : BaseTableFunction(nullptr, nullptr, nullptr, nullptr) {
-}
-
-BoundTableFunction::BoundTableFunction(const TableFunction &function)
-    // the function does not come from a function set - copy it into a definition of its own
-    : BoundTableFunction(std::make_shared<const TableFunction>(function)) {
-}
-
-BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> function_p)
-    : BaseTableFunction(nullptr, nullptr, nullptr, nullptr) {
-	definition = std::move(function_p);
-	auto &function = *definition;
-	qualified_name = function.GetQualifiedName();
-	extra_info = function.extra_info;
-
-	// the behaviour is taken over one member at a time - the declaration stays behind on the definition
-	bind = function.bind;
-	bind_replace = function.bind_replace;
-	bind_operator = function.bind_operator;
-	init_global = function.init_global;
-	init_local = function.init_local;
-	this->function = function.function;
-	in_out_function = function.in_out_function;
-	in_out_function_final = function.in_out_function_final;
-	statistics = function.statistics;
-	statistics_extended = function.statistics_extended;
-	dependency = function.dependency;
-	cardinality = function.cardinality;
-	get_metrics = function.get_metrics;
-	pushdown_complex_filter = function.pushdown_complex_filter;
-	pushdown_expression = function.pushdown_expression;
-	pushdown_remaining_filter = function.pushdown_remaining_filter;
-	to_string = function.to_string;
-	to_string_value = function.to_string_value;
-	to_sql = function.to_sql;
-	table_scan_progress = function.table_scan_progress;
-	get_partition_data = function.get_partition_data;
-	get_bind_info = function.get_bind_info;
-	projection_expression_pushdown = function.projection_expression_pushdown;
-	get_multi_file_reader = function.get_multi_file_reader;
-	supports_pushdown_type = function.supports_pushdown_type;
-	supports_pushdown_filter = function.supports_pushdown_filter;
-	supports_pushdown_extract = function.supports_pushdown_extract;
-	stability = function.stability;
-	get_partition_info = function.get_partition_info;
-	get_partition_stats = function.get_partition_stats;
-	get_virtual_columns = function.get_virtual_columns;
-	get_row_id_columns = function.get_row_id_columns;
-	verify_dml_target = function.verify_dml_target;
-	set_scan_order = function.set_scan_order;
-	consume_top_n = function.consume_top_n;
-	set_partitions_to_scan = function.set_partitions_to_scan;
-	supports_lookup = function.supports_lookup;
-	get_lookup_function = function.get_lookup_function;
-	get_lookup_source = function.get_lookup_source;
-	serialize = function.serialize;
-	deserialize = function.deserialize;
-	verify_serialization = function.verify_serialization;
-	projection_pushdown = function.projection_pushdown;
-	filter_pushdown = function.filter_pushdown;
-	filter_prune = function.filter_prune;
-	sampling_pushdown = function.sampling_pushdown;
-	late_materialization = function.late_materialization;
-	multi_column_filter_pushdown = function.multi_column_filter_pushdown;
-	ordered_filter_pushdown = function.ordered_filter_pushdown;
-	function_info = function.function_info;
-	BaseTableFunction::return_type = function.return_type;
-	call_return_type = function.call_return_type;
-	order_preservation_type = function.order_preservation_type;
-	global_initialization = function.global_initialization;
-	parallelism = function.parallelism;
-
-	// the parameters a call fills by position - these are the types plan serialization records, so the named
-	// options that follow them take no part
-	auto &signature = function.GetSignature();
-	for (idx_t i = 0; i < signature.GetPositionalParameterCount(); i++) {
-		arguments.push_back(signature.GetParameter(i).GetType());
-	}
-	positional_arguments = arguments.size();
-}
-
-void BoundTableFunction::SetCallArguments(const std::vector<Value> &parameters,
-                                          const named_argument_map_t &named_parameters) {
-	auto &signature = GetSignature();
-	const auto positional_count = signature.GetPositionalParameterCount();
-	arguments.clear();
-	for (idx_t i = 0; i < positional_count; i++) {
-		arguments.push_back(signature.GetParameter(i).GetType());
-	}
-	auto args = signature.GetArgs();
-	for (idx_t i = positional_count; i < parameters.size(); i++) {
-		auto is_typed = args && args->GetType().id() != LogicalTypeId::ANY;
-		arguments.push_back(is_typed ? args->GetType() : parameters[i].type());
-	}
-	const auto positional_argument_count = arguments.size();
-
-	// only the options the signature receives by name, in the order they were passed
-	std::vector<Identifier> names;
-	for (auto &entry : named_parameters) {
-		auto param_idx = signature.GetParameterIndexByName(entry.first);
-		if (!param_idx.IsValid()) {
-			if (signature.GetKwargs()) {
-				names.push_back(entry.first);
-				arguments.push_back(entry.second.type());
-			}
-			continue;
-		}
-		auto &param = signature.GetParameter(param_idx.GetIndex());
-		if (!param.AcceptsPosition()) {
-			names.push_back(entry.first);
-			arguments.push_back(param.GetType());
-		}
-	}
-	SetNamedArguments(positional_argument_count, std::move(names));
-}
-
-bool BoundTableFunction::operator==(const BoundTableFunction &rhs) const {
-	return GetQualifiedName() == rhs.GetQualifiedName() && GetArguments() == rhs.GetArguments() &&
-	       BaseTableFunction::operator==(rhs);
-}
-
-TableFunction::TableFunction(const std::vector<LogicalType> &arguments, table_function_t function_,
-                             table_function_bind_t bind, table_function_init_global_t init_global,
+TableFunction::TableFunction(std::vector<LogicalType> arguments,
+                             table_function_t function,
+                             table_function_bind_t bind,
+                             table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
-    : TableFunction("", arguments, function_, bind, init_global, init_local) {
+  : TableFunction{Identifier{}, std::move(arguments), function, bind,
+                  init_global,  init_local} {}
+
+TableFunction::TableFunction(Identifier name,
+                             std::initializer_list<LogicalType> arguments,
+                             table_function_t function,
+                             table_function_bind_t bind,
+                             table_function_init_global_t init_global,
+                             table_function_init_local_t init_local)
+  : TableFunction{std::move(name),
+                  std::vector<LogicalType>(arguments),
+                  function,
+                  bind,
+                  init_global,
+                  init_local} {}
+
+TableFunction::TableFunction(std::initializer_list<LogicalType> arguments,
+                             table_function_t function,
+                             table_function_bind_t bind,
+                             table_function_init_global_t init_global,
+                             table_function_init_local_t init_local)
+  : TableFunction{Identifier{}, std::vector<LogicalType>(arguments),
+                  function,     bind,
+                  init_global,  init_local} {}
+
+BoundTableFunction::BoundTableFunction(const TableFunction& function)
+  : BoundTableFunction{std::make_shared<const TableFunction>(function)} {}
+
+BoundTableFunction::BoundTableFunction(
+  std::shared_ptr<const TableFunction> function)
+  : BaseTableFunction{*function}, _definition{std::move(function)} {
+  name = _definition->GetName();
+  TakePositionalTypes();
+  positional_arguments = arguments.size();
 }
 
-TableFunction::TableFunction(const std::vector<LogicalType> &arguments, std::nullptr_t function_, table_function_bind_t bind,
-                             table_function_init_global_t init_global, table_function_init_local_t init_local)
-    : TableFunction("", arguments, function_, bind, init_global, init_local) {
+void BoundTableFunction::TakePositionalTypes() {
+  const auto& signature = GetSignature();
+  const auto count = signature.GetPositionalParameterCount();
+  arguments.clear();
+  arguments.reserve(count);
+  for (idx_t i = 0; i < count; ++i) {
+    arguments.push_back(signature.GetParameter(i).GetType());
+  }
 }
 
-TableFunction::TableFunction() : TableFunction("", {}, nullptr, nullptr, nullptr, nullptr) {
+void BoundTableFunction::SetCallArguments(
+  const std::vector<Value>& parameters,
+  const named_argument_map_t& named_parameters) {
+  const auto& signature = GetSignature();
+  TakePositionalTypes();
+  const auto* args = signature.GetArgs();
+  const bool typed = args && args->GetType().id() != LogicalTypeId::ANY;
+  for (idx_t i = arguments.size(); i < parameters.size(); ++i) {
+    arguments.push_back(typed ? args->GetType() : parameters[i].type());
+  }
+  const auto positional = arguments.size();
+  std::vector<Identifier> names;
+  for (const auto& [name, value] : named_parameters) {
+    const auto index = signature.GetParameterIndexByName(name);
+    if (!index.IsValid()) {
+      if (signature.GetKwargs()) {
+        names.push_back(name);
+        arguments.push_back(value.type());
+      }
+      continue;
+    }
+    const auto& parameter = signature.GetParameter(index.GetIndex());
+    if (!parameter.AcceptsPosition()) {
+      names.push_back(name);
+      arguments.push_back(parameter.GetType());
+    }
+  }
+  SetNamedArguments(positional, std::move(names));
 }
 
-bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
-	return bind == rhs.bind && bind_replace == rhs.bind_replace && bind_operator == rhs.bind_operator &&
-	       init_global == rhs.init_global && init_local == rhs.init_local && function == rhs.function &&
-	       in_out_function == rhs.in_out_function && in_out_function_final == rhs.in_out_function_final &&
-	       statistics == rhs.statistics && dependency == rhs.dependency && cardinality == rhs.cardinality &&
-	       pushdown_complex_filter == rhs.pushdown_complex_filter && pushdown_expression == rhs.pushdown_expression &&
-	       pushdown_remaining_filter == rhs.pushdown_remaining_filter &&
-	       to_string == rhs.to_string && to_sql == rhs.to_sql && table_scan_progress == rhs.table_scan_progress &&
-	       get_partition_data == rhs.get_partition_data && get_bind_info == rhs.get_bind_info &&
-	       projection_expression_pushdown == rhs.projection_expression_pushdown &&
-	       get_multi_file_reader == rhs.get_multi_file_reader && supports_pushdown_type == rhs.supports_pushdown_type &&
-	       stability == rhs.stability && get_partition_info == rhs.get_partition_info &&
-	       get_partition_stats == rhs.get_partition_stats && get_virtual_columns == rhs.get_virtual_columns &&
-	       get_row_id_columns == rhs.get_row_id_columns && serialize == rhs.serialize &&
-	       deserialize == rhs.deserialize && verify_serialization == rhs.verify_serialization &&
-	       projection_pushdown == rhs.projection_pushdown && filter_pushdown == rhs.filter_pushdown &&
-	       filter_prune == rhs.filter_prune && sampling_pushdown == rhs.sampling_pushdown &&
-	       late_materialization == rhs.late_materialization && return_type == rhs.return_type &&
-	       global_initialization == rhs.global_initialization;
+bool BoundTableFunction::operator==(const BoundTableFunction& other) const {
+  return name == other.name && arguments == other.arguments &&
+         BaseTableFunction::operator==(other);
 }
 
-bool TableFunctionInput::HandleBlocked(AsyncResult &blocked_result) {
-	D_ASSERT(blocked_result.GetResultType() == AsyncResultType::BLOCKED);
-	switch (results_execution_mode) {
-	case AsyncResultsExecutionMode::TASK_EXECUTOR:
-		async_result = std::move(blocked_result);
-		return true;
-	case AsyncResultsExecutionMode::SYNCHRONOUS:
-		// run the I/O synchronously, then loop again to resume
-		blocked_result.ExecuteTasksSynchronously();
-		if (blocked_result.GetResultType() != AsyncResultType::HAVE_MORE_OUTPUT) {
-			throw InternalException("Unexpected behaviour from ExecuteTasksSynchronously");
-		}
-		return false;
-	default:
-		throw InternalException("Unexpected AsyncResultsExecutionMode in HandleBlocked");
-	}
-}
-
-} // namespace duckdb
+}  // namespace duckdb

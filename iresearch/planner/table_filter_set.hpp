@@ -37,7 +37,6 @@ public:
 	std::unique_ptr<TableFilterSet> Copy() const;
 
 	void Serialize(Serializer &serializer) const;
-	static TableFilterSet Deserialize(Deserializer &deserializer);
 
 public:
 	class TableFilterIteratorEntry {

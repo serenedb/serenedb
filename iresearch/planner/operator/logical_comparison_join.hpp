@@ -39,7 +39,7 @@ public:
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 public:
 	static std::unique_ptr<LogicalOperator> CreateJoin(ClientContext &context, JoinType type, JoinRefType ref_type,

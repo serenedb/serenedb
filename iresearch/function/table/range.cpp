@@ -7,7 +7,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -55,6 +55,10 @@ struct RangeFunctionBindData : public TableFunctionData {
 		}
 	}
 
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RangeFunctionBindData>(*this);
+	}
+
 	idx_t cardinality;
 };
 
@@ -90,7 +94,7 @@ struct RangeFunctionGlobalState : public GlobalTableFunctionState {
 
 static idx_t RangeMorselSize(ClientContext &context, optional_ptr<const OperatorPartitionInfo> partition_info) {
 	if (!partition_info || !partition_info->RequiresBatchIndex() || !partition_info->preferred_batch_size.IsValid() ||
-	    ClientConfig::GetConfig(context).verify_parallelism) {
+	    context.config.verify_parallelism) {
 		return STANDARD_VECTOR_SIZE;
 	}
 	auto vector_count =
@@ -404,6 +408,10 @@ struct RangeDateTimeBindData : public TableFunctionData {
 		start = start_p;
 		sequenced = true;
 		return true;
+	}
+
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RangeDateTimeBindData>(*this);
 	}
 
 	idx_t cardinality;
@@ -755,17 +763,17 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(generate_series);
 }
 
-void BuiltinFunctions::RegisterTableFunctions() {
-	GlobTableFunction::RegisterFunction(*this);
-	RangeTableFunction::RegisterFunction(*this);
-	RepeatTableFunction::RegisterFunction(*this);
-	SummaryTableFunction::RegisterFunction(*this);
-	UnnestTableFunction::RegisterFunction(*this);
-	RepeatRowTableFunction::RegisterFunction(*this);
-	CSVSnifferFunction::RegisterFunction(*this);
-	ReadBlobFunction::RegisterFunction(*this);
-	ReadTextFunction::RegisterFunction(*this);
-	QueryTableFunction::RegisterFunction(*this);
+void RegisterTableFunctions(BuiltinFunctions &builtins) {
+	GlobTableFunction::RegisterFunction(builtins);
+	RangeTableFunction::RegisterFunction(builtins);
+	RepeatTableFunction::RegisterFunction(builtins);
+	SummaryTableFunction::RegisterFunction(builtins);
+	UnnestTableFunction::RegisterFunction(builtins);
+	RepeatRowTableFunction::RegisterFunction(builtins);
+	CSVSnifferFunction::RegisterFunction(builtins);
+	ReadBlobFunction::RegisterFunction(builtins);
+	ReadTextFunction::RegisterFunction(builtins);
+	QueryTableFunction::RegisterFunction(builtins);
 }
 
 } // namespace duckdb

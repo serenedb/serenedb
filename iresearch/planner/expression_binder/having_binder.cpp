@@ -2,6 +2,7 @@
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
@@ -18,37 +19,23 @@ HavingBinder::HavingBinder(Binder &binder, ClientContext &context, BoundSelectNo
 	target_type = LogicalType(LogicalTypeId::BOOLEAN);
 }
 
-BindResult HavingBinder::BindLambdaReference(LambdaRefExpression &expr, idx_t depth) {
-	D_ASSERT(lambda_bindings && expr.LambdaIndex() < lambda_bindings->size());
-	auto &lambda_ref = expr.Cast<LambdaRefExpression>();
-	return (*lambda_bindings)[expr.LambdaIndex()].Bind(lambda_ref, depth);
-}
-
 BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	// Keep the original column name to return a meaningful error message.
 	auto col_ref = expr_ptr->Cast<ColumnRefExpression>();
 	const auto &column_name = col_ref.GetColumnName();
 
+	if (auto parameter = ColumnQualifier(binder, lambda_bindings).LambdaParameter(col_ref)) {
+		return BindExpression(parameter, depth);
+	}
 	auto &names = col_ref.ColumnNames();
 	if (binder.macro_binding && col_ref.IsQualified() && names[names.size() - 2] == binder.macro_binding->GetAlias()) {
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}
-	if (!col_ref.IsQualified()) {
-		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
-		if (lambda_ref) {
-			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
-		}
-		// column was not found - check if it is a SQL value function
-		auto value_function = GetSQLValueFunction(col_ref.GetColumnName());
-		if (value_function) {
-			return BindExpression(value_function, depth);
-		}
-	}
 
 	// Bind the alias.
 	BindResult alias_result;
-	auto found_alias = column_alias_binder.BindAlias(*this, expr_ptr, depth, root_expression, alias_result);
+	auto found_alias = !binder.KnowsFurtherOut(col_ref) &&
+	                   column_alias_binder.BindAlias(*this, expr_ptr, depth, root_expression, alias_result);
 	if (found_alias) {
 		if (depth > 0) {
 			throw BinderException("Having clause cannot reference alias %s in correlated subquery", column_name);
@@ -62,7 +49,12 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 		    ExceptionType::BINDER,
 		    absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
 		                 " must appear in the GROUP BY clause or be used in an aggregate function"));
-		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
+		auto result =
+		    BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
+		if (auto keyword = KeywordFunction(col_ref); keyword && result.HasError()) {
+			return BindExpression(keyword, depth);
+		}
+		return result;
 	}
 
 	if (depth > 0) {

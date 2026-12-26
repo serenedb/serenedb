@@ -233,7 +233,7 @@ bool CompressedMaterialization::CompressOrderedDistinct(std::unique_ptr<LogicalO
 			replacer.VisitExpression(&child);
 			if (IsSortKey(*child)) {
 				child =
-				    binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key",
+				    binder.BindScalarFunction("create_sort_key",
 				                              std::move(child->Cast<BoundFunctionExpression>().GetChildrenMutable()));
 			}
 			types.push_back(child->GetReturnType());

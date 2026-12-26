@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 #include "iresearch/planner/expression/list.hpp"
@@ -24,7 +23,6 @@ namespace duckdb {
 
 class LogicalOperator;
 class Optimizer;
-struct BoundParameterData;
 
 class CTEInlining {
 public:
@@ -58,7 +56,6 @@ private:
 	//! The optimizer
 	Optimizer &optimizer;
 
-	optional_ptr<bound_parameter_map_t> parameter_data;
 	std::vector<CTEScan> scans;
 	absl::flat_hash_map<const LogicalOperator *, idx_t> scan_index;
 	absl::flat_hash_map<TableIndex, std::vector<idx_t>> cte_scans;

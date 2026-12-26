@@ -1409,12 +1409,13 @@ std::unique_ptr<Expression> Binder::PlanSubquery(BoundSubqueryExpression &expr, 
 
 	// now we actually flatten the subquery
 	auto plan = std::move(subquery_root);
-	if (ModifiesData(*plan) && (expr.IsCorrelated() || !ReturnsOneRow(*root))) {
+	const bool is_once = !expr.IsCorrelated() && ReturnsOneRow(*root);
+	if (ModifiesData(*plan) && !is_once) {
 		throw BinderException("A function whose body modifies data cannot be called for each row of a query");
 	}
 
 	std::unique_ptr<Expression> result_expression;
-	if (!expr.IsCorrelated() && !(expr.IsPerCall() && plan->HasVolatileExpressions())) {
+	if (is_once || (!expr.IsCorrelated() && !(expr.IsPerCall() && plan->HasVolatileExpressions()))) {
 		result_expression = PlanUncorrelatedSubquery(*this, expr, root, std::move(plan));
 	} else {
 		result_expression = PlanCorrelatedSubquery(*this, expr, root, std::move(plan));

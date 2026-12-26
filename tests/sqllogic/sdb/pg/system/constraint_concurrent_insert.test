@@ -16,22 +16,43 @@ statement ok
 ALTER TABLE cci ALTER COLUMN b SET NOT NULL
 
 
+# The writer is not refused while the ALTER's transaction is open. Whoever commits
+# second checks the rows, and here that is the ALTER.
 connection s2
-statement error
+statement ok
 INSERT INTO cci VALUES (2, NULL)
+
+
+connection s1
+statement error
+COMMIT
 ----
-db error: ERROR: table "cci" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: column "b" of relation "cci" contains null values
+
+
+connection s2
+statement ok
+DELETE FROM cci WHERE b IS NULL
 
 
 connection s1
 statement ok
-COMMIT
+BEGIN
+
+
+connection s1
+statement ok
+ALTER TABLE cci ALTER COLUMN b SET NOT NULL
 
 
 connection s2
 statement ok
 INSERT INTO cci VALUES (2, 2)
+
+
+connection s1
+statement ok
+COMMIT
 
 
 connection s2
@@ -58,19 +79,50 @@ statement ok
 ALTER TABLE cci ADD CONSTRAINT cci_a_pos CHECK (a > 0)
 
 
+# The rows of a transaction from before the CHECK are checked at its COMMIT.
+connection s1
+statement ok
+COMMIT
+
+
+connection s2
+query
+SELECT a, b FROM cci ORDER BY a
+----
+a	b
+1	1
+2	2
+3	3
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+INSERT INTO cci VALUES (4, 400)
+
+
+connection s2
+statement ok
+ALTER TABLE cci ADD CONSTRAINT cci_b_small CHECK (b < 100)
+
+
 connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: table "cci" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: new row for relation "cci" violates check constraint "cci_b_small"
 
 
 connection s2
 statement error
 INSERT INTO cci VALUES (-1, 4)
 ----
-db error: ERROR: CHECK constraint failed on table "cci" with expression CHECK((a > 0))
+db error: ERROR: new row for relation "cci" violates check constraint "cci_a_pos"
+DETAIL: Failing row contains (-1, 4).
 
 
 connection s2

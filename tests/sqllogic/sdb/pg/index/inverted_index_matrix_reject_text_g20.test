@@ -49,8 +49,7 @@ CREATE TEXT SEARCH DICTIONARY any_text_dict AS
 #
 # kw_dict / ng_dict / any_text_dict are already declared near the top of this
 # file -- not redeclared. No rows are inserted: every cell is a CREATE INDEX
-# alone, so rocksdb-incompatible types (BIT, ENUM) sit safely in a regular
-# table without ever reaching the storage path.
+# alone.
 # ============================================================================
 
 statement ok
@@ -107,7 +106,7 @@ db error: ERROR: Column 'list_u' uses a tokenizer; must be VARCHAR, BLOB, or a L
 
 
 # (e) kw_dict on LIST<GEOMETRY('OGC:CRS84')>: explicit child-GEOMETRY guard
-#     in term_dict::Validate fires regardless of CRS.
+#     fires regardless of CRS.
 statement error
 CREATE INDEX g20_kw_lg ON g20_t USING inverted(pk, list_g kw_dict);
 ----
@@ -156,9 +155,8 @@ CREATE INDEX g20_kw_expr_n ON g20_t USING inverted(pk, (n + 1) kw_dict);
 db error: ERROR: Column '(n + 1)' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got INTEGER)
 
 
-# (l) kw_dict on GEOMETRY('OGC:CRS84') expression source: term_dict accepts
-#     (String, non-empty opclass), ValidateColumn rejects. The
-#     DuckDB parser normalizes the single-identifier paren `(g)` to a bare
+# (l) kw_dict on GEOMETRY('OGC:CRS84') expression source: indexable, but not
+#     text. The parser normalizes the single-identifier paren `(g)` to a bare
 #     column reference, so the error label collapses to 'g'.
 statement error
 CREATE INDEX g20_kw_expr_g ON g20_t USING inverted(pk, (g) kw_dict);

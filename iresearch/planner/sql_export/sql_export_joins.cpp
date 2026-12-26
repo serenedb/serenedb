@@ -183,8 +183,8 @@ static LogicalPlanSQLExportResult ExportJoin(LogicalOperator &op, LogicalPlanSQL
 			}
 		}
 	}
-	auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(context.GetClientContext(), children,
-	                                                                            {left_plain, right_plain});
+	auto expression_context =
+	    LogicalPlanSQLExportHelpers::CreateBindingContext(children, {left_plain, right_plain});
 	auto join = std::make_unique<JoinRef>();
 	optional_ptr<LogicalJoin> logical_join;
 	if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {

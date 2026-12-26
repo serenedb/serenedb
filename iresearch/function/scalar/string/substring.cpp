@@ -142,19 +142,6 @@ string_t SubstringUnicode(Vector& result, const string_t& input, int64_t offset,
 
   AssertInSupportedRange(input_size, offset, length);
 
-  if (offset > 0) {
-    // the result only depends on the first offset-1+max(length,0) code points;
-    // if those bytes are ASCII, code points and bytes coincide and we can slice
-    // directly
-    const auto needed =
-      std::min<int64_t>(UnsafeNumericCast<int64_t>(input_size),
-                        offset - 1 + std::max<int64_t>(length, 0));
-    if (irs::utf8_utils::IsAscii(input_data,
-                                 UnsafeNumericCast<idx_t>(needed))) {
-      return SubstringASCII(result, input, offset, length);
-    }
-  }
-
   if (length == 0) {
     return SubstringEmptyString(result);
   }
@@ -201,27 +188,14 @@ string_t SubstringUnicode(Vector& result, const string_t& input, int64_t offset,
       return SubstringEmptyString(result);
     }
   } else {
-    start_pos = DConstants::INVALID_INDEX;
-    end_pos = input_size;
-
     // we express start and end as unicode codepoints from the front
     start = std::max<int64_t>(0, start);
-
-    int64_t current_character = 0;
-    for (idx_t i = 0; i < input_size; i++) {
-      if (!irs::utf8_utils::IsContinuation(input_data[i])) {
-        if (current_character == start) {
-          start_pos = i;
-        } else if (current_character == end) {
-          end_pos = i;
-          break;
-        }
-        current_character++;
-      }
-    }
-    if (start_pos == DConstants::INVALID_INDEX || end == 0 || end <= start) {
+    if (end <= start) {
       return SubstringEmptyString(result);
     }
+    return string_t(SubstringCodePoints(input.AsView(),
+                                        UnsafeNumericCast<idx_t>(start),
+                                        UnsafeNumericCast<idx_t>(end - start)));
   }
   D_ASSERT(end_pos >= start_pos);
   // after we have found these, we can slice the substring

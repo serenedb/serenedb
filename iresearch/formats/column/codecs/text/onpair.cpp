@@ -96,24 +96,41 @@ FrameMeta TokenFrame(const FrameMeta& m, uint8_t bits) noexcept {
           static_cast<uint32_t>(uint64_t{stream} * 8 / bits)};
 }
 
+IRS_FORCE_INLINE void CheckTokens(uint64_t first, uint64_t count,
+                                  uint64_t limit) {
+  if (first + count > limit) [[unlikely]] {
+    ThrowCorrupted("text", "entry is inconsistent");
+  }
+}
+
+struct Tokens {
+  const uint8_t* stream;
+  uint64_t first;
+  uint64_t count;
+};
+
+IRS_FORCE_INLINE Tokens EntryTokens(const Table& table, ChainGroups& groups,
+                                    PackedReader& counts, const FrameMeta& m,
+                                    uint32_t f, uint32_t e, const char* data) {
+  const auto tokens = TokenFrame(m, table.Bits());
+  const auto first = groups.EntryOffset(counts, tokens, f, e);
+  const uint64_t count = counts.At(e);
+  CheckTokens(first, count, tokens.comp_len);
+  return {.stream = reinterpret_cast<const uint8_t*>(data) + m.comp_off,
+          .first = first,
+          .count = count};
+}
+
 template<typename Out>
 IRS_FORCE_INLINE std::string_view DecodeEntry(
   const Table& table, ChainGroups& groups, PackedReader& counts,
   const FrameMeta& m, uint32_t f, uint32_t e, const char* data, Out& out) {
-  const auto tokens = TokenFrame(m, table.Bits());
-  const auto first = groups.EntryOffset(counts, tokens, f, e);
-  const uint64_t count = counts.At(e);
-  if (first + count > tokens.comp_len) [[unlikely]] {
-    ThrowCorrupted("text", "entry is inconsistent");
-  }
+  const auto [stream, first, count] =
+    EntryTokens(table, groups, counts, m, f, e, data);
   const auto capacity = table.Capacity(count);
   auto* at = Reserve(out, capacity);
-  const auto n =
-    table.Decode(reinterpret_cast<const uint8_t*>(data) + m.comp_off, first,
-                 count, at, capacity);
-  if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
-    out.ShrinkHead(capacity - n);
-  }
+  const auto n = table.Decode(stream, first, count, at, capacity);
+  Release(out, capacity - n);
   return {at, n};
 }
 
@@ -121,6 +138,8 @@ struct Fetch;
 
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
+  static constexpr bool kStoredSizes = false;
+  static constexpr bool kPrefixedEntries = false;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
@@ -130,26 +149,35 @@ struct Scan : EntryScan {
     }
   }
 
-  template<typename Frames, typename Visit>
-  void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
+  template<typename Frames, typename Entry, typename Visit>
+  IRS_FORCE_INLINE void WalkTokens(Frames& s, uint32_t f, duckdb::idx_t i,
+                                   duckdb::idx_t end, Entry entry_at,
+                                   Visit&& visit) {
     const auto& m = s.frames[f];
     const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
       reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
-    const auto end = s.FrameEnd(f);
-    uint64_t token = 0;
+    groups.ForEach(s.length_reader, tokens, f, i, end, entry_at,
+                   [&](duckdb::idx_t i, uint64_t token, uint64_t count)
+                     IRS_FORCE_INLINE {
+                       CheckTokens(token, count, tokens.comp_len);
+                       visit(i, stream, token, count);
+                     });
+  }
+
+  template<typename Frames, typename Visit>
+  void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
+    const auto& m = s.frames[f];
     uint64_t off = 0;
-    for (auto e = m.first_entry; e < end; ++e) {
-      const uint64_t count = s.length_reader.At(e);
-      if (token + count > tokens.comp_len) [[unlikely]] {
-        ThrowCorrupted("text", "entry is inconsistent");
-      }
-      const auto n =
-        table.Decode(stream, token, count, out + off, m.raw_len - off);
-      visit(e, std::string_view{out + off, n});
-      off += n;
-      token += count;
-    }
+    WalkTokens(s, f, 0, s.FrameEnd(f) - m.first_entry, EntryRun{m.first_entry},
+               [&](duckdb::idx_t i, const uint8_t* stream, uint64_t token,
+                   uint64_t count) IRS_FORCE_INLINE {
+                 const auto n = table.Decode(stream, token, count, out + off,
+                                             m.raw_len - off);
+                 visit(m.first_entry + static_cast<uint32_t>(i),
+                       std::string_view{out + off, n});
+                 off += n;
+               });
     if (off != m.raw_len) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
@@ -173,6 +201,39 @@ struct Scan : EntryScan {
                        s.Data(), out);
   }
 
+  template<ColumnOutput O, typename Frames, typename Entry, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                    Entry entry_at, Visit&& visit) {
+    if constexpr (O == ColumnOutput::CharLength) {
+      table.CountChars();
+    }
+    WalkTokens(s, f, i, end, entry_at,
+               [&](duckdb::idx_t i, const uint8_t* stream, uint64_t token,
+                   uint64_t count) IRS_FORCE_INLINE {
+                 if constexpr (O == ColumnOutput::CharLength) {
+                   visit(i, table.DecodedChars(stream, token, count));
+                 } else {
+                   visit(i, table.DecodedSize(stream, token, count));
+                 }
+               });
+  }
+
+  template<typename Frames, typename Entry>
+  void FrameHeads(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                  Entry entry_at, SliceWriter& slices) {
+    WalkTokens(
+      s, f, i, end, entry_at,
+      [&](duckdb::idx_t i, const uint8_t* stream, uint64_t token,
+          uint64_t count) IRS_FORCE_INLINE {
+        slices.Cut(
+          i, s.frames[f].raw_len, [&](uint64_t bytes) IRS_FORCE_INLINE {
+            auto* out = Reserve(heads, bytes + table.Capacity(kHeadTokens));
+            return std::string_view{
+              out, table.DecodeHead(stream, token, count, out, bytes)};
+          });
+      });
+  }
+
   uint64_t HeapBytes() const noexcept {
     return entry_heap_bytes + table.Bytes();
   }
@@ -189,6 +250,18 @@ struct Fetch {
   uint64_t Walked() const noexcept { return walked; }
 
   uint64_t DecodedBytes() const noexcept { return 0; }
+
+  uint64_t ByteLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& counts,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+    if (groups.Empty()) {
+      Open(h, base);
+    }
+    const auto [stream, first, count] =
+      EntryTokens(table, groups, counts, f, lo, entry,
+                  reinterpret_cast<const char*>(base + h.off_data));
+    return table.DecodedSize(stream, first, count);
+  }
 
   void Emit(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
             PackedReader& counts, uint32_t lo, const FrameMeta& f,
@@ -327,9 +400,21 @@ bool Table::Open(std::string_view table) {
                                 std::memset(out + bytes.size(), 0, kMaxToken);
                                 return size;
                               });
+  _token_chars.clear();
   _count = count;
   _mask = static_cast<uint32_t>((uint64_t{1} << _bits) - 1);
   return true;
+}
+
+void Table::CountChars() {
+  if (!_token_chars.empty()) {
+    return;
+  }
+  _token_chars.resize(_count);
+  for (uint32_t t = 0; t < _count; ++t) {
+    _token_chars[t] = static_cast<uint8_t>(duckdb::Utf8CharacterCount(
+      _bytes.data() + (_tokens[t] & 0xFFFFFF), _tokens[t] >> 24));
+  }
 }
 
 void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
@@ -696,8 +781,8 @@ constinit const Codec kOnPairCodec =
   text::StringCodec<text::PlainScan<text::onpair::Scan>,
                     text::onpair::CompressionState<text::PlainRows>>();
 
-constinit const Codec kDictOnPairCodec =
-  text::StringCodec<text::DictionaryScan<text::onpair::Scan>,
-                    text::onpair::CompressionState<text::DictionaryRows>>();
+constinit const Codec kDictOnPairCodec = text::StringCodec<
+  text::DictionaryScan<text::Outputs<text::onpair::Scan, ColumnOutput::Values>>,
+  text::onpair::CompressionState<text::DictionaryRows>>();
 
 }  // namespace irs::codecs

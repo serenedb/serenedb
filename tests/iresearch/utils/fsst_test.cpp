@@ -190,6 +190,8 @@ void RoundTrip8(const std::vector<std::string>& values,
   std::vector<uint8_t> out(1 << 16);
   for (size_t i = 0; i < c.done; ++i) {
     const auto& want = rows.values[i];
+    ASSERT_EQ(irs::fsst::DecodedSize(decoder, c.starts[i], c.lengths[i]),
+              want.size());
     for (const size_t room : {want.size() + 64, c.lengths[i] * 8}) {
       const size_t size = irs::fsst::Decompress(decoder, c.starts[i],
                                                 c.lengths[i], out.data(), room);
@@ -307,6 +309,8 @@ TEST(fsst_test, a_dangling_escape_is_corrupt) {
     EXPECT_EQ(
       irs::fsst::DecompressPrefix(decoder, in.data(), at + 1, out.data(), 512),
       irs::fsst::kCorrupt);
+    EXPECT_EQ(irs::fsst::DecodedSize(decoder, in.data(), at + 1),
+              irs::fsst::kCorrupt);
     in[at] = 0;
   }
 }
@@ -459,6 +463,8 @@ void RoundTrip12(const std::vector<std::string>& values) {
   std::vector<uint8_t> out(1 << 16);
   for (size_t i = 0; i < c.done; ++i) {
     const auto& want = rows.values[i];
+    ASSERT_EQ(irs::fsst12::DecodedSize(*decoder, c.starts[i], c.lengths[i]),
+              want.size());
     for (const size_t room : {want.size() + 32, c.lengths[i] * 8}) {
       ASSERT_EQ(irs::fsst12::Decompress(*decoder, c.starts[i], c.lengths[i],
                                         out.data(), room),
@@ -555,6 +561,8 @@ TEST(fsst12_test, corrupt_codes_and_tables_are_rejected) {
   EXPECT_EQ(irs::fsst12::Decompress(*decoder, codes, 4, out, 4),
             irs::fsst12::kCorrupt);
   EXPECT_EQ(irs::fsst12::DecompressPrefix(*decoder, codes, 4, out, 40),
+            irs::fsst12::kCorrupt);
+  EXPECT_EQ(irs::fsst12::DecodedSize(*decoder, codes, 4),
             irs::fsst12::kCorrupt);
 }
 

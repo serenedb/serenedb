@@ -75,6 +75,9 @@ size_t CompressOne(const Encoder& encoder, const uint8_t* in, size_t length,
 
 uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept;
 
+size_t DecodedSize(const Decoder& decoder, const uint8_t* in,
+                   size_t in_size) noexcept;
+
 Decompressed DecompressStrings(const Decoder& decoder,
                                std::span<const uint8_t> in,
                                std::span<const uint32_t> sizes,

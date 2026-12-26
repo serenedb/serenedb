@@ -44,6 +44,8 @@ A row group whose values are all equal is stored as `constant` whatever the code
 
 Filters and expressions on a text column stored with a dictionary codec (`dict_fsst`, `dict_lz4`, `dict_zstd`) get cheaper the more its values repeat, and so do filters on a `UUID` column stored with `dict`.
 
+Queries that use only the lengths of a text column's values (`length`, `char_length`, `character_length`, `len`, `octet_length`, `strlen`, comparisons with `''`) or their first characters (`left`, `substring` from constant positions) take less time than reading the values. On a local disk, comparisons with `''` and the length tests that mean the same (any of these length functions compared as `= 0`, `<= 0`, `< 1`, `<> 0`, `> 0` or `>= 1`) read only the sizes of the values with every compressed text codec, and `octet_length`, `strlen` and the character lengths of ASCII-only values do so over `lz4`, `zstd`, `dict_lz4` and `dict_zstd` columns; `uncompressed` columns are read whole.
+
 Decompressed data stays in memory while there is room, so repeated scans and lookups can reuse it. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
 
 Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.

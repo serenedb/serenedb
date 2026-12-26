@@ -35,16 +35,14 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     l.full_scanners.resize(reader.size());
   }
   auto& slot = l.full_scanners[l.unit.seg];
-  if (slot && l.doc_cursor < slot->ScannedEnd()) {
-    slot.reset();
-  }
-  if (!slot) {
+  if (!slot || l.doc_cursor < slot->ScannedEnd()) {
     const auto& segment = reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads);
+      l.filter_states, g.Bind().share_payloads,
+      l.scanner ? l.scanner->ReadShare() : 0);
   }
   l.scanner = slot.get();
 }

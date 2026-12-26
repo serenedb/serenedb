@@ -25,6 +25,7 @@
 #include <array>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/formats/column/column_output.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter.hpp>
@@ -32,6 +33,7 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <map>
@@ -215,9 +217,22 @@ struct ViewSpec {
   std::optional<ViewFastPath> fast_path;
 };
 
+struct PushedOutput {
+  irs::ScanColumn output;
+  std::string expression;
+
+  bool operator==(const PushedOutput&) const = default;
+};
+
 struct ScanColumns {
   std::vector<ColumnId> ids;
   std::vector<duckdb::LogicalType> types;
+  irs::containers::FlatHashMap<duckdb::idx_t, PushedOutput> pushed;
+
+  irs::ScanColumn Output(duckdb::idx_t column) const {
+    const auto it = pushed.find(column);
+    return it != pushed.end() ? it->second.output : irs::ScanColumn{};
+  }
 };
 
 struct RelationSpec {
@@ -253,6 +268,10 @@ struct RelationSpec {
   }
   bool StoresExpression(ColumnId field) const noexcept {
     return !config->StoredExpression(field).empty();
+  }
+  bool Reads(ColumnId column) const noexcept {
+    return column > kMaxRealColumnIdValue ? StoresExpression(column)
+                                          : Stores(column);
   }
 };
 

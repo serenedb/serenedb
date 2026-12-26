@@ -123,19 +123,35 @@ constexpr DecompressionFunction kValidityDecompression{
   .fetch_rows = FetchRowsValidity,
 };
 
-template<typename T>
-T ValueOf(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
-          duckdb::Vector& result) {
-  if constexpr (kStored<T>) {
-    if (!bytes) {
-      return T{};
+duckdb::string_t StoredValue(const ColumnSegment& segment,
+                             const duckdb::BufferHandle* bytes) {
+  if (!bytes) {
+    return {};
+  }
+  return {duckdb::const_char_ptr_cast(bytes->Ptr()),
+          static_cast<uint32_t>(segment.size)};
+}
+
+template<typename V>
+V Owned(V value, duckdb::Vector& result) {
+  if constexpr (kStored<V>) {
+    if (!value.IsInlined()) {
+      return duckdb::StringVector::CopyBlob(result, value);
     }
-    const T value{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                  static_cast<uint32_t>(segment.size)};
-    return value.IsInlined() ? value
-                             : duckdb::StringVector::CopyBlob(result, value);
+  }
+  return value;
+}
+
+template<typename T, typename F>
+void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
+               duckdb::Vector& result, F&& f) {
+  if constexpr (kStored<T>) {
+    Resolve(segment.column.Output(), [&]<ColumnOutput O>() {
+      f(Owned(OutputOf<O>(StoredValue(segment, bytes), segment.column.Args()),
+              result));
+    });
   } else {
-    return duckdb::NumericStats::GetMinUnsafe<T>(segment.stats);
+    f(duckdb::NumericStats::GetMinUnsafe<T>(segment.stats));
   }
 }
 
@@ -153,15 +169,16 @@ void Scan(const ColumnSegment& segment, ColumnScanState& state,
       return;
     }
   }
-  const auto value = ValueOf<T>(segment, Bytes(state), result);
-  auto* data = duckdb::FlatVector::GetDataMutable<T>(result);
-  if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-    std::fill_n(data + result_offset, scan_count, value);
-    return;
-  }
-  data[0] = value;
-  result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-  duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
+  WithValue<T>(segment, Bytes(state), result, [&](auto value) {
+    auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+    if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
+      std::fill_n(data + result_offset, scan_count, value);
+      return;
+    }
+    data[0] = value;
+    result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+    duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
+  });
 }
 
 template<typename T>
@@ -186,13 +203,14 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       return;
     }
   }
-  const auto value = ValueOf<T>(
+  WithValue<T>(
     segment, segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment),
-    result);
-  auto* data = duckdb::FlatVector::GetDataMutable<T>(result);
-  for (idx_t i = 0; i < count; ++i) {
-    data[result_offset + result_sel.get_index(i)] = value;
-  }
+    result, [&](auto value) {
+      auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+      for (idx_t i = 0; i < count; ++i) {
+        data[result_offset + result_sel.get_index(i)] = value;
+      }
+    });
 }
 
 template<typename T>
@@ -334,6 +352,7 @@ constexpr Codec kCodec{
   .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
+  .outputs = TablesOf([]<ColumnOutput>() { return &kDecompression<T>; }),
 };
 
 }  // namespace

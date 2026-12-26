@@ -23,6 +23,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -99,6 +100,14 @@ void ReadContext::ResetFile(const duckdb::InputFile* file) {
   _in = file ? duckdb::InputFileReader{*file} : duckdb::InputFileReader{};
   _mapping = file ? file->Mapping().get() : nullptr;
   _sizes.clear();
+}
+
+duckdb::Vector ReadContext::Strings() {
+  if (!_strings) {
+    _strings.emplace(duckdb::Allocator::DefaultAllocator(),
+                     duckdb::LogicalType::BLOB);
+  }
+  return duckdb::Vector{*_strings};
 }
 
 duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,

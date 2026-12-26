@@ -1,0 +1,405 @@
+statement ok
+CREATE TABLE ssp (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  o TEXT USING COMPRESSION dict_onpair,
+  l TEXT USING COMPRESSION dict_lz4,
+  z TEXT USING COMPRESSION dict_zstd,
+  p TEXT USING COMPRESSION fsst,
+  un TEXT USING COMPRESSION uncompressed,
+  a TEXT USING COMPRESSION dict_fsst,
+  c TEXT
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp
+SELECT i, v, v, v, v, v, v, w, 'константа-🦆'
+FROM (
+  SELECT i,
+         CASE WHEN i % 17 = 0 OR i BETWEEN 4096 AND 6143 THEN NULL
+              WHEN i % 19 = 0 THEN ''
+              WHEN i % 5 = 0 THEN 'ab'
+              WHEN i % 3 = 0 THEN 'https://пример.рф/путь/' || lpad((i / 7)::TEXT, 5, '0') || repeat('🦆', i % 4) || repeat('ё', i % 6)
+              ELSE 'https://example.com/path/' || lpad((i / 11)::TEXT, 5, '0') || repeat('z', i % 29) END AS v,
+         CASE WHEN i % 23 = 0 THEN NULL
+              ELSE 'https://example.com/a/' || lpad((i % 997)::TEXT, 4, '0') || repeat('/x', i % 9) END AS w
+  FROM range(30000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), substring(p, 3, 4), substr(o, 2, 7), left(c, 3) FROM ssp;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 3, 4), substr(o, 2, 7), \\"left\\"(c, 3)"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, -2), substring(p, 0, 3), substring(o, -4, 2), left(l, i), substring(z, 2) FROM ssp;
+----
+QUERY PLAN
+PROJECTION (est=30000) Projections: "\\"left\\"(d, -2), \\"substring\\"(p, 0, 3), \\"substring\\"(o, -4, 2), \\"left\\"(l, CAST(i AS BIGINT)), \\"substring\\"(z, 2)"
+  IRESEARCH_SCAN (est=30000) Table: ssp; Projections: d, p, o, l, i, z
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 3), left(d, 4) FROM ssp;
+----
+QUERY PLAN
+PROJECTION (est=30000) Projections: "\\"left\\"(d, 3), \\"left\\"(d, 4)"
+  IRESEARCH_SCAN (est=30000) Table: ssp; Projections: d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), d IS NULL, substring(p, 2, 3), p IS NOT NULL FROM ssp;
+----
+QUERY PLAN
+PROJECTION (est=30000) Projections: "\\"left\\"(d, 5), (d IS NULL), \\"substring\\"(p, 2, 3), (p IS NOT NULL)"
+  IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3)"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(n) FROM (SELECT row_number() OVER (PARTITION BY left(d, 9) ORDER BY i) AS n FROM ssp);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+  PROJECTION (est=30000) Projections: n
+    WINDOW (est=30000) Projections: "row_number() OVER (PARTITION BY \\"left\\"(d, 9) ORDER BY i ASC NULLS LAST)"
+      IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 9), i"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ssp a JOIN ssp b ON left(a.d, 9) = substring(b.p, 1, 9);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=30000) Join Type: INNER; Conditions: "\\"left\\"(d, 9) = \\"substring\\"(p, 1, 9)"
+    IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 9)"
+    IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"substring\\"(p, 1, 9)"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), substring(p, 2, 3), left(o, 2) FROM ssp WHERE d <> '' AND p <> '' AND o LIKE 'h%';
+----
+QUERY PLAN
+PROJECTION (est=6000) Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3), \\"left\\"(o, 2)"
+  IRESEARCH_SCAN (est=6000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3), o"; Column Filter: (d != ''), (p != ''), ((o >= 'h') AND constant_or_null(true, o, 'i'))
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 5) AS d, d IS NULL AS dn, substring(p, 2, 3) AS p, p IS NOT NULL AS pn FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 5) OR k.dn <> (s.d IS NULL)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 2, 3) OR k.pn <> (s.p IS NOT NULL);
+----
+mismatches
+0
+
+
+statement error
+SELECT substring(d, 4294967296, 0) FROM ssp WHERE i = 1;
+----
+db error: ERROR: Substring offset outside of supported range (> 4294967295)
+
+
+statement error
+SELECT left(d, 4294967296) FROM ssp WHERE i = 1;
+----
+db error: ERROR: Substring length outside of supported range (> 4294967295)
+
+
+query
+SELECT substring(d, 4294967295, 0) AS empty, substring(d, 1, 4294967295) = d AS whole FROM ssp WHERE i = 1;
+----
+empty	whole
+(empty)	t
+
+
+query
+SELECT left(d, 3) AS three, left(d, 4) AS four, count(*) FROM ssp WHERE i < 40 GROUP BY 1, 2 ORDER BY 1 NULLS FIRST, 2;
+----
+three	four	count
+NULL	NULL	3
+(empty)	(empty)	2
+ab	ab	7
+htt	http	28
+
+
+statement ok
+PREPARE ssp_slice(INT) AS SELECT max(left(d, $1)) AS slice, sum(length(o)) AS chars FROM ssp WHERE length(p) > $1;
+
+
+query
+EXECUTE ssp_slice(5);
+----
+slice	chars
+https	790755
+
+
+query
+EXECUTE ssp_slice(35);
+----
+slice	chars
+https://example.com/path/02727zzzzz	494993
+
+
+query
+EXECUTE ssp_slice(5);
+----
+slice	chars
+https	790755
+
+
+statement ok
+DEALLOCATE ssp_slice;
+
+
+query
+SELECT (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(a, 26) AS k, count(*) AS c FROM ssp GROUP BY 1))
+     = (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(a || '', 26) AS k, count(*) AS c FROM ssp GROUP BY 1)) AS ascii_groups,
+       (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(d, 25) AS k, count(*) AS c FROM ssp GROUP BY 1))
+     = (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(d || '', 25) AS k, count(*) AS c FROM ssp GROUP BY 1)) AS groups;
+----
+ascii_groups	groups
+t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, left(d, 7), substring(p, 2, 3) FROM ssp ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=30000) Table: ssp; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: ssp; Projections: "\\"left\\"(d, 7), \\"substring\\"(p, 2, 3)"
+
+
+query
+SELECT i, left(d, 7), substring(p, 2, 3), left(un, 9), left(c, 2) FROM ssp ORDER BY i DESC LIMIT 4;
+----
+i	left	substring	left	left
+29999	https:/	ttp	https://e	ко
+29998	https:/	ttp	https://e	ко
+29997	https:/	ttp	https://п	ко
+29996	https:/	ttp	https://e	ко
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ssp_words AS split_text(case := 'lower') WITH (frequency)
+
+
+statement ok
+CREATE INDEX ssp_idx ON ssp USING inverted (i, a ssp_words) INCLUDE (d, p)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 26), substring(p, 9, 7) FROM ssp_idx WHERE a @@ '0007';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=6000) Index: ssp_idx; Lookup: search; Projections: "\\"left\\"(d, 26), \\"substring\\"(p, 9, 7)"
+  Index Filter:
+    Term {Field: a(string); Value: 0007}
+
+
+query
+SELECT (SELECT md5(string_agg(left(d, 26) || substring(p, 9, 7), ',' ORDER BY i)) FROM ssp_idx WHERE a @@ '0007')
+     = (SELECT md5(string_agg(left(d || '', 26) || substring(p || '', 9, 7), ',' ORDER BY i)) FROM ssp WHERE a LIKE '%/0007%') AS search_slices,
+       (SELECT md5(string_agg(left(d, 26), ',' ORDER BY i)) FROM ssp_idx WHERE a @@ '0007' AND d LIKE '%example%')
+     = (SELECT md5(string_agg(left(d || '', 26), ',' ORDER BY i)) FROM ssp WHERE a LIKE '%/0007%' AND d || '' LIKE '%example%') AS search_filtered;
+----
+search_slices	search_filtered
+t	t
+
+
+statement ok
+CREATE TABLE ssp_live (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  p TEXT USING COMPRESSION fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_live
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i % 11 = 0 THEN NULL
+              WHEN i % 7 = 0 THEN ''
+              WHEN i % 3 = 0 THEN 'значение-' || (i % 40) || repeat('ё', i % 9)
+              ELSE 'value-' || (i % 50) || repeat('x', i % 17) END AS v
+  FROM range(6000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_live;
+
+
+statement ok
+UPDATE ssp_live SET d = 'обновлено-' || i || repeat('ж', i % 5), p = NULL WHERE i % 5 = 0;
+
+
+statement ok
+ALTER TABLE ssp_live ADD COLUMN n TEXT;
+
+
+statement ok
+UPDATE ssp_live SET n = repeat('ё', i % 4) || 'добавлено-' || i WHERE i % 3 = 0;
+
+
+statement ok
+INSERT INTO ssp_live
+SELECT i, 'горячая-' || i || repeat('ш', i % 7), repeat('h', i % 19), CASE WHEN i % 2 = 0 THEN 'n-' || i END
+FROM range(6000, 7000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, left(d, 8), substring(p, 2, 5), left(n, 6) FROM ssp_live ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=7000) Table: ssp_live; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: ssp_live; Projections: "\\"left\\"(d, 8), \\"substring\\"(p, 2, 5), \\"left\\"(n, 6)"
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 8) AS d, substring(p, 2, 5) AS p, left(n, 6) AS n FROM ssp_live) k
+JOIN ssp_live s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 8)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 2, 5)
+   OR k.n IS DISTINCT FROM left(s.n || '', 6);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 8) AS d, substring(p, 2, 5) AS p, left(n, 6) AS n FROM ssp_live ORDER BY i DESC LIMIT 1200) k
+JOIN ssp_live s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 8)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 2, 5)
+   OR k.n IS DISTINCT FROM left(s.n || '', 6);
+----
+mismatches
+0
+
+
+query
+SELECT (SELECT md5(string_agg(left(d, 12), ',' ORDER BY i)) FROM ssp_live WHERE d <> '')
+     = (SELECT md5(string_agg(left(d || '', 12), ',' ORDER BY i)) FROM ssp_live WHERE d || '' <> '') AS patched_filtered,
+       (SELECT md5(string_agg(substring(p, 3, 4), ',' ORDER BY i)) FROM ssp_live WHERE octet_length(p) > 3)
+     = (SELECT md5(string_agg(substring(p || '', 3, 4), ',' ORDER BY i)) FROM ssp_live WHERE octet_length(p || '') > 3) AS hot_filtered,
+       (SELECT md5(string_agg(left(n, 5), ',' ORDER BY i)) FROM ssp_live WHERE n <> '')
+     = (SELECT md5(string_agg(left(n || '', 5), ',' ORDER BY i)) FROM ssp_live WHERE n || '' <> '') AS added_filtered,
+       (SELECT md5(string_agg(left(d, 12), ',' ORDER BY i)) FROM ssp_live WHERE i % 97 = 5)
+     = (SELECT md5(string_agg(left(d || '', 12), ',' ORDER BY i)) FROM ssp_live WHERE i % 97 = 5) AS scattered;
+----
+patched_filtered	hot_filtered	added_filtered	scattered
+t	t	t	t
+
+
+statement ok
+CREATE TABLE ssp_tail (
+  i INT,
+  p TEXT USING COMPRESSION fsst,
+  d TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_tail
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i < 5000 AND i % 7 = 0 THEN ''
+              ELSE 'v' || lpad(i::TEXT, 7, '0') || repeat('x', i % 13) END AS v
+  FROM range(300000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_tail;
+
+
+statement ok
+UPDATE ssp_tail SET d = d || '' WHERE i % 1000 = 1;
+
+
+query
+SELECT (SELECT min(left(p, 3)) FROM ssp_tail WHERE p <> '') AS plain,
+       (SELECT min(left(d, 3)) FROM ssp_tail WHERE d <> '') AS patched,
+       (SELECT min(substring(d, 2, 3)) FROM ssp_tail WHERE d <> '') AS patched_substring;
+----
+plain	patched	patched_substring
+v00	v00	000
+
+
+query
+SELECT (SELECT sum(octet_length(p)) FROM ssp_tail WHERE p LIKE 'v%') AS plain,
+       (SELECT sum(octet_length(d)) FROM ssp_tail WHERE d LIKE 'v%') AS patched,
+       (SELECT max(left(p, 3)) FROM ssp_tail WHERE p LIKE 'v%') AS plain_left,
+       (SELECT max(left(p, 3)) FROM ssp_tail WHERE p <> '') AS plain_nonempty,
+       (SELECT max(left(d, 3)) FROM ssp_tail WHERE d <> '') AS patched_nonempty;
+----
+plain	patched	plain_left	plain_nonempty	patched_nonempty
+4189984	4189984	v02	v02	v02
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE ssp_deferred (
+  i INT,
+  p TEXT USING COMPRESSION fsst,
+  d TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_deferred
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i < 1000 AND i % 7 = 0 THEN ''
+              ELSE 'v' || lpad(i::TEXT, 7, '0') || repeat(md5(i::TEXT), 6) END AS v
+  FROM range(20000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_deferred;
+
+
+statement ok
+RESET threads;
+
+
+query
+SELECT (SELECT max(left(p, 3)) FROM ssp_deferred WHERE p <> 'abc') AS plain_left,
+       (SELECT max(left(d, 3)) FROM ssp_deferred WHERE d <> 'abc') AS dict_left,
+       (SELECT max(left(p, 3)) FROM ssp_deferred WHERE p <> '') AS plain_nonempty,
+       (SELECT max(left(p, 3)) FROM ssp_deferred WHERE octet_length(p) > 5) AS plain_by_length;
+----
+plain_left	dict_left	plain_nonempty	plain_by_length
+v00	v00	v00	v00
+
+
+query
+SELECT (SELECT sum(octet_length(p)) FROM ssp_deferred WHERE p <> 'abc') AS plain_bytes,
+       (SELECT sum(length(d)) FROM ssp_deferred WHERE d <> 'abc') AS dict_chars,
+       (SELECT sum(length(p)) FROM ssp_deferred WHERE octet_length(p) > 5) AS plain_chars_by_bytes;
+----
+plain_bytes	dict_chars	plain_chars_by_bytes
+3971400	3971400	3971400

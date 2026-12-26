@@ -538,23 +538,25 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   irs::codecs::SharedScanState slot;
   first_segment->shared_state = &slot;
   second_segment->shared_state = &slot;
-  irs::codecs::ColumnScanState first_state;
-  first_state.scan_state = first_segment->function.init_scan(*first_segment);
+  const auto rows =
+    std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
+  const auto scan = [&](const irs::codecs::ColumnSegment& segment) {
+    irs::codecs::ColumnScanState state;
+    state.scan_state = segment.function.init_scan(segment);
+    duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+    segment.function.scan(segment, state, rows, out, 0,
+                          duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    for (duckdb::idx_t k = 0; k < rows; ++k) {
+      ExpectRow(out, k, k, value);
+    }
+  };
+  scan(*first_segment);
   ASSERT_EQ(slot.cache_id, first_segment->cache_slot.cache_id);
   const auto first_table = slot.decoded;
   ASSERT_TRUE(first_table);
-  irs::codecs::ColumnScanState second_state;
-  second_state.scan_state = second_segment->function.init_scan(*second_segment);
+  scan(*second_segment);
   EXPECT_EQ(slot.cache_id, second_segment->cache_slot.cache_id);
   EXPECT_NE(slot.decoded, first_table);
-  const auto rows =
-    std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
-  duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-  second_segment->function.scan(*second_segment, second_state, rows, out, 0,
-                                duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-  for (duckdb::idx_t k = 0; k < rows; ++k) {
-    ExpectRow(out, k, k, value);
-  }
 }
 
 TEST(FsstEncoderTest, BatchesEncodeLikeSingleStrings) {
@@ -3225,6 +3227,77 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
   }
 }
 
+TEST_F(ColCodecsTest, LengthFiltersSkipBlocksByTheirStatistics) {
+  duckdb::Connection con;
+  std::vector<duckdb::BaseStatistics> blocks;
+  blocks.push_back(
+    duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR));
+  blocks.back().Set(duckdb::StatsInfo::CANNOT_HAVE_VALID_VALUES);
+  blocks.push_back(
+    duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR));
+  const std::vector<duckdb::Value> contents[] = {
+    {""},
+    {"", "abc"},
+    {"abc", "abcdef"},
+    {"ёж", "привет", "abcdefgh"},
+    {"abc", duckdb::Value{duckdb::LogicalType::VARCHAR}},
+  };
+  for (const auto& values : contents) {
+    blocks.push_back(duckdb::BaseStatistics::FromConstant(values.front()));
+    for (const auto& value : values) {
+      blocks.back().Merge(duckdb::BaseStatistics::FromConstant(value));
+    }
+  }
+  const duckdb::ScalarFunctionSet sets[] = {
+    duckdb::OctetLengthFun::GetFunctions(), duckdb::LengthFun::GetFunctions()};
+  for (const auto& functions : sets) {
+    auto set = functions;
+    auto fn =
+      *set.GetFunctionByArguments(*con.context, {duckdb::LogicalType::VARCHAR});
+    fn.SetName(set.name);
+    for (const auto comparison :
+         {duckdb::ExpressionType::COMPARE_EQUAL,
+          duckdb::ExpressionType::COMPARE_NOTEQUAL,
+          duckdb::ExpressionType::COMPARE_LESSTHAN,
+          duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO,
+          duckdb::ExpressionType::COMPARE_GREATERTHAN,
+          duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO}) {
+      for (const int64_t constant : {0, 1, 2, 3, 6, 8, 12, 13}) {
+        for (const bool flipped : {false, true}) {
+          SCOPED_TRACE(testing::Message()
+                       << set.name.GetIdentifierName() << " "
+                       << duckdb::ExpressionTypeToString(comparison) << " "
+                       << constant << (flipped ? " flipped" : ""));
+          std::vector<std::unique_ptr<duckdb::Expression>> children;
+          children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
+            duckdb::LogicalType::VARCHAR, 0));
+          std::unique_ptr<duckdb::Expression> left =
+            std::make_unique<duckdb::BoundFunctionExpression>(
+              duckdb::BoundScalarFunction(fn), std::move(children), nullptr);
+          std::unique_ptr<duckdb::Expression> right =
+            std::make_unique<duckdb::BoundConstantExpression>(
+              duckdb::Value::BIGINT(constant));
+          if (flipped) {
+            std::swap(left, right);
+          }
+          const duckdb::ExpressionFilter filter{
+            duckdb::BoundComparisonExpression::Create(
+              comparison, std::move(left), std::move(right))};
+          const auto state =
+            duckdb::TableFilterState::Initialize(*con.context, filter);
+          for (size_t i = 0; i < blocks.size(); ++i) {
+            EXPECT_EQ(filter.CheckStatistics(blocks[i], *state),
+                      filter.CheckStatistics(*con.context, blocks[i]))
+              << "block " << i;
+          }
+          EXPECT_EQ(filter.CheckStatistics(blocks.front(), *state),
+                    duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE);
+        }
+      }
+    }
+  }
+}
+
 TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
   constexpr uint64_t kRows = 9 * STANDARD_VECTOR_SIZE + 100;
   const Value value = [](uint64_t g) -> std::optional<std::string> {
@@ -4364,6 +4437,8 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
        h.entry_count = h.row_count + 2;
      },
      "Corrupted text segment: header is inconsistent"},
+    {"no_entries", [](irs::codecs::Header& h) { h.entry_count = 0; },
+     "Corrupted text segment: header is inconsistent"},
     {"raw_bytes",
      [](irs::codecs::Header& h) { h.raw_bytes = uint64_t{1} << 46; },
      "Corrupted text segment: frame table is inconsistent"},
@@ -4381,6 +4456,9 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
      "Corrupted text segment: header is inconsistent", COMPRESSION_DICT_FSST},
   };
   const Value values = [](uint64_t g) -> std::optional<std::string> {
+    if (g % 64 == 63) {
+      return std::nullopt;
+    }
     return "value-" + std::to_string((g * 0x9E3779B97F4A7C15ULL >> 40) % 1000);
   };
   for (const auto& c : cases) {

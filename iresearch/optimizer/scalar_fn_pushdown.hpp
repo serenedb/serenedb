@@ -15,21 +15,28 @@
 
 namespace duckdb {
 
-/**
- * Collect fn(col) expressions i.e. expressions where a single function (not
- * a function chain) wraps a single bound column. If "col" is used without
- * function application in "plan", record in "analyses.conflicts"
- */
 struct ScalarFnCollect final : LogicalOperatorVisitor {
+  static constexpr bool CASTS = false;
+
   Analyses& analyses;
   const Projections& projections;
+  optional_ptr<const LogicalOperator> reader;
+  bool some_rows = false;
 
   ScalarFnCollect(Analyses& analyses, const Projections& projections);
   void VisitOperator(LogicalOperator& op) override;
   std::unique_ptr<Expression> VisitReplace(
+    BoundCaseExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
+    BoundConjunctionExpression& expr,
+    std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundOperatorExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression>* ptr);
 };
 
 /*
@@ -42,6 +49,7 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
   const Projections& projections;
 
   ScalarFnReplace(Analyses& analyses, const Projections& aliases);
+  void VisitOperator(LogicalOperator& op) override;
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(

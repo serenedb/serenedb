@@ -342,6 +342,10 @@ class BaseTableFunction {
       function{function} {}
 
   bool operator==(const BaseTableFunction&) const = default;
+  bool TakesPushedCasts() const noexcept {
+    return projection_expression_pushdown != nullptr &&
+           projection_cast_pushdown;
+  }
 
   table_function_bind_t bind = nullptr;
   table_function_bind_replace_t bind_replace = nullptr;
@@ -393,6 +397,8 @@ class BaseTableFunction {
   bool late_materialization = false;
   bool multi_column_filter_pushdown = false;
   bool ordered_filter_pushdown = false;
+  bool projection_cast_pushdown = true;
+  bool projection_pushdown_keeps_filters = false;
   TableFunctionReturnType return_type =
     TableFunctionReturnType::TABLE_RETURNING_FUNCTION;
   StatementReturnType call_return_type = StatementReturnType::QUERY_RESULT;

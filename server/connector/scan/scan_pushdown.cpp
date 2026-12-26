@@ -161,10 +161,32 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   if (col_id == kInvertedIndexScoreId) {
     return true;
   }
-  if (col_id > kMaxRealColumnIdValue) {
-    return bind.relation.StoresExpression(col_id);
+  return bind.relation.Reads(col_id);
+}
+
+bool IResearchPushdownProjectionExpression(
+  duckdb::ClientContext&,
+  const duckdb::TableFunctionProjectionExpressionInput& input) {
+  auto& bind = input.get.bind_data->Cast<ScanBindData>();
+  if (bind.ts_dict.Active() || bind.IsViewBacked()) {
+    return false;
   }
-  return bind.relation.Stores(col_id);
+  const auto output = irs::ScanColumn::Of(input.expr);
+  const auto& column = input.get.GetColumnIds()[input.column_index];
+  if (!output || column.HasChildren()) {
+    return false;
+  }
+  const auto filter =
+    input.get.table_filters.TryGetFilterByColumnIndex(input.column_index);
+  if (filter && !AnswersFilter(*output, *filter)) {
+    return false;
+  }
+  const auto bind_column = column.GetPrimaryIndex();
+  auto& columns = bind.columns;
+  return bind_column < columns.ids.size() &&
+         bind.relation.Reads(columns.ids[bind_column]) &&
+         columns.pushed.try_emplace(bind_column, *output, input.expr.ToString())
+           .second;
 }
 
 }  // namespace sdb::connector

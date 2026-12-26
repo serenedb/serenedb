@@ -145,6 +145,51 @@ optional_idx StringStats::TotalStringLength(const BaseStatistics& stats) {
                                               : optional_idx();
 }
 
+std::optional<StringStats::LengthRange> StringStats::TryGetLengthRange(
+  const BaseStatistics& stats) {
+  if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
+    return std::nullopt;
+  }
+  bool known = false;
+  LengthRange range{0, std::numeric_limits<uint32_t>::max()};
+  if (HasMaxStringLength(stats)) {
+    range.max = MaxStringLength(stats);
+    known = true;
+  }
+  if (const auto min_string_length = MinStringLength(stats);
+      min_string_length.IsValid()) {
+    range.min = min_string_length.GetIndex();
+    known = true;
+  }
+  if (const auto total = TotalStringLength(stats); total.IsValid()) {
+    range.max = std::min<idx_t>(range.max, total.GetIndex());
+    known = true;
+  }
+  if (HasMinMax(stats)) {
+    if (!GetMinUnsafe(stats).empty()) {
+      range.min = std::max<idx_t>(range.min, 1);
+    }
+    if (GetMaxType(stats) == StringStatsType::EXACT_STATS &&
+        GetMaxUnsafe(stats).empty()) {
+      range.max = 0;
+    }
+    known = true;
+  }
+  if (!known) {
+    return std::nullopt;
+  }
+  return range;
+}
+
+std::optional<StringStats::LengthRange> StringStats::TryGetCodePointRange(
+  const BaseStatistics& stats) {
+  auto range = TryGetLengthRange(stats);
+  if (range && CanContainUnicode(stats)) {
+    range->min = (range->min + 3) / 4;
+  }
+  return range;
+}
+
 bool StringStats::CanContainUnicode(const BaseStatistics& stats) {
   if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
     return true;

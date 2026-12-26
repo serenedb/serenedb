@@ -53,6 +53,7 @@ inline bool NextMatch(const re2::RE2& pattern, const re2::StringPiece& input,
 }
 //! Throws if a regex result is not valid UTF-8
 void VerifyUTF8Result(const char* data, idx_t size);
+void VerifyUTF8Result(const re2::RE2& pattern, const char* data, idx_t size);
 [[noreturn]] void ThrowPatternError(const re2::RE2& pattern);
 
 inline re2::StringPiece CreateStringPiece(const string_t& input) {
@@ -276,12 +277,23 @@ struct RegexLocalState : public FunctionLocalState {
     literal = RegexLiteral::FromPattern(constant_pattern);
   }
 
+  RE2::SequentialMatcher& Matcher(int nsubmatch) {
+    if (!matcher || matcher_submatches != nsubmatch) {
+      matcher =
+        std::make_unique<RE2::SequentialMatcher>(constant_pattern, nsubmatch);
+      matcher_submatches = nsubmatch;
+    }
+    return *matcher;
+  }
+
   RE2 constant_pattern;
   std::optional<RegexLiteral> literal;
   //! Used by regexp_extract_all to pre-allocate the args
   RegexStringPieceArgs group_buffer;
   std::string rewrite;
   std::string replaced;
+  std::unique_ptr<RE2::SequentialMatcher> matcher;
+  int matcher_submatches = 0;
 };
 
 class RegexPatternCache {

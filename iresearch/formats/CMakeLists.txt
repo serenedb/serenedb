@@ -26,6 +26,7 @@ target_sources(
         column/col_file_writer.cpp
         column/col_writer.cpp
         column/column_meta.cpp
+        column/column_output.cpp
         column/column_patch.cpp
         column/column_reader.cpp
         column/column_reader_point.cpp

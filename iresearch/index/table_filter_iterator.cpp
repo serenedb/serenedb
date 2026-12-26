@@ -66,6 +66,13 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
+void ConfigureScan(ColFilterChain::Col& c) {
+  c.scan.st.dynamic_filter = c.is_dynamic;
+  c.scan.st.filter_only = c.output_slots.empty();
+  c.scan.column = c.column;
+  c.scan.projected = c.projected;
+}
+
 }  // namespace
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
@@ -206,6 +213,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .field = spec.field,
       .filter = spec.filter,
       .expr = &spec.filter->Cast<duckdb::ExpressionFilter>(),
+      .split = nested ? nullptr : spec.split,
       .is_dynamic = spec.is_dynamic,
       .null_check = spec.null_check,
       .list_like = list_like,
@@ -217,7 +225,6 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
     });
-    _cols.back().scan.st.dynamic_filter = spec.is_dynamic;
   }
 }
 
@@ -230,12 +237,19 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
   return nullptr;
 }
 
-bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot) {
+bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
+                                      const irs::ScanColumn& output) {
   for (auto& c : _cols) {
-    if (c.field == field && c.extract_path.empty()) {
+    if (c.field != field || !c.extract_path.empty()) {
+      continue;
+    }
+    if (!output.Derived() || (c.split && c.split->AnsweredBy(output))) {
+      SDB_ASSERT(c.output_slots.empty() || c.column == output);
       c.output_slots.push_back(slot);
+      c.column = output;
       return true;
     }
+    c.projected = output;
   }
   return false;
 }
@@ -244,12 +258,21 @@ void ColFilterChain::FinishBind() {
   // Filter-only columns (not projected) decode into a cache-owned scratch just
   // to evaluate the predicate.
   for (auto& c : _cols) {
+    if (c.split && c.output_slots.empty()) {
+      c.column = c.split->input;
+    }
+    const bool derived = c.column.Derived();
+    c.column_filter = derived ? c.split->filter.get() : c.filter;
+    c.column_state =
+      derived ? &_states->State(*_context, *c.column_filter) : c.state;
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
-        *c.filter, c.extract ? *c.extract_type : c.reader->Type());
+        *c.column_filter,
+        c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
+    ConfigureScan(c);
   }
   if (!Empty() && !_sel_data) {
     _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -281,7 +304,7 @@ void ColFilterChain::FinishBind() {
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None) {
+        !c.column.Derived() && c.null_check == NullCheckKind::None) {
       _dense = executor.get();
     }
   }
@@ -447,7 +470,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
-                                       *f.filter, *f.state, null_check, target);
+                                       *f.column_filter, *f.column_state,
+                                       null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
@@ -760,7 +784,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
-    f.scan.st.dynamic_filter = f.is_dynamic;
+    ConfigureScan(f);
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);

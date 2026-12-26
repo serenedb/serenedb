@@ -13,9 +13,11 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -23,6 +25,12 @@
 namespace duckdb {
 
 class ClientContext;
+
+struct GetFilter {
+  ExpressionFilter& filter;
+  std::vector<ProjectionIndex> columns;
+  std::unique_ptr<Expression> expr;
+};
 
 struct GetAnalysis {
   LogicalGet& get;
@@ -32,8 +40,11 @@ struct GetAnalysis {
    * or without expression in the query plan.
    */
   irs::containers::NodeHashMap<ProjectionIndex, const Expression*> col_to_expr;
+  irs::containers::NodeHashSet<ProjectionIndex> every_row;
+  std::vector<GetFilter> filters;
 
   idx_t StorageIndex(ProjectionIndex idx) const;
+  bool ListedOnce(ProjectionIndex idx) const;
 };
 
 using Analyses = irs::containers::NodeHashMap<TableIndex, GetAnalysis>;
@@ -64,6 +75,8 @@ using Projections =
  * record in "analyses.conflicts"
  */
 struct CastCollect final : LogicalOperatorVisitor {
+  static constexpr bool CASTS = true;
+
   Analyses& analyses;
   const Projections& projections;
   // Casts that are direct outputs of a clean projection over a GET. Only these
@@ -95,8 +108,9 @@ struct CastReplace final : LogicalOperatorVisitor {
     BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
 };
 
-void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
-                            Projections& aliases);
+void FindGetsAndProjections(
+  LogicalOperator& op, Analyses& analyses, Projections& projections, bool casts,
+  optional_ptr<const LogicalOperator> parent = nullptr);
 
 struct GetBinding {
   GetAnalysis& analysis;
@@ -117,16 +131,26 @@ struct GetBinding {
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
                                   const Projections& projections);
 
+void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
+                       ClientContext& context, bool casts);
+void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis);
+
 template<typename Collect, typename Replace>
 std::unique_ptr<LogicalOperator> PushdownOptimize(
   ClientContext& context, std::unique_ptr<LogicalOperator> op) {
   Analyses analyses;
   Projections projections;
-  FindGetsAndProjections(*op, analyses, projections);
+  FindGetsAndProjections(*op, analyses, projections, Collect::CASTS);
   if (analyses.empty()) {
     return op;
   }
-  Collect(analyses, projections).VisitOperator(*op);
+  Collect collect(analyses, projections);
+  collect.VisitOperator(*op);
+  for (auto& [_, analysis] : analyses) {
+    if (!analysis.get.function.projection_pushdown_keeps_filters) {
+      CollectGetFilters(collect, analysis, context, Collect::CASTS);
+    }
+  }
 
   bool any_pushed = false;
   for (auto& [_, analysis] : analyses) {
@@ -134,12 +158,11 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
       if (expr == nullptr) {  // Conflict for column
         continue;
       }
-      if (analysis.get.GetColumnIds()[column_index].IsVirtualColumn()) {
-        continue;
-      }
       TableFunctionProjectionExpressionInput input{analysis.get, *expr,
                                                    column_index};
-      if (analysis.get.function.projection_expression_pushdown(context,
+      if (analysis.every_row.contains(column_index) &&
+          analysis.ListedOnce(column_index) &&
+          analysis.get.function.projection_expression_pushdown(context,
                                                                input)) {
         analysis.get.has_pushed_projection = true;
         analysis.get.returned_types[analysis.StorageIndex(column_index)] =
@@ -155,7 +178,11 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
   }
 
   if (any_pushed) {
-    Replace(analyses, projections).VisitOperator(*op);
+    Replace replace(analyses, projections);
+    for (auto& [_, analysis] : analyses) {
+      ReplaceGetFilters(replace, analysis);
+    }
+    replace.VisitOperator(*op);
   }
   return op;
 }

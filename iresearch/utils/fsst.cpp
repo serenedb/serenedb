@@ -789,6 +789,30 @@ size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,
     });
 }
 
+constexpr bool AnyEscape(uint64_t codes) noexcept {
+  return ((~codes - UINT64_C(0x0101010101010101)) & codes &
+          UINT64_C(0x8080808080808080)) != 0;
+}
+
+size_t DecodedSizeScalar(const uint8_t* lengths, const uint8_t* in,
+                         size_t in_size) noexcept {
+  size_t size = 0;
+  size_t pos = 0;
+  while (pos < in_size) {
+    if (pos + 8 <= in_size && !AnyEscape(Load64(in + pos))) [[likely]] {
+      for (const auto end = pos + 8; pos < end; ++pos) {
+        size += lengths[in[pos]];
+      }
+    } else if (in[pos] != kEscape) {
+      size += lengths[in[pos++]];
+    } else {
+      ++size;
+      pos += 2;
+    }
+  }
+  return pos == in_size ? size : kCorrupt;
+}
+
 #if defined(__x86_64__)
 constexpr size_t kJobs = 512;
 constexpr size_t kJobLine = 511;
@@ -1050,6 +1074,33 @@ size_t Compress512(const Encoder& encoder, size_t n, const size_t* lengths,
     }
   }
   return done;
+}
+
+IRS_TARGET_AVX512_VBMI2 size_t DecodedSize512(const uint8_t* lengths,
+                                              const uint8_t* in,
+                                              size_t in_size) noexcept {
+  const auto lengths_a = _mm512_loadu_si512(lengths);
+  const auto lengths_b = _mm512_loadu_si512(lengths + 64);
+  const auto lengths_c = _mm512_loadu_si512(lengths + 128);
+  const auto lengths_d = _mm512_loadu_si512(lengths + 192);
+  const auto escape = _mm512_set1_epi8(static_cast<char>(kEscape));
+  const auto zero = _mm512_setzero_si512();
+  auto size = zero;
+  for (size_t pos = 0; pos < in_size; pos += 64) {
+    const __mmask64 mask = _bzhi_u64(
+      ~uint64_t{0}, static_cast<uint32_t>(std::min<size_t>(in_size - pos, 64)));
+    const auto codes = _mm512_maskz_loadu_epi8(mask, in + pos);
+    if (_mm512_mask_cmpeq_epi8_mask(mask, codes, escape) != 0) [[unlikely]] {
+      return DecodedSizeScalar(lengths, in, in_size);
+    }
+    const auto of_codes = _mm512_mask_blend_epi8(
+      _mm512_movepi8_mask(codes),
+      _mm512_permutex2var_epi8(lengths_a, codes, lengths_b),
+      _mm512_permutex2var_epi8(lengths_c, codes, lengths_d));
+    size = _mm512_add_epi64(
+      size, _mm512_sad_epu8(_mm512_maskz_mov_epi8(mask, of_codes), zero));
+  }
+  return static_cast<size_t>(_mm512_reduce_add_epi64(size));
 }
 #endif
 
@@ -1321,6 +1372,16 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
   decoder.symbols[kEscape] = 0;
   decoder.lengths[kEscape] = 0;
   return static_cast<uint32_t>(pos);
+}
+
+size_t DecodedSize(const Decoder& decoder, const uint8_t* in,
+                   size_t in_size) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512Vbmi2()) {
+    return DecodedSize512(decoder.lengths, in, in_size);
+  }
+#endif
+  return DecodedSizeScalar(decoder.lengths, in, in_size);
 }
 
 Decompressed DecompressStrings(const Decoder& decoder,

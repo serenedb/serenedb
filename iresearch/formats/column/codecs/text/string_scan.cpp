@@ -74,7 +74,8 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
   if (!(h.row_count == segment.count &&
         uint64_t{h.entry_count} <= uint64_t{h.row_count} + first_entry &&
         (shape == Shape::Dictionary || h.entry_count == h.row_count) &&
-        (h.entry_count > first_entry || segment.stats.CanHaveNull())))
+        (h.entry_count > first_entry ||
+         (h.entry_count == first_entry && segment.stats.CanHaveNull()))))
     [[unlikely]] {
     ThrowCorrupted("text", "header is inconsistent");
   }
@@ -117,13 +118,16 @@ EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
   return out;
 }
 
+bool HoldsString(const duckdb::Value& value) noexcept {
+  const auto type = value.type().id();
+  return type == duckdb::LogicalTypeId::VARCHAR ||
+         type == duckdb::LogicalTypeId::BLOB;
+}
+
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept {
   const auto& value = constant.GetValue();
-  if (value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  return &value;
+  return HoldsString(value) ? &value : nullptr;
 }
 
 uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,
@@ -185,16 +189,11 @@ void ReferenceFrame(FrameLink& link,
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,
                  HeapReference& reference) {
-  const auto& dictionary = decoded.Dictionary()->data;
-  ReferenceOnce(reference, dictionary, result);
-  const auto* values = duckdb::FlatVector::GetData<string_t>(dictionary);
-  auto* out = duckdb::FlatVector::GetDataMutable<string_t>(result);
-  for (size_t i = 0; i < order.size(); ++i) {
-    if (i + kFetchAhead < order.size()) {
-      __builtin_prefetch(values + order[i + kFetchAhead].entry);
-    }
-    out[order[i].at] = values[order[i].entry];
-  }
+  ReferenceOnce(reference, decoded.Dictionary()->data, result);
+  ForEachDecoded(decoded, order,
+                 [out = duckdb::FlatVector::GetDataMutable<string_t>(result)](
+                   duckdb::idx_t at, const string_t& value)
+                   IRS_FORCE_INLINE { out[at] = value; });
 }
 
 duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(

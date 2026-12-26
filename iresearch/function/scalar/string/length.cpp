@@ -16,6 +16,7 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -26,6 +27,12 @@
 
 namespace duckdb {
 namespace {
+
+std::unique_ptr<Expression> BindAsOctetLength(
+  FunctionBindExpressionInput& input) {
+  return BindBuiltinScalarFunction(input.context, OctetLengthFun::Name,
+                                   std::move(input.children));
+}
 
 // length returns the number of unicode codepoints
 struct StringLengthOperator {
@@ -85,35 +92,16 @@ std::unique_ptr<BaseStatistics> LengthPropagateStats(
     expr.FunctionMutable().SetFunctionCallback(
       ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>);
   }
-  if (!StringStats::HasMaxStringLength(child_stats[0])) {
-    return nullptr;
-  }
-
-  // String stats are stored as byte length, so we need to convert to character
-  // length
-  const auto max_length =
-    NumericCast<int64_t>(StringStats::MaxStringLength(child_stats[0]));
-  int64_t min_length = 0;
-  auto min_string_length = StringStats::MinStringLength(child_stats[0]);
-  if (min_string_length.IsValid()) {
-    if (!can_contain_unicode) {
-      // ASCII-only: the character count is exactly the byte count
-      min_length = NumericCast<int64_t>(min_string_length.GetIndex());
-    } else if (min_string_length.GetIndex() > 0) {
-      if (COUNTS_CODEPOINTS) {
-        // every codepoint takes at most four bytes
-        min_length =
-          NumericCast<int64_t>((min_string_length.GetIndex() + 3) / 4);
-      } else {
-        // a grapheme cluster can span arbitrarily many codepoints - no better
-        // bound exists
-        min_length = 1;
-      }
+  auto result = NumericStats::CreateUnknown(expr.GetReturnType());
+  if (auto range = StringStats::TryGetCodePointRange(child_stats[0])) {
+    if (!COUNTS_CODEPOINTS && can_contain_unicode) {
+      range->min = std::min<idx_t>(range->min, 1);
     }
+    NumericStats::SetMin(result,
+                         Value::BIGINT(NumericCast<int64_t>(range->min)));
+    NumericStats::SetMax(result,
+                         Value::BIGINT(NumericCast<int64_t>(range->max)));
   }
-  auto result = NumericStats::CreateEmpty(expr.GetReturnType());
-  NumericStats::SetMin(result, Value::BIGINT(min_length));
-  NumericStats::SetMax(result, Value::BIGINT(max_length));
   result.CopyValidity(child_stats[0]);
   return result.ToUnique();
 }
@@ -123,22 +111,13 @@ std::unique_ptr<BaseStatistics> StringSizePropagateStats(
   auto& child_stats = input.child_stats;
   auto& expr = input.expr;
   D_ASSERT(child_stats.size() == 1);
-  if (!StringStats::HasMaxStringLength(child_stats[0])) {
-    return nullptr;
+  auto result = NumericStats::CreateUnknown(expr.GetReturnType());
+  if (const auto bytes = StringStats::TryGetLengthRange(child_stats[0])) {
+    NumericStats::SetMin(
+      result, Value::BIGINT(NumericCast<int64_t>(bytes->min) * multiplier));
+    NumericStats::SetMax(
+      result, Value::BIGINT(NumericCast<int64_t>(bytes->max) * multiplier));
   }
-
-  int64_t min_length = 0;
-  const auto min_string_length = StringStats::MinStringLength(child_stats[0]);
-  if (min_string_length.IsValid()) {
-    min_length =
-      NumericCast<int64_t>(min_string_length.GetIndex()) * multiplier;
-  }
-  const auto max_length =
-    NumericCast<int64_t>(StringStats::MaxStringLength(child_stats[0])) *
-    multiplier;
-  auto result = NumericStats::CreateEmpty(expr.GetReturnType());
-  NumericStats::SetMin(result, Value::BIGINT(min_length));
-  NumericStats::SetMax(result, Value::BIGINT(max_length));
   result.CopyValidity(child_stats[0]);
   return result.ToUnique();
 }
@@ -323,6 +302,7 @@ ScalarFunctionSet LengthFun::GetFunctions() {
     ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
     ByteLengthPropagateStats);
   blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
+  blob_fun.SetBindExpressionCallback(BindAsOctetLength);
   length.AddFunction(blob_fun);
 
   return (length);
@@ -364,6 +344,7 @@ ScalarFunction StrlenFun::GetFunction() {
     ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
     ByteLengthPropagateStats);
   fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+  fun.SetBindExpressionCallback(BindAsOctetLength);
   return fun;
 }
 
@@ -387,8 +368,14 @@ ScalarFunctionSet BitLengthFun::GetFunctions() {
 }
 
 ScalarFunctionSet OctetLengthFun::GetFunctions() {
-  // length for BLOB type
   ScalarFunctionSet octet_length("octet_length");
+
+  ScalarFunction string_fun(
+    {}, LogicalType::BIGINT,
+    ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
+    ByteLengthPropagateStats);
+  string_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+  octet_length.AddFunction(string_fun);
 
   ScalarFunction blob_fun(
     {}, LogicalType::BIGINT,

@@ -13,6 +13,7 @@
 
 #include <absl/base/attributes.h>
 
+#include <optional>
 #include <span>
 
 #include "iresearch/common/enums/expression_type.hpp"
@@ -91,6 +92,14 @@ struct StringStats {
   static optional_idx MinStringLength(const BaseStatistics& stats);
   //! Returns the total string length if known
   static optional_idx TotalStringLength(const BaseStatistics& stats);
+  struct LengthRange {
+    idx_t min;
+    idx_t max;
+  };
+  static std::optional<LengthRange> TryGetLengthRange(
+    const BaseStatistics& stats);
+  static std::optional<LengthRange> TryGetCodePointRange(
+    const BaseStatistics& stats);
   //! Whether or not the strings can contain unicode
   static bool CanContainUnicode(const BaseStatistics& stats);
   //! Returns the min value

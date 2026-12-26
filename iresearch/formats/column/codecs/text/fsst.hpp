@@ -98,6 +98,11 @@ struct Fsst8 {
     return irs::fsst::DecompressPrefix(imported, in, size, out, bytes);
   }
 
+  static size_t DecodedSize(const Imported& imported, const unsigned char* in,
+                            size_t size) noexcept {
+    return irs::fsst::DecodedSize(imported, in, size);
+  }
+
   static irs::fsst::Decompressed DecompressStrings(
     const Imported& imported, std::span<const unsigned char> in,
     std::span<const uint32_t> sizes, const uint32_t* gaps, unsigned char* out,
@@ -228,6 +233,26 @@ class Decoder {
     return Impl::DecompressPrefix(
       _imported, reinterpret_cast<const unsigned char*>(in), in_length,
       reinterpret_cast<unsigned char*>(out), bytes);
+  }
+
+  IRS_FORCE_INLINE size_t DecodeHead(const char* in, size_t in_length,
+                                     char* out, size_t want) const {
+    const auto dec = in_length * kMaxExpansion <= want
+                       ? Decode(in, in_length, out, want)
+                       : DecodePrefix(in, in_length, out, want);
+    if (dec > want + kPrefixSlack) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return dec;
+  }
+
+  IRS_FORCE_INLINE size_t DecodedSize(const char* in, size_t in_length) const {
+    const auto bytes = Impl::DecodedSize(
+      _imported, reinterpret_cast<const unsigned char*>(in), in_length);
+    if (bytes > in_length * kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return bytes;
   }
 
   template<bool kChained, typename Prefix, typename Visit>

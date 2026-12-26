@@ -353,17 +353,6 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
 }
 
-// octet_length(text) -> int: byte length (DuckDB has it for BLOB/BIT, not
-// VARCHAR)
-void OctetLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                         duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(),
-    [](const duckdb::string_t& input) -> int64_t {
-      return static_cast<int64_t>(input.GetSize());
-    });
-}
-
 std::unique_ptr<duckdb::FunctionData> EncodeBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto format = input.TryGetConstant(1);
@@ -1533,12 +1522,6 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
     DecodeFunction};
   decode.SetFallible();
   loader.AddFunction(std::move(decode));
-
-  // octet_length(varchar) -> bigint
-  loader.AddFunction(duckdb::ScalarFunction{"octet_length",
-                                            {duckdb::LogicalType::VARCHAR},
-                                            duckdb::LogicalType::BIGINT,
-                                            OctetLengthFunction});
 
   for (const auto& [name, integer, bigint] :
        {std::tuple{"to_bin", ToDigitsFunction<int32_t, 1>,

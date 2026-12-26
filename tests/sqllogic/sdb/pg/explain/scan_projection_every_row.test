@@ -1,0 +1,274 @@
+# The scan computes characters and slices of a column only where the plan asks for them in every row the scan emits.
+# What a CASE, a LIMIT, a join or a filter above the scan asks for in some rows only is computed there. The bytes of a
+# string cost no more to read than the string, so the scan always computes them.
+statement ok
+CREATE TABLE ser (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  p TEXT USING COMPRESSION fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ser
+SELECT i, CASE WHEN i % 11 <> 0 THEN 'значение-' || i % 700 END, 'value-' || i % 900
+FROM range(20000) r(i);
+
+
+statement ok
+CREATE TABLE ser_few (i INT, k TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ser_few SELECT i * 50, 'k' || i FROM range(600) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ser;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ser_few;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN i % 1000 = 0 THEN left(d, 5) END FROM ser;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: "CASE  WHEN (((i % 1000) = 0)) THEN (\\"left\\"(d, 5)) ELSE NULL::VARCHAR END"
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN left(d, 5) = 'значе' THEN left(p, 5) END FROM ser;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: "CASE  WHEN (prefix(d, 'значе')) THEN (\\"left\\"(p, 5)) ELSE NULL::VARCHAR END"
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: d, p
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), CASE WHEN i % 1000 = 0 THEN left(d, 5) END FROM ser;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: #0, CASE  WHEN (((i % 1000) = 0)) THEN (#0) ELSE NULL::VARCHAR END
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: "\\"left\\"(d, 5), i"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN i % 1000 = 0 THEN octet_length(d) END FROM ser;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: CASE  WHEN (((i % 1000) = 0)) THEN (octet_length(d)) ELSE NULL::BIGINT END
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, octet_length(d)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT coalesce(left(d, 5), left(p, 5)) FROM ser;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: "COALESCE(\\"left\\"(d, 5), \\"left\\"(p, 5))"
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: "\\"left\\"(d, 5), p"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT length(d) = 10 OR length(p) = 7 FROM ser;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: ((length(d) = 10) OR (length(p) = 7))
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: length(d), p
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), octet_length(p) FROM ser LIMIT 10;
+----
+QUERY PLAN
+PROJECTION (est=0) Projections: "\\"left\\"(d, 5), octet_length(p)"
+  STREAMING_LIMIT (est=0) Limit: 10
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: d, octet_length(p)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT length(d), octet_length(p) FROM ser WHERE random() < 0.01;
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: length(d), octet_length(p)
+  FILTER (est=4000) Expression: (random() < 0.01)
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: d, octet_length(p)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM ser WHERE length(d) < 20 * random();
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: #1
+  FILTER (est=4000) Expression: (CAST(length(d) AS DOUBLE) < (20 * random()))
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: length(d), i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM ser WHERE length(d) < 20 * random() AND length(p) < 20 * random();
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: #2
+  FILTER (est=4000) Expression: ((CAST(length(d) AS DOUBLE) < (20 * random())) AND (CAST(length(p) AS DOUBLE) < (20 * random())))
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: d, p, i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT length(d) FROM ser ORDER BY i;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: CAST(#0 AS BIGINT)
+  ORDER_BY (est=20000) Order By: #1 ASC
+    PROJECTION (est=20000) Projections: CAST(length(d) AS TINYINT), CAST(i AS SMALLINT)
+      IRESEARCH_SCAN (est=20000) Table: ser; Projections: length(d), i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5) FROM ser ORDER BY p, i LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: p ASC, i ASC
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: p, i, rowid; Column Filter: optional: Dynamic Filter (p <= ?)
+  IRESEARCH_SCAN (est=3) Index: ser; Projections: "\\"left\\"(d, 5)"
+
+
+# A developer build compresses the columns of every join, a release build those of a big one: the plans are pinned without it.
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(a.d, 5), length(b.d) FROM ser a JOIN ser b ON a.i = b.i + 1;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: "\\"left\\"(d, 5), length(d)"
+  HASH_JOIN (est=20000) Join Type: INNER; Conditions: i = (i + 1)
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(a.d, 5), length(b.d) FROM ser a LEFT JOIN ser b ON a.i = b.i + 1;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: "\\"left\\"(d, 5), length(d)"
+  HASH_JOIN (est=20000) Join Type: LEFT; Conditions: i = (i + 1)
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: "i, \\"left\\"(d, 5)"
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(a.d, 5), length(b.d) FROM ser a RIGHT JOIN ser b ON a.i = b.i + 1;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: "\\"left\\"(d, 5), length(d)"
+  HASH_JOIN (est=20000) Join Type: LEFT; Conditions: (i + 1) = i
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, length(d)
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(a.d, 5), length(b.d) FROM ser a FULL JOIN ser b ON a.i = b.i + 1;
+----
+QUERY PLAN
+HASH_JOIN (est=20000) Join Type: FULL; Conditions: i = (i + 1)
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: "i, \\"left\\"(d, 5)"
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, length(d)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ser a JOIN ser b ON length(a.d) = length(b.p) AND a.i = b.i;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: INNER; Conditions: length(d) = length(p), i = i
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: length(d), i
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: length(p), i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ser a JOIN ser b ON a.i = b.i AND length(a.d) + length(b.p) > 21;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: INNER; Conditions: i = i, ((length(d) + length(p)) > 21)
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, p
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), i IN (SELECT i FROM ser_few) FROM ser;
+----
+QUERY PLAN
+HASH_JOIN (est=20000) Join Type: MARK; Conditions: i = #0
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: "\\"left\\"(d, 5), i"
+  IRESEARCH_SCAN (est=600) Table: ser_few; Projections: i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), (SELECT k FROM ser_few f WHERE f.i = s.i) FROM ser s;
+----
+QUERY PLAN
+HASH_JOIN (est=20000) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
+  IRESEARCH_SCAN (est=20000) Table: ser; Projections: "\\"left\\"(d, 5), i"
+  IRESEARCH_SCAN (est=600) Table: ser_few; Projections: k, i
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+CREATE SECURE VIEW ser_view AS SELECT * FROM ser;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM ser_view;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  SECURE_VIEW (est=20000) View: ser_view
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, CASE WHEN i % 1000 = 0 THEN left(d, 5) END AS branch,
+             CASE WHEN left(d, 5) = 'значе' THEN left(p, 5) END AS checked,
+             coalesce(left(d, 5), left(p, 5)) AS filled,
+             length(d) = 10 OR length(p) = 7 AS either
+      FROM ser) k
+JOIN ser s USING (i)
+WHERE k.branch IS DISTINCT FROM CASE WHEN i % 1000 = 0 THEN left(s.d || '', 5) END
+   OR k.checked IS DISTINCT FROM CASE WHEN left(s.d || '', 5) = 'значе' THEN left(s.p || '', 5) END
+   OR k.filled IS DISTINCT FROM coalesce(left(s.d || '', 5), left(s.p || '', 5))
+   OR k.either IS DISTINCT FROM (length(s.d || '') = 10 OR length(s.p || '') = 7);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS rows, count(s) AS slices, count(c) AS lengths, sum(c) AS characters
+FROM (SELECT left(a.d, 9) AS s, length(b.d) AS c FROM ser a FULL JOIN ser_view b ON a.i = b.i + 15000);
+----
+rows	slices	lengths	characters
+35000	18181	18181	215273
+
+
+query
+SELECT count(*) AS rows, count(s) AS slices, count(c) AS lengths, sum(c) AS characters
+FROM (SELECT left(a.d || '', 9) AS s, length(b.d || '') AS c FROM ser a FULL JOIN ser_view b ON a.i = b.i + 15000);
+----
+rows	slices	lengths	characters
+35000	18181	18181	215273
+
+
+query
+SELECT (SELECT count(*) FROM ser a JOIN ser b ON a.i = b.i AND length(a.d) + length(b.p) > 21)
+     = (SELECT count(*) FROM ser a JOIN ser b ON a.i = b.i AND length(a.d || '') + length(b.p || '') > 21) AS residual;
+----
+residual
+t

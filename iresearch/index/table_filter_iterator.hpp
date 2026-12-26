@@ -98,6 +98,7 @@ struct ColFilterSpec {
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
+  const irs::ScanFilter* split = nullptr;
 };
 
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
@@ -152,6 +153,11 @@ class ColFilterChain {
     // zero-copy. Empty => filter-only: decodes into `scratch` purely to
     // evaluate the predicate.
     std::vector<duckdb::idx_t> output_slots;
+    const irs::ScanFilter* split = nullptr;
+    irs::ScanColumn column;
+    std::optional<irs::ScanColumn> projected;
+    const duckdb::TableFilter* column_filter = nullptr;
+    duckdb::TableFilterState* column_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
@@ -211,8 +217,10 @@ class ColFilterChain {
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
   // Attaches a projected output slot to the filter bound on `field`; false
-  // when no filter binds that column (the caller scans it as a plain column).
-  bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot);
+  // when no filter binds that column or its filter cannot be evaluated on
+  // `output` (the caller scans it as a plain column).
+  bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
+                        const irs::ScanColumn& output);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();

@@ -463,6 +463,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
+    std::optional<irs::ScanFilter> split;
     std::vector<std::string_view> extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;

@@ -127,6 +127,7 @@ void ClassifySegmentColFilters(
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,
+      .split = cf.split ? &*cf.split : nullptr,
     };
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);
@@ -177,6 +178,7 @@ void ClassifySegmentColFilters(
         if (!spec.optional && !spec.is_dynamic && spec.not_null) {
           spec.filter = spec.not_null;
           spec.null_check = irs::NullCheckKind::IsNotNull;
+          spec.split = nullptr;
         }
         out.active.push_back(spec);
         break;

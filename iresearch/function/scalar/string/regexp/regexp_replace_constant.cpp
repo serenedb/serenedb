@@ -34,6 +34,7 @@ void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
   StringVector::AddHeapReference(result, strings);
   std::string buffer;
   re2::StringPiece vec[10];
+  auto& matcher = lstate.Matcher(nvec);
   UnaryExecutor::Execute<string_t, string_t>(
     strings, result, [&](const string_t& input) {
       if (!rewrite_checked) {
@@ -44,8 +45,8 @@ void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
         }
         rewrite_checked = true;
       }
-      const re2::StringPiece piece(input.GetData(), input.GetSize());
-      if (!re.Match(piece, 0, piece.size(), re2::RE2::UNANCHORED, vec, nvec)) {
+      if (!matcher.Match(re2::StringPiece(input.GetData(), input.GetSize()),
+                         vec)) {
         return input;
       }
       const auto match_begin =
@@ -54,7 +55,7 @@ void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
       buffer.assign(input.GetData(), match_begin);
       re.Rewrite(&buffer, rewrite, vec, nvec);
       buffer.append(input.GetData() + match_end, input.GetSize() - match_end);
-      regexp_util::VerifyUTF8Result(buffer.data(), buffer.size());
+      regexp_util::VerifyUTF8Result(re, buffer.data(), buffer.size());
       return StringVector::AddString(result, buffer);
     });
 }

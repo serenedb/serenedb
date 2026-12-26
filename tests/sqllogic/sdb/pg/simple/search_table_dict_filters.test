@@ -198,6 +198,23 @@ ok
 t
 
 query
+SELECT (SELECT count(*) FROM df_s WHERE k LIKE '%12%') = (SELECT count(*) FROM df_d WHERE k LIKE '%12%') AS k,
+       (SELECT count(*) FROM df_s WHERE k NOT LIKE '%12%') = (SELECT count(*) FROM df_d WHERE k NOT LIKE '%12%') AS k_not,
+       (SELECT count(*) FROM df_s WHERE l LIKE '%12%') = (SELECT count(*) FROM df_d WHERE l LIKE '%12%') AS l,
+       (SELECT count(*) FROM df_s WHERE l NOT LIKE '%12%') = (SELECT count(*) FROM df_d WHERE l NOT LIKE '%12%') AS l_not,
+       (SELECT count(*) FROM df_s WHERE k LIKE '%-%') = (SELECT count(*) FROM df_d WHERE k LIKE '%-%') AS every_value,
+       (SELECT count(*) FROM df_s WHERE k LIKE '%k-12%9%') = (SELECT count(*) FROM df_d WHERE k LIKE '%k-12%9%') AS two_pieces;
+----
+k	k_not	l	l_not	every_value	two_pieces
+t	t	t	t	t	t
+
+query
+SELECT (SELECT string_agg(k, ',' ORDER BY a) FROM df_s WHERE k LIKE '%12%' AND a % 97 = 1) = (SELECT string_agg(k, ',' ORDER BY a) FROM df_d WHERE k LIKE '%12%' AND a % 97 = 1) AS ok;
+----
+ok
+t
+
+query
 SELECT (SELECT count(*) FROM df_s WHERE l = 'l-42') = (SELECT count(*) FROM df_d WHERE l = 'l-42') AS ok;
 ----
 ok
@@ -531,6 +548,37 @@ z	s
 t	t
 
 query
+SELECT (SELECT count(*) FROM df_f WHERE z LIKE '%a1%') = (SELECT count(*) FROM df_v WHERE v LIKE '%a1%') AS z,
+       (SELECT count(*) FROM df_f WHERE s LIKE '%a1%') = (SELECT count(*) FROM df_v WHERE v LIKE '%a1%') AS s,
+       (SELECT count(*) FROM df_f WHERE z NOT LIKE '%a1%') = (SELECT count(*) FROM df_v WHERE v NOT LIKE '%a1%') AS z_not,
+       (SELECT count(*) FROM df_f WHERE s NOT LIKE '%a1%') = (SELECT count(*) FROM df_v WHERE v NOT LIKE '%a1%') AS s_not,
+       (SELECT count(*) FROM df_v WHERE v LIKE '%a1%') > 0 AS found;
+----
+z	s	z_not	s_not	found
+t	t	t	t	t
+
+query
+SELECT (SELECT count(*) FROM df_f WHERE z LIKE '%/30%') AS z, (SELECT count(*) FROM df_f WHERE s LIKE '%/30%') AS s,
+       (SELECT count(*) FROM df_f WHERE z NOT LIKE '%/30%') = (SELECT count(*) FROM df_v WHERE v IS NOT NULL) AS z_not;
+----
+z	s	z_not
+0	0	t
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT a, z FROM df_f WHERE z LIKE '%e0d%' EXCEPT SELECT a, v FROM df_v WHERE v LIKE '%e0d%')
+  UNION ALL
+  (SELECT a, v FROM df_v WHERE v LIKE '%e0d%' EXCEPT SELECT a, s FROM df_f WHERE s LIKE '%e0d%')
+  UNION ALL
+  (SELECT a, s FROM df_f WHERE s NOT LIKE '%e0d%' EXCEPT SELECT a, v FROM df_v WHERE v NOT LIKE '%e0d%')
+  UNION ALL
+  (SELECT a, v FROM df_v WHERE v NOT LIKE '%e0d%' EXCEPT SELECT a, z FROM df_f WHERE z NOT LIKE '%e0d%')
+);
+----
+mismatches
+0
+
+query
 SELECT count(*) AS mismatches FROM (
   (SELECT a, z, s FROM df_f WHERE z BETWEEN '4' AND 'c' EXCEPT SELECT a, v, v FROM df_v WHERE v BETWEEN '4' AND 'c')
   UNION ALL
@@ -543,6 +591,29 @@ SELECT count(*) AS mismatches FROM (
 ----
 mismatches
 0
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT a, z FROM df_f WHERE z <> '' AND z < '5' EXCEPT SELECT a, v FROM df_v WHERE v <> '' AND v < '5')
+  UNION ALL
+  (SELECT a, v FROM df_v WHERE v <> '' AND v < '5' EXCEPT SELECT a, s FROM df_f WHERE s <> '' AND s < '5')
+  UNION ALL
+  (SELECT a, s FROM df_f WHERE s = '' OR s >= 'c' EXCEPT SELECT a, v FROM df_v WHERE v = '' OR v >= 'c')
+  UNION ALL
+  (SELECT a, v FROM df_v WHERE v = '' OR v >= 'c' EXCEPT SELECT a, z FROM df_f WHERE z = '' OR z >= 'c')
+);
+----
+mismatches
+0
+
+query
+SELECT (SELECT string_agg(z, ',' ORDER BY z) FROM (SELECT z FROM df_f WHERE z <> '' ORDER BY z LIMIT 7)) =
+       (SELECT string_agg(v, ',' ORDER BY v) FROM (SELECT v FROM df_v WHERE v <> '' ORDER BY v LIMIT 7)) AS z,
+       (SELECT string_agg(s, ',' ORDER BY s) FROM (SELECT s FROM df_f WHERE s <> '' ORDER BY s DESC LIMIT 7)) =
+       (SELECT string_agg(v, ',' ORDER BY v) FROM (SELECT v FROM df_v WHERE v <> '' ORDER BY v DESC LIMIT 7)) AS s;
+----
+z	s
+t	t
 
 query
 SELECT count(*) AS n, count(z) AS z, count(s) AS s, count(*) FILTER (WHERE z = '') AS empty FROM df_f;
@@ -575,6 +646,16 @@ SELECT (SELECT count(*) FROM df_n WHERE k::INTEGER > 250) AS k,
 ----
 k	z	expected
 29800	29800	29800
+
+query
+SELECT (SELECT count(*) FROM df_n WHERE k <> '250x') AS other,
+       (SELECT count(*) FROM df_n WHERE k NOT LIKE '%x%') AS unlike,
+       (SELECT count(*) FROM df_n WHERE z <> '250x') AS other_z,
+       (SELECT count(*) FROM df_n WHERE k <> '250x' AND z <> '100' AND a % 7 = 1) AS several,
+       (SELECT count(*) FROM range(60000) t(a) WHERE a % 300 <> 0 AND a % 7 = 1) AS expected;
+----
+other	unlike	other_z	several	expected
+60000	60000	60000	8544	8544
 
 query
 SELECT count(*) AS n, count(k) AS k, count(z) AS z, min(k::INTEGER) AS low, max(z::INTEGER) AS high FROM df_n;
@@ -623,3 +704,72 @@ DROP TABLE df_s;
 
 statement ok
 DROP TABLE df_d;
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE df_u (a INTEGER,
+                   f TEXT USING COMPRESSION dict_fsst,
+                   t TEXT USING COMPRESSION dict_fsst12,
+                   p TEXT USING COMPRESSION dict_fsst_plus,
+                   o TEXT USING COMPRESSION dict_onpair,
+                   l TEXT USING COMPRESSION dict_lz4,
+                   z TEXT USING COMPRESSION dict_zstd)
+  WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO df_u SELECT a, v, v, v, v, v, v
+FROM (SELECT a, CASE WHEN a = 0 THEN (SELECT string_agg(md5(j::TEXT), '' ORDER BY j) FROM range(40000) t(j))
+                     WHEN a >= 9000 THEN chr(97 + (a % 26)::INT) || a END AS v
+      FROM range(10000) t(a)) s;
+
+statement ok
+VACUUM (FLUSH_TABLE) df_u;
+
+query
+SELECT column_name, compression, start, count FROM pragma_storage_info('df_u')
+WHERE stats::TEXT LIKE '%has_no_null_: false%' AND start = 1 ORDER BY column_name;
+----
+column_name	compression	start	count
+f	DICT_FSST	1	4095
+l	DICT_LZ4	1	4095
+o	DICT_ONPAIR	1	4095
+p	DICT_FSST_PLUS	1	4095
+t	DICT_FSST12	1	4095
+z	DICT_ZSTD	1	4095
+
+query
+SELECT (SELECT sum(a) FROM df_u WHERE f > 'b') AS f, (SELECT sum(a) FROM df_u WHERE t > 'b') AS t,
+       (SELECT sum(a) FROM df_u WHERE p > 'b') AS p, (SELECT sum(a) FROM df_u WHERE o > 'b') AS o,
+       (SELECT sum(a) FROM df_u WHERE l > 'b') AS l, (SELECT sum(a) FROM df_u WHERE z > 'b') AS z,
+       (SELECT sum(a) FROM df_u WHERE f || '' > 'b') AS expected;
+----
+f	t	p	o	l	z	expected
+9138386	9138386	9138386	9138386	9138386	9138386	9138386
+
+query
+SELECT (SELECT sum(a) FROM df_u WHERE f <> 'c9180') = (SELECT sum(a) FROM df_u WHERE f || '' <> 'c9180') AS other,
+       (SELECT sum(a) FROM df_u WHERE t < 'd') = (SELECT sum(a) FROM df_u WHERE t || '' < 'd') AS below,
+       (SELECT sum(a) FROM df_u WHERE p LIKE 'c%') = (SELECT sum(a) FROM df_u WHERE p || '' LIKE 'c%') AS prefix,
+       (SELECT sum(a) FROM df_u WHERE o BETWEEN 'b' AND 'd') = (SELECT sum(a) FROM df_u WHERE o || '' BETWEEN 'b' AND 'd') AS between_two,
+       (SELECT sum(a) FROM df_u WHERE f IN ('c9180', 'x')) = (SELECT sum(a) FROM df_u WHERE f || '' IN ('c9180', 'x')) AS listed,
+       (SELECT sum(a) FROM df_u WHERE f <> '') = (SELECT sum(a) FROM df_u WHERE f || '' <> '') AS filled,
+       (SELECT sum(a) FROM df_u WHERE length(o) > 4) = (SELECT sum(a) FROM df_u WHERE length(o || '') > 4) AS long,
+       (SELECT sum(a) FROM df_u WHERE f LIKE '%90%') = (SELECT sum(a) FROM df_u WHERE f || '' LIKE '%90%') AS contained;
+----
+other	below	prefix	between_two	listed	filled	long	contained
+t	t	t	t	t	t	t	t
+
+query
+SELECT sum(a) AS rows, sum(length(f)) AS chars, sum(octet_length(o)) AS bytes, max(left(t, 5)) AS slice, count(p) AS n
+FROM df_u WHERE a < 9100 AND a % 3 = 0;
+----
+rows	chars	bytes	slice	n
+13803183	1280170	1280170	z9099	35
+
+statement ok
+DROP TABLE df_u;
+
+statement ok
+RESET threads;

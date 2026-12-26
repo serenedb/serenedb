@@ -32,6 +32,7 @@
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -145,6 +146,7 @@ class ColumnReader {
     ~ScanState();
 
     std::shared_ptr<ReadContext> ctx;
+    ScanColumn column;
     codecs::ColumnScanState st;
     BlockWindow window{};
     std::unique_ptr<codecs::SharedScanState> shared_state;
@@ -152,7 +154,9 @@ class ColumnReader {
     std::vector<ScanState> child_states;
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
+    double read_share = 0;
     size_t advised_end = 0;
+    std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
@@ -301,7 +305,7 @@ class ColumnReader {
   class PointReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
-                bool random_access = false);
+                bool random_access = false, const ScanColumn& column = {});
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -309,6 +313,8 @@ class ColumnReader {
     void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
       _ctx.SetCache(std::move(cache));
     }
+
+    const ScanColumn& Column() const noexcept { return _column; }
 
     bool FetchRow(uint64_t row, duckdb::Vector& out, duckdb::idx_t out_offset) {
       return _stored ? FetchStored(row, out, out_offset)
@@ -343,10 +349,13 @@ class ColumnReader {
     };
 
     struct Blocks {
-      explicit Blocks(const ColumnReader* reader)
-        : reader{reader}, open(reader ? reader->DataBlocks().size() : 0) {}
+      explicit Blocks(const ColumnReader* reader, const ScanColumn& column = {})
+        : reader{reader},
+          column{column},
+          open(reader ? reader->DataBlocks().size() : 0) {}
 
       const ColumnReader* reader;
+      ScanColumn column;
       std::vector<OpenBlock> open;
       BlockWindow window{};
     };
@@ -366,6 +375,7 @@ class ColumnReader {
 
     ReadContext _ctx;
     const ColumnReader* _reader;
+    ScanColumn _column;
     bool _stored;
     Blocks _data;
     Blocks _validity;
@@ -458,8 +468,22 @@ class ColumnReader {
                            duckdb::idx_t count,
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
+  const codecs::DecompressionFunction& Functions(
+    size_t block, const ScanColumn& column) const noexcept {
+    const auto& m = _segments[block];
+    return m.codec->Functions(column.ForBlock(m.statistics).Output());
+  }
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
+  void PrefetchPrefix(size_t block, ScanState& s) const noexcept;
+  uint64_t MeasurePrefix(const duckdb::InputFile& file, size_t block,
+                         const ScanState& s) const noexcept;
+  uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
+  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
+  bool ReadsShared(size_t block, const ScanState& s) const noexcept {
+    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
+  }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
+                                              const ScanColumn& column = {},
                                               ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;
   bool FetchSparse(ScanState& s, uint64_t anchor,
@@ -510,6 +534,7 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
+  mutable std::atomic<uint64_t> _prefix_row_bytes{0};
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
@@ -524,6 +549,18 @@ inline duckdb::Vector& ResetScratch(
       type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
   }
   return slot->Reset();
+}
+
+double ReadShare(const ColumnReader::ScanState& s) noexcept;
+
+double LargestReadShare(const auto& columns) noexcept {
+  double share = 0;
+  for (const auto& column : columns) {
+    if (column.state) {
+      share = std::max(share, ReadShare(*column.state));
+    }
+  }
+  return share;
 }
 
 uint64_t BlockBytes(std::span<const ColumnBlockMeta> blocks) noexcept;

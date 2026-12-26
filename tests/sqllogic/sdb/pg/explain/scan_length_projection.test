@@ -1,0 +1,367 @@
+statement ok
+CREATE TABLE slk (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  l TEXT USING COMPRESSION dict_lz4,
+  p TEXT USING COMPRESSION fsst,
+  a TEXT USING COMPRESSION dict_lz4
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk
+SELECT i, v, v, v, 'ascii-' || (i % 30)
+FROM (
+  SELECT i,
+         CASE WHEN i % 11 = 0 THEN NULL
+              WHEN i % 7 = 0 THEN ''
+              WHEN i % 3 = 0 THEN 'значение-' || (i % 40)
+              ELSE 'value-' || (i % 50) || repeat('x', i % 17) END AS v
+  FROM range(20000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)), sum(octet_length(l)), sum(char_length(p)), sum(length(a)) FROM slk;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1), sum_no_overflow(#2), sum_no_overflow(#3)
+  IRESEARCH_SCAN (est=20000) Table: slk; Projections: length(d), octet_length(l), char_length(p), length(a)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM slk WHERE length(d) > 9;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=4000) Table: slk; Projections: length(d); Column Filter: (length(d) > 9)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(len(d)), sum(character_length(p)) FROM slk WHERE p IS NOT NULL;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  PROJECTION (est=4000) Projections: len(d), character_length(p)
+    IRESEARCH_SCAN (est=4000) Table: slk; Projections: character_length(p), len(d); Column Filter: (p IS NOT NULL)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM slk WHERE d LIKE '%ue-1%';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  PROJECTION (est=4000) Projections: length(d)
+    IRESEARCH_SCAN (est=4000) Table: slk; Projections: d; Column Filter: contains(d, 'ue-1')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT d, length(d) FROM slk;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: d, length(d)
+  IRESEARCH_SCAN (est=20000) Table: slk; Projections: d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, length(d) FROM slk ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=20000) Table: slk; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: slk; Projections: length(d)
+
+
+query
+SELECT i, length(d) FROM slk ORDER BY i DESC LIMIT 3;
+----
+i	length
+19999	0
+19998	NULL
+19997	13
+
+
+query
+SELECT (SELECT sum(octet_length(l)) FROM slk WHERE l < 'zzzz') = (SELECT sum(octet_length(l || '')) FROM slk WHERE l || '' < 'zzzz') AS always_true;
+----
+always_true
+t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM slk WHERE d <> '';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=4000) Table: slk; Projections: length(d); Column Filter: (d != '')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk WHERE octet_length(l) > 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4000) Table: slk; Output: row-count only; Column Filter: (octet_length(l) > 0)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY slk_words AS split_text(case := 'lower') WITH (frequency)
+
+
+statement ok
+CREATE INDEX slk_idx ON slk USING inverted (i, a slk_words) INCLUDE (d, l)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)), sum(octet_length(l)) FROM slk_idx WHERE a @@ 'ascii';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=4000) Index: slk_idx; Lookup: search; Projections: length(d), octet_length(l)
+    Index Filter:
+      Term {Field: a(string); Value: ascii}
+
+
+query
+SELECT (SELECT sum(length(d)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(length(d || '')) FROM slk WHERE a LIKE 'ascii%') AS search_chars,
+       (SELECT sum(octet_length(l)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(octet_length(l || '')) FROM slk WHERE a LIKE 'ascii%') AS search_bytes;
+----
+search_chars	search_bytes
+t	t
+
+
+query
+SELECT i, length(d), octet_length(l) FROM slk WHERE l <> '' ORDER BY i DESC LIMIT 4;
+----
+i	length	octet_length
+19997	13	13
+19996	12	12
+19995	11	19
+19994	10	10
+
+
+statement ok
+CREATE TABLE slk_live (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  p TEXT USING COMPRESSION fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk_live
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i % 11 = 0 THEN NULL
+              WHEN i % 7 = 0 THEN ''
+              WHEN i % 3 = 0 THEN 'значение-' || (i % 40)
+              ELSE 'value-' || (i % 50) || repeat('x', i % 17) END AS v
+  FROM range(6000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_live;
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE slk_live SET d = 'обновлено-' || i, p = NULL WHERE i % 5 = 0;
+----
+QUERY PLAN
+UPDATE Table: slk_live; Row Ids: ASSUME_UNIQUE; Patched Columns: d, p
+  PROJECTION (est=1) Projections: ('обновлено-' || CAST(i AS VARCHAR)), NULL::VARCHAR, rowid
+    IRESEARCH_SCAN (est=1) Table: slk_live; Projections: i, rowid; Column Filter: ((i % 5) = 0)
+
+
+statement ok
+UPDATE slk_live SET d = 'обновлено-' || i, p = NULL WHERE i % 5 = 0;
+
+
+statement ok
+ALTER TABLE slk_live ADD COLUMN n TEXT;
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE slk_live SET n = repeat('ё', i % 4) WHERE i % 3 = 0;
+----
+QUERY PLAN
+UPDATE Table: slk_live; Row Ids: ASSUME_UNIQUE; Patched Columns: n
+  PROJECTION (est=1) Projections: repeat('ё', CAST((i % 4) AS BIGINT)), rowid
+    IRESEARCH_SCAN (est=1) Table: slk_live; Projections: i, rowid; Column Filter: ((i % 3) = 0)
+
+
+statement ok
+UPDATE slk_live SET n = repeat('ё', i % 4) WHERE i % 3 = 0;
+
+
+statement ok
+INSERT INTO slk_live
+SELECT i, 'горячая-' || i, repeat('h', i % 9), CASE WHEN i % 2 = 0 THEN 'n-' || i END
+FROM range(6000, 7000) r(i);
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live) k
+JOIN slk_live USING (i)
+WHERE k.d IS DISTINCT FROM length(slk_live.d || '')
+   OR k.p IS DISTINCT FROM octet_length(slk_live.p || '')
+   OR k.n IS DISTINCT FROM length(slk_live.n || '');
+----
+mismatches
+0
+
+
+query
+SELECT (SELECT sum(length(d)) FROM slk_live WHERE d <> '') = (SELECT sum(length(d || '')) FROM slk_live WHERE d || '' <> '') AS filtered,
+       (SELECT sum(octet_length(p)) FROM slk_live WHERE octet_length(p) > 3) = (SELECT sum(octet_length(p || '')) FROM slk_live WHERE octet_length(p || '') > 3) AS filtered_bytes,
+       (SELECT sum(length(n)) FROM slk_live WHERE n <> '') = (SELECT sum(length(n || '')) FROM slk_live WHERE n || '' <> '') AS added_column,
+       (SELECT count(length(n)) FROM slk_live WHERE n IS NULL) = 0 AS added_column_nulls,
+       (SELECT sum(length(d)) FROM slk_live WHERE i % 7 = 1) = (SELECT sum(length(d || '')) FROM slk_live WHERE i % 7 = 1) AS gathered,
+       (SELECT sum(length(d)) FROM slk_live WHERE i % 97 = 5) = (SELECT sum(length(d || '')) FROM slk_live WHERE i % 97 = 5) AS scattered;
+----
+filtered	filtered_bytes	added_column	added_column_nulls	gathered	scattered
+t	t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM slk_live WHERE d <> '') = (SELECT count(*) FROM slk_live WHERE d || '' <> '') AS patched_rows_only,
+       (SELECT count(*) FROM slk_live WHERE octet_length(p) > 3) = (SELECT count(*) FROM slk_live WHERE octet_length(p || '') > 3) AS hot_rows_only,
+       (SELECT count(*) FROM slk_live WHERE length(d) > 11) = (SELECT count(*) FROM slk_live WHERE length(d || '') > 11) AS patched_chars_only,
+       (SELECT count(*) FROM slk_live WHERE n <> '') = (SELECT count(*) FROM slk_live WHERE n || '' <> '') AS added_column_rows_only,
+       (SELECT count(*) FROM slk_live WHERE d LIKE '%новл%') = (SELECT count(*) FROM slk_live WHERE d || '' LIKE '%новл%') AS patched_like_only;
+----
+patched_rows_only	hot_rows_only	patched_chars_only	added_column_rows_only	patched_like_only
+t	t	t	t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, length(d), octet_length(p), length(n) FROM slk_live ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=7000) Table: slk_live; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: slk_live; Projections: length(d), octet_length(p), length(n)
+
+
+query
+SELECT k.i, k.d, length(s.d || '') AS d_ref, k.p, octet_length(s.p || '') AS p_ref, k.n, length(s.n || '') AS n_ref
+FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live ORDER BY i DESC LIMIT 3) k
+JOIN slk_live s USING (i)
+ORDER BY k.i DESC;
+----
+i	d	d_ref	p	p_ref	n	n_ref
+6999	12	12	6	6	NULL	NULL
+6998	12	12	5	5	6	6
+6997	12	12	4	4	NULL	NULL
+
+
+query
+SELECT k.i, k.d, length(s.d || '') AS d_ref, k.p, octet_length(s.p || '') AS p_ref, k.n, length(s.n || '') AS n_ref
+FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live WHERE i < 6000 ORDER BY i DESC LIMIT 6) k
+JOIN slk_live s USING (i)
+ORDER BY k.i DESC;
+----
+i	d	d_ref	p	p_ref	n	n_ref
+5999	0	0	0	0	NULL	NULL
+5998	22	22	22	22	NULL	NULL
+5997	11	11	19	19	1	1
+5996	20	20	20	20	NULL	NULL
+5995	14	14	NULL	NULL	NULL	NULL
+5994	11	11	19	19	2	2
+
+
+# An uncompressed segment keeps strings of 4096 bytes and more in overflow blocks: lengths, emptiness and slices,
+# of every row and of selections dense and sparse, read them from there.
+statement ok
+CREATE TABLE slk_long (i INT, un TEXT USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO slk_long SELECT i, CASE WHEN i % 3 = 0 THEN repeat('ж', 2048 + i % 7) WHEN i % 3 = 1 THEN '' ELSE 'короткая ' || i::TEXT END FROM range(3000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_long;
+
+query
+SELECT (SELECT sum(octet_length(un)) FROM slk_long) = (SELECT sum(octet_length(un || '')) FROM slk_long) AS bytes,
+       (SELECT count(*) FROM slk_long WHERE un <> '') = (SELECT count(*) FROM slk_long WHERE un || '' <> '') AS nonempty,
+       (SELECT sum(length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(length(un || '')) FROM slk_long WHERE i % 5 = 0) AS dense_chars,
+       (SELECT sum(octet_length(un)) FROM slk_long WHERE i % 5 = 0) = (SELECT sum(octet_length(un || '')) FROM slk_long WHERE i % 5 = 0) AS dense_bytes,
+       (SELECT md5(string_agg(substr(un, 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) = (SELECT md5(string_agg(substr(un || '', 2040, 12), ',' ORDER BY i)) FROM slk_long WHERE i % 4 <> 1) AS dense_slices,
+       (SELECT sum(length(un)) FROM slk_long WHERE i % 97 = 0) = (SELECT sum(length(un || '')) FROM slk_long WHERE i % 97 = 0) AS sparse_chars,
+       (SELECT count(*) FROM slk_long WHERE octet_length(un) >= 4096) AS overflowed;
+----
+bytes	nonempty	dense_chars	dense_bytes	dense_slices	sparse_chars	overflowed
+t	t	t	t	t	t	1000
+
+
+statement ok
+CREATE TABLE slk_bytea (i INT, b BYTEA) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk_bytea SELECT i, ('\x' || repeat('ab', i % 9))::BYTEA FROM range(5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_bytea;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(b)), sum(octet_length(b)) FROM slk_bytea;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: sum(octet_length(b)), sum(octet_length(b))
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=5000) Table: slk_bytea; Projections: octet_length(b)
+
+
+query
+SELECT sum(length(b)) AS chars, sum(octet_length(b)) AS bytes,
+       (SELECT sum(length(b || '\x'::BYTEA)) FROM slk_bytea) AS decoded
+FROM slk_bytea;
+----
+chars	bytes	decoded
+19990	19990	19990
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b <> '\x'::BYTEA;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b != '\\x'::BLOB)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE length(b) > 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (octet_length(b) > 0)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b > '\xabab'::BYTEA;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b > '\\xabab'::BLOB)
+
+
+query
+SELECT (SELECT count(*) FROM slk_bytea WHERE b <> '\x'::BYTEA) AS nonempty,
+       (SELECT count(*) FROM slk_bytea WHERE length(b) > 0) AS by_length,
+       (SELECT count(*) FROM slk_bytea WHERE b || '\x'::BYTEA <> '\x'::BYTEA) AS nonempty_decoded,
+       (SELECT count(*) FROM slk_bytea WHERE b > '\xabab'::BYTEA) AS above,
+       (SELECT count(*) FROM slk_bytea WHERE b || '\x'::BYTEA > '\xabab'::BYTEA) AS above_decoded;
+----
+nonempty	by_length	nonempty_decoded	above	above_decoded
+4444	4444	4444	3332	3332

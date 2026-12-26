@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <bit>
 
-#include "iresearch/common/swar.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -29,48 +28,66 @@ namespace duckdb {
 idx_t DecodeCodepoint(const char* input, idx_t size, int32_t& codepoint);
 void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
                   idx_t size);
-inline uint64_t Utf8ContinuationBytes(uint64_t word) {
-  return word & ~(word << 1) & SwarWord::MSB;
+template<idx_t N, typename Visit>
+IRS_FORCE_INLINE void VisitUtf8Lanes(const char* input, idx_t n,
+                                     Visit&& visit) {
+  const auto leads = [input](idx_t at) -> uint64_t {
+    return irs::simd::MoveMask(
+      irs::simd::Load<irs::simd::Vec<int8_t, N>>(input + at) >= int8_t(-64));
+  };
+  idx_t i = 0;
+  for (; i + N <= n; i += N) {
+    if (visit(i, leads(i))) {
+      return;
+    }
+  }
+  if (i != n) {
+    visit(i, leads(n - N) >> (N - (n - i)));
+  }
+}
+
+template<typename Visit>
+IRS_FORCE_INLINE void VisitUtf8Leads(const char* input, idx_t n,
+                                     Visit&& visit) {
+  if (n >= 32) {
+    VisitUtf8Lanes<32>(input, n, visit);
+  } else if (n >= 16) {
+    VisitUtf8Lanes<16>(input, n, visit);
+  } else if (n >= 8) {
+    VisitUtf8Lanes<8>(input, n, visit);
+  } else {
+    uint64_t leads = 0;
+    for (idx_t i = 0; i < n; i++) {
+      leads |= uint64_t(!irs::utf8_utils::IsContinuation(input[i])) << i;
+    }
+    visit(0, leads);
+  }
 }
 
 inline idx_t Utf8CharacterCount(const char* input, idx_t n) {
-  idx_t continuation = 0;
-  idx_t i = 0;
-  for (; i + SwarWord::SIZE <= n; i += SwarWord::SIZE) {
-    continuation += std::popcount(
-      Utf8ContinuationBytes(Load<uint64_t>(const_data_ptr_cast(input + i))));
-  }
-  if (i == n) {
-    return n - continuation;
-  }
-  if (n >= SwarWord::SIZE) {
-    const auto unseen = ~uint64_t(0) << ((SwarWord::SIZE - (n - i)) * 8);
-    const auto last =
-      Load<uint64_t>(const_data_ptr_cast(input + n - SwarWord::SIZE));
-    return n - continuation -
-           std::popcount(Utf8ContinuationBytes(last) & unseen);
-  }
-  for (; i < n; i++) {
-    continuation += irs::utf8_utils::IsContinuation(input[i]);
-  }
-  return n - continuation;
+  idx_t count = 0;
+  VisitUtf8Leads(input, n, [&](idx_t, uint64_t leads) {
+    count += std::popcount(leads);
+    return false;
+  });
+  return count;
 }
 
-inline idx_t CharacterOffset(const char* data, idx_t size, idx_t chars) {
-  auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
-  if (ascii == chars) {
-    return chars;
-  }
-  idx_t seen = ascii;
-  for (idx_t i = ascii; i < size; i++) {
-    if (!irs::utf8_utils::IsContinuation(data[i])) {
-      if (seen == chars) {
-        return i;
-      }
-      seen++;
+inline idx_t CharacterOffset(const char* input, idx_t n, idx_t character) {
+  idx_t start = n;
+  VisitUtf8Leads(input, n, [&](idx_t at, uint64_t leads) {
+    const idx_t count = std::popcount(leads);
+    if (character >= count) {
+      character -= count;
+      return false;
     }
-  }
-  return size;
+    for (; character != 0; character--) {
+      leads &= leads - 1;
+    }
+    start = at + std::countr_zero(leads);
+    return true;
+  });
+  return start;
 }
 
 template<typename Write>
@@ -134,6 +151,17 @@ inline idx_t FindStrInStr(const unsigned char* haystack, idx_t haystack_size,
     return FindWithFinder(finder, literal, haystack, haystack_size);
   }
   return FindShort(haystack, haystack_size, needle, needle_size);
+}
+inline std::string_view SubstringCodePoints(std::string_view input, idx_t skip,
+                                            idx_t take) {
+  if (irs::utf8_utils::IsAscii(input.data(),
+                               std::min<idx_t>(input.size(), skip + take))) {
+    return input.substr(std::min<idx_t>(skip, input.size()), take);
+  }
+  if (skip != 0) {
+    input.remove_prefix(CharacterOffset(input.data(), input.size(), skip));
+  }
+  return input.substr(0, CharacterOffset(input.data(), input.size(), take));
 }
 string_t SubstringASCII(Vector& result, const string_t& input, int64_t offset,
                         int64_t length);

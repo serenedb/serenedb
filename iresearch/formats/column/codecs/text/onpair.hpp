@@ -22,6 +22,7 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -41,6 +42,7 @@
 namespace irs::codecs::text::onpair {
 
 inline constexpr size_t kMaxToken = 16;
+inline constexpr uint64_t kHeadTokens = 4;
 inline constexpr size_t kSymbolTableHeader = 8;
 inline constexpr size_t kPadding = 2;
 inline constexpr uint8_t kDictionaryBits = 12;
@@ -55,22 +57,54 @@ class Table {
 
   uint64_t Decode(const uint8_t* stream, uint64_t first, uint64_t count,
                   char* out, uint64_t capacity) const {
-    return Resolve<BoolAxis>(
-      count * kMaxToken > capacity, [&]<bool Tail>() IRS_FORCE_INLINE {
-        return Copy<Tail>(stream, first, count, out, capacity);
-      });
+    return Resolve<BoolAxis>(count * kMaxToken > capacity,
+                             [&]<bool Tail>() IRS_FORCE_INLINE {
+                               [[clang::noinline]] return Copy<Tail>(
+                                 stream, first, count, out, capacity);
+                             });
+  }
+
+  uint64_t DecodeHead(const uint8_t* stream, uint64_t first, uint64_t count,
+                      char* out, uint64_t bytes) const {
+    uint64_t off = 0;
+    while (count != 0 && off < bytes) {
+      const auto batches = 1 + (bytes - off) / (kHeadTokens * kMaxToken);
+      const auto n = std::min(count, batches * kHeadTokens);
+      SDB_ASSERT(off + Capacity(n) <= bytes + Capacity(kHeadTokens));
+      off += Copy<false>(stream, first, n, out + off, Capacity(n));
+      first += n;
+      count -= n;
+    }
+    return off;
+  }
+
+  uint64_t DecodedSize(const uint8_t* stream, uint64_t first,
+                       uint64_t count) const {
+    uint64_t size = 0;
+    ForEachCode<false>(stream, first, count,
+                       [&, tokens = _tokens.data()](uint32_t code)
+                         IRS_FORCE_INLINE { size += tokens[code] >> 24; });
+    return size;
+  }
+
+  void CountChars();
+
+  uint64_t DecodedChars(const uint8_t* stream, uint64_t first,
+                        uint64_t count) const {
+    uint64_t chars = 0;
+    ForEachCode<false>(stream, first, count,
+                       [&, token_chars = _token_chars.data()](uint32_t code)
+                         IRS_FORCE_INLINE { chars += token_chars[code]; });
+    return chars;
   }
 
  private:
-  template<bool kTail>
-  uint64_t Copy(const uint8_t* stream, uint64_t first, uint64_t count,
-                char* out, uint64_t capacity) const {
-    const auto* tokens = _tokens.data();
-    const auto* bytes = _bytes.data();
+  template<bool kTail, typename Visit>
+  IRS_FORCE_INLINE void ForEachCode(const uint8_t* stream, uint64_t first,
+                                    uint64_t count, Visit visit) const {
     const uint64_t bits = _bits;
     const auto mask = _mask;
     const auto limit = _count;
-    uint64_t off = 0;
     auto bit = first * bits;
     const auto end = (first + count) * bits;
     if constexpr (!kTail) {
@@ -85,9 +119,7 @@ class Table {
           if (code >= limit) [[unlikely]] {
             Corrupted();
           }
-          const auto token = tokens[code];
-          std::memcpy(out + off, bytes + (token & 0xFFFFFF), kMaxToken);
-          off += token >> 24;
+          visit(code);
         }
         bit += batch * bits;
       }
@@ -100,22 +132,34 @@ class Table {
       if (code >= limit) [[unlikely]] {
         Corrupted();
       }
-      const auto token = tokens[code];
-      const auto len = token >> 24;
-      const auto* from = bytes + (token & 0xFFFFFF);
-      if constexpr (kTail) {
-        if (off + len > capacity) [[unlikely]] {
-          Corrupted();
-        }
-        if (off + kMaxToken > capacity) {
-          std::memcpy(out + off, from, len);
-          off += len;
-          continue;
-        }
-      }
-      std::memcpy(out + off, from, kMaxToken);
-      off += len;
+      visit(code);
     }
+  }
+
+  template<bool kTail>
+  uint64_t Copy(const uint8_t* stream, uint64_t first, uint64_t count,
+                char* out, uint64_t capacity) const {
+    const auto* tokens = _tokens.data();
+    const auto* bytes = _bytes.data();
+    uint64_t off = 0;
+    ForEachCode<kTail>(stream, first, count,
+                       [&](uint32_t code) IRS_FORCE_INLINE {
+                         const auto token = tokens[code];
+                         const auto len = token >> 24;
+                         const auto* from = bytes + (token & 0xFFFFFF);
+                         if constexpr (kTail) {
+                           if (off + len > capacity) [[unlikely]] {
+                             Corrupted();
+                           }
+                           if (off + kMaxToken > capacity) {
+                             std::memcpy(out + off, from, len);
+                             off += len;
+                             return;
+                           }
+                         }
+                         std::memcpy(out + off, from, kMaxToken);
+                         off += len;
+                       });
     return off;
   }
 
@@ -123,6 +167,7 @@ class Table {
 
   std::string _bytes;
   ScratchVector<uint32_t> _tokens;
+  ScratchVector<uint8_t> _token_chars;
   uint32_t _count = 0;
   uint32_t _mask = 0;
   uint8_t _bits = 0;

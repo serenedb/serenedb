@@ -24,9 +24,11 @@
 #include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -69,6 +71,8 @@ class ReadContext final : public BlockManager {
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
 
+  duckdb::Vector Strings();
+
   duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
                               int32_t offset);
 
@@ -109,6 +113,7 @@ class ReadContext final : public BlockManager {
   bool _merge_read = false;
   duckdb::GlobalObjectCache::Handle _cache;
   bool _streams = false;
+  std::optional<duckdb::VectorCache> _strings;
 };
 
 std::shared_ptr<ReadContext> MergeReadContext(

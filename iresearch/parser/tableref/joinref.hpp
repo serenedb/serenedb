@@ -61,5 +61,8 @@ public:
 	//! Deserializes a blob back into a JoinRef
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
+
+private:
+	void VerifyKind(const Deserializer &deserializer) const;
 };
 } // namespace duckdb

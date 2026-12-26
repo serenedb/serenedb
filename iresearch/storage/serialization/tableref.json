@@ -189,7 +189,8 @@
         "type": "bool",
         "default": "false"
       }
-    ]
+    ],
+    "verify": "VerifyKind"
   },
   {
     "class": "SubqueryRef",

@@ -1,0 +1,124 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lists_words AS split_text() | normalize_tokens('en_US.UTF-8')
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE lists (x INT, k INT PRIMARY KEY, email TEXT, kept BOOLEAN, n INT, body TEXT)
+    WITH (compaction_interval = 0);
+
+statement ok
+CREATE UNIQUE INDEX lists_email ON lists (lower(email));
+
+statement ok
+CREATE UNIQUE INDEX lists_kept ON lists (n) WHERE kept;
+
+statement ok
+CREATE INDEX lists_body ON lists USING inverted ((reverse(body)) lists_words);
+
+statement count 2
+INSERT INTO lists VALUES (0, 1, 'Ann', true, 10, 'alpha'), (0, 2, 'Bob', false, 10, 'bravo');
+
+statement ok
+ALTER TABLE lists DROP COLUMN x;
+
+statement count 2
+INSERT INTO lists VALUES (3, 'Cid', true, 30, 'charlie'), (4, 'Dan', false, 30, 'delta');
+
+statement ok
+ALTER TABLE lists ADD COLUMN note TEXT;
+
+statement count 2
+INSERT INTO lists VALUES (5, 'Eve', true, 50, 'echo', 'five'), (6, 'Fay', false, 50, 'foxtrot', 'six');
+
+statement count 1
+UPDATE lists SET note = 'two' WHERE k = 2;
+
+statement count 1
+DELETE FROM lists WHERE k = 4;
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection restarted
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM lists ORDER BY k;
+----
+k	email	kept	n	body	note
+1	Ann	t	10	alpha	NULL
+2	Bob	f	10	bravo	two
+3	Cid	t	30	charlie	NULL
+5	Eve	t	50	echo	five
+6	Fay	f	50	foxtrot	six
+
+connection restarted
+query
+SELECT count(DISTINCT row_group_id) AS pieces FROM pragma_storage_info('lists');
+----
+pieces
+1
+
+connection restarted
+query
+SELECT k FROM lists_body WHERE reverse(body) @@ ts_any(['ahpla', 'eilrahc', 'ohce', 'five']) ORDER BY k;
+----
+k
+1
+3
+5
+
+connection restarted
+statement error
+INSERT INTO lists VALUES (3, 'Gus', false, 0, '', '');
+----
+db error: ERROR: duplicate key value violates unique constraint "lists_pkey"
+DETAIL: Key (k)=(3) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO lists VALUES (5, 'Gus', false, 0, '', '');
+----
+db error: ERROR: duplicate key value violates unique constraint "lists_pkey"
+DETAIL: Key (k)=(5) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO lists VALUES (7, 'CID', false, 0, '', '');
+----
+db error: ERROR: duplicate key value violates unique constraint "lists_email"
+DETAIL: Key (lower(email))=(cid) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO lists VALUES (7, 'EVE', false, 0, '', '');
+----
+db error: ERROR: duplicate key value violates unique constraint "lists_email"
+DETAIL: Key (lower(email))=(eve) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO lists VALUES (7, 'Gus', true, 30, '', '');
+----
+db error: ERROR: duplicate key value violates unique constraint "lists_kept"
+DETAIL: Key (n)=(30) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO lists VALUES (7, 'Gus', true, 50, '', '');
+----
+db error: ERROR: duplicate key value violates unique constraint "lists_kept"
+DETAIL: Key (n)=(50) already exists.
+
+
+connection restarted
+statement count 1
+INSERT INTO lists VALUES (30, 'Gus', true, 0, '', '');

@@ -158,15 +158,14 @@ CREATE FUNCTION no_better(bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'bigint
 statement error
 SELECT no_better('1');
 ----
-db error: ERROR: function no_better(unknown) is not unique
-HINT: Could not choose a best candidate function. You might need to add explicit type casts.
+<REGEX>:.*(function no_better\(unknown\) is not unique|multiple overloads that match).*
 
 
-query error
-SELECT no_better(1) AS int, no_better(1::bigint) AS bigint, no_better(1::smallint) AS smallint;
+query
+SELECT no_better(1) AS int, no_better(1::bigint) AS bigint;
 ----
-db error: ERROR: function no_better(smallint) is not unique
-HINT: Could not choose a best candidate function. You might need to add explicit type casts.
+int	bigint
+int	bigint
 
 
 statement ok

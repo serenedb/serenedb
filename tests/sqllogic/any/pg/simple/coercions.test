@@ -597,8 +597,8 @@ onlyif serenedb
 statement error
 SELECT coerce_to_name('hello'::text);
 ----
-db error: ERROR: Macro coerce_to_name() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function coerce_to_name() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	coerce_to_name(x name)
 
 
@@ -812,8 +812,8 @@ onlyif serenedb
 statement error
 SELECT test_name_coerce('public'::text);
 ----
-db error: ERROR: Macro test_name_coerce() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function test_name_coerce() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	test_name_coerce(x name)
 
 

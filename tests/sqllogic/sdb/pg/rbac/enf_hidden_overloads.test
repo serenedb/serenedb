@@ -121,8 +121,8 @@ connection c_eho user=eho_probe password=eho_pw
 statement error
 SELECT eho.ov(true);
 ----
-db error: ERROR: Macro ov() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function ov() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	ov(a INTEGER)
 
 

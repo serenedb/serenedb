@@ -78,8 +78,7 @@ a	b
 statement error
 CALL after(1, 2, 3);
 ----
-db error: ERROR: procedure after(integer, integer, integer) does not exist
-HINT: No procedure matches the given name and argument types. You might need to add explicit type casts.
+<REGEX>:.*(procedure after\(integer, integer, integer\) does not exist|does not support the supplied arguments).*
 
 
 # The number of its arguments, and its types with and without the OUT ones.

@@ -733,3 +733,39 @@ SELECT invoice_name() AS name;
 ----
 name
 I-2
+
+# DOCS_TEST: unnamed_parameters
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION area(double precision, double precision) RETURNS double precision LANGUAGE sql AS 'SELECT $1 * $2';
+
+query
+SELECT area(2, 1.5) AS area;
+----
+area
+3
+
+# DOCS_TEST: overload_choice
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION kind(bigint) RETURNS text LANGUAGE sql AS 'SELECT ''a bigint''';
+
+statement ok
+CREATE FUNCTION kind(double precision) RETURNS text LANGUAGE sql AS 'SELECT ''a double''';
+
+statement ok
+CREATE FUNCTION kind(text) RETURNS text LANGUAGE sql AS 'SELECT ''a text''';
+
+query
+SELECT
+    kind(1::bigint) AS exact,
+    kind(1) AS preferred,
+    kind('1') AS string,
+    kind(NULL) AS a_null;
+----
+exact	preferred	string	a_null
+a bigint	a double	a text	a text

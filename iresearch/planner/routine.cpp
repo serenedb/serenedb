@@ -558,13 +558,14 @@ RoutineCall ChooseRoutine(Binder& binder,
     auto* argument = places[i] == catalog::kOmittedArgument
                        ? nullptr
                        : &arguments[places[i]];
+    if (argument && parameter.type &&
+        argument->expression->GetExpressionClass() ==
+          ExpressionClass::PARAMETER) {
+      std::unique_ptr<ParsedExpression> typed = std::make_unique<CastExpression>(
+        *parameter.type, argument->expression->Copy());
+      expression_binder.Bind(typed);
+    }
     if (!parameter.IsInput()) {
-      if (argument && argument->expression->HasParameter()) {
-        std::unique_ptr<ParsedExpression> placeholder =
-          std::make_unique<CastExpression>(*parameter.type,
-                                           std::move(argument->expression));
-        expression_binder.Bind(placeholder);
-      }
       continue;
     }
     auto expression =

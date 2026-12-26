@@ -596,16 +596,13 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
         return !own || own->type != Type::Procedure;
     }
   };
-  const auto key = sdb::catalog::FunctionName({}, types);
   const bool is_macro = sought.type == ObjectType::Macro ||
                         sought.type == ObjectType::TableMacro;
-  absl::erase_if(found, [&](const Object* function) {
-    if (!sought.name.arguments) {
+  if (!sought.name.arguments) {
+    absl::erase_if(found, [&](const Object* function) {
       return !is_of_type(*function);
-    }
-    const auto* own = function->If<sdb::catalog::FunctionDefinition>();
-    return own && sdb::catalog::FunctionName({}, own->parameters) != key;
-  });
+    });
+  }
   const auto own = absl::c_find_if(found, [](const Object* function) {
     return !sdb::catalog::IsBuiltin(function->header.oid);
   });

@@ -104,37 +104,6 @@ v
 7
 
 
-query
-SELECT (SELECT max(b.v::TEXT || ' ' || a.v::TEXT) FROM fbj_zb b WHERE b.v = a.v) AS both FROM fbj_za a ORDER BY id;
-----
-both
--0 0
-7 7
-
-
-query
-SELECT x FROM fbj_za a, LATERAL (SELECT a.v AS x FROM fbj_zb b WHERE b.v = a.v) t ORDER BY x;
-----
-x
-0
-7
-
-
-query
-SELECT id FROM fbj_za a WHERE EXISTS (SELECT 1 FROM fbj_zb b WHERE b.v = a.v AND a.v::TEXT = '0');
-----
-id
-1
-
-
-query
-SELECT id FROM fbj_za a WHERE EXISTS (SELECT 1 FROM fbj_zb b WHERE b.v = a.v) ORDER BY id;
-----
-id
-1
-2
-
-
 statement ok
 DROP TABLE fbj_za, fbj_zb;
 

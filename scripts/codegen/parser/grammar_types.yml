@@ -1013,7 +1013,11 @@ ParameterClause:
   rules:
     - MacroParameter
     - SimpleParameter
+    - TypedParameter
+    - LoneParameter
+    - PlainParameter
     - NamedParameter
+    - NameModeParameter
     - ModeParameter
     - DefaultParameter
     - ParameterSignature
@@ -1902,6 +1906,9 @@ overrides:
     pass_tokens: true
   AsMacroBody:
     type: "FunctionBodyClause"
+    pass_tokens: true
+  TypeOrName:
+    type: "ParameterClause"
     pass_tokens: true
   ServerOption: "ServerOption"
   IndexOpclass: "OpclassClause"

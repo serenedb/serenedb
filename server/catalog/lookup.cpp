@@ -1399,16 +1399,16 @@ Acting Complete(Acting acting, const duckdb::ClientContext& context) {
   return acting;
 }
 
-}  // namespace
-
+template<typename Takes>
 std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
-                                       const ArgumentNames& arguments) {
+                                       const ArgumentNames& arguments,
+                                       const Takes& takes) {
   const auto& parameters = function.parameters;
   const auto positional = arguments.count - arguments.names.size();
   ArgumentPlaces places(parameters.size(), kOmittedArgument);
   uint32_t argument = 0;
   for (size_t i = 0; i < places.size() && argument < positional; ++i) {
-    if (parameters[i].IsInput()) {
+    if (takes(parameters[i])) {
       places[i] = argument++;
     }
   }
@@ -1417,9 +1417,9 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
   }
   for (const auto name : arguments.names) {
     const auto match = duckdb::FindName(
-      parameters, name, [](const Parameter& parameter) -> std::string_view {
-        return parameter.IsInput() ? std::string_view{parameter.name}
-                                   : std::string_view{};
+      parameters, name, [&](const Parameter& parameter) -> std::string_view {
+        return takes(parameter) ? std::string_view{parameter.name}
+                                : std::string_view{};
       });
     if (!match || places[match.position] != kOmittedArgument) {
       return {};
@@ -1427,12 +1427,29 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
     places[match.position] = argument++;
   }
   for (size_t i = 0; i < places.size(); ++i) {
-    if (places[i] == kOmittedArgument && parameters[i].IsInput() &&
+    if (places[i] == kOmittedArgument && takes(parameters[i]) &&
         !parameters[i].default_value) {
       return {};
     }
   }
   return places;
+}
+
+}  // namespace
+
+std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
+                                       const ArgumentNames& arguments) {
+  if (function.type == FunctionDefinition::Type::Procedure) {
+    auto places = PlacesOf(function, arguments, [](const Parameter& parameter) {
+      return parameter.mode != Parameter::Mode::Table;
+    });
+    if (places) {
+      return places;
+    }
+  }
+  return PlacesOf(function, arguments, [](const Parameter& parameter) {
+    return parameter.IsInput();
+  });
 }
 
 Lookup::Lookup(duckdb::ClientContext& context, const CatalogView& view,

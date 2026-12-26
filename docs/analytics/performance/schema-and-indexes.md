@@ -99,9 +99,11 @@ For the order of an index and a load, see [Performance](../../search/visibility-
 
 SereneDB keeps a [zonemap](https://en.wikipedia.org/wiki/Block_Range_Index), also called a min-max index, for the columns of every [general-purpose data type](../../reference/sql/types/index.md#general-purpose-data-types). A zonemap holds the smallest and largest value of each block of rows. Filters in scans and some aggregations use them. With a condition such as `WHERE column1 = 123`, a scan skips every block whose range can't contain the value: a block with values from 1000 to 2000 is skipped for `= 123` and for `< 400`.
 
+Aggregations use the statistics of the blocks too. Where all rows of a block pass the filters, have a value and belong to one group, the block's statistics hold the `count`, `min` and `max` of a column, and the `sum` and `avg` of a text column's length, and the scan doesn't read the column's values there. A query without `GROUP BY` has one group. With a filter `<> ''` on the text column, a block may also hold empty texts: the scan then reads only which texts are empty. [`EXPLAIN ANALYZE`](./query-plans.md#explain-analyze) shows how many blocks a query was spared.
+
 ### The effect of ordering on zonemaps
 
-Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.
+Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, or group by them, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.
 
 ### Microbenchmark: the effect of ordering
 

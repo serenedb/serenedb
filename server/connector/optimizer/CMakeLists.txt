@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         iresearch_plan.cpp
         plan_index.cpp
+        summary_plan.cpp
         ts_dict_plan.cpp
         wrap_unsupported_types.cpp
 )

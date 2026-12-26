@@ -79,6 +79,8 @@ Each operator shows the rows it produced and the time spent in it:
 
 <SqlLogicTest id="analytics/performance/query-plans/analyze_001" />
 
+Under an aggregate, a table scan can have an `Answered Blocks` line, such as `61 of 180`: of the blocks that the aggregated columns have in the scanned row groups, how many needed no reading because the [statistics of the block](./schema-and-indexes.md#zonemaps) already held the count, sum or bounds the aggregate asked for.
+
 The time of each operator is its **cumulative** wall-clock time. When several threads run the query in parallel, the operators' times can add up to more than the total time of the query.
 
 The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.

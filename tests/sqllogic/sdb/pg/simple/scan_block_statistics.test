@@ -1,0 +1,703 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE sbs (
+  id INTEGER,
+  tenant INTEGER,
+  day DATE,
+  ts TIMESTAMP,
+  region TEXT,
+  shard INTEGER,
+  url TEXT USING COMPRESSION fsst,
+  title TEXT USING COMPRESSION fsst,
+  word TEXT USING COMPRESSION dict_fsst,
+  same TEXT,
+  n INTEGER,
+  price DECIMAL(10, 2),
+  ratio DOUBLE
+) WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbs
+SELECT i,
+       CASE WHEN i < 60000 THEN i // 20000 END,
+       DATE '2026-01-01' + (i // 8192)::INTEGER,
+       TIMESTAMP '2026-01-01' + to_seconds(i * 10),
+       'region-' || (i // 16384),
+       i % 4,
+       'https://example.com/' || md5(i::TEXT) || repeat('x', i % 23),
+       CASE WHEN i >= 32768 THEN 'title ' || (i * 7919 % 65536) || repeat('-', i % 13)
+            WHEN i % 11 = 0 THEN NULL
+            WHEN i % 7 = 0 THEN ''
+            WHEN i < 16384 THEN 'заголовок ' || (i * 7919 % 65536)
+            ELSE 'title ' || (i * 7919 % 65536) END,
+       CASE WHEN i % 5 = 0 AND i < 8192 THEN NULL ELSE 'w' || (i % 300) END,
+       'constant',
+       i % 1000 - 500,
+       (i % 777)::DECIMAL(10, 2) / 4,
+       CASE WHEN i % 4096 = 77 THEN 'NaN'::DOUBLE ELSE i / 8.0 END
+FROM range(65536) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbs;
+
+
+# Which key blocks hold runs, and that the text columns are cut into several blocks per row group.
+query
+SELECT column_name, count(*) AS blocks, string_agg(DISTINCT compression, ', ' ORDER BY compression) AS compression
+FROM pragma_storage_info('sbs')
+WHERE segment_type <> 'VALIDITY' AND column_name IN ('tenant', 'day', 'region', 'url', 'title', 'word')
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	blocks	compression
+day	8	Constant
+region	8	Constant
+tenant	8	Constant, RLE
+title	14	FSST
+url	48	FSST
+word	8	DICT_FSST
+
+
+statement ok
+CREATE TABLE sbs_tenants (tenant INTEGER, name TEXT);
+
+
+statement ok
+INSERT INTO sbs_tenants VALUES (0, 'first'), (0, 'again'), (2, 'third');
+
+
+statement ok
+CREATE SECURE VIEW sbs_first AS SELECT tenant, url FROM sbs WHERE id < 30000;
+
+
+# Keys that repeat for more rows than a look at them remembers, and change inside their blocks.
+statement ok
+CREATE TABLE sbs_long (id INTEGER, part INTEGER, title TEXT USING COMPRESSION fsst, n INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO sbs_long SELECT i, i // 90000, 'title ' || repeat('x', i % 40) || i, i % 1000 FROM range(300000) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbs_long;
+
+
+foreach threads,disabled 1,'summary_pushdown' 1,'' 4,''
+
+
+statement ok
+SET threads = ${threads};
+
+
+statement ok
+SET disabled_optimizers = ${disabled};
+
+
+query
+SELECT sum(octet_length(url)) AS s, avg(octet_length(url)) AS a, count(octet_length(url)) AS c,
+       min(octet_length(url)) AS lo, max(octet_length(url)) AS hi
+FROM sbs;
+----
+s	a	c	lo	hi
+4128705	62.99903869628906	65536	52	74
+
+
+query
+SELECT sum(length(url)) AS s, sum(length(title)) AS chars, sum(octet_length(title)) AS bytes, count(length(title)) AS c,
+       avg(length(title)) AS a, min(length(title)) AS lo, max(octet_length(title)) AS hi
+FROM sbs;
+----
+s	chars	bytes	c	a	lo	hi
+4128705	879105	993999	62557	14.052863788225139	0	24
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, avg(octet_length(url)) AS a, count(octet_length(url)) AS c,
+       min(octet_length(url)) AS lo, max(octet_length(url)) AS hi, count(*) AS n
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	a	c	lo	hi	n
+0	1259935	62.99675	20000	52	74	20000
+1	1260035	63.00175	20000	52	74	20000
+2	1259974	62.9987	20000	52	74	20000
+NULL	348761	62.998735549132945	5536	52	74	5536
+
+
+query
+SELECT tenant, sum(octet_length(title)) AS s, count(octet_length(title)) AS c, min(octet_length(title)) AS lo,
+       max(octet_length(title)) AS hi, count(title) AS strings, count(*) AS n
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	c	lo	hi	strings	n
+0	334729	18181	0	24	18181	20000
+1	229489	18840	0	23	18840	20000
+2	336592	20000	7	23	20000	20000
+NULL	93189	5536	9	23	5536	5536
+
+
+query
+SELECT tenant, avg(octet_length(title)) AS a, sum(length(title)) AS chars, count(*) AS n
+FROM sbs WHERE title <> '' GROUP BY tenant ORDER BY tenant;
+----
+tenant	a	chars	n
+0	21.480395302573317	219835	15583
+1	13.356361308345944	229489	17182
+2	16.8296	336592	20000
+NULL	16.833273121387283	93189	5536
+
+
+query
+SELECT tenant, min(octet_length(title)) AS lo, max(octet_length(title)) AS hi, sum(octet_length(title)) AS s
+FROM sbs WHERE title <> '' GROUP BY tenant ORDER BY tenant;
+----
+tenant	lo	hi	s
+0	7	24	334729
+1	7	23	229489
+2	7	23	336592
+NULL	9	23	93189
+
+
+query
+SELECT tenant, count(title) AS c, max(title) AS hi, count(word) AS words FROM sbs WHERE title <> '' GROUP BY tenant ORDER BY tenant;
+----
+tenant	c	hi	words
+0	15583	заголовок 9996	14306
+1	17182	title 9999	17182
+2	20000	title 9998--	20000
+NULL	5536	title 9991------	5536
+
+
+query
+SELECT sum(octet_length(title)) AS s, count(octet_length(title)) AS c, count(*) AS n FROM sbs WHERE title = '';
+----
+s	c	n
+0	4256	4256
+
+
+query
+SELECT sum(octet_length(title)) AS s, count(octet_length(title)) AS c, count(*) AS n FROM sbs WHERE title IS NOT NULL;
+----
+s	c	n
+993999	62557	62557
+
+
+query
+SELECT sum(octet_length(title)) AS s, count(octet_length(title)) AS c, count(*) AS n FROM sbs WHERE title IS NULL OR title <> '';
+----
+s	c	n
+993999	58301	61280
+
+
+query
+SELECT tenant, avg(octet_length(url)) AS l, count(*) AS c
+FROM sbs WHERE url <> '' GROUP BY tenant HAVING count(*) > 10000 ORDER BY l DESC LIMIT 25;
+----
+tenant	l	c
+1	63.00175	20000
+2	62.9987	20000
+0	62.99675	20000
+
+
+query
+SELECT day, tenant, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs GROUP BY day, tenant ORDER BY day, tenant;
+----
+day	tenant	s	n
+2026-01-01	0	516058	8192
+2026-01-02	0	516074	8192
+2026-01-03	0	227803	3616
+2026-01-03	1	288287	4576
+2026-01-04	1	516106	8192
+2026-01-05	1	455642	7232
+2026-01-05	2	60480	960
+2026-01-06	2	516115	8192
+2026-01-07	2	516062	8192
+2026-01-08	2	167317	2656
+2026-01-08	NULL	348761	5536
+
+
+query
+SELECT date_trunc('day', ts) AS d, sum(octet_length(url)) AS s, avg(length(title)) AS a, count(*) AS n
+FROM sbs GROUP BY d ORDER BY d;
+----
+d	s	a	n
+2026-01-01 00:00:00	544260	12.711739241151006	8640
+2026-01-02 00:00:00	544324	12.355951623169956	8640
+2026-01-03 00:00:00	544365	9.283167812579578	8640
+2026-01-04 00:00:00	544268	10.968445996507857	8640
+2026-01-05 00:00:00	544332	16.832175925925927	8640
+2026-01-06 00:00:00	544350	16.82928240740741	8640
+2026-01-07 00:00:00	544276	16.830439814814813	8640
+2026-01-08 00:00:00	318530	16.83267405063291	5056
+
+
+query
+SELECT tenant * 2 + 1 AS t, tenant IS NULL AS none, sum(octet_length(url)) AS s
+FROM sbs GROUP BY t, none ORDER BY t;
+----
+t	none	s
+1	f	1259935
+3	f	1260035
+5	f	1259974
+NULL	t	348761
+
+
+query
+SELECT region, sum(octet_length(url)) AS s, sum(octet_length(region)) AS r
+FROM sbs GROUP BY region ORDER BY region;
+----
+region	s	r
+region-0	1032132	131072
+region-1	1032196	131072
+region-2	1032237	131072
+region-3	1032140	131072
+
+
+query
+SELECT shard, tenant, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs GROUP BY shard, tenant ORDER BY shard, tenant LIMIT 5;
+----
+shard	tenant	s	n
+0	0	314976	5000
+0	1	315024	5000
+0	2	314980	5000
+0	NULL	87190	1384
+1	0	314985	5000
+
+
+# The expression fails for the day the filter excludes, whose blocks hold nothing else.
+query
+SELECT 10 // (day - DATE '2026-01-03') AS q, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs WHERE day <> DATE '2026-01-03' GROUP BY q ORDER BY q;
+----
+q	s	n
+-10	516074	8192
+-5	516058	8192
+2	1032140	16384
+3	516115	8192
+5	516122	8192
+10	516106	8192
+
+
+statement error
+SELECT 10 // (day - DATE '2026-01-03') AS q, sum(octet_length(url)) AS s FROM sbs GROUP BY q;
+----
+db error: ERROR: Division by zero in expression (10 // (day - '2026-01-03'::DATE)). Use TRY(...) to return NULL for this expression.
+
+
+# lttb and variant_group_object pack all rows of a chunk first and need their number.
+query
+SELECT tenant, sum(octet_length(url)) AS s, len(lttb(id, n, 1000000)) AS points, len(lttb(id, n, 50)) AS few, min(n) AS lo
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	points	few	lo
+0	1259935	20000	50	-500
+1	1260035	20000	50	-500
+2	1259974	20000	50	-500
+NULL	348761	5536	50	-500
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, length(variant_group_object('k' || id, n::VARIANT)::TEXT) AS object, max(octet_length(url)) AS hi
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	object	hi
+0	1259935	294530	74
+1	1260035	305640	74
+2	1259974	305640	74
+NULL	348761	84796	74
+
+
+query
+SELECT tenant, day, grouping(tenant, day) AS g, sum(octet_length(url)) AS s
+FROM sbs GROUP BY ROLLUP (tenant, day) ORDER BY g DESC, tenant, day LIMIT 8;
+----
+tenant	day	g	s
+NULL	NULL	3	4128705
+0	NULL	1	1259935
+1	NULL	1	1260035
+2	NULL	1	1259974
+NULL	NULL	1	348761
+0	2026-01-01	0	516058
+0	2026-01-02	0	516074
+0	2026-01-03	0	227803
+
+
+query
+SELECT tenant, sum(octet_length(word)) AS s, count(octet_length(word)) AS c, sum(octet_length(same)) AS same
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	c	same
+0	66689	18361	160000
+1	72630	20000	160000
+2	72740	20000	160000
+NULL	20054	5536	44288
+
+
+query
+SELECT tenant, min(ts) AS first, max(ts) AS last, min(n) AS lo, max(n) AS hi, count(n) AS c, min(price) AS cheap,
+       max(ratio) AS ratio, min(ratio) AS least
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	first	last	lo	hi	c	cheap	ratio	least
+0	2026-01-01 00:00:00	2026-01-03 07:33:10	-500	499	20000	0.00	NaN	0
+1	2026-01-03 07:33:20	2026-01-05 15:06:30	-500	499	20000	0.00	NaN	2500
+2	2026-01-05 15:06:40	2026-01-07 22:39:50	-500	499	20000	0.00	NaN	5000
+NULL	2026-01-07 22:40:00	2026-01-08 14:02:30	-500	499	5536	0.00	NaN	7500
+
+
+query
+SELECT tenant, min(region) AS lo, max(region) AS hi, count(region) AS c, min(word) AS word, count(title) AS titles
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	lo	hi	c	word	titles
+0	region-0	region-1	20000	w0	18181
+1	region-1	region-2	20000	w0	18840
+2	region-2	region-3	20000	w0	20000
+NULL	region-3	region-3	5536	w0	5536
+
+
+query
+SELECT tenant, sum(n) AS s, min(n) AS lo, avg(n) AS a FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	lo	a
+0	-10000	-500	-0.5
+1	-10000	-500	-0.5
+2	-10000	-500	-0.5
+NULL	-127120	-500	-22.96242774566474
+
+
+# A filter that the statistics decide for some blocks only.
+query
+SELECT tenant, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs WHERE id >= 5000 AND id < 45678 GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	n
+0	944998	15000
+1	1260035	20000
+2	357744	5678
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs WHERE n < 100 GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	n
+0	756011	12000
+1	756025	12000
+2	755993	12000
+NULL	222725	3536
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs WHERE n < 100000 AND url <> '' AND url LIKE 'https://%7xxx%' GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	n
+0	69189	1070
+1	68974	1070
+2	69887	1082
+NULL	19359	302
+
+
+query
+SELECT tenant, sum(octet_length(title)) AS s, count(*) AS n
+FROM sbs WHERE octet_length(title) > 9 GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	n
+0	334338	15539
+1	228067	17022
+2	336354	19973
+NULL	93126	5529
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, max(octet_length(title)) AS hi, min(id) AS first, count(*) AS c
+FROM sbs WHERE id > n * 50 AND url <> '' GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	hi	first	c
+0	887802	24	0	14092
+1	1247242	23	20000	19798
+2	1259974	23	40000	20000
+NULL	348761	23	60000	5536
+
+
+query
+SELECT part, sum(octet_length(title)) AS s, max(octet_length(title)) AS hi, min(id) AS first, max(id) AS last, max(n) AS n, count(*) AS c
+FROM sbs_long GROUP BY part ORDER BY part;
+----
+part	s	hi	first	last	n	c
+0	2733890	50	0	89999	999	90000
+1	2825000	51	90000	179999	999	90000
+2	2835000	51	180000	269999	999	90000
+3	945000	51	270000	299999	999	30000
+
+
+query
+SELECT sum(octet_length(url)) AS s FROM sbs WHERE id % 2 = 0;
+----
+s
+2064356
+
+
+query
+SELECT count(DISTINCT octet_length(url)) AS d, sum(DISTINCT octet_length(url)) AS s, sum(octet_length(url)) AS every
+FROM sbs;
+----
+d	s	every
+23	1449	4128705
+
+
+query
+SELECT tenant, sum(octet_length(url)) FILTER (WHERE id % 3 = 0) AS s,
+       string_agg(octet_length(url)::TEXT, ',' ORDER BY id) FILTER (WHERE id % 20000 < 3) AS few
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	few
+0	420003	52,53,54
+1	420030	65,66,67
+2	419943	55,56,57
+NULL	116304	68,69,70
+
+
+query
+SELECT tenant, first(octet_length(url) ORDER BY id) AS first, sum(octet_length(url)) AS s
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	first	s
+0	52	1259935
+1	65	1260035
+2	55	1259974
+NULL	68	348761
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, sum(octet_length(url) + 1) AS more, sum(octet_length(url) * id) AS weighted
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	more	weighted
+0	1259935	1279935	12598950065
+1	1260035	1280035	37800349865
+2	1259974	1279974	62998090182
+NULL	348761	354297	21890770123
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, max(url) AS url, min(length(reverse(url))) AS lo
+FROM sbs GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	url	lo
+0	1259935	https://example.com/fffb8ef15de06d87e6ba6c830f3b6284	52
+1	1260035	https://example.com/fffe9f664c2ddba4a37bcd35936c7422xxxx	52
+2	1259974	https://example.com/fffffe98d0963d27015c198262d97221xxxx	52
+NULL	348761	https://example.com/ffe51feba7c5e5e7b74db593b0d4f021xxxxxxx	52
+
+
+query
+SELECT sum(l) AS s, count(*) AS n FROM (SELECT octet_length(url) AS l FROM sbs ORDER BY id LIMIT 3000);
+----
+s	n
+188935	3000
+
+
+query
+SELECT count(*) AS n, sum(l) > 0 AS some FROM (SELECT octet_length(url) AS l FROM sbs LIMIT 3000);
+----
+n	some
+3000	t
+
+
+query
+SELECT name, sum(octet_length(url)) AS s, count(*) AS n
+FROM sbs JOIN sbs_tenants USING (tenant) GROUP BY name ORDER BY name;
+----
+name	s	n
+again	1259935	20000
+first	1259935	20000
+third	1259974	20000
+
+
+query
+SELECT id, sum(octet_length(url)) OVER (ORDER BY id) AS running FROM sbs ORDER BY id LIMIT 3;
+----
+id	running
+0	52
+1	105
+2	159
+
+
+query
+SELECT tenant, l FROM (SELECT tenant, sum(octet_length(url)) AS l FROM sbs GROUP BY tenant ORDER BY tenant LIMIT 2) ORDER BY tenant;
+----
+tenant	l
+0	1259935
+1	1260035
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s FROM sbs GROUP BY tenant ORDER BY tenant DESC NULLS LAST LIMIT 1;
+----
+tenant	s
+2	1259974
+
+
+query
+SELECT count(*) AS groups, sum(s) AS s FROM (SELECT octet_length(url) AS l, sum(octet_length(url)) AS s FROM sbs GROUP BY l);
+----
+groups	s
+23	4128705
+
+
+query
+SELECT (SELECT sum(octet_length(url)) FROM sbs TABLESAMPLE SYSTEM (100)) = (SELECT sum(octet_length(reverse(url))) FROM sbs) AS whole,
+       (SELECT sum(octet_length(url)) FROM sbs TABLESAMPLE SYSTEM (0)) IS NULL AS nothing,
+       (SELECT count(octet_length(url)) = count(*) AND avg(octet_length(url)) BETWEEN 52 AND 75 FROM sbs TABLESAMPLE BERNOULLI (20)) AS part;
+----
+whole	nothing	part
+t	t	t
+
+
+statement ok
+PREPARE sbs_length AS SELECT tenant, sum(octet_length(url)) AS s FROM sbs WHERE id >= $1 AND url <> $2 GROUP BY tenant ORDER BY tenant;
+
+
+query
+EXECUTE sbs_length(0, '');
+----
+tenant	s
+0	1259935
+1	1260035
+2	1259974
+NULL	348761
+
+
+query
+EXECUTE sbs_length(41000, 'https://example.com/' || md5('50000') || repeat('x', 50000 % 23));
+----
+tenant	s
+2	1196934
+NULL	348761
+
+
+statement ok
+DEALLOCATE sbs_length;
+
+
+# The parameter decides which blocks hold one group.
+statement ok
+PREPARE sbs_parts AS SELECT id // $1 AS part, sum(octet_length(url)) AS s, count(*) AS n FROM sbs GROUP BY part ORDER BY part;
+
+
+query
+EXECUTE sbs_parts(40000);
+----
+part	s	n
+0	2519970	40000
+1	1608735	25536
+
+
+query
+EXECUTE sbs_parts(16384);
+----
+part	s	n
+0	1032132	16384
+1	1032196	16384
+2	1032237	16384
+3	1032140	16384
+
+
+query
+EXECUTE sbs_parts(100000);
+----
+part	s	n
+0	4128705	65536
+
+
+statement ok
+DEALLOCATE sbs_parts;
+
+
+query
+SELECT tenant, sum(octet_length(url)) AS s, count(*) AS n FROM sbs_first GROUP BY tenant ORDER BY tenant;
+----
+tenant	s	n
+0	1259935	20000
+1	630005	10000
+
+
+endloop
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+RESET threads;
+
+
+# Every aggregate the statistics can answer, under every kind of filter on its own column.
+foreach aggregate count(title) min(title) max(title) count(length(title)) sum(length(title)) sum(octet_length(title)) avg(octet_length(title)) min(octet_length(title)) max(length(title))
+
+
+foreach filter true title<>'' title='' title>'' octet_length(title)>0 octet_length(title)=0 length(title)>9 title<'title' (title)isnull (title)notnull
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbs_read AS SELECT tenant, ${aggregate} AS x FROM sbs WHERE ${filter} GROUP BY tenant;
+
+
+statement ok
+SET disabled_optimizers = '';
+
+
+statement ok
+CREATE TEMP TABLE sbs_answered AS SELECT tenant, ${aggregate} AS x FROM sbs WHERE ${filter} GROUP BY tenant;
+
+
+query
+SELECT count(*) AS differences FROM ((FROM sbs_read EXCEPT ALL FROM sbs_answered) UNION ALL (FROM sbs_answered EXCEPT ALL FROM sbs_read));
+----
+differences
+0
+
+
+statement ok
+DROP TABLE sbs_read;
+
+
+statement ok
+DROP TABLE sbs_answered;
+
+
+endloop
+
+
+endloop
+
+
+statement ok
+DROP VIEW sbs_first;
+
+
+statement ok
+DROP TABLE sbs;
+
+
+statement ok
+DROP TABLE sbs_long;
+
+
+statement ok
+DROP TABLE sbs_tenants;

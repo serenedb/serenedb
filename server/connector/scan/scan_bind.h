@@ -27,6 +27,7 @@
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/formats/column/column_output.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/index/column_extract.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -284,6 +285,7 @@ struct ScanBindData final : duckdb::FunctionData {
   TsDictSpec ts_dict;
   PlanCacheSpec plan_cache;
   LookupSpec lookup;
+  irs::SummaryScope summary;
   std::optional<ViewSpec> view;
   bool share_payloads = false;
 

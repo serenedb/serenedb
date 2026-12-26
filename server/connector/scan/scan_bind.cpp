@@ -481,7 +481,8 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
     return false;
   }
   if (columns.ids != o.columns.ids || columns.pushed != o.columns.pushed ||
-      partitions_to_scan != o.partitions_to_scan) {
+      partitions_to_scan != o.partitions_to_scan || !summary.answers.empty() ||
+      !o.summary.answers.empty()) {
     return false;
   }
   return relation.oid == o.relation.oid && relation.store == o.relation.store;

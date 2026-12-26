@@ -672,7 +672,9 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
-        .output = bind_data.columns.Output(bind_col)};
+        .output = bind_data.columns.Output(bind_col),
+        .answer = bind_data.summary.Of(bind_col),
+        .type = bind_data.columns.types[bind_col]};
       if (proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
@@ -705,7 +707,9 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
-        .output = bind_data.columns.Output(bind_col)};
+        .output = bind_data.columns.Output(bind_col),
+        .answer = bind_data.summary.Of(bind_col),
+        .type = bind_data.columns.types[bind_col]};
       if (info->store_values && proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         if (column_index.IsPushdownExtract() && column_index.HasChildren()) {

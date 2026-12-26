@@ -1,0 +1,169 @@
+control substitution on
+
+statement ok
+CREATE TYPE sbt_mood AS ENUM ('sad', 'ok', 'happy');
+
+
+statement ok
+CREATE DOMAIN sbt_positive AS INTEGER CHECK (VALUE >= 0);
+
+
+statement ok
+CREATE TABLE sbt_values AS
+SELECT i,
+       i % 2 = 1 AS flag,
+       (i % 9000 - 4500)::SMALLINT AS small,
+       i % 9000 - 4500 AS usual,
+       (i - 4500) * 3000000000 AS big,
+       (i - 4500) * 30000000000000000000::HUGEINT AS huge,
+       ((i - 4500) / 3)::REAL AS narrow,
+       CASE WHEN i % 999 = 0 THEN 'NaN'::DOUBLE ELSE (i - 4500) / 3 END AS wide,
+       ((i % 9000) / 2)::DECIMAL(6, 1) AS cents,
+       i::DECIMAL(30, 3) * 1000000000000 AS money,
+       DATE '2026-01-01' + (i % 3000)::INTEGER AS day,
+       TIME '00:00' + to_seconds(i) AS clock,
+       TIMESTAMP '2026-01-01' + to_seconds(i) AS moment,
+       TIMESTAMPTZ '2026-01-01' + to_seconds(i) AS instant,
+       to_seconds(i) AS span,
+       md5(i::TEXT)::UUID AS id,
+       'text' || i AS brief,
+       'a text longer than twelve bytes ' || i AS long,
+       encode('bytes' || i) AS bytes,
+       (['sad', 'ok', 'happy'])[i % 3 + 1]::sbt_mood AS mood,
+       (i % 9000)::sbt_positive AS positive,
+       ('{"i":' || i || '}')::JSON AS json,
+       [i, i + 1] AS list,
+       {'a': i % 3, 'b': 'x'} AS pair,
+       (i % 200 - 100)::TINYINT AS tiny,
+       (i % 250)::UTINYINT AS utiny,
+       (i % 60000)::USMALLINT AS usmall,
+       (i * 100000)::UINTEGER AS uusual,
+       (i * 100000000000)::UBIGINT AS ubig,
+       (i * 100000000000)::UHUGEINT AS uhuge,
+       ((i % 900) / 10.0)::DECIMAL(4, 1) AS pennies,
+       (i * 1000.25)::DECIMAL(15, 2) AS salary,
+       (TIME '00:00' + to_seconds(i))::TIME_NS AS clock_ns,
+       ((TIME '00:00' + to_seconds(i))::TEXT || (['+05', '-08', '+00'])[i % 3 + 1])::TIMETZ AS clock_tz,
+       (TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMP_S AS moment_s,
+       (TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMP_MS AS moment_ms,
+       (TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMP_NS AS moment_ns,
+       (TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMPTZ_NS AS instant_ns,
+       (i * 1000)::BIGNUM AS bignum,
+       (i % 8)::BIT AS bits
+FROM range(32768) r(i);
+
+
+# Rows that one side has and the other does not.
+statement ok
+CREATE MACRO sbt_differing(answered, read) AS (
+  SELECT count(*) FROM (
+    SELECT * EXCLUDE (side), sum(side) FROM (SELECT *, 1 AS side FROM query_table(answered) UNION ALL SELECT *, -1 FROM query_table(read))
+    GROUP BY ALL HAVING sum(side) <> 0));
+
+
+# Every type as a clustered group key.
+foreach type flag small usual big huge narrow wide cents money day clock moment instant span id brief long bytes mood positive json list pair tiny utiny usmall uusual ubig uhuge pennies salary clock_ns clock_tz moment_s moment_ms moment_ns instant_ns bignum bits
+
+
+statement ok
+CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384) AS
+SELECT v.i, k.${type} AS k, CASE WHEN v.i % 10 = 0 AND v.i < 8192 THEN NULL ELSE v.${type} END AS v, md5(v.i::TEXT) || repeat('s', v.i % 7) AS s
+FROM sbt_values v LEFT JOIN sbt_values k ON k.i = v.i // 9000 AND k.i < 3 ORDER BY v.i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+statement ok
+CREATE VIEW sbt_answered AS
+SELECT k, count(v) AS c, sum(octet_length(s)) AS bytes, avg(length(s)) AS chars, count(*) AS n FROM sbt GROUP BY k;
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbt_read AS FROM sbt_answered;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT count(*) > 2 AS several, sum(n) AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+several	rows	differences
+t	32768	0
+
+
+statement ok
+DROP TABLE sbt_read;
+
+
+statement ok
+DROP TABLE sbt CASCADE;
+
+
+endloop
+
+
+# The bounds of every type that has them.
+foreach type small usual big huge narrow wide cents money day clock moment instant span id brief long mood positive flag bytes tiny utiny usmall uusual ubig uhuge pennies salary clock_ns clock_tz moment_s moment_ms moment_ns instant_ns bignum bits
+
+
+statement ok
+CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384) AS
+SELECT i, i // 9000 AS k, CASE WHEN i % 10 = 0 AND i < 8192 OR i > 27000 THEN NULL ELSE ${type} END AS v FROM sbt_values ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+statement ok
+CREATE VIEW sbt_answered AS SELECT k, min(v) AS lo, max(v) AS hi, count(v) AS c FROM sbt GROUP BY k;
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbt_read AS FROM sbt_answered;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT count(*) AS groups, count(lo) AS bounds, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+groups	bounds	differences
+4	4	0
+
+
+statement ok
+DROP TABLE sbt_read;
+
+
+statement ok
+DROP TABLE sbt CASCADE;
+
+
+endloop
+
+
+statement ok
+DROP TABLE sbt_values;
+
+
+statement ok
+DROP DOMAIN sbt_positive;
+
+
+statement ok
+DROP TYPE sbt_mood;

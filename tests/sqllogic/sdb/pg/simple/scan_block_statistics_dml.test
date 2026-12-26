@@ -1,0 +1,407 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE sbd (
+  id INTEGER,
+  tenant INTEGER,
+  url TEXT USING COMPRESSION fsst,
+  note TEXT USING COMPRESSION dict_fsst,
+  n INTEGER
+) WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384);
+
+
+# The notes of rows 16384 .. 24575 are all empty, those of rows 24576 .. 32767 all missing, and from row 32768 on every row has one.
+statement ok
+INSERT INTO sbd
+SELECT i, i // 16384,
+       'https://example.com/' || md5(i::TEXT) || repeat('x', i % 23),
+       CASE WHEN i BETWEEN 24576 AND 32767 THEN NULL WHEN i BETWEEN 16384 AND 24575 OR i < 16384 AND i % 7 = 0 THEN '' ELSE 'note ' || (i % 100) END,
+       i % 1000
+FROM range(49152) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd;
+
+
+# Each view of the statistics has a twin that reads every row: reverse() keeps the length of a text, and neither it nor the addition can be answered from statistics.
+statement ok
+CREATE VIEW sbd_lengths AS
+SELECT tenant, sum(octet_length(url)) AS s, count(octet_length(url)) AS c, min(octet_length(url)) AS lo, max(octet_length(url)) AS hi, count(*) AS rows
+FROM sbd GROUP BY tenant;
+
+
+statement ok
+CREATE VIEW sbd_lengths_read AS
+SELECT tenant, sum(octet_length(reverse(url))) AS s, count(reverse(url)) AS c, min(octet_length(reverse(url))) AS lo, max(octet_length(reverse(url))) AS hi, count(*) AS rows
+FROM sbd GROUP BY tenant;
+
+
+statement ok
+CREATE VIEW sbd_parts AS
+SELECT id // 8192 AS part, sum(octet_length(note)) AS s, avg(octet_length(note)) AS a, count(octet_length(note)) AS c, min(n) AS lo, max(n) AS hi
+FROM sbd GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbd_parts_read AS
+SELECT id // 8192 AS part, sum(octet_length(reverse(note))) AS s, avg(octet_length(reverse(note))) AS a, count(reverse(note)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi
+FROM sbd GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbd_filled AS
+SELECT tenant, sum(octet_length(note)) AS s, count(*) AS rows FROM sbd WHERE note <> '' GROUP BY tenant;
+
+
+statement ok
+CREATE VIEW sbd_filled_read AS
+SELECT tenant, sum(octet_length(reverse(note))) AS s, count(*) AS rows FROM sbd WHERE reverse(note) <> '' GROUP BY tenant;
+
+
+# Rows that one side has and the other does not.
+statement ok
+CREATE MACRO sbd_differing(answered, read) AS (
+  SELECT count(*) FROM (
+    SELECT * EXCLUDE (side), sum(side) FROM (SELECT *, 1 AS side FROM query_table(answered) UNION ALL SELECT *, -1 FROM query_table(read))
+    GROUP BY ALL HAVING sum(side) <> 0));
+
+
+statement ok
+CREATE VIEW sbd_differences AS
+SELECT sbd_differing('sbd_lengths', 'sbd_lengths_read') AS lengths,
+       sbd_differing('sbd_parts', 'sbd_parts_read') AS parts,
+       sbd_differing('sbd_filled', 'sbd_filled_read') AS filled;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032132	16384	52	74	16384
+1	1032196	16384	52	74	16384
+2	1032237	16384	52	74	16384
+
+
+query
+SELECT * FROM sbd_parts ORDER BY part;
+----
+part	s	a	c	lo	hi
+0	48444	5.91357421875	8192	0	999
+1	48451	5.9144287109375	8192	0	999
+2	0	0	8192	0	999
+3	NULL	NULL	0	0	999
+4	56524	6.89990234375	8192	0	999
+5	56524	6.89990234375	8192	0	999
+
+
+query
+SELECT * FROM sbd_filled ORDER BY tenant;
+----
+tenant	s	rows
+0	96895	14043
+2	113048	16384
+
+
+query
+SELECT * FROM sbd_differences;
+----
+lengths	parts	filled
+0	0	0
+
+
+# Rows of the own transaction are in memory, beside the blocks on disk; another connection does not see them.
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO sbd SELECT i, i // 16384, 'inserted ' || i, 'n', i FROM range(49152, 52000) r(i);
+
+
+statement ok
+DELETE FROM sbd WHERE id = 100;
+
+
+statement ok
+UPDATE sbd SET url = 'updated', n = 5000, note = 'no longer empty' WHERE id = 20000;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032072	16383	52	74	16383
+1	1032138	16384	7	74	16384
+2	1032237	16384	52	74	16384
+3	39872	2848	14	14	2848
+
+
+query
+SELECT * FROM sbd_differences;
+----
+lengths	parts	filled
+0	0	0
+
+
+connection other
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032132	16384	52	74	16384
+1	1032196	16384	52	74	16384
+2	1032237	16384	52	74	16384
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032132	16384	52	74	16384
+1	1032196	16384	52	74	16384
+2	1032237	16384	52	74	16384
+
+
+# Committed rows that are not written to disk yet.
+statement ok
+INSERT INTO sbd SELECT i, i // 16384, 'inserted ' || i, 'n', i FROM range(49152, 52000) r(i);
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032132	16384	52	74	16384
+1	1032196	16384	52	74	16384
+2	1032237	16384	52	74	16384
+3	39872	2848	14	14	2848
+
+
+query
+SELECT * FROM sbd_differences;
+----
+lengths	parts	filled
+0	0	0
+
+
+# One deleted row, then a whole tenant.
+statement ok
+DELETE FROM sbd WHERE id = 100;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032072	16383	52	74	16383
+1	1032196	16384	52	74	16384
+2	1032237	16384	52	74	16384
+3	39872	2848	14	14	2848
+
+
+statement ok
+DELETE FROM sbd WHERE tenant = 1;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032072	16383	52	74	16383
+2	1032237	16384	52	74	16384
+3	39872	2848	14	14	2848
+
+
+query
+SELECT * FROM sbd_differences;
+----
+lengths	parts	filled
+0	0	0
+
+
+# The longest, the shortest and a missing string, the highest number and the key change in place.
+statement ok
+UPDATE sbd SET url = repeat('y', 500), n = 9999 WHERE id = 3000;
+
+
+statement ok
+UPDATE sbd SET url = '', note = 'no longer empty' WHERE id = 7000;
+
+
+statement ok
+UPDATE sbd SET url = NULL, note = NULL WHERE id = 7001;
+
+
+statement ok
+UPDATE sbd SET n = 1 WHERE n = 999 AND id < 8192;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032389	16382	0	500	16383
+2	1032237	16384	52	74	16384
+3	39872	2848	14	14	2848
+
+
+query
+SELECT * FROM sbd_parts ORDER BY part;
+----
+part	s	a	c	lo	hi
+0	48447	5.915384615384616	8190	0	9999
+1	48451	5.9144287109375	8192	0	999
+4	56524	6.89990234375	8192	0	999
+5	56524	6.89990234375	8192	0	999
+6	2848	1	2848	49152	51999
+
+
+query
+SELECT * FROM sbd_differences;
+----
+lengths	parts	filled
+0	0	0
+
+
+statement ok
+UPDATE sbd SET tenant = 7 WHERE id BETWEEN 35000 AND 35010;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032389	16382	0	500	16383
+2	1031538	16373	52	74	16373
+3	39872	2848	14	14	2848
+7	699	11	52	74	11
+
+
+query
+SELECT sbd_differing('sbd_lengths', 'sbd_lengths_read') AS differences;
+----
+differences
+0
+
+
+# A key column that the older segments do not have.
+statement ok
+ALTER TABLE sbd ADD COLUMN region TEXT;
+
+
+statement ok
+INSERT INTO sbd SELECT i, i // 16384, 'with a region ' || i, 'n', i, 'eu' FROM range(65536, 90112) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd;
+
+
+query
+SELECT region, sum(octet_length(url)) AS s, count(*) AS rows FROM sbd GROUP BY region ORDER BY region;
+----
+region	s	rows
+eu	466944	24576
+NULL	2104498	35615
+
+
+statement ok
+UPDATE sbd SET region = 'us' WHERE id = 40000;
+
+
+query
+SELECT region, sum(octet_length(url)) AS s, count(*) AS rows FROM sbd GROUP BY region ORDER BY region;
+----
+region	s	rows
+eu	466944	24576
+us	55	1
+NULL	2104443	35614
+
+
+query
+SELECT region, sum(octet_length(reverse(url))) AS s, count(*) AS rows FROM sbd GROUP BY region ORDER BY region;
+----
+region	s	rows
+eu	466944	24576
+us	55	1
+NULL	2104443	35614
+
+
+# A merge of the segments writes new blocks.
+statement ok
+VACUUM (COMPACT_TABLE) sbd;
+
+
+query
+SELECT * FROM sbd_lengths ORDER BY tenant;
+----
+tenant	s	c	lo	hi	rows
+0	1032389	16382	0	500	16383
+2	1031538	16373	52	74	16373
+3	39872	2848	14	14	2848
+4	311296	16384	19	19	16384
+5	155648	8192	19	19	8192
+7	699	11	52	74	11
+
+
+query
+SELECT * FROM sbd_differences;
+----
+lengths	parts	filled
+0	0	0
+
+
+query
+SELECT region, sum(octet_length(url)) AS s, count(*) AS rows FROM sbd GROUP BY region ORDER BY region;
+----
+region	s	rows
+eu	466944	24576
+us	55	1
+NULL	2104443	35614
+
+
+statement ok
+DROP TABLE sbd CASCADE;
+
+
+# A key and a summed column that change their type.
+statement ok
+CREATE TABLE sbd_types (k INTEGER, v INTEGER, s TEXT) WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+statement ok
+INSERT INTO sbd_types SELECT i // 8192, i % 100, repeat('z', i % 10) FROM range(24576) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd_types;
+
+
+statement ok
+ALTER TABLE sbd_types ALTER COLUMN k TYPE TEXT;
+
+
+statement ok
+ALTER TABLE sbd_types ALTER COLUMN v TYPE BIGINT;
+
+
+query
+SELECT k, sum(octet_length(s)) AS s, min(v) AS lo, max(v) AS hi, pg_typeof(max(v)) AS type FROM sbd_types GROUP BY k ORDER BY k;
+----
+k	s	lo	hi	type
+0	36856	0	99	bigint
+1	36860	0	99	bigint
+2	36864	0	99	bigint
+
+
+statement ok
+DROP TABLE sbd_types;

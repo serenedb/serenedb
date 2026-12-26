@@ -210,6 +210,10 @@ Info ScanProfile::Render() const {
     info["Column Filter"] =
       duckdb::ExplainValue::Section(Checked(std::move(nodes)));
   }
+  if (const uint64_t blocks = _summaries.blocks; blocks != 0) {
+    info["Answered Blocks"] =
+      absl::StrCat(Count(_summaries.answered), " of ", Count(blocks));
+  }
   if (const uint64_t rows = _lookup_rows; rows != 0) {
     info["Lookup"] = duckdb::ExplainValue::Section(LookedUp(rows));
   }

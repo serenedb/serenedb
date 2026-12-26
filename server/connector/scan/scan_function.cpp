@@ -740,7 +740,8 @@ void ScanSerialize(duckdb::Serializer& serializer,
                    const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
                    const duckdb::BoundTableFunction&) {
   const auto& bind = bind_data->Cast<ScanBindData>();
-  if (bind.HasPushdowns() || bind.relation.directory) {
+  if (bind.HasPushdowns() || bind.relation.directory ||
+      !bind.summary.answers.empty()) {
     throw duckdb::NotImplementedException(
       "iresearch_scan serialization of this scan not implemented");
   }

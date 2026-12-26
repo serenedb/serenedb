@@ -42,9 +42,11 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads,
-      l.scanner ? l.scanner->ReadShare() : 0);
+      l.scanner ? l.scanner->ReadShare() : 0, &g.Bind().summary,
+      g.profile ? &g.profile->Summaries() : nullptr);
   }
   l.scanner = slot.get();
+  l.scanner->BeginUnit(l.doc_cursor, l.doc_end);
 }
 
 uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {

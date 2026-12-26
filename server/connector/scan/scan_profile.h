@@ -26,6 +26,7 @@
 #include <iresearch/common/explain_value.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/time_point.hpp>
+#include <iresearch/index/block_summary.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
@@ -58,6 +59,8 @@ class ScanProfile {
 
   irs::QueryProfile& Query() noexcept { return _query; }
 
+  irs::SummaryCounts& Summaries() noexcept { return _summaries; }
+
   void SetSegments(uint64_t ticks, uint64_t kept, uint64_t total) noexcept {
     _classify_ticks = ticks;
     _segments_kept = kept;
@@ -89,6 +92,7 @@ class ScanProfile {
   ScanChecks _checks;
   std::string _lookup_source;
   irs::QueryProfile _query;
+  irs::SummaryCounts _summaries;
   uint64_t _snapshot_ticks = 0;
   uint64_t _classify_ticks = 0;
   uint64_t _segments_kept = 0;

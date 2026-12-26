@@ -23,6 +23,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/scalar/variant_utils.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -46,14 +47,37 @@ struct DocRows {
   uint32_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
+enum class Answer : uint8_t {
+  None,
+  Values,
+  Bounds,
+};
+
 struct ColumnstoreProjection {
   duckdb::idx_t output_slot;
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
   ScanColumn output;
+  Answer answer = Answer::None;
+  duckdb::LogicalType type = duckdb::LogicalType::INVALID;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
+};
+
+struct SummaryKey {
+  irs::field_id field;
+  duckdb::LogicalType type;
+};
+
+struct SummaryScope {
+  Answer Of(size_t column) const noexcept {
+    return column < answers.size() ? answers[column] : Answer::None;
+  }
+
+  std::vector<Answer> answers;
+  std::vector<SummaryKey> keys;
+  std::vector<std::shared_ptr<const duckdb::Expression>> groups;
 };
 
 const irs::ColumnReader* DirectExtractLeaf(

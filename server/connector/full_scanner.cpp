@@ -26,6 +26,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/formats/column/covering_blocks.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
@@ -46,7 +47,8 @@ FullScanner::FullScanner(
   std::span<const irs::ColumnstoreProjection> projections,
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
-  irs::ColFilterStateCache& states, bool share_payloads, double read_share)
+  irs::ColFilterStateCache& states, bool share_payloads, double read_share,
+  const irs::SummaryScope* scope, irs::SummaryCounts* counts)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -69,6 +71,18 @@ FullScanner::FullScanner(
   // `.col` filters (the score is computed, not stored -- never a bulk filter).
   _filters.Bind(segment, *_ctx, filters, *context, states);
 
+  const auto holds_statistics = [&](const irs::ColumnReader* column,
+                                    const duckdb::LogicalType& type) {
+    return column && !column->InMemory() &&
+           irs::HoldsStatistics(*column, type, segment.Docs());
+  };
+  if (scope && !scope->answers.empty() &&
+      absl::c_all_of(scope->keys, [&](const auto& key) {
+        return holds_statistics(segment.Column(key.field), key.type);
+      })) {
+    _keys.emplace(segment, *scope, *_ctx, *context);
+    _summaries.reserve(projections.size());
+  }
   _bound.reserve(projections.size());
   for (const auto& projection : projections) {
     const auto* column_reader =
@@ -77,13 +91,20 @@ FullScanner::FullScanner(
       _absent.push_back(projection.output_slot);
       continue;
     }
+    irs::BlockSummary* summary = nullptr;
+    if (_keys && projection.answer != irs::Answer::None &&
+        holds_statistics(column_reader, projection.type)) {
+      summary =
+        &_summaries.emplace_back(segment, *column_reader, projection.output,
+                                 projection.answer, _filters, *_keys, counts);
+    }
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.
     if (!projection.IsExtract() &&
         _filters.AttachOutputSlot(
           static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot, projection.output)) {
+          projection.output_slot, projection.output, summary)) {
       continue;
     }
     auto& b = _bound.emplace_back();
@@ -103,9 +124,26 @@ FullScanner::FullScanner(
                      : column_reader->InitScan(*_ctx));
     b.state->column = projection.output;
     b.state->read_share = read_share;
+    b.choice = summary;
   }
 
   _filters.FinishBind();
+}
+
+void FullScanner::BeginUnit(uint64_t begin, uint64_t end) {
+  if (_summaries.empty() || begin == end) {
+    return;
+  }
+  const bool choose = _keys->HoldsProofs(begin, end);
+  for (auto& summary : _summaries) {
+    summary.BeginUnit(begin, end);
+  }
+  _filters.UseChoices(choose);
+  for (auto& b : _bound) {
+    if (b.choice) {
+      b.state->choice = choose ? b.choice : nullptr;
+    }
+  }
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,

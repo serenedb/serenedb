@@ -1,0 +1,124 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+# Texts are neither empty nor missing up to row 7999, some are empty in rows 8000 .. 11999, some missing in rows 12000 .. 15999, and from row 16000 on there are both. A part is a whole row group, so that every block belongs to one.
+statement ok
+CREATE TABLE sbc_source AS
+SELECT i, i // 8192 AS part,
+       CASE WHEN i >= 12000 AND i % 11 = 0 THEN NULL
+            WHEN (i BETWEEN 8000 AND 11999 OR i >= 16000) AND i % 7 = 0 THEN ''
+            ELSE left(md5(i::TEXT) || md5((i + 50000)::TEXT) || md5((i + 100000)::TEXT), 20 + i % 70) END AS t
+FROM range(24000) r(i);
+
+
+# Rows that one side has and the other does not.
+statement ok
+CREATE MACRO sbc_differing(answered, read) AS (
+  SELECT count(*) FROM (
+    SELECT * EXCLUDE (side), sum(side) FROM (SELECT *, 1 AS side FROM query_table(answered) UNION ALL SELECT *, -1 FROM query_table(read))
+    GROUP BY ALL HAVING sum(side) <> 0));
+
+
+# reverse() keeps the length of a text and is not answered from statistics.
+statement ok
+CREATE VIEW sbc_sums_read AS SELECT part, sum(octet_length(reverse(t))) AS s, avg(octet_length(reverse(t))) AS a, count(reverse(t)) AS c FROM sbc_source GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_bounds_read AS SELECT part, min(octet_length(reverse(t))) AS lo, max(octet_length(reverse(t))) AS hi, sum(octet_length(reverse(t))) AS s FROM sbc_source GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_filled_read AS SELECT part, sum(octet_length(reverse(t))) AS s, avg(octet_length(reverse(t))) AS a, count(*) AS c FROM sbc_source WHERE reverse(t) <> '' GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_filled_part_read AS SELECT part, sum(length(reverse(t))) AS s, count(*) AS c FROM sbc_source WHERE reverse(t) > '' AND i >= 5000 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_left_read AS SELECT i // 700 AS part, sum(octet_length(reverse(t))) AS s, avg(octet_length(reverse(t))) AS a, count(*) AS c FROM sbc_source WHERE reverse(t) <> '' AND i % 500 <> 7 GROUP BY i // 700;
+
+
+foreach codec uncompressed lz4 zstd fsst fsst_plus fsst12 onpair dict_lz4 dict_zstd dict_fsst dict_fsst_plus dict_fsst12 dict_onpair
+
+
+statement ok
+CREATE TABLE sbc (i INTEGER, part INTEGER, t TEXT USING COMPRESSION ${codec}) WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbc SELECT * FROM sbc_source ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbc;
+
+
+query
+SELECT count(*) > 5 AS several_blocks FROM pragma_storage_info('sbc') WHERE column_name = 't' AND segment_type <> 'VALIDITY';
+----
+several_blocks
+t
+
+
+statement ok
+CREATE VIEW sbc_sums AS SELECT part, sum(octet_length(t)) AS s, avg(octet_length(t)) AS a, count(t) AS c FROM sbc GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_bounds AS SELECT part, min(octet_length(t)) AS lo, max(octet_length(t)) AS hi, sum(octet_length(t)) AS s FROM sbc GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_filled AS SELECT part, sum(octet_length(t)) AS s, avg(octet_length(t)) AS a, count(*) AS c FROM sbc WHERE t <> '' GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_filled_part AS SELECT part, sum(length(t)) AS s, count(*) AS c FROM sbc WHERE t > '' AND i >= 5000 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_left AS SELECT i // 700 AS part, sum(octet_length(t)) AS s, avg(octet_length(t)) AS a, count(*) AS c FROM sbc WHERE t <> '' GROUP BY i // 700;
+
+
+query
+SELECT sbc_differing('sbc_sums', 'sbc_sums_read') AS sums,
+       sbc_differing('sbc_bounds', 'sbc_bounds_read') AS bounds,
+       sbc_differing('sbc_filled', 'sbc_filled_read') AS filled,
+       sbc_differing('sbc_filled_part', 'sbc_filled_part_read') AS filled_part;
+----
+sums	bounds	filled	filled_part
+0	0	0	0
+
+
+query
+SELECT sum(octet_length(t)), count(*) FROM sbc WHERE t <> '';
+----
+sum	count
+1165249	21298
+
+
+statement ok
+DELETE FROM sbc WHERE i % 500 = 7;
+
+
+query
+SELECT sbc_differing('sbc_left', 'sbc_left_read') AS count;
+----
+count
+0
+
+
+statement ok
+DROP TABLE sbc CASCADE;
+
+
+endloop
+
+
+statement ok
+DROP TABLE sbc_source CASCADE;

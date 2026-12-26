@@ -15,6 +15,11 @@ CREATE TABLE rgs_far (k INT)
 
 
 statement ok
+CREATE TABLE rgs_text (k INT, t TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
 SET threads = 1;
 
 
@@ -63,6 +68,20 @@ INSERT INTO rgs_far
 
 
 statement ok
+INSERT INTO rgs_text SELECT i, 'text ' || md5(i::TEXT) FROM range(0, 3000) t(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rgs_text;
+
+
+statement ok
+INSERT INTO rgs_text
+  SELECT i, CASE WHEN i % 9 = 0 THEN '' ELSE left(md5(i::TEXT), 5 + i % 20) END
+  FROM range(3000, 60000) t(i) ORDER BY i;
+
+
+statement ok
 RESET threads;
 
 
@@ -75,6 +94,10 @@ VACUUM (FLUSH_TABLE) rgs_far;
 
 
 statement ok
+VACUUM (FLUSH_TABLE) rgs_text;
+
+
+statement ok
 SET sdb_faults = 'irs::ColWriterOmitsRowGroupStarts';
 
 
@@ -84,6 +107,10 @@ VACUUM (COMPACT_TABLE) rgs;
 
 statement ok
 VACUUM (COMPACT_TABLE) rgs_far;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) rgs_text;
 
 
 statement ok
@@ -137,6 +164,20 @@ SELECT k FROM rgs_far ORDER BY k LIMIT 2;
 k
 1
 5
+
+
+# Blocks cross the borders of the ranges that threads take, so no thread may count the rows of such a block from its own first row.
+connection after_crash
+query
+SELECT (SELECT count(*) FROM (
+         SELECT k // 20000 AS part, sum(octet_length(reverse(t))), count(*), max(sha256(k::TEXT)) FROM rgs_text WHERE reverse(t) <> '' GROUP BY part EXCEPT ALL
+         SELECT k // 20000 AS part, sum(octet_length(t)), count(*), max(sha256(k::TEXT)) FROM rgs_text WHERE t <> '' GROUP BY part)) AS filled,
+       (SELECT count(*) FROM (
+         SELECT k // 20000 AS part, sum(octet_length(reverse(t))), min(octet_length(reverse(t))), min(k + 1) - 1, max(k + 1) - 1 FROM rgs_text GROUP BY part EXCEPT ALL
+         SELECT k // 20000 AS part, sum(octet_length(t)), min(octet_length(t)), min(k), max(k) FROM rgs_text GROUP BY part)) AS whole;
+----
+filled	whole
+0	0
 
 
 connection after_crash

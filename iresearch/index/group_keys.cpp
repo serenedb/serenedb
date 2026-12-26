@@ -1,0 +1,228 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/index/group_keys.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/execution/aggregate_hashtable.hpp>
+#include <iresearch/optimizer/statistics_propagator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <limits>
+
+#include "iresearch/formats/column/covering_blocks.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+
+namespace irs {
+namespace {
+
+bool OneValue(const duckdb::BaseStatistics& stats) {
+  duckdb::Value value;
+  return duckdb::StatisticsPropagator::TryInferConstantBounds(stats, value);
+}
+
+}  // namespace
+
+struct GroupKeys::Rows {
+  std::vector<ColumnReader::ScanState> scans;
+  duckdb::DataChunk keys;
+  std::vector<duckdb::Value> last;
+};
+
+GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
+                     ReadContext& ctx, duckdb::ClientContext& context)
+  : _scope{scope}, _ctx{ctx}, _context{context}, _blocks(scope.keys.size()) {
+  for (const auto& key : scope.keys) {
+    _columns.push_back(segment.Column(key.field));
+  }
+}
+
+GroupKeys::~GroupKeys() = default;
+
+GroupKeys::Proof GroupKeys::OneGroup(uint64_t begin, uint64_t end) {
+  uint64_t first = 0;
+  for (size_t i = 0; i != _columns.size(); ++i) {
+    auto& block = _blocks[i];
+    block = _columns[i]->Locate(begin, block);
+    if (block.end < end) {
+      return Prove(begin, end);
+    }
+    first = std::max(first, block.begin);
+  }
+  const auto [known, added] = _proofs.try_emplace(first);
+  if (added) {
+    known->second = Prove(begin, end);
+  }
+  return known->second;
+}
+
+bool GroupKeys::HoldsProofs(uint64_t begin, uint64_t end) {
+  while (begin < end) {
+    auto next = end;
+    for (const auto* column : _columns) {
+      next = std::min(next, column->Locate(begin).end);
+    }
+    if (OneGroup(begin, next) != Proof::None) {
+      return true;
+    }
+    begin = next;
+  }
+  return false;
+}
+
+GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
+  std::vector<duckdb::BaseStatistics> stats;
+  stats.reserve(_columns.size());
+  bool small = true;
+  for (const auto* column : _columns) {
+    const CoveringBlocks blocks{column, begin, end};
+    small &= absl::c_all_of(blocks.Blocks(), [](const auto& block) {
+      return block.byte_size <= duckdb::PageResidency::PAGE_SIZE;
+    });
+    blocks.MergeOthers(stats.emplace_back(blocks.FirstStatistics().Copy()));
+  }
+  if (absl::c_all_of(stats, OneValue) ||
+      absl::c_all_of(_scope.groups, [&](const auto& group) {
+        const auto derived =
+          duckdb::ExpressionFilter::TryGetExpressionStatistics(_context, *group,
+                                                               stats);
+        return derived && OneValue(*derived);
+      })) {
+    return Proof::Statistics;
+  }
+  return small ? Proof::Rows : Proof::None;
+}
+
+bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
+  if (_first <= begin && end <= _read) {
+    return true;
+  }
+  std::vector<duckdb::FileRange> ranges;
+  for (const auto* column : _columns) {
+    column->CollectBlocks(begin, end - 1, ranges);
+  }
+  const auto* file = _ctx.File();
+  return file && absl::c_all_of(ranges, [&](const auto& range) {
+           return file->IsResident(range.offset, range.size);
+         });
+}
+
+bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
+  if (begin < _first || begin >= _read) {
+    const auto known = _looks.find(begin);
+    if (known != _looks.end() &&
+        (known->second.closed || known->second.end >= end)) {
+      return known->second.end >= end;
+    }
+  }
+  const auto read = _read;
+  const auto run = Look(begin, end);
+  if (_read != read) {
+    if (_looks.size() == STANDARD_VECTOR_SIZE) {
+      _looks.clear();
+    }
+    _looks[begin] = run;
+  }
+  return run.end >= end;
+}
+
+uint64_t GroupKeys::Window::NextStart(uint64_t row) const noexcept {
+  const auto from = row < begin ? 0 : row - begin + 1;
+  if (from >= end - begin) {
+    return end;
+  }
+  return std::min(end, begin + NextSetBit(starts.data(), from, kWords));
+}
+
+GroupKeys::Run GroupKeys::Look(uint64_t begin, uint64_t end) {
+  if (begin < _first || begin >= _read + STANDARD_VECTOR_SIZE) {
+    _first = _read = begin;
+    _windows.clear();
+  }
+  const auto known = _windows.empty() ? begin : _windows.front().begin;
+  for (size_t i = begin < known ? 0 : (begin - known) / STANDARD_VECTOR_SIZE;;
+       ++i) {
+    if (i == _windows.size()) {
+      if (_read >= end) {
+        return {.end = _read};
+      }
+      if (_windows.size() == kKnownWindows) {
+        _first = begin;
+        _windows.clear();
+        i = 0;
+      }
+      ReadRows(end);
+    }
+    const auto& window = _windows[i];
+    if (const auto next = window.NextStart(begin); next != window.end) {
+      return {.end = next, .closed = true};
+    }
+  }
+}
+
+void GroupKeys::ReadRows(uint64_t end) {
+  if (!_rows) {
+    _rows = std::make_unique<Rows>();
+    std::vector<duckdb::LogicalType> types;
+    for (const auto* column : _columns) {
+      _rows->scans.push_back(column->InitScan(_ctx));
+      types.push_back(column->Type());
+    }
+    _rows->keys.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    _rows->last.resize(types.size());
+  }
+  auto& [scans, keys, last] = *_rows;
+  auto limit = std::numeric_limits<uint64_t>::max();
+  for (size_t i = 0; i != _columns.size(); ++i) {
+    limit = std::min(limit, _columns[i]->Locate(end - 1, _blocks[i]).end);
+  }
+  const auto count = std::min<uint64_t>(STANDARD_VECTOR_SIZE, limit - _read);
+  keys.Reset();
+  for (size_t i = 0; i != _columns.size(); ++i) {
+    const auto& column = *_columns[i];
+    if (column.GatherCursor(scans[i]) > _read) {
+      scans[i] = column.InitScan(_ctx);
+    }
+    column.Skip(scans[i], _read - column.GatherCursor(scans[i]));
+    column.Scan(scans[i], keys.data[i], count);
+  }
+  keys.SetChildCardinality(count);
+  auto& window = _windows.emplace_back(_read, _read + count);
+  if (duckdb::MarkRunStarts(keys, window.starts.data()) == count) {
+    window.starts.fill(~uint64_t{0});
+  }
+  bool joins = _read != _first;
+  for (size_t i = 0; i != _columns.size(); ++i) {
+    joins =
+      joins && duckdb::Value::NotDistinctFrom(last[i], keys.GetValue(i, 0));
+    last[i] = keys.GetValue(i, count - 1);
+  }
+  if (joins) {
+    window.starts.front() &= ~uint64_t{1};
+  }
+  _read += count;
+}
+
+}  // namespace irs

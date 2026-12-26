@@ -60,17 +60,11 @@ public:
 
 	static std::string DatePartToFunc(const DatePartSpecifier &date_part);
 
-	std::unique_ptr<Expression> CreateTrunc(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
-	                                   const LogicalType &return_type);
-	std::unique_ptr<Expression> CreateTruncAdd(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
-	                                      const LogicalType &return_type);
+	std::unique_ptr<Expression> CreateTrunc(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs);
+	std::unique_ptr<Expression> CreateTruncAdd(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs);
 
 	bool DateIsTruncated(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs);
 	bool IsInfinity(const Value &value);
-	void ReplaceDateTruncWithColumn(std::unique_ptr<Expression> &column_side, std::unique_ptr<Expression> &constant_side,
-	                                const BoundColumnRefExpression &column_part);
-
-	std::unique_ptr<Expression> CastAndEvaluate(std::unique_ptr<Expression> rhs, const LogicalType &return_type);
 };
 
 } // namespace duckdb

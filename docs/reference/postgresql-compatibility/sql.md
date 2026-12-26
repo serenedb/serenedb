@@ -669,7 +669,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | @>               | Yes           |                                |
 | \<@               | Yes           |                                |
 | &&               | Yes           |                                |
-| \|\|               | Yes           | Not for multidimensional       |
+| \|\|               | Yes           |                                |
 | array_append       | Yes           |                                |
 | array_cat          | Yes           |                                |
 | array_dims         | Yes           | Each dimension is the length of the first element at its level; `NULL` when one of those is `NULL` or empty |

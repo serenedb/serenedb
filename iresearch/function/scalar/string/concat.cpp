@@ -21,7 +21,10 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/pg/types/range.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -367,9 +370,47 @@ void SetArgumentType(BoundScalarFunction& bound_function,
   bound_function.SetReturnType(type);
 }
 
+bool IsStringLiteral(Expression& expr) {
+  return ExpressionBinder::GetExpressionReturnType(expr).id() ==
+         LogicalTypeId::STRING_LITERAL;
+}
+
+idx_t ArrayDimensions(const LogicalType& type) {
+  switch (type.id()) {
+    case LogicalTypeId::LIST:
+      return irs::pg::IsMultirange(type)
+               ? 0
+               : 1 + ArrayDimensions(ListType::GetChildType(type));
+    case LogicalTypeId::ARRAY:
+      return 1 + ArrayDimensions(ArrayType::GetChildType(type));
+    default:
+      return 0;
+  }
+}
+
+void JoinElementAsArray(ClientContext& context,
+                        std::unique_ptr<Expression>& element,
+                        const LogicalType& array_type) {
+  const auto& type = element->GetReturnType();
+  if (IsStringLiteral(*element)) {
+    element = BoundCastExpression::AddCastToType(context, std::move(element),
+                                                 array_type);
+  } else if (type.id() != LogicalTypeId::SQLNULL &&
+             ArrayDimensions(type) + 1 == ArrayDimensions(array_type)) {
+    std::vector<std::unique_ptr<Expression>> elements;
+    elements.push_back(std::move(element));
+    element =
+      BindBuiltinScalarFunction(context, "list_value", std::move(elements));
+  }
+}
+
 std::unique_ptr<FunctionData> BindListConcat(
   ClientContext& context, BoundScalarFunction& bound_function,
   std::vector<std::unique_ptr<Expression>>& arguments, bool is_operator) {
+  if (is_operator && arguments.size() == 2) {
+    JoinElementAsArray(context, arguments[0], arguments[1]->GetReturnType());
+    JoinElementAsArray(context, arguments[1], arguments[0]->GetReturnType());
+  }
   LogicalType child_type = LogicalType::SQLNULL;
   bool all_null = true;
   for (auto& arg : arguments) {
@@ -440,8 +481,7 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
       all_null = false;
       continue;
     }
-    if (ExpressionBinder::GetExpressionReturnType(*arg).id() ==
-        LogicalTypeId::STRING_LITERAL) {
+    if (IsStringLiteral(*arg)) {
       all_null = false;
       continue;
     }

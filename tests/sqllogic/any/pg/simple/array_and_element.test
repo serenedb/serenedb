@@ -1,0 +1,81 @@
+# || takes an element beside an array, and an array beside an array of such arrays
+query
+SELECT ARRAY[1, 2] || 3 AS appended, 0 || ARRAY[1, 2] AS prepended, 0 || ARRAY[1, 2] || 3 || 4 AS chain, ARRAY[1, 2] || 3.5 = ARRAY[1, 2, 3.5] AS wider, '{}'::int[] || 1 AS to_empty;
+----
+appended	prepended	chain	wider	to_empty
+{1,2,3}	{0,1,2}	{0,1,2,3,4}	t	{1}
+
+
+query
+SELECT ARRAY[1, 2] || NULL::int AS null_element, ARRAY[1, 2] || NULL AS null_array, NULL::int[] || 3 AS to_null, 3 || NULL::int[] AS before_null, NULL::int[] || NULL::int AS both;
+----
+null_element	null_array	to_null	before_null	both
+{1,2,NULL}	{1,2}	{3}	{3}	{NULL}
+
+
+query
+SELECT ARRAY['a', 'b'] || 'c'::text AS element, ARRAY['a', 'b'] || '{c,d}' AS literal, ARRAY[1, 2] || '{3}' AS numbers, '{0}' || ARRAY[1, 2] AS before, ARRAY[1, 2] || '{}' AS nothing;
+----
+element	literal	numbers	before	nothing
+{a,b,c}	{a,b,c,d}	{1,2,3}	{0,1,2}	{1,2}
+
+
+query
+SELECT ARRAY[[1, 2], [3, 4]] || ARRAY[5, 6] AS row_after, ARRAY[5, 6] || ARRAY[[1, 2], [3, 4]] AS row_before, ARRAY[[1, 2]] || ARRAY[[3, 4]] AS rows;
+----
+row_after	row_before	rows
+{{1,2},{3,4},{5,6}}	{{5,6},{1,2},{3,4}}	{{1,2},{3,4}}
+
+
+query
+SELECT ARRAY[date '2020-01-01'] || date '2020-01-02' AS dates, ARRAY[ROW(1, 'a'::text)] || ROW(2, 'b'::text) AS records, ARRAY['{"a":1}'::json] || '{"b":2}'::json AS documents;
+----
+dates	records	documents
+{2020-01-01,2020-01-02}	{"(1,a)","(2,b)"}	{"{\\"a\\":1}","{\\"b\\":2}"}
+
+
+statement ok
+CREATE TABLE aae (id INT, tags TEXT[], tag TEXT);
+
+
+statement ok
+INSERT INTO aae VALUES (1, '{a,b}', 'c'), (2, '{}', 'd'), (3, NULL, 'e'), (4, '{f}', NULL), (5, NULL, NULL);
+
+
+query
+SELECT id, tags || tag AS after, tag || tags AS before FROM aae ORDER BY id;
+----
+id	after	before
+1	{a,b,c}	{c,a,b}
+2	{d}	{d}
+3	{e}	{e}
+4	{f,NULL}	{NULL,f}
+5	{NULL}	{NULL}
+
+
+statement ok
+UPDATE aae SET tags = tags || 'new'::text WHERE id < 3;
+
+
+query
+SELECT id, tags FROM aae WHERE id < 3 ORDER BY id;
+----
+id	tags
+1	{a,b,new}
+2	{new}
+
+
+statement error
+SELECT ARRAY['a', 'b'] || 'c';
+
+
+statement error
+SELECT ARRAY['a', 'b'] || 3;
+
+
+statement error
+SELECT ARRAY[1, 2] || 'c'::text;
+
+
+statement ok
+DROP TABLE aae;

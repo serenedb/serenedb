@@ -334,10 +334,16 @@ SELECT
 appended	first_replaced	joined_to_null	appended_to_null
 {1,2,3}	{x,b,c}	{new}	{new}
 
+query
+SELECT tags || 'new'::TEXT AS typed, tags || '{new,red}' AS list FROM products WHERE name = 'lamp';
+----
+typed	list
+{office,light,sale,new,new}	{office,light,sale,new,new,red}
+
 statement error
 UPDATE products SET tags = tags || 'new' WHERE name = 'rug';
 ----
-db error: ERROR: Cannot concatenate types VARCHAR[] and VARCHAR - an explicit cast is required
+db error: ERROR: <slt:ignore>'new'<slt:ignore>
 
 
 statement error

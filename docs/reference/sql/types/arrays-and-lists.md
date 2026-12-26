@@ -102,7 +102,7 @@ A product with an empty list has no rows in the result.
 
 <SqlLogicTest id="reference/sql/types/arrays-and-lists/change_lists" />
 
-`||` joins two lists, so put a single element in brackets or use `list_append(tags, 'new')`. Both treat a `NULL` list as empty.
+`||` joins two lists, and also a list and an element of its type, such as `tags || 'new'::TEXT`. The type is needed there: like PostgreSQL, SereneDB reads a quoted constant beside a list as a list, so `tags || '{new,red}'` adds two elements and `tags || 'new'` fails. `list_append(tags, 'new')` always adds one element. All of them treat a `NULL` list as empty.
 
 An assignment to one element, such as `SET tags[1] = 'sale'`, is a syntax error. Write `SET tags = ['sale'] || tags[2:]` to replace the first element.
 

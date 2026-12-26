@@ -182,8 +182,13 @@ public:
 			if (entry) {
 				return entry;
 			}
-			if (!HasFamilyKey(source.id())) {
-				return source.IsNamed() && target.IsJSONType() ? GetEntry(source.WithoutName(), target) : nullptr;
+		}
+		if (!HasFamilyKey(source.id())) {
+			if (source.IsNamed() && target.IsJSONType()) {
+				return GetEntry(source.WithoutName(), target);
+			}
+			if (source_type_entry != source_type_entries.end()) {
+				return nullptr;
 			}
 		}
 		source_type_entry = RelaxedTypeMatch(source_type_entries, source);

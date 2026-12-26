@@ -37,8 +37,8 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/register_sources.h"
-#include "catalog/source.h"
+#include "catalog/register_sources.hpp"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 namespace {

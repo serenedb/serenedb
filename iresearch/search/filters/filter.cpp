@@ -23,7 +23,7 @@
 #include "filter.hpp"
 
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/queries/query_builder_impl.tpp"
+#include "iresearch/search/queries/query_builder_plans.hpp"
 #include "iresearch/utils/singleton.hpp"
 
 namespace irs {

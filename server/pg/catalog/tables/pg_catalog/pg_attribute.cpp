@@ -26,15 +26,15 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/names.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
-#include "search/index_form.h"
+#include "catalog/names.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "search/index_form.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

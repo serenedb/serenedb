@@ -53,7 +53,7 @@
 #include <variant>
 #include <vector>
 
-#include "server/utils/simdjson_sink.h"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace {
 

@@ -18,247 +18,172 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/synchronization/mutex.h>
+#include "catalog/sequence.h"
 
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <optional>
 
-#include "pg/catalog/builtin/builtin.h"
+#include "catalog/definition.h"
+#include "catalog/privileges.h"
+#include "catalog/rights.h"
+#include "catalog/session.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/connection_context.h"
 
-using irs::pg::OID;
+using sdb::catalog::AclMode;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
-using duckdb::AclMode;
-using duckdb::CatalogType;
-
-struct SequenceProgress {
-  int64_t last_value;
-  bool is_called;
-};
-
-SequenceProgress ProgressOf(const duckdb::SequenceData& data) {
-  if (data.last_value && data.Successor(*data.last_value) == data.counter) {
-    return {.last_value = *data.last_value, .is_called = true};
-  }
-  return {.last_value = data.counter, .is_called = false};
+bool HasAny(const Session& session, const Object& relation, AclMode modes) {
+  return static_cast<bool>(
+    Check(session.View(), session.Role(), relation, modes | AclMode::Any));
 }
 
-const duckdb::SequenceCatalogEntry* ReadableSequence(const Session& session,
-                                                     int64_t oid,
-                                                     AclMode modes) {
-  const auto entry = EntryByOid(session, static_cast<uint64_t>(oid));
-  if (!entry || entry->type != CatalogType::SEQUENCE_ENTRY ||
-      !duckdb::Check(*session.context, session.role, *entry,
-                     modes | AclMode::Any)) {
-    return nullptr;
+std::optional<int64_t> LastValue(const Session& session, uint64_t oid) {
+  const auto relation = FindRelation(session, oid);
+  if (!relation) {
+    return std::nullopt;
   }
-  return &entry->Cast<duckdb::SequenceCatalogEntry>();
+  const auto& object = *relation.object;
+  if (relation.key || object.header.kind != Kind::Sequence) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", NameOf(relation), "\" is not a sequence"));
+  }
+  if (!HasAny(session, object, AclMode::Select | AclMode::Usage)) {
+    return std::nullopt;
+  }
+  const auto value = object.RunningAs<catalog::Counter>().Value();
+  return value.called ? std::optional{value.last} : std::nullopt;
 }
 
-void PgSequenceLastValueFunction(duckdb::DataChunk& args,
-                                 duckdb::ExpressionState& state,
-                                 duckdb::Vector& result) {
+int64_t LastValueOfSession(const Session& session) {
+  auto& context = *session.context;
+  const auto& sequences = context.Session().Sequences();
+  const auto value = sequences.Last(context);
+  Check(session.View(), session.Role(),
+        session.View().Get(sequences.LastUsed()),
+        AclMode::Select | AclMode::Usage | AclMode::Any)
+    .Require();
+  return value;
+}
+
+template<auto Write, typename... Fields>
+void RecordFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                    duckdb::Vector& result) {
   const auto& session = SessionOf(state);
-  const auto oids = args.data[0].Values<int64_t>();
-  auto writer = duckdb::FlatVector::Writer<int64_t>(result, args.size());
-  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
-    const auto oid = oids[row];
-    if (!oid.IsValid()) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto entry =
-      EntryByOid(session, static_cast<uint64_t>(oid.GetValue()));
-    if (!entry) {
-      writer.WriteNull();
-      continue;
-    }
-    if (entry->type != CatalogType::SEQUENCE_ENTRY) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-        ERR_MSG("\"", entry->name.GetIdentifierName(), "\" is not a sequence"));
-    }
-    if (!duckdb::Check<AclMode::Select | AclMode::Usage | AclMode::Any>(
-          *session.context, session.role, *entry)) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto progress =
-      ProgressOf(entry->Cast<duckdb::SequenceCatalogEntry>().GetData());
-    if (progress.is_called) {
-      writer.WriteValue(progress.last_value);
+  auto writer = duckdb::FlatVector::Writer<duckdb::VectorStructType<Fields...>>(
+    result, args.size());
+  for (const auto oid : args.data[0].Values<int64_t>()) {
+    if (oid.IsValid()) {
+      Write(session, oid.GetValue(), writer);
     } else {
       writer.WriteNull();
     }
   }
 }
 
-void PgGetSequenceDataFunction(duckdb::DataChunk& args,
-                               duckdb::ExpressionState& state,
-                               duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  const auto oids = args.data[0].Values<int64_t>();
-  auto writer =
-    duckdb::FlatVector::Writer<duckdb::VectorStructType<int64_t, bool>>(
-      result, args.size());
-  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
-    const auto oid = oids[row];
-    if (!oid.IsValid()) {
-      writer.WriteNull();
-      continue;
+constexpr auto kWriteData = [](const Session& session, int64_t oid,
+                               auto& writer) {
+  const auto* sequence =
+    FindShown(session, static_cast<uint64_t>(oid), Kind::Sequence);
+  writer.WriteValue([&](auto& last_value, auto& is_called) {
+    if (!sequence || !HasAny(session, *sequence, AclMode::Select)) {
+      last_value.WriteNull();
+      is_called.WriteNull();
+      return;
     }
-    const auto* sequence =
-      ReadableSequence(session, oid.GetValue(), AclMode::Select);
-    writer.WriteValue([&](auto& last_value, auto& is_called) {
-      if (!sequence) {
-        last_value.WriteNull();
-        is_called.WriteNull();
-        return;
-      }
-      const auto progress = ProgressOf(sequence->GetData());
-      last_value.WriteValue(progress.last_value);
-      is_called.WriteValue(progress.is_called);
-    });
-  }
-}
-
-void PgSequenceParametersFunction(duckdb::DataChunk& args,
-                                  duckdb::ExpressionState& state,
-                                  duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  const auto oids = args.data[0].Values<int64_t>();
-  auto writer = duckdb::FlatVector::Writer<duckdb::VectorStructType<
-    int64_t, int64_t, int64_t, int64_t, bool, int64_t, int64_t>>(result,
-                                                                 args.size());
-  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
-    const auto oid = oids[row];
-    if (!oid.IsValid()) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto relation =
-      RelationByOid(session, static_cast<uint64_t>(oid.GetValue()));
-    if (!relation) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-        ERR_MSG("relation with OID ", oid.GetValue(), " does not exist"));
-    }
-    const auto type =
-      relation->entry ? relation->entry->type : CatalogType::TABLE_ENTRY;
-    const auto target =
-      relation->entry
-        ? duckdb::PrivilegeTarget{*relation->entry, *relation->permissions}
-        : duckdb::PrivilegeTarget{CatalogType::TABLE_ENTRY,
-                                  *relation->permissions};
-    if (!duckdb::Check<AclMode::Select | AclMode::Update | AclMode::Usage |
-                       AclMode::Any>(*session.context, session.role, target)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                      ERR_MSG("permission denied for sequence ",
-                              NameOf(*session.transaction, *relation).name));
-    }
-    if (relation->key || type != CatalogType::SEQUENCE_ENTRY) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("cache lookup failed for sequence ", oid.GetValue()));
-    }
-    const auto data =
-      relation->entry->Cast<duckdb::SequenceCatalogEntry>().GetData();
-    writer.WriteValue([&](auto& start, auto& minimum, auto& maximum,
-                          auto& increment, auto& cycle, auto& cache,
-                          auto& data_type) {
-      start.WriteValue(data.start_value);
-      minimum.WriteValue(data.min_value);
-      maximum.WriteValue(data.max_value);
-      increment.WriteValue(data.increment);
-      cycle.WriteValue(data.cycle);
-      cache.WriteValue(static_cast<int64_t>(data.cache));
-      data_type.WriteValue(int64_t{irs::pg::kInt8});
-    });
-  }
-}
-
-struct LastValue {
-  duckdb::idx_t sequence;
-  int64_t value;
+    const auto value = sequence->RunningAs<catalog::Counter>().Value();
+    last_value.WriteValue(value.last);
+    is_called.WriteValue(value.called);
+  });
 };
 
-void LastvalFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                     duckdb::Vector& result) {
-  auto& context = state.GetContext();
-  auto& sequences = duckdb::SequenceSession::Get(context);
-  std::optional<LastValue> last;
-  {
-    absl::MutexLock lock{&sequences.lock};
-    if (sequences.last_used.IsValid()) {
-      const auto it = sequences.values.find(sequences.last_used.GetIndex());
-      if (it != sequences.values.end() && it->second.last) {
-        last = LastValue{.sequence = it->first, .value = *it->second.last};
-      }
-    }
+const catalog::SequenceDefinition& ParametersOf(const Session& session,
+                                                int64_t oid) {
+  const auto relation = FindRelation(session, static_cast<uint64_t>(oid));
+  if (!relation) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                    ERR_MSG("relation with OID ", oid, " does not exist"));
   }
-  duckdb::optional_ptr<duckdb::CatalogEntry> entry;
-  if (last) {
-    entry = InternalEntryByOid(SessionOf(state), last->sequence);
+  const auto& object = *relation.object;
+  const auto* sequence =
+    relation.key ? nullptr : object.If<catalog::SequenceDefinition>();
+  if (!sequence) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("cache lookup failed for sequence ", oid));
   }
-  if (!entry) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("lastval is not yet defined in this session"));
-  }
-  duckdb::Check<AclMode::Select | AclMode::Usage | AclMode::Any>(
-    context, SessionOf(state).role, *entry)
+  Check(session.View(), session.Role(), object,
+        AclMode::Select | AclMode::Update | AclMode::Usage | AclMode::Any)
     .Require();
-  result.Reference(duckdb::Value::BIGINT(last->value),
-                   duckdb::count_t(args.size()));
+  return *sequence;
 }
+
+constexpr auto kWriteParameters = [](const Session& session, int64_t oid,
+                                     auto& writer) {
+  const auto& sequence = ParametersOf(session, oid);
+  writer.WriteValue([&](auto& start, auto& minimum, auto& maximum,
+                        auto& increment, auto& cycle, auto& cache,
+                        auto& data_type) {
+    start.WriteValue(sequence.start);
+    minimum.WriteValue(sequence.min);
+    maximum.WriteValue(sequence.max);
+    increment.WriteValue(sequence.increment);
+    cycle.WriteValue(sequence.cycle);
+    cache.WriteValue(static_cast<int64_t>(sequence.cache));
+    data_type.WriteValue(
+      static_cast<int64_t>(irs::pg::CatalogTypeOid(sequence.type)));
+  });
+};
 
 }  // namespace
 
 void RegisterSequenceFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
-  const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
+  const auto oid = irs::pg::OID();
+  const auto regclass = irs::pg::REGCLASS();
   const auto int8 = duckdb::LogicalType::BIGINT;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
-  duckdb::ScalarFunction last_value{
-    {irs::pg::REGCLASS()}, int8, PgSequenceLastValueFunction};
-  last_value.SetFallible();
-  RegisterScalar(loader, pg_catalog, "pg_sequence_last_value", VOLATILE,
-                 InitSession, {last_value});
-  duckdb::ScalarFunction lastval{{}, int8, LastvalFunction};
-  lastval.SetFallible();
-  RegisterScalar(loader, pg_catalog, "lastval", VOLATILE, InitSession,
-                 {lastval});
-  duckdb::ScalarFunction sequence_data{
-    {irs::pg::REGCLASS()},
+  auto data = SessionScalar(
+    {regclass},
     duckdb::LogicalType::STRUCT({{"last_value", int8}, {"is_called", boolean}}),
-    PgGetSequenceDataFunction};
-  sequence_data.GetSignature().SetRecordResult();
-  RegisterScalar(loader, pg_catalog, "pg_get_sequence_data", VOLATILE,
-                 InitSession, {sequence_data});
-  duckdb::ScalarFunction parameters{{OID()},
-                                    duckdb::LogicalType::STRUCT({
-                                      {"start_value", int8},
-                                      {"minimum_value", int8},
-                                      {"maximum_value", int8},
-                                      {"increment", int8},
-                                      {"cycle_option", boolean},
-                                      {"cache_size", int8},
-                                      {"data_type", OID()},
-                                    }),
-                                    PgSequenceParametersFunction};
-  parameters.SetFallible();
+    RecordFunction<kWriteData, int64_t, bool>);
+  data.GetSignature().SetRecordResult();
+  auto parameters =
+    SessionScalar({oid},
+                  duckdb::LogicalType::STRUCT({
+                    {"start_value", int8},
+                    {"minimum_value", int8},
+                    {"maximum_value", int8},
+                    {"increment", int8},
+                    {"cycle_option", boolean},
+                    {"cache_size", int8},
+                    {"data_type", oid},
+                  }),
+                  RecordFunction<kWriteParameters, int64_t, int64_t, int64_t,
+                                 int64_t, bool, int64_t, int64_t>);
   parameters.GetSignature().SetRecordResult();
-  RegisterScalar(loader, pg_catalog, "pg_sequence_parameters",
-                 CONSISTENT_WITHIN_QUERY, InitSession, {parameters});
+  RegisterScalars(loader, {
+                            {.name = "pg_sequence_last_value",
+                             .function = Scalar<&LastValue>({regclass}, int8),
+                             .stability = VOLATILE,
+                             .fallible = true},
+                            {.name = "lastval",
+                             .function = Scalar<&LastValueOfSession>({}, int8),
+                             .stability = VOLATILE,
+                             .fallible = true},
+                            {"pg_get_sequence_data", std::move(data), VOLATILE},
+                            {.name = "pg_sequence_parameters",
+                             .function = std::move(parameters),
+                             .fallible = true},
+                          });
 }
 
 }  // namespace sdb::pg

@@ -1,9 +1,5 @@
 #include "iresearch/common/types.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/default/default_types.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
@@ -17,15 +13,19 @@
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
+#include "iresearch/function/default_types.hpp"
+#include "iresearch/function/type_constructor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/planner/binder.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <cmath>
 #include "iresearch/common/types/geometry.hpp"
@@ -258,7 +258,7 @@ LogicalType LogicalType::CreateImmortal(LogicalTypeId id, std::unique_ptr<Logica
 }
 
 hash_t LogicalType::Hash() const {
-	return duckdb::Hash<uint8_t>((uint8_t)id());
+	return duckdb::Hash<uint64_t>(static_cast<uint64_t>(Oid()) << 8 | static_cast<uint8_t>(id()));
 }
 
 bool LogicalType::HasParameters() const {
@@ -476,14 +476,11 @@ std::string LogicalType::ToString() const {
 			continue;
 		}
 		auto &type = *entry.type;
-		if (type.id() != LogicalTypeId::UNBOUND) {
-			auto alias = type.GetAlias();
-			if (!alias.empty()) {
-				absl::StrAppend(&result, alias,
-				                type.HasExtensionInfo() ? TypeModifierListToString(type.GetExtensionInfo()->modifiers)
-				                                        : std::string());
-				continue;
-			}
+		if (type.IsNamed()) {
+			absl::StrAppend(&result, type.Name(),
+			                type.HasExtensionInfo() ? TypeModifierListToString(type.GetExtensionInfo()->modifiers)
+			                                        : std::string());
+			continue;
 		}
 		switch (type.id()) {
 		case LogicalTypeId::TUPLE:
@@ -620,22 +617,46 @@ std::string LogicalType::ToString() const {
 }
 
 LogicalTypeId TransformStringToLogicalTypeId(std::string_view str) {
-	auto type = DefaultTypeGenerator::GetDefaultType(Identifier(str));
-	if (type.id() == LogicalTypeId::INVALID) {
-		// This is a User Type, at this point we don't know if its one of the User Defined Types or an error
-		// It is checked in the binder
-		return LogicalTypeId::UNBOUND;
+	const auto *definition = FindDefaultType(absl::AsciiStrToLower(str));
+	return definition && !definition->type.IsNamed() ? definition->type.id() : LogicalTypeId::UNBOUND;
+}
+
+static constexpr std::string_view SUGGESTED_TYPES[] = {
+    "BIGINT",   "INT8",      "LONG",      "BIT",
+    "BITSTRING", "BLOB",      "BYTEA",     "BINARY",
+    "VARBINARY", "BOOLEAN",   "BOOL",      "LOGICAL",
+    "DATE",     "DECIMAL(prec, scale)", "DOUBLE", "FLOAT8",
+    "FLOAT",    "FLOAT4",    "REAL",      "HUGEINT",
+    "INTEGER",  "INT4",      "INT",       "SIGNED",
+    "INTERVAL", "SMALLINT",  "INT2",      "SHORT",
+    "TIME",     "TIMESTAMPTZ", "TIMESTAMP", "DATETIME",
+    "TINYINT",  "INT1",      "UBIGINT",   "UHUGEINT",
+    "UINTEGER", "USMALLINT", "UTINYINT",  "UUID",
+    "VARCHAR",  "CHAR",      "BPCHAR",    "TEXT",
+    "STRING",   "MAP(INTEGER, VARCHAR)", "UNION(num INTEGER, text VARCHAR)"};
+
+LogicalType ParseTypeName(std::string_view str, ClientContext &context) {
+	if (absl::EqualsIgnoreCase(str, "null")) {
+		return LogicalType::SQLNULL;
 	}
-	// Aliased types (e.g. regclass) must stay UNBOUND so the binder resolves
-	// them via TypeCatalogEntry, preserving the alias for cast dispatch.
-	if (type.HasAlias()) {
-		return LogicalTypeId::UNBOUND;
+	try {
+		return Parser {context.GetParserOptions()}.ParseType(str);
+	} catch (const OutOfMemoryException &) {
+		throw;
+	} catch (const std::exception &) {
+		const std::vector<std::string> candidates {std::begin(SUGGESTED_TYPES), std::end(SUGGESTED_TYPES)};
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		    ERR_MSG("Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n",
+		            absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
+		                          [](std::string *out, const std::string &suggestion) {
+			                          absl::StrAppend(out, "* ", suggestion, "\n");
+		                          })));
 	}
-	return type.id();
 }
 
 LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context) {
-	return TypeManager::Get(context).ParseLogicalType(str, context);
+	return Binder::CreateBinder(context)->GetNamedType(str);
 }
 
 bool LogicalType::IsIntegral() const {
@@ -1003,10 +1024,10 @@ public:
 static bool TryCombineViaImplicitCast(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                                       const LogicalType &right, LogicalType &result) {
 	auto left_to_right_cost = logical_type_resolver.context
-	                              ? CastFunctionSet::ImplicitCastCost(*logical_type_resolver.context, left, right)
+	                              ? CastFunctionSet::Get().ImplicitCastCost(left, right)
 	                              : CastRules::ImplicitCast(left, right);
 	auto right_to_left_cost = logical_type_resolver.context
-	                              ? CastFunctionSet::ImplicitCastCost(*logical_type_resolver.context, right, left)
+	                              ? CastFunctionSet::Get().ImplicitCastCost(right, left)
 	                              : CastRules::ImplicitCast(right, left);
 	if (left_to_right_cost >= 0 && (left_to_right_cost < right_to_left_cost || right_to_left_cost < 0)) {
 		// we can implicitly cast left to right, return right
@@ -1048,8 +1069,7 @@ static bool TryGetMaxLogicalTypeInternal(LogicalTypeResolver &logical_type_resol
 	// without one, check only the built-in rules
 	bool success;
 	bool matched = optional_context
-	                   ? CastFunctionSet::Get(*optional_context)
-	                         .TryCombineTypes(logical_type_resolver, left, right, result, success)
+	                   ? CastFunctionSet::Get().TryCombineTypes(logical_type_resolver, left, right, result, success)
 	                   : CastFunctionSet::TryCombineTypes(DefaultCombineTypesRules(), logical_type_resolver, left,
 	                                                      right, result, success);
 	if (matched) {
@@ -1314,12 +1334,27 @@ void LogicalType::Serialize(Serializer &serializer) const {
 		type_info = type_info_.get();
 	}
 	serializer.WritePropertyWithDefault<optional_ptr<const LogicalTypeInfo>>(101, "type_info", type_info);
+	if (HasBase()) {
+		serializer.WriteProperty<LogicalType>(102, "base", Base());
+		serializer.WritePropertyWithDefault<bool>(103, "is_domain", IsDomain());
+	}
 }
 
 LogicalType LogicalType::Deserialize(Deserializer &deserializer) {
 	auto id = deserializer.ReadProperty<LogicalTypeId>(100, "id");
 	auto type_info = deserializer.ReadPropertyWithDefault<std::unique_ptr<LogicalTypeInfo>>(101, "type_info");
+	auto base = deserializer.ReadPropertyWithExplicitDefault<LogicalType>(102, "base", LogicalType());
+	const auto is_domain = deserializer.ReadPropertyWithDefault<bool>(103, "is_domain");
 	auto info_type = type_info ? type_info->type : LogicalTypeInfoType::INVALID_TYPE_INFO;
+	if (type_info && base.IsValid()) {
+		type_info->base = std::make_unique<const LogicalType>(std::move(base));
+		type_info->is_domain = is_domain;
+	}
+	if (type_info && deserializer.Has<RenumberType>()) {
+		const auto renumber = deserializer.Get<RenumberType>();
+		type_info->oid = renumber(type_info->oid);
+		type_info->array_oid = renumber(type_info->array_oid);
+	}
 	if (info_type == LogicalTypeInfoType::DECIMAL_TYPE_INFO) {
 		auto &decimal_info = type_info->Cast<DecimalTypeInfo>();
 		if (!Decimal::IsValidWidthScale(decimal_info.width, decimal_info.scale)) {
@@ -1356,22 +1391,85 @@ static std::unique_ptr<LogicalTypeInfo> CopyTypeInfo(const LogicalTypeInfo &info
 	return info.Copy();
 }
 
-LogicalType LogicalType::WithAlias(std::string alias) const {
-	if (type_info_.get().alias == alias) {
-		// avoid copying the (potentially expensive) type info if the alias does not change
+LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid) const {
+	auto &info = type_info_.get();
+	if (info.oid == oid && info.array_oid == array_oid && info.name == name) {
 		return *this;
 	}
-	auto new_info = CopyTypeInfo(type_info_.get());
-	new_info->alias = std::move(alias);
+	auto new_info = CopyTypeInfo(info);
+	new_info->oid = oid;
+	new_info->array_oid = array_oid;
+	new_info->server = 0;
+	new_info->name = std::move(name);
 	return LogicalType(id(), std::move(new_info));
 }
 
-std::string LogicalType::GetAlias() const {
-	return type_info_.get().alias;
+LogicalType LogicalType::Builtin(const LogicalType &structure, sdb::catalog::Oid oid, std::string name) {
+	auto info = CopyTypeInfo(structure.type_info_.get());
+	info->oid = oid;
+	info->name = std::move(name);
+	return CreateImmortal(structure.id(), std::move(info));
 }
 
-bool LogicalType::HasAlias() const {
-	return !type_info_.get().alias.empty();
+LogicalType LogicalType::WithServer(sdb::catalog::Oid server, std::string name) const {
+	auto new_info = CopyTypeInfo(type_info_.get());
+	new_info->oid = 0;
+	new_info->array_oid = 0;
+	new_info->server = server;
+	new_info->name = std::move(name);
+	return LogicalType(id(), std::move(new_info));
+}
+
+LogicalType LogicalType::Derive(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid,
+                                bool is_domain) const {
+	auto new_info = CopyTypeInfo(type_info_.get());
+	new_info->base = std::make_unique<const LogicalType>(Base());
+	new_info->is_domain = is_domain;
+	new_info->oid = oid;
+	new_info->array_oid = array_oid;
+	new_info->server = 0;
+	new_info->name = std::move(name);
+	return LogicalType(id(), std::move(new_info));
+}
+
+LogicalType LogicalType::Base() const {
+	auto &base = type_info_.get().base;
+	return base ? *base : *this;
+}
+
+LogicalType LogicalType::WithBases() const {
+	if (!TypeVisitor::Contains(*this, [](const LogicalType &type) { return type.HasBase(); })) {
+		return *this;
+	}
+	return TypeVisitor::VisitReplace(
+	    *this, [](const LogicalType &type) { return type.HasBase() ? type.Base().WithBases() : type; });
+}
+
+LogicalType LogicalType::WithoutName() const {
+	auto &info = type_info_.get();
+	if (!IsNamed() && !info.extension_info) {
+		return *this;
+	}
+	if (info.type == LogicalTypeInfoType::GENERIC_TYPE_INFO) {
+		return id();
+	}
+	auto new_info = info.Copy();
+	new_info->oid = 0;
+	new_info->array_oid = 0;
+	new_info->server = 0;
+	new_info->name.clear();
+	new_info->base.reset();
+	new_info->is_domain = false;
+	new_info->extension_info.reset();
+	return LogicalType(id(), std::move(new_info));
+}
+
+bool LogicalType::ContainsNamed() const {
+	return TypeVisitor::Contains(*this, [](const LogicalType &type) { return type.IsNamed(); });
+}
+
+bool LogicalType::ContainsDomain() const {
+	return TypeVisitor::Contains(*this, [](const LogicalType &type) { return type.IsDomain(); });
 }
 
 bool LogicalType::HasExtensionInfo() const {
@@ -1434,8 +1532,12 @@ LogicalType LogicalType::VARCHAR_COLLATION(std::string collation) { // NOLINT
 
 LogicalType LogicalType::VARCHAR_COLLATION(const LogicalType &base, std::string_view collation) { // NOLINT
 	D_ASSERT(base.id() == LogicalTypeId::VARCHAR);
+	if (base.HasBase()) {
+		return VARCHAR_COLLATION(base.Base(), collation)
+		    .Derive(base.Oid(), base.Name(), base.ArrayOid(), base.IsDomain());
+	}
 	auto result = collation.empty() ? LogicalType::VARCHAR : VARCHAR_COLLATION(std::string(collation));
-	return base.HasAlias() ? result.WithAlias(base.GetAlias()) : result;
+	return base.Oid() != 0 ? result.WithOid(base.Oid(), base.Name(), base.ArrayOid()) : result;
 }
 
 //===--------------------------------------------------------------------===//
@@ -1721,17 +1823,16 @@ PhysicalType EnumType::GetPhysicalType(const LogicalType &type) {
 // JSON Type
 //===--------------------------------------------------------------------===//
 LogicalType LogicalType::JSON() {
-	static const auto json_type = CreateImmortal(
-	    LogicalTypeId::VARCHAR, std::make_unique<LogicalTypeInfo>(LogicalTypeInfoType::GENERIC_TYPE_INFO, JSON_TYPE_NAME));
+	static const auto json_type = Builtin(LogicalType::VARCHAR, irs::pg::kJson, JSON_TYPE_NAME);
 	return json_type;
 }
 
 bool LogicalType::IsJSONType() const {
-	return id() == LogicalTypeId::VARCHAR && HasAlias() && GetAlias() == JSON_TYPE_NAME;
+	return BaseOid() == irs::pg::kJson;
 }
 
 bool LogicalType::IsAggregateState() const {
-	return HasAlias() && GetAlias() == "AGGREGATE_STATE";
+	return Oid() == irs::pg::kSdbAggregateState;
 }
 //===--------------------------------------------------------------------===//
 // Array Type
@@ -1767,7 +1868,7 @@ LogicalType ArrayType::ConvertDimensionsToList(const LogicalType &type) {
 		return type;
 	}
 	const auto &child = fixed ? GetChildType(type) : ListType::GetChildType(type);
-	auto converted = child.HasAlias() ? child : ConvertDimensionsToList(child);
+	auto converted = child.IsNamed() ? child : ConvertDimensionsToList(child);
 	return fixed || converted != child ? LogicalType::LIST(std::move(converted)) : type;
 }
 
@@ -1806,27 +1907,13 @@ idx_t AnyType::GetCastScore(const LogicalType &type) {
 //===--------------------------------------------------------------------===//
 // Integer Literal Type
 //===--------------------------------------------------------------------===//
-LogicalType IntegerLiteral::GetType(const LogicalType &type) {
+const Value &IntegerLiteral::GetValue(const LogicalType &type) {
 	D_ASSERT(type.id() == LogicalTypeId::INTEGER_LITERAL);
-	auto &info = type.GetTypeInfo();
-	D_ASSERT(info.type == LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO);
-	return info.Cast<IntegerLiteralTypeInfo>().constant_value.type();
+	return type.GetTypeInfo().Cast<IntegerLiteralTypeInfo>().constant_value;
 }
 
-bool IntegerLiteral::FitsInType(const LogicalType &type, const LogicalType &target) {
-	D_ASSERT(type.id() == LogicalTypeId::INTEGER_LITERAL);
-	// we can always cast integer literals to float and double
-	if (target.id() == LogicalTypeId::FLOAT || target.id() == LogicalTypeId::DOUBLE) {
-		return true;
-	}
-	if (!target.IsIntegral()) {
-		return false;
-	}
-	// we can cast to integral types if the constant value fits within that type
-	auto &info = type.GetTypeInfo();
-	D_ASSERT(info.type == LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO);
-	auto &literal_info = info.Cast<IntegerLiteralTypeInfo>();
-	return literal_info.constant_value.DefaultTryCastAs(target).has_value();
+const LogicalType &IntegerLiteral::GetType(const LogicalType &type) {
+	return GetValue(type).type();
 }
 
 LogicalType LogicalType::INTEGER_LITERAL(const Value &constant) { // NOLINT
@@ -1850,7 +1937,7 @@ const std::string &TemplateType::GetName(const LogicalType &type) {
 	D_ASSERT(type.id() == LogicalTypeId::TEMPLATE);
 	auto &info = type.GetTypeInfo();
 	D_ASSERT(info.type == LogicalTypeInfoType::TEMPLATE_TYPE_INFO);
-	return info.Cast<TemplateTypeInfo>().name;
+	return info.Cast<TemplateTypeInfo>().template_name;
 }
 
 //===--------------------------------------------------------------------===//
@@ -1906,8 +1993,6 @@ bool GeoType::HasCRS(const LogicalType &type) {
 	D_ASSERT(type.id() == LogicalTypeId::GEOMETRY);
 	auto &info = type.GetTypeInfo();
 	if (info.type != LogicalTypeInfoType::GEO_TYPE_INFO) {
-		// a GEOMETRY type without geo type info has no CRS - this can happen when an alias is set on a geometry
-		// type that was created without a CRS (WithAlias attaches a generic type info)
 		return false;
 	}
 	const auto &geo_info = info.Cast<GeoTypeInfo>();
@@ -1942,9 +2027,7 @@ LogicalType UnboundType::TryParseAndDefaultBind(const std::string &type_str) {
 		return LogicalType::INVALID;
 	}
 	try {
-		ColumnList list = Parser::GetBuiltinParser().ParseColumnList(absl::StrCat("dummy ", type_str));
-		auto unbound = list.GetColumn(LogicalIndex(0)).Type();
-		return TryDefaultBind(unbound);
+		return TryDefaultBind(Parser::GetBuiltinParser().ParseType(type_str));
 	} catch (const std::runtime_error &e) {
 		throw InvalidInputException("Could not parse type string '%s'", type_str);
 	}
@@ -1955,38 +2038,30 @@ static LogicalType TryDefaultBindTypeExpression(const ParsedExpression &expr) {
 		throw InvalidInputException("Cannot default bind unbound type with non-type expression");
 	}
 	const auto &type_expr = expr.Cast<TypeExpression>();
+	const auto &name = type_expr.GetQualifiedName();
+	const auto *definition =
+	    !name.IsQualified() || name.schema == "pg_catalog" ? FindDefaultType(name.name.GetIdentifierName()) : nullptr;
+	if (!definition) {
+		return LogicalType::UNBOUND(expr.Copy());
+	}
 
-	// Now we try to bind the unbound type to a default type
-	auto &name = type_expr.GetTypeName();
-	auto &args = type_expr.GetChildren();
-
-	std::vector<std::pair<std::string, Value>> bound_args;
-	for (auto &arg : args) {
+	std::vector<TypeArgument> arguments;
+	arguments.reserve(type_expr.GetChildren().size());
+	for (auto &arg : type_expr.GetChildren()) {
 		switch (arg->GetExpressionType()) {
-		case ExpressionType::TYPE: {
-			auto type = TryDefaultBindTypeExpression(*arg);
-			bound_args.emplace_back(arg->GetAlias().GetIdentifierName(), Value::TYPE(type));
-		} break;
-		case ExpressionType::VALUE_CONSTANT: {
-			auto &const_expr = arg->Cast<ConstantExpression>();
-			bound_args.emplace_back(arg->GetAlias().GetIdentifierName(), const_expr.GetLiteral().ToValue());
-		} break;
+		case ExpressionType::TYPE:
+			arguments.emplace_back(arg->GetAlias().GetIdentifierName(), TryDefaultBindTypeExpression(*arg),
+			                       arg->GetQueryLocation());
+			break;
+		case ExpressionType::VALUE_CONSTANT:
+			arguments.emplace_back(arg->GetAlias().GetIdentifierName(),
+			                       arg->Cast<ConstantExpression>().GetLiteral().ToValue(), arg->GetQueryLocation());
+			break;
 		default:
 			throw InvalidInputException("Cannot default bind unbound type with non-type, non-expression parameter");
-			break;
 		}
 	}
-
-	// Try to bind as far as we can
-	auto result = DefaultTypeGenerator::TryDefaultBind(name.GetIdentifierName(), bound_args);
-	if (result.id() != LogicalTypeId::INVALID) {
-		return result;
-	}
-
-	// Otherwise, wrap this as an unbound type
-	auto copy = expr.Copy();
-	return LogicalType::UNBOUND(std::move(copy));
-	// return LogicalType::INVALID;
+	return definition->constructors.Bind(nullptr, definition->type, arguments);
 }
 
 LogicalType UnboundType::TryDefaultBind(const LogicalType &unbound_type) {

@@ -1,1 +1,4 @@
-target_sources(sereneserver PRIVATE server_engine.cpp config_variables.cpp)
+target_sources(
+    sereneserver
+    PRIVATE config_variables.cpp login_settings.cpp server_engine.cpp
+)

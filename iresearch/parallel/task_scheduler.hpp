@@ -24,8 +24,7 @@
 namespace duckdb {
 
 class ClientContext;
-struct DBConfig;
-class DatabaseInstance;
+struct RuntimeConfig;
 class TaskScheduler;
 class TaskSchedulerPool;
 struct SchedulerWorker;
@@ -35,7 +34,7 @@ class TaskScheduler {
 public:
 	static constexpr idx_t MAX_WORKERS = 1024;
 
-	explicit TaskScheduler(DatabaseInstance &db);
+	TaskScheduler();
 	~TaskScheduler();
 
 	//! Marks code that waits instead of computing: while it is open, the worker hands its CPU slot to a spare thread.
@@ -57,9 +56,7 @@ public:
 	//! Sets whose interrupt ends the waits that start on this thread while it is open
 	class InterruptScope {
 	public:
-		//! No one's: cleanup that has to finish after a cancel, and work other queries wait on as well
-		InterruptScope() : InterruptScope(nullptr) {
-		}
+		InterruptScope();
 		//! [account]'s: a query's work that runs on a thread of another account or of no task, as a shell's main thread
 		explicit InterruptScope(std::shared_ptr<SchedulerAccount> account);
 		~InterruptScope();
@@ -85,7 +82,6 @@ public:
 
 public:
 	DUCKDB_API static TaskScheduler &GetScheduler(ClientContext &context);
-	DUCKDB_API static TaskScheduler &GetScheduler(DatabaseInstance &db);
 
 	std::shared_ptr<SchedulerAccount> CreateAccount(SchedulerClass scheduler_class);
 	std::unique_ptr<ProducerToken> CreateProducer();
@@ -131,15 +127,10 @@ public:
 	//! none outside a task
 	DUCKDB_API static std::shared_ptr<SchedulerAccount> CurrentAccount();
 
-	//! Sets the amount of background threads to be used for execution, based on the number of total threads
-	//! and the number of external threads. External threads, e.g. the main thread, will also be used for execution.
-	//! Launches `total_threads - external_threads` background worker threads.
-	void SetThreads(idx_t total_threads, idx_t external_threads);
+	void SetThreads(idx_t total, idx_t external);
 	void SetAsyncThreads(idx_t n);
 	void RelaunchThreads();
-	//! Stop and join every worker thread in every pool without destroying the scheduler. Unlike SetThreads, this
-	//! reaches zero regular workers (RelaunchThreads with destroy=true bypasses the clamp-to-one), so after it returns
-	//! from a non-worker thread no worker is left running. Idempotent; the destructor runs the same loop.
+	void InterruptBackground();
 	void Join();
 
 	//! Yield to other threads
@@ -190,9 +181,6 @@ private:
 	void IdleTimeout(SchedulerWorker &worker);
 
 private:
-	DatabaseInstance &db;
-	//! Lock for modifying the thread count
-	absl::Mutex thread_lock;
 	std::unique_ptr<TaskSchedulerPool> pool;
 	TaskSchedulerQueue queue;
 	static constexpr idx_t WORKER_WORDS = MAX_WORKERS / 64;

@@ -21,8 +21,17 @@ std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() con
 	}
 	result->materialized = materialized;
 	result->is_trigger_generated = is_trigger_generated;
+	result->is_at_top_of_body = is_at_top_of_body;
+	result->rows_of = rows_of;
 	result->trigger = trigger;
 	return result;
+}
+
+bool CommonTableExpressionInfo::Equals(const CommonTableExpressionInfo &other) const {
+	return aliases == other.aliases && materialized == other.materialized &&
+	       ParsedExpression::ListEquals(key_targets, other.key_targets) &&
+	       ParsedExpression::NamedListEquals(payload_aggregates, other.payload_aggregates) && query_node &&
+	       query_node->Equals(other.query_node.get());
 }
 
 } // namespace duckdb

@@ -60,39 +60,23 @@ struct RegexpStringSplit {
 
 struct StringSplitter {
 	template <class OP, class CB>
-	static idx_t Split(const string_t &input, const string_t &delim, void *data, CB &&emit) {
-		auto input_data = input.GetData();
-		auto input_size = input.GetSize();
-		auto delim_data = delim.GetData();
-		auto delim_size = delim.GetSize();
-		idx_t list_idx = 0;
+	static void Split(const string_t &input, const string_t &delim, void *data, CB &&emit) {
+		D_ASSERT(delim.GetSize() != 0);
+		const auto input_data = input.GetData();
+		const auto input_size = input.GetSize();
 		idx_t start = 0;
 		while (start < input_size) {
 			idx_t match_size = 0;
-			auto pos = OP::Find(input_data, input_size, start, delim_data, delim_size, match_size, data);
+			const auto pos =
+			    OP::Find(input_data, input_size, start, delim.GetData(), delim.GetSize(), match_size, data);
 			if (pos > input_size) {
 				break;
 			}
-			if (match_size == 0 && pos == start) {
-				// special case: 0 length match at the start
-				// move to the next character
-				for (pos++; pos < input_size; pos++) {
-					if (!irs::utf8_utils::IsContinuation(input_data[pos])) {
-						break;
-					}
-				}
-				if (pos == input_size) {
-					break;
-				}
-			}
 			D_ASSERT(input_size >= pos + match_size);
 			emit(input_data + start, pos - start);
-			list_idx++;
 			start = pos + match_size;
 		}
 		emit(input_data + start, input_size - start);
-		list_idx++;
-		return list_idx;
 	}
 
 	template <class OP, class CB>
@@ -124,11 +108,14 @@ struct StringSplitter {
 	}
 };
 
-template <class OP, class GET_DATA>
-void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result, GET_DATA &&get_data,
-                         bool ignore_degenerate) {
+template <class OP, bool NULL_STRING = false, class GET_DATA>
+void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result, GET_DATA &&get_data) {
 	auto input_entries = args.data[0].Values<string_t>();
 	auto delim_entries = args.data[1].Values<string_t>();
+	std::optional<VectorIterator<string_t>> null_entries;
+	if constexpr (NULL_STRING) {
+		null_entries.emplace(args.data[2]);
+	}
 
 	D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
 	result.SetVectorType(VectorType::FLAT_VECTOR);
@@ -154,12 +141,27 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 			list_writer.WriteNull();
 			continue;
 		}
+		const auto &input = input_entry.GetValue();
 		auto list = list_writer.WriteDynamicList();
+		std::optional<string_t> null_string;
+		if constexpr (NULL_STRING) {
+			if (const auto null_entry = (*null_entries)[i]; null_entry.IsValid()) {
+				null_string = null_entry.GetValue();
+			}
+		}
+		const auto write = [&](const char *part_data, idx_t part_size) {
+			const string_t part(part_data, UnsafeNumericCast<uint32_t>(part_size));
+			if (NULL_STRING && null_string && part == *null_string) {
+				list.WriteElement().WriteNull();
+			} else {
+				list.WriteElement().WriteStringRef(part);
+			}
+			count_element();
+		};
 		if (!delim_entry.IsValid()) {
 			// PG compat: string_to_array's NULL delim splits the input into individual UTF-8 characters.
-			// Use list.WriteElement() to match upstream's list writer interface.
-			auto input_data = input_entry.GetValue().GetData();
-			auto input_size = input_entry.GetValue().GetSize();
+			auto input_data = input.GetData();
+			auto input_size = input.GetSize();
 			idx_t pos = 0;
 			while (pos < input_size) {
 				int char_len = 0;
@@ -167,13 +169,12 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 				if (char_len <= 0 || pos + static_cast<idx_t>(char_len) > input_size) {
 					char_len = 1; // fallback for invalid UTF-8
 				}
-				list.WriteElement().WriteStringRef(string_t(input_data + pos, UnsafeNumericCast<uint32_t>(char_len)));
+				write(input_data + pos, static_cast<idx_t>(char_len));
 				pos += static_cast<idx_t>(char_len);
-				count_element();
 			}
 			continue;
 		}
-		if (!OP::IS_REGEX && input_entry.GetValue().GetSize() == 0) {
+		if (!OP::IS_REGEX && input.GetSize() == 0) {
 			// PG compat: string_to_array('', <any separator>) is an empty list, where
 			// regexp_split_to_array('', <pattern>) keeps the one empty element the splitter emits.
 			continue;
@@ -181,22 +182,21 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 		// PG compat: string_to_array's empty delimiter returns the input as a single-element list,
 		// not a per-character split. An empty *regex* keeps matching every position, which is what
 		// PG's regexp_split_to_array does too.
-		if (!OP::IS_REGEX && delim_entry.GetValue().GetSize() == 0) {
-			list.WriteElement().WriteStringRef(input_entry.GetValue());
+		const auto &delim = delim_entry.GetValue();
+		if (!OP::IS_REGEX && delim.GetSize() == 0) {
+			write(input.GetData(), input.GetSize());
 			continue;
 		}
-		auto delim = delim_entry.GetValue();
 		auto emit = [&](const char *split_data, idx_t split_size) {
 			if (OP::VERIFY_UTF8) {
 				regexp_util::VerifyUTF8Result(split_data, split_size);
 			}
-			list.WriteElement().WriteStringRef(string_t(split_data, UnsafeNumericCast<uint32_t>(split_size)));
-			count_element();
+			write(split_data, split_size);
 		};
-		if (ignore_degenerate) {
-			StringSplitter::SplitIgnoringDegenerate<OP>(input_entry.GetValue(), delim, get_data(delim), emit);
+		if constexpr (OP::IS_REGEX) {
+			StringSplitter::SplitIgnoringDegenerate<OP>(input, delim, get_data(delim), emit);
 		} else {
-			StringSplitter::Split<OP>(input_entry.GetValue(), delim, get_data(delim), emit);
+			StringSplitter::Split<OP>(input, delim, get_data(delim), emit);
 		}
 	}
 
@@ -204,8 +204,13 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 }
 
 void StringSplitFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	StringSplitExecutor<RegularStringSplit>(
-	    args, state, result, [](const string_t &) -> void * { return nullptr; }, false);
+	StringSplitExecutor<RegularStringSplit>(args, state, result,
+	                                        [](const string_t &) -> void * { return nullptr; });
+}
+
+void StringToArrayFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	StringSplitExecutor<RegularStringSplit, true>(args, state, result,
+	                                              [](const string_t &) -> void * { return nullptr; });
 }
 
 string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t position, std::vector<idx_t> &delimiters) {
@@ -276,12 +281,12 @@ void StringSplitRegexFunction(DataChunk &args, ExpressionState &state, Vector &r
 		// fast path: pre-compiled regex
 		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
 		StringSplitExecutor<RegexpStringSplit>(
-		    args, state, result, [&](const string_t &) -> void * { return &lstate.constant_pattern; }, true);
+		    args, state, result, [&](const string_t &) -> void * { return &lstate.constant_pattern; });
 	} else {
 		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
-		StringSplitExecutor<RegexpStringSplit>(
-		    args, state, result,
-		    [&](const string_t &delim) -> void * { return &cache.Get(regexp_util::CreateStringPiece(delim)); }, true);
+		StringSplitExecutor<RegexpStringSplit>(args, state, result, [&](const string_t &delim) -> void * {
+			return &cache.Get(regexp_util::CreateStringPiece(delim));
+		});
 	}
 }
 
@@ -296,6 +301,16 @@ ScalarFunction StringSplitFun::GetFunction() {
 	    .AddParameter("separator", LogicalType::VARCHAR);
 	string_split.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	return string_split;
+}
+
+ScalarFunctionSet StringToArrayFun::GetFunctions() {
+	auto function = StringSplitFun::GetFunction();
+	ScalarFunctionSet string_to_array;
+	string_to_array.AddFunction(function);
+	function.GetSignature().AddParameter("null_string", LogicalType::VARCHAR);
+	function.SetFunctionCallback(StringToArrayFunction);
+	string_to_array.AddFunction(function);
+	return string_to_array;
 }
 
 ScalarFunction SplitPartFun::GetFunction() {

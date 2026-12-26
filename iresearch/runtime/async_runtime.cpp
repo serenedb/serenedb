@@ -1,0 +1,63 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/runtime/async_runtime.hpp"
+
+#include <absl/flags/flag.h>
+
+#include <algorithm>
+#include <cstdint>
+
+#include "iresearch/utils/number_of_cores.hpp"
+
+ABSL_FLAG(uint64_t, io_threads, 0,
+          "IO threads for HTTP and pg-wire connections and for timers (0 = one "
+          "per eight physical cores).");
+
+namespace irs {
+namespace {
+
+uint32_t IoThreads() {
+  auto threads = static_cast<uint32_t>(absl::GetFlag(FLAGS_io_threads));
+  if (threads == 0) {
+    threads = static_cast<uint32_t>(
+      std::max<int64_t>(1, (CountPhysicalCores() + 7) / 8));
+    absl::SetFlag(&FLAGS_io_threads, threads);
+  }
+  return threads;
+}
+
+}  // namespace
+
+AsyncRuntime::AsyncRuntime(void (*configure)(duckdb::RuntimeConfig&))
+  : Runtime{configure},
+    _io{IoThreads()},
+    _background{Scheduler(), duckdb::SchedulerClass::BACKGROUND} {
+  _io.Start();
+}
+
+AsyncRuntime::~AsyncRuntime() {
+  RequestStop();
+  _background.Drain();
+  StopScheduler();
+  _io.Stop();
+}
+
+}  // namespace irs

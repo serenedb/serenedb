@@ -1,28 +1,26 @@
 #pragma once
 
-#include "iresearch/iceberg/catalog/rest/api/iceberg_scan_planning.hpp"
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_planner.hpp"
 #include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_plan_state.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_manifest_store.hpp"
+#include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planning.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class FileSystem;
-class IcebergTableSchemaVersion;
 class IcebergScanOrder;
 struct IcebergTableFilters;
-struct IcebergTransactionData;
 
 class IcebergScanPlanProvider {
 public:
 	virtual ~IcebergScanPlanProvider() = default;
 
-	static std::unique_ptr<IcebergScanPlanProvider>
-	Create(IcebergScanPlanState &shared_state, IcebergScanPlanContext context,
-	       optional_ptr<IcebergTableSchemaVersion> table_entry, const IcebergTableFilters &table_filters,
-	       const IcebergScanOrder &scan_order, bool server_side_planning_enabled);
+	static std::unique_ptr<IcebergScanPlanProvider> Create(IcebergScanPlanState &shared_state,
+	                                                       IcebergScanPlanContext context,
+	                                                       const IcebergTableFilters &table_filters,
+	                                                       const IcebergScanOrder &scan_order);
 
 	virtual void LoadManifestList() = 0;
 	virtual void StartDataManifestScan(const std::vector<bool> &matching_manifests, idx_t filter_count) = 0;

@@ -5,7 +5,7 @@
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/exception/list.hpp"
+#include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -60,31 +60,6 @@ bool Exception::UncaughtException() {
 #endif
 }
 
-bool Exception::InvalidatesTransaction(ExceptionType exception_type) {
-	switch (exception_type) {
-	case ExceptionType::BINDER:
-	case ExceptionType::CATALOG:
-	case ExceptionType::CONNECTION:
-	case ExceptionType::PARAMETER_NOT_ALLOWED:
-	case ExceptionType::PARSER:
-	case ExceptionType::PERMISSION:
-	case ExceptionType::RESOURCE_IN_USE:
-		return false;
-	default:
-		return true;
-	}
-}
-
-bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
-	switch (exception_type) {
-	case ExceptionType::DATA_CORRUPTION:
-	case ExceptionType::FATAL:
-		return true;
-	default:
-		return false;
-	}
-}
-
 std::string Exception::FormatMessage(std::string_view msg, std::span<const ExceptionFormatValue> values) {
 #ifdef DEBUG
 	// Verify that we have the required amount of values for the message
@@ -124,10 +99,8 @@ static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Inv
                                                    {ExceptionType::OBJECT_SIZE, "Object Size"},
                                                    {ExceptionType::INVALID_TYPE, "Invalid type"},
                                                    {ExceptionType::SERIALIZATION, "Serialization"},
-                                                   {ExceptionType::TRANSACTION, "TransactionContext"},
                                                    {ExceptionType::NOT_IMPLEMENTED, "Not implemented"},
                                                    {ExceptionType::EXPRESSION, "Expression"},
-                                                   {ExceptionType::CATALOG, "Catalog"},
                                                    {ExceptionType::PARSER, "Parser"},
                                                    {ExceptionType::BINDER, "Binder"},
                                                    {ExceptionType::PLANNER, "Planner"},
@@ -150,12 +123,9 @@ static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Inv
                                                    {ExceptionType::PERMISSION, "Permission"},
                                                    {ExceptionType::PARAMETER_NOT_RESOLVED, "Parameter Not Resolved"},
                                                    {ExceptionType::PARAMETER_NOT_ALLOWED, "Parameter Not Allowed"},
-                                                   {ExceptionType::DEPENDENCY, "Dependency"},
                                                    {ExceptionType::HTTP, "HTTP"},
-                                                   {ExceptionType::SEQUENCE, "Sequence"},
                                                    {ExceptionType::INVALID_CONFIGURATION, "Invalid Configuration"},
-                                                   {ExceptionType::DATA_CORRUPTION, "Data Corruption"},
-                                                   {ExceptionType::RESOURCE_IN_USE, "Resource In Use"}};
+                                                   {ExceptionType::DATA_CORRUPTION, "Data Corruption"}};
 
 std::string_view Exception::ExceptionTypeToString(ExceptionType type) {
 	for (auto &e : EXCEPTION_MAP) {
@@ -242,13 +212,6 @@ TypeMismatchException::TypeMismatchException(QueryLocation error_location, const
                 absl::StrCat("Type ", type_1.ToString(), " does not match with ", type_2.ToString(), ". ", msg)) {
 }
 
-TransactionException::TransactionException(std::string_view msg) : Exception(ExceptionType::TRANSACTION, msg) {
-}
-
-TransactionException::TransactionException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::TRANSACTION, msg) {
-}
-
 NotImplementedException::NotImplementedException(std::string_view msg)
     : Exception(ExceptionType::NOT_IMPLEMENTED, msg) {
 }
@@ -286,9 +249,6 @@ SyntaxException::SyntaxException(const irs::containers::NodeHashMap<std::string,
 ConstraintException::ConstraintException(std::string_view msg) : Exception(ExceptionType::CONSTRAINT, msg) {
 }
 
-DependencyException::DependencyException(std::string_view msg) : Exception(ExceptionType::DEPENDENCY, msg) {
-}
-
 IOException::IOException(std::string_view msg) : Exception(ExceptionType::IO, msg) {
 }
 
@@ -305,28 +265,6 @@ NotImplementedException::NotImplementedException(const irs::containers::NodeHash
 }
 
 SerializationException::SerializationException(std::string_view msg) : Exception(ExceptionType::SERIALIZATION, msg) {
-}
-
-SequenceException::SequenceException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
-    : Exception(extra_info, ExceptionType::SEQUENCE, msg) {
-}
-
-SequenceException SequenceException::NotYetDefined() {
-	return SequenceException(InitializeExtraInfo("NOT_YET_DEFINED", QueryLocation()),
-	                         "currval: sequence is not yet defined in this session");
-}
-
-SequenceException SequenceException::LimitReached(const Identifier &sequence, bool maximum, int64_t limit) {
-	return SequenceException(InitializeExtraInfo("LIMIT_REACHED", QueryLocation()),
-	                         ConstructMessage("nextval: reached %s value of sequence %s (%lld)",
-	                                          maximum ? "maximum" : "minimum", sequence, limit));
-}
-
-SequenceException SequenceException::OutOfBounds(const Identifier &sequence, int64_t value, int64_t min_value,
-                                                 int64_t max_value) {
-	return SequenceException(InitializeExtraInfo("OUT_OF_BOUNDS", QueryLocation()),
-	                         ConstructMessage("setval: value %lld is out of bounds for sequence %s (%lld..%lld)", value,
-	                                          sequence, min_value, max_value));
 }
 
 InterruptException::InterruptException() : Exception(ExceptionType::INTERRUPT, INTERRUPT_MESSAGE) {

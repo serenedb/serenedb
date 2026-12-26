@@ -56,3 +56,11 @@ SELECT 'high'::ect_level IN ('low'::ect_other, 'high'::ect_level) AS among, 'hig
 ----
 among	between_others	beside	not_between	not_among
 t	t	t	f	f
+
+# A value of type name is a text that isn't written as one.
+query
+SELECT m, m = 'low'::name AS is_low, 'low'::name = m AS turned FROM (VALUES ('low'::ect_level), (NULL)) t(m);
+----
+m	is_low	turned
+low	t	t
+NULL	NULL	NULL

@@ -606,6 +606,39 @@ TEST(SerializerTest, testChangeOfAnotherValue) {
   fails({.items = {{.oid = 1}, {.oid = 2}}},
         {.items = {{.oid = 1}, {.oid = 2, .name = "b"}}}, {});
   fails({.detail = Detail{.number = 1}}, {.detail = Detail{.number = 2}}, {});
+  fails({.numbers = {1, 2, 3}}, {.numbers = {1, 2, 3, 4}}, {});
+  fails({.numbers = {1, 2, 3}}, {.numbers = {1, 2}}, {});
+
+  irs::utils::detail::ListChange<int> change{.places = {0}, .added = {1, 2}};
+  std::vector<int> list;
+  EXPECT_ANY_THROW(irs::utils::detail::Apply(change, list));
+}
+
+TEST(SerializerTest, testChangeOfUnordered) {
+  const auto round_trip = [](const auto& before, const auto& after) {
+    duckdb::MemoryStream stream;
+    {
+      duckdb::BinarySerializer sink{stream};
+      irs::utils::WriteTupleChange(sink, after, before);
+    }
+    const auto written = stream.GetPosition();
+    stream.Rewind();
+    auto out = before;
+    duckdb::BinaryDeserializer source{stream};
+    irs::utils::ReadTupleChange(source, out);
+    EXPECT_EQ(out, after);
+    return written;
+  };
+  const Map map{.unordered = {{"a", 1}, {"b", 2}}};
+  const Map no_map{.unordered = {}};
+  EXPECT_GT(round_trip(no_map, map), round_trip(no_map, no_map));
+  round_trip(map, no_map);
+  round_trip(map, map);
+  const Set set{.unordered = {1, 2}};
+  const Set no_set{.unordered = {}};
+  EXPECT_GT(round_trip(no_set, set), round_trip(no_set, no_set));
+  round_trip(set, no_set);
+  round_trip(set, set);
 }
 
 }  // namespace

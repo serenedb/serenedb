@@ -768,3 +768,19 @@ SELECT * FROM ciac_logs;
 ----
 timestamp	traceid	severitynumber
 1	x	2
+
+# Two aliases that differ only in case are ambiguous without quotes.
+statement error column reference "caa_two" is ambiguous
+SELECT 1 AS "Caa_Two", 2 AS "CAA_two" ORDER BY caa_two;
+
+statement error column reference "caa_two" is ambiguous
+SELECT 1 AS "Caa_Two", 2 AS "CAA_two" GROUP BY caa_two;
+
+statement error column reference "caa_two" is ambiguous
+SELECT i AS "Caa_Two", i + 1 AS "CAA_two" FROM generate_series(1, 2) t(i) WHERE caa_two = 1;
+
+query
+SELECT 1 AS "Caa_Two", 2 AS "CAA_two" ORDER BY "CAA_two";
+----
+Caa_Two	CAA_two
+1	2

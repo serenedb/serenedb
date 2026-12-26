@@ -90,3 +90,10 @@ SELECT coalesce(NULL::mood, 'beaming'::pet_mood) AS c, (['sad'::mood, 'beaming':
 ----
 c	l
 beaming	beaming
+
+# Fields of the same name have to have types that go together.
+statement ok
+CREATE TYPE of_days AS STRUCT(a DATE, b INT);
+
+statement error
+SELECT {'a': 1, 'b': 2}::two UNION ALL SELECT {'a': DATE '2020-01-01', 'b': 2}::of_days;

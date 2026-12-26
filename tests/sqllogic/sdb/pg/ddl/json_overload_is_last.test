@@ -1,0 +1,22 @@
+# A number of an object takes the overload for numbers, json is the last choice.
+
+statement ok
+CREATE FUNCTION jol(x json) RETURNS text LANGUAGE sql AS 'SELECT ''json''';
+
+statement ok
+CREATE FUNCTION jol(x bigint) RETURNS text LANGUAGE sql AS 'SELECT ''bigint''';
+
+query
+SELECT jol('pg_class'::regclass) AS regclass, jol(1::oid) AS oid, jol(5::xid) AS xid, jol(5) AS int, jol('5'::json) AS json;
+----
+regclass	oid	xid	int	json
+bigint	bigint	bigint	bigint	json
+
+statement ok
+CREATE FUNCTION jol_only(x json) RETURNS text LANGUAGE sql AS 'SELECT json_typeof(x)';
+
+query
+SELECT jol_only(5) AS number, jol_only(true) AS bool, jol_only(DATE '2020-01-01') AS date;
+----
+number	bool	date
+number	boolean	string

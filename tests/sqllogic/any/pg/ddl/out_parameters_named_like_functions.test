@@ -20,3 +20,19 @@ SELECT (opf_ends(3)).upper AS upper, opf_ends(3) AS whole;
 ----
 upper	whole
 4	(3,4)
+
+# An argument is never given to an OUT parameter by name.
+statement ok
+CREATE FUNCTION opf_named(a int, OUT b int, c int DEFAULT 5) LANGUAGE sql AS 'SELECT a + c';
+
+query
+SELECT opf_named(a := 1) AS one, opf_named(c := 2, a := 1) AS two, opf_named(1, c := 7) AS mixed;
+----
+one	two	mixed
+6	3	8
+
+statement error
+SELECT opf_named(a := 1, b := 2);
+
+statement error syntax error
+CREATE FUNCTION opf_bad(a.b int) RETURNS int LANGUAGE sql AS 'SELECT 1';

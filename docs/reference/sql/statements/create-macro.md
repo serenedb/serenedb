@@ -165,7 +165,7 @@ When several overloads can take a call, it goes, as in PostgreSQL, to the one wi
 
 <SqlLogicTest id="reference/sql/statements/create-macro/overload_choice" />
 
-When that leaves more than one, the overload whose types are closest to the arguments takes the call, and of equal ones the first on the `search_path`. Equal ones in one schema fail with `f() has multiple overloads that match the supplied arguments`.
+When that leaves more than one, the overload whose types are closest to the arguments takes the call. For a number, `bigint` is closest, then `integer`, `hugeint`, `double precision` and `numeric`, and `json` is the last choice. Of equal ones the first on the `search_path` takes it. Equal ones in one schema fail with `f() has multiple overloads that match the supplied arguments`.
 
 A procedure runs with [`CALL`](./call.md), a function from a query. Functions and procedures share one set of signatures: `CREATE`, `RENAME TO` and `SET SCHEMA` refuse to give a function the name and arguments of a procedure in the same schema, and the other way round.
 

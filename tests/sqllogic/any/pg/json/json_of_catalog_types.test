@@ -40,3 +40,15 @@ SELECT '{"a": 1}'::name::json ->> 'a' AS a;
 ----
 a
 1
+
+# Only a cast that is written makes a number of an object json.
+statement error
+SELECT json_typeof(1::oid);
+
+statement error
+SELECT json_typeof('pg_class'::regclass);
+
+query
+SELECT json_typeof('pg_class'::regclass::text::json) AS type FROM (SELECT 1) t WHERE false;
+----
+type

@@ -175,6 +175,15 @@ WHERE name = 'Pedro';
 mood_or_name	with_a_column	with_a_constant
 happy	text	mood
 
+query
+SELECT v, pg_typeof(v) AS type
+FROM (SELECT 'ok'::mood AS v UNION ALL SELECT 5) AS t
+ORDER BY v;
+----
+v	type
+5	text
+ok	text
+
 # DOCS_TEST: example_011
 
 # DOCS_TEST_BODY

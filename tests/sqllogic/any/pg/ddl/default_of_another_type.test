@@ -85,7 +85,7 @@ ALTER TABLE doa_late ALTER COLUMN d SET DEFAULT 'q';
 statement error invalid input syntax for type integer: "q"
 CREATE DOMAIN doa_bad AS int DEFAULT 'q';
 
-statement error division by zero
+statement error (?i)division by zero
 INSERT INTO doa_late (b) VALUES (1);
 
 statement error value for domain doa_positive violates check constraint
@@ -96,3 +96,10 @@ INSERT INTO doa_late (a, b) VALUES (1, 1) RETURNING *;
 ----
 a	b	c	d
 1	1	happy	7
+
+# There is no cast from an array to a number at all.
+statement ok
+CREATE TABLE doa_list (a int[] DEFAULT ARRAY[1], b int);
+
+statement error default for column "a" cannot be cast automatically to type integer
+ALTER TABLE doa_list ALTER COLUMN a TYPE int USING 1;

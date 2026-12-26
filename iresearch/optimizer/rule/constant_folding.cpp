@@ -16,6 +16,7 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -64,7 +65,7 @@ static bool EvaluatesEveryChild(const Expression& expr) {
       return !ExpressionIterator::AnyChild(expr, [](const Expression& child) {
         return child.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA ||
                (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-                child.Cast<BoundConstantExpression>().GetValue().IsNull());
+                downCast<BoundConstantExpression>(child).GetValue().IsNull());
       });
     case ExpressionClass::BOUND_OPERATOR:
       return expr.GetExpressionType() != ExpressionType::OPERATOR_COALESCE &&

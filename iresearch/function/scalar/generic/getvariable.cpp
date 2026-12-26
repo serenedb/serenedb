@@ -14,6 +14,7 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -24,7 +25,7 @@ struct GetVariableBindData : FunctionData {
   Value value;
 
   bool Equals(const FunctionData& other_p) const override {
-    const auto& other = other_p.Cast<GetVariableBindData>();
+    const auto& other = downCast<GetVariableBindData>(other_p);
     return Value::NotDistinctFrom(value, other.value);
   }
 
@@ -56,7 +57,7 @@ std::unique_ptr<Expression> BindGetVariableExpression(
     // unknown type
     throw InternalException("input.bind_data should be set");
   }
-  auto& bind_data = input.bind_data->Cast<GetVariableBindData>();
+  auto& bind_data = downCast<GetVariableBindData>(*input.bind_data);
   // emit a constant expression
   return std::make_unique<BoundConstantExpression>(bind_data.value);
 }

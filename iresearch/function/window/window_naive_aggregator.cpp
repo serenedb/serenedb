@@ -20,6 +20,7 @@
 #include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -349,7 +350,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
 std::unique_ptr<LocalSinkState> WindowNaiveAggregator::GetLocalState(
   ExecutionContext& context, const GlobalSinkState& gstate) const {
   return std::make_unique<WindowNaiveLocalState>(
-    context, *this, gstate.Cast<WindowNaiveGlobalState>());
+    context, *this, downCast<WindowNaiveGlobalState>(gstate));
 }
 
 std::unique_ptr<GlobalSinkState> WindowNaiveAggregator::GetGlobalState(
@@ -365,9 +366,9 @@ void WindowNaiveAggregator::Sink(ExecutionContext& context,
   WindowAggregator::Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel,
                          filtered, sink);
 
-  auto& arg_order = sink.local_state.Cast<WindowNaiveLocalState>().arg_order;
+  auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
   if (arg_order) {
-    auto& order_state = arg_order->Cast<WindowMergeSortTreeLocalState>();
+    auto& order_state = downCast<WindowMergeSortTreeLocalState>(*arg_order);
     order_state.Sink(context, sink_chunk, input_idx, nullptr, 0,
                      sink.interrupt_state);
   }
@@ -379,10 +380,10 @@ void WindowNaiveAggregator::Finalize(ExecutionContext& context,
                                      OperatorSinkInput& sink) {
   WindowAggregator::Finalize(context, collection, stats, sink);
 
-  auto& arg_order = sink.local_state.Cast<WindowNaiveLocalState>().arg_order;
+  auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
   if (arg_order) {
-    arg_order->Cast<WindowMergeSortTreeLocalState>().Finalize(
-      context, sink.interrupt_state);
+    downCast<WindowMergeSortTreeLocalState>(*arg_order)
+      .Finalize(context, sink.interrupt_state);
   }
 }
 
@@ -390,8 +391,8 @@ void WindowNaiveAggregator::Evaluate(ExecutionContext& context,
                                      const DataChunk& bounds, Vector& result,
                                      idx_t count, idx_t row_idx,
                                      OperatorSinkInput& sink) const {
-  const auto& gnstate = sink.global_state.Cast<WindowNaiveGlobalState>();
-  auto& lnstate = sink.local_state.Cast<WindowNaiveLocalState>();
+  const auto& gnstate = downCast<WindowNaiveGlobalState>(sink.global_state);
+  auto& lnstate = downCast<WindowNaiveLocalState>(sink.local_state);
   lnstate.Evaluate(context, gnstate, bounds, result, count, row_idx);
 }
 

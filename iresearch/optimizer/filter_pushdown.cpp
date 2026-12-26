@@ -100,25 +100,12 @@ bool FilterPushdown::BarrierCanPassThrough(LogicalOperatorType type) {
 	}
 }
 
-std::vector<std::unique_ptr<Expression>> FilterPushdown::ExtractBarrierFilters() {
-	std::vector<std::unique_ptr<Expression>> result;
-	for (idx_t i = 0; i < filters.size(); i++) {
-		if (!filters[i]->has_barrier) {
-			continue;
-		}
-		result.push_back(std::move(filters[i]->filter));
-		filters.erase(filters.begin() + i);
-		i--;
-	}
-	return result;
-}
-
 std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(std::unique_ptr<LogicalOperator> op) {
 	StackDepth::Check();
 	D_ASSERT(!combiner.HasFilters());
 	if (!BarrierCanPassThrough(op->type)) {
 		// this operator can remove rows - barred expressions must be evaluated on top of it instead of below it
-		auto barrier_expressions = ExtractBarrierFilters();
+		auto barrier_expressions = ExtractFilters([](const Filter &f) { return f.has_barrier; });
 		if (!barrier_expressions.empty()) {
 			auto result = Rewrite(std::move(op));
 			return AddLogicalFilter(std::move(result), std::move(barrier_expressions));

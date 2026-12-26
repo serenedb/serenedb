@@ -2,6 +2,7 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -24,16 +25,49 @@ static void ReplaceSetOpBindings(std::vector<ColumnBinding> &bindings, Filter &f
 	    });
 }
 
+static bool ComparesArguments(const Expression &expr) {
+	switch (expr.GetExpressionType()) {
+	case ExpressionType::COMPARE_BETWEEN:
+	case ExpressionType::COMPARE_IN:
+	case ExpressionType::OPERATOR_IS_NULL:
+	case ExpressionType::OPERATOR_IS_NOT_NULL:
+		return true;
+	default:
+		return BoundComparisonExpression::IsComparison(expr);
+	}
+}
+
+static bool AgreesOnEqualValues(const Expression &expr) {
+	const bool compares = ComparesArguments(expr);
+	return ExpressionIterator::AllChild(expr, [&](const Expression &child) {
+		if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+			return compares || child.GetReturnType().EqualValuesAreIdentical();
+		}
+		return AgreesOnEqualValues(child);
+	});
+}
+
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNION || op->type == LogicalOperatorType::LOGICAL_EXCEPT ||
 	         op->type == LogicalOperatorType::LOGICAL_INTERSECT);
+	const bool compares_sides = op->type != LogicalOperatorType::LOGICAL_UNION;
+	if (compares_sides) {
+		auto throwing_filters = ExtractFilters([](const Filter &f) { return f.filter->CanThrow(); });
+		if (!throwing_filters.empty()) {
+			return AddLogicalFilter(PushdownSetOperation(std::move(op)), std::move(throwing_filters));
+		}
+	}
 	auto &setop = op->Cast<LogicalSetOperation>();
 
 	for (auto &child : op->children) {
+		const bool only_compared = compares_sides && &child != &op->children[0];
 		auto child_bindings = child->GetColumnBindings();
 
 		FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
 		for (auto &original_filter : filters) {
+			if (only_compared && !AgreesOnEqualValues(*original_filter->filter)) {
+				continue;
+			}
 			// first create a copy of the filter
 			auto filter = std::make_unique<Filter>();
 			filter->filter = original_filter->filter->Copy();

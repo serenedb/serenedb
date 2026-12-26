@@ -36,7 +36,7 @@ struct LeftRightGrapheme {
 template <class OP>
 static string_t LeftScalarFunction(Vector &result, const string_t &str, int64_t pos) {
 	if (pos >= 0) {
-		return OP::Substring(result, str, 1, pos);
+		return OP::Substring(result, str, 1, std::min<int64_t>(pos, std::numeric_limits<uint32_t>::max()));
 	}
 
 	int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
@@ -78,8 +78,6 @@ ScalarFunction LeftFun::GetFunction() {
 	ScalarFunction function({}, LogicalType::VARCHAR, LeftFunction<LeftRightUnicode>, /*bind=*/nullptr,
 	                        LeftPropagateStats);
 	function.GetSignature().AddParameter("string", LogicalType::VARCHAR).AddParameter("count", LogicalType::BIGINT);
-	// throws if the resulting substring is out of the supported range
-	function.SetFallible();
 	return function;
 }
 
@@ -121,8 +119,6 @@ static void RightFunction(DataChunk &args, ExpressionState &state, Vector &resul
 ScalarFunction RightFun::GetFunction() {
 	ScalarFunction function({}, LogicalType::VARCHAR, RightFunction<LeftRightUnicode>);
 	function.GetSignature().AddParameter("string", LogicalType::VARCHAR).AddParameter("count", LogicalType::BIGINT);
-	// throws if the resulting substring is out of the supported range
-	function.SetFallible();
 	return function;
 }
 

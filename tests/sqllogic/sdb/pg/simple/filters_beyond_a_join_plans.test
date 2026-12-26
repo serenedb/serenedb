@@ -1,0 +1,136 @@
+# PostgreSQL copies the filters of INTERSECT and of an OR over two tables to rows they were not written for and fails there.
+statement ok
+CREATE TABLE fbp_a (id INT, n INT, k TEXT, f FLOAT8, s STRUCT(f FLOAT8), c TEXT COLLATE NOCASE);
+
+
+statement ok
+CREATE TABLE fbp_b (id INT, n INT, k TEXT, f FLOAT8, s STRUCT(f FLOAT8), c TEXT COLLATE NOCASE);
+
+
+statement ok
+INSERT INTO fbp_a VALUES (1, 1, '20', '0', ROW('0'::FLOAT8), 'a'), (2, 2, '5', '7', ROW(7::FLOAT8), 'b');
+
+
+statement ok
+INSERT INTO fbp_b VALUES (1, 1, '20', '-0', ROW('-0'::FLOAT8), 'A'), (3, 3, 'x', '7', ROW(7::FLOAT8), 'b');
+
+
+query
+SELECT k FROM (SELECT k FROM fbp_a INTERSECT SELECT k FROM fbp_b) t WHERE k::INT = 20;
+----
+k
+20
+
+
+query
+SELECT k FROM (SELECT k FROM fbp_b INTERSECT ALL SELECT k FROM fbp_a) t WHERE k::INT = 20;
+----
+k
+20
+
+
+query
+SELECT f FROM (SELECT f FROM fbp_a INTERSECT SELECT f FROM fbp_b) t WHERE f::TEXT = '0';
+----
+f
+0
+
+
+query
+SELECT c FROM (SELECT c FROM fbp_a INTERSECT SELECT c FROM fbp_b) t WHERE ascii(c) = 97;
+----
+c
+a
+
+
+query
+SELECT c FROM (SELECT c FROM fbp_a EXCEPT SELECT c FROM fbp_b) t WHERE ascii(c) = 97;
+----
+c
+
+
+query
+SELECT a.s, b.s FROM fbp_a a JOIN fbp_b b ON a.s = b.s ORDER BY a.id;
+----
+s	s
+(0)	(-0)
+(7)	(7)
+
+
+query
+SELECT a.s, b.s, count(*) FROM fbp_a a JOIN fbp_b b ON a.s = b.s GROUP BY a.s, b.s ORDER BY a.s;
+----
+s	s	count
+(0)	(-0)	1
+(7)	(7)	1
+
+
+statement ok
+CREATE TABLE fbp_attr (doc INT, val TEXT);
+
+
+statement ok
+CREATE TABLE fbp_kind (doc INT, k TEXT);
+
+
+statement ok
+INSERT INTO fbp_attr VALUES (1, '2024'), (2, '1999'), (3, 'n/a');
+
+
+statement ok
+INSERT INTO fbp_kind VALUES (3, 'year'), (3, 'color');
+
+
+query
+SELECT val FROM fbp_attr a JOIN fbp_kind b ON a.doc <> b.doc WHERE (k = 'color' AND val = 'red') OR (k = 'year' AND val::INT >= 2000);
+----
+val
+2024
+
+
+query
+SELECT val FROM fbp_attr a, fbp_kind b WHERE (a.doc <> b.doc AND k = 'color' AND val = 'red') OR (a.doc < b.doc AND k = 'year' AND val::INT >= 2000);
+----
+val
+2024
+
+
+query
+SELECT left('äöü', 5000000000) AS l, right('äöü', 5000000000) AS r, left('äöü', -5000000000) AS nl, right('äöü', -5000000000) AS nr;
+----
+l	r	nl	nr
+äöü	äöü	(empty)	(empty)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fbp_a a JOIN fbp_b b ON a.k = b.k WHERE a.k::INT = 20;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fbp_a a JOIN fbp_b b ON a.n = b.n WHERE a.n % 4 = 1 AND a.n / 4 = 0;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fbp_a a JOIN fbp_b b ON a.n = b.n WHERE a.n % 0 = 1;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fbp_a a JOIN fbp_b b ON a.k = b.k WHERE right(a.k, 1) = '0';
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT k, f FROM fbp_a EXCEPT SELECT k, f FROM fbp_b) t WHERE k::INT = 5 AND f > 1 AND f::TEXT <> '3';
+----
+QUERY PLAN
+
+
+statement ok
+DROP TABLE fbp_a, fbp_b, fbp_attr, fbp_kind;

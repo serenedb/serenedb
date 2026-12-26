@@ -211,7 +211,8 @@ bool Deliminator::RemoveJoinWithDelimGet(LogicalComparisonJoin &delim_join, cons
 		auto &delim_side = delim_idx == 0 ? cond.GetLHS() : cond.GetRHS();
 		auto &other_side = delim_idx == 0 ? cond.GetRHS() : cond.GetLHS();
 		if (delim_side.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-		    other_side.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		    other_side.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+		    (cond.IsEquality() && !delim_side.GetReturnType().EqualValuesAreIdentical())) {
 			return false;
 		}
 		auto &delim_colref = delim_side.Cast<BoundColumnRefExpression>();

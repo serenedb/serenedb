@@ -1,0 +1,172 @@
+# A filter on one side of a join or EXCEPT says nothing about rows of the other side that have no match, nor about equal values that differ.
+statement ok
+CREATE TABLE fbj_a (id INT, k TEXT);
+
+
+statement ok
+CREATE TABLE fbj_b (id INT, k TEXT);
+
+
+statement ok
+INSERT INTO fbj_a VALUES (1, '20'), (2, '5');
+
+
+statement ok
+INSERT INTO fbj_b VALUES (1, '20'), (3, 'x');
+
+
+query
+SELECT (SELECT count(*) FROM fbj_a a JOIN fbj_b b ON a.id = b.id AND a.k = b.k WHERE a.k::INT = 20) AS inner_join,
+  (SELECT count(*) FROM fbj_a a LEFT JOIN fbj_b b ON a.id = b.id AND a.k = b.k WHERE a.k::INT = 5) AS left_join,
+  (SELECT count(*) FROM (SELECT * FROM fbj_a WHERE k::INT > 1) a JOIN fbj_b b USING (id, k)) AS inside;
+----
+inner_join	left_join	inside
+1	1	1
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_a EXCEPT SELECT k FROM fbj_b) t WHERE k::INT = 5;
+----
+k
+5
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_b EXCEPT SELECT 'x') t WHERE k::INT = 20;
+----
+k
+20
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_b EXCEPT ALL SELECT 'x') t WHERE k::INT = 20;
+----
+k
+20
+
+
+query
+SELECT k FROM (SELECT k FROM fbj_a UNION SELECT k FROM fbj_a) t WHERE k::INT = 20;
+----
+k
+20
+
+
+statement ok
+CREATE TABLE fbj_za (id INT, v FLOAT8, l FLOAT8[]);
+
+
+statement ok
+CREATE TABLE fbj_zb (id INT, v FLOAT8, l FLOAT8[]);
+
+
+statement ok
+INSERT INTO fbj_za VALUES (1, '0', '{0}'), (2, '7', '{7}');
+
+
+statement ok
+INSERT INTO fbj_zb VALUES (1, '-0', '{-0}'), (2, '7', '{7}');
+
+
+query
+SELECT a.v, b.v FROM fbj_za a JOIN fbj_zb b ON a.v = b.v WHERE a.v::TEXT = '0';
+----
+v	v
+0	-0
+
+
+query
+SELECT a.l, b.l FROM fbj_za a JOIN fbj_zb b ON a.l = b.l ORDER BY a.id;
+----
+l	l
+{0}	{-0}
+{7}	{7}
+
+
+query
+SELECT a.l, b.l, count(*) FROM fbj_za a JOIN fbj_zb b ON a.l = b.l GROUP BY a.l, b.l ORDER BY 3, 1;
+----
+l	l	count
+{0}	{-0}	1
+{7}	{7}	1
+
+
+query
+SELECT v FROM (SELECT v FROM fbj_za EXCEPT SELECT v FROM fbj_zb) t WHERE v::TEXT = '0';
+----
+v
+
+
+query
+SELECT v FROM (SELECT v FROM fbj_za EXCEPT SELECT v FROM fbj_zb WHERE id = 1) t WHERE v > 0;
+----
+v
+7
+
+
+query
+SELECT (SELECT max(b.v::TEXT || ' ' || a.v::TEXT) FROM fbj_zb b WHERE b.v = a.v) AS both FROM fbj_za a ORDER BY id;
+----
+both
+-0 0
+7 7
+
+
+query
+SELECT x FROM fbj_za a, LATERAL (SELECT a.v AS x FROM fbj_zb b WHERE b.v = a.v) t ORDER BY x;
+----
+x
+0
+7
+
+
+query
+SELECT id FROM fbj_za a WHERE EXISTS (SELECT 1 FROM fbj_zb b WHERE b.v = a.v AND a.v::TEXT = '0');
+----
+id
+1
+
+
+query
+SELECT id FROM fbj_za a WHERE EXISTS (SELECT 1 FROM fbj_zb b WHERE b.v = a.v) ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+DROP TABLE fbj_za, fbj_zb;
+
+
+statement ok
+CREATE TABLE fbj_ia (v INTERVAL);
+
+
+statement ok
+CREATE TABLE fbj_ib (v INTERVAL);
+
+
+statement ok
+INSERT INTO fbj_ia VALUES ('1 month');
+
+
+statement ok
+INSERT INTO fbj_ib VALUES ('30 days');
+
+
+query
+SELECT v FROM (SELECT v FROM fbj_ia EXCEPT SELECT v FROM fbj_ib) t WHERE date_part('month', v) = 1;
+----
+v
+
+
+query
+SELECT a.v, b.v FROM fbj_ia a JOIN fbj_ib b ON a.v = b.v WHERE date_part('month', a.v) = 1;
+----
+v	v
+1 mon	30 days
+
+
+statement ok
+DROP TABLE fbj_a, fbj_b, fbj_ia, fbj_ib;

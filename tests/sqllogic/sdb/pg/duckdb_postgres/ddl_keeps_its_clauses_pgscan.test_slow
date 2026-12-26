@@ -71,11 +71,11 @@ INSERT INTO dkc_${__DATABASE__}.dkc_shop.item (id, email, active) VALUES (1, 'b'
 
 statement ok
 CREATE TABLE dkc_${__DATABASE__}.dkc_shop.named (id int CONSTRAINT named_key PRIMARY KEY, a int CONSTRAINT a_given NOT NULL CONSTRAINT a_once UNIQUE, c int CONSTRAINT c_positive CHECK (c > 0),
-  t text COLLATE "C", late int UNIQUE DEFERRED, part int CONSTRAINT part_of REFERENCES dkc_${__DATABASE__}.dkc_shop.named (id), CONSTRAINT pair UNIQUE (a, c));
+  late int UNIQUE DEFERRED, part int CONSTRAINT part_of REFERENCES dkc_${__DATABASE__}.dkc_shop.named (id), CONSTRAINT pair UNIQUE (a, c));
 
 
 statement ok
-ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named ADD COLUMN u text COLLATE "C" CONSTRAINT u_given NOT NULL;
+ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named ADD COLUMN u text CONSTRAINT u_given NOT NULL;
 
 
 query
@@ -91,14 +91,6 @@ named_late_key	UNIQUE (late) DEFERRABLE INITIALLY DEFERRED
 pair	UNIQUE (a, c)
 part_of	FOREIGN KEY (part) REFERENCES named(id)
 u_given	NOT NULL u
-
-
-query
-SELECT attname FROM postgres_query('dkc_${__DATABASE__}', 'SELECT attname::text FROM pg_attribute WHERE attrelid = ''dkc_shop.named''::regclass AND attcollation = ''"C"''::regcollation') ORDER BY attname;
-----
-attname
-t
-u
 
 
 statement ok

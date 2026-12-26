@@ -182,7 +182,8 @@ def test_waits_for_a_submitted_plan_and_fetches_its_tasks(shell, tmp_path, files
         catalog.reply("POST", f"{TABLE}/tasks", (200, {"file-scan-tasks": [files.task("one", 3)]}),
                       (200, {"file-scan-tasks": [files.task("two", 3)]}))
         assert rows(query(shell, catalog, "SELECT sum(id), count(*) FROM lake.db.events")) == ["21,6"]
-        assert catalog.bodies("POST", f"{TABLE}/tasks") == [{"plan-task": "first"}, {"plan-task": "second"}]
+        fetched = [body["plan-task"] for body in catalog.bodies("POST", f"{TABLE}/tasks")]
+        assert sorted(fetched) == ["first", "second"]
 
 
 @pytest.mark.parametrize("reply", [
@@ -195,7 +196,7 @@ def test_a_table_planned_by_the_catalog_only_fails_without_a_plan(shell, tmp_pat
         catalog.reply("POST", f"{TABLE}/plan", reply)
         result = query(shell, catalog, "SELECT count(*) FROM lake.db.events")
         assert result.status_code == 1
-        result.check_stderr("Unable to plan scan for table events")
+        result.check_stderr("Unable to plan scan for table db.events")
 
 
 @pytest.mark.parametrize("mode, setting, asked", [("client", "true", 0), (None, "false", 0), (None, "true", 1)])

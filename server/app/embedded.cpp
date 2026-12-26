@@ -21,6 +21,7 @@
 #include "app/embedded.hpp"
 
 #include <iresearch/main/builtins.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <optional>
 
@@ -43,14 +44,22 @@ struct Services {
 std::optional<irs::AsyncRuntime> gRuntime;
 std::optional<Services> gServices;
 
+void ConfigureUnredactedShell(duckdb::RuntimeConfig& config) {
+  server::query::ConfigureShell(config);
+  config.SetOptionByName(duckdb::AllowUnredactedSecretsSetting::Name,
+                         duckdb::Value::BOOLEAN(true));
+}
+
 }  // namespace
 
-void StartEmbedded(bool default_database) {
+void StartEmbedded(bool default_database, bool unredacted_secrets) {
   if (gRuntime) {
     return;
   }
   duckdb::RegisterBuiltins(true);
-  auto& runtime = gRuntime.emplace(&server::query::ConfigureShell);
+  auto& runtime =
+    gRuntime.emplace(unredacted_secrets ? &ConfigureUnredactedShell
+                                        : &server::query::ConfigureShell);
   duckdb::SetupModules();
   gServices.emplace(runtime, default_database);
 }

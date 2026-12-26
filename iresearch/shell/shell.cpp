@@ -1368,7 +1368,7 @@ void ShellState::OpenDB() {
     return;
   }
   try {
-    sdb::app::StartEmbedded(false);
+    sdb::app::StartEmbedded(false, unredacted_secrets);
     auto& runtime = irs::Runtime::Get();
     runtime.Files().RegisterSubSystem(MakeCopyFileSystem());
     auto& logs = runtime.Logs();
@@ -1376,11 +1376,6 @@ void ShellState::OpenDB() {
                        std::make_shared<ShellLogStorage>(*this));
     logs.SetEnableLogging(true);
     logs.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
-    if (unredacted_secrets) {
-      runtime.Config().SetOptionByName(
-        duckdb::AllowUnredactedSecretsSetting::Name,
-        duckdb::Value::BOOLEAN(true));
-    }
     conn = std::make_unique<duckdb::Connection>();
     interrupt_context.store(conn->context.get(), std::memory_order_release);
   } catch (std::exception& ex) {

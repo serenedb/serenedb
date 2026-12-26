@@ -59,7 +59,7 @@ BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 }
 
 bool BaseSelectBinder::ClaimsAlias(ColumnRefExpression &colref) {
-	return ExpressionBinder::IsPotentialAlias(colref) && node.bind_state.HasAlias(colref);
+	return ExpressionBinder::IsPotentialAlias(colref) && node.bind_state.HasAlias(binder, colref);
 }
 
 bool BaseSelectBinder::ReadsRows() const {
@@ -84,8 +84,9 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		if (!colref.IsQualified() && !colref.MacroParameter().IsValid() && !IsLambdaParameter(colref.ColumnNames()[0])) {
-			const auto alias = node.bind_state.group_alias_map.Find(colref.ColumnNames()[0]);
-			if (alias) {
+			auto &name = colref.ColumnNames()[0];
+			const auto alias = node.bind_state.group_alias_map.Find(name);
+			if (alias && (name == alias.name || !binder.bind_context.Knows(name))) {
 				// found entry!
 				if (auto recorder = binder.GetRecorder(); recorder && colref.node != 0) {
 					recorder->Name(colref.node, 0, Identifier(alias.name));

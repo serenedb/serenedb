@@ -704,7 +704,8 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(
   qualified = FieldsOf(std::move(qualified), column, used_parts);
   if (_having_binder && !parameter &&
       !_having_binder->TryBindGroup(*qualified).IsValid() &&
-      _having_binder->column_alias_binder.DoesColumnAliasExist(column)) {
+      _having_binder->column_alias_binder.DoesColumnAliasExist(_binder,
+                                                               column)) {
     return nullptr;
   }
   if (auto recorder = _binder.GetRecorder();

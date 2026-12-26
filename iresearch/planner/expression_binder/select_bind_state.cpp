@@ -48,9 +48,12 @@ NameMatch SelectBindState::TakeItem(Binder& binder,
   return match;
 }
 
-bool SelectBindState::HasAlias(const ColumnRefExpression& written) const {
-  const auto match = alias_map.Find(written.GetColumnName());
-  return match || match.is_ambiguous;
+bool SelectBindState::HasAlias(const Binder& binder,
+                               const ColumnRefExpression& written) const {
+  const auto& name = written.GetColumnName();
+  const auto match = alias_map.Find(name);
+  return match ? name == match.name || !binder.bind_context.Knows(name)
+               : match.is_ambiguous && !binder.bind_context.Knows(name);
 }
 
 NameMatch SelectBindState::FindAlias(

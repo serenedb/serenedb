@@ -113,7 +113,7 @@ bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t de
 	// failed to bind the column and the node is the root expression with depth = 0
 	// check if refers to an alias in the select clause
 
-	if (!bind_state.HasAlias(colref)) {
+	if (!bind_state.HasAlias(binder, colref)) {
 		// no matching alias found
 		return false;
 	}

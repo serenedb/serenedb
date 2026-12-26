@@ -1,0 +1,56 @@
+# With GROUP BY, k means the column k and not the alias "K" of another column.
+statement ok
+CREATE TABLE aiac_o (x INT, k INT);
+
+
+statement ok
+INSERT INTO aiac_o VALUES (1, 10), (6, 20);
+
+
+query
+SELECT x AS "K", (SELECT k) AS sk FROM aiac_o GROUP BY "K", k ORDER BY 1;
+----
+K	sk
+1	10
+6	20
+
+
+query
+SELECT x AS "K", (SELECT k) AS sk FROM aiac_o GROUP BY x, k ORDER BY 1;
+----
+K	sk
+1	10
+6	20
+
+
+query
+SELECT x AS "K", sum(k) AS total FROM aiac_o GROUP BY k, x HAVING k > 15;
+----
+K	total
+6	20
+
+
+onlyif postgres
+statement error
+SELECT x AS "K", count(*) FROM aiac_o GROUP BY x HAVING k > 5;
+----
+db error: ERROR: column "aiac_o.k" must appear in the GROUP BY clause or be used in an aggregate function
+
+
+skipif postgres
+statement error
+SELECT x AS "K", count(*) FROM aiac_o GROUP BY x HAVING k > 5;
+----
+db error: ERROR: column "k" must appear in the GROUP BY clause or be used in an aggregate function
+
+
+skipif postgres
+query
+SELECT x AS "Q", count(*) FROM aiac_o GROUP BY q HAVING q > 5;
+----
+Q	count
+6	1
+
+
+statement ok
+DROP TABLE aiac_o;

@@ -34,7 +34,7 @@ BindResult QualifyBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_
 }
 
 bool QualifyBinder::ClaimsAlias(ColumnRefExpression &colref) {
-	return column_alias_binder.DoesColumnAliasExist(colref);
+	return column_alias_binder.DoesColumnAliasExist(binder, colref);
 }
 
 } // namespace duckdb

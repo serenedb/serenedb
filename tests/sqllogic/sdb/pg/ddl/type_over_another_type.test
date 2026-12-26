@@ -1,0 +1,147 @@
+# A type over another type, or over the row type of a table, depends on it, as a
+# domain does, and it follows the table's columns until something stores it.
+
+statement ok
+CREATE TYPE toa_mood AS ENUM ('sad', 'happy');
+
+statement ok
+CREATE TYPE toa_feeling AS toa_mood;
+
+statement ok
+CREATE TYPE toa_moods AS toa_mood[];
+
+statement error
+DROP TYPE toa_mood;
+----
+db error: ERROR: cannot drop type toa_mood because other objects depend on it
+DETAIL: type toa_feeling depends on type toa_mood
+type toa_moods depends on type toa_mood<slt:ignore>
+
+
+query
+SELECT 'sad'::toa_feeling AS one, ARRAY['happy']::toa_moods AS some;
+----
+one	some
+sad	{happy}
+
+statement ok
+ALTER TYPE toa_mood RENAME TO toa_state;
+
+query
+SELECT count(*) AS n FROM pg_depend WHERE classid = 'pg_type'::regclass AND objid = 'toa_feeling'::regtype AND refobjid = 'toa_state'::regtype;
+----
+n
+1
+
+statement ok
+DROP TYPE toa_state CASCADE;
+
+query
+SELECT to_regtype('toa_feeling') IS NULL AS one, to_regtype('toa_moods') IS NULL AS some;
+----
+one	some
+t	t
+
+statement ok
+CREATE TABLE toa_t (a INT);
+
+statement ok
+CREATE TYPE toa_row AS toa_t;
+
+statement ok
+ALTER TABLE toa_t ADD COLUMN b INT;
+
+query
+SELECT (ROW(1, 2)::toa_row).b AS b;
+----
+b
+2
+
+statement ok
+CREATE TABLE toa_u (x toa_row);
+
+statement ok
+INSERT INTO toa_u VALUES (ROW(3, 4)::toa_t);
+
+statement error
+ALTER TABLE toa_t ADD COLUMN c INT;
+----
+db error: ERROR: cannot alter table "toa_t" because column "toa_u.x" uses its row type
+
+
+query
+SELECT (x).a, (x).b, x = ROW(3, 4)::toa_row AS same FROM toa_u;
+----
+a	b	same
+3	4	t
+
+statement error
+DROP TABLE toa_t;
+----
+db error: ERROR: cannot drop table toa_t because other objects depend on it
+DETAIL: type toa_row depends on type toa_t
+column x of table toa_u depends on type toa_row<slt:ignore>
+
+
+statement ok
+DROP TABLE toa_t CASCADE;
+
+query
+SELECT count(*) AS columns FROM information_schema.columns WHERE table_name = 'toa_u';
+----
+columns
+0
+
+# They come back in an order that works.
+control substitution on
+
+statement ok
+CREATE DATABASE toa_from_${__DATABASE__};
+
+statement ok
+USE toa_from_${__DATABASE__};
+
+statement ok
+CREATE TABLE z_t (a INT);
+
+statement ok
+CREATE TYPE a_row AS z_t;
+
+statement ok
+CREATE TYPE z_mood AS ENUM ('sad');
+
+statement ok
+CREATE TYPE a_feeling AS z_mood;
+
+statement ok
+CREATE TABLE a_holds (r a_row, f a_feeling);
+
+statement ok
+INSERT INTO a_holds VALUES (ROW(1), 'sad');
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/toa_export';
+
+statement ok
+CREATE DATABASE toa_to_${__DATABASE__};
+
+statement ok
+USE toa_to_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/toa_export';
+
+query
+SELECT (r).a, f, pg_typeof(r) AS r, pg_typeof(f) AS f_type FROM a_holds;
+----
+a	f	r	f_type
+1	sad	a_row	a_feeling
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP DATABASE toa_from_${__DATABASE__};
+
+statement ok
+DROP DATABASE toa_to_${__DATABASE__};

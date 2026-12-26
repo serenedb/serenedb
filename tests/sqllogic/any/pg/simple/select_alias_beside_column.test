@@ -1,0 +1,117 @@
+# A name in the select list, HAVING, ORDER BY or a subquery is a column of the
+# query, or of a query around it, before it is an alias of the select list,
+# however the alias is spelled.
+
+statement ok
+CREATE TABLE sab_o (x INT, k INT);
+
+statement ok
+INSERT INTO sab_o VALUES (1, 10), (6, 20);
+
+query
+SELECT x AS k, (SELECT k) AS sk FROM sab_o GROUP BY x, k ORDER BY 1;
+----
+k	sk
+1	10
+6	20
+
+query
+SELECT x AS "K", (SELECT k) AS sk FROM sab_o GROUP BY x, k ORDER BY 1;
+----
+K	sk
+1	10
+6	20
+
+query
+SELECT x AS "K", (SELECT k) AS sk FROM sab_o GROUP BY "K", k ORDER BY 1;
+----
+K	sk
+1	10
+6	20
+
+query
+SELECT x AS k, (SELECT k + 1) AS sk, k AS own FROM sab_o GROUP BY x, sab_o.k ORDER BY 1;
+----
+k	sk	own
+1	11	10
+6	21	20
+
+query
+SELECT x AS k, count(*) AS n FROM sab_o GROUP BY x, k HAVING (SELECT k) > 15;
+----
+k	n
+6	1
+
+query
+SELECT x AS "K", count(*) AS n FROM sab_o GROUP BY x, k HAVING k > 15;
+----
+K	n
+6	1
+
+statement error column "(sab_o\.)?k" must appear in the GROUP BY clause
+SELECT x AS "K", count(*) FROM sab_o GROUP BY x HAVING k > 5;
+
+query
+SELECT -x AS k, count(*) AS n FROM sab_o GROUP BY x, k ORDER BY (SELECT k);
+----
+k	n
+-1	1
+-6	1
+
+query
+SELECT -x AS "K", count(*) AS n FROM sab_o GROUP BY x, k ORDER BY (SELECT k) DESC;
+----
+K	n
+-6	1
+-1	1
+
+query
+SELECT x AS "K", (SELECT max(k)) AS m FROM sab_o GROUP BY x ORDER BY 1;
+----
+K	m
+1	10
+6	20
+
+# The column of a query around it.
+statement ok
+CREATE TABLE sab_a (k INT, "0" INT);
+
+statement ok
+INSERT INTO sab_a VALUES (100, 200);
+
+statement ok
+CREATE TABLE sab_b (x INT);
+
+statement ok
+INSERT INTO sab_b VALUES (1);
+
+query
+SELECT (SELECT max(v) FROM (SELECT x AS k, (SELECT k) AS v FROM sab_b GROUP BY k) t) AS exact,
+       (SELECT max(v) FROM (SELECT x AS "K", (SELECT k) AS v FROM sab_b GROUP BY "K") t) AS other_case,
+       (SELECT max(v) FROM (SELECT x AS "K", k AS v FROM sab_b GROUP BY "K") t) AS beside,
+       (SELECT max(v) FROM (SELECT x AS k, k AS v FROM sab_b GROUP BY k) t) AS beside_exact
+FROM sab_a;
+----
+exact	other_case	beside	beside_exact
+100	100	100	100
+
+query
+SELECT (SELECT count(*) FROM (SELECT x AS k FROM sab_b GROUP BY x HAVING k > 5) t) AS having,
+       (SELECT count(*) FROM (SELECT x AS "K" FROM sab_b GROUP BY x HAVING (SELECT k) > 5) t) AS in_query,
+       (SELECT count(*) FROM (SELECT x AS k FROM sab_b WHERE k > 5) t) AS filter
+FROM sab_a;
+----
+having	in_query	filter
+1	1	1
+
+# A group has no name of its own.
+query
+SELECT (SELECT max(v) FROM (SELECT x AS y, "0" AS v FROM sab_b GROUP BY y) t) AS beside,
+       (SELECT max(v) FROM (SELECT x AS y, (SELECT "0") AS v FROM sab_b GROUP BY y) t) AS in_query
+FROM sab_a;
+----
+beside	in_query
+200	200
+
+statement error column "0" does not exist
+SELECT x + 1 AS y FROM sab_b GROUP BY y HAVING "0" > 0;

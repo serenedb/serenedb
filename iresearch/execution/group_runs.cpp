@@ -102,7 +102,7 @@ void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto data = UnifiedVectorFormat::GetData<T>(format);
   if (!format.sel->IsSet() &&
-      (!std::is_same_v<T, string_t> || format.validity.CannotHaveNull())) {
+      (std::is_integral_v<T> || format.validity.CannotHaveNull())) {
     MarkRunStarts(data, format.validity, count, starts);
     return;
   }

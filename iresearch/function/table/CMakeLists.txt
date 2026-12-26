@@ -17,8 +17,11 @@ add_library_unity(
   read_file.cpp
   system_functions.cpp
   summary.cpp
-  unnest.cpp)
+  unnest.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_table>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_table>
+    PARENT_SCOPE
+)

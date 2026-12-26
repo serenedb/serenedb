@@ -54,8 +54,8 @@
 #include <iresearch/utils/type_limits.hpp>
 #include <magic_enum/magic_enum.hpp>
 
-#include "connector/constraint_keys.h"
-#include "connector/inet_terms.h"
+#include "connector/constraint_keys.hpp"
+#include "connector/inet_terms.hpp"
 
 namespace irs {
 namespace {

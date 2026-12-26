@@ -29,10 +29,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/builtin.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "connector/relation_column.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -65,6 +65,7 @@
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -93,7 +94,7 @@ enum class CallShape : uint8_t {
 
 bool IsText(const ParsedExpression& expression) {
   return expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
-         expression.Cast<ConstantExpression>().GetLiteral().kind ==
+         downCast<ConstantExpression>(expression).GetLiteral().kind ==
            LiteralKind::STRING;
 }
 
@@ -125,7 +126,7 @@ CallShape ShapeOf(const TableFunctionSet& functions,
 bool SupportsCache(const LogicalOperator& plan) {
   StackDepth::Check();
   if (plan.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = plan.Cast<LogicalGet>();
+    const auto& get = downCast<LogicalGet>(plan);
     if (get.bind_data && !get.bind_data->SupportStatementCache()) {
       return false;
     }
@@ -186,11 +187,11 @@ void Binder::FindTablesInTexts(const Value& names, SubqueryRef& tables) {
       std::ranges::find_last(texts, text, &NamedText::text).begin();
     const auto* constant = known == texts.end() ? nullptr : &*known;
     texts = {texts.begin(), known};
-    auto& from = *rows.Cast<SelectNode>().from_table;
+    auto& from = *downCast<SelectNode>(rows).from_table;
     if (from.type != TableReferenceType::BASE_TABLE) {
       return;
     }
-    auto& table = from.Cast<BaseTableRef>();
+    auto& table = downCast<BaseTableRef>(from);
     const auto call = constant ? constant->call : 0;
     if (call == NamedText::kFarCall) {
       THROW_SQL_ERROR(
@@ -223,7 +224,7 @@ void Binder::FindTablesInTexts(const Value& names, SubqueryRef& tables) {
     find(each.front(), query);
     return;
   }
-  auto& children = query.Cast<SetOperationNode>().children;
+  auto& children = downCast<SetOperationNode>(query).children;
   for (auto i = each.size(); i-- > 0;) {
     find(each[i], *children[i]);
   }
@@ -241,11 +242,10 @@ Identifier OrdinalityName(std::span<const Identifier> names,
   return name;
 }
 
-ShownColumns Binder::ColumnsOfCall(const TableFunctionRef& ref, uint32_t node,
-                                   std::vector<Identifier>& names,
-                                   std::span<const LogicalType> types,
-                                   std::span<const Oid> oids,
-                                   const virtual_column_map_t& virtual_columns) {
+ShownColumns Binder::ColumnsOfCall(
+  const TableFunctionRef& ref, uint32_t node, std::vector<Identifier>& names,
+  std::span<const LogicalType> types, std::span<const Oid> oids,
+  const virtual_column_map_t& virtual_columns) {
   for (idx_t i = 0; i < names.size(); ++i) {
     if (names[i].empty()) {
       names[i] = Identifier{absl::StrCat("C", i)};
@@ -271,27 +271,30 @@ ShownColumns Binder::ColumnsOfCall(const TableFunctionRef& ref, uint32_t node,
   }
   if (is_recorded) {
     SeenRelation seen{
-      .name = ref.function->Cast<FunctionExpression>()
+      .name = downCast<FunctionExpression>(*ref.function)
                 .FunctionName()
                 .GetIdentifierName(),
     };
     ListColumns(seen, columns);
     recorder->Found(node, {}, std::move(seen));
   }
-  return is_listed ? ListedColumns(ref.seen, std::move(columns),
-                                   virtual_columns, false)
-                   : ColumnsOfNow(std::move(columns));
+  return is_listed
+           ? ListedColumns(ref.seen, std::move(columns), virtual_columns, false)
+           : ColumnsOfNow(std::move(columns));
 }
 
-BoundStatement Binder::BindCall(
-  BoundTableFunction function, const TableFunctionRef& ref,
-  std::vector<Value> parameters, named_argument_map_t named_parameters,
-  std::vector<LogicalType> input_types, std::vector<Identifier> input_names,
-  std::unique_ptr<LogicalOperator>& input_plan) {
+BoundStatement Binder::BindCall(BoundTableFunction function,
+                                const TableFunctionRef& ref,
+                                std::vector<Value> parameters,
+                                named_argument_map_t named_parameters,
+                                std::vector<LogicalType> input_types,
+                                std::vector<Identifier> input_names,
+                                std::unique_ptr<LogicalOperator>& input_plan) {
   const auto index = GenerateTableIndex();
   const auto& alias =
-    ref.alias.empty() ? ref.function->Cast<FunctionExpression>().FunctionName()
-                      : ref.alias;
+    ref.alias.empty()
+      ? downCast<FunctionExpression>(*ref.function).FunctionName()
+      : ref.alias;
   const std::span<const Identifier> aliases{ref.column_name_alias};
   const bool with_ordinality =
     ref.with_ordinality == OrdinalityType::WITH_ORDINALITY;
@@ -332,8 +335,7 @@ BoundStatement Binder::BindCall(
     NotePositions(added, std::min(aliases.size(), result.names.size()));
   };
   if (function.bind_operator) {
-    if (auto plan =
-          function.bind_operator(context, input, index, own_names)) {
+    if (auto plan = function.bind_operator(context, input, index, own_names)) {
       if (!SupportsCache(*plan)) {
         SetAlwaysRequireRebind();
       }
@@ -366,7 +368,7 @@ BoundStatement Binder::BindCall(
       }
       if (auto recorder = GetRecorder();
           recorder && ref.node != 0 && !function.bind) {
-        recorder->Number(*relation->Cast<SubqueryRef>().subquery->node);
+        recorder->Number(*downCast<SubqueryRef>(*relation).subquery->node);
         auto stored = relation->Copy();
         if (ref.sample) {
           stored->sample = ref.sample->Copy();
@@ -374,16 +376,16 @@ BoundStatement Binder::BindCall(
         recorder->Replace(ref.node, std::move(stored));
       }
       if (function.GetName() == "query_table") {
-        FindTablesInTexts(parameters.front(), relation->Cast<SubqueryRef>());
+        FindTablesInTexts(parameters.front(), downCast<SubqueryRef>(*relation));
       }
       return Bind(*relation);
     }
   }
   if (!function.bind) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("function ", function.GetName(),
-                            "() is for internal use only"),
-                    CURSOR_POS(ref.query_location.CursorPosition()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("function ", function.GetName(), "() is for internal use only"),
+      CURSOR_POS(ref.query_location.CursorPosition()));
   }
   if (const auto* created = global_binder_state->created;
       GetRecorder() && ref.node != 0 &&
@@ -396,11 +398,10 @@ BoundStatement Binder::BindCall(
            !given->second.GetValue<bool>())) {
         continue;
       }
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(option, " is not allowed in a stored definition"),
-        ERR_DETAIL("It creates tables in pg_temp."),
-        CURSOR_POS(ref.query_location.CursorPosition()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(option, " is not allowed in a stored definition"),
+                      ERR_DETAIL("It creates tables in pg_temp."),
+                      CURSOR_POS(ref.query_location.CursorPosition()));
     }
   }
   auto bind_data = function.bind(context, input, result.types, own_names);
@@ -522,11 +523,11 @@ CallArguments Binder::BindArguments(const Object& function,
     const auto location = expression->GetQueryLocation().CursorPosition();
     auto name = argument.GetName();
     if (expression->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
-      auto& comparison = expression->Cast<ComparisonExpression>();
+      auto& comparison = downCast<ComparisonExpression>(*expression);
       const auto& left = comparison.Left();
       if (left.GetExpressionType() == ExpressionType::COLUMN_REF &&
-          !left.Cast<ColumnRefExpression>().IsQualified()) {
-        name = left.Cast<ColumnRefExpression>().GetColumnName();
+          !downCast<ColumnRefExpression>(left).IsQualified()) {
+        name = downCast<ColumnRefExpression>(left).GetColumnName();
         expression = std::move(comparison.RightMutable());
       }
     }
@@ -539,7 +540,7 @@ CallArguments Binder::BindArguments(const Object& function,
           CURSOR_POS(location));
       }
       result.input =
-        bind_input(*expression->Cast<SubqueryExpression>().Subquery()->node);
+        bind_input(*downCast<SubqueryExpression>(*expression).Subquery()->node);
       result.positional.push_back(
         std::make_unique<BoundConstantExpression>(Value{LogicalType::TABLE}));
       continue;
@@ -577,7 +578,7 @@ CallArguments Binder::BindArguments(const Object& function,
 
 BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
                                          const Object& function) {
-  auto& call = ref.function->Cast<FunctionExpression>();
+  auto& call = downCast<FunctionExpression>(*ref.function);
   Execute(function);
   if (auto recorder = GetRecorder()) {
     recorder->Found(call.node, function);
@@ -648,7 +649,7 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
 
 BoundStatement Binder::BindScalarInFrom(TableFunctionRef& ref,
                                         const Object& function) {
-  auto& call = ref.function->Cast<FunctionExpression>();
+  auto& call = downCast<FunctionExpression>(*ref.function);
   const auto& alias = ref.alias.empty() ? call.FunctionName() : ref.alias;
   const auto* scalar = function.If<sdb::catalog::ScalarFunctionDefinition>();
   const bool is_record =
@@ -678,12 +679,12 @@ BoundStatement Binder::BindScalarInFrom(TableFunctionRef& ref,
 
 BoundStatement Binder::Bind(TableFunctionRef& ref) {
   const auto texts = TextsOfCall();
-  auto& call = ref.function->Cast<FunctionExpression>();
+  auto& call = downCast<FunctionExpression>(*ref.function);
   const auto found = FindFunctions(call);
   if (!found) {
-    GetLookup().GetFunctions({.name = call.GetQualifiedName(),
-                              .location = call.GetQueryLocation()},
-                             WrittenArguments{call.GetArguments()});
+    GetLookup().GetFunctions(
+      {.name = call.GetQualifiedName(), .location = call.GetQueryLocation()},
+      WrittenArguments{call.GetArguments()});
   }
   SpellCall(call, found);
   const auto* builtin =

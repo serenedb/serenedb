@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_pg_binary_copy.h"
+#include "connector/duckdb_pg_binary_copy.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
@@ -38,6 +38,7 @@
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -46,11 +47,11 @@
 #include <string>
 #include <vector>
 
-#include "connector/copy_from_batches.h"
-#include "connector/copy_to_file.h"
-#include "connector/duckdb_pg_text_copy.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "connector/copy_from_batches.hpp"
+#include "connector/copy_to_file.hpp"
+#include "connector/duckdb_pg_text_copy.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -141,7 +142,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<ReadPgBinaryBindData>();
+    const auto& o = irs::utils::downCast<ReadPgBinaryBindData>(other);
     return path == o.path && source == o.source && types == o.types &&
            names == o.names;
   }
@@ -191,7 +192,8 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& bind = input.bind_data->Cast<ReadPgBinaryBindData>();
+  const auto& bind =
+    irs::utils::downCast<ReadPgBinaryBindData>(*input.bind_data);
   auto file = bind.TakeFile();
   if (!file) {
     file = OpenCopyFromFile(context, bind.path);
@@ -219,7 +221,7 @@ duckdb::TableFunction ReadPgBinarySingleFunction() {
   single.get_virtual_columns = duckdb::MultiFileReader::FileRowNumberColumns;
   single.cardinality = [](duckdb::ClientContext&,
                           const duckdb::FunctionData* bind_data) {
-    const auto& bind = bind_data->Cast<ReadPgBinaryBindData>();
+    const auto& bind = irs::utils::downCast<ReadPgBinaryBindData>(*bind_data);
     return duckdb::EstimateRows(bind.file_size, 2 + bind.types.size() * 12);
   };
   single.table_scan_progress =
@@ -237,11 +239,12 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
   settings.lookup = LookupCopyFrom;
   settings.supports_lookup =
     [](duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
-      return bind_data && bind_data->Cast<ReadPgBinaryBindData>().seekable;
+      return bind_data &&
+             irs::utils::downCast<ReadPgBinaryBindData>(*bind_data).seekable;
     };
   settings.lookup_batch_size = [](const duckdb::FunctionData& bind_data) {
     return duckdb::idx_t{irs::pg::BinaryCopyDecoder::WalkRows(
-      bind_data.Cast<ReadPgBinaryBindData>().types.size())};
+      irs::utils::downCast<ReadPgBinaryBindData>(bind_data).types.size())};
   };
   settings.row_storage = true;
   settings.row_id_names = {"file_index", "file_offset"};

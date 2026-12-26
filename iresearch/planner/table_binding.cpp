@@ -24,8 +24,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -111,10 +111,10 @@ std::unique_ptr<ParsedExpression> ShareGenerated(
     expression,
     [&](sdb::catalog::Oid oid) -> std::unique_ptr<ParsedExpression> {
       const auto used = sdb::connector::PositionOf(table, oid);
-      return uses[used] < 2 ? nullptr
-                            : std::make_unique<ColumnRefExpression>(
-                                Identifier{absl::StrCat(
-                                  kSharedGenerated, table.columns[used].name)});
+      return uses[used] < 2
+               ? nullptr
+               : std::make_unique<ColumnRefExpression>(Identifier{
+                   absl::StrCat(kSharedGenerated, table.columns[used].name)});
     });
   arguments[0] = std::make_unique<LambdaExpression>(std::move(parameters),
                                                     std::move(expression));
@@ -318,12 +318,13 @@ ColumnSource ViewBinding::SourceOf(column_t column) const {
   };
 }
 
-TableBinding::TableBinding(
-  QualifiedName alias, std::vector<LogicalType> types, ColumnNames names,
-  TableIndex index, std::vector<ColumnIndex>& bound_column_ids,
-  std::optional<sdb::catalog::Relation> relation,
-  std::vector<sdb::connector::RelationColumn> columns,
-  virtual_column_map_t virtual_columns, std::vector<column_t> row_id_columns)
+TableBinding::TableBinding(QualifiedName alias, std::vector<LogicalType> types,
+                           ColumnNames names, TableIndex index,
+                           std::vector<ColumnIndex>& bound_column_ids,
+                           std::optional<sdb::catalog::Relation> relation,
+                           std::vector<sdb::connector::RelationColumn> columns,
+                           virtual_column_map_t virtual_columns,
+                           std::vector<column_t> row_id_columns)
   : Binding{TYPE, std::move(alias), std::move(types), std::move(names), index},
     bound_column_ids{bound_column_ids},
     relation{std::move(relation)},
@@ -361,8 +362,8 @@ std::unique_ptr<ParsedExpression> SharedGeneratedExpression(
 std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(
   column_t column_index) const {
   SDB_ASSERT(IsVirtualGenerated(column_index));
-  const auto& table = *sdb::connector::TableOf(
-    std::get<sdb::catalog::LocalRelation>(*relation));
+  const auto& table =
+    *sdb::connector::TableOf(std::get<sdb::catalog::LocalRelation>(*relation));
   auto expression =
     SharedGeneratedExpression(table, table.columns[PlaceOf(column_index)]);
   PointToColumns(expression);
@@ -485,8 +486,11 @@ ErrorData TableBinding::ColumnNotFoundError(
 DummyBinding::DummyBinding(std::vector<LogicalType> types,
                            std::vector<Identifier> names,
                            std::string_view dummy_name)
-  : Binding{TYPE, Identifier{absl::StrCat(DUMMY_NAME, dummy_name)},
-            std::move(types), {.bound = std::move(names)}, TableIndex()},
+  : Binding{TYPE,
+            Identifier{absl::StrCat(DUMMY_NAME, dummy_name)},
+            std::move(types),
+            {.bound = std::move(names)},
+            TableIndex()},
     dummy_name{dummy_name} {}
 
 BindResult DummyBinding::Bind(ColumnRefExpression& colref, idx_t depth) {

@@ -30,6 +30,7 @@
 #include <future>
 #include <iresearch/common/enums/destroy_buffer_upon.hpp>
 #include <iresearch/common/enums/memory_tag.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_buffer.hpp>
 #include <iresearch/common/file_open_flags.hpp>
@@ -256,6 +257,26 @@ TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
   }
 }
 
+TEST_F(BufferManagerPinsTest, LowerSwapLimitRemovesCopiesButNoData) {
+  StandardBufferManager buffers{
+    (test_dir() / "buffer_manager_limit_tmp").string()};
+  auto data = MakeBlock(buffers, 5);
+  auto copy = MakeCopyBlock(buffers, 3);
+  Unload(data->GetMemory());
+  const auto spilled = buffers.GetUsedSwap();
+  ASSERT_GT(spilled, 0);
+  Unload(copy->GetMemory());
+  const auto used = buffers.GetUsedSwap();
+  ASSERT_GT(used, spilled);
+
+  ASSERT_THROW(buffers.SetSwapLimit(spilled - 1), duckdb::OutOfMemoryException);
+  ASSERT_EQ(buffers.GetUsedSwap(), used);
+
+  buffers.SetSwapLimit(spilled);
+  ASSERT_EQ(buffers.GetUsedSwap(), spilled);
+  ASSERT_EQ(buffers.Pin(data).Ptr()[0], BlockByte(5));
+}
+
 TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {
   StandardBufferManager buffers{
     (test_dir() / "buffer_manager_discard_tmp").string()};
@@ -451,21 +472,5 @@ TEST_F(BufferManagerPinsTest, ConcurrentPinsShareOneTemporaryRead) {
   ASSERT_FALSE(memory.IsLoading());
 }
 #endif
-
-TEST_F(BufferManagerPinsTest, StartupLimitRestrictsTemporaryFiles) {
-  const tests::MemoryLimit memory{32ULL * 1024 * 1024};
-  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(2)};
-  const tests::ScopedSetting swap{"max_temp_directory_size",
-                                  duckdb::Value{"1MiB"}};
-  duckdb::Connection con;
-  con.context->buffer_manager = std::make_unique<StandardBufferManager>(
-    (test_dir() / "max_temp_directory_size_at_start").string());
-  auto result = con.Query(
-    "SELECT count(*) FROM (SELECT * FROM range(10000000) t(i) ORDER BY i "
-    "DESC)");
-  ASSERT_TRUE(result->HasError());
-  ASSERT_TRUE(result->GetError().contains("max_temp_directory_size"))
-    << result->GetError();
-}
 
 }  // namespace

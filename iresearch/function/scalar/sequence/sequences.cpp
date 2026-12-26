@@ -20,13 +20,13 @@
 
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/object.h"
-#include "catalog/rights.h"
-#include "catalog/sequence.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/object.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/sequence.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/sequence_functions.hpp"
@@ -34,6 +34,7 @@
 #include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
@@ -52,7 +53,7 @@ struct SequenceBindData final : FunctionData {
   }
   bool Equals(const FunctionData& other) const final {
     return sequence->header.oid ==
-           other.Cast<SequenceBindData>().sequence->header.oid;
+           downCast<SequenceBindData>(other).sequence->header.oid;
   }
 
   catalog::ObjectPtr sequence;
@@ -145,7 +146,7 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     return nullptr;
   }
   auto& context = state.GetContext();
-  const auto& bound = bind_data->Cast<SequenceBindData>().sequence;
+  const auto& bound = downCast<SequenceBindData>(*bind_data).sequence;
   const auto& now = context.View().Find(bound->header.oid);
   const auto& sequence = now ? *now : *bound;
   catalog::Check(context.View(), catalog::RunRole(context, call.Scope().get()),
@@ -153,21 +154,22 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     .Require();
   if (Op::kWrites && context.Transaction().ReadOnly() &&
       !catalog::IsSession(sequence.header.oid)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot execute ", Op::kName,
-                            "() in a read-only transaction"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("cannot execute ", Op::kName, "() in a read-only transaction"));
   }
   return std::make_unique<SequenceState>(context, sequence);
 }
 
 SequenceState* StateOf(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-  if (!state.expr.Cast<BoundFunctionExpression>().BindInfo()) {
+  if (!downCast<BoundFunctionExpression>(state.expr).BindInfo()) {
     ConstantVector::SetNull(result, count_t(args.size()));
     return nullptr;
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  return &ExecuteFunctionState::GetFunctionState(state)->Cast<SequenceState>();
+  return &downCast<SequenceState>(
+    *ExecuteFunctionState::GetFunctionState(state));
 }
 
 void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -177,8 +179,7 @@ void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
   }
   const auto count = args.size();
   auto writer = FlatVector::Writer<int64_t>(result, count);
-  const auto& definition =
-    sequence->sequence.As<catalog::SequenceDefinition>();
+  const auto& definition = sequence->sequence.As<catalog::SequenceDefinition>();
   if (count == 1 || definition.cycle) {
     for (idx_t i = 0; i < count; ++i) {
       writer.WriteValue(
@@ -236,7 +237,7 @@ void Serialize(Serializer& serializer, const optional_ptr<FunctionData> data,
                const BoundScalarFunction&) {
   serializer.WritePropertyWithDefault<catalog::Oid>(
     100, "sequence",
-    data ? data->Cast<SequenceBindData>().sequence->header.oid : 0);
+    data ? downCast<SequenceBindData>(*data).sequence->header.oid : 0);
 }
 
 std::unique_ptr<FunctionData> Deserialize(Deserializer& deserializer,

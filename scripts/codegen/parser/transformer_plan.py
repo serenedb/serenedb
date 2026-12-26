@@ -238,7 +238,7 @@ def plan_value(node, parse_expr, syntax_only_rules):
     if isinstance(node, RepeatNode) and isinstance(node.child, ReferenceNode):
         return SemanticValue(ValueShape.REPEAT, node.child.name, parse_expr)
     if isinstance(node, ParensNode):
-        return plan_value(node.inner, f"{parse_expr}.Cast<ListParseResult>().GetChild(1)", syntax_only_rules)
+        return plan_value(node.inner, f"downCast<ListParseResult>({parse_expr}).GetChild(1)", syntax_only_rules)
     if isinstance(node, SequenceNode):
         semantic = [
             (child_idx, child)
@@ -247,7 +247,7 @@ def plan_value(node, parse_expr, syntax_only_rules):
         ]
         if len(semantic) == 1:
             child_idx, child = semantic[0]
-            return plan_value(child, f"{parse_expr}.Cast<ListParseResult>().GetChild({child_idx})", syntax_only_rules)
+            return plan_value(child, f"downCast<ListParseResult>({parse_expr}).GetChild({child_idx})", syntax_only_rules)
     raise UnsupportedRule(f"a {type(node).__name__} inside a sequence does not hold exactly one value")
 
 
@@ -257,7 +257,7 @@ def plan_sequence(node, syntax_only_rules):
     for child_idx, child in enumerate(node.children if isinstance(node, SequenceNode) else [node]):
         parse_expr = f"list_pr.GetChild({child_idx})"
         while isinstance(child, ParensNode):
-            parse_expr = f"{parse_expr}.Cast<ListParseResult>().GetChild(1)"
+            parse_expr = f"downCast<ListParseResult>({parse_expr}).GetChild(1)"
             child = child.inner
         if is_syntax_only_child(child, syntax_only_rules):
             continue

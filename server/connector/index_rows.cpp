@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_rows.h"
+#include "connector/index_rows.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -39,15 +39,16 @@
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "connector/index_form.h"
-#include "connector/view_fast_path.h"
+#include "catalog/definition.hpp"
+#include "connector/index_form.hpp"
+#include "connector/view_fast_path.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -79,7 +80,7 @@ duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& plan,
   if (plan.type != duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
     return below;
   }
-  auto& projection = plan.Cast<duckdb::LogicalProjection>();
+  auto& projection = irs::utils::downCast<duckdb::LogicalProjection>(plan);
   projection.expressions.push_back(
     std::make_unique<duckdb::BoundColumnRefExpression>(type, below));
   return {projection.table_index,
@@ -111,7 +112,7 @@ KeyPart ReadKeyPart(duckdb::LogicalOperator& plan, duckdb::LogicalGet& scan,
 
 bool ScanOnly(duckdb::LogicalGet& scan, duckdb::ProjectionIndex file_index,
               const ChangedFiles& changed) {
-  auto& bind = scan.bind_data->Cast<duckdb::MultiFileBindData>();
+  auto& bind = irs::utils::downCast<duckdb::MultiFileBindData>(*scan.bind_data);
   if (SnapshotOf(*bind.file_list) != changed.version) {
     return false;
   }
@@ -196,7 +197,7 @@ duckdb::LogicalGet& ScanOf(duckdb::LogicalOperator& plan) {
     SDB_ASSERT(!scan->children.empty());
     scan = scan->children.front().get();
   }
-  return scan->Cast<duckdb::LogicalGet>();
+  return irs::utils::downCast<duckdb::LogicalGet>(*scan);
 }
 
 SourceUse UseOfSource(const duckdb::LogicalOperator& plan) noexcept {
@@ -244,7 +245,9 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
     auto& scan = ScanOf(*rows.plan);
     if (IsFilePkSpec(source->pk_spec) && !changed) {
       result.manifest = CaptureManifest(
-        context, *scan.bind_data->Cast<duckdb::MultiFileBindData>().file_list);
+        context,
+        *irs::utils::downCast<duckdb::MultiFileBindData>(*scan.bind_data)
+           .file_list);
     }
     if (form.pk == search::PkColumnKind::Has) {
       for (const auto column : BackfillPkVirtualColumns(*source)) {

@@ -31,6 +31,7 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/function/iceberg_listing.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -74,8 +75,8 @@ class ListedFields {
       }
       const auto& field = SpecOf(manifest).fields[_field];
       const auto& source = IcebergTableSchema::GetFromColumnIndex(
-        _scan.schema.columns,
-        _scan.schema.GetSourceIdMap().at(field.source_id), 0);
+        _scan.schema.columns, _scan.schema.GetSourceIdMap().at(field.source_id),
+        0);
       _row = {
         .manifest = &manifest,
         .field = &field,
@@ -97,11 +98,11 @@ class ListedFields {
     const auto& specs = _scan.metadata.partition_specs;
     const auto it = specs.find(manifest.partition_spec_id);
     if (it == specs.end()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                      ERR_MSG("Manifest ", manifest.manifest_path,
-                              " references 'partition_spec_id' ",
-                              manifest.partition_spec_id,
-                              " which doesn't exist"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
+        ERR_MSG("Manifest ", manifest.manifest_path,
+                " references 'partition_spec_id' ", manifest.partition_spec_id,
+                " which doesn't exist"));
     }
     return it->second;
   }
@@ -114,10 +115,9 @@ class ListedFields {
 };
 
 constexpr std::tuple kColumns{
-  Col{"manifest_path",
-      [](const auto& row) -> const auto& {
-        return row.manifest->manifest_path;
-      }},
+  Col{
+    "manifest_path",
+    [](const auto& row) -> const auto& { return row.manifest->manifest_path; }},
   Col{"added_snapshot_id",
       [](const auto& row) { return row.manifest->added_snapshot_id; }},
   Col{"partition_spec_id",
@@ -156,7 +156,7 @@ constexpr std::tuple kColumns{
 };
 
 ListedFields List(ClientContext&, TableFunctionInitInput& input) {
-  return ListedFields{input.bind_data->Cast<ListedScan>()};
+  return ListedFields{downCast<ListedScan>(*input.bind_data)};
 }
 
 }  // namespace

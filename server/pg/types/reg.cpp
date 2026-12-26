@@ -18,18 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/reg.h"
+#include "pg/types/reg.hpp"
 
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 using irs::pg::RegKind;
 
@@ -64,7 +65,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitRegOutput(
 template<RegKind Kind>
 bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& session = parameters.local_state->Cast<RegInputState>().session;
+  const auto& session =
+    irs::utils::downCast<RegInputState>(*parameters.local_state).session;
   irs::pg::SqlErrorData error;
   bool converted = true;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
@@ -84,7 +86,8 @@ bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
 template<RegKind Kind>
 bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  auto& texts = parameters.local_state->Cast<RegOutputState>().texts;
+  auto& texts =
+    irs::utils::downCast<RegOutputState>(*parameters.local_state).texts;
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t oid) {
       return duckdb::StringVector::AddString(

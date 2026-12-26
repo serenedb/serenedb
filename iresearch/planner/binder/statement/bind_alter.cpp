@@ -26,16 +26,17 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/statement/alter.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/role.h"
-#include "catalog/statement/sequence.h"
-#include "catalog/statement/table.h"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/role.hpp"
+#include "catalog/statement/sequence.hpp"
+#include "catalog/statement/table.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -168,8 +169,7 @@ BoundStatement BindSetSchema(Binder& binder, SetSchemaInfo& info) {
   }
   const auto to = SchemaFor(binder, first, info.schema);
   return BindChange(binder, kCommand,
-                    [objects = std::move(targets.objects),
-                     to](Change& change) {
+                    [objects = std::move(targets.objects), to](Change& change) {
                       const auto& schema = change.Get(to);
                       for (const auto oid : objects) {
                         SetSchema(change, change.Get(oid), schema);
@@ -183,15 +183,15 @@ BoundStatement BindSetOwner(Binder& binder, SetOwnerInfo& info) {
   if (targets.elsewhere) {
     return *std::move(targets.elsewhere);
   }
-  return BindChange(binder, kCommand,
-                    [objects = std::move(targets.objects),
-                     to = FindRole(binder, info.owner)->header.oid](
-                      Change& change) {
-                      const auto& owner = change.Get(to);
-                      for (const auto oid : objects) {
-                        SetOwner(change, change.Get(oid), owner);
-                      }
-                    });
+  return BindChange(
+    binder, kCommand,
+    [objects = std::move(targets.objects),
+     to = FindRole(binder, info.owner)->header.oid](Change& change) {
+      const auto& owner = change.Get(to);
+      for (const auto oid : objects) {
+        SetOwner(change, change.Get(oid), owner);
+      }
+    });
 }
 
 Oid PartOfComment(Binder& binder, const CommentInfo& info,
@@ -263,8 +263,7 @@ BoundStatement BindComment(Binder& binder, CommentInfo& info) {
   const auto part =
     targets.part != 0
       ? targets.part
-      : PartOfComment(binder, info,
-                      binder.View().Get(targets.objects.front()));
+      : PartOfComment(binder, info, binder.View().Get(targets.objects.front()));
   return BindChange(binder, kCommand,
                     [objects = std::move(targets.objects), part,
                      comment = info.comment](Change& change) {
@@ -351,9 +350,8 @@ BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info) {
   for (const auto& [action, name, value] : info.options) {
     const bool there = HasServerOption(*definition, name);
     if (action == Action::Add && there) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
-        ERR_MSG("option \"", name, "\" provided more than once"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("option \"", name, "\" provided more than once"));
     }
     if (action != Action::Add && !there) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -390,45 +388,47 @@ BoundStatement Binder::Bind(AlterStatement& statement) {
   switch (info.type) {
     using enum AlterType;
     case Rename:
-      return BindRename(*this, info.Cast<RenameInfo>());
+      return BindRename(*this, downCast<RenameInfo>(info));
     case SetSchema:
-      return BindSetSchema(*this, info.Cast<SetSchemaInfo>());
+      return BindSetSchema(*this, downCast<SetSchemaInfo>(info));
     case SetOwner:
-      return BindSetOwner(*this, info.Cast<SetOwnerInfo>());
+      return BindSetOwner(*this, downCast<SetOwnerInfo>(info));
     case Comment:
-      return BindComment(*this, info.Cast<CommentInfo>());
+      return BindComment(*this, downCast<CommentInfo>(info));
     case Grant:
-      return BindGrant(*this, info.Cast<GrantInfo>());
+      return BindGrant(*this, downCast<GrantInfo>(info));
     case DefaultPrivileges:
-      return BindDefaultPrivileges(*this, info.Cast<DefaultPrivilegesInfo>());
+      return BindDefaultPrivileges(*this,
+                                   downCast<DefaultPrivilegesInfo>(info));
     case Membership:
-      return BindMembership(*this, info.Cast<MembershipInfo>());
+      return BindMembership(*this, downCast<MembershipInfo>(info));
     case Role:
-      return BindAlterRole(*this, info.Cast<AlterRoleInfo>());
+      return BindAlterRole(*this, downCast<AlterRoleInfo>(info));
     case Settings:
-      return BindAlterSettings(*this, info.Cast<AlterSettingsInfo>());
+      return BindAlterSettings(*this, downCast<AlterSettingsInfo>(info));
     case Owned:
-      return BindAlterOwned(*this, info.Cast<AlterOwnedInfo>());
+      return BindAlterOwned(*this, downCast<AlterOwnedInfo>(info));
     case Table:
-      return BindAlterTable(*this, info.Cast<AlterTableInfo>());
+      return BindAlterTable(*this, downCast<AlterTableInfo>(info));
     case Index:
-      return BindAlterIndex(*this, info.Cast<AlterIndexInfo>());
+      return BindAlterIndex(*this, downCast<AlterIndexInfo>(info));
     case Sequence:
-      return BindAlterSequence(*this, info.Cast<AlterSequenceInfo>());
+      return BindAlterSequence(*this, downCast<AlterSequenceInfo>(info));
     case Function:
-      return BindAlterFunction(*this, info.Cast<AlterFunctionInfo>());
+      return BindAlterFunction(*this, downCast<AlterFunctionInfo>(info));
     case Domain:
-      return BindAlterDomain(*this, info.Cast<AlterDomainInfo>());
+      return BindAlterDomain(*this, downCast<AlterDomainInfo>(info));
     case Job:
-      return BindAlterJob(*this, info.Cast<AlterJobInfo>());
+      return BindAlterJob(*this, downCast<AlterJobInfo>(info));
     case Schema:
-      return BindAlterSchema(*this, info.Cast<AlterSchemaInfo>());
+      return BindAlterSchema(*this, downCast<AlterSchemaInfo>(info));
     case Database:
-      return BindAlterDatabase(*this, info.Cast<AlterDatabaseInfo>());
+      return BindAlterDatabase(*this, downCast<AlterDatabaseInfo>(info));
     case Server:
-      return BindAlterServer(*this, info.Cast<AlterServerInfo>());
+      return BindAlterServer(*this, downCast<AlterServerInfo>(info));
     case Subscription:
-      return BindAlterSubscription(*this, info.Cast<AlterSubscriptionInfo>());
+      return BindAlterSubscription(*this,
+                                   downCast<AlterSubscriptionInfo>(info));
   }
   SDB_ASSERT(false);
   return {};

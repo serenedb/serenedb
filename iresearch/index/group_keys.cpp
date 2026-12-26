@@ -160,10 +160,10 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
       _proofs.emplace(_known_end, proof);
     }
   }
-  if (proof == Proof::None || (proof == Proof::Rows && _changes)) {
+  if (proof == Proof::None || (proof == Proof::Keys && _changes)) {
     return Groups::Several;
   }
-  if (proof == Proof::Rows) {
+  if (proof == Proof::Keys) {
     if (!entered && !InMemory(begin, end)) {
       return Groups::Unknown;
     }
@@ -214,7 +214,7 @@ GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
                      [&](size_t group) { return OneValue(stats[group]); })) {
     return Proof::Statistics;
   }
-  return small ? Proof::Rows : Proof::None;
+  return small ? Proof::Keys : Proof::None;
 }
 
 bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {

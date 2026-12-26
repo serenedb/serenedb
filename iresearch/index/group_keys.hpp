@@ -88,7 +88,7 @@ class GroupKeys {
  private:
   enum class Proof : uint8_t {
     None,
-    Rows,
+    Keys,
     Statistics,
   };
 

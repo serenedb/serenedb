@@ -241,6 +241,8 @@ struct ValueSink {
 
 struct ColumnSink {};
 
+struct ElementsSink {};
+
 template<typename Sink>
 struct DecoderOf {
   using Type = bool (*)(DeserializeContext& context, std::string_view data,
@@ -253,6 +255,13 @@ struct DecoderOf<ColumnSink> {
                                  std::span<const std::string_view> fields,
                                  duckdb::Vector& vec, duckdb::idx_t offset,
                                  uint64_t* failed);
+};
+
+template<>
+struct DecoderOf<ElementsSink> {
+  using Type = bool (*)(DeserializeContext& context, std::string_view& data,
+                        duckdb::Vector& child, duckdb::idx_t first,
+                        duckdb::idx_t count);
 };
 
 template<typename Sink>

@@ -1,0 +1,92 @@
+# Two types of CREATE TYPE are combined by their fields: nothing is lost and
+# nothing is equal that differs, whichever of the two comes first.
+
+statement ok
+CREATE TYPE one AS STRUCT(a INT);
+
+statement ok
+CREATE TYPE two AS STRUCT(a INT, b INT);
+
+statement ok
+CREATE TYPE other AS STRUCT(x INT, y INT);
+
+statement ok
+CREATE TYPE texts AS STRUCT(a INT, b VARCHAR);
+
+query
+SELECT {'a': 1}::one = {'a': 1, 'b': 2}::two AS shorter,
+       {'a': 1, 'b': 2}::two = {'a': 1}::one AS longer,
+       {'a': 1}::one = {'a': 1, 'b': 2} AS plain,
+       {'a': 1, 'b': 2} = {'a': 1}::one AS plain_first,
+       {'a': 1, 'b': 2}::two IN ({'a': 1}::one) AS listed,
+       {'a': 1, 'b': 2}::two = {'x': 1, 'y': 2}::other AS names,
+       {'a': 1, 'b': 2}::two = {'a': 1, 'b': '2'}::texts AS types,
+       {'a': 1, 'b': 2}::two = {'a': 1, 'b': 2}::two AS same;
+----
+shorter	longer	plain	plain_first	listed	names	types	same
+f	f	f	f	f	f	t	t
+
+query
+SELECT x.a, x.b FROM (SELECT {'a': 1}::one AS x UNION ALL SELECT {'a': 2, 'b': 3}::two) t ORDER BY 1;
+----
+a	b
+1	NULL
+2	3
+
+query
+SELECT x.a, x.b, x.x, x.y FROM (SELECT {'a': 1, 'b': 2}::two AS x UNION ALL SELECT {'x': 3, 'y': 4}::other) t ORDER BY 1;
+----
+a	b	x	y
+1	2	NULL	NULL
+NULL	NULL	3	4
+
+query
+SELECT x.a, x.b FROM (SELECT {'a': 1, 'b': 2}::two AS x UNION ALL SELECT {'a': 3, 'b': 'z'}::texts) t ORDER BY 1;
+----
+a	b
+1	2
+3	z
+
+query
+SELECT x.a, x.b, x.c FROM (SELECT {'a': 1, 'b': 2}::two AS x UNION ALL SELECT {'a': 5, 'c': 6}) t ORDER BY 1;
+----
+a	b	c
+1	2	NULL
+5	NULL	6
+
+query
+SELECT (coalesce(NULL::one, {'a': 1, 'b': 2})).b AS plain,
+       (CASE WHEN true THEN {'a': 1, 'b': 2}::two ELSE {'a': 1}::one END).b AS cases,
+       ([{'a': 1}::one, {'a': 1, 'b': 2}::two])[2].b AS listed,
+       (greatest({'a': 1}::one, {'a': 0, 'b': 2}::two)).a AS most;
+----
+plain	cases	listed	most
+2	2	2	1
+
+# Values of two enum types are compared and combined by their labels.
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TYPE pet_mood AS ENUM ('happy', 'beaming');
+
+query
+SELECT 'ok'::mood = 'beaming'::pet_mood AS a, 'beaming'::pet_mood = 'ok'::mood AS b,
+       'happy'::mood = 'happy'::pet_mood AS same, 'sad'::mood IN ('beaming'::pet_mood) AS listed,
+       'ok'::mood <> 'beaming'::pet_mood AS differs;
+----
+a	b	same	listed	differs
+f	f	t	f	t
+
+query
+SELECT m FROM (SELECT 'sad'::mood AS m UNION ALL SELECT 'beaming'::pet_mood) t ORDER BY m::VARCHAR;
+----
+m
+beaming
+sad
+
+query
+SELECT coalesce(NULL::mood, 'beaming'::pet_mood) AS c, (['sad'::mood, 'beaming'::pet_mood])[2] AS l;
+----
+c	l
+beaming	beaming

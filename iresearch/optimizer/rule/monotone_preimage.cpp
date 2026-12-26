@@ -17,7 +17,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/arg_properties.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -26,20 +25,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-MonotonePreimageRule::MonotonePreimageRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match a comparison between a foldable constant and a unary function of some
-  // expression
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->policy = SetMatcher::Policy::UNORDERED;
-  op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
-  op->matchers.push_back(std::move(func));
-  root = std::move(op);
-}
 
 //! Finite, midpoint-overflow-safe integer domain of an exact-ordered column
 //! type.
@@ -179,9 +164,8 @@ static std::unique_ptr<Expression> MakeColComparison(
 }
 
 std::unique_ptr<Expression> MonotonePreimageRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   auto& func = downCast<BoundFunctionExpression>(bindings[2].get());
@@ -222,7 +206,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
   // evaluate the constant and cast it to the function's return type for the
   // corner comparisons
   Value c;
-  if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr,
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr,
                                                c) ||
       c.IsNull()) {
     return nullptr;
@@ -256,7 +240,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
       return nullptr;
   }
 
-  auto& context = GetContext();
+  auto& context = rewriter.context;
   bool ok = true;
   auto ge = [&](int64_t i, bool& v, bool& okref) {
     Value fv;
@@ -358,7 +342,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
     if (has_infinity) {
       return nullptr;
     }
-    return ExpressionRewriter::ConstantOrNull(GetContext(), col.Copy(),
+    return ExpressionRewriter::ConstantOrNull(rewriter.context, col.Copy(),
                                               Value::BOOLEAN(false));
   }
 

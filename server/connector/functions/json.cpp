@@ -215,7 +215,8 @@ struct PgPathData final : duckdb::FunctionData {
   bool Equals(const duckdb::FunctionData& other_p) const final {
     const auto& other = other_p.Cast<PgPathData>();
     return args == other.args && constant == other.constant &&
-           constants == other.constants;
+           absl::c_equal(constants, other.constants,
+                         duckdb::Value::NotDistinctFrom);
   }
 
   bool Compile() {

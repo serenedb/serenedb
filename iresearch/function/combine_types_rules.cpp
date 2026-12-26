@@ -32,9 +32,9 @@ static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const 
 	if (!logical_type_resolver.Operation(left.WithoutName(), right.WithoutName(), result)) {
 		return false;
 	}
-	for (const auto &type : {left, right}) {
-		if (type.IsNamed() && type.WithoutName() == result) {
-			result = type;
+	for (const auto *type : {&left, &right}) {
+		if (type->IsNamed() && type->WithoutName() == result) {
+			result = *type;
 			break;
 		}
 	}

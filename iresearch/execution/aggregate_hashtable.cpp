@@ -977,11 +977,11 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
   }
   const auto runs =
     state.runs.Find(groups, groups.size() - groups.size() / ROWS_PER_REPEAT);
-  if (runs == groups.size()) {
+  if (!runs) {
     groups.Hash(state.hashes);
     return AddChunk(groups, state.hashes, payload, filter);
   }
-  auto& run_groups = state.runs.Groups(groups, runs);
+  auto& run_groups = state.runs.Groups(groups, *runs);
   run_groups.Hash(state.hashes);
   const auto new_group_count = FindOrCreateGroups(
     run_groups, state.hashes, state.addresses, state.new_groups);
@@ -991,7 +991,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
   }
   if (clustered_state.all_clustered) {
     ClusteredAggr clustered;
-    clustered_state.BuildRuns(clustered, state.runs.Starts(), runs,
+    clustered_state.BuildRuns(clustered, state.runs.Starts(), *runs,
                               FlatVector::GetData<data_ptr_t>(state.addresses),
                               layout_ptr->GetAggrOffset());
     RowOperations::UpdateStatesClustered(state.row_state, aggregates,
@@ -1000,8 +1000,8 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
     Verify();
     return new_group_count;
   }
-  state.runs.Expand<data_ptr_t>(state.addresses, runs);
-  state.runs.Expand<uint64_t>(state.ht_offsets, runs);
+  state.runs.Expand<data_ptr_t>(state.addresses, *runs);
+  state.runs.Expand<uint64_t>(state.ht_offsets, *runs);
   VectorOperations::AddInPlace(
     state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
   UpdateAggregates(payload, filter, groups.size());

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -32,7 +33,7 @@ namespace duckdb {
 
 class GroupRuns {
  public:
-  idx_t Find(DataChunk& groups, idx_t most);
+  std::optional<idx_t> Find(DataChunk& groups, idx_t most);
   const sel_t* Starts() const { return _starts.data(); }
   DataChunk& Groups(DataChunk& groups, idx_t runs);
 
@@ -48,7 +49,7 @@ class GroupRuns {
   }
 
  private:
-  idx_t Select(DataChunk& groups, idx_t most);
+  std::optional<idx_t> Select(DataChunk& groups, idx_t most);
 
   validity_t _bits[ValidityMask::STANDARD_ENTRY_COUNT];
   SelectionVector _starts;

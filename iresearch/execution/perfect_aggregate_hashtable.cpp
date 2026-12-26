@@ -382,18 +382,18 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
 
 bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
-  const auto count = groups.size();
-  const auto found = runs.Find(groups, count / 2);
-  if (found == count) {
+  const auto found =
+    runs.Find(groups, groups.size() / ClusteredAggr::RUNLENGTH_THRESHOLD);
+  if (!found) {
     return false;
   }
-  FindGroupIds(runs.Groups(groups, found), found);
-  FindGroupStates(found);
+  FindGroupIds(runs.Groups(groups, *found), *found);
+  FindGroupStates(*found);
   ClusteredAggr clustered;
-  clustered_state.BuildRuns(clustered, runs.Starts(), found,
+  clustered_state.BuildRuns(clustered, runs.Starts(), *found,
                             FlatVector::GetData<data_ptr_t>(addresses), 0);
   if (!clustered_state.all_clustered) {
-    runs.Expand<data_ptr_t>(addresses, found);
+    runs.Expand<data_ptr_t>(addresses, *found);
   }
   RowOperations::UpdateStatesClustered(
     row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,
@@ -489,70 +489,27 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
 
-template<typename T>
-static void ReconstructGroupVectorTemplated(uint32_t group_values[], Value& min,
-                                            idx_t mask, idx_t shift,
-                                            idx_t entry_count, Vector& result) {
-  auto data = FlatVector::Writer<T>(result, entry_count);
-  auto min_data = min.GetValueUnsafe<T>();
-  for (idx_t i = 0; i < entry_count; i++) {
-    // extract the value of this group from the total group index
-    auto group_index =
-      UnsafeNumericCast<int32_t>((group_values[i] >> shift) & mask);
-    if (group_index == 0) {
-      // if it is 0, the value is NULL
-      data.WriteNull();
-    } else {
-      // otherwise we add the value (minus 1) to the min value
-      data.WriteValue(
-        UnsafeNumericCast<T>(UnsafeNumericCast<int64_t>(min_data) +
-                             UnsafeNumericCast<int64_t>(group_index) - 1));
+namespace {
+
+void ReconstructGroupVector(const uint32_t group_values[], const Value& min,
+                            idx_t required_bits, idx_t shift, idx_t count,
+                            Vector& result) {
+  const auto mask = (idx_t{1} << required_bits) - 1;
+  irs::Resolve<GroupAxis>(result.GetType().InternalType(), [&]<typename T> {
+    const auto below = static_cast<uint64_t>(min.GetValueUnsafe<T>()) - 1;
+    auto keys = FlatVector::Writer<T>(result, count);
+    for (idx_t i = 0; i < count; i++) {
+      const auto group = group_values[i] >> shift & mask;
+      if (group == 0) {
+        keys.WriteNull();
+      } else {
+        keys.WriteValue(static_cast<T>(below + group));
+      }
     }
-  }
+  });
 }
 
-static void ReconstructGroupVector(uint32_t group_values[], Value& min,
-                                   idx_t required_bits, idx_t shift,
-                                   idx_t entry_count, Vector& result) {
-  // construct the mask for this entry
-  idx_t mask = ((uint64_t)1 << required_bits) - 1;
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::INT8:
-      ReconstructGroupVectorTemplated<int8_t>(group_values, min, mask, shift,
-                                              entry_count, result);
-      break;
-    case PhysicalType::INT16:
-      ReconstructGroupVectorTemplated<int16_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::INT32:
-      ReconstructGroupVectorTemplated<int32_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::INT64:
-      ReconstructGroupVectorTemplated<int64_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::UINT8:
-      ReconstructGroupVectorTemplated<uint8_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::UINT16:
-      ReconstructGroupVectorTemplated<uint16_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    case PhysicalType::UINT32:
-      ReconstructGroupVectorTemplated<uint32_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    case PhysicalType::UINT64:
-      ReconstructGroupVectorTemplated<uint64_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    default:
-      throw InternalException("Invalid type for perfect aggregate HT group");
-  }
-}
+}  // namespace
 
 void PerfectAggregateHashTable::Scan(idx_t& scan_position, DataChunk& result) {
   auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);

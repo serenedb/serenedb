@@ -129,10 +129,14 @@ using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
 constexpr idx_t kMostSkipped = 64;
 
 bool CanMarkRunStarts(const Vector& vector) {
-  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    return DictionaryVector::SelVector(vector).IsSet();
+  switch (vector.GetVectorType()) {
+    case VectorType::CONSTANT_VECTOR:
+      return true;
+    case VectorType::DICTIONARY_VECTOR:
+      return DictionaryVector::SelVector(vector).IsSet();
+    default:
+      return RunKeyAxis::Contains(vector.GetType().InternalType());
   }
-  return RunKeyAxis::Contains(vector.GetType().InternalType());
 }
 
 void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
@@ -153,26 +157,26 @@ void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
 
 }  // namespace
 
-idx_t GroupRuns::Find(DataChunk& groups, idx_t most) {
+std::optional<idx_t> GroupRuns::Find(DataChunk& groups, idx_t most) {
   if (_skip != 0) {
     _skip--;
-    return groups.size();
+    return std::nullopt;
   }
   const auto runs = Select(groups, most);
-  if (runs != groups.size()) {
+  if (runs) {
     _backoff = 1;
     return runs;
   }
   _skip = _backoff;
   _backoff = std::min(_backoff * 2, kMostSkipped);
-  return runs;
+  return std::nullopt;
 }
 
-idx_t GroupRuns::Select(DataChunk& groups, idx_t most) {
+std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto count = groups.size();
   if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
-    return count;
+    return std::nullopt;
   }
   const auto words = ValidityMask::EntryCount(count);
   std::fill_n(_bits, words, validity_t(0));
@@ -185,7 +189,7 @@ idx_t GroupRuns::Select(DataChunk& groups, idx_t most) {
       runs += UnsafeNumericCast<idx_t>(std::popcount(_bits[word]));
     }
     if (runs > most) {
-      return count;
+      return std::nullopt;
     }
   }
   if (!_starts.IsSet()) {

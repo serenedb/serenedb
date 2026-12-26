@@ -192,8 +192,12 @@ db error: ERROR: invalid value for parameter "sdb_ai_embedding_max_batch_size": 
 HINT: The parameter has the type UINTEGER.
 
 
-statement error out of range
+statement error
 SET sdb_ai_max_retries = -1;
+----
+db error: ERROR: invalid value for parameter "sdb_ai_max_retries": "-1"
+HINT: The parameter has the type UINTEGER.
+
 
 statement error ai_embed: "dimensions" must be a non-negative integer
 SELECT ai_embed('x', 'm', 'ai_dead_${__DATABASE__}', dimensions := -1);

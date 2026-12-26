@@ -76,4 +76,5 @@ endloop
 statement error
 SET explain_output='unknown';
 ----
-<REGEX>:.*unrecognized value.*
+db error: ERROR: invalid value for parameter "explain_output": "unknown"
+HINT: Available values: <slt:ignore>

@@ -254,7 +254,8 @@ logical_opt	<REGEX>:.*a != b.*TINYINT.*~~.*length.*reverse.*
 statement error
 SET filter_reorder = 'sometimes'
 ----
-<REGEX>:.*unrecognized value.*
+db error: ERROR: invalid value for parameter "filter_reorder": "sometimes"
+HINT: Available values: <slt:ignore>
 
 
 statement error

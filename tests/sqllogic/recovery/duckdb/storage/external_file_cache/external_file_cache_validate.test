@@ -80,4 +80,5 @@ select sum(col1) from '${__TEST_DIR__}/test_validate_cache.parquet';
 statement error
 set validate_external_file_cache='INVALID_VALUE';
 ----
-<REGEX>:.*unrecognized value.*
+db error: ERROR: invalid value for parameter "validate_external_file_cache": "INVALID_VALUE"
+HINT: Available values: <slt:ignore>

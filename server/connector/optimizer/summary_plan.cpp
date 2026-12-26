@@ -101,25 +101,33 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
                       [](const auto& expr) { return AsksOneColumn(*expr); })) {
     return;
   }
-  auto* child = aggregate.children[0].get();
-  while (child->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
-    child = child->children[0].get();
+  auto* source = aggregate.children[0].get();
+  while (source->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
+    source = source->children[0].get();
   }
-  auto* bind = SearchBindOf(*child);
+  auto* bind = SearchBindOf(*source);
   if (!bind || !bind->ReadsEveryRow() || bind->IsViewBacked() ||
-      child->Cast<duckdb::LogicalGet>().extra_info.sample_options) {
+      source->Cast<duckdb::LogicalGet>().extra_info.sample_options) {
     return;
   }
-  const auto& get = child->Cast<duckdb::LogicalGet>();
+  const auto& get = source->Cast<duckdb::LogicalGet>();
   const auto& columns = bind->columns;
   const auto stores = [&](const duckdb::ColumnBinding& binding) {
     return StoredColumn(get, *bind, binding);
   };
 
   const PlanIndex plan{*aggregate.children[0]};
+  Inputs read{plan};
+  for (const auto* op = aggregate.children[0].get(); op != source;
+       op = op->children[0].get()) {
+    for (const auto& expr : op->expressions) {
+      if (expr->GetExpressionClass() != ColumnRef::TYPE) {
+        read.Add(*expr);
+      }
+    }
+  }
   irs::SummaryScope summary;
   summary.answers.resize(columns.ids.size());
-  Inputs read{plan};
   for (const auto& expr : aggregate.expressions) {
     const auto& function = expr->Cast<duckdb::BoundAggregateExpression>();
     if (AsksOneColumn(function)) {

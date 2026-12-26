@@ -57,5 +57,54 @@ SELECT max(y.name), count(*) FROM q JOIN (SELECT b.name, 'r' || b.id AS r FROM (
 ----
 b999	20730000
 
+query
+SELECT max(y.name), count(*) FROM q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN b USING (id)) b JOIN range(100) t(k) ON (b.id + t.k) % 7 <> 9) y USING (r);
+----
+b999	20730000
+
+query
+SELECT max(y.name), count(*) FROM q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN b USING (id)) b POSITIONAL JOIN range(5000) t(k)) y USING (r);
+----
+b999	207300
+
 statement ok
 RESET disabled_optimizers
+
+statement ok
+CREATE TABLE long_b AS SELECT i AS id, 'a name long enough not to be compressed ' || i AS name FROM range(2000) t(i);
+
+statement ok
+CREATE TABLE unique_q AS SELECT 'r' || i AS r FROM range(1000000) t(i);
+
+query
+SELECT max(y.name), count(*) FROM unique_q q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN long_b USING (id)) b, range(100) t(k) LIMIT 1000000) y USING (r);
+----
+a name long enough not to be compressed 999	414600
+
+query
+SELECT max(y.name), count(*) FROM unique_q q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN long_b USING (id)) b, range(100) t(k) USING SAMPLE 100 PERCENT (bernoulli)) y USING (r);
+----
+a name long enough not to be compressed 999	414600
+
+query
+SELECT max(y.name), count(*) FROM unique_q q JOIN (SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN long_b USING (id)) b, range(100) t(k), (VALUES (100000), (NULL)) v(m) WHERE b.id + t.k < v.m) y USING (r);
+----
+a name long enough not to be compressed 999	414600
+
+query
+SELECT max(y.name), count(*) FROM unique_q q JOIN (SELECT b.name, 'r' || b.id AS r, unnest(range(CASE WHEN b.id % 1000 = 999 THEN 5000 ELSE 3 END)) AS u FROM (SELECT * FROM p_small JOIN long_b USING (id)) b LIMIT 400000) y USING (r);
+----
+a name long enough not to be compressed 999	32426
+
+statement ok
+CREATE SECURE VIEW repeated_names AS SELECT b.name, 'r' || b.id AS r FROM (SELECT * FROM p_small JOIN long_b USING (id)) b, range(100) t(k);
+
+query
+SELECT max(y.name), count(*) FROM unique_q q JOIN repeated_names y USING (r);
+----
+a name long enough not to be compressed 999	414600
+
+query
+SELECT max(b.name), count(*) FROM p_small p JOIN long_b b ON b.id = p.id CROSS JOIN generate_series(1, 100) t(k) WHERE (b.id + t.k) % 97 = 5;
+----
+a name long enough not to be compressed 999	4278

@@ -28,6 +28,7 @@
 #include <atomic>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/formats/column/codecs/dictionary_block.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/index/column_extract.hpp>
@@ -57,6 +58,7 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -391,6 +393,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::idx_t row_number_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t numbering_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t empty_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t value_count_output_idx = duckdb::DConstants::INVALID_INDEX;
   bool has_real_column = false;
   bool has_output_column = false;
 
@@ -404,6 +407,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   bool NumbersRows() const noexcept {
     return numbering_output_idx != duckdb::DConstants::INVALID_INDEX;
+  }
+
+  bool CountsValues() const noexcept {
+    return value_count_output_idx != duckdb::DConstants::INVALID_INDEX;
   }
 
   std::vector<irs::ColumnstoreProjection> cs_projections;
@@ -644,6 +651,30 @@ struct CountLocalState final : public ScanLocalState {
   irs::doc_id_t root_end = 0;
 };
 
+struct ValueCounter {
+  struct Scan {
+    Scan(const irs::SegmentView& segment, const irs::ColumnReader& column)
+      : ctx{segment.Base().Reader()}, state{column.InitScan(ctx)} {}
+
+    irs::ReadContext ctx;
+    irs::ColumnReader::ScanState state;
+  };
+
+  std::vector<std::unique_ptr<Scan>> scans;
+  const irs::ColFilterSpec* filter = nullptr;
+  uint64_t unit_end = 0;
+  uint64_t block_begin = 0;
+  bool counts_block = false;
+  irs::codecs::DictionaryBlock* filtered = nullptr;
+  irs::codecs::DictionaryBlock* block = nullptr;
+  std::vector<uint32_t> counts;
+  irs::ScratchVector<duckdb::sel_t> entries;
+  size_t next = 0;
+  duckdb::DataChunk kept;
+  size_t kept_vectors = 0;
+  std::unique_ptr<irs::ColumnReader::VectorScratch> picked;
+};
+
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
@@ -655,6 +686,7 @@ struct ColScanLocalState final : public ScanLocalState {
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
+  ValueCounter counter;
 };
 
 template<bool Scored>
@@ -790,6 +822,20 @@ inline ScoreEmit ScoreEmitOf(const ScanGlobalState& g) noexcept {
 void RunCountScan(duckdb::TableFunctionInput& input, ScanGlobalState& g,
                   CountLocalState& l, duckdb::DataChunk& output);
 
+struct ColRows {
+  irs::doc_id_t first = 0;
+  duckdb::idx_t count = 0;
+  duckdb::idx_t kept = 0;
+
+  explicit operator bool() const noexcept { return kept != 0; }
+};
+
+bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l);
+ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l,
+                    duckdb::DataChunk& output);
+void StartValueCounts(const ScanGlobalState& g, ColScanLocalState& l);
+duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
+                              duckdb::DataChunk& output);
 void RunColScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output);

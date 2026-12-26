@@ -1,0 +1,451 @@
+control substitution on
+
+statement ok
+CREATE TABLE vc (id INTEGER PRIMARY KEY, g INTEGER,
+                 fsst TEXT USING COMPRESSION dict_fsst,
+                 fsst12 TEXT USING COMPRESSION dict_fsst12,
+                 fsst_plus TEXT USING COMPRESSION dict_fsst_plus,
+                 onpair TEXT USING COMPRESSION dict_onpair,
+                 lz4 TEXT USING COMPRESSION dict_lz4,
+                 zstd TEXT USING COMPRESSION dict_zstd,
+                 plain TEXT USING COMPRESSION fsst,
+                 any_codec TEXT)
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+statement ok
+INSERT INTO vc SELECT i, i % 7, v, v, v, v, v, v, v, v
+FROM (SELECT i, CASE WHEN i % 11 = 0 THEN NULL
+                     WHEN i % 13 = 0 THEN ''
+                     WHEN i % 5 = 0 THEN 'often ' || (i % 35)
+                     WHEN i < 30000 THEN 'a longer value ' || (i // 8 % 3000)
+                     ELSE 'short ' || (i * 7919 % 3001) END AS v
+      FROM range(60000) t(i));
+
+statement ok
+VACUUM (FLUSH_TABLE) vc;
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression, count(*) > 1 AS several
+FROM pragma_storage_info('vc')
+WHERE column_name NOT IN ('id', 'g', 'any_codec', 'rowid') AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression	several
+fsst	DICT_FSST	t
+fsst12	DICT_FSST12	t
+fsst_plus	DICT_FSST_PLUS	t
+lz4	DICT_LZ4	t
+onpair	DICT_ONPAIR	t
+plain	FSST	t
+zstd	DICT_ZSTD	t
+
+statement ok
+SET disabled_optimizers = 'partial_aggregate_pushdown';
+
+statement ok
+CREATE TEMP TABLE vc_expected AS
+SELECT 'all' AS q, plain AS v, count(*) AS n FROM vc GROUP BY plain
+UNION ALL SELECT 'not empty', plain, count(*) FROM vc WHERE plain <> '' GROUP BY plain
+UNION ALL SELECT 'like', plain, count(*) FROM vc WHERE plain LIKE '%9' GROUP BY plain
+UNION ALL SELECT 'null', plain, count(*) FROM vc WHERE plain IS NULL GROUP BY plain
+UNION ALL SELECT 'not null', plain, count(*) FROM vc WHERE plain IS NOT NULL GROUP BY plain
+UNION ALL SELECT 'equal', plain, count(*) FROM vc WHERE plain = 'often 5' GROUP BY plain
+UNION ALL SELECT 'in', plain, count(*) FROM vc WHERE plain IN ('often 5', '', 'missing') GROUP BY plain
+UNION ALL SELECT 'missing', plain, count(*) FROM vc WHERE plain = 'missing' GROUP BY plain
+UNION ALL SELECT 'range', plain, count(*) FROM vc WHERE plain < 'a longer value 2' GROUP BY plain
+UNION ALL SELECT 'above', plain, count(*) FROM vc WHERE plain > 'zzz' GROUP BY plain
+UNION ALL SELECT 'other', plain, count(*) FROM vc WHERE g = 3 GROUP BY plain
+UNION ALL SELECT 'both', plain, count(*) FROM vc WHERE g = 3 AND plain <> '' GROUP BY plain
+UNION ALL SELECT 'both like', plain, count(*) FROM vc WHERE id % 3 = 1 AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'few', plain, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY plain
+UNION ALL SELECT 'uneven', plain, count(*) FROM vc WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY plain
+UNION ALL SELECT 'upper', upper(plain), count(*) FROM vc GROUP BY upper(plain)
+UNION ALL SELECT 'length', length(plain)::VARCHAR, count(*) FROM vc GROUP BY length(plain);
+
+statement ok
+RESET disabled_optimizers;
+
+foreach column fsst fsst12 fsst_plus onpair lz4 zstd plain any_codec
+
+statement ok
+CREATE OR REPLACE TEMP TABLE vc_got AS
+SELECT 'all' AS q, ${column} AS v, count(*) AS n FROM vc GROUP BY ${column}
+UNION ALL SELECT 'not empty', ${column}, count(*) FROM vc WHERE ${column} <> '' GROUP BY ${column}
+UNION ALL SELECT 'like', ${column}, count(*) FROM vc WHERE ${column} LIKE '%9' GROUP BY ${column}
+UNION ALL SELECT 'null', ${column}, count(*) FROM vc WHERE ${column} IS NULL GROUP BY ${column}
+UNION ALL SELECT 'not null', ${column}, count(*) FROM vc WHERE ${column} IS NOT NULL GROUP BY ${column}
+UNION ALL SELECT 'equal', ${column}, count(*) FROM vc WHERE ${column} = 'often 5' GROUP BY ${column}
+UNION ALL SELECT 'in', ${column}, count(*) FROM vc WHERE ${column} IN ('often 5', '', 'missing') GROUP BY ${column}
+UNION ALL SELECT 'missing', ${column}, count(*) FROM vc WHERE ${column} = 'missing' GROUP BY ${column}
+UNION ALL SELECT 'range', ${column}, count(*) FROM vc WHERE ${column} < 'a longer value 2' GROUP BY ${column}
+UNION ALL SELECT 'above', ${column}, count(*) FROM vc WHERE ${column} > 'zzz' GROUP BY ${column}
+UNION ALL SELECT 'other', ${column}, count(*) FROM vc WHERE g = 3 GROUP BY ${column}
+UNION ALL SELECT 'both', ${column}, count(*) FROM vc WHERE g = 3 AND ${column} <> '' GROUP BY ${column}
+UNION ALL SELECT 'both like', ${column}, count(*) FROM vc WHERE id % 3 = 1 AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'few', ${column}, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY ${column}
+UNION ALL SELECT 'uneven', ${column}, count(*) FROM vc WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY ${column}
+UNION ALL SELECT 'upper', upper(${column}), count(*) FROM vc GROUP BY upper(${column})
+UNION ALL SELECT 'length', length(${column})::VARCHAR, count(*) FROM vc GROUP BY length(${column});
+
+query
+SELECT q, count(*) AS differ
+FROM ((TABLE vc_got EXCEPT ALL TABLE vc_expected) UNION ALL (TABLE vc_expected EXCEPT ALL TABLE vc_got)) d
+GROUP BY q ORDER BY q;
+----
+q	differ
+
+endloop
+
+query
+SELECT q, count(*) AS groups, sum(n) AS rows FROM vc_expected GROUP BY q ORDER BY q;
+----
+q	groups	rows
+all	6010	60000
+both	4646	7193
+both like	1607	3572
+equal	1	1439
+few	11	11
+in	2	5635
+length	10	60000
+like	600	4220
+not empty	6008	50349
+not null	6009	54545
+null	1	5455
+other	4648	8571
+range	1113	10768
+uneven	4721	30100
+upper	6010	60000
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) FROM vc WHERE fsst <> '' GROUP BY fsst;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=7585) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=12000) Table: vc; Value Counts: all; Projections: fsst, sdb_value_count; Column Filter: (fsst != '')
+
+query
+EXPLAIN (FORMAT compact) SELECT upper(fsst), count(*) FROM vc GROUP BY upper(fsst);
+----
+QUERY PLAN
+HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star(#1)
+  PROJECTION (est=60000) Projections: upper(fsst), sdb_value_count
+    IRESEARCH_SCAN (est=60000) Table: vc; Value Counts: all; Projections: fsst, sdb_value_count
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) FROM vc GROUP BY fsst ORDER BY fsst LIMIT 3;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=37927) Groups: #0; Aggregates: count_star(); Top: 3; Order By: #0 ASC
+  IRESEARCH_SCAN (est=60000) Table: vc; Projections: fsst; Column Filter: optional: Dynamic Filter (fsst <= ?)
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*), max(id) FROM vc GROUP BY fsst;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=37927) Groups: #0; Aggregates: count_star(), max(#1)
+  IRESEARCH_SCAN (est=60000) Table: vc; Projections: fsst, id
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, g, count(*) FROM vc GROUP BY fsst, g;
+----
+QUERY PLAN
+PROJECTION (est=55706) Projections: fsst, CAST(#1 AS INTEGER), count_star()
+  HASH_GROUP_BY (est=55706) Groups: #0, #1; Aggregates: count_star()
+    PROJECTION (est=60000) Projections: fsst, CAST(g AS TINYINT)
+      IRESEARCH_SCAN (est=60000) Table: vc; Projections: fsst, g
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst || (random() < 2), count(*) FROM vc GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=60000) Projections: (fsst || CAST((random() < 2) AS VARCHAR))
+    IRESEARCH_SCAN (est=60000) Table: vc; Projections: fsst
+
+query
+EXPLAIN (FORMAT compact) SELECT g, count(*) FROM vc GROUP BY g;
+----
+QUERY PLAN
+PROJECTION (est=7) Projections: CAST(#0 AS INTEGER), count_star()
+  PERFECT_HASH_GROUP_BY (est=7) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=60000) Projections: CAST(g AS TINYINT)
+      IRESEARCH_SCAN (est=60000) Table: vc; Projections: g
+
+statement ok
+ALTER TABLE vc ADD COLUMN later TEXT;
+
+statement ok
+DELETE FROM vc WHERE id % 10 = 3 OR id BETWEEN 20000 AND 20100;
+
+statement ok
+UPDATE vc SET fsst = 'updated ' || (id % 3), lz4 = 'updated ' || (id % 3), plain = 'updated ' || (id % 3) WHERE id % 1000 = 7;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO vc SELECT i, i % 7, v, v, v, v, v, v, v, v, v
+FROM (SELECT i, CASE WHEN i % 4 = 0 THEN NULL ELSE 'often ' || (i % 50) END AS v FROM range(60000, 63000) t(i));
+
+statement ok
+SET disabled_optimizers = 'partial_aggregate_pushdown';
+
+statement ok
+CREATE OR REPLACE TEMP TABLE vc_expected AS
+SELECT 'fsst' AS q, fsst AS v, count(*) AS n FROM vc GROUP BY fsst
+UNION ALL SELECT 'lz4', lz4, count(*) FROM vc WHERE lz4 <> '' GROUP BY lz4
+UNION ALL SELECT 'plain', plain, count(*) FROM vc WHERE g = 2 GROUP BY plain
+UNION ALL SELECT 'zstd', zstd, count(*) FROM vc GROUP BY zstd
+UNION ALL SELECT 'later', later, count(*) FROM vc GROUP BY later;
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+CREATE OR REPLACE TEMP TABLE vc_got AS
+SELECT 'fsst' AS q, fsst AS v, count(*) AS n FROM vc GROUP BY fsst
+UNION ALL SELECT 'lz4', lz4, count(*) FROM vc WHERE lz4 <> '' GROUP BY lz4
+UNION ALL SELECT 'plain', plain, count(*) FROM vc WHERE g = 2 GROUP BY plain
+UNION ALL SELECT 'zstd', zstd, count(*) FROM vc GROUP BY zstd
+UNION ALL SELECT 'later', later, count(*) FROM vc GROUP BY later;
+
+query
+SELECT count(*) AS differ
+FROM ((TABLE vc_got EXCEPT ALL TABLE vc_expected) UNION ALL (TABLE vc_expected EXCEPT ALL TABLE vc_got)) d;
+----
+differ
+0
+
+query
+SELECT q, count(*) AS groups, sum(n) AS rows FROM vc_expected GROUP BY q ORDER BY q;
+----
+q	groups	rows
+fsst	6044	56909
+later	51	56909
+lz4	6042	47496
+plain	4211	8129
+zstd	6041	56909
+
+query
+SELECT later, count(*) AS n FROM vc GROUP BY later ORDER BY n DESC, later LIMIT 3;
+----
+later	n
+NULL	54659
+often 1	60
+often 11	60
+
+query
+SELECT fsst, count(*) AS n FROM vc GROUP BY fsst ORDER BY n DESC, fsst LIMIT 4;
+----
+fsst	n
+NULL	5646
+(empty)	3767
+often 15	1496
+often 5	1496
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE TABLE vt (id INTEGER PRIMARY KEY, b BYTEA, j JSON, big BIGNUM, c VARCHAR(20))
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+statement ok
+INSERT INTO vt
+SELECT i, ('v' || i % 700)::BYTEA, ('{"a": ' || i % 600 || '}')::JSON, (i % 400)::BIGNUM, 'c' || i % 300
+FROM range(40000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) vt;
+
+foreach column b j big c
+
+query
+SELECT count(*) AS differ
+FROM (SELECT ${column}::TEXT AS v, count(*) AS n FROM vt GROUP BY ${column}) l
+FULL JOIN (SELECT ${column}::TEXT AS v, count(*) AS n, max(id) FROM vt GROUP BY ${column}) r ON l.v = r.v
+WHERE l.n IS DISTINCT FROM r.n;
+----
+differ
+0
+
+endloop
+
+query
+(SELECT 'b' AS q, b::TEXT AS v, count(*) AS n FROM vt WHERE id < 39000 GROUP BY b ORDER BY n DESC, b LIMIT 2)
+UNION ALL (SELECT 'j', j::TEXT, count(*) AS n FROM vt GROUP BY j ORDER BY n DESC, j::TEXT LIMIT 2)
+UNION ALL (SELECT 'big', big::TEXT, count(*) AS n FROM vt WHERE id > 100 GROUP BY big ORDER BY n DESC, big LIMIT 2);
+----
+q	v	n
+b	\\x7630	56
+b	\\x7631	56
+j	{"a": 0}	67
+j	{"a": 100}	67
+big	101	100
+big	102	100
+
+query
+EXPLAIN (FORMAT compact)
+SELECT * FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) l JOIN (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) r USING (c);
+----
+QUERY PLAN
+PROJECTION (est=3195) Projections: c, n, n
+  CTE (est=5056) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
+    PROJECTION (est=5056) Projections: __internal_decompress_string(#0), #1
+      HASH_GROUP_BY (est=5056) Groups: #0; Aggregates: count_star(#1)
+        PROJECTION (est=8000) Projections: __internal_compress_string_ubigint(c), sdb_value_count
+          IRESEARCH_SCAN (est=8000) Table: vt; Value Counts: all; Projections: c, sdb_value_count; Column Filter: (c != 'c1')
+    HASH_JOIN (est=3195) Join Type: INNER; Conditions: c = c
+      CTE_SCAN (est=5056) CTE Index: 20
+      CTE_SCAN (est=5056) CTE Index: 20
+
+query
+SELECT count(*) AS groups, sum(l.n) AS counted, sum(r.n) AS counted_again, sum(m.n) AS with_rows, max(m.last) AS last
+FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) l
+JOIN (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) r USING (c)
+JOIN (SELECT c, count(*) AS n, max(c) AS last FROM vt WHERE c <> 'c1' GROUP BY c) m USING (c);
+----
+groups	counted	counted_again	with_rows	last
+299	39866	39866	39866	c99
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/value_counts.json';
+
+query
+SELECT count(*) AS groups FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) t;
+----
+groups
+299
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT regexp_extract(content, '"rows_scanned": ([0-9]+)', 1) AS rows_scanned FROM read_text('${__TEST_DIR__}/value_counts.json');
+----
+rows_scanned
+39866
+
+query
+SELECT c, count(*) AS n FROM vt GROUP BY ROLLUP (c) ORDER BY n DESC, c LIMIT 2;
+----
+c	n
+NULL	40000
+c0	134
+
+query
+SELECT c, count(*) FILTER (WHERE id < 20000) AS n, count(*) AS every FROM vt GROUP BY c ORDER BY n DESC, c LIMIT 2;
+----
+c	n	every
+c0	67	134
+c1	67	134
+
+query
+SELECT c, count(*)::INTEGER AS n, count(*) * 2 AS twice FROM vt GROUP BY c HAVING count(*) BETWEEN 134 AND 135 ORDER BY c LIMIT 2;
+----
+c	n	twice
+c0	134	268
+c1	134	268
+
+query
+SELECT c, count(*) AS n, row_number() OVER (ORDER BY count(*) DESC, c DESC) AS place FROM vt GROUP BY c ORDER BY place LIMIT 2;
+----
+c	n	place
+c99	134	1
+c98	134	2
+
+query
+SELECT count(*) AS groups, sum(n) AS rows FROM (SELECT v.c, count(*) AS n FROM vt v WHERE EXISTS (SELECT 1 FROM vc WHERE vc.id = v.id) GROUP BY v.c) t;
+----
+groups	rows
+270	35909
+
+statement ok
+PREPARE top_values AS SELECT c, count(*) AS n FROM vt WHERE c <> $1 GROUP BY c HAVING count(*) > $2 ORDER BY n DESC, c LIMIT 2;
+
+query
+EXECUTE top_values ('c0', 134);
+----
+c	n
+
+query
+EXECUTE top_values ('c1', 133);
+----
+c	n
+c0	134
+c10	134
+
+query
+SELECT count(*) AS groups, sum(n) AS rows FROM (SELECT c, count(*) AS n FROM vt GROUP BY c HAVING 133 < count(*)) t;
+----
+groups	rows
+100	13400
+
+query
+EXPLAIN (FORMAT compact) SELECT c, count(*) AS n FROM vt WHERE rowid < 700 GROUP BY c;
+----
+QUERY PLAN
+PROJECTION (est=5056) Projections: __internal_decompress_string(#0), #1
+  HASH_GROUP_BY (est=5056) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=8000) Projections: __internal_compress_string_ubigint(c)
+      PROJECTION (est=8000) Projections: #0
+        FILTER (est=8000) Expression: (rowid < 700)
+          IRESEARCH_SCAN (est=8000) Table: vt; Projections: c, rowid
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, (SELECT count(*) FROM vt WHERE rowid < 700) AS expected
+FROM (SELECT c, count(*) AS n FROM vt WHERE rowid < 700 GROUP BY c) t;
+----
+groups	rows	expected
+300	700	700
+
+query
+SELECT c, count(*) AS n FROM vt WHERE tableoid = 'vt'::regclass::oid GROUP BY c ORDER BY n DESC, c LIMIT 2;
+----
+c	n
+c0	134
+c1	134
+
+statement ok
+CREATE TABLE vs (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO vs SELECT i, 'value ' || (i * 7919 % 1009) FROM range(130000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) vs;
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, max(n) AS most, (SELECT count(*) FROM vs WHERE id % 40 = 7) AS expected
+FROM (SELECT v, count(*) AS n FROM vs WHERE id % 40 = 7 GROUP BY v) t;
+----
+groups	rows	most	expected
+1009	3250	4	3250
+
+statement ok
+CREATE TABLE vf (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO vf SELECT i, CASE WHEN i = 777 THEN 'abc' ELSE (i % 50)::TEXT END FROM range(20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) vf;
+
+statement ok
+DELETE FROM vf WHERE id = 777;
+
+query
+SELECT v, count(*) AS n FROM vf WHERE v::INTEGER > 47 GROUP BY v ORDER BY v;
+----
+v	n
+48	400
+49	400
+
+query
+SELECT v, count(*) AS n FROM vf WHERE v::INTEGER > 47 GROUP BY v ORDER BY n DESC, v LIMIT 1;
+----
+v	n
+48	400

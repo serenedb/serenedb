@@ -588,7 +588,9 @@ void IResearchScanFunction(duckdb::ClientContext& context,
       }
       break;
   }
-  base.produced_rows += out.size();
+  if (!g.CountsValues()) {
+    base.produced_rows += out.size();
+  }
   if (reorder) {
     output.ReferenceColumns(out, g.output_projection_ids);
   }
@@ -747,6 +749,9 @@ void ScanSerialize(duckdb::Serializer& serializer,
       "iresearch_scan serialization of this scan not implemented");
   }
   serializer.WriteProperty(100, "oid", bind.relation.scanned);
+  if (bind.value_counts.active) {
+    serializer.WriteProperty(101, "counts_values", true);
+  }
 }
 
 }  // namespace

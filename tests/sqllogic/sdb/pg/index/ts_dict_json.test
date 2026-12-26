@@ -92,8 +92,8 @@ query
 EXPLAIN (FORMAT compact) SELECT j, count(*) FROM tdj_idx GROUP BY j
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
-  IRESEARCH_SCAN (est=5) Index: tdj_idx; Lookup: search; Projections: j
+HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=5) Index: tdj_idx; Lookup: search; Value Counts: all; Projections: j, sdb_value_count
 
 
 query

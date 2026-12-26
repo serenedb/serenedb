@@ -127,7 +127,7 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
       live = nullptr;
     }
   }
-  if (_filters.Empty()) {
+  if (_filters.Empty() || _keeps_every_row) {
     _selection = live;
     return live != nullptr ? live_count : count;
   }

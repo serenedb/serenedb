@@ -257,8 +257,8 @@ query
 EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx WHERE id < 3 GROUP BY cat 
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  IRESEARCH_SCAN (est=1) Index: ft_idx; Lookup: search; Projections: cat; Column Filter: (id < 3)
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=1) Index: ft_idx; Lookup: search; Value Counts: all; Projections: cat, sdb_value_count; Column Filter: (id < 3)
 
 # Deletions: 'blue' dies with row 4 and 'red' loses row 5; facet counts are
 # live-exact on the still-dirty segment.
@@ -406,8 +406,8 @@ query
 EXPLAIN (FORMAT compact) SELECT descr, count(*) AS n FROM ftx_idx GROUP BY descr
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  IRESEARCH_SCAN (est=3) Index: ftx_idx; Lookup: search; Projections: descr
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=3) Index: ftx_idx; Lookup: search; Value Counts: all; Projections: descr, sdb_value_count
 
 # A fully index-claimable WHERE converts even when it is a tsquery on another
 # field: the conjuncts compile into the scan's document filter and each term
@@ -497,8 +497,8 @@ query
 EXPLAIN (FORMAT compact) SELECT scope, count(*) AS n FROM ffw_idx WHERE id < 3 GROUP BY scope
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  IRESEARCH_SCAN (est=1) Index: ffw_idx; Lookup: search; Projections: scope; Column Filter: (id < 3)
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=1) Index: ffw_idx; Lookup: search; Value Counts: all; Projections: scope, sdb_value_count; Column Filter: (id < 3)
 
 # Nullable facet column under a cross-field WHERE: the NULL group is counted
 # from the null-marker field restricted by the document filter, and groups

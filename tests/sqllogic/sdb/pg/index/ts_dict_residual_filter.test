@@ -288,8 +288,8 @@ query
 EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc IN ('frontend', 'backend') GROUP BY sev
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; Projections: sev; Column Filter: (svc IN ('frontend', 'backend'))
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; Value Counts: all; Projections: sev, sdb_value_count; Column Filter: (svc IN ('frontend', 'backend'))
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx

@@ -256,6 +256,10 @@ struct RelationSpec {
   }
 };
 
+struct ValueCountSpec {
+  bool active = false;
+};
+
 struct ScanBindData final : duckdb::FunctionData {
   ScanColumns columns;
   RelationSpec relation;
@@ -268,6 +272,7 @@ struct ScanBindData final : duckdb::FunctionData {
   PlanCacheSpec plan_cache;
   LookupSpec lookup;
   std::optional<ViewSpec> view;
+  ValueCountSpec value_counts;
   bool share_payloads = false;
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {

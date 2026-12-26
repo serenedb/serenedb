@@ -89,6 +89,15 @@ class FullScanner {
     return _selection;
   }
 
+  irs::ColumnReader::ScanState& OnlyFilteredColumn(uint64_t row) noexcept {
+    SDB_ASSERT(_filters.Cols().size() == 1);
+    _scanned_end = std::max(_scanned_end, row);
+    return _filters.Cols().front().scan;
+  }
+
+  void KeepEveryRow(bool keep) noexcept { _keeps_every_row = keep; }
+  bool KeepsEveryRow() const noexcept { return _keeps_every_row; }
+
  private:
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
@@ -121,6 +130,7 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  bool _keeps_every_row = false;
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

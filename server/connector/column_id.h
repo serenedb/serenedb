@@ -77,6 +77,7 @@ inline constexpr ColumnId kInvertedIndexTermCountId =
 inline constexpr ColumnId kInvertedIndexTermScoreId =
   kFirstSyntheticColumnId + 7;
 inline constexpr ColumnId kInvertedIndexExplainId = kFirstSyntheticColumnId + 8;
+inline constexpr ColumnId kValueCountId = kFirstSyntheticColumnId + 9;
 inline constexpr ColumnId kFirstIndexFieldId = kFirstSyntheticColumnId + 0x100;
 
 // The SQL-visible names of those synthetic columns. The score is a whole
@@ -84,6 +85,7 @@ inline constexpr ColumnId kFirstIndexFieldId = kFirstSyntheticColumnId + 0x100;
 // because one scan can expose the same kind for several indexed columns.
 inline constexpr std::string_view kScoreName = "sdb_inverted_index_score";
 inline constexpr std::string_view kExplainName = "sdb_inverted_index_explain";
+inline constexpr std::string_view kValueCountName = "sdb_value_count";
 inline constexpr std::string_view kOffsetsPrefix =
   "sdb_inverted_index_offsets$";
 inline constexpr std::string_view kTermName = "sdb_inverted_index_term$";

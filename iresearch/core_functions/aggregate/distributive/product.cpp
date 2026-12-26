@@ -1,38 +1,102 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/function/function_set.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 namespace duckdb {
 
 namespace {
 
 struct ProductState {
-	using STATE_TYPE = OptionalStateType<double>;
+	using STATE_TYPE = OptionalStateType<StructStateType<double, int64_t>>;
+	static constexpr const char *STATE_NAMES[] = {"mantissa", "exponent"};
 
-	double val;
+	double mantissa;
+	int64_t exponent;
 	bool is_set;
-};
 
-struct ProductReduce {
-	template <class T>
-	static T Operation(T left, T right) {
-		return MultiplyOperator::template Operation<T, T, T>(left, right);
+	void Multiply(double factor) {
+		constexpr double LARGEST = 0x1p512;
+		constexpr double SMALLEST = 0x1p-512;
+		const double product = mantissa * factor;
+		const double size = std::fabs(product);
+		if (size < LARGEST && (size > SMALLEST || mantissa == 0 || factor == 0)) [[likely]] {
+			mantissa = product;
+			return;
+		}
+		MultiplyScaled(factor);
+	}
+
+private:
+	[[gnu::noinline]] void MultiplyScaled(double factor) {
+		int mantissa_exponent = 0;
+		int factor_exponent = 0;
+		mantissa = std::frexp(mantissa, &mantissa_exponent) * std::frexp(factor, &factor_exponent);
+		if (std::isfinite(mantissa)) {
+			exponent += mantissa_exponent + factor_exponent;
+		}
 	}
 };
 
-struct ProductFunction : public EmptyValAggregate<ProductReduce, ConstantInit<1>> {
-	using EmptyValAggregate<ProductReduce, ConstantInit<1>>::UpdateClusteredLocal;
+struct ProductFunction : public ClusteredStateCopy {
+	static constexpr bool PLAIN_STATE = true;
+
+	template <class INPUT_TYPE, class STATE>
+	static void UpdateClusteredLocal(STATE &local, const INPUT_TYPE &input) {
+		local.is_set = true;
+		local.Multiply(input);
+	}
 
 	template <class INPUT_TYPE, class STATE>
 	static void UpdateClusteredLocal(STATE &local, const INPUT_TYPE &input, idx_t count) {
 		for (idx_t i = 0; i < count; i++) {
-			EmptyValAggregate<ProductReduce, ConstantInit<1>>::template UpdateClusteredLocal<INPUT_TYPE>(local, input);
+			UpdateClusteredLocal(local, input);
 		}
+	}
+
+	template <class STATE>
+	static void Initialize(STATE &state) {
+		state.mantissa = 1;
+		state.exponent = 0;
+		state.is_set = false;
+	}
+
+	template <class STATE, class OP>
+	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
+		target.Multiply(source.mantissa);
+		target.exponent += source.exponent;
+		target.is_set = target.is_set || source.is_set;
+	}
+
+	template <class T, class STATE>
+	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
+		if (!state.is_set) {
+			finalize_data.ReturnNull();
+			return;
+		}
+		constexpr int64_t largest = std::numeric_limits<int>::max();
+		target = std::ldexp(state.mantissa, static_cast<int>(std::clamp(state.exponent, -largest, largest)));
+	}
+
+	template <class INPUT_TYPE, class STATE, class OP>
+	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &) {
+		UpdateClusteredLocal(state, input);
+	}
+
+	template <class INPUT_TYPE, class STATE, class OP>
+	static void ConstantOperation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &, idx_t count) {
+		UpdateClusteredLocal(state, input, count);
+	}
+
+	static bool IgnoreNull() {
+		return true;
 	}
 };
 

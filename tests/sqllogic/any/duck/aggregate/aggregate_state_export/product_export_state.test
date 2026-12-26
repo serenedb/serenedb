@@ -15,10 +15,17 @@ SELECT product(NULL::double) EXPORT_STATE;
 NULL
 
 # basic product
+onlyif duckdb
 query
 SELECT product(v) EXPORT_STATE FROM (VALUES (2.0), (3.0), (4.0)) t(v);
 ----
 24
+
+skipif duckdb
+query
+SELECT product(v) EXPORT_STATE FROM (VALUES (2.0), (3.0), (4.0)) t(v);
+----
+(24,0)
 
 # combine two states
 query

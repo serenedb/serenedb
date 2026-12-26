@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/scorer_options.h"
+#include "search/scorer_options.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

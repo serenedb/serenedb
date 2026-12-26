@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/command_tag.h"
+#include "pg/command_tag.hpp"
 
 #include <iresearch/common/enums/set_type.hpp>
 #include <iresearch/main/client_context.hpp>

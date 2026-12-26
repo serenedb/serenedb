@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.h"
+#include "replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -40,15 +40,15 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "pg/sql_utils.hpp"
+#include "replication/repl_source.hpp"
 
 namespace sdb::replication {
 

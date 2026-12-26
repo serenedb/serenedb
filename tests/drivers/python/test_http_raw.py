@@ -166,6 +166,7 @@ class TestTestApi:
     def test_whitespace_after_a_header_value(self, conn):
         with socket.create_connection((HOST, PORT), timeout=30) as raw:
             raw.sendall(b"POST /test/echo HTTP/1.1\r\nHost: h\r\n"
+                        b"Authorization: " + AUTH.encode() + b" \r\n"
                         b"Content-Length: 2\r\nExpect: 100-continue \t\r\n"
                         b"Connection: close\r\n\r\n")
             assert raw.recv(65536).startswith(b"HTTP/1.1 100 ")

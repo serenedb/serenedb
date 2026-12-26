@@ -218,6 +218,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   // are too few.
   idx_t ordered_set_agg = 0;
   bool negate_fractions = false;
+  bool orders_input = false;
   if (aggr.OrderBy() && aggr.OrderBy()->orders.size() == 1) {
     const auto& func_name = aggr.FunctionName();
     if (func_name == "mode") {
@@ -226,6 +227,9 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
       ordered_set_agg = 2;
       negate_fractions = binder.ResolveOrder(aggr.OrderBy()->orders[0]).type ==
                          OrderType::DESCENDING;
+      orders_input = aggr.GetArguments().size() < ordered_set_agg ||
+                     aggr.GetArguments()[0].GetExpression().Equals(
+                       *aggr.OrderBy()->orders[0].expression);
     }
   }
 
@@ -234,12 +238,6 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     auto& child = aggr.GetArgumentsMutable()[i];
     bound_arguments.push_back(
       BindChild(child.GetExpressionMutable(), 0, error));
-    // We have to negate the fractions for PERCENTILE_XXXX DESC
-    if (!error.HasError() && ordered_set_agg &&
-        i == aggr.GetArguments().size() - 1) {
-      NegatePercentileFractions(context, bound_arguments.back(),
-                                negate_fractions);
-    }
   }
 
   // Bind the ORDER BYs, if any
@@ -265,6 +263,13 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
       }
       bound_orders.push_back(BindChild(order.expression, 0, error));
     }
+  }
+
+  if (!error.HasError() && ordered_set_agg && !bound_arguments.empty()) {
+    NegatePercentileFractions(
+      context, bound_arguments.back(),
+      negate_fractions &&
+        (orders_input || bound_arguments[0]->Equals(*bound_orders[0])));
   }
 
   inside_aggregate = false;

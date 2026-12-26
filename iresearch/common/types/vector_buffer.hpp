@@ -252,18 +252,6 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   VectorBufferType buffer_type;
   std::shared_ptr<AuxiliaryDataSet> auxiliary_data;
   idx_t v_size;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 }  // namespace duckdb

@@ -37,6 +37,7 @@
 #include <iresearch/pg/types/time_zone.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_character_utils.hpp>
@@ -484,7 +485,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitAbbreviations(
 void ScanAbbreviations(duckdb::ClientContext&,
                        duckdb::TableFunctionInput& input,
                        duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<AbbreviationsState>();
+  auto& state = irs::utils::downCast<AbbreviationsState>(*input.global_state);
   const auto abbreviations = irs::pg::TimeZoneAbbreviations();
   const auto count =
     std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);

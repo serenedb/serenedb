@@ -18,6 +18,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -68,7 +69,7 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
   static constexpr const idx_t INVALID_LENGTH = 7;
 
   const auto& child_texts =
-    parameters.cast_data->Cast<ListBoundCastData>().child_texts;
+    downCast<ListBoundCastData>(*parameters.cast_data).child_texts;
   const auto& key_text = child_texts[0];
   auto key_strlen_func = key_text.length;
   auto key_write_func = key_text.write;
@@ -229,7 +230,7 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
       auto data =
         ListBoundCastData::BindListToListCast(input, source, varchar_type);
-      data->Cast<ListBoundCastData>().child_texts = {
+      downCast<ListBoundCastData>(*data).child_texts = {
         VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
         VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
       return BoundCastInfo(MapToVarcharCast, std::move(data),

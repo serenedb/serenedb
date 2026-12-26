@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -73,7 +74,7 @@ optional_idx OrderBinder::TryGetProjectionReference(
   ParsedExpression& expr) const {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::CONSTANT: {
-      auto& constant = expr.Cast<ConstantExpression>();
+      auto& constant = downCast<ConstantExpression>(expr);
       // ORDER BY a constant
       int64_t order_value;
       if (!constant.GetLiteral().TryGetInt64(order_value)) {
@@ -101,7 +102,7 @@ optional_idx OrderBinder::TryGetProjectionReference(
       return static_cast<idx_t>(order_value - 1);
     }
     case ExpressionClass::COLUMN_REF: {
-      auto& colref = expr.Cast<ColumnRefExpression>();
+      auto& colref = downCast<ColumnRefExpression>(expr);
       if (!ExpressionBinder::IsPotentialAlias(colref)) {
         break;
       }
@@ -114,7 +115,7 @@ optional_idx OrderBinder::TryGetProjectionReference(
       return output ? optional_idx(output.position) : optional_idx();
     }
     case ExpressionClass::POSITIONAL_REFERENCE: {
-      auto& posref = expr.Cast<PositionalReferenceExpression>();
+      auto& posref = downCast<PositionalReferenceExpression>(expr);
       return bind_state.ItemAt(binders[0], posref.Index() - 1);
     }
     default:
@@ -179,7 +180,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(
                                          query_component);
     }
     case ExpressionClass::COLLATE: {
-      auto& collation = expr->Cast<CollateExpression>();
+      auto& collation = downCast<CollateExpression>(*expr);
       if (auto target =
             CreateTarget(*collation.ChildMutable(), collation.Collation())) {
         return target;

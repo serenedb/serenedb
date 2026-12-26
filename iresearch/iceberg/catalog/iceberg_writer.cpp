@@ -46,6 +46,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
@@ -136,8 +137,10 @@ class IcebergSink final : public catalog::RemoteSink {
       _session{session},
       _table{table},
       _kind{request.kind},
-      _scan{request.read ? &request.read->Cast<duckdb::MultiFileBindData>()
-                              .file_list->Cast<duckdb::IcebergMultiFileList>()
+      _scan{request.read ? &irs::utils::downCast<duckdb::IcebergMultiFileList>(
+                             *irs::utils::downCast<duckdb::MultiFileBindData>(
+                                *request.read)
+                                .file_list)
                          : nullptr} {}
 
   std::unique_ptr<catalog::RemoteSink> Another() final {

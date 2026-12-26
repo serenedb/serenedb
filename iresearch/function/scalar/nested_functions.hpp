@@ -18,6 +18,7 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,13 +61,13 @@ struct VariableReturnBindData : public FunctionData {
     return std::make_unique<VariableReturnBindData>(stype);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<VariableReturnBindData>();
+    auto& other = downCast<VariableReturnBindData>(other_p);
     return stype == other.stype;
   }
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data,
                         const BoundScalarFunction& function) {
-    auto& info = bind_data->Cast<VariableReturnBindData>();
+    auto& info = downCast<VariableReturnBindData>(*bind_data);
     serializer.WriteProperty(100, "variable_return_type", info.stype);
   }
 

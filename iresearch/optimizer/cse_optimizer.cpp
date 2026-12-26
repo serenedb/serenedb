@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -131,7 +132,7 @@ void CommonSubExpressionOptimizer::CountExpressions(
   const auto save_short_circuit = state.short_circuited;
   if (expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
       (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-       expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments())) {
+       downCast<BoundFunctionExpression>(expr).Function().GetLazyArguments())) {
     state.short_circuited = true;
   }
   if (ShortCircuits(expr)) {
@@ -151,7 +152,7 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(
   std::unique_ptr<Expression>& expr_ptr, CSEReplacementState& state) {
   Expression& expr = *expr_ptr;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& bound_column_ref = expr.Cast<BoundColumnRefExpression>();
+    auto& bound_column_ref = downCast<BoundColumnRefExpression>(expr);
     // bound column ref, check if this one has already been recorded in the
     // expression list
     auto column_entry = state.column_map.find(bound_column_ref.Binding());

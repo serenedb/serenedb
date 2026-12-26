@@ -26,6 +26,7 @@
 #include "iresearch/function/window_function.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -156,7 +157,7 @@ class StreamingWindowState : public OperatorState {
 
     for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
       auto& expr = *expressions[expr_idx];
-      auto& wexpr = expr.Cast<BoundWindowExpression>();
+      auto& wexpr = downCast<BoundWindowExpression>(expr);
       auto& fstate = states[expr_idx];
       if (expr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
         fstate = std::make_unique<AggregateState>(client, wexpr, allocator);
@@ -373,19 +374,19 @@ void StreamingWindowState::AggregateState::UpdateEachRow(
 void PhysicalStreamingWindow::ExecuteFunctions(
   ExecutionContext& context, DataChunk& output, DataChunk& delayed,
   GlobalOperatorState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<StreamingWindowGlobalState>();
-  auto& state = gstate.local_state->Cast<StreamingWindowState>();
+  auto& gstate = downCast<StreamingWindowGlobalState>(gstate_p);
+  auto& state = downCast<StreamingWindowState>(*gstate.local_state);
 
   // Compute window functions
   const column_t input_width = children[0].get().GetTypes().size();
   for (column_t expr_idx = 0; expr_idx < select_list.size(); expr_idx++) {
     column_t col_idx = input_width + expr_idx;
     auto& expr = *select_list[expr_idx];
-    auto& wexpr = expr.Cast<BoundWindowExpression>();
+    auto& wexpr = downCast<BoundWindowExpression>(expr);
     auto& result = output.data[col_idx];
     auto& fstate = *state.states[expr_idx];
     if (expr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
-      fstate.Cast<StreamingWindowState::AggregateState>().Execute(
+      downCast<StreamingWindowState::AggregateState>(fstate).Execute(
         context, output, result);
     } else if (wexpr.WindowFunction() &&
                wexpr.WindowFunction()->HasStreamingDataCallback()) {
@@ -403,8 +404,8 @@ void PhysicalStreamingWindow::ExecuteFunctions(
 void PhysicalStreamingWindow::ExecuteInput(
   ExecutionContext& context, DataChunk& delayed, DataChunk& input,
   DataChunk& output, GlobalOperatorState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<StreamingWindowGlobalState>();
-  auto& state = gstate.local_state->Cast<StreamingWindowState>();
+  auto& gstate = downCast<StreamingWindowGlobalState>(gstate_p);
+  auto& state = downCast<StreamingWindowState>(*gstate.local_state);
 
   idx_t count = input.size();
 
@@ -427,8 +428,8 @@ void PhysicalStreamingWindow::ExecuteInput(
 void PhysicalStreamingWindow::ExecuteShifted(
   ExecutionContext& context, DataChunk& delayed, DataChunk& input,
   DataChunk& output, GlobalOperatorState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<StreamingWindowGlobalState>();
-  auto& state = gstate.local_state->Cast<StreamingWindowState>();
+  auto& gstate = downCast<StreamingWindowGlobalState>(gstate_p);
+  auto& state = downCast<StreamingWindowState>(*gstate.local_state);
   auto& shifted = state.shifted;
 
   idx_t out = output.size();
@@ -473,8 +474,8 @@ void PhysicalStreamingWindow::ExecuteDelayed(
 OperatorResultType PhysicalStreamingWindow::Execute(
   ExecutionContext& context, DataChunk& input, DataChunk& output,
   GlobalOperatorState& gstate_p, OperatorState&) const {
-  auto& gstate = gstate_p.Cast<StreamingWindowGlobalState>();
-  auto& state = gstate.local_state->Cast<StreamingWindowState>();
+  auto& gstate = downCast<StreamingWindowGlobalState>(gstate_p);
+  auto& state = downCast<StreamingWindowState>(*gstate.local_state);
   if (!state.initialized) {
     state.Initialize(context.client, input, select_list);
   }
@@ -526,8 +527,8 @@ OperatorResultType PhysicalStreamingWindow::Execute(
 OperatorFinalizeResultType PhysicalStreamingWindow::FinalExecute(
   ExecutionContext& context, DataChunk& output, GlobalOperatorState& gstate_p,
   OperatorState&) const {
-  auto& gstate = gstate_p.Cast<StreamingWindowGlobalState>();
-  auto& state = gstate.local_state->Cast<StreamingWindowState>();
+  auto& gstate = downCast<StreamingWindowGlobalState>(gstate_p);
+  auto& state = downCast<StreamingWindowState>(*gstate.local_state);
 
   if (state.initialized && state.lead_count) {
     auto& delayed = state.delayed;

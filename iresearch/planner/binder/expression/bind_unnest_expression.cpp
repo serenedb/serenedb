@@ -35,6 +35,7 @@
 #include "iresearch/planner/expression_binder/group_binder.hpp"
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -463,7 +464,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
     }
     unnest_expr = ExpandStructFields(context, std::move(unnest_expr),
                                      struct_unnests, keep_parent_names);
-    NameFields(unnest_expr->Cast<BoundExpandedExpression>().GetChildren(),
+    NameFields(downCast<BoundExpandedExpression>(*unnest_expr).GetChildren(),
                row_names);
   }
   return BindResult(std::move(unnest_expr));
@@ -576,7 +577,7 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
   if (!struct_expr->HasSubquery()) {
     auto expanded =
       ExpandStructFields(context, std::move(struct_expr), 1, false);
-    NameFields(expanded->Cast<BoundExpandedExpression>().GetChildren(),
+    NameFields(downCast<BoundExpandedExpression>(*expanded).GetChildren(),
                row_names);
     return BindResult(std::move(expanded));
   }

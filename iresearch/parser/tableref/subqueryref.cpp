@@ -35,13 +35,13 @@ bool SubqueryRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<SubqueryRef>();
+  auto& other = downCast<SubqueryRef>(other_p);
   return lateral == other.lateral && subquery->Equals(*other.subquery);
 }
 
 std::unique_ptr<TableRef> SubqueryRef::Copy() {
   auto copy = std::make_unique<SubqueryRef>(
-    irs::utils::downCast<SelectStatement>(subquery->Copy()), alias);
+    downCast<SelectStatement>(subquery->Copy()), alias);
   copy->lateral = lateral;
   CopyProperties(*copy);
   return std::move(copy);

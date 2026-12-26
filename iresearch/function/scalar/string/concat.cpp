@@ -24,6 +24,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,7 +43,7 @@ struct ConcatFunctionData : public FunctionData {
 };
 
 bool ConcatFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<ConcatFunctionData>();
+  auto& other = downCast<ConcatFunctionData>(other_p);
   return return_type == other.return_type && is_operator == other.is_operator;
 }
 
@@ -341,8 +342,8 @@ void ListConcatFunction(DataChunk& args, ExpressionState& state, Vector& result,
 }
 
 void ConcatFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ConcatFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ConcatFunctionData>(*func_expr.BindInfo());
   if (info.return_type.id() == LogicalTypeId::SQLNULL) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
     return;

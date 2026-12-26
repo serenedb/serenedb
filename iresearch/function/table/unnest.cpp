@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ struct UnnestBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<UnnestBindData>();
+    auto& other = downCast<UnnestBindData>(other_p);
     return input_types == other.input_types;
   }
 };
@@ -94,7 +95,7 @@ static std::unique_ptr<FunctionData> UnnestBind(
 static std::unique_ptr<LocalTableFunctionState> UnnestLocalInit(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
-  auto& gstate = global_state->Cast<UnnestGlobalState>();
+  auto& gstate = downCast<UnnestGlobalState>(*global_state);
 
   auto result = std::make_unique<UnnestLocalState>();
   result->operator_state =
@@ -112,7 +113,7 @@ static std::unique_ptr<LocalTableFunctionState> UnnestLocalInit(
 
 static std::unique_ptr<GlobalTableFunctionState> UnnestInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<UnnestBindData>();
+  auto& bind_data = downCast<UnnestBindData>(*input.bind_data);
   auto result = std::make_unique<UnnestGlobalState>();
 
   for (idx_t i = 0; i < bind_data.input_types.size(); i++) {
@@ -133,8 +134,8 @@ static std::unique_ptr<GlobalTableFunctionState> UnnestInit(
 static OperatorResultType UnnestFunction(ExecutionContext& context,
                                          TableFunctionInput& data_p,
                                          DataChunk& input, DataChunk& output) {
-  auto& state = data_p.global_state->Cast<UnnestGlobalState>();
-  auto& lstate = data_p.local_state->Cast<UnnestLocalState>();
+  auto& state = downCast<UnnestGlobalState>(*data_p.global_state);
+  auto& lstate = downCast<UnnestLocalState>(*data_p.local_state);
   auto& rows = lstate.rows;
   if (rows.data.empty()) {
     return PhysicalUnnest::ExecuteInternal(

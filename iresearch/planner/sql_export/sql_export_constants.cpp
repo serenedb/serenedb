@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -78,7 +79,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportConstant(
   if (return_type.id() != LogicalTypeId::SQLNULL) {
     const bool has_result_cast =
       result->GetExpressionClass() == ExpressionClass::CAST &&
-      result->Cast<CastExpression>().TargetType().Equals(
+      downCast<CastExpression>(*result).TargetType().Equals(
         *TypeExpression::FromLogicalType(
           BoundExpressionSQLExportState::SQLCastType(return_type)));
     if (!has_result_cast) {

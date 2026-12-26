@@ -24,9 +24,13 @@
 
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/index/storage_versions.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -109,6 +113,45 @@ std::string Refusal(const auto& read) {
     return e.what();
   }
   return {};
+}
+
+ObjectPtr Enum(Oid oid, duckdb::idx_t count) {
+  duckdb::Vector labels{duckdb::LogicalType::VARCHAR, count};
+  auto* names = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(labels);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    names[i] =
+      duckdb::StringVector::AddString(labels, absl::StrCat("label_", i));
+  }
+  return test::Make<TypeDefinition>(
+    oid, kSchema, "mood", {.type = duckdb::LogicalType::ENUM(labels, count)});
+}
+
+ObjectPtr Struct(Oid oid, duckdb::child_list_t<duckdb::LogicalType> fields) {
+  return test::Make<TypeDefinition>(
+    oid, kSchema, "pair",
+    {.type = duckdb::LogicalType::STRUCT(std::move(fields))});
+}
+
+ObjectPtr TableOf(Oid oid, std::span<const duckdb::LogicalType> types) {
+  TableDefinition definition;
+  for (const auto& type : types) {
+    const auto column = oid + 1 + definition.columns.size();
+    definition.columns.push_back(test::MakeColumn(
+      static_cast<Oid>(column), absl::StrCat("c", column), type));
+  }
+  return test::Make<TableDefinition>(oid, kSchema, absl::StrCat("t", oid),
+                                     std::move(definition));
+}
+
+void ExpectTypesOf(const Object& table, const LogContents& contents) {
+  const auto& written = table.As<TableDefinition>().columns;
+  const auto& read =
+    contents.objects.at(table.header.oid)->As<TableDefinition>().columns;
+  ASSERT_EQ(read.size(), written.size());
+  for (size_t i = 0; i != read.size(); ++i) {
+    EXPECT_TRUE(read[i].type.EqualsIncludingCollation(written[i].type));
+    EXPECT_EQ(read[i].type.ToString(), written[i].type.ToString());
+  }
 }
 
 TEST(RecordTest, APutReplacesAndADropForgets) {
@@ -203,6 +246,85 @@ TEST(RecordTest, WhatIsMissingIsADamagedLog) {
   Read(contents, Changes({test::Make<SchemaDefinition>(kSchema, kPlace, "s")}));
   EXPECT_NE(Refusal([&] { VersionOf(contents); }).find("the WAL is damaged"),
             std::string::npos);
+}
+
+TEST(RecordTest, AUserOfATypeHoldsItsOid) {
+  constexpr auto kTable = test::Stored(10);
+  const auto mood = Enum(test::Stored(30), 1'000);
+  const auto mood_type = duckdb::TypeOf(*mood);
+  const auto pair =
+    Struct(test::Stored(31),
+           {{"number", duckdb::LogicalType::INTEGER}, {"mood", mood_type}});
+  const duckdb::LogicalType types[] = {
+    mood_type, duckdb::LogicalType::LIST(mood_type), duckdb::TypeOf(*pair)};
+  const auto table = TableOf(kTable, types);
+  auto objects = Place();
+  objects.append_range(std::vector{mood, pair, table});
+  const auto version = test::VersionOf(objects);
+
+  LogContents contents;
+  size_t bytes = 0;
+  for (const auto& record : CatalogRecords(*version, 1, {})) {
+    bytes += record.PayloadBytes();
+    Read(contents, record);
+  }
+  EXPECT_LT(bytes, BytesOf(*mood).size() + 500);
+  ExpectTypesOf(*table, contents);
+
+  RecordWriter writer{nullptr, *version};
+  const Object* const without_its_types[] = {table.get()};
+  writer.Objects(without_its_types, {});
+  const auto record = std::move(writer).Finish();
+  LogContents damaged;
+  EXPECT_NE(Refusal([&] { Read(damaged, record); }).find("the WAL is damaged"),
+            std::string::npos);
+}
+
+TEST(RecordTest, ATypeThatWasNotReadYetIsWrittenInFull) {
+  constexpr auto kPair = test::Stored(20);
+  const auto mood = Enum(test::Stored(30), 3);
+  const auto mood_type = duckdb::TypeOf(*mood);
+  const auto pair_before =
+    Struct(kPair, {{"number", duckdb::LogicalType::INTEGER}});
+  const auto pair_after = Struct(
+    kPair, {{"number", duckdb::LogicalType::INTEGER}, {"mood", mood_type}});
+  const duckdb::LogicalType types_before[] = {duckdb::TypeOf(*pair_before)};
+  const duckdb::LogicalType types_after[] = {duckdb::TypeOf(*pair_after),
+                                             mood_type};
+  const auto older_before = TableOf(test::Stored(10), types_before);
+  const auto older_after =
+    TableOf(test::Stored(10), std::span{types_after}.first(1));
+  const auto newer = TableOf(test::Stored(40), types_after);
+  auto objects = Place();
+  objects.append_range(std::vector{pair_before, older_before});
+  const auto before = test::VersionOf(objects);
+  objects = Place();
+  objects.append_range(std::vector{pair_after, mood, older_after, newer});
+  const auto after = test::VersionOf(objects);
+
+  LogContents contents;
+  for (const auto& record : CatalogRecords(*before, 1, {})) {
+    Read(contents, record);
+  }
+  ExpectTypesOf(*older_before, contents);
+  RecordWriter writer{before.get(), *after};
+  const Object* const added[] = {mood.get(), newer.get()};
+  writer.Objects(added, {});
+  const ObjectChange changes[] = {
+    {.before = older_before.get(), .after = older_after.get()},
+    {.before = pair_before.get(), .after = pair_after.get()},
+  };
+  writer.Changes(changes);
+  Read(contents, std::move(writer).Finish());
+  ExpectTypesOf(*older_after, contents);
+  ExpectTypesOf(*newer, contents);
+
+  LogContents snapshot;
+  for (const auto& record : CatalogRecords(*after, 1, {})) {
+    Read(snapshot, record);
+  }
+  ExpectTypesOf(*older_after, snapshot);
+  ExpectTypesOf(*newer, snapshot);
 }
 
 TEST(RecordTest, SomeRecordsChangeNothing) {

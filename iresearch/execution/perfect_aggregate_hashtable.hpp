@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/common/clustered_aggregate.hpp"
+#include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/group_runs.hpp"

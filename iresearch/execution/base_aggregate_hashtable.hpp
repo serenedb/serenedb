@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"

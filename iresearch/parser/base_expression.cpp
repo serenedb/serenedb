@@ -44,6 +44,9 @@ static std::string ColumnNameOfType(const TypeExpression& written) {
     type = &type->GetChildren()[0]->Cast<TypeExpression>();
   }
   const auto& name = type->GetTypeName().GetIdentifierName();
+  if (name == "timestamp_s" || name == "timestamp_ms") {
+    return "timestamp";
+  }
   const auto* builtin =
     type->GetQualifiedName().IsQualified()
       ? nullptr
@@ -147,6 +150,10 @@ static int FigureColnameInternal(const BaseExpression& expr,
         // PG: T_CoalesceExpr
         case ExpressionType::OPERATOR_COALESCE:
           name = "coalesce";
+          return 2;
+        // PG: T_GroupingFunc
+        case ExpressionType::GROUPING_FUNCTION:
+          name = "grouping";
           return 2;
         // PG: T_A_ArrayExpr
         case ExpressionType::ARRAY_CONSTRUCTOR:

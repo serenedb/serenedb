@@ -15,11 +15,10 @@ prepare v1 as select $2::int;
 <slt:ignore>could not determine data type of parameter $1<slt:ignore>
 
 
-# serened takes any parameter number and reports $1 without a type: https://github.com/serenedb/serenedb/issues/3629
 statement error
 prepare v1 as select $99999999999999::int;
 ----
-<REGEX>:.*(parameter number too large at or near "\$99999999999999"|could not determine data type of parameter \$1).*
+db error: ERROR: parameter number too large at or near "$99999999999999"
 
 
 # cannot cast from varchar to int

@@ -579,7 +579,7 @@ void Transactions::Commit(SessionTransaction& transaction,
   }
   std::optional<RecordBuffer> record;
   Log::Range range;
-  Lsn end = 0;
+  Log::Position end;
   duckdb::transaction_t commit = 0;
   const auto layouts = !_replaying
                          ? transaction.LayoutClaims()
@@ -605,10 +605,10 @@ void Transactions::Commit(SessionTransaction& transaction,
     {
       absl::MutexLock sequence{&_sequence_mutex};
       if (logged) {
-        range = _log->Reserve(record->PayloadBytes());
+        range = _log->Reserve(record->PayloadBytes(), record->FileBytes());
       }
       commit = ++_reserved_commit;
-      end = range.end != 0 ? range.end : ReservedEnd();
+      end = range.end.lsn != 0 ? range.end : ReservedEnd();
       _commit_end[commit % kPublishRing] = end;
     }
     PastTick(commit, [&] {
@@ -643,17 +643,17 @@ void Transactions::Commit(SessionTransaction& transaction,
     });
   }
   PastTick(commit, [&] {
-    if (range.end != 0) {
+    if (range.end.lsn != 0) {
       _log->Write(range, *record);
-      _log->Sync(range.end);
+      _log->Sync(range.end.lsn);
       SDB_IF_FAILURE("crash_after_catalog_before_data") {
         SDB_IMMEDIATE_ABORT();
       }
       SDB_IF_FAILURE("crash_on_drop") { SDB_IMMEDIATE_ABORT(); }
       SDB_WAIT_ON_FAILURE("pause_after_catalog_decision");
       MaintainLog(range.end);
-    } else if (end != 0) {
-      _log->Sync(end);
+    } else if (end.lsn != 0) {
+      _log->Sync(end.lsn);
     }
     if (!transaction.LsnUpdates().empty()) {
       SDB_PARK_ONCE_ON_FAILURE("pause_lsn_commit_before_publish");
@@ -688,7 +688,7 @@ void Transactions::CommitStorage(
   absl::FunctionRef<void(duckdb::transaction_t)> apply) {
   std::optional<RecordBuffer> record;
   Log::Range range;
-  Lsn end = 0;
+  Log::Position end;
   duckdb::transaction_t commit = 0;
   {
     absl::ReaderMutexLock gate{&_commit_gate};
@@ -697,23 +697,23 @@ void Transactions::CommitStorage(
     {
       absl::MutexLock sequence{&_sequence_mutex};
       if (record && _log && !_replaying) {
-        range = _log->Reserve(record->PayloadBytes());
+        range = _log->Reserve(record->PayloadBytes(), record->FileBytes());
       }
       commit = ++_reserved_commit;
-      end = range.end != 0 ? range.end : ReservedEnd();
+      end = range.end.lsn != 0 ? range.end : ReservedEnd();
       _commit_end[commit % kPublishRing] = end;
     }
     PastTick(commit, [&] { apply(commit); });
   }
-  if (range.end != 0) {
+  if (range.end.lsn != 0) {
     _log->Write(range, *record);
-    _log->Sync(range.end);
+    _log->Sync(range.end.lsn);
   }
   Publish(commit, false, false);
   AfterCommit();
 }
 
-void Transactions::MaintainLog(Lsn end) {
+void Transactions::MaintainLog(const Log::Position& end) {
   bool rewrite = false;
   SDB_IF_FAILURE("compact_inside_ddl") { rewrite = true; }
   SDB_IF_FAILURE("compact_inside_drop") { rewrite = true; }
@@ -723,7 +723,8 @@ void Transactions::MaintainLog(Lsn end) {
     }
     return;
   }
-  if (!_log->HasNext() && end - _log->NewestChunk() > Log::kChunkBytes / 2 &&
+  if (!_log->HasNext() &&
+      end.lsn - _log->NewestChunk() > Log::kChunkBytes / 2 &&
       !_preparing_next.exchange(true, std::memory_order_acq_rel)) {
     irs::Runtime::Get()
       .Run([this] {
@@ -739,22 +740,17 @@ void Transactions::MaintainLog(Lsn end) {
       })
       .Detach();
   }
-  const auto covered = _log->Covered();
-  MaintainInBackground(
-    end > covered &&
-    end - covered >
-      std::max<uint64_t>(_max_log_bytes.load(std::memory_order_relaxed),
-                         _log->SnapshotBytes()) &&
-    _log->NewestChunk() > _log->Oldest());
+  MaintainInBackground(_log->PastSnapshot(end) >
+                       std::max(_max_log_bytes.load(std::memory_order_relaxed),
+                                _log->SnapshotBytes()));
 }
 
 void Transactions::SettleLog() {
   if (!_log) {
     return;
   }
-  const auto covered = _log->Covered();
-  const auto end = _log->End();
-  MaintainInBackground(end > covered && end - covered >= _log->SnapshotBytes());
+  const auto size = _log->PastSnapshot(_log->End());
+  MaintainInBackground(size != 0 && size >= _log->SnapshotBytes());
 }
 
 void Transactions::MaintainInBackground(bool snapshot_due) {
@@ -779,7 +775,7 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
           Lsn bound = 0;
           {
             const CommittedView view;
-            bound = CommitEnd(view.Snapshot()).value_or(0);
+            bound = CommitEnd(view.Snapshot()).value_or({}).lsn;
           }
           _log->FoldTail(bound, &CatalogPart, &CompactHistory);
         }
@@ -861,7 +857,7 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
     if (changed_only && (!end || *end <= _log->Covered())) {
       return std::nullopt;
     }
-    checkpoint.covered = std::max(end.value_or(0), _log->Covered());
+    checkpoint.covered = std::max(end.value_or({}), _log->Covered());
     SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
     tables = search::CaptureSnapshot(view);
   }
@@ -875,7 +871,7 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
   }
   absl::c_sort(checkpoint.file_ids);
   Pins::Get().AddSnapshot(checkpoint.files);
-  _log->Sync(checkpoint.covered);
+  _log->Sync(checkpoint.covered.lsn);
   return checkpoint;
 }
 
@@ -894,7 +890,7 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
   auto checkpoint = Capture(tables, false, nullptr);
   if (checkpoint) {
     checkpoint->covered = std::max(checkpoint->covered, _log->End());
-    _log->Sync(checkpoint->covered);
+    _log->Sync(checkpoint->covered.lsn);
   }
   return checkpoint;
 }
@@ -918,8 +914,8 @@ bool Transactions::WriteFinalCheckpoint(Checkpoint final) {
   return false;
 }
 
-Lsn Transactions::ReservedEnd() const {
-  return _log && !_replaying ? _log->End() : 0;
+Log::Position Transactions::ReservedEnd() const {
+  return _log && !_replaying ? _log->End() : Log::Position{};
 }
 
 void Transactions::Open(std::unique_ptr<Log> log) {
@@ -934,7 +930,8 @@ void Transactions::Close() {
   _log.reset();
 }
 
-std::optional<Lsn> Transactions::CommitEnd(duckdb::transaction_t commit) {
+std::optional<Log::Position> Transactions::CommitEnd(
+  duckdb::transaction_t commit) {
   absl::MutexLock sequence{&_sequence_mutex};
   if (commit <= _opened_commit) {
     return _opened_end;

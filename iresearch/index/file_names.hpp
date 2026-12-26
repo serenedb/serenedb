@@ -103,6 +103,18 @@ using FileKinds = containers::FlatHashMap<uint64_t, uint8_t>;
 
 void AddFileKinds(const SegmentFiles& files, FileKinds& kinds);
 
+class ChangedFiles {
+ public:
+  void Drop(const SegmentFiles& files);
+  void Add(const SegmentFiles& files) noexcept;
+
+  uint64_t Bytes() const noexcept { return _bytes; }
+
+ private:
+  FileKinds _dropped;
+  uint64_t _bytes = 0;
+};
+
 std::string FileName(uint64_t id);
 
 std::string FileName(std::string_view name, std::string_view ext);

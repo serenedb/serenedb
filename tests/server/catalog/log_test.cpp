@@ -136,7 +136,7 @@ class LogTest : public ::testing::Test {
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         _records.emplace_back(payload.begin(), payload.end());
         _versions.push_back(version);
-        return false;
+        return Log::Applied{.file_bytes = _file_bytes};
       },
       [](std::span<uint8_t> payload) { return payload; },
       [&] { _snapshot_records = _records.size(); });
@@ -177,6 +177,12 @@ class LogTest : public ::testing::Test {
 
   static void Snapshot(Log& log, Lsn covered, bool clean = false,
                        std::span<const uint64_t> segments = {}) {
+    Snapshot(log, Log::Position{.lsn = covered}, clean, segments);
+  }
+
+  static void Snapshot(Log& log, const Log::Position& covered,
+                       bool clean = false,
+                       std::span<const uint64_t> segments = {}) {
     log.WriteSnapshot(
       covered, 0, segments, {},
       [](std::span<uint8_t> payload) { return payload; }, &Keep, clean);
@@ -188,10 +194,10 @@ class LogTest : public ::testing::Test {
   };
 
   static Written WriteUnsynced(Log& log, const std::string& payload) {
-    const auto range = log.Reserve(payload.size());
+    const auto range = log.Reserve(payload.size(), 0);
     auto record = Bytes(payload);
     log.Write(range, record);
-    return {.begin = range.begin, .end = range.end};
+    return {.begin = range.begin, .end = range.end.lsn};
   }
 
   std::filesystem::path Chunk(uint64_t number) const {
@@ -230,6 +236,7 @@ class LogTest : public ::testing::Test {
   std::filesystem::path _dir;
   std::vector<std::string> _records;
   size_t _snapshot_records = 0;
+  uint64_t _file_bytes = 0;
   std::vector<duckdb::StorageVersion> _versions;
   Log::Replayed _replayed;
 };
@@ -683,7 +690,7 @@ TEST_F(LogTest, ARecordOverTheSizeLimitIsRefused) {
   {
     auto log = Open();
     log->Append(Bytes(Payload('A')));
-    EXPECT_THROW(log->Reserve(size_t{1} << 32), irs::SqlException);
+    EXPECT_THROW(log->Reserve(size_t{1} << 32, 0), irs::SqlException);
     log->Append(Bytes(Payload('B')));
   }
   Open();
@@ -801,6 +808,50 @@ TEST_F(LogTest, AFoldAfterASnapshotTookTheTailCompactsNothing) {
   EXPECT_EQ(compactions, 0);
   EXPECT_EQ(log->TailBytes(), 0);
   EXPECT_EQ(log->HistoryBytes(), kPayload);
+}
+
+TEST_F(LogTest, TheSizePastASnapshotCountsTheFilesOfItsRecords) {
+  constexpr uint64_t kRecord = RecordBuffer::kFrameBytes + kPayload;
+  const auto files = [](char fill, uint64_t bytes) {
+    auto record = Bytes(Payload(fill));
+    record.SetFileBytes(bytes);
+    return record;
+  };
+  auto log = Open();
+  EXPECT_EQ(log->PastSnapshot(log->End()), 0);
+  log->Append(files('A', 1000));
+  const auto a = log->End();
+  EXPECT_EQ(a, (Log::Position{.lsn = kRecord, .file_bytes = 1000}));
+  EXPECT_EQ(log->PastSnapshot(a), kRecord + 1000);
+  log->Append(Bytes(Payload('B')));
+  log->Append(files('C', 50));
+  const auto c = log->End();
+  EXPECT_EQ(c, (Log::Position{.lsn = 3 * kRecord, .file_bytes = 1050}));
+
+  Snapshot(*log, a);
+  EXPECT_EQ(log->Covered(), a);
+  EXPECT_EQ(log->PastSnapshot(c), 2 * kRecord + 50);
+  Snapshot(*log, c);
+  EXPECT_EQ(log->PastSnapshot(c), 0);
+  EXPECT_EQ(log->PastSnapshot(a), 0);
+}
+
+TEST_F(LogTest, ARestartCountsTheFilesPastTheSnapshotAgain) {
+  Lsn a = 0;
+  Lsn c = 0;
+  {
+    auto log = Open();
+    a = log->Append(Bytes(Payload('A')));
+    Snapshot(*log, a);
+    log->Append(Bytes(Payload('B')));
+    c = log->Append(Bytes(Payload('C')));
+  }
+  _file_bytes = 700;
+  const auto log = Open();
+  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+  EXPECT_EQ(log->Covered(), Log::Position{.lsn = a});
+  EXPECT_EQ(log->End(), (Log::Position{.lsn = c, .file_bytes = 1400}));
+  EXPECT_EQ(log->PastSnapshot(log->End()), c - a + 1400);
 }
 
 TEST_F(LogTest, ARecordWithoutACatalogPartIsNotKept) {

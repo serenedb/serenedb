@@ -178,6 +178,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool keep_deleted);
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
+  uint64_t FileBytes() const ABSL_LOCKS_EXCLUDED(_state_mutex);
   irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {

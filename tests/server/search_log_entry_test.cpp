@@ -314,6 +314,59 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
   return {};
 }
 
+irs::SegmentEntry Segment(uint64_t id, uint64_t columns, uint64_t index) {
+  irs::SegmentEntry segment{.rows = 5, .version = irs::BuildVersions().written};
+  segment.files.id = id;
+  segment.files.Add(irs::kSegFile, id, 1, {});
+  segment.files.Add(irs::kColFile, columns, 10, {});
+  segment.files.Add(irs::kIdxFile, index, 100, {});
+  return segment;
+}
+
+uint64_t ReplayedFiles(sdb::search::StoreReplay* replay,
+                       const StoreDelta& delta) {
+  auto record = Record(delta);
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  auto& context = *connection.context;
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+  duckdb::BinaryDeserializer object{stream};
+  object.Begin();
+  const auto bytes = sdb::search::ReplayStoreDelta(
+    context, replay, &duckdb::Catalog::GetSystemCatalog(context), object,
+    stream, irs::BuildVersions().written);
+  object.End();
+  return bytes;
+}
+
+TEST(SearchLogEntry, AReplayCountsTheFilesAddedAndDropped) {
+  sdb::search::StoreReplay replay;
+  EXPECT_EQ(replay.FileBytes(), 0);
+
+  StoreDelta added;
+  added.add = {Segment(1, 1, 1), Segment(2, 2, 2)};
+  EXPECT_EQ(ReplayedFiles(&replay, added), 222);
+  EXPECT_EQ(replay.FileBytes(), 222);
+  EXPECT_EQ(ReplayedFiles(nullptr, added), 0);
+
+  StoreDelta rewritten;
+  rewritten.drop = {1};
+  rewritten.add = {Segment(3, 1, 3)};
+  EXPECT_EQ(ReplayedFiles(&replay, rewritten), 202);
+  EXPECT_EQ(replay.FileBytes(), 222);
+
+  StoreDelta merged;
+  merged.drop = {2, 3};
+  merged.add = {Segment(4, 4, 4)};
+  EXPECT_EQ(ReplayedFiles(&replay, merged), 333);
+  EXPECT_EQ(replay.FileBytes(), 111);
+
+  StoreDelta emptied;
+  emptied.drop = {4};
+  EXPECT_EQ(ReplayedFiles(&replay, emptied), 111);
+  EXPECT_EQ(replay.FileBytes(), 0);
+}
+
 std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
   sdb::catalog::RecordBuffer out;
   duckdb::BinarySerializer object{out};

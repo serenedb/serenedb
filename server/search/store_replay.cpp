@@ -42,13 +42,23 @@ StoreReplay::Segment& StoreReplay::Find(uint64_t id) {
   return it->second;
 }
 
+uint64_t StoreReplay::FileBytes() const noexcept {
+  uint64_t bytes = 0;
+  for (const auto& [_, segment] : _segments) {
+    bytes += irs::SegmentBytes(segment.logged.files.sizes);
+  }
+  return bytes;
+}
+
 void StoreReplay::Drop(std::span<const uint64_t> segments,
-                       uint64_t memory_below) {
+                       uint64_t memory_below, irs::ChangedFiles& files) {
   _replayed = true;
   for (const auto id : segments) {
     _top = std::max(_top, id);
-    SDB_ENSURE(_segments.erase(id) != 0, "the WAL drops a missing segment ",
-               id);
+    const auto it = _segments.find(id);
+    SDB_ENSURE(it != _segments.end(), "the WAL drops a missing segment ", id);
+    files.Drop(it->second.logged.files);
+    _segments.erase(it);
   }
   const auto kept = absl::c_find_if(_chunks, [&](const Chunk& chunk) {
     return chunk.first + chunk.rows->size() > memory_below;

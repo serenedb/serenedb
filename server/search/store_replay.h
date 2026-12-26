@@ -27,6 +27,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <memory>
@@ -63,7 +64,8 @@ class StoreReplay {
     irs::WrittenSegment written;
   };
 
-  void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
+  void Drop(std::span<const uint64_t> segments, uint64_t memory_below,
+            irs::ChangedFiles& files);
   void Add(const irs::SegmentEntry& segment);
   void Append(duckdb::Catalog& catalog, uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
@@ -78,6 +80,7 @@ class StoreReplay {
   }
 
   bool Replayed() const noexcept { return _replayed; }
+  uint64_t FileBytes() const noexcept;
   uint64_t Top() const noexcept { return _top; }
   uint64_t MemoryEnd() const noexcept { return _memory_end; }
   const std::shared_ptr<const FileManifest>& Manifest() const noexcept {

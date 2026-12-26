@@ -102,6 +102,22 @@ void AddFileKinds(const SegmentFiles& files, FileKinds& kinds) {
   });
 }
 
+void ChangedFiles::Drop(const SegmentFiles& files) {
+  AddFileKinds(files, _dropped);
+  _bytes += SegmentBytes(files.sizes);
+}
+
+void ChangedFiles::Add(const SegmentFiles& files) noexcept {
+  ForEachSetBit(files.kinds, [&](uint32_t bit) {
+    const auto it = _dropped.find(files.ids[bit]);
+    if (it != _dropped.end() && (it->second & (1U << bit)) != 0) {
+      _bytes -= files.sizes[bit];
+    } else {
+      _bytes += files.sizes[bit];
+    }
+  });
+}
+
 std::string FileName(uint64_t id) { return absl::StrFormat("%016x", id); }
 
 std::string FileName(std::string_view name, std::string_view ext) {

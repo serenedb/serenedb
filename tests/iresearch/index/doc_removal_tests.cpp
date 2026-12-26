@@ -252,6 +252,28 @@ TEST(FileKindsTest, CollectsTheKindsOfEachFileId) {
                                    {9, irs::kSegFile | irs::kIdxFile}}));
 }
 
+TEST(ChangedFilesTest, CountsTheFilesOfOneSideOnly) {
+  irs::SegmentFiles replaced;
+  replaced.Add(irs::kSegFile, 5, 1, {});
+  replaced.Add(irs::kColFile, 5, 10, {});
+  replaced.Add(irs::kIdxFile, 5, 100, {});
+  irs::SegmentFiles rewritten;
+  rewritten.Add(irs::kSegFile, 9, 1000, {});
+  rewritten.Add(irs::kColFile, 5, 10, {});
+  rewritten.Add(irs::kIdxFile, 9, 10000, {});
+
+  irs::ChangedFiles added;
+  added.Add(rewritten);
+  EXPECT_EQ(added.Bytes(), 11010);
+
+  irs::ChangedFiles changed;
+  EXPECT_EQ(changed.Bytes(), 0);
+  changed.Drop(replaced);
+  EXPECT_EQ(changed.Bytes(), 111);
+  changed.Add(rewritten);
+  EXPECT_EQ(changed.Bytes(), 11101);
+}
+
 TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
   const std::vector<Row> rows{{5, 9}, {2, 3}, {5, 1}, {2, 3}, {5, 4}};
   const auto removal = Build(rows);

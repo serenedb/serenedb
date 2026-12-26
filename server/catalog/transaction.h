@@ -139,6 +139,7 @@ class SessionTransaction final {
   }
 
   search::Writes& SearchTxn() noexcept { return _search; }
+  const duckdb::MetaTransaction& Meta() const noexcept { return _meta; }
 
   void ResetSearchPins(bool all) noexcept { _search.ResetPins(all); }
 
@@ -221,7 +222,7 @@ class Transactions final {
 
   void SetReplaying(bool replaying) noexcept { _replaying = replaying; }
   bool Replaying() const noexcept { return _replaying; }
-  std::optional<Lsn> CommitEnd(duckdb::transaction_t commit)
+  std::optional<Log::Position> CommitEnd(duckdb::transaction_t commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 
   void Commit(SessionTransaction& transaction, duckdb::ClientContext& context);
@@ -244,7 +245,7 @@ class Transactions final {
   void SettleLog();
 
   struct Checkpoint {
-    Lsn covered = 0;
+    Log::Position covered;
     uint64_t oids = 0;
     irs::FileKinds files;
     std::vector<uint64_t> file_ids;
@@ -312,14 +313,14 @@ class Transactions final {
   };
   static constexpr uint64_t kPublishRing = uint64_t{1} << 16;
 
-  Lsn ReservedEnd() const;
+  Log::Position ReservedEnd() const;
   std::optional<Checkpoint> Capture(std::vector<search::TableSnapshot>& tables,
                                     bool changed_only,
                                     duckdb::ClientContext* context)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_truncate_mutex);
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
-  void MaintainLog(Lsn end);
+  void MaintainLog(const Log::Position& end);
   void MaintainInBackground(bool snapshot_due);
 
   static constexpr int64_t kMinDeadSlots = 64;
@@ -351,9 +352,10 @@ class Transactions final {
   absl::Mutex _sequence_mutex;
   duckdb::transaction_t _reserved_commit ABSL_GUARDED_BY(_sequence_mutex) =
     duckdb::SYSTEM_TRANSACTION_TIMESTAMP;
-  std::array<Lsn, kPublishRing> _commit_end ABSL_GUARDED_BY(_sequence_mutex){};
+  std::array<Log::Position, kPublishRing> _commit_end
+    ABSL_GUARDED_BY(_sequence_mutex);
   duckdb::transaction_t _opened_commit ABSL_GUARDED_BY(_sequence_mutex) = 0;
-  Lsn _opened_end ABSL_GUARDED_BY(_sequence_mutex) = 0;
+  Log::Position _opened_end ABSL_GUARDED_BY(_sequence_mutex);
   std::array<std::atomic<uint64_t>, kPublishRing> _ready{};
   std::atomic<duckdb::transaction_t> _last_commit{
     duckdb::SYSTEM_TRANSACTION_TIMESTAMP};

@@ -99,6 +99,8 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
                       metrics::Description(gauge));
   }
   const auto* log = catalog::Transactions::Get().GetLog();
+  const auto covered = log ? log->Covered() : catalog::Log::Position{};
+  const auto end = log ? log->End() : catalog::Log::Position{};
   rows.emplace_back("catalog_wal_appended_bytes",
                     log ? static_cast<int64_t>(log->Appended()) : 0,
                     "bytes appended to the catalog wal since start");
@@ -107,9 +109,13 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
                     "current catalog wal file size in bytes");
   rows.emplace_back(
     "catalog_wal_since_snapshot_bytes",
-    log ? static_cast<int64_t>(log->End() - log->Covered()) : 0,
+    static_cast<int64_t>(end.lsn - covered.lsn),
     "bytes of the catalog wal written since its last snapshot, which a "
     "restart replays");
+  rows.emplace_back("files_since_snapshot_bytes",
+                    static_cast<int64_t>(end.file_bytes - covered.file_bytes),
+                    "bytes of the data and index files added and dropped since "
+                    "the last wal snapshot");
   rows.emplace_back("catalog_history_bytes",
                     log ? static_cast<int64_t>(log->HistoryBytes()) : 0,
                     "bytes of catalog changes the catalog wal snapshot keeps");

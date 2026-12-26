@@ -595,9 +595,11 @@ void InitCatalog(const CatalogStart& start) {
     context.security.SetCurrentRole(context, duckdb::DConstants::INVALID_INDEX);
     const auto replayed = log->Replay(
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+        Log::Applied applied;
         context.RunFunctionInTransaction(
-          [&] { clean = ReplayRecord(context, target, payload, version); });
-        return clean;
+          [&] { applied = ReplayRecord(context, target, payload, version); });
+        clean = applied.closes;
+        return applied;
       },
       &CatalogPart,
       [&] {

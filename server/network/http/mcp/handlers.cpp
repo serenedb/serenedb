@@ -222,14 +222,14 @@ class McpHandler final : public HttpHandler {
     if (const auto error = doc.get_object().get(object);
         error != simdjson::SUCCESS) {
       duckdb::JSONParseError ignored;
-      writer.Json(HttpStatus::BadRequest,
-                  error == simdjson::INCORRECT_TYPE &&
-                      duckdb::JSONDocument::TryParse(text.data(), text.size(),
-                                                     ignored)
-                    ? Error({}, RpcCode::InvalidRequest,
-                            "Invalid Request: expected a single JSON-RPC "
-                            "object")
-                    : Error({}, RpcCode::ParseError, "Parse error"));
+      writer.Json(
+        HttpStatus::BadRequest,
+        error == simdjson::INCORRECT_TYPE &&
+            duckdb::JSONDocument::TryParse(text.data(), text.size(), ignored)
+          ? Error({}, RpcCode::InvalidRequest,
+                  "Invalid Request: expected a single JSON-RPC "
+                  "object")
+          : Error({}, RpcCode::ParseError, "Parse error"));
       co_return {};
     }
     // The envelope first, so a bad id or method is an invalid request while a

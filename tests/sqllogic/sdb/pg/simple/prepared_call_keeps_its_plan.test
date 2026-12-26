@@ -10,10 +10,10 @@ statement ok
 CREATE FUNCTION pck_twice(x int) RETURNS int LANGUAGE sql AS 'SELECT x + x';
 
 statement ok
-CREATE FUNCTION pck_two(int) RETURNS text LANGUAGE sql AS 'SELECT pg_typeof($1)::text';
+CREATE FUNCTION pck_two(int) RETURNS text LANGUAGE sql AS 'SELECT concat($1, '' int'')';
 
 statement ok
-CREATE FUNCTION pck_two(text) RETURNS text LANGUAGE sql AS 'SELECT pg_typeof($1)::text';
+CREATE FUNCTION pck_two(text) RETURNS text LANGUAGE sql AS 'SELECT concat($1, '' text'')';
 
 statement ok
 CREATE FUNCTION pck_rows(x int) RETURNS SETOF int LANGUAGE sql AS 'SELECT x';

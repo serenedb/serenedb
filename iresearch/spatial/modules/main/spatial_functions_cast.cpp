@@ -3,14 +3,13 @@
 #include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
+#include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <fmt/compile.h>
-#include <fmt/format.h>
 
 namespace duckdb {
 
@@ -142,14 +141,21 @@ struct BoxCasts {
 
 void BoxToText(const Vector &source, Vector &result, idx_t count) {
 	using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
-	constexpr idx_t max_double_size = 24;
-	constexpr idx_t max_size = std::string_view("BOX( ,  )").size() + 4 * max_double_size;
+	constexpr idx_t MAX_SIZE = std::string_view("BOX( ,  )").size() + 4 * NumberText::SLACK;
 	auto &allocator = StringVector::GetStringHeap(result).GetAllocator();
 	GenericExecutor::ExecuteUnary<BOX_TYPE, PrimitiveType<string_t>>(source, result, count, [&](const BOX_TYPE &box) {
-		return StringVector::WriteToHeap(allocator, max_size, [&](char *buffer) {
-			return fmt::format_to(buffer, FMT_COMPILE("BOX({} {}, {} {})"), box.a_val, box.b_val, box.c_val,
-			                      box.d_val) -
-			       buffer;
+		return StringVector::WriteToHeap(allocator, MAX_SIZE, [&](char *buffer) {
+			auto *out = buffer;
+			const auto write = [&](std::string_view before, double value) {
+				memcpy(out, before.data(), before.size());
+				out = NumberText::WriteFloat<NumberText::DuckDB>(value, out + before.size());
+			};
+			write("BOX(", box.a_val);
+			write(" ", box.b_val);
+			write(", ", box.c_val);
+			write(" ", box.d_val);
+			*out++ = ')';
+			return out - buffer;
 		});
 	});
 }

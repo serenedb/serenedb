@@ -655,7 +655,7 @@ def test_a_backup_is_not_restored_over_the_log_its_server_needs(tmp_path: Path) 
             server.start()
         server.stop()
         assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
-        return re.search(r"--abandon_wal=([0-9a-f]{32})", str(error.value)).group(1)
+        return re.findall(r"--abandon_wal=([0-9a-f]{32})", str(error.value))[-1]
 
     def rows(server: Serened) -> list[int]:
         server.start()

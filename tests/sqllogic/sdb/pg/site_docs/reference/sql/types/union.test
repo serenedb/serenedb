@@ -234,7 +234,7 @@ statement error
 SELECT value::UNION(percent_off INTEGER)
 FROM discounts;
 ----
-db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) can't be cast as UNION(percent_off INTEGER). The member "amount_off" is not present in target union
+db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) can't be cast as UNION(percent_off INTEGER). The member "amount_off" is not present in target union when casting from source column value
 
 
 # DOCS_TEST_END

@@ -107,10 +107,7 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
 
 void DocOrder::MaskRows(DocumentMaskBuilder& mask, uint32_t from,
                         uint32_t to) const {
-  if (Empty()) {
-    mask.AddRange(from, to);
-    return;
-  }
+  SDB_ASSERT(!Empty());
   for (auto row = from; row != to; ++row) {
     mask.Add(NewDoc(row));
   }

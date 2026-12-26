@@ -268,6 +268,21 @@ TEST(MergeWorkTest, NormsWaitForTheirTurnWhenTheHeadDoesNotFit) {
   EXPECT_EQ(norm0, work.Pick(AnyUnitFits));
 }
 
+TEST(MergeWorkTest, AmongEqualPrioritiesTheLowerUnitStartsFirst) {
+  for (const bool columns_first : {true, false}) {
+    Units units;
+    const auto first = units.Add(columns_first ? MergeUnitKind::ColumnsCommit
+                                               : MergeUnitKind::NormsCommit);
+    const auto second = units.Add(columns_first ? MergeUnitKind::NormsCommit
+                                                : MergeUnitKind::ColumnsCommit);
+    units.Add(MergeUnitKind::Postings);
+    units.Add(MergeUnitKind::Index);
+    irs::MergeWork work{units.Get(), false, 1};
+    EXPECT_EQ((std::vector<size_t>{first, second}), StartAll(work))
+      << columns_first;
+  }
+}
+
 class Rules {
  public:
   Rules(std::span<const MergeUnit> units, bool ivf)

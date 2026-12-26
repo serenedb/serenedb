@@ -51,6 +51,9 @@ inline constexpr duckdb::idx_t kSdbContributorsTable =
   irs::pg::kMinSystem + 405;
 inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsRule =
   irs::pg::kMinSystem + 406;
+inline constexpr duckdb::idx_t kSdbMergesTable = irs::pg::kMinSystem + 407;
+inline constexpr duckdb::idx_t kSdbMergesHistoryTable =
+  irs::pg::kMinSystem + 408;
 
 inline constexpr std::array kForeignDataWrappers{
   irs::pg::SystemObject{irs::pg::kMinSystem + 500, "clickhouse_fdw"},

@@ -25,9 +25,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iterator>
@@ -197,9 +197,7 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
       continue;
     }
     const auto fields = reader.Fields(id);
-    if (fields.empty()) {
-      continue;
-    }
+    SDB_ASSERT(!fields.empty());
     const auto layout = fields.front()->meta().dict.layout;
     auto& field = field_meta_map.try_emplace(id, MergedField{.layout = layout})
                     .first->second;
@@ -237,10 +235,6 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept {
     }
   }
   return count;
-}
-
-std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
-  return std::make_unique<RemapItem>(input);
 }
 
 std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
@@ -941,7 +935,7 @@ bool MergePlan::Plan() {
 }
 
 bool MergeUnitItem::Step() {
-  const auto begin = std::chrono::steady_clock::now();
+  const auto begin = duckdb::TimePoint::Tick();
   bool more = false;
   if (!_progress()) {
     _failed = true;
@@ -950,10 +944,7 @@ bool MergeUnitItem::Step() {
   } else {
     _failed = !_finish();
   }
-  _profile.Add(_step, static_cast<uint64_t>(
-                        std::chrono::duration_cast<std::chrono::nanoseconds>(
-                          std::chrono::steady_clock::now() - begin)
-                          .count()));
+  _profile.Add(_step, static_cast<uint64_t>(begin.ElapsedNanos()));
   return more;
 }
 
@@ -992,9 +983,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       return make(MergeStep::Columns, MergeColumn(work), done);
     case MergeUnitKind::ColumnsCommit:
       return make(MergeStep::ColumnsCommit, nullptr, [this] {
-        if (!_col_writer->Commit(_docs, _progress)) {
-          return false;
-        }
+        _col_writer->Commit(_docs);
         _col_reader = _col_writer->TakeReader();
         return true;
       });

@@ -1,0 +1,482 @@
+# sdb_merges lists the running merges of the current database and the tables
+# compaction_max_merges holds back; sdb_merges_history keeps the newest
+# sdb_merges_history_size finished merges with their outcome.
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type
+FROM pg_attribute
+WHERE attrelid = 'sdb_merges'::regclass AND attnum > 0
+ORDER BY attnum;
+----
+attname	type
+merge_id	bigint
+relation_id	oid
+origin	text
+state	text
+waiting_since	timestamp with time zone
+started	timestamp with time zone
+elapsed_ms	bigint
+threads	integer
+inputs	bigint[]
+input_docs	bigint
+input_live_docs	bigint
+input_bytes	bigint
+estimated_bytes	bigint
+parts_done	bigint
+parts_planned	bigint
+memory_bytes	bigint
+peak_memory_bytes	bigint
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type
+FROM pg_attribute
+WHERE attrelid = 'sdb_merges_history'::regclass AND attnum > 0
+ORDER BY attnum;
+----
+attname	type
+merge_id	bigint
+relation_id	oid
+origin	text
+outcome	text
+started	timestamp with time zone
+finished	timestamp with time zone
+total_ms	bigint
+threads	integer
+inputs	bigint[]
+input_docs	bigint
+input_live_docs	bigint
+input_bytes	bigint
+estimated_bytes	bigint
+output_docs	bigint
+output_bytes	bigint
+prepare_ms	bigint
+norms_ms	bigint
+columns_ms	bigint
+columns_commit_ms	bigint
+ann_ms	bigint
+postings_ms	bigint
+commit_ms	bigint
+peak_memory_bytes	bigint
+error	text
+
+query
+SHOW sdb_merges_history_size;
+----
+sdb_merges_history_size
+256
+
+statement error
+SET SESSION sdb_merges_history_size = 1;
+----
+db error: ERROR: parameter "sdb_merges_history_size" cannot be set locally
+
+
+statement ok
+SET GLOBAL compaction_max_merges = 1;
+
+# a merge lists the threads it runs on, which the scheduler caps
+statement ok
+SET GLOBAL compaction_threads = 1024;
+
+statement ok
+CREATE TABLE mrg_vacuumed (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE mrg_held (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO mrg_vacuumed SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_vacuumed;
+
+statement ok
+INSERT INTO mrg_vacuumed SELECT i, 'w' || (i % 13) FROM range(2000, 4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_vacuumed;
+
+statement ok
+INSERT INTO mrg_held SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_held;
+
+statement ok
+INSERT INTO mrg_held SELECT i, 'w' || (i % 13) FROM range(2000, 4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_held;
+
+# every write of in-memory rows is a merge of its own
+query
+SELECT c.relname, h.origin, h.outcome, h.input_docs, h.input_live_docs,
+       h.output_docs, h.output_bytes > 0 AS sized, h.error IS NULL AS no_error,
+       h.threads BETWEEN 1 AND 1023 AS capped
+FROM sdb_merges_history h JOIN pg_class c ON c.oid = h.relation_id
+ORDER BY h.finished;
+----
+relname	origin	outcome	input_docs	input_live_docs	output_docs	sized	no_error	capped
+mrg_vacuumed	write_out	merged	2000	2000	2000	t	t	t
+mrg_vacuumed	write_out	merged	2000	2000	2000	t	t	t
+mrg_held	write_out	merged	2000	2000	2000	t	t	t
+mrg_held	write_out	merged	2000	2000	2000	t	t	t
+
+statement ok
+SET GLOBAL compaction_threads = 0;
+
+query
+SELECT count(*) AS running FROM sdb_merges;
+----
+running
+0
+
+statement ok
+DELETE FROM mrg_vacuumed WHERE id < 500;
+
+statement ok
+CREATE TABLE mrg_waits (id INTEGER) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO mrg_waits SELECT i FROM range(0, 100) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_waits;
+
+statement ok
+CREATE DATABASE mrg_other;
+
+connection mrg_busy_conn database=mrg_other
+statement ok
+CREATE TABLE mrg_elsewhere (id INTEGER) WITH (compaction_interval = 0);
+
+# a VACUUM merge parked in its first part is listed while it runs
+connection default
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+connection vacuum
+statement async ok
+VACUUM (COMPACT_TABLE) mrg_vacuumed;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+query
+SELECT origin, state, merge_id IS NOT NULL AS has_id,
+       waiting_since IS NULL AS not_waiting, started <= now() AS started,
+       elapsed_ms >= 0 AS elapsed, threads >= 1 AS threads,
+       cardinality(inputs) AS inputs, input_docs, input_live_docs,
+       input_bytes > 0 AS sized,
+       estimated_bytes BETWEEN 1 AND input_bytes AS estimated,
+       parts_done < parts_planned AS unfinished,
+       memory_bytes <= peak_memory_bytes AS memory
+FROM sdb_merges
+WHERE relation_id = 'mrg_vacuumed'::regclass;
+----
+origin	state	has_id	not_waiting	started	elapsed	threads	inputs	input_docs	input_live_docs	sized	estimated	unfinished	memory
+vacuum	running	t	t	t	t	t	2	4000	3500	t	t	t	t
+
+# its inputs are the segments the two writes wrote
+query
+SELECT count(*) AS written
+FROM sdb_merges m
+JOIN sdb_merges_history h ON h.merge_id = ANY (m.inputs)
+WHERE m.relation_id = 'mrg_vacuumed'::regclass;
+----
+written
+2
+
+# background compaction of a table held back by compaction_max_merges waits
+statement ok
+ALTER TABLE mrg_held SET (compaction_interval = 10);
+
+query ok retry 40 backoff 250ms
+SELECT origin, state, merge_id IS NULL AS no_id, started IS NULL AS not_started,
+       waiting_since <= now() AS waiting, inputs IS NULL AS no_inputs
+FROM sdb_merges
+WHERE relation_id = 'mrg_held'::regclass;
+----
+origin	state	no_id	not_started	waiting	no_inputs
+background	waiting	t	t	t	t
+
+# several tables can wait at once
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 10);
+
+query ok retry 40 backoff 250ms
+SELECT c.relname, m.origin, m.state
+FROM sdb_merges m JOIN pg_class c ON c.oid = m.relation_id
+WHERE m.state = 'waiting'
+ORDER BY c.relname;
+----
+relname	origin	state
+mrg_held	background	waiting
+mrg_waits	background	waiting
+
+# a filter no relation index serves skips the relations it excludes
+query
+SELECT c.relname, m.origin, m.state
+FROM sdb_merges m JOIN pg_class c ON c.oid = m.relation_id
+WHERE m.relation_id <> 'mrg_held'::regclass
+ORDER BY c.relname;
+----
+relname	origin	state
+mrg_vacuumed	vacuum	running
+mrg_waits	background	waiting
+
+# another database lists neither the running merge nor the waiting tables
+connection mrg_busy_conn database=mrg_other
+query
+SELECT count(*) AS merges FROM sdb_merges;
+----
+merges
+0
+
+# a table whose background compaction is turned off stops waiting
+connection default
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 0);
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT c.relname
+FROM sdb_merges m JOIN pg_class c ON c.oid = m.relation_id
+WHERE m.state = 'waiting'
+ORDER BY c.relname;
+----
+relname
+mrg_held
+
+# turned on again, it waits from then on, not from before it was turned off
+connection default
+statement ok
+CREATE TEMP TABLE mrg_resumed AS SELECT now() AS at;
+
+connection default
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 10);
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT m.waiting_since >= (SELECT at FROM mrg_resumed) AS since_resumed
+FROM sdb_merges m
+WHERE m.relation_id = 'mrg_waits'::regclass;
+----
+since_resumed
+t
+
+connection default
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 0);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+wait
+
+statement ok
+RESET sdb_faults;
+
+query ok retry 40 backoff 250ms
+SELECT c.relname, h.origin, h.outcome, h.input_docs, h.input_live_docs,
+       h.output_docs, cardinality(h.inputs) AS inputs, h.threads >= 1 AS threads,
+       h.finished >= h.started AS ordered, h.total_ms >= 0 AS timed,
+       h.peak_memory_bytes > 0 AS memory
+FROM sdb_merges_history h JOIN pg_class c ON c.oid = h.relation_id
+WHERE h.origin <> 'write_out'
+ORDER BY h.finished;
+----
+relname	origin	outcome	input_docs	input_live_docs	output_docs	inputs	threads	ordered	timed	memory
+mrg_vacuumed	vacuum	merged	4000	3500	3500	2	t	t	t	t
+mrg_held	background	merged	4000	4000	4000	2	t	t	t	t
+
+query
+SELECT count(*) AS listed FROM sdb_merges;
+----
+listed
+0
+
+statement ok
+RESET GLOBAL compaction_max_merges;
+
+statement ok
+ALTER TABLE mrg_held SET (compaction_interval = 0);
+
+# a merge that fails keeps its error
+statement ok
+INSERT INTO mrg_held SELECT i, 'w' || (i % 13) FROM range(4000, 6000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_held;
+
+statement ok
+SET sdb_faults = 'irs::MergeUnit';
+
+statement error
+VACUUM (COMPACT_TABLE) mrg_held;
+----
+db error: ERROR: failed to compact "mrg_held": compaction of table <slt:ignore> failed: intentional debug error
+
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT origin, outcome, error, output_docs
+FROM sdb_merges_history
+WHERE relation_id = 'mrg_held'::regclass AND outcome <> 'merged';
+----
+origin	outcome	error	output_docs
+vacuum	failed	intentional debug error	0
+
+# a VACUUM merge its statement_timeout stops
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+connection vacuum
+statement ok
+SET statement_timeout = '1s';
+
+connection vacuum
+statement async error
+VACUUM (COMPACT_TABLE) mrg_held;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+connection default
+statement ok
+SELECT pg_sleep(1.5);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+wait
+
+connection default
+statement ok
+RESET sdb_faults;
+
+connection vacuum
+statement ok
+RESET statement_timeout;
+
+connection default
+query
+SELECT origin, outcome, error IS NULL AS no_error, output_docs
+FROM sdb_merges_history
+WHERE relation_id = 'mrg_held'::regclass AND outcome <> 'merged'
+ORDER BY finished;
+----
+origin	outcome	no_error	output_docs
+vacuum	failed	f	0
+vacuum	stopped	t	0
+
+# rows of other databases and of relations the role cannot see stay hidden
+statement ok
+CREATE SCHEMA mrg_hidden;
+
+statement ok
+CREATE TABLE mrg_hidden.secret (id INTEGER) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO mrg_hidden.secret SELECT i FROM range(0, 100) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_hidden.secret;
+
+statement ok
+CREATE ROLE mrg_reader LOGIN PASSWORD 'mrg_pw';
+
+statement ok
+GRANT SELECT ON mrg_held TO mrg_reader;
+
+query
+SELECT count(*) AS visible
+FROM sdb_merges_history
+WHERE relation_id = 'mrg_hidden.secret'::regclass;
+----
+visible
+1
+
+connection mrg_reader user=mrg_reader password=mrg_pw
+query
+SELECT count(*) FILTER (WHERE relation_id = 'mrg_held'::regclass) > 0 AS held,
+       count(*) FILTER (WHERE relation_id <> 'mrg_held'::regclass) AS others
+FROM sdb_merges_history;
+----
+held	others
+t	0
+
+connection mrg_other_conn database=mrg_other
+query
+SELECT count(*) AS merges FROM sdb_merges_history;
+----
+merges
+0
+
+# the history keeps the newest sdb_merges_history_size merges of all databases
+connection default
+statement ok
+SET GLOBAL sdb_merges_history_size = 2;
+
+connection default
+query
+SELECT origin, outcome FROM sdb_merges_history ORDER BY finished;
+----
+origin	outcome
+vacuum	stopped
+write_out	merged
+
+connection default
+statement ok
+SET GLOBAL sdb_merges_history_size = 0;
+
+connection default
+query
+SELECT count(*) AS merges FROM sdb_merges_history;
+----
+merges
+0
+
+connection default
+statement ok
+RESET GLOBAL sdb_merges_history_size;
+
+connection default
+query
+SELECT count(*) AS merges FROM sdb_merges_history;
+----
+merges
+0
+
+connection default
+statement ok
+INSERT INTO mrg_held SELECT i, 'w' || (i % 13) FROM range(8000, 8100) t(i);
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) mrg_held;
+
+connection default
+query
+SELECT origin, outcome, output_docs FROM sdb_merges_history;
+----
+origin	outcome	output_docs
+write_out	merged	100
+
+connection default
+statement ok
+REVOKE SELECT ON mrg_held FROM mrg_reader;
+
+connection default
+statement ok
+DROP ROLE mrg_reader;

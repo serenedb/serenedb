@@ -136,6 +136,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
   const auto pieces =
     std::clamp<uint64_t>(rows / kPieceRowsMin, 1, kPieceFanIn - 1);
   const auto target = (rows + pieces - 1) / pieces;
+  const auto docs_max = PieceDocsMax();
   Piece* open = nullptr;
   uint64_t taken = 0;
   uint64_t end = 0;
@@ -146,7 +147,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
       continue;
     }
     if (!open || chunk.first != end || taken >= target ||
-        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs ||
+        taken + chunk.rows->size() > docs_max ||
         *chunk.columns != *_chunks[open->begin].columns) {
       open = &_pieces.emplace_back(Piece{.begin = i});
       taken = 0;

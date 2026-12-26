@@ -58,9 +58,20 @@ class MergeStatement {
 
   [[nodiscard]] bool Finish();
 
+  MergeParts Parts() const noexcept { return _run.stages.Parts(); }
+
+  size_t Threads() const noexcept { return _run.threads; }
+
  private:
   StatementRun _run;
   std::unique_ptr<duckdb::QueryResult> _result;
+};
+
+struct MergeStatus {
+  uint64_t parts_done = 0;
+  uint64_t parts_planned = 0;
+  uint64_t memory = 0;
+  uint64_t peak_memory = 0;
 };
 
 class RunningMerge {
@@ -78,6 +89,10 @@ class RunningMerge {
   [[nodiscard]] std::optional<WrittenSegment> Finish();
 
   const MergeProfile& Profile() const noexcept { return _plan.Profile(); }
+
+  MergeStatus Status() const noexcept;
+
+  size_t Threads() const noexcept { return _statement->Threads(); }
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;

@@ -469,7 +469,8 @@ duckdb::ListedRows<ReindexRun> ListReindexRuns(
   const auto& role = catalog::RunRole(context, input.scope);
   catalog::Observer observer{view, role};
   std::vector<ReindexRun> rows;
-  for (auto& run : History().Get(HistorySize())) {
+  for (auto& run :
+       History().Get(HistorySize(), [](const ReindexRun&) { return true; })) {
     const auto& index = view.Find(run.index_oid);
     const auto& shown = index ? index : view.Find(run.place_oid);
     if (shown && observer.Sees(*shown) && (index || role.superuser)) {

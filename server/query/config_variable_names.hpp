@@ -39,6 +39,10 @@ inline constexpr std::string_view kOptimizeTopKSetting = "optimize_top_k";
 inline constexpr std::string_view kSegmentDocsMaxSetting = "segment_docs_max";
 inline constexpr std::string_view kCompactionThreadsSetting =
   "compaction_threads";
+inline constexpr std::string_view kCompactionMaxMergesSetting =
+  "compaction_max_merges";
+inline constexpr std::string_view kSdbMergesHistorySizeSetting =
+  "sdb_merges_history_size";
 inline constexpr std::string_view kCompactionMaxSegmentsSetting =
   "compaction_max_segments";
 inline constexpr std::string_view kCompactionMaxSegmentsBytesSetting =

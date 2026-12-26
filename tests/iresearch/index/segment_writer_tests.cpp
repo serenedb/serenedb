@@ -532,6 +532,31 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
   }
 }
 
+TEST_F(SegmentWriterTests, sorted_flush_of_single_doc_keeps_identity_order) {
+  const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
+  const auto dir = MemoryDir();
+  auto writer =
+    std::make_unique<irs::SegmentWriter>(dir.Directory(), SortedOptions(&spec));
+  writer->Start(1);
+  {
+    irs::SegmentWriter::Batch batch{*writer};
+    ASSERT_TRUE(writer->Valid());
+    irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
+                             RawField{"only"});
+    ASSERT_TRUE(writer->Valid());
+  }
+  ASSERT_EQ(1u, writer->Docs());
+  const auto written = writer->Flush();
+  ASSERT_NE(nullptr, written.segment);
+  EXPECT_EQ(nullptr, written.deleted);
+  EXPECT_TRUE(written.fed_docs.empty());
+  EXPECT_EQ(1u, written.segment->Docs());
+  const auto reader = written.View();
+  EXPECT_EQ(std::vector<std::string>{"only"}, BlobValues(reader, kKeyColumn));
+  writer->Clear();
+  ASSERT_EQ(0u, writer->MemoryActive());
+}
+
 TEST_F(SegmentWriterTests, reorder) {
   constexpr std::string_view kNames[] = {"A", "B", "C", "D", "E"};
   const std::vector<std::vector<size_t>> cases{

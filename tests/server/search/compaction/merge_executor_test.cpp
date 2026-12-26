@@ -61,6 +61,7 @@
 #include "hook_file_system.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
+#include "search/merge_registry.hpp"
 #include "test_resources.hpp"
 
 namespace {
@@ -500,6 +501,65 @@ TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   ASSERT_TRUE(merged && merged->segment);
   const auto view = merged->View();
   EXPECT_EQ(before, Rows({&view, 1}));
+}
+
+TEST_F(EngineMergeExecutorTest, AMergeReportsThePartsItPlannedAndFinished) {
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  absl::Notification installed;
+  std::unique_ptr<irs::RunningMerge> merge;
+  std::atomic<bool> partial{false};
+  merge = Start(session, doc_map, out, [&] {
+    installed.WaitForNotification();
+    const auto status = merge->Status();
+    if (status.parts_done < status.parts_planned) {
+      partial.store(true);
+    }
+    return true;
+  });
+  merge->OnFinished(finished.Callback());
+  installed.Notify();
+  ASSERT_TRUE(finished.Await());
+  const auto status = merge->Status();
+  EXPECT_TRUE(partial.load());
+  EXPECT_LT(2, status.parts_planned);
+  EXPECT_EQ(status.parts_planned, status.parts_done);
+  EXPECT_LT(0, status.peak_memory);
+  EXPECT_LE(status.memory, status.peak_memory);
+  const auto merged = merge->Finish();
+  ASSERT_TRUE(merged && merged->segment);
+}
+
+TEST_F(EngineMergeExecutorTest,
+       ARegistryEntryDroppedUnfinishedUnlistsOnlyItself) {
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  const auto merge = Start(session, doc_map, out);
+  merge->OnFinished(finished.Callback());
+  search::MergeRegistry registry;
+  std::optional<search::MergeRegistry::Entry> first;
+  std::optional<search::MergeRegistry::Entry> second;
+  first.emplace(registry, search::MergeInfo{.merge_id = 1, .relation = 10},
+                *merge);
+  second.emplace(registry, search::MergeInfo{.merge_id = 2, .relation = 20},
+                 *merge);
+  ASSERT_EQ(size_t{2}, registry.Running().size());
+  first.reset();
+  const auto rows = registry.Running();
+  ASSERT_EQ(size_t{1}, rows.size());
+  EXPECT_EQ(uint64_t{2}, rows[0].info.merge_id);
+  EXPECT_EQ(duckdb::idx_t{20}, rows[0].info.relation);
+  second.reset();
+  EXPECT_TRUE(registry.Running().empty());
+  ASSERT_TRUE(finished.Await());
+  const auto merged = merge->Finish();
+  ASSERT_TRUE(merged && merged->segment);
 }
 
 TEST_F(EngineMergeExecutorTest,

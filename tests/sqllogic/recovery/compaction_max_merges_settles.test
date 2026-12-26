@@ -1,0 +1,128 @@
+# compaction_max_merges = 1: tables held back by the limit settle one at a time
+# once the only merge frees, so their writes of in-memory rows never overlap.
+
+statement ok
+SET GLOBAL compaction_max_merges = 1;
+
+statement ok
+CREATE TABLE cms_vacuumed (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO cms_vacuumed SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cms_vacuumed;
+
+statement ok
+INSERT INTO cms_vacuumed SELECT i, 'w' || (i % 13) FROM range(2000, 4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cms_vacuumed;
+
+statement ok
+CREATE TABLE cms_1 (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE cms_2 (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE cms_3 (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO cms_1 SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO cms_2 SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO cms_3 SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+query
+SELECT count(*) AS in_memory FROM sdb_metrics
+WHERE metric = 'num_buffered_docs' AND value = 2000
+  AND relation_id IN ('cms_1'::regclass, 'cms_2'::regclass, 'cms_3'::regclass);
+----
+in_memory
+3
+
+# each table's first background check finds nothing to merge, which makes it quiet
+statement ok
+ALTER TABLE cms_1 SET (compaction_interval = 3000);
+
+statement ok
+ALTER TABLE cms_2 SET (compaction_interval = 3000);
+
+statement ok
+ALTER TABLE cms_3 SET (compaction_interval = 3000);
+
+statement ok
+SELECT pg_sleep(4.5);
+
+# a VACUUM merge parked in its first part takes the only slot
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+connection vacuum
+statement async ok
+VACUUM (COMPACT_TABLE) cms_vacuumed;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+# the second check of each quiet table would settle it: the limit holds all three back
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM sdb_merges
+WHERE state = 'waiting'
+  AND relation_id IN ('cms_1'::regclass, 'cms_2'::regclass, 'cms_3'::regclass);
+----
+waiting
+3
+
+query
+SELECT count(*) AS written FROM sdb_merges_history
+WHERE origin = 'write_out'
+  AND relation_id IN ('cms_1'::regclass, 'cms_2'::regclass, 'cms_3'::regclass);
+----
+written
+0
+
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+wait
+
+statement ok
+RESET sdb_faults;
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS written FROM sdb_merges_history
+WHERE origin = 'write_out'
+  AND relation_id IN ('cms_1'::regclass, 'cms_2'::regclass, 'cms_3'::regclass);
+----
+written
+3
+
+# with one merge allowed, no two of these writes ran at the same time
+query
+SELECT count(*) AS overlapping
+FROM sdb_merges_history a
+JOIN sdb_merges_history b
+  ON a.merge_id < b.merge_id AND a.started < b.finished AND b.started < a.finished
+WHERE a.origin = 'write_out' AND b.origin = 'write_out'
+  AND a.relation_id IN ('cms_1'::regclass, 'cms_2'::regclass, 'cms_3'::regclass)
+  AND b.relation_id IN ('cms_1'::regclass, 'cms_2'::regclass, 'cms_3'::regclass);
+----
+overlapping
+0
+
+query
+SELECT count(*) AS rows FROM (
+  SELECT id FROM cms_1 UNION ALL SELECT id FROM cms_2 UNION ALL SELECT id FROM cms_3
+);
+----
+rows
+6000
+
+statement ok
+RESET GLOBAL compaction_max_merges;

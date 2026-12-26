@@ -37,6 +37,7 @@
 #include "query/config_variable_names.hpp"
 #include "search/task.hpp"
 #include "search/wal_recovery.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::search {
 namespace {
@@ -78,6 +79,11 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
   };
 }
 
+size_t SearchEngine::CompactionMaxMerges() const {
+  return duckdb::Settings::Get<"compaction_max_merges", uint32_t>(
+    _runtime.Config());
+}
+
 MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
   return {
     .account = context.GetSchedulerAccount(),
@@ -104,9 +110,11 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
   context.config.threads = workers.threads;
+  metrics::Add(metrics::Gauge::CompactionActive);
 }
 
 MergeContexts::Lease::~Lease() {
+  metrics::Sub(metrics::Gauge::CompactionActive);
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
   context.config.threads.SetInvalid();

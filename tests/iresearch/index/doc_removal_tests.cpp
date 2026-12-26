@@ -423,6 +423,12 @@ TEST(MapDocsTest, TellsWhetherADocMapped) {
   EXPECT_EQ(1, out.Count());
 }
 
+TEST(MapDocsTest, NoMapsMapNothing) {
+  irs::DocumentMaskBuilder out;
+  EXPECT_FALSE(MapInto({}, *MaskOf({0, 1, 7}), out));
+  EXPECT_TRUE(out.Empty());
+}
+
 TEST(MapDocsTest, ManyDocsMapLikeOneAtATime) {
   std::mt19937 gen{29};
   for (int round = 0; round < 30; ++round) {
@@ -533,6 +539,15 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
       ASSERT_EQ(expected[i].row, actual[i].row) << round << " " << i;
     }
   }
+}
+
+TEST(MapRowsTest, NoMapsGetNoRows) {
+  const std::vector<uint64_t> rows{0, 1, 7};
+  size_t calls = 0;
+  irs::MapRows(
+    {}, rows,
+    [&](const irs::DocMap&, std::span<const irs::MappedRow>) { ++calls; });
+  EXPECT_EQ(size_t{0}, calls);
 }
 
 namespace {
@@ -778,6 +793,17 @@ TEST(AppendDocMapsTest, DeletedDocsAreNotRanks) {
   EXPECT_EQ(maps[0].targets->size(), maps[0].targets->capacity());
   EXPECT_EQ(3, maps[0].rank_begin);
   EXPECT_EQ(7, maps[0].rank_end);
+}
+
+TEST(AppendDocMapsTest, AWindowOfOnlyDeletedDocsAddsNoMap) {
+  constexpr auto kEof = irs::doc_limits::kEOF;
+  std::vector<irs::DocMap> maps{Window(0, 3, 31)};
+  irs::AppendDocMaps({.source = 1, .target = 2, .rank_begin = 3, .rank_end = 3},
+                     std::vector<irs::doc_id_t>{kEof, kEof, kEof}, maps);
+  ASSERT_EQ(1, maps.size());
+  EXPECT_EQ(0, maps[0].rank_begin);
+  EXPECT_EQ(3, maps[0].rank_end);
+  EXPECT_EQ(31, maps[0].base);
 }
 
 TEST(MapDocsTest, EachMapOfASourceReachesItsTarget) {

@@ -22,6 +22,8 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -145,6 +147,11 @@ struct StageUnit {
   size_t unit = 0;
 };
 
+struct MergeParts {
+  uint64_t done = 0;
+  uint64_t planned = 0;
+};
+
 class MergeStages {
  public:
   MergeStages(const MergePlan& plan, size_t threads, bool shuffled = false);
@@ -161,7 +168,21 @@ class MergeStages {
            (_work && _work->Running());
   }
 
+  MergeParts Parts() const noexcept {
+    // Relaxed loads of two counters: the plan of a part may read stale
+    // after its finish, so clamp to keep done <= planned.
+    const auto done = _parts_done.load(std::memory_order_relaxed);
+    return {
+      .done = done,
+      .planned = std::max(_parts_planned.load(std::memory_order_relaxed), done),
+    };
+  }
+
  private:
+  void Plan(size_t parts) noexcept {
+    _parts_planned.fetch_add(parts, std::memory_order_relaxed);
+  }
+
   const MergePlan& _plan;
   size_t _threads;
   bool _shuffled;
@@ -169,6 +190,8 @@ class MergeStages {
   bool _setup_running = false;
   std::optional<PrepWork> _prep;
   std::optional<MergeWork> _work;
+  std::atomic<uint64_t> _parts_done{0};
+  std::atomic<uint64_t> _parts_planned{0};
 };
 
 }  // namespace irs

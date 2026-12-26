@@ -61,16 +61,18 @@ bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
   return lhs.first + lhs.Docs() == rhs.first;
 }
 
-bool Mergeable(const StoreEntry& piece) noexcept {
-  return piece.Docs() < irs::doc_limits::kMaxDocs / (2 * kPieceFanIn);
+bool Mergeable(const StoreEntry& piece, uint32_t docs_max) noexcept {
+  return piece.Docs() < docs_max / (2 * kPieceFanIn);
 }
 
 class PieceRuns {
  public:
+  explicit PieceRuns(uint32_t docs_max) noexcept : _docs_max{docs_max} {}
+
   bool Next(const StoreEntry& piece) noexcept {
     const auto* previous = std::exchange(_previous, &piece);
-    if (!previous || !Adjacent(*previous, piece) || !Mergeable(*previous) ||
-        !Mergeable(piece)) {
+    if (!previous || !Adjacent(*previous, piece) ||
+        !Mergeable(*previous, _docs_max) || !Mergeable(piece, _docs_max)) {
       _same = 1;
       return false;
     }
@@ -86,6 +88,7 @@ class PieceRuns {
  private:
   const StoreEntry* _previous = nullptr;
   uint32_t _same = 0;
+  uint32_t _docs_max;
 };
 
 const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
@@ -692,7 +695,7 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t bytes = 0;
   uint64_t dirty = 0;
   irs::SortFootprint sort_footprint;
-  PieceRuns runs;
+  PieceRuns runs{PieceDocsMax()};
   bool run = false;
   for (const auto& entry : state.entries) {
     uint64_t inline_bytes = entry->deleted_bytes;
@@ -889,7 +892,8 @@ Store::Memory Store::InMemory() const {
 
 std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
   auto pieces = InMemory().pieces;
-  PieceRuns runs;
+  const auto docs_max = PieceDocsMax();
+  PieceRuns runs{docs_max};
   for (size_t i = 0; i < pieces.size(); ++i) {
     if (!runs.Next(*pieces[i])) {
       continue;
@@ -909,16 +913,12 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     for (size_t j = begin; j <= i; ++j) {
       docs += pieces[j]->Docs();
     }
-    for (; docs > irs::doc_limits::kMaxDocs; ++begin) {
-      docs -= pieces[begin]->Docs();
-    }
-    if (begin == i) {
-      continue;
-    }
+    SDB_ASSERT(docs <= docs_max);
     auto end = i + 1;
     for (; end != pieces.size() && Adjacent(*pieces[end - 1], *pieces[end]) &&
-           Mergeable(*pieces[end]) && PieceTier(pieces[end]->Docs()) <= tier &&
-           docs + pieces[end]->Docs() <= irs::doc_limits::kMaxDocs;
+           Mergeable(*pieces[end], docs_max) &&
+           PieceTier(pieces[end]->Docs()) <= tier &&
+           docs + pieces[end]->Docs() <= docs_max;
          ++end) {
       docs += pieces[end]->Docs();
     }

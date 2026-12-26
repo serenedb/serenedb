@@ -43,6 +43,8 @@ extern const SystemTable gPgType;
 extern const SystemTable gSdbContributors;
 extern const SystemTable gSdbFlags;
 extern const SystemTable gSdbLicenses;
+extern const SystemTable gSdbMerges;
+extern const SystemTable gSdbMergesHistory;
 extern const SystemTable gSdbMetrics;
 extern const SystemTable gSdbProgress;
 extern const SystemTable gPgConfig;

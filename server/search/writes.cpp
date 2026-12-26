@@ -872,7 +872,7 @@ void Writes::AddInlineRows(duckdb::ClientContext& context,
   w.changes.AppendInsertRows(std::move(rows), bytes, column_ids);
   ++w.revision;
   if (w.changes.BufferedBytes() > flush_above ||
-      w.changes.collection->Count() > irs::doc_limits::kMaxDocs) {
+      w.changes.collection->Count() > PieceDocsMax()) {
     FlushRows(context, w, *LayoutToPack(w));
   }
 }

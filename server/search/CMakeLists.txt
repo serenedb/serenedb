@@ -7,6 +7,7 @@ target_sources(
         index_config.cpp
         layout.cpp
         log_entry.cpp
+        merge_registry.cpp
         row_rules.cpp
         scorer_options.cpp
         search_analyzer_impl.cpp

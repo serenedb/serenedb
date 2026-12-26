@@ -18,7 +18,7 @@ struct IcebergScanPlanContext {
 	const IcebergSnapshotScanInfo &snapshot;
 	const IcebergTableMetadata &metadata;
 	const IcebergTableSchema &schema;
-	optional_ptr<const IcebergTransactionData> transaction_data;
+	const sdb::remote::IcebergPending *pending;
 };
 
 } // namespace duckdb

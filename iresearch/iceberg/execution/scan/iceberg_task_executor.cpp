@@ -1,9 +1,7 @@
 #include "iresearch/iceberg/execution/scan/iceberg_task_executor.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -84,33 +82,26 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
 	}
 };
 
-} // namespace
-
-IcebergTaskExecutor::IcebergTaskExecutor(ClientContext &context, std::shared_ptr<IcebergTaskExecutionContext> execution,
-                                         IcebergFileScanTask task, std::vector<ColumnIndex> column_indexes_p,
-                                         std::unique_ptr<Expression> row_filter_p)
-    : column_indexes(std::move(column_indexes_p)), row_filter(std::move(row_filter_p)) {
+IcebergFileScan FilesOf(ClientContext &context, std::shared_ptr<IcebergTaskExecutionContext> execution,
+                        IcebergFileScanTask task) {
 	auto info = std::make_shared<IcebergTaskScanInfo>();
 	info->execution = std::move(execution);
 	info->file = IcebergMultiFileReader::FileInfo(task.file_path, task.file_format, task.file_size_in_bytes,
 	                                              task.first_row_id, task.sequence_number);
 	info->task = std::move(task);
-	auto &entry = Catalog::GetBuiltinEntry<TableFunctionCatalogEntry>(context, Identifier("parquet_scan"));
-	function = *entry.functions.GetFunctionByArguments(context, {LogicalType::VARCHAR});
-	function.function_info = info;
-	function.get_multi_file_reader = IcebergTaskReader::CreateInstance;
-	function.late_materialization = false;
-	std::vector<Value> arguments {Value(info->file.path)};
-	named_argument_map_t parameters;
-	std::vector<LogicalType> input_types;
-	std::vector<Identifier> input_names;
-	TableFunctionRef ref;
-	BoundTableFunction bound_table_function(function);
-	TableFunctionBindInput bind_input(arguments, parameters, input_types, input_names, nullptr, nullptr,
-	                                  bound_table_function, ref);
-	std::vector<LogicalType> types;
-	std::vector<Identifier> names;
-	bind = function.bind(context, bind_input, types, names);
+	Value path(info->file.path);
+	return IcebergFileScan(context, "parquet_scan", "parquet_scan", std::move(path), std::move(info),
+	                       IcebergTaskReader::CreateInstance);
+}
+
+} // namespace
+
+IcebergTaskExecutor::IcebergTaskExecutor(ClientContext &context, std::shared_ptr<IcebergTaskExecutionContext> execution,
+                                         IcebergFileScanTask task, std::vector<ColumnIndex> column_indexes_p,
+                                         std::unique_ptr<Expression> row_filter_p)
+    : files(FilesOf(context, std::move(execution), std::move(task))), column_indexes(std::move(column_indexes_p)),
+      row_filter(std::move(row_filter_p)) {
+	auto &types = files.types;
 	irs::containers::ReserveMore(output_columns, column_indexes.size());
 	for (idx_t i = 0; i < column_indexes.size(); i++) {
 		output_columns.push_back(i);
@@ -156,16 +147,16 @@ IcebergTaskExecutor::IcebergTaskExecutor(ClientContext &context, std::shared_ptr
 	for (auto &column : column_indexes) {
 		scan_types.push_back(types[column.GetPrimaryIndex()]);
 	}
-	TableFunctionInitInput init(bind.get(), column_indexes, {}, &filters);
-	global = function.init_global(context, init);
+	TableFunctionInitInput init(files.bind_data.get(), column_indexes, {}, &filters);
+	global = files.function.init_global(context, init);
 }
 
 IcebergTaskExecutor::~IcebergTaskExecutor() = default;
 
 std::unique_ptr<LocalTableFunctionState> IcebergTaskExecutor::InitializeLocal(ExecutionContext &context) {
 	auto result = std::make_unique<IcebergTaskLocalState>();
-	TableFunctionInitInput init(bind.get(), column_indexes, {}, &filters);
-	result->scanner = function.init_local(context, init, global.get());
+	TableFunctionInitInput init(files.bind_data.get(), column_indexes, {}, &filters);
+	result->scanner = files.function.init_local(context, init, global.get());
 	result->chunk.Initialize(context.client, scan_types);
 	if (row_filter) {
 		result->filter = std::make_unique<ExpressionExecutor>(context.client, *row_filter);
@@ -176,11 +167,11 @@ std::unique_ptr<LocalTableFunctionState> IcebergTaskExecutor::InitializeLocal(Ex
 bool IcebergTaskExecutor::Read(ClientContext &context, LocalTableFunctionState &local, DataChunk &output) {
 	auto &state = local.Cast<IcebergTaskLocalState>();
 	output.Reset();
-	TableFunctionInput input(bind.get(), state.scanner.get(), global.get());
+	TableFunctionInput input(files.bind_data.get(), state.scanner.get(), global.get());
 	while (true) {
 		context.InterruptCheck();
 		state.chunk.Reset();
-		function.function(context, input, state.chunk);
+		files.function.function(context, input, state.chunk);
 		if (state.chunk.size() == 0) {
 			return false;
 		}

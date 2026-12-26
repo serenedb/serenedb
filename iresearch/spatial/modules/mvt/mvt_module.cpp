@@ -6,8 +6,7 @@
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
+#include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 
@@ -22,49 +21,6 @@ namespace duckdb {
 namespace {
 
 //======================================================================================================================
-// LocalState
-//======================================================================================================================
-
-class LocalState final : public FunctionLocalState {
-public:
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
-	}
-
-	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                           FunctionData *bind_data);
-	static LocalState &ResetAndGet(ExpressionState &state);
-
-	string_t Serialize(Vector &vector, const sgl::geometry &geom);
-
-	GeometryAllocator &GetAllocator() {
-		return allocator;
-	}
-
-private:
-	ArenaAllocator arena;
-	GeometryAllocator allocator;
-};
-
-std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
-                                                FunctionData *bind_data) {
-	return std::make_unique<LocalState>(state.GetContext());
-}
-
-LocalState &LocalState::ResetAndGet(ExpressionState &state) {
-	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
-	local_state.arena.Reset();
-	return local_state;
-}
-
-string_t LocalState::Serialize(Vector &vector, const sgl::geometry &geom) {
-	const auto size = Serde::GetRequiredSize(geom);
-	auto blob = StringVector::EmptyString(vector, size);
-	Serde::Serialize(geom, blob.GetDataWriteable(), size);
-	blob.Finalize();
-	return blob;
-}
-
-//======================================================================================================================
 // ST_TileEnvelope
 //======================================================================================================================
 
@@ -72,17 +28,13 @@ struct ST_TileEnvelope {
 	static constexpr double RADIUS = 6378137.0;
 	static constexpr double CIRCUMFERENCE = 2 * std::numbers::pi * RADIUS;
 
-	static void ExecuteWebMercator(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-
+	static void ExecuteWebMercator(DataChunk &args, ExpressionState &, Vector &result) {
 		TernaryExecutor::Execute<int32_t, int32_t, int32_t, string_t>(
 		    args.data[0], args.data[1], args.data[2], result, [&](int32_t tile_zoom, int32_t tile_x, int32_t tile_y) {
 			    validate_tile_zoom_argument(tile_zoom);
 			    uint32_t zoom_extent = 1u << tile_zoom;
 			    validate_tile_index_arguments(zoom_extent, tile_x, tile_y);
-			    sgl::geometry bbox;
-			    get_tile_bbox(lstate.GetAllocator(), zoom_extent, tile_x, tile_y, bbox);
-			    return lstate.Serialize(result, bbox);
+			    return GeometryLocalState::Serialize(result, get_tile_bbox(zoom_extent, tile_x, tile_y));
 		    });
 	}
 
@@ -101,8 +53,7 @@ struct ST_TileEnvelope {
 		}
 	}
 
-	static void get_tile_bbox(GeometryAllocator &allocator, uint32_t zoom_extent, int32_t tile_x, int32_t tile_y,
-	                          sgl::geometry &bbox) {
+	static sgl::box_polygon get_tile_bbox(uint32_t zoom_extent, int32_t tile_x, int32_t tile_y) {
 		double single_tile_width = CIRCUMFERENCE / zoom_extent;
 		double single_tile_height = CIRCUMFERENCE / zoom_extent;
 		double tile_left = get_tile_left(tile_x, single_tile_width);
@@ -110,7 +61,7 @@ struct ST_TileEnvelope {
 		double tile_top = get_tile_top(tile_y, single_tile_height);
 		double tile_bottom = tile_top - single_tile_height;
 
-		sgl::polygon::init_from_bbox(allocator, tile_left, tile_bottom, tile_right, tile_top, bbox);
+		return {tile_left, tile_bottom, tile_right, tile_top};
 	}
 
 	static double get_tile_left(uint32_t tile_x, double single_tile_width) {
@@ -158,7 +109,6 @@ struct ST_TileEnvelope {
 				variant.AddParameter("tile_x", LogicalType::INTEGER);
 				variant.AddParameter("tile_y", LogicalType::INTEGER);
 				variant.SetReturnType(LogicalType::GEOMETRY());
-				variant.SetInit(LocalState::Init);
 				variant.SetFunction(ExecuteWebMercator);
 				variant.CanThrowErrors();
 			});
@@ -166,8 +116,7 @@ struct ST_TileEnvelope {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -426,13 +375,10 @@ public:
 		if (le != 1) {
 			throw InvalidInputException("ST_AsMVT: Unsupported geometry endian-ness");
 		}
-		const auto meta = reader.Read<uint32_t>();
-		const auto type = static_cast<sgl::geometry_type>((meta & 0x0000FFFF) % 1000);
-		const auto flag = (meta & 0x0000FFFF) / 1000;
-		const auto has_z = (flag & 0x01) != 0;
-		const auto has_m = (flag & 0x02) != 0;
+		const WKBTypeCode type_code(reader.Read<uint32_t>());
+		const auto type = static_cast<sgl::geometry_type>(type_code.type_id);
 
-		const auto vertex_width = (2 + (has_z ? 1 : 0) + (has_m ? 1 : 0)) * sizeof(double);
+		const auto vertex_width = GetDimensions(type_code.GetVertexType()) * sizeof(double);
 		const auto vertex_space = vertex_width - (2 * sizeof(double)); // Space for x and y
 
 		switch (type) {
@@ -1254,8 +1200,7 @@ struct ST_AsMVT {
 			}
 
 			func.SetDescription(DESCRIPTION);
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 			func.CanThrowErrors();
 		});
 	}

@@ -73,8 +73,12 @@ DROP DATABASE IF EXISTS app_scratch;
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: cannot drop the currently open database
+statement error
 DROP DATABASE app_production;
+----
+db error: ERROR: cannot drop the currently open database
+HINT: Choose another place with USE first.
+
 
 # DOCS_TEST: example_007
 

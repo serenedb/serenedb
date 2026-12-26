@@ -47,6 +47,6 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT * FROM attach_index_db.tbl_a WHERE a_id = 2
+SELECT * FROM attach_index_db.public.tbl_a WHERE a_id = 2
 ----
 2	y

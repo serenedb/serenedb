@@ -35,15 +35,16 @@
 #include <iresearch/formats/value_text.hpp>
 #include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/float.hpp>
 #include <iresearch/pg/types/function.hpp>
 #include <iresearch/pg/types/geometric.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -1904,7 +1905,7 @@ class Input {
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
                                            Point& point) {
-  Input input{text, kPointAlias};
+  Input input{text, "point"};
   if (input.Pair(point) && input.AtEnd()) {
     return std::nullopt;
   }
@@ -1912,7 +1913,7 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
 }
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Lseg& lseg) {
-  Input input{text, kLsegAlias};
+  Input input{text, "lseg"};
   bool open = false;
   if (input.Points(true, lseg.p, open) && input.AtEnd()) {
     return std::nullopt;
@@ -1921,7 +1922,7 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Lseg& lseg) {
 }
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Box& box) {
-  Input input{text, kBoxAlias};
+  Input input{text, "box"};
   std::array<Point, 2> corners{};
   bool open = false;
   if (!input.Points(false, corners, open) || !input.AtEnd()) {
@@ -1932,7 +1933,7 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Box& box) {
 }
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Line& line) {
-  Input input{text, kLineAlias};
+  Input input{text, "line"};
   input.SkipSpaces();
   if (input.Consume('{')) {
     if (!input.Number(line.a) || !input.Consume(',') || !input.Number(line.b) ||
@@ -1965,7 +1966,7 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Line& line) {
 }
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Path& path) {
-  Input input{text, kPathAlias};
+  Input input{text, "path"};
   const auto count = input.PointCount();
   if (count <= 0) {
     return input.TakeError();
@@ -1992,7 +1993,7 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Path& path) {
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
                                            Polygon& polygon) {
-  Input input{text, kPolygonAlias};
+  Input input{text, "polygon"};
   const auto count = input.PointCount();
   if (count <= 0) {
     return input.TakeError();
@@ -2007,7 +2008,7 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
 
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
                                            Circle& circle) {
-  Input input{text, kCircleAlias};
+  Input input{text, "circle"};
   input.SkipSpaces();
   const bool delimited = input.Consume('<') || input.DoubleParenthesis();
   if (!input.Pair(circle.center)) {
@@ -2409,27 +2410,6 @@ duckdb::LogicalType StorageType(Geometric kind) {
   SDB_UNREACHABLE();
 }
 
-struct Alias {
-  std::string_view name;
-  Geometric kind;
-};
-
-constexpr std::array<Alias, 7> kAliases = {{
-  {kPointAlias, Geometric::Point},
-  {kLineAlias, Geometric::Line},
-  {kLsegAlias, Geometric::Lseg},
-  {kBoxAlias, Geometric::Box},
-  {kPathAlias, Geometric::Path},
-  {kPolygonAlias, Geometric::Polygon},
-  {kCircleAlias, Geometric::Circle},
-}};
-
-duckdb::LogicalType MakeType(Geometric kind) {
-  const auto alias = absl::c_find_if(
-    kAliases, [&](const Alias& entry) { return entry.kind == kind; });
-  return StorageType(kind).WithAlias(std::string{alias->name});
-}
-
 // Casts.
 
 template<Geometric K>
@@ -2487,9 +2467,10 @@ template<Geometric K>
 duckdb::BoundCastInfo BindGeometricToText(duckdb::BindCastInput& input,
                                           const duckdb::LogicalType&,
                                           const duckdb::LogicalType&) {
-  return {GeometricToText, std::make_unique<TextCastData>(GeometricTextOf(
-                             K, static_cast<int8_t>(irs::GetSignedIntSetting(
-                                  *input.context, "extra_float_digits"))))};
+  const auto digits =
+    duckdb::Settings::Get<"extra_float_digits", int8_t>(*input.context);
+  return {GeometricToText,
+          std::make_unique<TextCastData>(GeometricTextOf(K, digits))};
 }
 
 bool HasNullField(const duckdb::RecursiveUnifiedVectorFormat& value,
@@ -2656,7 +2637,7 @@ void Division(Functions& functions, std::string_view procedure,
 
 template<Geometric K>
 void RegisterType(duckdb::CastFunctionSet& casts) {
-  const auto type = MakeType(K);
+  const auto type = Sql<typename Kind<K>::Value>::Type();
   RegisterTextInput(casts, type, TextToGeometric<K>, InitInput);
   casts.RegisterCastFunction(type, duckdb::LogicalType::VARCHAR,
                              BindGeometricToText<K>, 50);
@@ -2674,8 +2655,7 @@ void RegisterCasts(duckdb::CastFunctionSet& casts) {
   RegisterType<Geometric::Line>(casts);
   RegisterType<Geometric::Lseg>(casts);
   RegisterType<Geometric::Box>(casts);
-  RegisterTextInput(casts, duckdb::LogicalType::LIST(MakeType(Geometric::Box)),
-                    BindTextToBoxes);
+  RegisterTextInput(casts, duckdb::LogicalType::LIST(BOX()), BindTextToBoxes);
   RegisterType<Geometric::Path>(casts);
   RegisterType<Geometric::Polygon>(casts);
   RegisterType<Geometric::Circle>(casts);
@@ -2943,51 +2923,53 @@ void RegisterCircleFunctions(Functions& functions) {
 }  // namespace geo
 
 duckdb::LogicalType POINT() {
-  static const auto kType = geo::MakeType(Geometric::Point);
-  return kType;
+  return NamedType<kPoint>([] { return geo::StorageType(Geometric::Point); });
 }
 
 duckdb::LogicalType LINE() {
-  static const auto kType = geo::MakeType(Geometric::Line);
-  return kType;
+  return NamedType<kLine>([] { return geo::StorageType(Geometric::Line); });
 }
 
 duckdb::LogicalType LSEG() {
-  static const auto kType = geo::MakeType(Geometric::Lseg);
-  return kType;
+  return NamedType<kLseg>([] { return geo::StorageType(Geometric::Lseg); });
 }
 
 duckdb::LogicalType BOX() {
-  static const auto kType = geo::MakeType(Geometric::Box);
-  return kType;
+  return NamedType<kBox>([] { return geo::StorageType(Geometric::Box); });
 }
 
 duckdb::LogicalType PATH() {
-  static const auto kType = geo::MakeType(Geometric::Path);
-  return kType;
+  return NamedType<kPath>([] { return geo::StorageType(Geometric::Path); });
 }
 
 duckdb::LogicalType POLYGON() {
-  static const auto kType = geo::MakeType(Geometric::Polygon);
-  return kType;
+  return NamedType<kPolygon>(
+    [] { return geo::StorageType(Geometric::Polygon); });
 }
 
 duckdb::LogicalType CIRCLE() {
-  static const auto kType = geo::MakeType(Geometric::Circle);
-  return kType;
+  return NamedType<kCircle>([] { return geo::StorageType(Geometric::Circle); });
 }
 
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
-  if (type.id() != duckdb::LogicalTypeId::STRUCT || !type.HasAlias()) {
-    return std::nullopt;
+  switch (type.BaseOid()) {
+    case kPoint:
+      return Geometric::Point;
+    case kLine:
+      return Geometric::Line;
+    case kLseg:
+      return Geometric::Lseg;
+    case kBox:
+      return Geometric::Box;
+    case kPath:
+      return Geometric::Path;
+    case kPolygon:
+      return Geometric::Polygon;
+    case kCircle:
+      return Geometric::Circle;
+    default:
+      return std::nullopt;
   }
-  const auto& name = type.GetAlias();
-  for (const auto& alias : geo::kAliases) {
-    if (name == alias.name) {
-      return alias.kind;
-    }
-  }
-  return std::nullopt;
 }
 
 char ArrayDelimiter(const duckdb::LogicalType& element) {

@@ -89,7 +89,7 @@ skipif postgres
 statement error
 GRANT SELECT ON gl_t1, gl_nosuch TO gl_alice;
 ----
-db error: ERROR: Table with name gl_nosuch does not exist!
+db error: ERROR: relation "gl_nosuch" does not exist<slt:ignore>
 
 
 query

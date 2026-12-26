@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test RENAME TABLE four table rename and four parallel transactions
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 connection con1
 statement ok
 CREATE TABLE tbl1(i INTEGER)
@@ -51,8 +48,8 @@ connection con2
 statement error
 SELECT * FROM tbl1
 ----
-db error: ERROR: Table with name tbl1 does not exist!
-Did you mean "tbl4"?
+db error: ERROR: relation "tbl1" does not exist
+HINT: Did you mean "tbl4"?
 
 
 connection con2
@@ -72,7 +69,7 @@ connection con3
 statement error
 SELECT * FROM tbl1
 
-# con3 also took its snapshot after the renames, and the error above aborted its transaction: https://github.com/serenedb/serenedb/issues/3574
+# con3 also took its snapshot after the renames, and the error above aborted its transaction, as in PostgreSQL
 connection con3
 statement error
 SELECT * FROM tbl2
@@ -97,7 +94,7 @@ connection con4
 statement error
 SELECT * FROM tbl2
 
-# con4 also took its snapshot after the renames, and the error above aborted its transaction: https://github.com/serenedb/serenedb/issues/3574
+# con4 also took its snapshot after the renames, and the error above aborted its transaction
 connection con4
 statement error
 SELECT * FROM tbl3

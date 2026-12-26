@@ -49,9 +49,6 @@ struct HivePartitioningIndex {
 
 	std::string value;
 	idx_t index;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static HivePartitioningIndex Deserialize(Deserializer &deserializer);
 };
 
 struct MultiFileColumnDefinition {
@@ -124,9 +121,6 @@ public:
 		D_ASSERT(identifier.type().id() == LogicalTypeId::INTEGER);
 		return identifier.GetValue<int32_t>();
 	}
-
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static MultiFileColumnDefinition Deserialize(Deserializer &deserializer);
 
 	std::string GetIdentifierName() const {
 		if (identifier.IsNull()) {

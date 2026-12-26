@@ -1,8 +1,27 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/execution/physical_plan_generator.hpp"
+
+#include <absl/algorithm/container.h>
 
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
+#include "iresearch/execution/operator/filter/physical_filter.hpp"
+#include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
+#include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
+#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
+#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/function/scalar/lower_equality_to_ilike.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -15,332 +34,347 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/operator/list.hpp"
-#include "iresearch/execution/operator/filter/physical_filter.hpp"
-#include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
-#include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
-#include "iresearch/execution/operator/projection/physical_projection.hpp"
-#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
-
-#include <absl/algorithm/container.h>
+#include "iresearch/planner/operator/logical_extension_operator.hpp"
 
 namespace duckdb {
 
-PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext &context) : context(context) {
-}
+PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext& context)
+  : context(context) {}
 
 PhysicalPlanGenerator::~PhysicalPlanGenerator() = default;
 
-OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(PhysicalOperator &op) {
-	if (op.IsSource()) {
-		return op.SourceOrder();
-	}
-	const bool is_cte = op.type == PhysicalOperatorType::CTE;
-	for (idx_t i = is_cte ? 1 : 0; i < op.children.size(); i++) {
-		const auto order = OrderPreservationRecursive(op.children[i]);
-		if (order != OrderPreservationType::INSERTION_ORDER) {
-			return order;
-		}
-	}
-	return OrderPreservationType::INSERTION_ORDER;
+OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(
+  PhysicalOperator& op) {
+  if (op.IsSource()) {
+    return op.SourceOrder();
+  }
+  const bool is_cte = op.type == PhysicalOperatorType::CTE;
+  for (idx_t i = is_cte ? 1 : 0; i < op.children.size(); i++) {
+    const auto order = OrderPreservationRecursive(op.children[i]);
+    if (order != OrderPreservationType::INSERTION_ORDER) {
+      return order;
+    }
+  }
+  return OrderPreservationType::INSERTION_ORDER;
 }
 
-bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext &context, PhysicalOperator &plan) {
-	const auto order = OrderPreservationRecursive(plan);
-	if (order != OrderPreservationType::INSERTION_ORDER) {
-		return order == OrderPreservationType::FIXED_ORDER;
-	}
-	return Settings::Get<PreserveInsertionOrderSetting>(context);
+bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext& context,
+                                                   PhysicalOperator& plan) {
+  const auto order = OrderPreservationRecursive(plan);
+  if (order != OrderPreservationType::INSERTION_ORDER) {
+    return order == OrderPreservationType::FIXED_ORDER;
+  }
+  return Settings::Get<PreserveInsertionOrderSetting>(context);
 }
 
-bool PhysicalPlanGenerator::PreserveInsertionOrder(PhysicalOperator &plan) {
-	return PreserveInsertionOrder(context, plan);
+bool PhysicalPlanGenerator::PreserveInsertionOrder(PhysicalOperator& plan) {
+  return PreserveInsertionOrder(context, plan);
 }
 
-bool PhysicalPlanGenerator::UseBatchIndex(ClientContext &context, PhysicalOperator &plan) {
-	return TaskScheduler::QueryThreads(context) != 1 && plan.AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
+bool PhysicalPlanGenerator::UseBatchIndex(ClientContext& context,
+                                          PhysicalOperator& plan) {
+  return TaskScheduler::QueryThreads(context) != 1 &&
+         plan.AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
 }
 
-bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator &plan) {
-	return UseBatchIndex(context, plan);
+bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator& plan) {
+  return UseBatchIndex(context, plan);
 }
 
-std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(std::unique_ptr<LogicalOperator> op) {
-	auto &plan = ResolveAndPlan(std::move(op));
-	plan.Verify();
-	return std::move(physical_plan);
+std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(
+  std::unique_ptr<LogicalOperator> op) {
+  auto& plan = ResolveAndPlan(std::move(op));
+  plan.Verify();
+  return std::move(physical_plan);
 }
 
-PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(std::unique_ptr<LogicalOperator> op) {
-	auto &profiler = QueryProfiler::Get(context);
+PhysicalOperator& PhysicalPlanGenerator::ResolveAndPlan(
+  std::unique_ptr<LogicalOperator> op) {
+  auto& profiler = QueryProfiler::Get(context);
 
-	// Resolve the types of each operator.
-	{
-		auto timer = profiler.StartTimer<MetricPhysicalPlannerResolveTypes>();
-		op->ResolveOperatorTypes();
-	}
+  // Resolve the types of each operator.
+  {
+    auto timer = profiler.StartTimer<MetricPhysicalPlannerResolveTypes>();
+    op->ResolveOperatorTypes();
+  }
 
-	// Resolve the column references.
-	{
-		auto timer = profiler.StartTimer<MetricPhysicalPlannerColumnBinding>();
-		ColumnBindingResolver resolver;
-		resolver.VisitOperator(*op);
-	}
+  // Resolve the column references.
+  {
+    auto timer = profiler.StartTimer<MetricPhysicalPlannerColumnBinding>();
+    ColumnBindingResolver resolver;
+    resolver.VisitOperator(*op);
+  }
 
-	// Create the main physical plan.
-	{
-		auto timer = profiler.StartTimer<MetricPhysicalPlannerCreatePlan>();
-		physical_plan = PlanInternal(*op);
-	}
+  // Create the main physical plan.
+  {
+    auto timer = profiler.StartTimer<MetricPhysicalPlannerCreatePlan>();
+    physical_plan = PlanInternal(*op);
+  }
 
-	// Return a reference to the root of this plan.
-	return physical_plan->Root();
+  // Return a reference to the root of this plan.
+  return physical_plan->Root();
 }
 
-std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperator &op) {
-	if (!physical_plan) {
-		physical_plan = std::make_unique<PhysicalPlan>(Allocator::Get(context));
-	}
-	op.estimated_cardinality = op.EstimateCardinality(context);
-	physical_plan->SetRoot(CreatePlan(op));
-	physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
+std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(
+  LogicalOperator& op) {
+  if (!physical_plan) {
+    physical_plan = std::make_unique<PhysicalPlan>(Allocator::Get(context));
+  }
+  op.estimated_cardinality = op.EstimateCardinality(context);
+  physical_plan->SetRoot(CreatePlan(op));
+  physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
 
-	const auto debug_verify_vector = ArmedDebugVectorVerification();
-	if (debug_verify_vector != DebugVectorVerification::NONE) {
-		if (debug_verify_vector != DebugVectorVerification::DICTIONARY_EXPRESSION &&
-		    debug_verify_vector != DebugVectorVerification::VARIANT_VECTOR &&
-		    debug_verify_vector != DebugVectorVerification::SHREDDED_VECTOR) {
-			physical_plan->SetRoot(Make<PhysicalVerifyVector>(physical_plan->Root(), debug_verify_vector));
-		}
-	}
-	return std::move(physical_plan);
+  const auto debug_verify_vector = ArmedDebugVectorVerification();
+  if (debug_verify_vector != DebugVectorVerification::NONE) {
+    if (debug_verify_vector != DebugVectorVerification::DICTIONARY_EXPRESSION &&
+        debug_verify_vector != DebugVectorVerification::VARIANT_VECTOR &&
+        debug_verify_vector != DebugVectorVerification::SHREDDED_VECTOR) {
+      physical_plan->SetRoot(
+        Make<PhysicalVerifyVector>(physical_plan->Root(), debug_verify_vector));
+    }
+  }
+  return std::move(physical_plan);
 }
 
-PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalOperator &op) {
-	StackDepth::Check();
-	const auto repeatable = ClassifyLogicalOperatorRepeatability(op) == LogicalOperatorRepeatability::REPEATABLE;
-	const auto planned_side_effects = subtree_has_side_effects;
-	subtree_has_side_effects = op.HasOwnSideEffects();
-	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_FILTER:
-	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-		LogicalOperatorVisitor::EnumerateExpressions(
-		    op, [](std::unique_ptr<Expression> *expr) { LowerEqualityToILike::Rewrite(*expr); });
-		break;
-	default:
-		break;
-	}
-	auto &result = CreatePlanInternal(op);
-	if (!repeatable || subtree_has_side_effects) {
-		non_repeatable_operators.insert(result);
-	}
-	subtree_has_side_effects = subtree_has_side_effects || planned_side_effects;
-	return result;
+PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalOperator& op) {
+  StackDepth::Check();
+  const auto repeatable = ClassifyLogicalOperatorRepeatability(op) ==
+                          LogicalOperatorRepeatability::REPEATABLE;
+  const auto planned_side_effects = subtree_has_side_effects;
+  subtree_has_side_effects = op.HasOwnSideEffects();
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+      LogicalOperatorVisitor::EnumerateExpressions(
+        op, [](std::unique_ptr<Expression>* expr) {
+          LowerEqualityToILike::Rewrite(*expr);
+        });
+      break;
+    default:
+      break;
+  }
+  auto& result = CreatePlanInternal(op);
+  if (!repeatable || subtree_has_side_effects) {
+    non_repeatable_operators.insert(result);
+  }
+  subtree_has_side_effects = subtree_has_side_effects || planned_side_effects;
+  return result;
 }
 
-PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op) {
-	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_GET:
-		return CreatePlan(op.Cast<LogicalGet>());
-	case LogicalOperatorType::LOGICAL_PROJECTION:
-		return CreatePlan(op.Cast<LogicalProjection>());
-	case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
-		return CreatePlan(op.Cast<LogicalEmptyResult>());
-	case LogicalOperatorType::LOGICAL_FILTER:
-		return CreatePlan(op.Cast<LogicalFilter>());
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-		return CreatePlan(op.Cast<LogicalAggregate>());
-	case LogicalOperatorType::LOGICAL_WINDOW:
-		return CreatePlan(op.Cast<LogicalWindow>());
-	case LogicalOperatorType::LOGICAL_UNNEST:
-		return CreatePlan(op.Cast<LogicalUnnest>());
-	case LogicalOperatorType::LOGICAL_LIMIT:
-		return CreatePlan(op.Cast<LogicalLimit>());
-	case LogicalOperatorType::LOGICAL_SAMPLE:
-		return CreatePlan(op.Cast<LogicalSample>());
-	case LogicalOperatorType::LOGICAL_ORDER_BY:
-		return CreatePlan(op.Cast<LogicalOrder>());
-	case LogicalOperatorType::LOGICAL_TOP_N:
-		return CreatePlan(op.Cast<LogicalTopN>());
-	case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
-		return CreatePlan(op.Cast<LogicalCopyToFile>());
-	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-		return CreatePlan(op.Cast<LogicalDummyScan>());
-	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-		return CreatePlan(op.Cast<LogicalAnyJoin>());
-	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-		return CreatePlan(op.Cast<LogicalComparisonJoin>());
-	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-		return CreatePlan(op.Cast<LogicalCrossProduct>());
-	case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
-		return CreatePlan(op.Cast<LogicalPositionalJoin>());
-	case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
-		return CreatePlan(op.Cast<LogicalLookupJoin>());
-	case LogicalOperatorType::LOGICAL_UNION:
-	case LogicalOperatorType::LOGICAL_EXCEPT:
-	case LogicalOperatorType::LOGICAL_INTERSECT:
-		return CreatePlan(op.Cast<LogicalSetOperation>());
-	case LogicalOperatorType::LOGICAL_INSERT:
-		return CreatePlan(op.Cast<LogicalInsert>());
-	case LogicalOperatorType::LOGICAL_DELETE:
-		return CreatePlan(op.Cast<LogicalDelete>());
-	case LogicalOperatorType::LOGICAL_CHUNK_GET:
-		return CreatePlan(op.Cast<LogicalColumnDataGet>());
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
-		return CreatePlan(op.Cast<LogicalDelimGet>());
-	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-		return CreatePlan(op.Cast<LogicalExpressionGet>());
-	case LogicalOperatorType::LOGICAL_UPDATE:
-		return CreatePlan(op.Cast<LogicalUpdate>());
-	case LogicalOperatorType::LOGICAL_MERGE_INTO:
-		return CreatePlan(op.Cast<LogicalMergeInto>());
-	case LogicalOperatorType::LOGICAL_TRIGGER:
-		throw InternalException("LogicalTrigger must be rewritten before physical planning");
-	case LogicalOperatorType::LOGICAL_COMMAND:
-		return CreatePlan(op.Cast<LogicalCommand>());
-	case LogicalOperatorType::LOGICAL_FILL_TABLE:
-		return CreatePlan(op.Cast<LogicalFillTable>());
-	case LogicalOperatorType::LOGICAL_BUILD_INDEX:
-		return CreatePlan(op.Cast<LogicalBuildIndex>());
-	case LogicalOperatorType::LOGICAL_EXPLAIN:
-		return CreatePlan(op.Cast<LogicalExplain>());
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return CreatePlan(op.Cast<LogicalDistinct>());
-	case LogicalOperatorType::LOGICAL_PREPARE:
-		return CreatePlan(op.Cast<LogicalPrepare>());
-	case LogicalOperatorType::LOGICAL_EXECUTE:
-		return CreatePlan(op.Cast<LogicalExecute>());
-	case LogicalOperatorType::LOGICAL_PRAGMA:
-		return CreatePlan(op.Cast<LogicalPragma>());
-	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-		return CreatePlan(op.Cast<LogicalRecursiveCTE>());
-	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-		return CreatePlan(op.Cast<LogicalMaterializedCTE>());
-	case LogicalOperatorType::LOGICAL_CTE_REF:
-		return CreatePlan(op.Cast<LogicalCTERef>());
-	case LogicalOperatorType::LOGICAL_SET:
-		return CreatePlan(op.Cast<LogicalSet>());
-	case LogicalOperatorType::LOGICAL_RESET:
-		return CreatePlan(op.Cast<LogicalReset>());
-	case LogicalOperatorType::LOGICAL_PIVOT:
-		return CreatePlan(op.Cast<LogicalPivot>());
-	case LogicalOperatorType::LOGICAL_SECURE_VIEW:
-		return CreatePlan(op.Cast<LogicalSecureView>());
-	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-		auto &extension_op = op.Cast<LogicalExtensionOperator>();
-		return extension_op.CreatePlan(context, *this);
-	}
-	case LogicalOperatorType::LOGICAL_JOIN:
-	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
-	case LogicalOperatorType::LOGICAL_INVALID: {
-		throw NotImplementedException("Unimplemented logical operator type!");
-	}
-	}
-	throw InternalException("Physical plan generator - no plan generated");
+PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
+  LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_GET:
+      return CreatePlan(op.Cast<LogicalGet>());
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+      return CreatePlan(op.Cast<LogicalProjection>());
+    case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+      return CreatePlan(op.Cast<LogicalEmptyResult>());
+    case LogicalOperatorType::LOGICAL_FILTER:
+      return CreatePlan(op.Cast<LogicalFilter>());
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      return CreatePlan(op.Cast<LogicalAggregate>());
+    case LogicalOperatorType::LOGICAL_WINDOW:
+      return CreatePlan(op.Cast<LogicalWindow>());
+    case LogicalOperatorType::LOGICAL_UNNEST:
+      return CreatePlan(op.Cast<LogicalUnnest>());
+    case LogicalOperatorType::LOGICAL_LIMIT:
+      return CreatePlan(op.Cast<LogicalLimit>());
+    case LogicalOperatorType::LOGICAL_SAMPLE:
+      return CreatePlan(op.Cast<LogicalSample>());
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+      return CreatePlan(op.Cast<LogicalOrder>());
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      return CreatePlan(op.Cast<LogicalTopN>());
+    case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
+      return CreatePlan(op.Cast<LogicalCopyToFile>());
+    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
+      return CreatePlan(op.Cast<LogicalDummyScan>());
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+      return CreatePlan(op.Cast<LogicalAnyJoin>());
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      return CreatePlan(op.Cast<LogicalComparisonJoin>());
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+      return CreatePlan(op.Cast<LogicalCrossProduct>());
+    case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
+      return CreatePlan(op.Cast<LogicalPositionalJoin>());
+    case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
+      return CreatePlan(op.Cast<LogicalLookupJoin>());
+    case LogicalOperatorType::LOGICAL_UNION:
+    case LogicalOperatorType::LOGICAL_EXCEPT:
+    case LogicalOperatorType::LOGICAL_INTERSECT:
+      return CreatePlan(op.Cast<LogicalSetOperation>());
+    case LogicalOperatorType::LOGICAL_INSERT:
+      return CreatePlan(op.Cast<LogicalInsert>());
+    case LogicalOperatorType::LOGICAL_DELETE:
+      return CreatePlan(op.Cast<LogicalDelete>());
+    case LogicalOperatorType::LOGICAL_CHUNK_GET:
+      return CreatePlan(op.Cast<LogicalColumnDataGet>());
+    case LogicalOperatorType::LOGICAL_DELIM_GET:
+      return CreatePlan(op.Cast<LogicalDelimGet>());
+    case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
+      return CreatePlan(op.Cast<LogicalExpressionGet>());
+    case LogicalOperatorType::LOGICAL_UPDATE:
+      return CreatePlan(op.Cast<LogicalUpdate>());
+    case LogicalOperatorType::LOGICAL_MERGE_INTO:
+      return CreatePlan(op.Cast<LogicalMergeInto>());
+    case LogicalOperatorType::LOGICAL_TRIGGER:
+      throw InternalException(
+        "LogicalTrigger must be rewritten before physical planning");
+    case LogicalOperatorType::LOGICAL_COMMAND:
+      return CreatePlan(op.Cast<LogicalCommand>());
+    case LogicalOperatorType::LOGICAL_FILL_TABLE:
+      return CreatePlan(op.Cast<LogicalFillTable>());
+    case LogicalOperatorType::LOGICAL_BUILD_INDEX:
+      return CreatePlan(op.Cast<LogicalBuildIndex>());
+    case LogicalOperatorType::LOGICAL_EXPLAIN:
+      return CreatePlan(op.Cast<LogicalExplain>());
+    case LogicalOperatorType::LOGICAL_DISTINCT:
+      return CreatePlan(op.Cast<LogicalDistinct>());
+    case LogicalOperatorType::LOGICAL_PREPARE:
+      return CreatePlan(op.Cast<LogicalPrepare>());
+    case LogicalOperatorType::LOGICAL_EXECUTE:
+      return CreatePlan(op.Cast<LogicalExecute>());
+    case LogicalOperatorType::LOGICAL_PRAGMA:
+      return CreatePlan(op.Cast<LogicalPragma>());
+    case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+      return CreatePlan(op.Cast<LogicalRecursiveCTE>());
+    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+      return CreatePlan(op.Cast<LogicalMaterializedCTE>());
+    case LogicalOperatorType::LOGICAL_CTE_REF:
+      return CreatePlan(op.Cast<LogicalCTERef>());
+    case LogicalOperatorType::LOGICAL_SET:
+      return CreatePlan(op.Cast<LogicalSet>());
+    case LogicalOperatorType::LOGICAL_RESET:
+      return CreatePlan(op.Cast<LogicalReset>());
+    case LogicalOperatorType::LOGICAL_PIVOT:
+      return CreatePlan(op.Cast<LogicalPivot>());
+    case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+      return CreatePlan(op.Cast<LogicalSecureView>());
+    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
+      auto& extension_op = op.Cast<LogicalExtensionOperator>();
+      return extension_op.CreatePlan(context, *this);
+    }
+    case LogicalOperatorType::LOGICAL_JOIN:
+    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
+    case LogicalOperatorType::LOGICAL_INVALID: {
+      throw NotImplementedException("Unimplemented logical operator type!");
+    }
+  }
+  throw InternalException("Physical plan generator - no plan generated");
 }
 
-static bool CanFail(const Expression &expression) {
-	const auto compressed = CMUtils::GetWrappedInput(expression);
-	return compressed ? CanFail(*compressed) : expression.CanThrow();
+static bool CanFail(const Expression& expression) {
+  const auto compressed = CMUtils::GetWrappedInput(expression);
+  return compressed ? CanFail(*compressed) : expression.CanThrow();
 }
 
-void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &input, bool drops_rows, bool can_fail) {
-	StackDepth::Check();
-	bool counts_rows = false;
-	const auto look_at = [&](const Expression &expression) {
-		counts_rows |= expression.IsVolatile();
-		can_fail |= CanFail(expression);
-	};
-	switch (input.type) {
-	case PhysicalOperatorType::TABLE_SCAN: {
-		auto &scan = input.Cast<PhysicalTableScan>();
-		drops_rows = drops_rows || scan.dynamic_filters;
-		if (scan.table_filters) {
-			for (const auto &entry : *scan.table_filters) {
-				const auto &filter = *ExpressionFilter::GetExpressionFilter(entry.Filter(), "SkipRepeats").expr;
-				drops_rows |= ExpressionFilter::ContainsInternalFunction(filter, DynamicFilterScalarFun::NAME);
-				can_fail |= filter.CanThrow();
-			}
-		}
-		scan.repeats_matter = drops_rows && can_fail;
-		return;
-	}
-	case PhysicalOperatorType::PROJECTION:
-		absl::c_for_each(input.Cast<PhysicalProjection>().select_list,
-		                 [&](const auto &expression) { look_at(*expression); });
-		break;
-	case PhysicalOperatorType::FILTER:
-		look_at(*input.Cast<PhysicalFilter>().expression);
-		break;
-	case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
-		look_at(*input.Cast<PhysicalBlockwiseNLJoin>().condition);
-		break;
-	case PhysicalOperatorType::HASH_JOIN:
-	case PhysicalOperatorType::NESTED_LOOP_JOIN:
-	case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
-	case PhysicalOperatorType::IE_JOIN: {
-		const auto &join = input.Cast<PhysicalComparisonJoin>();
-		counts_rows = join.join_type == JoinType::SINGLE;
-		if (join.predicate) {
-			look_at(*join.predicate);
-		}
-		for (const auto &condition : join.conditions) {
-			look_at(condition.GetLHS());
-			look_at(condition.GetRHS());
-		}
-		break;
-	}
-	case PhysicalOperatorType::CROSS_PRODUCT:
-	case PhysicalOperatorType::UNION:
-		break;
-	default:
-		return;
-	}
-	if (counts_rows) {
-		return;
-	}
-	for (auto &child : input.children) {
-		SkipRepeats(child, drops_rows, can_fail);
-	}
+void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
+                                        bool drops_rows, bool can_fail) {
+  StackDepth::Check();
+  bool counts_rows = false;
+  const auto look_at = [&](const Expression& expression) {
+    counts_rows |= expression.IsVolatile();
+    can_fail |= CanFail(expression);
+  };
+  switch (input.type) {
+    case PhysicalOperatorType::TABLE_SCAN: {
+      auto& scan = input.Cast<PhysicalTableScan>();
+      drops_rows = drops_rows || scan.dynamic_filters;
+      if (scan.table_filters) {
+        for (const auto& entry : *scan.table_filters) {
+          const auto& filter = *ExpressionFilter::GetExpressionFilter(
+                                  entry.Filter(), "SkipRepeats")
+                                  .expr;
+          drops_rows |= ExpressionFilter::ContainsInternalFunction(
+            filter, DynamicFilterScalarFun::NAME);
+          can_fail |= filter.CanThrow();
+        }
+      }
+      scan.repeats_matter = drops_rows && can_fail;
+      return;
+    }
+    case PhysicalOperatorType::PROJECTION:
+      absl::c_for_each(input.Cast<PhysicalProjection>().select_list,
+                       [&](const auto& expression) { look_at(*expression); });
+      break;
+    case PhysicalOperatorType::FILTER:
+      look_at(*input.Cast<PhysicalFilter>().expression);
+      break;
+    case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
+      look_at(*input.Cast<PhysicalBlockwiseNLJoin>().condition);
+      break;
+    case PhysicalOperatorType::HASH_JOIN:
+    case PhysicalOperatorType::NESTED_LOOP_JOIN:
+    case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
+    case PhysicalOperatorType::IE_JOIN: {
+      const auto& join = input.Cast<PhysicalComparisonJoin>();
+      counts_rows = join.join_type == JoinType::SINGLE;
+      if (join.predicate) {
+        look_at(*join.predicate);
+      }
+      for (const auto& condition : join.conditions) {
+        look_at(condition.GetLHS());
+        look_at(condition.GetRHS());
+      }
+      break;
+    }
+    case PhysicalOperatorType::CROSS_PRODUCT:
+    case PhysicalOperatorType::UNION:
+      break;
+    default:
+      return;
+  }
+  if (counts_rows) {
+    return;
+  }
+  for (auto& child : input.children) {
+    SkipRepeats(child, drops_rows, can_fail);
+  }
 }
 
-void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &input,
-                                        const std::vector<std::unique_ptr<Expression>> &aggregates) {
-	if (absl::c_all_of(aggregates, [](const std::unique_ptr<Expression> &expression) {
-		    const auto &aggregate = expression->Cast<BoundAggregateExpression>();
-		    const auto &function = aggregate.Function();
-		    return aggregate.IsDistinct() ||
-		           (function.GetDistinctDependent() == AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
-		            function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-	    })) {
-		SkipRepeats(input);
-	}
+void PhysicalPlanGenerator::SkipRepeats(
+  PhysicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  if (absl::c_all_of(
+        aggregates, [](const std::unique_ptr<Expression>& expression) {
+          const auto& aggregate = expression->Cast<BoundAggregateExpression>();
+          const auto& function = aggregate.Function();
+          return aggregate.IsDistinct() ||
+                 (function.GetDistinctDependent() ==
+                    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
+                  function.GetOrderDependent() ==
+                    AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+        })) {
+    SkipRepeats(input);
+  }
 }
 
-void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &left, PhysicalOperator &right, const LogicalJoin &join) {
-	if (join.HasOwnVolatileExpressions()) {
-		return;
-	}
-	switch (join.join_type) {
-	case JoinType::SEMI:
-	case JoinType::ANTI:
-	case JoinType::MARK:
-		SkipRepeats(right);
-		break;
-	case JoinType::RIGHT_SEMI:
-	case JoinType::RIGHT_ANTI:
-		SkipRepeats(left);
-		break;
-	default:
-		break;
-	}
+void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& left,
+                                        PhysicalOperator& right,
+                                        const LogicalJoin& join) {
+  if (join.HasOwnVolatileExpressions()) {
+    return;
+  }
+  switch (join.join_type) {
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+    case JoinType::MARK:
+      SkipRepeats(right);
+      break;
+    case JoinType::RIGHT_SEMI:
+    case JoinType::RIGHT_ANTI:
+      SkipRepeats(left);
+      break;
+    default:
+      break;
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

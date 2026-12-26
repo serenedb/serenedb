@@ -358,9 +358,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | bit_length    | Yes           |         |
 | length        | Yes           |         |
 | octet_length  | Yes           |         |
-| overlay       | No            |         |
-| position      | No            |         |
-| substring     | No            |         |
+| overlay       | Yes           |         |
+| position      | Yes           |         |
+| substring     | Yes           |         |
 | get_bit       | Yes           |         |
 | set_bit       | Yes           |         |
 

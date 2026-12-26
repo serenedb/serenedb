@@ -1,0 +1,96 @@
+# position, substring, overlay of bit strings, and the value that set_bit takes
+query
+SELECT position(B'01' IN B'1011') AS found, position(B'11' IN B'0000') AS missing, position(B'' IN B'1011') AS empty, position(B'1' IN B'') AS nowhere, position(B'10110' IN B'1011') AS longer, position(NULL::varbit IN B'1011') AS unknown;
+----
+found	missing	empty	nowhere	longer	unknown
+2	0	1	0	0	NULL
+
+
+query
+SELECT substring(B'101101' FROM 2 FOR 3) AS a, substring(B'101101' FROM 2) AS b, substring(B'101101' FROM -1 FOR 4) AS c, substring(B'101101' FROM 5 FOR 10) AS d, substring(B'101101' FROM 0) AS e, substring(B'101101', 3, 2) AS f;
+----
+a	b	c	d	e	f
+011	01101	10	01	101101	11
+
+
+query
+SELECT length(substring(B'101101' FROM 9 FOR 1)) AS behind, length(substring(B'101101' FROM -5 FOR 2)) AS before, length(substring(B'101101' FROM 2 FOR 0)) AS none, length(substring(B'' FROM 1 FOR 3)) AS empty, substring(B'101101' FROM 2 FOR 2147483647) AS rest, substring(NULL::varbit FROM 1 FOR 1) AS unknown;
+----
+behind	before	none	empty	rest	unknown
+0	0	0	0	01101	NULL
+
+
+statement error (22011)
+SELECT substring(B'101101' FROM 2 FOR -1);
+
+
+query
+SELECT overlay(B'010101' PLACING B'11' FROM 2 FOR 3) AS a, overlay(B'010101' PLACING B'11' FROM 2) AS b, overlay(B'010101' PLACING B'11' FROM 20 FOR 3) AS c, overlay(B'010101' PLACING B'11' FROM 3 FOR 0) AS d, overlay(B'010101' PLACING B'' FROM 2 FOR 4) AS e, overlay(B'010101' PLACING B'11' FROM 4 FOR -2) AS f;
+----
+a	b	c	d	e	f
+01101	011101	01010111	01110101	01	0101110101
+
+
+statement error
+SELECT overlay(B'010101' PLACING B'11' FROM 0 FOR 3);
+----
+db error: ERROR: negative substring length not allowed
+
+
+# every offset of every byte, in rows and as constants
+query
+SELECT count(*) AS n, bool_and(substring(b FROM s FOR l)::text = substring(b::text FROM s FOR l)) AS slices, bool_and(overlay(b PLACING r FROM s FOR l)::text = overlay(b::text PLACING r::text FROM s FOR l)) AS overlays, bool_and(position(r IN b) = position(r::text IN b::text)) AS positions
+FROM (VALUES (B'10110011100011110000111110000011111100000011111110000000'::varbit), (B'1'), (B'0110100110010110100101100110100110010110011010010110100110010110101')) t(b),
+     (VALUES (B'1'::varbit), (B'0011100'), (B'111100001111000011110')) u(r),
+     generate_series(1, 40) s, generate_series(0, 40) l;
+----
+n	slices	overlays	positions
+14760	t	t	t
+
+
+query
+SELECT set_bit(B'0000', 1, 1) AS bits, set_bit('\x00'::bytea, 1, 1) AS bytes;
+----
+bits	bytes
+0100	\x02
+
+
+statement error (22023)
+SELECT set_bit(B'000', 0, 2);
+
+
+statement error
+SELECT set_bit('\x00'::bytea, 0, 2);
+----
+db error: ERROR: new bit must be 0 or 1
+
+
+statement error (22023)
+SELECT set_bit('\x00'::bytea, 0, -1);
+
+
+statement error (2202E)
+SELECT set_bit('\x00'::bytea, 9, 5);
+
+
+# untyped arguments are still texts
+query
+SELECT substring('101101', 2, 3) AS a, overlay('010101' PLACING '11' FROM 2 FOR 3) AS b, position('01' IN '1011') AS c, pg_typeof(substring('101101', 2, 3)) AS d;
+----
+a	b	c	d
+011	01101	2	text
+
+
+statement ok
+PREPARE bsf AS SELECT substring($1, 2, 3) AS a, overlay($2 PLACING $3 FROM 2) AS b, position($4 IN $5) AS c;
+
+
+query
+EXECUTE bsf('abcdef', 'abcdef', 'XY', 'cd', 'abcdef');
+----
+a	b	c
+bcd	aXYdef	3
+
+
+statement ok
+DEALLOCATE bsf;

@@ -301,6 +301,27 @@ void Bit::ExtendBitString(const bitstring_t &input, idx_t bit_length, bitstring_
 	Bit::Finalize(result);
 }
 
+void Bit::CopyBits(const bitstring_t &source, idx_t from, idx_t count, bitstring_t &target, idx_t to) {
+	D_ASSERT(from + count <= BitLength(source) && to + count <= BitLength(target));
+	const auto input = const_data_ptr_cast(source.GetData()) + 1;
+	const auto output = data_ptr_cast(target.GetDataWriteable()) + 1;
+	auto read = from + GetBitPadding(source);
+	auto write = to + GetBitPadding(target);
+	while (count > 0) {
+		const auto room = 8 - write % 8;
+		const auto ready = 8 - read % 8;
+		const auto size = std::min({count, ready, room});
+		const auto mask = (0xFFU >> (8 - size)) << (room - size);
+		const auto bits = (static_cast<uint32_t>(input[read / 8]) >> (ready - size)) << (room - size);
+		auto &byte = output[write / 8];
+		byte = static_cast<uint8_t>((byte & ~mask) | (bits & mask));
+		read += size;
+		write += size;
+		count -= size;
+	}
+	Bit::Finalize(target);
+}
+
 bool Bit::ValidateInputBitString(const string_t &input, std::string *error_message) {
 	const char *data = input.GetData();
 	auto len = input.GetSize();

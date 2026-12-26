@@ -79,6 +79,7 @@ public:
 	DUCKDB_API static void ExtendBitString(const bitstring_t &input, idx_t bit_length, bitstring_t &result);
 	DUCKDB_API static void SetEmptyBitString(bitstring_t &target, string_t &input);
 	DUCKDB_API static void SetEmptyBitString(bitstring_t &target, idx_t len);
+	DUCKDB_API static void CopyBits(const bitstring_t &source, idx_t from, idx_t count, bitstring_t &target, idx_t to);
 	DUCKDB_API static idx_t ComputeBitstringLen(idx_t len);
 	DUCKDB_API static bool ValidateInputBitString(const string_t &input, std::string *error_message);
 

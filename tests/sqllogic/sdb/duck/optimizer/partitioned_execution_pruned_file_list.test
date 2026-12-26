@@ -1,0 +1,33 @@
+# The ranges that a large window is split into read the files that the filter on the file name left.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+COPY (SELECT (i // 102400 * 102400)::INT AS i FROM range(5000000) t(i)) TO '${__TEST_DIR__}/pruned_ranges_1.parquet' (ROW_GROUP_SIZE 102400);
+
+
+statement ok
+COPY (SELECT (i // 20 * 102400)::INT AS i FROM range(980) t(i)) TO '${__TEST_DIR__}/pruned_ranges_2.parquet';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(r) FROM (SELECT row_number() OVER (PARTITION BY i) AS r FROM read_parquet('${__TEST_DIR__}/pruned_ranges_*.parquet', filename = true) WHERE filename LIKE '%ranges_1%');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+  PROJECTION (est=5000000) Projections: r
+    UNION
+      WINDOW (est=3993600) Projections: row_number() OVER (PARTITION BY i)
+        READ_PARQUET (est=3993600) Function: READ_PARQUET; Projections: i; Column Filter: (i < 3993600); File Filters: (filename ~~ '%ranges_1%'); Scanning Files: 1/1
+      WINDOW (est=1006400) Projections: row_number() OVER (PARTITION BY i)
+        READ_PARQUET (est=1006400) Function: READ_PARQUET; Projections: i; Column Filter: (i >= 3993600); File Filters: (filename ~~ '%ranges_1%'); Scanning Files: 1/1
+
+
+query
+SELECT max(r) FROM (SELECT row_number() OVER (PARTITION BY i) AS r FROM read_parquet('${__TEST_DIR__}/pruned_ranges_*.parquet', filename = true) WHERE filename LIKE '%ranges_1%');
+----
+max
+102400

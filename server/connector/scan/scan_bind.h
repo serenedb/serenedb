@@ -258,6 +258,8 @@ struct RelationSpec {
 
 struct ValueCountSpec {
   bool active = false;
+  duckdb::idx_t limit = 0;
+  uint64_t minimum = 0;
 };
 
 struct ScanBindData final : duckdb::FunctionData {

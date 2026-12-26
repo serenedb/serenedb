@@ -14,6 +14,7 @@ add_library_unity(
   column_binding_resolver.cpp
   expression_executor.cpp
   expression_executor_state.cpp
+  frequent_values.cpp
   group_pruning.cpp
   group_top_n_table.cpp
   grouping_set_table.cpp

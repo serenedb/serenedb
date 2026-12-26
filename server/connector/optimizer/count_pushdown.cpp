@@ -20,12 +20,20 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <iresearch/execution/group_pruning.hpp>
 #include <iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp>
 #include <iresearch/function/aggregate/distributive_function_utils.hpp>
 #include <iresearch/function/aggregate/distributive_functions.hpp>
+#include <iresearch/function/scalar/compressed_materialization_utils.hpp>
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
@@ -71,7 +79,47 @@ bool ReadsOneText(duckdb::LogicalGet& get) {
          bind->relation.Stores(bind->columns.ids[column.GetPrimaryIndex()]);
 }
 
-void CountInScan(duckdb::LogicalAggregate& aggregate) {
+bool OneToOne(const duckdb::Expression& group) {
+  const auto* input = duckdb::CMUtils::GetWrappedInput(group).get();
+  return (input ? *input : group).GetExpressionType() ==
+         duckdb::ExpressionType::BOUND_COLUMN_REF;
+}
+
+uint64_t LeastCount(duckdb::LogicalOperator& having,
+                    duckdb::TableIndex counts) {
+  constexpr duckdb::PrunedValue kCount{duckdb::PrunedAmount::COUNT,
+                                       duckdb::PhysicalType::INT64};
+  const PlanIndex index{having};
+  int64_t least = 0;
+  for (const auto& expr : having.expressions) {
+    if (!duckdb::BoundComparisonExpression::IsComparison(*expr)) {
+      continue;
+    }
+    const auto& comparison = expr->Cast<duckdb::BoundFunctionExpression>();
+    auto type = duckdb::ExpressionType::INVALID;
+    const auto constant =
+      duckdb::ExpressionFilter::TryGetColumnConstantComparison(comparison,
+                                                               type);
+    if (!constant || constant->GetValue().IsNull()) {
+      continue;
+    }
+    const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
+    const auto& column =
+      &left == constant.get()
+        ? duckdb::BoundComparisonExpression::Right(comparison)
+        : left;
+    const auto source =
+      index.Walk(column.Cast<duckdb::BoundColumnRefExpression>().Binding());
+    if (!source.stop_expr && source.binding.table_index == counts) {
+      least =
+        std::max(least, kCount.Minimum(type, constant->GetValue()).value_or(0));
+    }
+  }
+  return static_cast<uint64_t>(least);
+}
+
+void CountInScan(duckdb::LogicalAggregate& aggregate,
+                 duckdb::LogicalOperator& having) {
   if (aggregate.expressions.empty() || aggregate.group_limit.limit.IsValid() ||
       aggregate.group_limit.filter ||
       !duckdb::GroupedAggregateData::CanLimitGroups(
@@ -83,10 +131,15 @@ void CountInScan(duckdb::LogicalAggregate& aggregate) {
   }
   auto* source = aggregate.children[0].get();
   auto anchor = duckdb::TableIndex{};
+  bool one_to_one =
+    aggregate.groups.size() == 1 && OneToOne(*aggregate.groups[0]);
   if (source->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
     if (AnyVolatile(source->expressions)) {
       return;
     }
+    one_to_one = one_to_one && absl::c_all_of(source->expressions, [](auto& e) {
+                   return OneToOne(*e);
+                 });
     anchor = source->Cast<duckdb::LogicalProjection>().table_index;
     source = source->children[0].get();
   }
@@ -102,7 +155,11 @@ void CountInScan(duckdb::LogicalAggregate& aggregate) {
   const auto type = duckdb::LogicalType::BIGINT;
   const auto column =
     scan.Append(connector::kValueCountId, type, connector::kValueCountName);
-  scan.Bind().value_counts.active = true;
+  scan.Bind().value_counts = {
+    .active = true,
+    .limit = one_to_one ? aggregate.group_limit.ranked : 0,
+    .minimum = one_to_one ? LeastCount(having, aggregate.aggregate_index) : 0,
+  };
   const auto count = index.Expose(
     source == aggregate.children[0].get() ? get.table_index : anchor, scan,
     column.get_column, connector::kValueCountName, type);
@@ -119,8 +176,15 @@ void CountInScan(duckdb::LogicalAggregate& aggregate) {
 }  // namespace sdb::optimizer
 
 void duckdb::PushdownCounts(duckdb::LogicalOperator& plan) {
-  if (plan.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    sdb::optimizer::CountInScan(plan.Cast<LogicalAggregate>());
+  auto* below = &plan;
+  if (plan.type == LogicalOperatorType::LOGICAL_FILTER) {
+    below = plan.children[0].get();
+    if (below->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+      below = below->children[0].get();
+    }
+  }
+  if (below->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+    sdb::optimizer::CountInScan(below->Cast<LogicalAggregate>(), plan);
   }
   for (auto& child : plan.children) {
     PushdownCounts(*child);

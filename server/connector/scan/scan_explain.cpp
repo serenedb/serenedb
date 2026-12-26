@@ -478,7 +478,12 @@ void ScanBindData::AppendSummary(
                  *req.having_filter, name_of, type_of, key_of)));
   }
   if (value_counts.active) {
-    out.insert("Value Counts", "all");
+    out.insert("Value Counts",
+               value_counts.limit != 0
+                 ? absl::StrCat("top ", value_counts.limit)
+               : value_counts.minimum > 1
+                 ? absl::StrCat("at least ", value_counts.minimum)
+                 : "all");
   }
   if (vector && !vector_is_range) {
     const auto col_id = vector->field_id;

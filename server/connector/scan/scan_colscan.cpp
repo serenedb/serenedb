@@ -177,9 +177,17 @@ bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
   return true;
 }
 
-void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
+void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
+  if (g.value_cut) {
+    const auto added = EmitValueCut(input, g, l, output);
+    if (added != 0 || input.async_result.GetResultType() !=
+                        duckdb::AsyncResultType::IMPLICIT) {
+      output.SetChildCardinality(added);
+      return;
+    }
+  }
   for (;;) {
     if (l.has_unit) {
       const auto added = g.CountsValues() ? EmitValueCounts(g, l, output)

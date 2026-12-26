@@ -1,0 +1,437 @@
+control substitution on
+
+statement ok
+CREATE TABLE tv (id INTEGER PRIMARY KEY, g INTEGER,
+                 fsst TEXT USING COMPRESSION dict_fsst,
+                 fsst12 TEXT USING COMPRESSION dict_fsst12,
+                 fsst_plus TEXT USING COMPRESSION dict_fsst_plus,
+                 onpair TEXT USING COMPRESSION dict_onpair,
+                 lz4 TEXT USING COMPRESSION dict_lz4,
+                 zstd TEXT USING COMPRESSION dict_zstd)
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+statement ok
+INSERT INTO tv SELECT i, i % 7, v, v, v, v, v, v
+FROM (SELECT i, CASE WHEN i % 11 = 0 THEN NULL
+                     WHEN i % 13 = 0 THEN ''
+                     WHEN i % 5 = 0 THEN 'a value that comes often, number ' || (i % 35)
+                     WHEN i % 7 = 0 THEN 'a long value ' || repeat(md5((i % 91)::VARCHAR), i % 91 % 9)
+                     WHEN i % 3 = 0 THEN 'top ' || floor(sqrt(i * 7919 % 10007))
+                     ELSE 'a value that is rare, number ' || (i * 7919 % 20011) END AS v
+      FROM range(80000) t(i));
+
+statement ok
+VACUUM (FLUSH_TABLE) tv;
+
+statement ok
+SET disabled_optimizers = 'partial_aggregate_pushdown';
+
+statement ok
+CREATE TEMP TABLE tv_ranked AS
+SELECT q, v, n, row_number() OVER (PARTITION BY q ORDER BY n DESC, v) AS r
+FROM (SELECT 'all' AS q, fsst AS v, count(*) AS n FROM tv GROUP BY fsst
+      UNION ALL SELECT 'not empty', fsst, count(*) FROM tv WHERE fsst <> '' GROUP BY fsst
+      UNION ALL SELECT 'other', fsst, count(*) FROM tv WHERE g = 3 GROUP BY fsst
+      UNION ALL SELECT 'few', fsst, count(*) FROM tv WHERE id % 997 = 5 GROUP BY fsst
+      UNION ALL SELECT 'uneven', fsst, count(*) FROM tv WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY fsst
+      UNION ALL SELECT 'sparse', fsst, count(*) FROM tv WHERE id % 33 = 5 GROUP BY fsst
+      UNION ALL SELECT 'sparse at first', fsst, count(*) FROM tv WHERE id % 33 = 5 OR id > 70000 GROUP BY fsst
+      UNION ALL SELECT 'few at first', fsst, count(*) FROM tv WHERE id BETWEEN 100 AND 130 OR id > 3000 GROUP BY fsst
+      UNION ALL SELECT 'like', fsst, count(*) FROM tv WHERE fsst LIKE 't%' GROUP BY fsst
+      UNION ALL SELECT 'not like', fsst, count(*) FROM tv WHERE fsst NOT LIKE '%9%' GROUP BY fsst
+      UNION ALL SELECT 'equal', fsst, count(*) FROM tv WHERE fsst = 'a value that comes often, number 15' GROUP BY fsst
+      UNION ALL SELECT 'in', fsst, count(*) FROM tv WHERE fsst IN ('', 'top 93', 'top 96', 'missing') GROUP BY fsst) e;
+
+statement ok
+RESET disabled_optimizers;
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach column fsst fsst12 fsst_plus onpair lz4 zstd
+
+foreach limit 1 5 10 40 300 20000
+
+statement ok
+CREATE OR REPLACE TEMP TABLE tv_got AS
+(SELECT 'all' AS q, ${column} AS v, count(*) AS n FROM tv GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'not empty', ${column} AS v, count(*) AS n FROM tv WHERE ${column} <> '' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'other', ${column} AS v, count(*) AS n FROM tv WHERE g = 3 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few', ${column} AS v, count(*) AS n FROM tv WHERE id % 997 = 5 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'uneven', ${column} AS v, count(*) AS n FROM tv WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'sparse', ${column} AS v, count(*) AS n FROM tv WHERE id % 33 = 5 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'sparse at first', ${column} AS v, count(*) AS n FROM tv WHERE id % 33 = 5 OR id > 70000 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few at first', ${column} AS v, count(*) AS n FROM tv WHERE id BETWEEN 100 AND 130 OR id > 3000 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'like', ${column} AS v, count(*) AS n FROM tv WHERE ${column} LIKE 't%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'not like', ${column} AS v, count(*) AS n FROM tv WHERE ${column} NOT LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'equal', ${column} AS v, count(*) AS n FROM tv WHERE ${column} = 'a value that comes often, number 15' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'in', ${column} AS v, count(*) AS n FROM tv WHERE ${column} IN ('', 'top 93', 'top 96', 'missing') GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit});
+
+query
+SELECT count(*) AS differ
+FROM ((TABLE tv_got EXCEPT ALL SELECT q, v, n FROM tv_ranked WHERE r <= ${limit})
+      UNION ALL (SELECT q, v, n FROM tv_ranked WHERE r <= ${limit} EXCEPT ALL TABLE tv_got)) d;
+----
+differ
+0
+
+endloop
+
+foreach least 1 20 700
+
+query
+SELECT count(*) AS differ
+FROM ((SELECT ${column} AS v, count(*) AS n FROM tv GROUP BY ${column} HAVING count(*) > ${least}
+       EXCEPT ALL SELECT v, n FROM tv_ranked WHERE q = 'all' AND n > ${least})
+      UNION ALL (SELECT v, n FROM tv_ranked WHERE q = 'all' AND n > ${least}
+                 EXCEPT ALL SELECT ${column}, count(*) FROM tv GROUP BY ${column} HAVING count(*) > ${least})) d;
+----
+differ
+0
+
+endloop
+
+endloop
+
+endloop
+
+statement ok
+RESET threads;
+
+query
+SELECT fsst, count(*) AS n FROM tv GROUP BY fsst ORDER BY n DESC, fsst LIMIT 4 OFFSET 2;
+----
+fsst	n
+a value that comes often, number 15	1919
+a value that comes often, number 5	1919
+a value that comes often, number 0	1918
+a value that comes often, number 10	1918
+
+query
+SELECT fsst, count(*) AS n FROM tv GROUP BY fsst HAVING count(*) < 100 ORDER BY n DESC, fsst LIMIT 4;
+----
+fsst	n
+top 32	97
+top 31	96
+top 30	91
+top 28	88
+
+query
+SELECT fsst, count(*) AS n FROM tv GROUP BY fsst HAVING count(*) > 1000 AND fsst > 'a v' ORDER BY n DESC, fsst LIMIT 4;
+----
+fsst	n
+a value that comes often, number 15	1919
+a value that comes often, number 5	1919
+a value that comes often, number 0	1918
+a value that comes often, number 10	1918
+
+query
+SELECT fsst, count(*) AS n FROM tv GROUP BY fsst HAVING length(fsst) > 100 ORDER BY n DESC, fsst LIMIT 4;
+----
+fsst	n
+a long value 3c59dc048e8850243be8079a5c74d0793c59dc048e8850243be8079a5c74d0793c59dc048e8850243be8079a5c74d079	640
+a long value 8f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea2543	640
+a long value aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56	640
+a long value 1c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b18	639
+
+query
+SELECT fsst, count(*) AS n FROM tv WHERE fsst LIKE 'top%' GROUP BY fsst ORDER BY n, fsst DESC LIMIT 4;
+----
+fsst	n
+top 0	2
+top 1	4
+top 2	8
+top 100	10
+
+query
+SELECT left(fsst, 9) AS start, count(*) AS n FROM tv GROUP BY start ORDER BY n DESC, start LIMIT 4;
+----
+start	n
+a value t	44117
+a long va	7672
+NULL	7273
+(empty)	5594
+
+query
+SELECT count(*) AS n, count(*) + 1 AS more, fsst FROM tv GROUP BY fsst ORDER BY n DESC, fsst LIMIT 3;
+----
+n	more	fsst
+7273	7274	NULL
+5594	5595	(empty)
+1919	1920	a value that comes often, number 15
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) AS n FROM tv GROUP BY fsst ORDER BY n DESC LIMIT 4 OFFSET 2;
+----
+QUERY PLAN
+TOP_N (est=4) Top: 4; Offset: 2; Order By: n DESC
+  HASH_GROUP_BY (est=50569) Groups: #0; Aggregates: count_star(#1); Group Limit: 6
+    IRESEARCH_SCAN (est=80000) Table: tv; Value Counts: top 6; Projections: fsst, sdb_value_count
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) AS n FROM tv WHERE fsst <> '' GROUP BY fsst HAVING count(*) > 700;
+----
+QUERY PLAN
+FILTER (est=2022) Expression: (count_star() > 700)
+  HASH_GROUP_BY (est=10113) Groups: #0; Aggregates: count_star(#1); Having: count_star(#1) > 700
+    IRESEARCH_SCAN (est=16000) Table: tv; Value Counts: at least 701; Projections: fsst, sdb_value_count; Column Filter: (fsst != '')
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) AS n FROM tv GROUP BY fsst HAVING count(*) >= 700 ORDER BY n DESC LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: n DESC
+  FILTER (est=10113) Expression: (count_star() >= 700)
+    HASH_GROUP_BY (est=50569) Groups: #0; Aggregates: count_star(#1); Having: count_star(#1) >= 700
+      IRESEARCH_SCAN (est=80000) Table: tv; Value Counts: at least 700; Projections: fsst, sdb_value_count
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) AS n FROM tv GROUP BY fsst HAVING count(*) < 100 ORDER BY n DESC LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: n DESC
+  FILTER (est=10113) Expression: (count_star() < 100)
+    HASH_GROUP_BY (est=50569) Groups: #0; Aggregates: count_star(#1)
+      IRESEARCH_SCAN (est=80000) Table: tv; Value Counts: all; Projections: fsst, sdb_value_count
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) AS n FROM tv GROUP BY fsst ORDER BY n LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: n ASC
+  HASH_GROUP_BY (est=50569) Groups: #0; Aggregates: count_star(#1); Group Limit: 3
+    IRESEARCH_SCAN (est=80000) Table: tv; Value Counts: all; Projections: fsst, sdb_value_count
+
+query
+EXPLAIN (FORMAT compact) SELECT upper(fsst) AS u, count(*) AS n FROM tv GROUP BY u ORDER BY n DESC LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: n DESC
+  HASH_GROUP_BY (est=40000) Groups: #0; Aggregates: count_star(#1); Group Limit: 3
+    PROJECTION (est=80000) Projections: u, sdb_value_count
+      IRESEARCH_SCAN (est=80000) Table: tv; Value Counts: all; Projections: fsst, sdb_value_count
+
+statement ok
+CREATE TABLE tv_mixed (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO tv_mixed
+SELECT i, CASE WHEN i % 3 = 0 THEN 'often ' || (i % 21) ELSE 'rare ' || (i * 7919 % 10007) END
+FROM range(118784) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_mixed;
+
+statement ok
+INSERT INTO tv_mixed SELECT i, 'only once ' || md5(i::VARCHAR) FROM range(118784, 122880) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_mixed;
+
+statement ok
+INSERT INTO tv_mixed SELECT i, 'the same in a whole block' FROM range(122880, 126976) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_mixed;
+
+statement ok
+INSERT INTO tv_mixed SELECT i, NULL FROM range(126976, 131072) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_mixed;
+
+query
+SELECT string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('tv_mixed') WHERE column_name = 'v' AND segment_type <> 'VALIDITY';
+----
+compression
+Constant,DICT_FSST,FSST
+
+query
+SELECT v, count(*) AS n FROM tv_mixed GROUP BY v ORDER BY n DESC, v LIMIT 12;
+----
+v	n
+often 0	5657
+often 3	5657
+often 6	5657
+often 12	5656
+often 15	5656
+often 18	5656
+often 9	5656
+the same in a whole block	4096
+NULL	4096
+rare 0	8
+rare 10	8
+rare 100	8
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, max(n) AS most FROM (SELECT v, count(*) AS n FROM tv_mixed GROUP BY v) t;
+----
+groups	rows	most
+14112	131072	5657
+
+query
+SELECT v, count(*) AS n FROM tv_mixed GROUP BY v HAVING count(*) > 2000 ORDER BY v;
+----
+v	n
+often 0	5657
+often 12	5656
+often 15	5656
+often 18	5656
+often 3	5657
+often 6	5657
+often 9	5656
+the same in a whole block	4096
+NULL	4096
+
+statement ok
+DELETE FROM tv_mixed WHERE id % 21 = 3 OR id BETWEEN 122880 AND 125000;
+
+statement ok
+UPDATE tv_mixed SET v = 'updated' WHERE id % 40 = 1;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO tv_mixed SELECT i, CASE WHEN i % 2 = 0 THEN 'often 18' ELSE 'new ' || (i % 5) END FROM range(140000, 146000) t(i);
+
+query
+SELECT v, count(*) AS n FROM tv_mixed GROUP BY v ORDER BY n DESC, v LIMIT 12;
+----
+v	n
+often 18	8514
+often 0	5516
+often 15	5515
+often 6	5515
+often 9	5515
+often 12	5514
+NULL	3804
+updated	3070
+the same in a whole block	1834
+new 0	600
+new 1	600
+new 2	600
+
+query
+SELECT v, count(*) AS n FROM tv_mixed WHERE id % 5 <> 0 GROUP BY v HAVING count(*) >= 500 ORDER BY v;
+----
+v	n
+new 1	600
+new 2	600
+new 3	600
+new 4	600
+often 0	4384
+often 12	4383
+often 15	4383
+often 18	6783
+often 6	4384
+often 9	4384
+the same in a whole block	1457
+updated	3070
+NULL	3024
+
+statement ok
+COMMIT;
+
+statement ok
+CREATE TABLE tv_once (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO tv_once SELECT i, CASE WHEN i % 100 = 0 THEN 'often' WHEN i % 100 = 1 THEN 'second' ELSE md5(i::VARCHAR) END
+FROM range(40960) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_once;
+
+query
+SELECT v, count(*) AS n FROM tv_once GROUP BY v ORDER BY n DESC, v LIMIT 3;
+----
+v	n
+often	410
+second	410
+00003e3b9e5336685200ae85d21b4f5e	1
+
+query
+SELECT v, count(*) AS n FROM tv_once WHERE id < 0 GROUP BY v ORDER BY n DESC, v LIMIT 3;
+----
+v	n
+
+statement ok
+CREATE TABLE tv_empty (v TEXT);
+
+query
+SELECT v, count(*) AS n FROM tv_empty GROUP BY v ORDER BY n DESC, v LIMIT 3;
+----
+v	n
+
+statement ok
+CREATE TABLE tv_small (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+INSERT INTO tv_small SELECT i, 'value ' || (i * 7 % (i % 40 + 1)) FROM range(5000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_small;
+
+query
+SELECT v, count(*) AS n FROM tv_small GROUP BY v ORDER BY n DESC, v LIMIT 3;
+----
+v	n
+value 1	772
+value 3	529
+value 0	413
+
+query
+SELECT a.v, a.n, b.different
+FROM (SELECT fsst AS v, count(*) AS n FROM tv WHERE fsst <> '' GROUP BY fsst ORDER BY n DESC, v LIMIT 3) a,
+     (SELECT count(DISTINCT fsst) AS different FROM tv WHERE fsst <> '') b
+ORDER BY a.n DESC, a.v;
+----
+v	n	different
+a value that comes often, number 15	1919	18677
+a value that comes often, number 5	1919	18677
+a value that comes often, number 0	1918	18677
+
+query
+SELECT a.v, a.n, b.n AS all_rows, c.last
+FROM (SELECT fsst AS v, count(*) AS n FROM tv WHERE fsst <> '' GROUP BY fsst ORDER BY n DESC, v LIMIT 3) a
+JOIN (SELECT fsst AS v, count(*) AS n FROM tv WHERE fsst <> '' GROUP BY fsst) b ON a.v = b.v
+JOIN (SELECT fsst AS v, max(id) AS last FROM tv WHERE fsst <> '' GROUP BY fsst) c ON a.v = c.v
+ORDER BY a.n DESC, a.v;
+----
+v	n	all_rows	last
+a value that comes often, number 15	1919	1919	79990
+a value that comes often, number 5	1919	1919	79980
+a value that comes often, number 0	1918	1918	79975
+
+query
+WITH texts AS MATERIALIZED (SELECT fsst AS v FROM tv WHERE fsst LIKE 'top%')
+SELECT 'counted' AS q, v, count(*) AS n FROM texts GROUP BY v HAVING count(*) > 250
+UNION ALL SELECT 'rows', min(v), count(*) FROM texts
+UNION ALL (SELECT 'scan', fsst, count(*) AS n FROM tv WHERE fsst LIKE 'top%' GROUP BY fsst ORDER BY n DESC, fsst LIMIT 2)
+ORDER BY q, n DESC, v;
+----
+q	v	n
+counted	top 93	310
+counted	top 96	310
+counted	top 99	308
+counted	top 98	297
+counted	top 97	290
+counted	top 86	289
+counted	top 95	289
+counted	top 92	283
+counted	top 90	281
+counted	top 94	281
+counted	top 91	279
+counted	top 88	274
+counted	top 89	273
+counted	top 82	269
+counted	top 85	260
+counted	top 83	258
+counted	top 80	251
+rows	top 0	15344
+scan	top 93	310
+scan	top 96	310

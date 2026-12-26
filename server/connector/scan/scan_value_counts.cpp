@@ -18,10 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/execution/frequent_values.hpp>
 #include <iresearch/formats/column/codecs/dictionary_block.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/filter_selection.hpp>
@@ -31,8 +35,11 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <memory>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include "connector/full_scanner.h"
@@ -92,9 +99,9 @@ irs::codecs::DictionaryBlock& OpenDictionary(const ScanGlobalState& g,
 bool FewRows(const ValueCounter& c, duckdb::idx_t rows) noexcept {
   const auto kept = c.kept.size() + rows;
   const auto vectors = c.kept_vectors + 1;
-  return rows <= irs::codecs::kSparseRows ||
-         (kept <= irs::codecs::kSparseRows * vectors &&
-          rows * vectors <= 2 * kept);
+  return !c.joined && (rows <= irs::codecs::kSparseRows ||
+                       (kept <= irs::codecs::kSparseRows * vectors &&
+                        rows * vectors <= 2 * kept));
 }
 
 bool KeptEnough(const ValueCounter& c) noexcept {
@@ -126,6 +133,7 @@ void NextBlock(ScanGlobalState& g, ColScanLocalState& l,
   }
   const auto row = l.doc_cursor;
   const auto window = column->Locate(row);
+  c.block_id = window.block;
   c.block_begin = window.begin;
   l.doc_end = std::min<uint64_t>(window.end, c.unit_end);
   c.counts_block = CountsBlock(*column, window.block);
@@ -232,14 +240,200 @@ void Keep(const ScanGlobalState& g, ValueCounter& c,
 
 duckdb::idx_t EmitKept(const ScanGlobalState& g, ValueCounter& c,
                        duckdb::DataChunk& output) {
+  if (const auto nulls = std::exchange(c.nulls, 0)) {
+    const auto one = duckdb::count_t(1);
+    Keep(
+      g, c, duckdb::Vector{duckdb::Value{Values(g, output).GetType()}, one},
+      duckdb::Vector{duckdb::Value::BIGINT(static_cast<int64_t>(nulls)), one},
+      1);
+  }
   duckdb::DataChunk kept;
   kept.Move(c.kept);
   c.kept_vectors = 0;
   if (kept.size() != 0) {
+    SDB_IF_FAILURE("top_values_kept_rows_fail") {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    }
     Values(g, output).Reference(kept.data[0]);
     Counts(g, output).Reference(kept.data[1]);
   }
   return kept.size();
+}
+
+constexpr uint64_t SourceOf(uint32_t seg, size_t block) noexcept {
+  return uint64_t{seg} << 32 | block;
+}
+
+irs::codecs::DictionaryBlock& OpenSource(const ScanGlobalState& g,
+                                         ValueCounter& c, uint64_t source) {
+  const auto seg = static_cast<uint32_t>(source >> 32);
+  c.block =
+    &OpenDictionary(g, c, seg,
+                    CountedColumn(g.reader[seg], g)
+                      ->DataBlockFirstRow(static_cast<uint32_t>(source)));
+  return *c.block;
+}
+
+void AddValues(const ScanGlobalState& g, ColScanLocalState& l,
+               const duckdb::Vector& values, duckdb::idx_t count,
+               auto&& rows_of) {
+  auto& frequent = *g.value_cut->values;
+  auto& worker = frequent.GetWorker(l.worker);
+  duckdb::UnifiedVectorFormat format;
+  values.ToUnifiedFormat(format);
+  const auto* data =
+    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    const auto at = format.sel->get_index(i);
+    if (format.validity.RowIsValid(at)) {
+      frequent.Add(worker, data[at], rows_of(i));
+    } else {
+      l.counter.nulls += rows_of(i);
+    }
+  }
+}
+
+void AddPicked(const ScanGlobalState& g, ColScanLocalState& l,
+               const auto& counts) {
+  auto& c = l.counter;
+  auto& picked = g.value_cut->values->GetWorker(l.worker).entries;
+  for (size_t done = 0; done != picked.size();) {
+    const auto count =
+      std::min<size_t>(picked.size() - done, STANDARD_VECTOR_SIZE);
+    auto* entries = picked.data() + done;
+    auto& values = Picked(g, c);
+    c.block->ReadEntries(duckdb::SelectionVector{entries, count}, count,
+                         values);
+    AddValues(g, l, values, count,
+              [&](size_t i) { return counts[entries[i]]; });
+    done += count;
+  }
+}
+
+void Join(const ScanGlobalState& g, ColScanLocalState& l) {
+  auto& c = l.counter;
+  auto& cut = *g.value_cut;
+  if (std::exchange(c.joined, true)) {
+    return;
+  }
+  cut.joins.store(true, std::memory_order_relaxed);
+  duckdb::DataChunk kept;
+  kept.Move(c.kept);
+  c.kept_vectors = 0;
+  if (kept.size() != 0) {
+    const auto* counts = duckdb::FlatVector::GetData<int64_t>(kept.data[1]);
+    uint64_t rows = 0;
+    AddValues(g, l, kept.data[0], kept.size(), [&](size_t i) {
+      rows += counts[i];
+      return counts[i];
+    });
+    cut.values->AddMissed(rows);
+  }
+}
+
+void AddRows(const ScanGlobalState& g, ColScanLocalState& l,
+             duckdb::DataChunk& rows, duckdb::idx_t count) {
+  auto& c = l.counter;
+  const auto& values = Values(g, rows);
+  const auto& counts = Counts(g, rows);
+  const auto each = RowsPerValue(counts);
+  if (FewRows(c, count * each)) {
+    Keep(g, c, values, counts, count);
+    auto& frequent = *g.value_cut->values;
+    frequent.Miss(count * each);
+    if (KeptEnough(c)) {
+      frequent.GiveUp();
+    }
+    return;
+  }
+  Join(g, l);
+  AddValues(g, l, values, count, [&](size_t) { return each; });
+}
+
+StageShare CountUnits(duckdb::TableFunctionInput& input, ScanGlobalState& g,
+                      ColScanLocalState& l, duckdb::DataChunk& scratch) {
+  static constexpr uint32_t kCounted = uint32_t{1} << 31;
+  auto& cut = *g.value_cut;
+  auto& c = l.counter;
+  if (cut.counting.fetch_add(1, std::memory_order_acq_rel) >= kCounted) {
+    return StageShare::None;
+  }
+  auto& frequent = *cut.values;
+  auto& worker = frequent.GetWorker(l.worker);
+  bool leaves = false;
+  while (!leaves && frequent.HasRoom(worker) &&
+         (l.has_unit || NextColUnit(g, l))) {
+    g.client_context->InterruptCheck();
+    if (cut.joins.load(std::memory_order_relaxed)) {
+      Join(g, l);
+    }
+    if (const auto rows = CountNext(g, l, scratch)) {
+      AddRows(g, l, scratch, rows);
+      scratch.Reset();
+    } else if (c.block) {
+      Join(g, l);
+      c.nulls += std::exchange(c.counts[0], 0);
+      frequent.AddBlock(worker, SourceOf(l.unit.seg, c.block_id), c.counts);
+      AddPicked(g, l, c.counts);
+    } else {
+      FinishUnit(g, l);
+    }
+    leaves = LeavesStage(input, cut.counted);
+  }
+  g.units.Finished(std::exchange(l.finished, 0));
+  auto counting = cut.counting.fetch_sub(1, std::memory_order_acq_rel) - 1;
+  const bool last = counting == 0 &&
+                    (g.units.Done() || !frequent.HasRoom(worker)) &&
+                    cut.counting.compare_exchange_strong(
+                      counting, kCounted, std::memory_order_acq_rel);
+  return last                  ? StageShare::Last
+         : c.joined && !leaves ? StageShare::Some
+                               : StageShare::None;
+}
+
+duckdb::idx_t EmitCut(ScanGlobalState& g, ColScanLocalState& l,
+                      duckdb::DataChunk& output) {
+  auto& cut = *g.value_cut;
+  auto& c = l.counter;
+  for (;;) {
+    if (const auto kept = EmitEntries(g, c, output)) {
+      return kept;
+    }
+    if (c.emits && cut.emitted.barrier.Arrive(cut.parts)) {
+      cut.values.reset();
+    }
+    const auto part = cut.emitted.next.fetch_add(1, std::memory_order_relaxed);
+    c.emits = part < cut.parts;
+    if (!c.emits) {
+      return 0;
+    }
+    if (part < cut.rests) {
+      const auto& block = cut.values->blocks[part];
+      irs::codecs::ListEntries<uint8_t>(
+        block.counts, 1, static_cast<uint8_t>(block.added - 1), c.entries);
+      c.next = 0;
+      if (!c.entries.empty()) {
+        c.counts.assign(block.counts.begin(), block.counts.end());
+        OpenSource(g, c, block.source);
+      }
+      continue;
+    }
+    const auto values = std::span{cut.values->candidates}.subspan(
+      size_t{part - cut.rests} * STANDARD_VECTOR_SIZE);
+    const auto count = std::min<size_t>(values.size(), STANDARD_VECTOR_SIZE);
+    auto* texts =
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(Values(g, output));
+    auto* counts =
+      duckdb::FlatVector::GetDataMutable<int64_t>(Counts(g, output));
+    for (size_t i = 0; i != count; ++i) {
+      texts[i] = values[i]->value;
+      counts[i] =
+        static_cast<int64_t>(values[i]->count.load(std::memory_order_relaxed));
+    }
+    if (count != 0) {
+      return count;
+    }
+  }
 }
 
 }  // namespace
@@ -286,6 +480,108 @@ duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
       return rows;
     }
   }
+}
+
+void InitValueCut(ScanGlobalState& g, duckdb::ClientContext& context) {
+  const auto& spec = g.Bind().value_counts;
+  if (spec.limit == 0 && spec.minimum <= 1) {
+    return;
+  }
+  uint64_t rows = 0;
+  uint64_t plain_rows = 0;
+  uint64_t values = 0;
+  for (const auto& segment : g.reader) {
+    rows += segment.Docs();
+    const auto* column = CountedColumn(segment, g);
+    if (!column || column->DataBlocks().empty()) {
+      plain_rows += segment.Docs();
+      continue;
+    }
+    const auto& blocks = column->DataBlocks();
+    for (size_t block = 0; block != blocks.size(); ++block) {
+      const auto block_rows = blocks[block].tuple_count;
+      plain_rows += CountsBlock(*column, block) ? 0 : block_rows;
+      values += std::min<uint64_t>(2 * spec.limit, block_rows);
+    }
+  }
+  if (plain_rows * 8 > rows) {
+    return;
+  }
+  g.value_cut = std::make_unique<ValueCut>();
+  g.value_cut->values.emplace(context, spec.limit, spec.minimum, values,
+                              g.workers);
+}
+
+duckdb::idx_t EmitValueCut(duckdb::TableFunctionInput& input,
+                           ScanGlobalState& g, ColScanLocalState& l,
+                           duckdb::DataChunk& output) {
+  auto& cut = *g.value_cut;
+  auto& c = l.counter;
+  const auto pass_on = [&](uint32_t rests) {
+    cut.rests = rests;
+    cut.parts = rests + 1 +
+                static_cast<uint32_t>(cut.values->candidates.size() /
+                                      STANDARD_VECTOR_SIZE);
+  };
+  const auto fail = [&](uint32_t i) {
+    if (i + 1 == cut.blocks) {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    }
+  };
+  const auto finish_count = [&] {
+    SDB_IF_FAILURE("top_values_cut_fails") {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    }
+    cut.cuts = cut.values->Cut();
+    cut.blocks = static_cast<uint32_t>(cut.values->blocks.size());
+    pass_on(cut.blocks);
+  };
+  const bool counted = RunStage(
+    input, cut.counted, [&] { return CountUnits(input, g, l, output); },
+    finish_count);
+  if (input.async_result.GetResultType() != duckdb::AsyncResultType::IMPLICIT) {
+    return 0;
+  }
+  c.joined = false;
+  if (const auto kept = EmitKept(g, c, output); kept != 0 || !counted) {
+    return kept;
+  }
+  const auto add = [&](uint32_t i) {
+    SDB_IF_FAILURE("top_values_last_add_fails") { fail(i); }
+    auto& frequent = *cut.values;
+    auto& worker = frequent.GetWorker(l.worker);
+    if (!frequent.HasRoom(worker)) {
+      return;
+    }
+    auto& block = frequent.blocks[i];
+    frequent.PickFrequent(worker, block);
+    if (!worker.entries.empty()) {
+      OpenSource(g, c, block.source);
+      AddPicked(g, l, block.counts);
+    }
+  };
+  const auto finish_add = [&] {
+    cut.finds = cut.values->FindCandidates();
+    pass_on(cut.finds ? 0 : cut.blocks);
+  };
+  if (cut.cuts && !RunStage(input, g, cut.added, cut.blocks, add, finish_add)) {
+    return 0;
+  }
+  const auto find = [&](uint32_t i) {
+    SDB_IF_FAILURE("top_values_last_search_fails") { fail(i); }
+    auto& frequent = *cut.values;
+    const auto& block = frequent.blocks[i];
+    if (block.added > 1) {
+      c.found.resize(frequent.candidates.size());
+      OpenSource(g, c, block.source)
+        .FindEntries(frequent.candidate_values, c.found.data());
+      frequent.AddFound(block, c.found.data());
+    }
+  };
+  if (cut.finds && !RunStage(input, g, cut.found, cut.blocks, find, [] {})) {
+    return 0;
+  }
+  return EmitCut(g, l, output);
 }
 
 }  // namespace sdb::connector

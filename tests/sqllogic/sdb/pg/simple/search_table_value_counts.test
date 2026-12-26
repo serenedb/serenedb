@@ -379,10 +379,27 @@ c0	134
 c10	134
 
 query
+EXPLAIN (FORMAT compact) SELECT c, count(*) AS n FROM vt GROUP BY c HAVING count(*) > 133;
+----
+QUERY PLAN
+FILTER (est=5056) Expression: (count_star() > 133)
+  PROJECTION (est=25284) Projections: __internal_decompress_string(#0), #1
+    HASH_GROUP_BY (est=25284) Groups: #0; Aggregates: count_star(#1); Having: count_star(#1) > 133
+      PROJECTION (est=40000) Projections: __internal_compress_string_ubigint(c), sdb_value_count
+        IRESEARCH_SCAN (est=40000) Table: vt; Value Counts: at least 134; Projections: c, sdb_value_count
+
+query
 SELECT count(*) AS groups, sum(n) AS rows FROM (SELECT c, count(*) AS n FROM vt GROUP BY c HAVING 133 < count(*)) t;
 ----
 groups	rows
 100	13400
+
+query
+SELECT json_serialize_plan('SELECT c, count(*) AS n FROM vt GROUP BY c HAVING count(*) > 133', optimize := true)::VARCHAR
+       LIKE '%"most_frequent":0,"least_count":134%' AS written;
+----
+written
+t
 
 query
 EXPLAIN (FORMAT compact) SELECT c, count(*) AS n FROM vt WHERE rowid < 700 GROUP BY c;

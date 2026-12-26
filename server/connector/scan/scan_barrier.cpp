@@ -52,10 +52,14 @@ void ScanBarrier::Release(duckdb::TableFunctionInput& input) {
 
 void ScanBarrier::Abandon() noexcept { Finish(State::Failed); }
 
+bool ScanBarrier::CanPark(const duckdb::TableFunctionInput& input) noexcept {
+  return input.blockable && input.interrupt_state &&
+         input.results_execution_mode ==
+           duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR;
+}
+
 bool ScanBarrier::Park(duckdb::TableFunctionInput& input) {
-  if (!input.blockable || !input.interrupt_state ||
-      input.results_execution_mode !=
-        duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR) {
+  if (!CanPark(input)) {
     return false;
   }
   absl::MutexLock guard{input.blockable->lock};

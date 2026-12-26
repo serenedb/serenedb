@@ -22,6 +22,7 @@
 
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/queries/posting_heads.hpp>
@@ -69,45 +70,94 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
   return *g.queries[seg_idx];
 }
 
+bool LeavesStage(duckdb::TableFunctionInput& input, ScanStage& stage) {
+  if (stage.waiting != 0 || !ScanBarrier::CanPark(input) ||
+      (!duckdb::TaskScheduler::ShouldYield() &&
+       !SDB_FAILURE_ARMED("scan_stage_yields"))) {
+    return false;
+  }
+  stage.parks = true;
+  if (stage.waiting != 0) {
+    return false;
+  }
+  input.async_result = duckdb::AsyncResultType::HAVE_MORE_OUTPUT;
+  return true;
+}
+
+bool RunStage(duckdb::TableFunctionInput& input, ScanStage& stage,
+              absl::FunctionRef<StageShare()> work,
+              absl::FunctionRef<void()> finish) {
+  auto& barrier = stage.barrier;
+  if (!barrier.Released()) {
+    absl::Cleanup abandon = [&barrier] { barrier.Abandon(); };
+    const auto share = work();
+    if (share == StageShare::Last) {
+      finish();
+      barrier.Release(input);
+    }
+    std::move(abandon).Cancel();
+    if (share == StageShare::None) {
+      return false;
+    }
+    ++stage.waiting;
+    if (!stage.parks || !ScanBarrier::CanPark(input)) {
+      barrier.Wait();
+    } else if (--stage.waiting; barrier.Park(input)) {
+      return false;
+    }
+  }
+  return barrier.Passed();
+}
+
+bool RunStage(duckdb::TableFunctionInput& input, const ScanGlobalState& g,
+              ScanStage& stage, uint32_t total,
+              absl::FunctionRef<void(uint32_t)> run,
+              absl::FunctionRef<void()> finish) {
+  const auto work = [&] {
+    for (;;) {
+      const auto i = stage.next.fetch_add(1, std::memory_order_relaxed);
+      if (i >= total) {
+        return StageShare::Some;
+      }
+      g.client_context->InterruptCheck();
+      run(i);
+      if (stage.barrier.Arrive(total)) {
+        return StageShare::Last;
+      }
+      if (LeavesStage(input, stage)) {
+        return StageShare::None;
+      }
+    }
+  };
+  return RunStage(input, stage, work, finish);
+}
+
 bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
                      ScanLocalState& l) {
   if (!g.stats_stage) {
     return true;
   }
-  if (!g.stats_barrier.Released()) {
-    absl::Cleanup abandon = [&g] { g.stats_barrier.Abandon(); };
-    for (;;) {
-      const auto seg = g.prepare_next.fetch_add(1, std::memory_order_relaxed);
-      if (seg >= g.total_segments) {
-        break;
-      }
-      EnsureSegmentQuery(g, &l, seg);
-      SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
-        if (seg + 1 == g.total_segments) {
-          THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-        }
-      }
-      if (g.stats_barrier.Arrive()) {
-        if (g.collector) {
-          const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
-          g.collector->Finish();
-          if (g.profile) {
-            g.profile->AddStats(ElapsedTicks(start));
-          }
-          if (g.ScanExplain()) {
-            g.filter->ExplainStats(g.collector->Get(), g.explain_stats);
-          }
-        }
-        g.stats_barrier.Release(input);
+  const auto segments = static_cast<uint32_t>(g.total_segments);
+  const auto prepare = [&](uint32_t seg) {
+    EnsureSegmentQuery(g, &l, seg);
+    SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
+      if (seg + 1 == segments) {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
       }
     }
-    std::move(abandon).Cancel();
-    if (g.stats_barrier.Park(input)) {
-      return false;
+  };
+  return RunStage(input, g, g.stats, segments, prepare, [&] {
+    if (g.collector) {
+      const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
+      g.collector->Finish();
+      if (g.profile) {
+        g.profile->AddStats(ElapsedTicks(start));
+      }
+      if (g.ScanExplain()) {
+        g.filter->ExplainStats(g.collector->Get(), g.explain_stats);
+      }
     }
-    g.stats_barrier.Wait();
-  }
-  return !g.stats_barrier.Failed();
+  });
 }
 
 }  // namespace sdb::connector

@@ -333,22 +333,25 @@ public:
 			}
 			const auto column = hint->column;
 			const bool known = column != DConstants::INVALID_INDEX;
-			if (ABSL_PREDICT_FALSE(known ? duplicate_error && found[column] == hint->strength : unknown_error)) {
-				if constexpr (RETRY_ON_PENDING) {
-					return JsonFieldsEnd::RETRY;
+			if (!known || ABSL_PREDICT_FALSE(found[column] != 0)) {
+				if (ABSL_PREDICT_FALSE(known ? duplicate_error && found[column] == hint->strength : unknown_error)) {
+					if constexpr (RETRY_ON_PENDING) {
+						return JsonFieldsEnd::RETRY;
+					}
+					NoteError(known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN, *hint, escaped, pending,
+					          pending_key);
 				}
-				NoteError(known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN, *hint, escaped, pending,
-				          pending_key);
-			}
-			if (!known || found[column] >= hint->strength) {
-				if (!skip(field)) {
-					return JsonFieldsEnd::STOPPED;
+				if (!known || found[column] >= hint->strength) {
+					if (!skip(field)) {
+						return JsonFieldsEnd::STOPPED;
+					}
+					continue;
 				}
-				continue;
+				if (found[column] == JsonKeyMap::FOLDED) {
+					return JsonFieldsEnd::TWO_SPELLINGS;
+				}
 			}
-			if (ABSL_PREDICT_FALSE(std::exchange(found[column], hint->strength) == JsonKeyMap::FOLDED)) {
-				return JsonFieldsEnd::TWO_SPELLINGS;
-			}
+			found[column] = hint->strength;
 			if (!take(column, field)) {
 				return JsonFieldsEnd::STOPPED;
 			}

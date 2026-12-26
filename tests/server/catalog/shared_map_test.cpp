@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/shared_map.h"
+#include "catalog/shared_map.hpp"
 
 namespace sdb::catalog {
 namespace {

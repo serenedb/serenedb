@@ -20,7 +20,7 @@
 
 #include <iresearch/pg/types/mapping.hpp>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {

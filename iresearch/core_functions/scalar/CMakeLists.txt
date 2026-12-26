@@ -14,6 +14,4 @@ add_subdirectory(string)
 add_subdirectory(struct)
 add_subdirectory(union)
 
-set(CORE_FUNCTION_FILES
-    ${CORE_FUNCTION_FILES}
-    PARENT_SCOPE)
+set(CORE_FUNCTION_FILES ${CORE_FUNCTION_FILES} PARENT_SCOPE)

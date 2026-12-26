@@ -22,8 +22,8 @@
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 
-#include "connector/functions/search.h"
-#include "connector/functions/ts_query_codec.h"
+#include "connector/functions/search.hpp"
+#include "connector/functions/ts_query_codec.hpp"
 #include "gtest/gtest.h"
 
 namespace {

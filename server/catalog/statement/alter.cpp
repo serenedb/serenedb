@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/alter.h"
+#include "catalog/statement/alter.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -29,11 +29,11 @@
 #include <memory>
 #include <utility>
 
-#include "catalog/names.h"
-#include "catalog/print.h"
-#include "catalog/rights.h"
-#include "catalog/source.h"
-#include "catalog/statement/describe.h"
+#include "catalog/names.hpp"
+#include "catalog/print.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/describe.hpp"
 
 namespace sdb::catalog {
 namespace {

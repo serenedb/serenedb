@@ -54,8 +54,8 @@
 #include <tuple>
 #include <vector>
 
-#include "../../search_test_utils.h"
-#include "connector/column_id.h"
+#include "../../search_test_utils.hpp"
+#include "connector/column_id.hpp"
 #include "connector/search_sink_writer.hpp"
 #include "gtest/gtest.h"
 #include "hook_file_system.hpp"

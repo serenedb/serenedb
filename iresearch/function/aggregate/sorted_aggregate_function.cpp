@@ -635,12 +635,9 @@ struct SortedAggregateFunction {
       std::max<idx_t>(inner_states.size(), count * state_size));
     Vector inner_pointers(LogicalType::POINTER,
                           std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
-    auto* const pointers =
-      FlatVector::GetDataMutable<data_ptr_t>(inner_pointers);
-    for (idx_t i = 0; i < count; ++i) {
-      pointers[i] = inner_states.data() + i * state_size;
-    }
-    AggregateStateInput state_input(inner, inner_bind);
+    SetStateAddresses(inner_pointers, inner_states.data(), state_size, count);
+    const auto* const pointers =
+      FlatVector::GetData<data_ptr_t>(inner_pointers);
 
     std::vector<const LinkedList*> groups;
     groups.reserve(count);
@@ -659,13 +656,10 @@ struct SortedAggregateFunction {
         is_large ? next.first(1) : finalize_state.Buffer(next);
       const auto batch = buffered.size();
       FlatVector::SetSize(inner_pointers, count_t(batch));
-      callbacks.GetStateInitCallback()(state_input, pointers, batch);
-      absl::Cleanup destroy = [&, destructor =
-                                    callbacks.GetStateDestructorCallback()] {
+      const AggregateStates live_states(inner, inner_bind, inner_pointers,
+                                        batch, finalize_input_data.allocator);
+      const absl::Cleanup flatten = [&] {
         inner_pointers.SetVectorType(VectorType::FLAT_VECTOR);
-        if (destructor) {
-          destructor(inner_pointers, inner_input, batch);
-        }
       };
       if (is_large) {
         UpdateLargeGroup(finalize_state, inner_input, *groups[begin], bytes,

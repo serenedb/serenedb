@@ -11,14 +11,16 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
 struct WindowAggregateStates {
   WindowAggregateStates(ClientContext& client, const AggregateObject& aggr);
-  ~WindowAggregateStates() { Destroy(); }
 
   //! The number of states
   idx_t GetCount() const { return states.size() / state_size; }
@@ -47,6 +49,7 @@ struct WindowAggregateStates {
   irs::ScratchVector<data_t> states;
   //! Reused result state container for the window functions
   std::unique_ptr<Vector> statef;
+  std::optional<AggregateStates> live_states;
 };
 
 }  // namespace duckdb

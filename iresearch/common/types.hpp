@@ -733,6 +733,9 @@ struct ArrayType {
   static LogicalType ConvertDimensionsToList(const LogicalType& type);
 };
 
+//! The child type of a LIST or ARRAY
+const LogicalType& ListOrArrayChildType(const LogicalType& type);
+
 struct AnyType {
   static LogicalType GetTargetType(const LogicalType& type);
   static idx_t GetCastScore(const LogicalType& type);

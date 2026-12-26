@@ -486,7 +486,7 @@ Expression:
     - OtherOperatorExpression
     - InfixOtherOperatorExpression
     - CustomPrefixExpression
-    - BitwiseExpression
+    - QualifiedPrefixExpression
     - TildeExpression
     - AdditiveExpression
     - MultiplicativeExpression
@@ -498,6 +498,7 @@ Expression:
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
+    - PrefixedQualifiedExpression
     - ConstantLiteral
     - Parameter
     - AnonymousParameter
@@ -1313,7 +1314,6 @@ String:
     - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
-    - BitOperator
     - Term
     - ZoneSign
     - Factor
@@ -1322,7 +1322,6 @@ String:
     - MinusPrefixOperator
     - PlusPrefixOperator
     - TildePrefixOperator
-    - DoubleNotPrefixOperator
     - QuestionMarkPrefixOperator
     - Framing
     - RowsFraming
@@ -1340,6 +1339,7 @@ String:
     - RollupKeyword
     - OperatorLiteral
     - CustomPrefixOperator
+    - QualifiedPrefixOperator
     - VacuumOption
     - OptAnalyze
     - OptFull
@@ -1754,7 +1754,6 @@ MethodArguments:
 BinaryExpressionTail:
   type: "BinaryExpressionTail"
   rules:
-    - BitwiseExpressionTail
     - MultiplicativeExpressionTail
     - ExponentiationExpressionTail
 
@@ -2048,7 +2047,6 @@ collapsible_rules:
   - BetweenInLikeExpression
   - OtherOperatorExpression
   - InfixOtherOperatorExpression
-  - BitwiseExpression
   - TildeExpression
   - AdditiveExpression
   - MultiplicativeExpression

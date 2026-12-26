@@ -6,55 +6,46 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <bit>
+#include <optional>
 
 namespace duckdb {
 
 namespace {
 
-struct ExtractVersionUuidOperator {
-	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		char uuid[36]; // Intentionally no initialize.
-		BaseUUID::ToString(input, uuid);
-		// UUIDv4 and UUIDv7 stores version as the 15-th uint8_t.
-		return uuid[14] - '0';
-	}
-};
-
-struct ExtractTimestampUuidOperator {
-	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		// Validate whether the given UUID is v7.
-		const uint8_t version = (static_cast<uint8_t>((input.upper) >> 8) & 0xf0) >> 4;
-		if (version != 7) {
-			throw InvalidInputException("Given UUID is with version %u, not version 7.", version);
-		}
-
-		// UUID v7 begins with a 48 bit big-endian Unix Epoch timestamp with millisecond granularity.
-		int64_t upper = input.upper;
-		// flip the top byte
-		upper ^= std::numeric_limits<int64_t>::min();
-		int64_t unix_ts_milli = upper;
-		unix_ts_milli = unix_ts_milli >> 16;
-
-		static constexpr int64_t kMilliToMicro = 1000;
-		const int64_t unix_ts_ms = kMilliToMicro * unix_ts_milli;
-		return timestamp_t {unix_ts_ms};
-	}
-};
-
-template <typename INPUT, typename OP>
-void ExtractVersionFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	D_ASSERT(args.ColumnCount() == 1);
-	const auto &input = args.data[0];
-	UnaryExecutor::Execute<INPUT, uint32_t, OP>(input, result);
+uint64_t UpperBits(hugeint_t uuid) {
+	return static_cast<uint64_t>(uuid.upper) ^ (uint64_t {1} << 63);
 }
 
-template <typename INPUT, typename OP>
-void ExtractTimestampFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	D_ASSERT(args.ColumnCount() == 1);
-	const auto &input = args.data[0];
-	UnaryExecutor::Execute<INPUT, timestamp_t, OP>(input, result);
+std::optional<uint32_t> VersionOf(hugeint_t uuid) {
+	const bool standard = uuid.lower >> 62 == 0b10;
+	return standard ? std::optional(static_cast<uint32_t>(UpperBits(uuid) >> 12 & 0xF)) : std::nullopt;
+}
+
+std::optional<timestamp_t> TimestampOf(hugeint_t uuid) {
+	const auto bits = UpperBits(uuid);
+	switch (VersionOf(uuid).value_or(0)) {
+	case 1: {
+		constexpr int64_t gregorian_to_unix_epoch = 141427 * Interval::SECS_PER_DAY * Interval::MICROS_PER_SEC;
+		const auto ticks = (bits & 0xFFF) << 48 | (bits >> 16 & 0xFFFF) << 32 | bits >> 32;
+		return timestamp_t {static_cast<int64_t>(ticks / 10) - gregorian_to_unix_epoch};
+	}
+	case 7:
+		return timestamp_t {static_cast<int64_t>(bits >> 16) * Interval::MICROS_PER_MSEC};
+	default:
+		return std::nullopt;
+	}
+}
+
+void ExtractVersionFunction(DataChunk &args, ExpressionState &, Vector &result) {
+	UnaryExecutor::Execute<hugeint_t, uint32_t>(args.data[0], result, VersionOf);
+}
+
+void ExtractTimestampFunction(DataChunk &args, ExpressionState &, Vector &result) {
+	UnaryExecutor::Execute<hugeint_t, timestamp_t>(args.data[0], result, TimestampOf);
 }
 
 struct RandomLocalState : public FunctionLocalState {
@@ -73,6 +64,38 @@ void RandomFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto result_data = FlatVector::Writer<double>(result, args.size());
 	for (idx_t i = 0; i < args.size(); i++) {
 		result_data.WriteValue(lstate.random_engine.NextRandom());
+	}
+}
+
+template <class T>
+T RandomBetween(RandomEngine &engine, T min, T max) {
+	if (min > max) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("lower bound must be less than or equal to upper bound"));
+	}
+	const auto range = static_cast<uint64_t>(max) - static_cast<uint64_t>(min);
+	const auto mask = ~uint64_t {0} >> std::countl_zero(range | 1);
+	uint64_t offset;
+	do {
+		offset = engine.NextRandomInteger64() & mask;
+	} while (offset > range);
+	return static_cast<T>(static_cast<uint64_t>(min) + offset);
+}
+
+template <class T>
+void RandomBetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &engine = ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>().random_engine;
+	const auto mins = args.data[0].Values<T>();
+	const auto maxs = args.data[1].Values<T>();
+	auto rows = FlatVector::Writer<T>(result, args.size());
+	for (idx_t row = 0; row < args.size(); row++) {
+		const auto min = mins[row];
+		const auto max = maxs[row];
+		if (min.IsValid() && max.IsValid()) {
+			rows.WriteValue(RandomBetween(engine, min.GetValue(), max.GetValue()));
+		} else {
+			rows.WriteNull();
+		}
 	}
 }
 
@@ -105,12 +128,43 @@ void GenerateUUIDv7Function(DataChunk &args, ExpressionState &state, Vector &res
 	}
 }
 
+void GenerateShiftedUUIDv7Function(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &engine = ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>().random_engine;
+	const auto shifts = args.data[0].Values<interval_t>();
+	auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
+	for (idx_t row = 0; row < args.size(); row++) {
+		const auto shift = shifts[row];
+		if (!shift.IsValid()) {
+			rows.WriteNull();
+			continue;
+		}
+		const auto shifted = Interval::Add(Timestamp::GetCurrentTimestamp(), shift.GetValue());
+		rows.WriteValue(UUIDv7::GenerateRandomUUID(engine, Timestamp::GetEpochMs(shifted)));
+	}
+}
+
+ScalarFunction VolatileFunction(std::vector<LogicalType> arguments, const LogicalType &type,
+                                scalar_function_t function) {
+	ScalarFunction result(std::move(arguments), type, std::move(function), nullptr, nullptr, RandomInitLocalState);
+	result.SetStability(FunctionStability::VOLATILE);
+	return result;
+}
+
 } // namespace
 
-ScalarFunction RandomFun::GetFunction() {
-	ScalarFunction random("random", {}, LogicalType::DOUBLE, RandomFunction, nullptr, nullptr, RandomInitLocalState);
-	random.SetStability(FunctionStability::VOLATILE);
-	return random;
+ScalarFunctionSet RandomFun::GetFunctions() {
+	ScalarFunctionSet set("random");
+	set.AddFunction(VolatileFunction({}, LogicalType::DOUBLE, RandomFunction));
+	for (const auto &[type, function] : {
+	         std::pair {LogicalType::INTEGER, RandomBetweenFunction<int32_t>},
+	         std::pair {LogicalType::BIGINT, RandomBetweenFunction<int64_t>},
+	     }) {
+		auto between = VolatileFunction({}, type, function);
+		between.GetSignature().AddParameter("min", type).AddParameter("max", type);
+		between.SetFallible();
+		set.AddFunction(std::move(between));
+	}
+	return set;
 }
 
 ScalarFunction UUIDFun::GetFunction() {
@@ -125,26 +179,25 @@ ScalarFunction UUIDv4Fun::GetFunction() {
 	return uuid_v4_function;
 }
 
-ScalarFunction UUIDv7Fun::GetFunction() {
-	ScalarFunction uuid_v7_function({}, LogicalType::UUID, GenerateUUIDv7Function, nullptr, nullptr,
-	                                RandomInitLocalState);
-	// generate a random uuid v7
-	uuid_v7_function.SetStability(FunctionStability::VOLATILE);
-	return uuid_v7_function;
+ScalarFunctionSet UUIDv7Fun::GetFunctions() {
+	ScalarFunctionSet set("uuidv7");
+	set.AddFunction(VolatileFunction({}, LogicalType::UUID, GenerateUUIDv7Function));
+	auto shifted = VolatileFunction({}, LogicalType::UUID, GenerateShiftedUUIDv7Function);
+	shifted.GetSignature().AddParameter("shift", LogicalType::INTERVAL);
+	shifted.SetFallible();
+	set.AddFunction(std::move(shifted));
+	return set;
 }
 
 ScalarFunction UUIDExtractVersionFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::UINTEGER, ExtractVersionFunction<hugeint_t, ExtractVersionUuidOperator>);
+	ScalarFunction function({}, LogicalType::UINTEGER, ExtractVersionFunction);
 	function.GetSignature().AddParameter("uuid", LogicalType::UUID);
 	return function;
 }
 
 ScalarFunction UUIDExtractTimestampFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::TIMESTAMP_TZ,
-	                        ExtractTimestampFunction<hugeint_t, ExtractTimestampUuidOperator>);
+	ScalarFunction function({}, LogicalType::TIMESTAMP_TZ, ExtractTimestampFunction);
 	function.GetSignature().AddParameter("uuid", LogicalType::UUID);
-	// throws if the UUID is not a version 7 UUID
-	function.SetFallible();
 	return function;
 }
 

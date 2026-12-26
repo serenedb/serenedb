@@ -346,7 +346,7 @@ Converts `string` to lower case. Alias: `lcase`.
 
 #### `lpad(string, count, character)`
 
-Pads the `string` with the `character` on the left until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.
+Pads the `string` with the `character` on the left until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters. An empty `character` pads with nothing.
 
 <SqlLogicTest id="reference/sql/functions/text/lpad" />
 
@@ -564,7 +564,7 @@ Extracts the right-most `count` grapheme clusters.
 
 #### `rpad(string, count, character)`
 
-Pads the `string` with the `character` on the right until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.
+Pads the `string` with the `character` on the right until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters. An empty `character` pads with nothing.
 
 <SqlLogicTest id="reference/sql/functions/text/rpad" />
 

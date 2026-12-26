@@ -38,9 +38,6 @@ static string_t PadString(ExpressionState &state, Vector &result, const string_t
 	auto data_str = str.GetData();
 	auto written = PadCountChars(len, data_str, str.GetSize());
 	auto padding_chars = len - written.second;
-	if (padding_chars > 0 && pad.GetSize() == 0) {
-		throw InvalidInputException("Insufficient padding in %s.", name);
-	}
 	auto padding_size = PaddingByteCount(padding_chars, pad);
 	auto result_size = written.first + padding_size;
 	if (result_size > string_t::MAX_STRING_SIZE) {

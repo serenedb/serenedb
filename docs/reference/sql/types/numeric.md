@@ -122,7 +122,7 @@ To generate a UUIDv4 value, use the [`uuid()` function](../functions/utility.md#
 
 ### UUIDv7
 
-To generate a UUIDv7 value, use the [`uuidv7()`](../functions/utility.md#uuidv7) function. To retrieve the timestamp from a UUIDv7 value, use the [`uuid_extract_timestamp` function](../functions/utility.md#uuid_extract_timestampuuidv7):
+To generate a UUIDv7 value, use the [`uuidv7()`](../functions/utility.md#uuidv7shift) function. To retrieve the timestamp from a UUIDv7 value, use the [`uuid_extract_timestamp` function](../functions/utility.md#uuid_extract_timestampuuid):
 
 <SqlLogicTest id="reference/sql/types/numeric/example_002" />
 

@@ -376,7 +376,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
 | regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
 | regexp_split_to_array     | Yes           |                                                     |
-| regexp_split_to_table     | Partial       | The `flags` argument is not supported               |
+| regexp_split_to_table     | Yes           |                          |
 | regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
 
 #### Data Type Formatting
@@ -399,7 +399,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
 | current_date           | Yes           |                          |
 | current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
-| current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
+| current_timestamp      | Yes           |                          |
 | date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
 | date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
@@ -411,7 +411,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
 | localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
-| localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
+| localtimestamp         | Yes           |                          |
 | make_date              | Yes           |                          |
 | make_interval          | Yes           |                          |
 | make_time              | Yes           |                          |

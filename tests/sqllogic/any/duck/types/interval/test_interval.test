@@ -2,12 +2,18 @@ show-column-names false
 
 # description: Test basic interval usage
 
-# FIXME: or this format
+onlyif duckdb
 statement error
 SELECT INTERVAL 'P00-02-00T01:00:01';
 ----
 <REGEX>:.*Could not convert string.*
 
+
+skipif duckdb
+query
+SELECT INTERVAL 'P00-02-00T01:00:01';
+----
+2 mons 01:00:01
 
 query
 SELECT INTERVAL '90' DAY;

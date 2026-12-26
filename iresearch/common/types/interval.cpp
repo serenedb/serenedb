@@ -320,11 +320,13 @@ bool ReadIntervalWords(std::string_view input, interval_t &result, std::string *
 			}
 			name = field;
 			if (!TryGetDatePartSpecifier(name, unit.emplace())) {
-				HandleCastError::AssignError(absl::StrCat("extract specifier \"", name, "\" not recognized"),
-				                             error_message);
-				return false;
+				unit.reset();
 			}
 			continue;
+		}
+		if (!unit && !name.empty()) {
+			HandleCastError::AssignError(absl::StrCat("extract specifier \"", name, "\" not recognized"), error_message);
+			return false;
 		}
 		if (absl::StrContains(field, ':')) {
 			if (found_seconds || !AddIntervalTime(input, field, result, error_message)) {

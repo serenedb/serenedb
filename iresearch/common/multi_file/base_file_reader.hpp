@@ -165,18 +165,6 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
                                    std::optional<ScanSamplingInfo> sampling);
 
   virtual std::string GetReaderType() const = 0;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 //! Parent class of union data - used for the UNION BY NAME. This is effectively
@@ -199,18 +187,6 @@ class BaseUnionData {
   }
   virtual std::unique_ptr<BaseStatistics> GetStatistics(ClientContext& context,
                                                         const Identifier& name);
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 }  // namespace duckdb

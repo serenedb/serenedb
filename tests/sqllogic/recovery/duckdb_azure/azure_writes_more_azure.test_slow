@@ -6,8 +6,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The connections of the concurrent loop use it too.
 statement ok
-CREATE SECRET s1 (
+CREATE PERSISTENT SECRET s1 (
     TYPE azure,
     CONNECTION_STRING '${AZURITE_CONNECTION_STRING}'
 );

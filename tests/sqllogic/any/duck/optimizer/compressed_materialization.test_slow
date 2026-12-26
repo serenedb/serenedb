@@ -12,7 +12,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # these functions live in the catalog, but cannot be called directly
 statement error Compressed materialization functions are for internal use only!
@@ -134,7 +134,7 @@ copy (select hash(range + 1) i, null::varchar j, null::bigint k from range(100,2
 
 # this should lead to a plan where both all-NULL columns (varchar j and bigint k) are compressed
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 # and of course some tpch stuff
 
@@ -142,10 +142,10 @@ statement ok
 call dbgen(sf=0.01)
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY
+SET explain_output = PHYSICAL_ONLY
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # test that we get the same result with and without compressed materialization
 query nosort q0

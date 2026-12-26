@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE die_t(a int);
+
+statement error relation "die_gone" does not exist
+DROP TRIGGER die_tr ON die_gone;
+
+statement ok
+DROP TRIGGER IF EXISTS die_tr ON die_gone;
+
+statement ok
+DROP TRIGGER IF EXISTS die_tr ON die_nosuch.die_gone;
+
+statement ok
+DROP TRIGGER IF EXISTS die_tr ON die_t;
+
+statement error type "die_type" does not exist
+DROP FUNCTION die_f(die_type);
+
+statement ok
+DROP FUNCTION IF EXISTS die_f(die_type);
+
+statement ok
+DROP FUNCTION IF EXISTS die_f(int, die_type[]);
+
+statement ok
+DROP PROCEDURE IF EXISTS die_f(die_type);
+
+statement ok
+CREATE FUNCTION die_f(int) RETURNS int LANGUAGE sql AS 'SELECT 1';
+
+statement ok
+DROP FUNCTION IF EXISTS die_f(die_type);
+
+query
+SELECT die_f(1);
+----
+die_f
+1
+
+statement ok
+DROP FUNCTION IF EXISTS die_f(int);
+
+statement error index "die_gone" does not exist
+DROP INDEX public.die_gone;
+
+statement error view "die_gone" does not exist
+DROP VIEW public.die_gone;
+
+statement error sequence "die_gone" does not exist
+DROP SEQUENCE public.die_gone;
+
+statement error table "die_gone" does not exist
+DROP TABLE public.die_gone;
+
+statement ok
+DROP TABLE die_t;

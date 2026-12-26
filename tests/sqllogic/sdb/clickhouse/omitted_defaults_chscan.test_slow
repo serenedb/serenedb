@@ -20,19 +20,23 @@ CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', '
     a Int32 ALIAS i * 100
   ) ENGINE = MergeTree ORDER BY i');
 
+# The expression of a generated column isn't a default, as for a table of ours.
 query
-SELECT column_name, column_default FROM sdb_columns() WHERE database_name = 'chom' AND table_name = 'omitted' ORDER BY column_index;
+SELECT column_name, column_default, generation_expression
+FROM sdb_columns()
+WHERE database_name = 'chom' AND table_name = 'omitted'
+ORDER BY column_index;
 ----
-column_name	column_default
-i	NULL
-c	42
-e	i + 1
-n	i + 2
-s	'a\\\\b'
-p	NULL
-z	NULL
-m	i * 10
-a	i * 100
+column_name	column_default	generation_expression
+i	NULL	NULL
+c	42	NULL
+e	i + 1	NULL
+n	i + 2	NULL
+s	'a\\\\b'	NULL
+p	NULL	NULL
+z	NULL	NULL
+m	NULL	i * 10
+a	NULL	i * 100
 
 statement count 1
 INSERT INTO chom.default.omitted(i) VALUES (1);

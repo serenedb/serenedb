@@ -8,11 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include <string>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/parquet/thrift_compact_reader.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <cstring>
 #include <string_view>
@@ -73,7 +74,7 @@ public:
 		Varint(EncodingUtil::ZigZagEncode(value));
 	}
 	void Double(double value) {
-		value = BSwapIfBE(value);
+		value = absl::little_endian::FromHost(value);
 		Append(&value, sizeof(value));
 	}
 	void Binary(std::string_view value) {

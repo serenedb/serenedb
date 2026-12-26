@@ -8,7 +8,7 @@ control substitution on
 
 
 statement ok
-CREATE OR REPLACE SECRET azurite_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET azurite_${__DATABASE__} (
   TYPE azure,
   CONNECTION_STRING '${AZURITE_CONNECTION_STRING}',
   SCOPE 'az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_'

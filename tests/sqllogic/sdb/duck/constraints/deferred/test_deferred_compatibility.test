@@ -6,41 +6,36 @@ control comparemode duckdb
 statement ok
 CREATE TABLE parent(i INTEGER PRIMARY KEY DEFERRED, j INTEGER UNIQUE DEFERRED);
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+# serened words these errors as PostgreSQL does
+statement error
 CREATE TABLE child(i INTEGER REFERENCES parent(i));
+----
+db error: ERROR: cannot use a deferrable unique constraint for referenced table "parent"
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+
+statement error
 CREATE TABLE child(i INTEGER REFERENCES parent(j));
+----
+db error: ERROR: cannot use a deferrable unique constraint for referenced table "parent"
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+
+statement error
 CREATE TABLE child(i INTEGER REFERENCES parent);
+----
+db error: ERROR: cannot use a deferrable primary key for referenced table "parent"
 
-# serened takes a DEFERRED key as a conflict target and then ignores it, where DuckDB and PostgreSQL refuse it: https://github.com/serenedb/serenedb/issues/3646
-statement ok
+
+statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (i) DO NOTHING;
 
-# as above: the row goes in, and the key check at the end of the statement fails
-statement error
+statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (j) DO NOTHING;
-----
-db error: ERROR: duplicate key value violates unique constraint "parent_pkey"
-DETAIL: Key (i)=(1) already exists.
 
-
-# as above
-statement error
+statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
 INSERT OR IGNORE INTO parent VALUES (1, 1);
-----
-db error: ERROR: duplicate key value violates unique constraint "parent_pkey"
-DETAIL: Key (i)=(1) already exists.
 
-
-# serened asks for a conflict target first, since parent has two keys
-statement error
+statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
 INSERT OR REPLACE INTO parent VALUES (1, 1);
-----
-db error: ERROR: Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
-
 
 statement ok
 CREATE TABLE mixed(i INTEGER UNIQUE DEFERRED, j INTEGER UNIQUE);
@@ -49,8 +44,7 @@ statement ok
 INSERT INTO mixed VALUES (1, 1);
 
 # without a conflict target, the deferred constraint would be a conflict target
-# serened arbitrates on j alone and skips the row: https://github.com/serenedb/serenedb/issues/3646
-statement ok
+statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
 INSERT INTO mixed VALUES (2, 1) ON CONFLICT DO NOTHING;
 
 statement ok

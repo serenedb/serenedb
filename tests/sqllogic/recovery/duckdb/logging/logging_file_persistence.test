@@ -13,7 +13,7 @@ CALL enable_logging('FileSystem', storage='file', storage_config={'path': '${__T
 
 # Read some data to trigger FileSystem log
 statement ok
-FROM "${TEST_RESOURCES}/duckdb/data/csv/big_number.csv"
+FROM '${TEST_RESOURCES}/duckdb/data/csv/big_number.csv'
 
 statement ok
 CALL disable_logging();

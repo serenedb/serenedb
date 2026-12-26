@@ -748,7 +748,7 @@ SELECT regexp_replace('abcabc', 'b', 'x', 1, 2);
 db error: ERROR: No function matches the given name and argument types 'regexp_replace(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL, INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
 	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR) -> VARCHAR
-	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR, "options" VARCHAR) -> VARCHAR
+	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR, options VARCHAR) -> VARCHAR
 
 
 # DOCS_TEST: regexp_split_to_array
@@ -1063,7 +1063,7 @@ SELECT 1042 ~ '\d+';
 db error: ERROR: No function matches the given name and argument types 'regexp_matches(INTEGER_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
 	regexp_matches(string VARCHAR, regex VARCHAR) -> BOOLEAN
-	regexp_matches(string VARCHAR, regex VARCHAR, "options" VARCHAR) -> BOOLEAN
+	regexp_matches(string VARCHAR, regex VARCHAR, options VARCHAR) -> BOOLEAN
 
 
 query

@@ -14,8 +14,6 @@ public:
 	explicit RepeatMatcher(Matcher &element_p) : Matcher(TYPE), element(element_p) {
 	}
 
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
-
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		element.AddSuggestion(state);
 		return SuggestionType::MANDATORY;
@@ -24,15 +22,12 @@ public:
 	std::string ToString() const override {
 		return absl::StrCat(element.GetName(), "*");
 	}
-	Matcher &GetChildMatcher() {
-		return element;
-	}
 	const Matcher &GetChildMatcher() const {
 		return element;
 	}
 
 private:
-	Matcher &element;
+	const Matcher &element;
 };
 
 } // namespace duckdb

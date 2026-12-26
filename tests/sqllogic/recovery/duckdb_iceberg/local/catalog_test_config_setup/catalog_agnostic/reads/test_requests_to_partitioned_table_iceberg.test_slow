@@ -68,9 +68,6 @@ insert into my_datalake.default_${__DATABASE__}.complicated_partitioned_table va
 (6007,NULL,'C06-04',42);
 
 statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 set enable_logging=true
 
 statement ok

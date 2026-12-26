@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test parallel non order-preserving insert
 
 statement ok
-PRAGMA preserve_insertion_order=false
+SET preserve_insertion_order=false
 
 # serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
 statement count 10000000

@@ -16,7 +16,7 @@ statement ok
 insert into t2 values (1);
 
 statement ok
-pragma explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # make sure there is only one group and unused columns/duplicate groups still
 # works.

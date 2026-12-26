@@ -1,0 +1,86 @@
+control substitution on
+
+# A write may give a generated column only DEFAULT, and leaves it out when it lists no columns itself.
+
+statement ok
+CREATE TABLE gcw_t (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) STORED);
+
+
+statement ok
+INSERT INTO gcw_t VALUES (1, 10, DEFAULT), (2, 20, DEFAULT);
+
+
+statement error
+INSERT INTO gcw_t VALUES (3, 30, 5);
+----
+db error: ERROR: cannot insert a non-DEFAULT value into column "b"
+DETAIL: Column "b" is a generated column.
+
+
+statement count 1
+UPDATE gcw_t SET b = DEFAULT WHERE id = 1;
+
+
+statement count 1
+UPDATE gcw_t SET a = 11, b = DEFAULT WHERE id = 1;
+
+
+statement error
+UPDATE gcw_t SET b = 5;
+----
+db error: ERROR: column "b" can only be updated to DEFAULT
+DETAIL: Column "b" is a generated column.
+
+
+query
+SELECT id, a, b FROM gcw_t ORDER BY id;
+----
+id	a	b
+1	11	22
+2	20	40
+
+
+statement ok
+COPY gcw_t (id, a) TO '${__TEST_DIR__}/gcw_t.csv' WITH (FORMAT csv, HEADER false);
+
+
+statement ok
+DELETE FROM gcw_t;
+
+
+statement ok
+COPY gcw_t FROM '${__TEST_DIR__}/gcw_t.csv' WITH (FORMAT csv, HEADER false);
+
+
+query
+SELECT id, a, b FROM gcw_t ORDER BY id;
+----
+id	a	b
+1	11	22
+2	20	40
+
+
+# The generated column reads the number that the row got, the sequence isn't asked again for it.
+statement ok
+CREATE TABLE gcw_serial (id SERIAL, v INTEGER, twice INTEGER GENERATED ALWAYS AS (id * 2) STORED);
+
+
+statement ok
+INSERT INTO gcw_serial (v) VALUES (1), (2), (3);
+
+
+query
+INSERT INTO gcw_serial (v) VALUES (4) RETURNING id, twice;
+----
+id	twice
+4	8
+
+
+query
+SELECT id, v, twice FROM gcw_serial ORDER BY v;
+----
+id	v	twice
+1	1	2
+2	2	4
+3	3	6
+4	4	8

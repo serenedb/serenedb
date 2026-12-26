@@ -42,6 +42,12 @@ class StackDepth {
     }
   }
 
+  static void CheckLevels(idx_t levels) {
+    if (levels > MAX_LEVELS) [[unlikely]] {
+      Throw();
+    }
+  }
+
   static bool Exceeded() {
 #ifdef ABSL_HAVE_THREAD_SANITIZER
     if (__tsan_testonly_shadow_stack_current_size() > TSAN_MAX_FRAMES) {
@@ -69,6 +75,7 @@ class StackDepth {
   static uintptr_t SmallStackLimit();
 #endif
 
+  static constexpr idx_t MAX_LEVELS = 10000;
   static constexpr uintptr_t UNREAD = std::numeric_limits<uintptr_t>::max();
 #ifdef ABSL_HAVE_THREAD_SANITIZER
   static constexpr uintptr_t TSAN_MAX_FRAMES = 60000;

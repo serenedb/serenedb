@@ -36,6 +36,7 @@
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/common/operator/decimal_cast_operators.hpp>
+#include <iresearch/common/stack_depth.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/cast_helpers.hpp>
@@ -2808,34 +2809,39 @@ bool BinaryNumericArrayShape(std::string_view data, NumericShape& shape,
 
 bool TextNumericArrayShape(std::string_view data, NumericShape& shape,
                            int32_t& depth) {
-  std::string_view body = data;
-  if (!StripWrap(body, '{', '}')) {
-    return false;
-  }
-  int32_t inner = 0;
-  bool ok = true;
   std::string scratch;
-  const bool scanned = duckdb::SplitPostgresArray(
-    body, ',', [&](std::string_view raw, bool group) {
-      if (!ok) {
-        return;
+  int32_t level = 0;
+  duckdb::idx_t begin = 0;
+  duckdb::ForEachSpecial(
+    data, duckdb::MatchAny('{', '}', ',', '"', '\\'), [&](duckdb::idx_t at) {
+      switch (data[at]) {
+        case '"':
+          return duckdb::SkipArrayQuoted(data, at);
+        case '\\':
+          return at + 2;
+        case '{':
+          depth = std::max(depth, ++level);
+          break;
+        case '}':
+          --level;
+          [[fallthrough]];
+        default: {
+          const auto raw =
+            absl::StripAsciiWhitespace(data.substr(begin, at - begin));
+          bool is_null = raw.empty();
+          const auto leaf =
+            is_null ? raw : ResolveArrayLeaf(raw, scratch, is_null);
+          if (!is_null) {
+            NumericShape element;
+            TextNumericShape(leaf, element);
+            Widen(shape, element);
+          }
+        }
       }
-      if (group) {
-        int32_t nested = 0;
-        ok = TextNumericArrayShape(raw, shape, nested);
-        inner = std::max(inner, nested);
-        return;
-      }
-      bool is_null = false;
-      const auto leaf = ResolveArrayLeaf(raw, scratch, is_null);
-      if (!is_null) {
-        NumericShape element;
-        TextNumericShape(leaf, element);
-        Widen(shape, element);
-      }
+      begin = at + 1;
+      return begin;
     });
-  depth = inner + 1;
-  return scanned && ok;
+  return level == 0 && depth > 0;
 }
 
 duckdb::LogicalType ShapeType(const NumericShape& shape,

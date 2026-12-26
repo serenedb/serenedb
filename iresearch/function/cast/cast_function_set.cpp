@@ -17,6 +17,7 @@
 
 #include "catalog/builtin.hpp"
 #include "iresearch/common/extension_type_info.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/cast/cast_statistics.hpp"
@@ -54,6 +55,7 @@ CastFunctionSet& CastFunctionSet::Get() {
 BoundCastInfo CastFunctionSet::GetCastFunction(
   const LogicalType& source, const LogicalType& target,
   GetCastFunctionInput& get_input) {
+  StackDepth::Check();
   if (source == target) {
     BoundCastInfo result(DefaultCasts::NopCast);
     result.SetStatisticsCallback(CastStatistics::Propagate);

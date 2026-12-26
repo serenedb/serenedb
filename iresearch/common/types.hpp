@@ -304,6 +304,7 @@ struct LogicalTypeInfo {
   //! Atomic intrusive ref-count. This comes after the other members to avoid
   //! extra padding.
   mutable std::atomic<uint32_t> ref_count{0};
+  uint32_t nested_levels = 0;
 
  public:
   sdb::catalog::Oid oid = 0;
@@ -317,6 +318,7 @@ struct LogicalTypeInfo {
  protected:
   // copy  constructor (protected)
   LogicalTypeInfo(const LogicalTypeInfo& other);
+  void NestAbove(const LogicalType& child);
 
  public:
   LogicalTypeInfo& operator=(const LogicalTypeInfo& other) = delete;

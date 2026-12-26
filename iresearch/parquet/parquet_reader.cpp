@@ -40,6 +40,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
@@ -1054,6 +1055,7 @@ static bool IsGeometryType(const SchemaElement& s_ele,
 ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   idx_t depth, idx_t max_define, idx_t max_repeat, idx_t& next_schema_idx,
   idx_t& next_file_idx, ClientContext& context) {
+  StackDepth::Check();
   auto file_meta_data = GetFileMetadata();
   D_ASSERT(file_meta_data);
   if (next_schema_idx >= file_meta_data->schema.size()) {

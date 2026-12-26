@@ -32,8 +32,10 @@ namespace duckdb {
 
 std::vector<MetricInfo> AllMetrics() {
   std::vector<MetricInfo> metrics{
-#define DUCKDB_METRIC(METRIC) \
-  {METRIC::Name, METRIC::TypeStr, METRIC::Description, METRIC::Unit}
+#define DUCKDB_METRIC(METRIC)                                        \
+  {                                                                  \
+    METRIC::Name, METRIC::TypeStr, METRIC::Description, METRIC::Unit \
+  }
 #include "iresearch/main/profiler/metrics_manager.gen.inc"
 #undef DUCKDB_METRIC
   };

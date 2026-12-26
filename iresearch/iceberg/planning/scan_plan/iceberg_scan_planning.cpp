@@ -74,14 +74,11 @@ struct PlannedTask {
 
 template<typename... Parts>
 [[noreturn]] void Refuse(const Parts&... parts) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FDW_ERROR),
-    ERR_MSG("the server sent an invalid scan plan: ", parts...));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_ERROR),
+                  ERR_MSG("the server sent an invalid scan plan: ", parts...));
 }
 
-std::string NewKey() {
-  return UUID::ToString(UUID::GenerateRandomUUID());
-}
+std::string NewKey() { return UUID::ToString(UUID::GenerateRandomUUID()); }
 
 void Take(const std::optional<CountMap>& counts,
           irs::containers::NodeHashMap<int32_t, int64_t>& into) {
@@ -129,11 +126,11 @@ Value PartitionValue(const IcebergPartitionSpecField& field,
                      const rest_api_objects::PrimitiveTypeValue& value) {
   if (field.transform.Type() == IcebergTransformType::DAY &&
       value.date_type_value) {
-    return Value::INTEGER(IcebergColumnDefinition::ParsePrimitiveValue(
-                            LogicalType::DATE, value,
-                            field.GetPartitionSpecFieldName())
-                            .GetValue<date_t>()
-                            .days);
+    return Value::INTEGER(
+      IcebergColumnDefinition::ParsePrimitiveValue(
+        LogicalType::DATE, value, field.GetPartitionSpecFieldName())
+        .GetValue<date_t>()
+        .days);
   }
   return IcebergColumnDefinition::ParsePrimitiveValue(
     field.transform.GetSerializedType(type), value,
@@ -283,7 +280,8 @@ class Planning final {
       const auto root = answer->GetRoot();
       const auto status = TextOf(root, "status");
       if (status == "completed") {
-        auto completed = rest_api_objects::CompletedPlanningResult::FromJSON(root);
+        auto completed =
+          rest_api_objects::CompletedPlanningResult::FromJSON(root);
         Add(std::move(completed.scan_tasks));
         if (auto& credentials = completed.object_5.storage_credentials) {
           _result.storage_credentials = std::move(*credentials);

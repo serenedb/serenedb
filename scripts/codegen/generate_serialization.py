@@ -63,6 +63,7 @@ MEMBER_KEYS = {
     "accessor",
     "accessor_mut",
     "nullable",
+    "filled",
 }
 
 EMPTY_BY_DEFAULT = {"std::string", "Identifier", "duckdb::Identifier", "identifier_set_t"}
@@ -130,6 +131,7 @@ class Member:
             "<" in self.type or self.is_pointer or self.type in EMPTY_BY_DEFAULT or self.type in ZERO_BY_DEFAULT
         )
         self.is_required = not self.default and not entry.get("nullable", False) and holds_statement_part(self.type)
+        self.is_filled = entry.get("filled", False)
 
     def write(self):
         method = "WritePropertyWithDefault" if self.has_default else "WriteProperty"
@@ -156,7 +158,10 @@ class Member:
                 self.read_local()
                 + f'\t{result}{self.property} = deserializer.CastProperty<{derived}>("{self.name}", std::move({self.local}));\n'
             )
-        return f"\t{self.read(f', {result}{self.property}')}"
+        code = f"\t{self.read(f', {result}{self.property}')}"
+        if self.is_filled:
+            code += f'\tdeserializer.RequirePart("{self.name}", !{result}{self.property}.empty());\n'
+        return code
 
     def taken(self):
         return f"std::move({self.local})" if self.is_moved else self.local

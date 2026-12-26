@@ -299,7 +299,8 @@
       {
         "id": 202,
         "name": "values",
-        "type": "std::vector<std::vector<ParsedExpression*>>"
+        "type": "std::vector<std::vector<ParsedExpression*>>",
+        "filled": true
       }
     ]
   },
@@ -347,7 +348,8 @@
       {
         "id": 203,
         "name": "pivots",
-        "type": "std::vector<PivotColumn>"
+        "type": "std::vector<PivotColumn>",
+        "filled": true
       },
       {
         "id": 204,

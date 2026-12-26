@@ -1,0 +1,102 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE ends (k BIGINT, pair INTEGER);
+
+
+statement ok
+INSERT INTO ends SELECT k, i % 2 FROM (VALUES (9223372036854775807), (9223372036854775806), (-9223372036854775808), (-9223372036854775807), (0), (255), (256), (NULL)) v(k), range(100) r(i);
+
+
+query
+SELECT k, count(*) AS rows FROM ends GROUP BY k ORDER BY k NULLS LAST LIMIT 3;
+----
+k	rows
+-9223372036854775808	100
+-9223372036854775807	100
+0	100
+
+
+query
+SELECT k, count(*) AS rows FROM ends GROUP BY k ORDER BY k NULLS LAST LIMIT 7;
+----
+k	rows
+-9223372036854775808	100
+-9223372036854775807	100
+0	100
+255	100
+256	100
+9223372036854775806	100
+9223372036854775807	100
+
+
+query
+SELECT k, count(*) AS rows FROM ends GROUP BY k ORDER BY k NULLS FIRST LIMIT 2;
+----
+k	rows
+NULL	100
+-9223372036854775808	100
+
+
+query
+SELECT k, count(*) AS rows FROM ends GROUP BY k ORDER BY k DESC NULLS FIRST LIMIT 3;
+----
+k	rows
+NULL	100
+9223372036854775807	100
+9223372036854775806	100
+
+
+query
+SELECT k, count(*) AS rows FROM ends GROUP BY k ORDER BY k DESC NULLS LAST LIMIT 7;
+----
+k	rows
+9223372036854775807	100
+9223372036854775806	100
+256	100
+255	100
+0	100
+-9223372036854775807	100
+-9223372036854775808	100
+
+
+query
+SELECT k, pair, count(*) AS rows FROM ends GROUP BY k, pair ORDER BY k DESC NULLS FIRST, pair LIMIT 3;
+----
+k	pair	rows
+NULL	0	50
+NULL	1	50
+9223372036854775807	0	50
+
+
+statement ok
+CREATE TABLE scattered AS
+SELECT CASE i % 5 WHEN 0 THEN NULL WHEN 1 THEN 9223372036854775807 - i * 7919 % 2003 WHEN 2 THEN -9223372036854775808 + i * 7919 % 2003 ELSE i * 7919 % 100003 END AS k, i FROM range(300000) r(i);
+
+
+foreach direction ASC DESC
+
+
+foreach end FIRST LAST
+
+
+foreach size 1 700 1500 5000
+
+
+query
+SELECT count(*) = ${size} AS complete, count(*) FILTER (WHERE rows IS DISTINCT FROM counted) AS wrong_counts, count(*) FILTER (WHERE place > ${size}) AS wrong_groups
+FROM (SELECT k, count(*) AS rows FROM scattered GROUP BY k ORDER BY k ${direction} NULLS ${end} LIMIT ${size}) top
+JOIN (SELECT k, counted, row_number() OVER (ORDER BY k ${direction} NULLS ${end}) AS place FROM (SELECT k, count(*) AS counted FROM scattered GROUP BY k) q) placed ON top.k IS NOT DISTINCT FROM placed.k;
+----
+complete	wrong_counts	wrong_groups
+t	0	0
+
+
+endloop
+
+
+endloop
+
+
+endloop

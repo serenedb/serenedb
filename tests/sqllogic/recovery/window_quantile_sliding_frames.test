@@ -665,6 +665,67 @@ mismatches
 
 
 statement ok
+CREATE TABLE signs AS
+SELECT
+  i,
+  CASE WHEN i // 500 % 2 = 0 THEN '-0'::DOUBLE ELSE '0'::DOUBLE END AS z,
+  CASE i % 11
+    WHEN 0 THEN 'NaN'::DOUBLE
+    WHEN 1 THEN -('NaN'::DOUBLE)
+    WHEN 2 THEN '-inf'::DOUBLE
+    WHEN 3 THEN 'inf'::DOUBLE
+    WHEN 4 THEN '-0'::DOUBLE
+    WHEN 5 THEN '0'::DOUBLE
+    WHEN 6 THEN NULL
+    ELSE ((i * 7919) % 101 - 50)::DOUBLE / 4
+  END AS m
+FROM range(3000) r(i);
+
+
+query
+SELECT
+  count(*) AS rows,
+  count(*) FILTER (WHERE NOT list_contains(zeros, wide::VARCHAR)) AS wide,
+  count(*) FILTER (WHERE NOT list_contains(zeros, narrow::VARCHAR)) AS narrow,
+  count(*) FILTER (WHERE NOT list_contains(zeros, middle::VARCHAR)) AS middle
+FROM (
+  SELECT
+    quantile_disc(z, 0.5) OVER w AS wide,
+    quantile_disc(z::FLOAT, 0.5) OVER w AS narrow,
+    median(z) OVER w AS middle,
+    list(z::VARCHAR) OVER w AS zeros
+  FROM signs
+  WINDOW w AS (ORDER BY i ROWS BETWEEN (i % 2) * 50 PRECEDING AND (1 - i % 2) * 50 FOLLOWING)
+);
+----
+rows	wide	narrow	middle
+3000	0	0	0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    quantile_disc(m, [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]) OVER w AS up,
+    quantile_disc(m::FLOAT, -0.3) OVER w AS down
+  FROM signs
+  WINDOW w AS (ORDER BY i ROWS BETWEEN (i % 2) * 50 PRECEDING AND (1 - i % 2) * 50 FOLLOWING)
+) w
+JOIN (
+  SELECT
+    a.i,
+    (SELECT quantile_disc(b.m, [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]) FROM signs b WHERE b.i BETWEEN a.i - (a.i % 2) * 50 AND a.i + (1 - a.i % 2) * 50) AS up,
+    (SELECT quantile_disc(b.m::FLOAT, -0.3) FROM signs b WHERE b.i BETWEEN a.i - (a.i % 2) * 50 AND a.i + (1 - a.i % 2) * 50) AS down
+  FROM signs a
+) q USING (i)
+WHERE w.up IS DISTINCT FROM q.up OR w.down IS DISTINCT FROM q.down;
+----
+mismatches
+0
+
+
+statement ok
 SET threads = 1;
 
 
@@ -688,3 +749,14 @@ WHERE w IS DISTINCT FROM q OR m IS DISTINCT FROM qm;
 ----
 mismatches
 0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE filtered IS DISTINCT FROM whole) AS mismatches
+FROM (
+  SELECT quantile_disc(d, 0.6) FILTER (WHERE s <> '') OVER w AS filtered, quantile_disc(d, 0.6) OVER w AS whole
+  FROM wq WINDOW w AS (ORDER BY i ROWS BETWEEN (i % 2) * 2000 PRECEDING AND (1 - i % 2) * 2000 FOLLOWING)
+) q;
+----
+rows	mismatches
+3000	0

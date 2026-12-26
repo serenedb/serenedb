@@ -9,24 +9,29 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <limits>
+
 #include "iresearch/optimizer/compressed_materialization.hpp"
+#include "iresearch/optimizer/partitioned_execution.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 void CompressedMaterialization::CompressOrder(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& order = downCast<LogicalOrder>(*op);
+  auto& order = *op;
+  const auto is_top_n = order.type == LogicalOperatorType::LOGICAL_TOP_N;
+  auto& orders = is_top_n ? downCast<LogicalTopN>(order).orders
+                          : downCast<LogicalOrder>(order).orders;
 
   // Find all bindings referenced by non-colref expressions in the order nodes
   // These are excluded from compression by projection
   // But we can try to compress the expression directly
   column_binding_set_t referenced_bindings;
-  for (idx_t order_node_idx = 0; order_node_idx < order.orders.size();
-       order_node_idx++) {
-    auto& bound_order = order.orders[order_node_idx];
+  for (auto& bound_order : orders) {
     auto& order_expression = *bound_order.expression;
     if (order_expression.GetExpressionType() ==
         ExpressionType::BOUND_COLUMN_REF) {
@@ -36,6 +41,14 @@ void CompressedMaterialization::CompressOrder(
     // Mark the bindings referenced by the non-colref expression so they won't
     // be modified
     GetReferencedBindings(order_expression, referenced_bindings);
+  }
+  const auto keeps_first_key =
+    is_top_n ? downCast<LogicalTopN>(order).dynamic_filter != nullptr
+             : PartitionedExecution::SplitsWithin(
+                 context, downCast<LogicalOrder>(order),
+                 std::numeric_limits<idx_t>::max());
+  if (keeps_first_key) {
+    GetReferencedBindings(*orders[0].expression, referenced_bindings);
   }
 
   // Create info for compression
@@ -53,15 +66,13 @@ void CompressedMaterialization::CompressOrder(
 
   // Now try to compress
   if (CreateProjections(op, info)) {
-    UpdateOrderStats(order);
+    UpdateOrderStats(orders);
   }
 }
 
-void CompressedMaterialization::UpdateOrderStats(LogicalOperator& order) {
-  auto& compressed_order = downCast<LogicalOrder>(order);
-  for (idx_t order_node_idx = 0;
-       order_node_idx < compressed_order.orders.size(); order_node_idx++) {
-    auto& bound_order = compressed_order.orders[order_node_idx];
+void CompressedMaterialization::UpdateOrderStats(
+  std::vector<BoundOrderByNode>& orders) {
+  for (auto& bound_order : orders) {
     auto& order_expression = *bound_order.expression;
     if (order_expression.GetExpressionType() !=
         ExpressionType::BOUND_COLUMN_REF) {

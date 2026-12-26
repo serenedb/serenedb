@@ -34,6 +34,12 @@ struct GroupLimit {
   std::vector<OrderModifiers> order;
   std::shared_ptr<DynamicFilterData> filter;
   idx_t filter_column = 0;
+  idx_t cost_above_scan = 0;
+  bool by_hash = false;
+  bool keys_in_order = false;
+  bool needs_order = false;
+  bool stays_above = false;
+  optional_idx split_column;
 
   void AddColumn(idx_t column, OrderType order_type,
                  OrderByNullType null_type) {
@@ -42,9 +48,30 @@ struct GroupLimit {
       order.emplace_back(order_type, null_type);
     }
   }
+  void RemoveGroup(idx_t group) {
+    const auto move_up = [&](idx_t& column) { column -= column > group; };
+    absl::c_for_each(columns, move_up);
+    move_up(filter_column);
+    if (split_column.IsValid()) {
+      split_column =
+        split_column.GetIndex() - (split_column.GetIndex() > group);
+    }
+  }
+  bool LeadsByGroup(idx_t group_count) const {
+    return by_hash || (!columns.empty() && columns[0] < group_count);
+  }
   bool RanksByAggregate(idx_t group_count) const {
     return absl::c_any_of(columns,
                           [&](idx_t column) { return column >= group_count; });
+  }
+  bool TakesFirstGroups() const {
+    return limit.IsValid() && columns.empty() && !by_hash;
+  }
+  bool MayTakeFirstGroups() const { return !needs_order && !keys_in_order; }
+  double SavedWork() const {
+    static constexpr double COST_PER_NANOSECOND = 8;
+    return filter ? static_cast<double>(cost_above_scan) / COST_PER_NANOSECOND
+                  : 0;
   }
   optional_idx FilterColumn() const {
     return filter ? optional_idx(filter_column) : optional_idx();

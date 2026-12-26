@@ -32,6 +32,7 @@
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::ann {
@@ -73,10 +74,10 @@ class ExactChain : public Root {
       _codes{query.Codes()},
       _fetcher{route.ctx.fetcher},
       _table{route.ctx.table},
+      _floor{std::max<size_t>(route.ctx.k, 1)},
       _boost{score.boost},
-      _k{route.ctx.k},
-      _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
-              _k < query.Segment().LiveDocs()} {
+      _ranked{_codes.bound && !_table && score.boost > 0.f &&
+              route.ctx.k != 0 && route.ctx.k < query.Segment().LiveDocs()} {
     _score = irs::detail::PrepareBlockScorer(
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
   }
@@ -159,14 +160,13 @@ class ExactChain : public Root {
     if (_ranked) {
       for (uint32_t j = 0; j < coded; ++j) {
         if (_scanner.Inside(batch.lower[j])) {
-          Offer(batch.lower[j]);
+          _floor.Push(batch.lower[j]);
         }
       }
     }
     const auto bar = Bar(collector);
-    const auto floor = _floor.size() == _k
-                         ? _floor.front()
-                         : std::numeric_limits<score_t>::lowest();
+    const auto floor =
+      _floor.Full() ? _floor.Worst() : std::numeric_limits<score_t>::lowest();
     uint32_t kept = 0;
     for (uint32_t i = 0, j = 0; i < n; ++i) {
       if (j < coded && batch.slots[j] == i) {
@@ -180,17 +180,6 @@ class ExactChain : public Root {
     return kept;
   }
 
-  void Offer(score_t lower) {
-    if (_floor.size() < _k) {
-      _floor.push_back(lower);
-      std::push_heap(_floor.begin(), _floor.end(), std::greater<>{});
-    } else if (lower > _floor.front()) {
-      std::pop_heap(_floor.begin(), _floor.end(), std::greater<>{});
-      _floor.back() = lower;
-      std::push_heap(_floor.begin(), _floor.end(), std::greater<>{});
-    }
-  }
-
   ABSL_CACHELINE_ALIGNED score_t _block[kRun];
   irs::detail::ExactScanner _scanner;
   AnnExactCodes _codes;
@@ -198,9 +187,8 @@ class ExactChain : public Root {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   irs::detail::TableFilter* _table;
-  std::vector<score_t> _floor;
+  ordering::TopValues<score_t> _floor;
   score_t _boost;
-  uint32_t _k;
   bool _ranked;
 };
 

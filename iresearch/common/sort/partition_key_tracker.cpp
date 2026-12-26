@@ -80,30 +80,19 @@ void PartitionKeyTracker::Combine(const PartitionKeyTracker& other) {
     CombineBin(other, bin_idx, candidate_count);
   }
   if (candidate_count) {
-    CompareTrackerCandidates(other, candidate_count);
+    CompareCandidates(other.representatives, candidate_count);
   }
 }
 
-void PartitionKeyTracker::StoreRepresentative(DataChunk& keys, idx_t row_idx,
-                                              hash_t hash, idx_t bin_idx) {
+void PartitionKeyTracker::StoreRepresentative(const DataChunk& keys,
+                                              idx_t row_idx, hash_t hash,
+                                              idx_t bin_idx) {
   states[bin_idx] = PartitionKeyTrackerState::SINGLE_KEY;
   this->hashes[bin_idx] = hash;
   single_value_sel.set_index(0, row_idx);
   for (idx_t col_idx = 0; col_idx < key_count; col_idx++) {
     representatives.data[col_idx].Copy(keys.data[col_idx], single_value_sel, 1,
                                        0, bin_idx, 1);
-  }
-}
-
-void PartitionKeyTracker::StoreRepresentative(const PartitionKeyTracker& source,
-                                              idx_t source_bin,
-                                              idx_t target_bin) {
-  states[target_bin] = PartitionKeyTrackerState::SINGLE_KEY;
-  hashes[target_bin] = source.hashes[source_bin];
-  single_value_sel.set_index(0, source_bin);
-  for (idx_t col_idx = 0; col_idx < key_count; col_idx++) {
-    representatives.data[col_idx].Copy(source.representatives.data[col_idx],
-                                       single_value_sel, 1, 0, target_bin, 1);
   }
 }
 
@@ -155,9 +144,9 @@ idx_t PartitionKeyTracker::CompactCandidates(idx_t candidate_count) {
   return new_count;
 }
 
-void PartitionKeyTracker::CompareCandidates(DataChunk& keys,
+void PartitionKeyTracker::CompareCandidates(const DataChunk& keys,
                                             idx_t candidate_count) {
-  D_ASSERT(candidate_count <= STANDARD_VECTOR_SIZE);
+  D_ASSERT(candidate_count <= PARTITION_KEY_TRACKER_CAPACITY);
   for (idx_t col_idx = 0; col_idx < key_count && candidate_count; col_idx++) {
     Vector input_slice(keys.data[col_idx], candidate_input_sel,
                        candidate_count);
@@ -189,7 +178,8 @@ void PartitionKeyTracker::CombineBin(const PartitionKeyTracker& source,
   }
   D_ASSERT(source.states[bin_idx] == PartitionKeyTrackerState::SINGLE_KEY);
   if (states[bin_idx] == PartitionKeyTrackerState::EMPTY) {
-    StoreRepresentative(source, bin_idx, bin_idx);
+    StoreRepresentative(source.representatives, bin_idx, source.hashes[bin_idx],
+                        bin_idx);
     return;
   }
   D_ASSERT(states[bin_idx] == PartitionKeyTrackerState::SINGLE_KEY);
@@ -200,43 +190,6 @@ void PartitionKeyTracker::CombineBin(const PartitionKeyTracker& source,
   candidate_input_sel.set_index(candidate_count, bin_idx);
   candidate_rep_sel.set_index(candidate_count, bin_idx);
   candidate_count++;
-}
-
-idx_t PartitionKeyTracker::CompactTrackerCandidates(idx_t candidate_count) {
-  idx_t new_count = 0;
-  for (idx_t candidate_idx = 0; candidate_idx < candidate_count;
-       candidate_idx++) {
-    const auto bin_idx = candidate_input_sel.get_index_unsafe(candidate_idx);
-    const auto source_bin_idx =
-      candidate_rep_sel.get_index_unsafe(candidate_idx);
-    const auto keep = states[bin_idx] == PartitionKeyTrackerState::SINGLE_KEY;
-    candidate_input_sel.set_index(new_count, bin_idx);
-    candidate_rep_sel.set_index(new_count, source_bin_idx);
-    new_count += keep;
-  }
-  return new_count;
-}
-
-void PartitionKeyTracker::CompareTrackerCandidates(
-  const PartitionKeyTracker& source, idx_t candidate_count) {
-  D_ASSERT(candidate_count <= PARTITION_KEY_TRACKER_CAPACITY);
-  for (idx_t col_idx = 0; col_idx < key_count && candidate_count; col_idx++) {
-    Vector target_slice(representatives.data[col_idx], candidate_input_sel,
-                        candidate_count);
-    Vector source_slice(source.representatives.data[col_idx], candidate_rep_sel,
-                        candidate_count);
-    const auto mismatch_count =
-      VectorOperations::DistinctFrom(target_slice, source_slice, nullptr,
-                                     candidate_count, &mismatch_sel, nullptr);
-    for (idx_t mismatch_idx = 0; mismatch_idx < mismatch_count;
-         mismatch_idx++) {
-      const auto candidate_idx = mismatch_sel.get_index_unsafe(mismatch_idx);
-      MarkMixed(candidate_input_sel.get_index_unsafe(candidate_idx));
-    }
-    if (mismatch_count && col_idx + 1 < key_count) {
-      candidate_count = CompactTrackerCandidates(candidate_count);
-    }
-  }
 }
 
 RepartitionKeyTracker::RepartitionKeyTracker(

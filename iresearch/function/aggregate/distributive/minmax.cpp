@@ -397,18 +397,14 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
   auto input_type = arguments[0]->GetReturnType();
 
   // The generic non-VARCHAR collation path is not ready yet (see internal
-  // #8704). BIT and VARIANT use explicit binary-comparable keys so min/max
+  // #8704). BIT and nested types use explicit binary-comparable keys so min/max
   // follows the same logical order as comparisons and ORDER BY.
   const auto varchar_collation =
     input_type.id() == LogicalTypeId::VARCHAR &&
     (!StringType::GetCollation(input_type).empty() ||
      !Settings::Get<DefaultCollationSetting>(context).empty());
-  const auto nested_collation = StructType::IsStruct(input_type) ||
-                                input_type.id() == LogicalTypeId::LIST ||
-                                input_type.id() == LogicalTypeId::ARRAY;
   const auto collation = input_type.id() == LogicalTypeId::BIT ||
-                         input_type.id() == LogicalTypeId::VARIANT ||
-                         varchar_collation || nested_collation;
+                         varchar_collation || input_type.IsNested();
   auto collated_arg = collation ? arguments[0]->Copy() : nullptr;
   if (collation && ExpressionBinder::PushCollation(
                      context, collated_arg, collated_arg->GetReturnType())) {
@@ -498,93 +494,45 @@ AggregateFunction MaxFunction::GetFunction() {
 namespace {
 
 template<typename A, typename COMPARATOR>
-class MinMaxNState {
- public:
+struct MinMaxNState {
   using VAL_TYPE = A;
-  using T = typename VAL_TYPE::TYPE;
 
-  UnaryAggregateHeap<T, COMPARATOR> heap;
-  bool is_initialized = false;
-
-  void Initialize(ArenaAllocator& allocator, idx_t nval) {
-    heap.Initialize(allocator, nval);
-    is_initialized = true;
-  }
-
-  static T GetValue(T val) { return val; }
+  BestNValues<typename VAL_TYPE::TYPE, NoValue, COMPARATOR> best;
 };
 
 template<typename STATE>
-void MinMaxNUpdate(Vector inputs[], AggregateInputData& aggr_input,
-                   idx_t input_count, Vector& state_vector, idx_t count) {
-  auto& val_vector = inputs[0];
-  auto& n_vector = inputs[1];
-
-  UnifiedVectorFormat val_format;
-  UnifiedVectorFormat n_format;
-  UnifiedVectorFormat state_format;
-
-  auto val_extra_state = STATE::VAL_TYPE::CreateExtraState();
-
-  STATE::VAL_TYPE::PrepareData(val_vector, val_extra_state, val_format, true);
-
-  n_vector.ToUnifiedFormat(n_format);
-  state_vector.ToUnifiedFormat(state_format);
-
-  auto states = UnifiedVectorFormat::GetData<STATE*>(state_format);
-
-  for (idx_t i = 0; i < count; i++) {
-    const auto val_idx = val_format.sel->get_index(i);
-    if (!val_format.validity.RowIsValid(val_idx)) {
-      continue;
-    }
-    const auto state_idx = state_format.sel->get_index(i);
-    auto& state = *states[state_idx];
-
-    // Initialize the heap if necessary and add the input to the heap
-    if (!state.is_initialized) {
-      const auto nidx = n_format.sel->get_index(i);
-      if (!n_format.validity.RowIsValid(nidx)) {
-        throw InvalidInputException(
-          "Invalid input for MIN/MAX: n value cannot be NULL");
-      }
-      const auto nval = UnifiedVectorFormat::GetData<int64_t>(n_format)[nidx];
-      if (nval <= 0) {
-        throw InvalidInputException(
-          "Invalid input for MIN/MAX: n value must be > 0");
-      }
-      if (nval >= MIN_MAX_N_MAX_VALUE) {
-        throw InvalidInputException(
-          "Invalid input for MIN/MAX: n value must be < %d",
-          MIN_MAX_N_MAX_VALUE);
-      }
-      state.Initialize(aggr_input.allocator, UnsafeNumericCast<idx_t>(nval));
-    }
-
-    // Now add the input to the heap
-    auto val_val = STATE::VAL_TYPE::Create(val_format, val_idx);
-    state.heap.Insert(aggr_input.allocator, val_val);
+struct MinMaxNRows {
+  MinMaxNRows(Vector inputs[], AggregateInputData& aggr_input)
+    : allocator(aggr_input.allocator) {
+    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, values, true);
+    inputs[1].ToUnifiedFormat(counts);
   }
-}
+
+  void Insert(STATE& state, const idx_t row) {
+    const auto idx = values.sel->get_index(row);
+    if (!values.validity.RowIsValid(idx)) {
+      return;
+    }
+    if (!state.best.IsInitialized()) {
+      MinMaxNOperation::InitializeState(state, counts, row, "MIN/MAX");
+    }
+    const auto value = STATE::VAL_TYPE::Create(values, idx);
+    if (!state.best.Rejects(value)) {
+      state.best.Insert(allocator, value);
+    }
+  }
+
+  ArenaAllocator& allocator;
+  typename STATE::VAL_TYPE::EXTRA_STATE extra_state =
+    STATE::VAL_TYPE::CreateExtraState();
+  UnifiedVectorFormat values;
+  UnifiedVectorFormat counts;
+};
 
 template<typename VAL_TYPE, typename COMPARATOR>
 void SpecializeMinMaxNFunction(BoundAggregateFunction& function) {
   using STATE = MinMaxNState<VAL_TYPE, COMPARATOR>;
-  using OP = MinMaxNOperation;
-
-  function.GetCallbacks().SetStateSizeCallback(
-    AggregateFunction::StateSize<STATE>);
-  function.GetCallbacks().SetStateInitCallback(
-    AggregateFunction::StateInitialize<STATE, OP,
-                                       AggregateDestructorType::LEGACY>);
-  function.GetCallbacks().SetStateCombineCallback(
-    AggregateFunction::StateCombine<STATE, OP>);
-  function.GetCallbacks().SetStateDestructorCallback(
-    AggregateFunction::StateDestroy<STATE, OP>);
-
-  function.GetCallbacks().SetStateFinalizeCallback(
-    MinMaxNOperation::Finalize<STATE>);
-  function.GetCallbacks().SetStateUpdateCallback(MinMaxNUpdate<STATE>);
+  MinMaxNOperation::SetCallbacks<STATE, MinMaxNRows<STATE>>(function);
 }
 
 template<typename COMPARATOR>

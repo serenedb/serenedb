@@ -11,6 +11,8 @@
 
 // This file contains the implementation of different generators
 
+#include <utility>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -20,31 +22,11 @@ namespace duckdb {
 
 template<typename T>
 static void TemplatedGenerateSequence(Vector& result, idx_t count,
-                                      int64_t start, int64_t increment) {
+                                      const SelectionVector& sel, int64_t start,
+                                      int64_t increment) {
   D_ASSERT(result.GetType().IsNumeric());
-  if (start > NumericLimits<T>::Maximum() ||
-      increment > NumericLimits<T>::Maximum()) {
-    throw InternalException("Sequence start or increment out of type range");
-  }
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-
-  auto result_data = FlatVector::Writer<T>(result, count);
-  auto value = T(start);
-  for (idx_t i = 0; i < count; i++) {
-    if (i > 0) {
-      value += increment;
-    }
-    result_data.WriteValue(value);
-  }
-}
-
-template<typename T>
-void TemplatedGenerateSequence(Vector& result, idx_t count,
-                               const SelectionVector& sel, int64_t start,
-                               int64_t increment) {
-  D_ASSERT(result.GetType().IsNumeric());
-  if (start > NumericLimits<T>::Maximum() ||
-      increment > NumericLimits<T>::Maximum()) {
+  if (std::cmp_greater(start, NumericLimits<T>::Maximum()) ||
+      std::cmp_greater(increment, NumericLimits<T>::Maximum())) {
     throw InternalException("Sequence start or increment out of type range");
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
@@ -74,8 +56,14 @@ void VectorOperations::GenerateSequence(Vector& result, idx_t count,
     case PhysicalType::INT32:
       TemplatedGenerateSequence<int32_t>(result, count, sel, start, increment);
       break;
+    case PhysicalType::UINT32:
+      TemplatedGenerateSequence<uint32_t>(result, count, sel, start, increment);
+      break;
     case PhysicalType::INT64:
       TemplatedGenerateSequence<int64_t>(result, count, sel, start, increment);
+      break;
+    case PhysicalType::UINT64:
+      TemplatedGenerateSequence<uint64_t>(result, count, sel, start, increment);
       break;
     default:
       throw NotImplementedException("Unimplemented type for generate sequence");

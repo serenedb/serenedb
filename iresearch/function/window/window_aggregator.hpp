@@ -150,9 +150,6 @@ class WindowAggregatorGlobalState : public GlobalSinkState {
   //! The aggregator data
   const WindowAggregator& aggregator;
 
-  //! Partition starts
-  std::vector<idx_t> partition_offsets;
-
   //! The aggregate function
   const AggregateObject aggr;
 
@@ -162,15 +159,8 @@ class WindowAggregatorGlobalState : public GlobalSinkState {
   //! Lock for single threading
   mutable absl::Mutex lock;
 
-  //! Count of local tasks
-  mutable std::atomic<idx_t> locals;
-
   //! Number of finalised states
   std::atomic<idx_t> finalized;
-
- protected:
-  void BuildPartitionOffsets(const idx_t group_count,
-                             const ValidityMask& partition_mask);
 };
 
 class WindowAggregatorLocalState : public LocalSinkState {

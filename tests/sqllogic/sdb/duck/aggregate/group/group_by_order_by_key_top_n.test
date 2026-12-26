@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: a GROUP BY under an ORDER BY of all its keys with a LIMIT returns its top groups in order, without a TOP_N
+# description: a GROUP BY under an ORDER BY of all or some of its keys with a LIMIT returns its top groups in order, without a TOP_N, up to a limit and offset of one vector, and above that leaves out the groups that cannot reach the limit
 
 skipif postgres
 statement ok
@@ -78,32 +78,72 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 15.*Offset: 20.*
 query
 EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
 ----
-physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*Group Limit: 15.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 15.*
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 2039
-----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*Offset: 2039.*
-
-query
-EXPLAIN SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k LIMIT 5000
-----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
-
-query
-EXPLAIN SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k LIMIT 5000
+EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
 ----
 physical_plan	<!REGEX>:.*TOP_N.*
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16384
+EXPLAIN SELECT m, k, median(k) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+physical_plan	<REGEX>:.*TOP_N.*Top: 15.*HASH_GROUP_BY.*Group Limit: 15.*
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16385
+EXPLAIN SELECT m, k, median(k) AS c FROM t GROUP BY m, k ORDER BY m, k LIMIT 15
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
+SELECT count(*), min(m), max(m), bool_and(c = (SELECT count(*) FROM t WHERE t.m = r.m AND t.k = r.k)) FROM (SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15) r
+----
+15	0	0	t
+
+query
+SELECT count(*), min(r.m), max(r.m), bool_and(r.c = f.c) FROM (SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC LIMIT 5000) r JOIN (SELECT m, k, count(*) AS c FROM t GROUP BY m, k) f ON r.m = f.m AND r.k = f.k
+----
+5000	6000018	6000018	t
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 2038
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*Offset: 2038.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 2038
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 2039
+----
+physical_plan	<REGEX>:.*TOP_N.*Top: 10.*Offset: 2039.*HASH_GROUP_BY.*Group Limit: 2049.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+physical_plan	<REGEX>:.*TOP_N.*Top: 5000.*HASH_GROUP_BY.*Group Limit: 5000.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 2048
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 2048.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 2049
+----
+physical_plan	<REGEX>:.*LIMIT.*HASH_GROUP_BY.*Group Limit: 2049.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16384.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 1000001
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:|Dynamic Filter).*
 
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 9223372036854775807
@@ -124,22 +164,22 @@ statement ok
 SET threads = 1
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 150000
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(1000000) t(r) GROUP BY k LIMIT 150000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 150000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 150000.*
 
 query
-SELECT count(*), sum(c) FROM (SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 150000) q
+SELECT count(*), sum(c) FROM (SELECT r AS k, count(*) AS c FROM range(1000000) t(r) GROUP BY k LIMIT 150000) q
 ----
 150000	150000
 
 query
-EXPLAIN SELECT r AS k FROM range(300000) t(r) GROUP BY k LIMIT 150000
+EXPLAIN SELECT r AS k FROM range(1000000) t(r) GROUP BY k LIMIT 150000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 150000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 150000.*
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 300001
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(1500000) t(r) GROUP BY k LIMIT 1500001
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
 
@@ -147,29 +187,29 @@ statement ok
 SET threads = 2
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 100000
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(1000000) t(r) GROUP BY k LIMIT 150000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 100000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 150000.*
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 150000
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(4000000) t(r) GROUP BY k LIMIT 1800000
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:|Dynamic Filter).*
 
 query
-SELECT count(*), sum(c) FROM (SELECT r AS k, count(*) AS c FROM range(300000) t(r) GROUP BY k LIMIT 150000) q
+SELECT count(*), sum(c) FROM (SELECT r AS k, count(*) AS c FROM range(1000000) t(r) GROUP BY k LIMIT 600000) q
 ----
-150000	150000
+600000	600000
 
 query
-EXPLAIN SELECT r AS k FROM range(300000) t(r) GROUP BY k LIMIT 150000
+EXPLAIN SELECT r AS k FROM range(4000000) t(r) GROUP BY k LIMIT 1800000
 ----
 physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
 
 query
-SELECT count(*) FROM (SELECT r AS k FROM range(300000) t(r) GROUP BY k LIMIT 150000) q
+SELECT count(*) FROM (SELECT r AS k FROM range(1000000) t(r) GROUP BY k LIMIT 600000) q
 ----
-150000
+600000
 
 statement ok
 SET threads = 8
@@ -185,14 +225,14 @@ SELECT count(*) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 9223372036
 0
 
 query
-EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 16384
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 2048
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2048.*
 
 query
 EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 16385
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*
+physical_plan	<REGEX>:.*TOP_N.*Top: 16385.*HASH_GROUP_BY.*Group Limit: 16385.*
 
 query
 EXPLAIN SELECT k, count(*) AS c FROM shared GROUP BY k ORDER BY k LIMIT 2048
@@ -237,7 +277,7 @@ SET disabled_optimizers TO 'top_n'
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10) r
@@ -525,7 +565,7 @@ SELECT count(*), min(c), max(c) FROM (SELECT s, count(*) AS c FROM twice_strings
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10) r
@@ -636,7 +676,7 @@ FROM (SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM t GROUP BY k OR
 query
 EXPLAIN SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v DESC) AS s FROM t GROUP BY k LIMIT 3000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 3000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 3000.*
 
 query
 SELECT count(*), bool_and(s = (SELECT string_agg(v::VARCHAR, ',' ORDER BY v DESC) FROM t t2 WHERE t2.k = r.k))
@@ -652,7 +692,7 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
 query
 EXPLAIN SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 query
 SELECT DISTINCT g FROM (SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10)
@@ -689,7 +729,7 @@ FROM (SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k LIMIT 10) r
 query
 EXPLAIN SELECT k FROM t GROUP BY ROLLUP (k) LIMIT 70000
 ----
-physical_plan	<!REGEX>:.*(Group Limit|Top:|LIMITED_DISTINCT).*
+physical_plan	<!REGEX>:.*(Group Limit|Top:).*
 
 query
 SELECT count(*), count(*) FILTER (WHERE k IS NULL) FROM (SELECT k FROM t GROUP BY ROLLUP (k) LIMIT 70000)
@@ -722,7 +762,7 @@ CREATE TABLE wide AS SELECT (i % 50000) * 1000 AS k FROM range(1000000) r(i)
 query
 EXPLAIN SELECT x, x + 1 AS y FROM (SELECT k + floor(random() * 0) AS x FROM wide GROUP BY k) LIMIT 10000
 ----
-physical_plan	<REGEX>:.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*Top: 10000.*
+physical_plan	<REGEX>:.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*Group Limit: 10000.*
 
 query
 SELECT count(*), count(DISTINCT x), bool_and(y = x + 1) FROM (SELECT x, x + 1 AS y FROM (SELECT k + floor(random() * 0) AS x FROM wide GROUP BY k) LIMIT 10000)

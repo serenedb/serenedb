@@ -13,11 +13,9 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -73,14 +71,6 @@ class buffer_handle_map_t {
   bool empty() const { return handles.empty(); }
 
   void clear() { handles.clear(); }
-
-  void acquire_handles(std::vector<BufferHandle>& pins) {
-    irs::containers::ReserveMore(pins, handles.size());
-    for (auto& handle : handles) {
-      pins.emplace_back(std::move(handle.second));
-    }
-    handles.clear();
-  }
 
  private:
   std::vector<std::pair<uint32_t, BufferHandle>> handles;
@@ -142,11 +132,6 @@ struct TupleDataChunkState {
     cached_cast_vector_cache.clear();
     chunk_parts.clear();
   }
-};
-
-struct SortKeyPayloadState {
-  TupleDataChunkState& sort_key_chunk_state;
-  SortKeyType sort_key_type;
 };
 
 struct TupleDataCursorSpace {

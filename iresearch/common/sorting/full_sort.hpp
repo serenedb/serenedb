@@ -23,38 +23,43 @@ class FullSort : public SortStrategy {
     idx_t batch;
     idx_t ordinal;
     std::unique_ptr<ColumnDataCollection> rows;
+
+    bool IsEarlier(const Run& other) const {
+      return batch != other.batch ? batch < other.batch
+                                  : ordinal < other.ordinal;
+    }
   };
 
   FullSort(ClientContext& client,
            const std::vector<BoundOrderByNode>& order_bys,
-           const Types& payload_types, bool require_payload = false,
-           bool may_be_ordered = false, idx_t partition_key_count = 0);
+           const Types& payload_types, bool may_be_ordered,
+           idx_t partition_key_count, idx_t estimated_cardinality);
 
  public:
   //===--------------------------------------------------------------------===//
   // Sink Interface
   //===--------------------------------------------------------------------===//
   std::unique_ptr<LocalSinkState> GetLocalSinkState(
-    ExecutionContext& context) const override;
+    ExecutionContext& context) const final;
   std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
-    ClientContext& client) const override;
+    ClientContext& client) const final;
   SinkNextBatchType NextBatch(ExecutionContext& context,
-                              OperatorSinkNextBatchInput& batch) const override;
+                              OperatorSinkNextBatchInput& batch) const final;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
-                      OperatorSinkInput& input) const override;
+                      OperatorSinkInput& input) const final;
   SinkCombineResultType Combine(ExecutionContext& context,
-                                OperatorSinkCombineInput& input) const override;
+                                OperatorSinkCombineInput& input) const final;
   SinkFinalizeType Finalize(ClientContext& client,
-                            OperatorSinkFinalizeInput& finalize) const override;
-  ProgressData GetSinkProgress(
-    ClientContext& context, GlobalSinkState& gstate,
-    const ProgressData source_progress) const override;
+                            OperatorSinkFinalizeInput& finalize) const final;
+  ProgressData GetSinkProgress(const GlobalSinkState& gstate,
+                               const ProgressData& source_progress) const final;
 
-  bool TryCollect(DataChunk& chunk, OperatorSinkInput& input) const;
+  DataChunk& ComputePayload(DataChunk& chunk, LocalSinkState& lstate) const;
+  bool TryCollect(OperatorSinkInput& input) const;
   bool IsOrdered(const GlobalSinkState& gstate) const;
   idx_t GetCollectedSize(const LocalSinkState& lstate) const;
   std::vector<Run> TakeRuns(GlobalSinkState& gstate,
-                            optional_ptr<LocalSinkState> owner = nullptr) const;
+                            optional_ptr<LocalSinkState> owner) const;
   bool HasOrder() const { return orders.size() > partition_key_count; }
 
  public:
@@ -62,46 +67,32 @@ class FullSort : public SortStrategy {
   // Source Interface
   //===--------------------------------------------------------------------===//
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
-    ClientContext& context, GlobalSinkState& sink) const override;
+    ClientContext& context, GlobalSinkState& sink) const final;
 
  public:
   //===--------------------------------------------------------------------===//
   // Non-Standard Interface
   //===--------------------------------------------------------------------===//
   void SortColumnData(ExecutionContext& context, hash_t hash_bin,
-                      OperatorSinkFinalizeInput& finalize) const override;
-  SourceResultType MaterializeColumnData(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const override;
+                      OperatorSinkFinalizeInput& finalize) const final;
+  void MaterializeColumnData(ExecutionContext& context, idx_t hash_bin,
+                             OperatorSourceInput& source) const final;
   HashGroupPtr GetColumnData(idx_t hash_bin,
-                             OperatorSourceInput& source) const override;
+                             OperatorSourceInput& source) const final;
 
-  SourceResultType MaterializeSortedRun(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const override;
-  SortedRunPtr GetSortedRun(ClientContext& client, idx_t hash_bin,
-                            OperatorSourceInput& source) const override;
+  SortedGroup GetSortedGroup(idx_t hash_bin,
+                             GlobalSinkState& gstate) const final;
 
-  const ChunkRows& GetHashGroups(
-    GlobalSourceState& global_state) const override;
+  const ChunkRows& GetChunkRows(GlobalSourceState& global_state) const final;
 
  public:
   // OVER(...) (sorting)
   Orders orders;
-  Orders flipped_orders;
-  //! Are we creating a dummy payload column?
-  bool force_payload = false;
   const bool may_be_ordered;
   const idx_t partition_key_count;
-  // Key columns that must be computed
-  std::vector<std::unique_ptr<Expression>> sort_exprs;
+  const idx_t estimated_cardinality;
   //! Common sort description
   std::unique_ptr<Sort> sort;
-
- private:
-  SourceResultType MaterializeSortedData(ExecutionContext& context,
-                                         bool build_runs,
-                                         OperatorSourceInput& source) const;
 };
 
 }  // namespace duckdb

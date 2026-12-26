@@ -23,12 +23,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/sorting/loser_tree.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/utils/ordering/loser_tree.hpp>
 #include <limits>
 #include <random>
 #include <vector>
@@ -42,7 +41,9 @@ struct Runs {
   std::vector<size_t> next;
 
   uint32_t Head(size_t run) const {
-    return next[run] == values[run].size() ? kFinished : values[run][next[run]];
+    return run >= values.size() || next[run] == values[run].size()
+             ? kFinished
+             : values[run][next[run]];
   }
   bool operator()(size_t l, size_t r) const {
     const auto left = Head(l);
@@ -50,6 +51,14 @@ struct Runs {
     return left < right || (left == right && l < r);
   }
 };
+
+struct RunsBefore {
+  const Runs* runs;
+
+  bool operator()(size_t l, size_t r) const { return (*runs)(l, r); }
+};
+
+using Tree = irs::ordering::LoserTree<size_t, RunsBefore>;
 
 Runs MakeRuns(size_t count, uint32_t distinct, std::mt19937& rng) {
   Runs runs{.next = std::vector<size_t>(count)};
@@ -80,13 +89,13 @@ TEST(LoserTreeTest, MergesRunsInOrderAndTiesByRun) {
       }
     }
     absl::c_sort(expected);
-    duckdb::LoserTree<> tree;
-    tree.Build(count, std::identity{}, runs);
+    Tree tree{count, RunsBefore{&runs}, std::identity{}};
     std::vector<Row> merged;
-    while (runs.Head(tree.winner) != kFinished) {
-      merged.emplace_back(runs.Head(tree.winner), tree.winner);
-      ++runs.next[tree.winner];
-      tree.Replay(tree.winner, runs);
+    while (runs.Head(tree.Winner()) != kFinished) {
+      const size_t run = tree.Winner();
+      merged.emplace_back(runs.Head(run), run);
+      ++runs.next[run];
+      tree.Replay(run, run);
     }
     EXPECT_EQ(expected, merged) << count;
   }
@@ -94,13 +103,14 @@ TEST(LoserTreeTest, MergesRunsInOrderAndTiesByRun) {
 
 TEST(LoserTreeTest, TiesAreFoundWithoutMovingAnyRun) {
   std::mt19937 rng{7};
+  Runs runs;
+  Tree tree{RunsBefore{&runs}};
   for (size_t count = 1; count != 70; ++count) {
     for (const uint32_t distinct : {1U, 3U, 50U}) {
-      auto runs = MakeRuns(count, distinct, rng);
-      duckdb::LoserTree<> tree;
-      tree.Build(count, std::identity{}, runs);
-      while (runs.Head(tree.winner) != kFinished) {
-        const auto value = runs.Head(tree.winner);
+      runs = MakeRuns(count, distinct, rng);
+      tree.Build(count, std::identity{});
+      while (runs.Head(tree.Winner()) != kFinished) {
+        const auto value = runs.Head(tree.Winner());
         std::vector<size_t> expected;
         for (size_t run = 0; run != count; ++run) {
           if (runs.Head(run) == value) {
@@ -108,60 +118,66 @@ TEST(LoserTreeTest, TiesAreFoundWithoutMovingAnyRun) {
           }
         }
         std::vector<size_t> ties;
-        tree.VisitTies([&](size_t run) { return runs.Head(run) == value; },
-                       [&](size_t run) { ties.push_back(run); });
+        tree.VisitTies(
+          std::identity{}, [&](size_t run) { return runs.Head(run) == value; },
+          [&](size_t run) { ties.push_back(run); });
         absl::c_sort(ties);
         ASSERT_EQ(expected, ties) << count;
         for (const auto run : ties) {
-          ASSERT_EQ(run, tree.winner) << count;
+          ASSERT_EQ(run, tree.Winner()) << count;
           ++runs.next[run];
-          tree.Replay(run, runs);
+          tree.Replay(run, run);
         }
       }
     }
   }
 }
 
-struct ScoreTraits {
-  using Node = uint64_t;
-
-  static constexpr bool Keyed() { return true; }
-  static constexpr Node None() { return kFinished; }
-  static constexpr uint32_t Leaf(Node node) {
-    return static_cast<uint32_t>(node);
+TEST(LoserTreeTest, RunnerUpIsTheNextRunAfterTheWinner) {
+  std::mt19937 rng{3};
+  for (size_t count = 2; count != 70; ++count) {
+    auto runs = MakeRuns(count, 1000, rng);
+    const RunsBefore before{&runs};
+    Tree tree{count, before, std::identity{}};
+    for (size_t step = 0; step != 100; ++step) {
+      const size_t winner = tree.Winner();
+      size_t expected = winner == 0 ? 1 : 0;
+      for (size_t run = 0; run != count; ++run) {
+        if (run != winner && before(run, expected)) {
+          expected = run;
+        }
+      }
+      ASSERT_EQ(expected, tree.RunnerUp(winner, count)) << count;
+      if (runs.Head(winner) == kFinished) {
+        break;
+      }
+      ++runs.next[winner];
+      tree.Replay(winner, winner);
+    }
   }
-  static constexpr uint64_t Key(Node node) { return node >> 32 << 32; }
-};
+}
 
-TEST(LoserTreeTest, KeyedReplayKeepsTheHitsOfTheScoreCollector) {
+TEST(LoserTreeTest, TheScoreCollectorKeepsTheBestScores) {
   std::mt19937 rng{11};
   for (const size_t k : {1, 2, 3, 7, 10, 64, 100}) {
     for (const uint32_t distinct : {2U, 9U, 100000U}) {
       std::vector<irs::ScoreDoc> collected(k);
       std::atomic<irs::score_t> threshold{0};
       irs::LoserScoreCollector collector{threshold, collected};
-      std::vector<irs::ScoreDoc> hits;
-      duckdb::LoserTree<ScoreTraits> tree;
-      const auto node = [&](size_t leaf) {
-        return uint64_t{std::bit_cast<uint32_t>(hits[leaf].score)} << 32 | leaf;
-      };
+      std::vector<irs::score_t> scores{0};
       for (irs::doc_id_t doc = 1; doc != 5000; ++doc) {
-        const auto score = static_cast<irs::score_t>(1 + rng() % distinct);
-        collector.Add(score, doc);
-        if (hits.size() != k) {
-          hits.emplace_back(score, doc);
-          if (hits.size() == k) {
-            tree.Build(k, node, std::less{});
-          }
-          continue;
-        }
-        const auto worst = ScoreTraits::Leaf(tree.winner);
-        if (score > hits[worst].score) {
-          hits[worst] = {score, doc};
-          tree.Replay(node(worst), std::less{});
-        }
+        scores.push_back(static_cast<irs::score_t>(1 + rng() % distinct));
+        collector.Add(scores.back(), doc);
       }
-      EXPECT_EQ(collected, hits) << k << " " << distinct;
+      std::vector<irs::score_t> kept;
+      for (const auto& hit : collected) {
+        EXPECT_EQ(scores[hit.doc], hit.score);
+        kept.push_back(hit.score);
+      }
+      absl::c_sort(kept, std::greater{});
+      absl::c_sort(scores, std::greater{});
+      scores.resize(k);
+      EXPECT_EQ(scores, kept) << k << " " << distinct;
     }
   }
 }

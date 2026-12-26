@@ -1,0 +1,62 @@
+control substitution on
+
+# description: A LIMIT over groups keeps whole groups when the input has far more rows or groups than its start or its estimate tells
+
+statement ok
+SET threads = 1;
+
+# Nine of ten rows are of a thousand keys, the others of many rare ones
+
+statement ok
+CREATE TABLE uneven AS
+SELECT i, (CASE WHEN hash(i, 1) % 10 = 0 THEN 1000 + hash(i, 2) % 300000 ELSE hash(i, 3) % 1000 END)::BIGINT * 1000003 AS k
+FROM range(1500000) t(i);
+
+statement ok
+CREATE TABLE every_key AS SELECT k, count(*) AS c, sum(i) AS s FROM uneven GROUP BY k;
+
+# A list gives many more rows than it has itself
+
+statement ok
+CREATE TABLE lists AS
+SELECT d, list(((hash(d, n) % 100000)::BIGINT * 1000003)) AS numbers
+FROM range(1500) docs(d), range(600) numbers(n)
+GROUP BY d;
+
+statement ok
+CREATE TABLE every_number AS SELECT k, count(*) AS c, sum(d) AS s FROM (SELECT unnest(numbers) AS k, d FROM lists) numbers GROUP BY k;
+
+foreach threads 1 2 4 16
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 3000 20000 60000
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE every.c IS DISTINCT FROM l.c OR every.s IS DISTINCT FROM l.s) AS wrong
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM uneven GROUP BY k LIMIT ${limit}) l
+LEFT JOIN every_key every USING (k);
+----
+has_all	wrong
+1	0
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE every.c IS DISTINCT FROM l.c OR every.s IS DISTINCT FROM l.s) AS wrong
+FROM (SELECT k, count(*) AS c, sum(d) AS s FROM (SELECT unnest(numbers) AS k, d FROM lists) numbers GROUP BY k LIMIT ${limit}) l
+LEFT JOIN every_number every USING (k);
+----
+has_all	wrong
+1	0
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE every.c IS DISTINCT FROM l.c OR every.s IS DISTINCT FROM l.s) AS wrong
+FROM (SELECT k + 0 * d AS k, count(*) AS c, sum(d) AS s FROM (SELECT unnest(numbers) AS k, d FROM lists) numbers GROUP BY ALL LIMIT ${limit}) l
+LEFT JOIN every_number every USING (k);
+----
+has_all	wrong
+1	0
+
+endloop
+
+endloop

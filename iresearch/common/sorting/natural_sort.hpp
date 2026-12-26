@@ -17,10 +17,6 @@ namespace duckdb {
 
 class NaturalSort : public SortStrategy {
  public:
-  using Types = std::vector<LogicalType>;
-  using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-  using SortedRunPtr = std::unique_ptr<SortedRun>;
-
   explicit NaturalSort(const Types& payload_types);
 
  public:
@@ -37,16 +33,11 @@ class NaturalSort : public SortStrategy {
                                 OperatorSinkCombineInput& input) const override;
   SinkFinalizeType Finalize(ClientContext& client,
                             OperatorSinkFinalizeInput& finalize) const override;
-  ProgressData GetSinkProgress(
-    ClientContext& context, GlobalSinkState& gstate,
-    const ProgressData source_progress) const override;
 
  public:
   //===--------------------------------------------------------------------===//
   // Source Interface
   //===--------------------------------------------------------------------===//
-  std::unique_ptr<LocalSourceState> GetLocalSourceState(
-    ExecutionContext& context, GlobalSourceState& gstate) const override;
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context, GlobalSinkState& sink) const override;
 
@@ -54,20 +45,10 @@ class NaturalSort : public SortStrategy {
   //===--------------------------------------------------------------------===//
   // Non-Standard Interface
   //===--------------------------------------------------------------------===//
-  SourceResultType MaterializeColumnData(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const override;
   HashGroupPtr GetColumnData(idx_t hash_bin,
                              OperatorSourceInput& source) const override;
 
-  SourceResultType MaterializeSortedRun(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const override;
-  SortedRunPtr GetSortedRun(ClientContext& client, idx_t hash_bin,
-                            OperatorSourceInput& source) const override;
-
-  const ChunkRows& GetHashGroups(
-    GlobalSourceState& global_state) const override;
+  const ChunkRows& GetChunkRows(GlobalSourceState& global_state) const override;
 };
 
 }  // namespace duckdb

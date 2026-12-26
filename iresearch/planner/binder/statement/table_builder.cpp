@@ -611,7 +611,8 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
     }
     std::unique_ptr<Expression> probe =
       std::make_unique<BoundReferenceExpression>(column.type, storage_t{0});
-    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type)) {
+    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type,
+                                        CollationType::SORT_KEY_COLLATIONS)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(

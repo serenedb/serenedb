@@ -128,10 +128,7 @@ void StatisticsPropagator::PropagateStatistics(
     const auto stats_left = PropagateExpression(condition.LeftReference());
     const auto stats_right = PropagateExpression(condition.RightReference());
     if (stats_left && stats_right) {
-      if ((condition.GetComparisonType() ==
-             ExpressionType::COMPARE_DISTINCT_FROM ||
-           condition.GetComparisonType() ==
-             ExpressionType::COMPARE_NOT_DISTINCT_FROM) &&
+      if (ComparisonAcceptsNulls(condition.GetComparisonType()) &&
           stats_left->CanHaveNull() && stats_right->CanHaveNull()) {
         // null values are equal in this join, and both sides can have null
         // values nothing to do here
@@ -198,10 +195,7 @@ void StatisticsPropagator::PropagateStatistics(
     // propagation possible anti joins have inverse statistics propagation (i.e.
     // if we have an anti join on i: [0, 100] and j: [0, 25], the resulting
     // stats are i:[25,100]) for now we don't handle anti joins
-    if (condition.GetComparisonType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        condition.GetComparisonType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
       // skip update when null values are equal (for now?)
       continue;
     }

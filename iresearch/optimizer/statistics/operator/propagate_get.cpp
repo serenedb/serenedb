@@ -103,9 +103,7 @@ void StatisticsPropagator::UpdateExpressionFilterStatistics(
       if (!constant) {
         break;
       }
-      auto is_compare_distinct =
-        compare_type == ExpressionType::COMPARE_DISTINCT_FROM ||
-        compare_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+      const auto is_compare_distinct = ComparisonAcceptsNulls(compare_type);
       if (constant->GetValue().type().InternalType() ==
           input.GetType().InternalType()) {
         UpdateFilterStatistics(input, compare_type, constant->GetValue());

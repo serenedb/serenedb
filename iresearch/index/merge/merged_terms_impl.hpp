@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <utility>
 
 #include "iresearch/formats/posting/reader.hpp"
@@ -45,53 +43,43 @@ void CompoundTermIterator<Postings>::Add(const TermReader& reader,
 }
 
 template<typename Postings>
-void CompoundTermIterator<Postings>::Start() {
-  _started = true;
-  _heads.resize(_term_iterators.size());
-  _tree.Build(
-    _term_iterators.size(),
-    [&](size_t input) -> Head {
-      if (_begin.empty()) {
-        return Advance(input);
-      }
-      auto& entry = _term_iterators[input];
-      if (entry.it->seek_ge(_begin) == SeekResult::End) {
-        entry.left = 0;
-        return MakeHead(kFinished, input);
-      }
-      return Read(input);
-    },
-    [&](Head l, Head r) { return Before(l, r); });
+std::optional<bytes_view> CompoundTermIterator<Postings>::First(size_t input) {
+  if (_begin.empty()) {
+    return Next(input);
+  }
+  auto& entry = _term_iterators[input];
+  if (entry.it->seek_ge(_begin) == SeekResult::End) {
+    entry.left = 0;
+    return std::nullopt;
+  }
+  return Read(input);
 }
 
 template<typename Postings>
-CompoundTermIterator<Postings>::Head CompoundTermIterator<Postings>::Advance(
-  size_t input) {
+std::optional<bytes_view> CompoundTermIterator<Postings>::Next(size_t input) {
   auto& entry = _term_iterators[input];
   if (entry.left == 0) {
-    return MakeHead(kFinished, input);
+    return std::nullopt;
   }
   --entry.left;
   if (!entry.it->next()) {
     SDB_ENSURE(_ranged, "CompoundTermIterator: merge input ", input,
                " of field ", _meta->id, " ran out of terms");
     entry.left = 0;
-    return MakeHead(kFinished, input);
+    return std::nullopt;
   }
   return Read(input);
 }
 
 template<typename Postings>
-CompoundTermIterator<Postings>::Head CompoundTermIterator<Postings>::Read(
-  size_t input) {
+std::optional<bytes_view> CompoundTermIterator<Postings>::Read(size_t input) {
   auto& entry = _term_iterators[input];
   const auto term = entry.it->value();
   if (!_end.empty() && term >= _end) {
     entry.left = 0;
-    return MakeHead(kFinished, input);
+    return std::nullopt;
   }
-  _heads[input] = term;
-  return MakeHead(HeadKey(term), input);
+  return term;
 }
 
 template<typename Postings>
@@ -103,27 +91,22 @@ bool CompoundTermIterator<Postings>::next() {
     return false;
   }
 
-  if (!_started) {
-    Start();
+  if (!std::exchange(_started, true)) {
+    _merge.Start(_term_iterators.size(),
+                 [&](size_t input) { return First(input); });
   } else {
     for (const auto input : _term_iterator_mask) {
-      SDB_ASSERT(InputOf(_tree.winner) == input);
-      _tree.Replay(Advance(input),
-                   [&](Head l, Head r) { return Before(l, r); });
+      _merge.Advance(input, Next(input));
     }
   }
 
-  _term_iterator_mask.clear();
   _current_term = {};
-  if (_term_iterators.empty() || KeyOf(_tree.winner) == kFinished) {
+  if (_merge.Done()) {
     Release();
     return false;
   }
-  _current_term = _heads[InputOf(_tree.winner)];
-  _tree.VisitTies(
-    [&](Head head) { return HasCurrentTerm(head); },
-    [&](Head head) { _term_iterator_mask.push_back(InputOf(head)); });
-  absl::c_sort(_term_iterator_mask);
+  _current_term = _merge.Least();
+  _merge.InputsOfLeast(_term_iterator_mask);
   _postings.Reset(_term_iterators, _term_iterator_mask, _meta->index_features);
   return !_postings.Aborted();
 }

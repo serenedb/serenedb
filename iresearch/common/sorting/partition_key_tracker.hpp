@@ -33,20 +33,15 @@ class PartitionKeyTracker {
     MULTIPLE_KEYS,
   };
 
-  void StoreRepresentative(DataChunk& keys, idx_t row_idx, hash_t hash,
+  void StoreRepresentative(const DataChunk& keys, idx_t row_idx, hash_t hash,
                            idx_t bin_idx);
-  void StoreRepresentative(const PartitionKeyTracker& source, idx_t source_bin,
-                           idx_t target_bin);
   void MarkMixed(idx_t bin_idx);
 
   idx_t BuildCandidates(DataChunk& keys, Vector& input_hashes, idx_t count);
   idx_t CompactCandidates(idx_t candidate_count);
-  void CompareCandidates(DataChunk& keys, idx_t candidate_count);
+  void CompareCandidates(const DataChunk& keys, idx_t candidate_count);
   void CombineBin(const PartitionKeyTracker& source, idx_t bin_idx,
                   idx_t& candidate_count);
-  idx_t CompactTrackerCandidates(idx_t candidate_count);
-  void CompareTrackerCandidates(const PartitionKeyTracker& source,
-                                idx_t candidate_count);
 
  private:
   idx_t key_count;

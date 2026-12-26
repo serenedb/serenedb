@@ -101,6 +101,7 @@ class ArenaAllocator final : public AllocatorBase {
   void Destroy();
   void Move(ArenaAllocator& allocator);
 
+  Allocator& GetAllocator() { return allocator; }
   ArenaChunk* GetHead() { return head; }
   const_data_ptr_t GetPosition() const { return position; }
 
@@ -163,6 +164,7 @@ class ArenaAllocator final : public AllocatorBase {
   }
 
   void AllocateNewBlock(idx_t min_size);
+  bool HasRoomBehindLargeBlock(idx_t size);
   void FreeChunks(ArenaChunk* chunk);
   void FreeOlderChunks();
 

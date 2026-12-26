@@ -24,6 +24,7 @@
 #include <roaring/roaring64.h>
 
 #include <algorithm>
+#include <iresearch/common/sorting/ordered_words.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
@@ -31,6 +32,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/sort_keys.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -310,7 +313,11 @@ irs::DocRemovalBuilder ResolveRemoves(
     return lhs.file_id < rhs.file_id;
   });
   // Delete kind 3 -- equality deletes (iceberg): the rows they matched.
-  absl::c_sort(eq_rows);
+  irs::ordering::RadixSortInPlace(
+    std::span{eq_rows},
+    irs::ordering::TwoWords{[](const FileRow& row, size_t depth) {
+      return depth == 0 ? row.file : irs::OrderedWord<0>(row.row);
+    }});
   const Deletes deletes{
     .files = deleted_files, .masks = masks, .eq_rows = eq_rows};
   irs::DocRemovalBuilder removal;

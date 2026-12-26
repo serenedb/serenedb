@@ -107,7 +107,7 @@ FROM
     (3, 'vedernikoff'), (3, 'vedernikoff'), (3, 'vedernikoff'),
     (10, 'nemov'), (10, 'malko'), (10, 'malko')
 ) AS university(mark, student)
-ORDER BY mark, student;
+ORDER BY mark, student, row_num;
 ----
 mark	student	row_num	rank	dense_rank
 1	vedernikoff	1	1	1
@@ -149,7 +149,7 @@ FROM
     (10, 'malko'), (10, 'malko'), (10, 'vasurin'),
     (11, 'fedorov'), (12, 'valakaz'), (15, 'babsky')
 ) AS university(mark, student)
-ORDER BY mark, student;
+ORDER BY mark, student, id;
 ----
 id	mark	student	rows_unbounded_preceding	range_unbounded_preceding	rows_unbounded_following	range_unbounded_following	rows_1_prec_1_foll	rows_2_prec_current	rows_current_2_foll	avg_range_cumulative	max_rows_cumulative	min_range_remaining	count_rows_cumulative	count_range_cumulative
 1	1	vedernikoff	1	1	142	142	3	1	5	1	1	1	1	1
@@ -187,7 +187,7 @@ FROM
     (3, 'vedernikoff'), (3, 'vedernikoff'), (3, 'vedernikoff'),
     (10, 'nemov'), (10, 'malko'), (10, 'malko')
 ) AS university(mark, student)
-ORDER BY mark, student
+ORDER BY mark, student, rn
 LIMIT 5;
 ----
 mark	student	rn	rank_by_mark
@@ -214,7 +214,7 @@ FROM
   ) AS university(mark, student)
 ) AS with_rn
 WHERE rn <= 4
-ORDER BY mark, student;
+ORDER BY mark, student, rn;
 ----
 mark	student	rn
 1	vedernikoff	1
@@ -293,7 +293,7 @@ FROM
   ) AS university(mark, student)
   LIMIT 5
 ) AS limited_input
-ORDER BY mark, student;
+ORDER BY mark, student, rn_in_partition;
 ----
 mark	student	rn_in_partition	dense_rank_mark
 1	vedernikoff	1	1

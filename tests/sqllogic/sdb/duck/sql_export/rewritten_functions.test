@@ -129,3 +129,8 @@ a	z
 endloop
 
 endloop
+
+query
+EXPLAIN (SQL) SELECT approx_top_k(i, 2) FROM bounded_values;
+----
+sql	<REGEX>:.*approx_top_k\(.*, CAST\(2 AS bigint\)\).*

@@ -35,10 +35,6 @@ SELECT list_grade_up([INTERVAL '31 days', INTERVAL '1 month'])
 ----
 {2,1}
 
-# list_distinct is a create_sort_key consumer that must round-trip the ORIGINAL
-# values (raw encode -> raw decode); the collation is pushed only onto the
-# list_sort key, so distinct still sees the un-normalized payload forms. Wrapped
-# in list_sort for a deterministic order (1 month < 31 days under normalization).
 query
 SELECT list_sort(list_distinct([INTERVAL '31 days', INTERVAL '1 month', INTERVAL '31 days']))
 ----
@@ -88,11 +84,3 @@ query
 SELECT list_sort([INTERVAL '-31 days', INTERVAL '-1 month'], 'DESC')
 ----
 {"-1 mons","-31 days"}
-
-# create_sort_key itself remains the raw-struct encoder (its contract: encode the
-# value as given; callers push collations - Sort::Sort wraps already-collated
-# expressions). 31 days < 1 month under the RAW (months, days, micros) encoding.
-query
-SELECT create_sort_key(INTERVAL '31 days', 'ASC NULLS LAST') < create_sort_key(INTERVAL '1 month', 'ASC NULLS LAST')
-----
-t

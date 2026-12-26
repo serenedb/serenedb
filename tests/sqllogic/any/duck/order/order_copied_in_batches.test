@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: rows copied out in order, whatever number of rows a batch is asked to have
+
+statement ok
+CREATE TABLE t AS SELECT i, i * 7919 % 100003 AS v FROM range(300000) r(i);
+
+foreach batch 0 100 5000 122880 1000000
+
+statement ok
+COPY (SELECT v, i FROM t ORDER BY v, i) TO '${__TEST_DIR__}/order_copied_in_batches.csv' (FORMAT csv, HEADER, ROW_GROUP_SIZE ${batch});
+
+query
+SELECT count(*), sum(i), count(*) FILTER (WHERE v < last_v OR (v = last_v AND i <= last_i)) FROM (
+    SELECT v, i, lag(v) OVER () AS last_v, lag(i) OVER () AS last_i FROM read_csv('${__TEST_DIR__}/order_copied_in_batches.csv', header = true)
+) q;
+----
+300000	44999850000	0
+
+endloop

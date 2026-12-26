@@ -157,32 +157,7 @@ bool WindowSelfJoinOptimizer::CanOptimize(
   // In that case, we will have to move the ordering clauses into the aggregate.
   // ROWS framing is excluded because the frame depends on physical row position
   // even without ORDER BY.
-  switch (w_expr.WindowStart()) {
-    case WindowBoundary::UNBOUNDED_PRECEDING:
-      break;
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      if (!w_expr.OrderBy().empty()) {
-        return false;
-      }
-      break;
-    default:
-      return false;
-  }
-
-  switch (w_expr.WindowEnd()) {
-    case WindowBoundary::UNBOUNDED_FOLLOWING:
-      break;
-    case WindowBoundary::CURRENT_ROW_RANGE:
-    case WindowBoundary::CURRENT_ROW_GROUPS:
-      if (!w_expr.OrderBy().empty()) {
-        return false;
-      }
-      break;
-    default:
-      return false;
-  }
-  if (w_expr.WindowExclude() != WindowExcludeMode::NO_OTHER) {
+  if (!w_expr.FramesArePartitions()) {
     return false;
   }
   if (!w_expr.PartitionsAreEquivalent(w_expr0)) {

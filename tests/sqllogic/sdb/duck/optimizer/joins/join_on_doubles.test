@@ -41,3 +41,14 @@ select a::text, b::text from x left join y on a = b;
 ----
 0	-0
 NaN	NaN
+
+# each side keeps its own zero inside a struct and a list as well
+query
+select signbit((l.s).v), signbit((r.s).v) from (select {'v': a} as s from x where a = 0) l join (select {'v': b} as s from y where b = 0) r on l.s = r.s;
+----
+f	t
+
+query
+select signbit(l.v[1]), signbit(r.v[1]) from (select [a] as v from x where a = 0) l join (select [b] as v from y where b = 0) r on l.v = r.v;
+----
+f	t

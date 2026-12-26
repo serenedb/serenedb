@@ -24,7 +24,6 @@
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "zstd.h"
 
 namespace duckdb {
 
@@ -69,6 +68,11 @@ static const std::vector<TemporaryBufferSize> TemporaryBufferSizes() {
           TemporaryBufferSize::S96K,  TemporaryBufferSize::S128K,
           TemporaryBufferSize::S160K, TemporaryBufferSize::S192K,
           TemporaryBufferSize::S224K, TemporaryBufferSize::DEFAULT};
+}
+
+[[noreturn]] static void ThrowDamagedFile(const std::string& path) {
+  throw IOException(
+    "Could not read temporary file \"%s\": it was changed or damaged", path);
 }
 
 static TemporaryBufferSize MinimumCompressedTemporaryBufferSize() {
@@ -242,48 +246,18 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(
   const auto stored_size = index_in_file.stored_size;
   const auto written_size = index_in_file.written_size;
   D_ASSERT(stored_size <= buffer->AllocSize());
-  AllocatedData compressed_buffer;
-  data_ptr_t read_buffer;
-  bool is_uncompressed = written_size == stored_size;
-  if (is_uncompressed) {
-    // not compressed - read directly into buffer
-    read_buffer = buffer->InternalBuffer();
-  } else {
-    // compressed - read into separate compression buffer first
-    compressed_buffer = Allocator::DefaultAllocator().Allocate(written_size);
-    read_buffer = compressed_buffer.get();
-  }
-
-  handle->Read(context, read_buffer, written_size,
-               GetPositionInFile(block_index));
-
-  if (is_uncompressed) {
+  if (index_in_file.codec == TemporaryCompression::Codec::NONE) {
+    handle->Read(context, buffer->InternalBuffer(), written_size,
+                 GetPositionInFile(block_index));
     return buffer;
   }
-
-  // Decompress into buffer.
-  // The leading length word and the compressed payload both come off disk, so
-  // validate them before handing them to zstd: an oversized length would make
-  // ZSTD_decompress read past compressed_buffer.
-  const auto compressed_size = Load<idx_t>(compressed_buffer.get());
-  if (compressed_size > compressed_buffer.GetSize() - sizeof(idx_t)) {
-    throw IOException(
-      "Corrupt temporary file: compressed block claims %llu bytes but only "
-      "%llu are available",
-      compressed_size, compressed_buffer.GetSize() - sizeof(idx_t));
-  }
-  const auto decompressed_size =
-    ZSTD_decompress(buffer->InternalBuffer(), buffer->AllocSize(),
-                    compressed_buffer.get() + sizeof(idx_t), compressed_size);
-  if (ZSTD_isError(decompressed_size)) {
-    throw IOException("Corrupt temporary file: failed to decompress block (%s)",
-                      ZSTD_getErrorName(decompressed_size));
-  }
-  if (decompressed_size != stored_size) {
-    throw IOException(
-      "Corrupt temporary file: decompressed block is %llu bytes but expected "
-      "%llu",
-      decompressed_size, stored_size);
+  auto compressed = Allocator::DefaultAllocator().Allocate(written_size);
+  handle->Read(context, compressed.get(), written_size,
+               GetPositionInFile(block_index));
+  if (!TemporaryCompression::Decompress(index_in_file.codec, compressed.get(),
+                                        written_size, buffer->InternalBuffer(),
+                                        stored_size)) {
+    ThrowDamagedFile(path);
   }
   return buffer;
 }
@@ -292,9 +266,9 @@ void TemporaryFileHandle::WriteTemporaryBuffer(
   QueryContext context, FileBuffer& buffer, const TemporaryFileIndex& index,
   AllocatedData& compressed_buffer) const {
   D_ASSERT(TemporaryFileManager::FitsGroupedFiles(buffer));
-  bool is_uncompressed = index.written_size == index.stored_size;
-  auto write_buffer =
-    is_uncompressed ? buffer.InternalBuffer() : compressed_buffer.get();
+  const auto is_compressed = index.codec != TemporaryCompression::Codec::NONE;
+  const auto write_buffer =
+    is_compressed ? compressed_buffer.get() : buffer.InternalBuffer();
   handle->Write(context, write_buffer, index.written_size,
                 GetPositionInFile(index.block_index.GetIndex()));
 }
@@ -397,107 +371,6 @@ void TemporaryFileMap::EraseFile(const TemporaryFileIdentifier& identifier) {
 }
 
 //===--------------------------------------------------------------------===//
-// TemporaryFileCompressionLevel/TemporaryFileCompressionAdaptivity
-//===--------------------------------------------------------------------===//
-TemporaryFileCompressionAdaptivity::TemporaryFileCompressionAdaptivity()
-  : last_uncompressed_write_ns(INITIAL_NS) {
-  for (idx_t i = 0; i < LEVELS; i++) {
-    last_compressed_writes_ns[i] = INITIAL_NS;
-  }
-}
-
-TemporaryCompressionLevel TemporaryFileCompressionAdaptivity::IndexToLevel(
-  const idx_t index) {
-  return static_cast<TemporaryCompressionLevel>(NumericCast<int>(index) * 2 -
-                                                5);
-}
-
-idx_t TemporaryFileCompressionAdaptivity::LevelToIndex(
-  const TemporaryCompressionLevel level) {
-  return NumericCast<idx_t>((static_cast<int>(level) + 5) / 2);
-}
-
-TemporaryCompressionLevel
-TemporaryFileCompressionAdaptivity::MinimumCompressionLevel() {
-  return IndexToLevel(0);
-}
-
-TemporaryCompressionLevel
-TemporaryFileCompressionAdaptivity::MaximumCompressionLevel() {
-  return IndexToLevel(LEVELS - 1);
-}
-
-TemporaryCompressionLevel
-TemporaryFileCompressionAdaptivity::GetCompressionLevel() {
-  idx_t min_compression_idx = 0;
-  TemporaryCompressionLevel level;
-
-  double ratio;
-  bool should_compress;
-
-  bool should_deviate;
-  bool deviate_uncompressed;
-  {
-    absl::MutexLock guard(random_engine.lock);
-
-    auto min_compressed_time = last_compressed_writes_ns[min_compression_idx];
-    for (idx_t compression_idx = 1; compression_idx < LEVELS;
-         compression_idx++) {
-      const auto time = last_compressed_writes_ns[compression_idx];
-      if (time < min_compressed_time) {
-        min_compression_idx = compression_idx;
-        min_compressed_time = time;
-      }
-    }
-    level = IndexToLevel(min_compression_idx);
-
-    ratio = static_cast<double>(min_compressed_time) /
-            static_cast<double>(last_uncompressed_write_ns);
-    should_compress = ratio < DURATION_RATIO_THRESHOLD;
-
-    should_deviate = random_engine.NextRandom() < COMPRESSION_DEVIATION;
-    deviate_uncompressed = random_engine.NextRandom() <
-                           0.5;  // Coin flip to deviate with just uncompressed
-  }
-
-  TemporaryCompressionLevel result;
-  if (!should_deviate) {
-    result = should_compress
-               ? level
-               : TemporaryCompressionLevel::UNCOMPRESSED;  // Don't deviate
-  } else if (!should_compress) {
-    result = MinimumCompressionLevel();  // Deviate from uncompressed -> go to
-                                         // fastest level
-  } else if (deviate_uncompressed) {
-    result = TemporaryCompressionLevel::UNCOMPRESSED;
-  } else if (level == MaximumCompressionLevel()) {
-    result =
-      IndexToLevel(min_compression_idx - 1);  // At highest level, go down one
-  } else if (ratio < 1.0) {  // Compressed writes are faster, try increasing the
-                             // compression level
-    result = IndexToLevel(min_compression_idx + 1);
-  } else {  // Compressed writes are slower, try decreasing the compression
-            // level
-    result =
-      level == MinimumCompressionLevel()
-        ? TemporaryCompressionLevel::UNCOMPRESSED  // Already lowest level, go
-                                                   // to uncompressed
-        : IndexToLevel(min_compression_idx - 1);
-  }
-  return result;
-}
-
-void TemporaryFileCompressionAdaptivity::Update(
-  const TemporaryCompressionLevel level, const TimePoint& time_before) {
-  const auto duration = time_before.ElapsedNanos();
-  auto& last_write_ns = level == TemporaryCompressionLevel::UNCOMPRESSED
-                          ? last_uncompressed_write_ns
-                          : last_compressed_writes_ns[LevelToIndex(level)];
-  absl::MutexLock guard(random_engine.lock);
-  last_write_ns = (last_write_ns * (WEIGHT - 1) + duration) / WEIGHT;
-}
-
-//===--------------------------------------------------------------------===//
 // TemporaryFileManager
 //===--------------------------------------------------------------------===//
 TemporaryFileManager::TemporaryFileManager(const std::string& temp_directory_p,
@@ -522,6 +395,7 @@ bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer& buffer) {
 }
 
 idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
+                                                 MemoryTag tag,
                                                  block_id_t block_id,
                                                  FileBuffer& buffer,
                                                  idx_t stored_size) {
@@ -529,18 +403,17 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
 
   auto header_size = buffer.GetHeaderSize();
   auto buffer_type = buffer.GetBufferType();
-  const auto adaptivity_idx =
-    TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES;
-  auto& compression_adaptivity = compression_adaptivities[adaptivity_idx];
+  const auto may_shrink =
+    stored_size >
+    TemporaryBufferSizeToSize(MinimumCompressedTemporaryBufferSize());
+  const auto codec = may_shrink ? block_compression.Choose(tag)
+                                : TemporaryCompression::Codec::NONE;
 
-  const auto time_before = TimePoint::Tick();
+  const auto start = TimePoint::Tick();
   AllocatedData compressed_buffer;
-  const auto compression_result = CompressBuffer(
-    compression_adaptivity, buffer, stored_size, compressed_buffer);
-  idx_t written_size = stored_size;
-  if (compression_result.compressed_size != 0) {
-    written_size = compression_result.compressed_size;
-  }
+  const auto compression_result =
+    CompressBuffer(codec, buffer, stored_size, compressed_buffer);
+  const auto compressed_at = TimePoint::Tick();
 
   TemporaryFileIndex index;
   optional_ptr<TemporaryFileHandle> handle;
@@ -567,7 +440,8 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
       handle = &new_file;
     }
     index.stored_size = stored_size;
-    index.written_size = written_size;
+    index.written_size = compression_result.written_size;
+    index.codec = compression_result.codec;
     D_ASSERT(used_blocks.find(block_id) == used_blocks.end());
     used_blocks[block_id] = index;
   }
@@ -584,47 +458,31 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
     throw;
   }
 
-  compression_adaptivity.Update(compression_result.level, time_before);
+  if (may_shrink) {
+    block_compression.Note(
+      tag, codec, compression_result.codec != TemporaryCompression::Codec::NONE,
+      stored_size, TimePoint::ElapsedNanos(start, compressed_at),
+      compressed_at.ElapsedNanos());
+  }
   return PhysicalBlockSize(compression_result.size);
 }
 
 TemporaryFileManager::CompressionResult TemporaryFileManager::CompressBuffer(
-  TemporaryFileCompressionAdaptivity& compression_adaptivity,
-  FileBuffer& buffer, idx_t size, AllocatedData& compressed_buffer) {
+  const TemporaryCompression::Codec codec, FileBuffer& buffer, const idx_t size,
+  AllocatedData& compressed_buffer) {
   const auto uncompressed = RoundUpSizeToTemporaryBufferSize(size);
-  if (size <=
-      TemporaryBufferSizeToSize(MinimumCompressedTemporaryBufferSize())) {
-    // Buffer size is less or equal to the minimum compressed size - no point
-    // compressing
-    return {uncompressed, TemporaryCompressionLevel::UNCOMPRESSED, 0};
+  if (codec != TemporaryCompression::Codec::NONE) {
+    const auto room = TemporaryBufferSizeToSize(uncompressed) -
+                      TEMPORARY_BUFFER_SIZE_GRANULARITY;
+    compressed_buffer = Allocator::DefaultAllocator().Allocate(room);
+    if (const auto compressed_size =
+          TemporaryCompression::Compress(codec, buffer.InternalBuffer(), size,
+                                         compressed_buffer.get(), room)) {
+      return {RoundUpSizeToTemporaryBufferSize(compressed_size),
+              compressed_size, codec};
+    }
   }
-
-  const auto level = compression_adaptivity.GetCompressionLevel();
-  if (level == TemporaryCompressionLevel::UNCOMPRESSED) {
-    return {uncompressed, TemporaryCompressionLevel::UNCOMPRESSED, 0};
-  }
-
-  const auto compression_level = static_cast<int>(level);
-  D_ASSERT(compression_level >= ZSTD_minCLevel() &&
-           compression_level <= ZSTD_maxCLevel());
-  const auto zstd_bound = ZSTD_compressBound(size);
-  compressed_buffer =
-    Allocator::DefaultAllocator().Allocate(sizeof(idx_t) + zstd_bound);
-  const auto zstd_size =
-    ZSTD_compress(compressed_buffer.get() + sizeof(idx_t), zstd_bound,
-                  buffer.InternalBuffer(), size, compression_level);
-  D_ASSERT(!ZSTD_isError(zstd_size));
-  Store<idx_t>(zstd_size, compressed_buffer.get());
-  const auto compressed_size = sizeof(idx_t) + zstd_size;
-
-  if (compressed_size + TEMPORARY_BUFFER_SIZE_GRANULARITY >
-      TemporaryBufferSizeToSize(uncompressed)) {
-    return {uncompressed, level,
-            0};  // Store it uncompressed if compression saves no size class
-  }
-
-  return {RoundUpSizeToTemporaryBufferSize(compressed_size), level,
-          compressed_size};
+  return {uncompressed, size, TemporaryCompression::Codec::NONE};
 }
 
 bool TemporaryFileManager::HasTemporaryBuffer(block_id_t block_id) {
@@ -679,33 +537,43 @@ To get usage information of the temp_directory, use 'CALL sdb_temporary_files();
   }
   max_swap_space.store(new_limit, std::memory_order_relaxed);
   if (copies) {
-    copies->MakeRoom(0);
+    copies->TryMakeRoom(0);
   }
+}
+
+idx_t TemporaryFileManager::Room() const {
+  const auto droppable = copies ? copies->Bytes() : 0;
+  const auto used = GetTotalUsedSpaceInBytes();
+  const auto limit = max_swap_space.load(std::memory_order_relaxed);
+  return limit - std::min(limit, used - std::min(used, droppable));
 }
 
 void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
-  if (copies && GetTotalUsedSpaceInBytes() + bytes >
-                  max_swap_space.load(std::memory_order_relaxed)) {
-    copies->MakeRoom(bytes);
+  if (TryIncreaseSizeOnDisk(bytes) || (copies && copies->TryMakeRoom(bytes))) {
+    return;
   }
-  ReserveSizeOnDisk(bytes);
-}
-
-void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
-  auto current_size_on_disk = GetTotalUsedSpaceInBytes();
-  const auto limit = max_swap_space.load(std::memory_order_relaxed);
-  if (current_size_on_disk + bytes > limit) {
-    auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
-    auto max = StringUtil::BytesToHumanReadableString(limit);
-    auto data_size = StringUtil::BytesToHumanReadableString(bytes);
-    throw OutOfMemoryException(
-      R"(failed to offload data block of size %s (%s/%s used).
+  auto used =
+    StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes());
+  auto max = StringUtil::BytesToHumanReadableString(
+    max_swap_space.load(std::memory_order_relaxed));
+  auto data_size = StringUtil::BytesToHumanReadableString(bytes);
+  throw OutOfMemoryException(
+    R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
 By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
 You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB')",
-      data_size, used, max);
-  }
-  size_on_disk += bytes;
+    data_size, used, max);
+}
+
+bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
+  auto used = GetTotalUsedSpaceInBytes();
+  do {
+    if (used + bytes > max_swap_space.load(std::memory_order_relaxed)) {
+      return false;
+    }
+  } while (!size_on_disk.compare_exchange_weak(used, used + bytes,
+                                               std::memory_order_relaxed));
+  return true;
 }
 
 void TemporaryFileManager::DecreaseSizeOnDisk(idx_t bytes) {
@@ -765,7 +633,104 @@ TemporaryFileManager::GetTemporaryFiles() {
       result.push_back(file.second->GetTemporaryFile());
     }
   }
+  for (const auto* file : run_files) {
+    result.push_back(file->GetTemporaryFile());
+  }
   return result;
+}
+
+std::unique_ptr<TemporaryRunFile> TemporaryFileManager::CreateRunFile(
+  std::atomic<idx_t>& evicted_data) {
+  auto& fs = irs::Runtime::Get().Files();
+  const auto number = next_run_file.fetch_add(1, std::memory_order_relaxed);
+  const auto path = fs.JoinPath(
+    temp_directory, absl::StrCat(file_prefix, "sort_", number, ".tmp"));
+  auto handle =
+    fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE |
+                        FileFlags::FILE_FLAGS_FILE_CREATE |
+                        FileFlags::FILE_FLAGS_DISABLE_LOGGING);
+  return std::make_unique<TemporaryRunFile>(*this, std::move(handle),
+                                            evicted_data);
+}
+
+TemporaryRunFile::TemporaryRunFile(TemporaryFileManager& manager_p,
+                                   std::unique_ptr<FileHandle> handle_p,
+                                   std::atomic<idx_t>& evicted_data_p)
+  : manager(manager_p),
+    handle(std::move(handle_p)),
+    evicted_data(evicted_data_p) {
+  const absl::MutexLock lock(manager.manager_lock);
+  manager.run_files.insert(this);
+}
+
+TemporaryRunFile::~TemporaryRunFile() {
+  {
+    const absl::MutexLock lock(manager.manager_lock);
+    manager.run_files.erase(this);
+  }
+  const auto path = handle->GetPath();
+  handle.reset();
+  try {
+    irs::Runtime::Get().Files().TryRemoveFile(path);
+  } catch (...) {  // NOLINT
+  }
+  const auto bytes = stored.load(std::memory_order_relaxed);
+  evicted_data.fetch_sub(bytes, std::memory_order_relaxed);
+  manager.DecreaseSizeOnDisk(bytes);
+}
+
+TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context,
+                                                 data_ptr_t bytes,
+                                                 idx_t bytes_size,
+                                                 AllocatedData& compressed) {
+  Range range{0, bytes_size, bytes_size, TemporaryCompression::Codec::NONE};
+  const auto room = bytes_size - bytes_size / LEAST_SAVED;
+  if (compressed.GetSize() < room) {
+    compressed = Allocator::DefaultAllocator().Allocate(room);
+  }
+  const auto codec = manager.run_compression.Choose(MemoryTag::ORDER_BY);
+  const auto start = TimePoint::Tick();
+  if (const auto stored_size = TemporaryCompression::Compress(
+        codec, bytes, bytes_size, compressed.get(), room)) {
+    range.stored_size = stored_size;
+    range.codec = codec;
+    bytes = compressed.get();
+  }
+  const auto compressed_at = TimePoint::Tick();
+  manager.IncreaseSizeOnDisk(range.stored_size);
+  evicted_data.fetch_add(range.stored_size, std::memory_order_relaxed);
+  range.offset = stored.fetch_add(range.stored_size, std::memory_order_relaxed);
+  handle->Write(context, bytes, range.stored_size, range.offset);
+  manager.run_compression.Note(MemoryTag::ORDER_BY, codec, range.IsCompressed(),
+                               bytes_size,
+                               TimePoint::ElapsedNanos(start, compressed_at),
+                               compressed_at.ElapsedNanos());
+  return range;
+}
+
+void TemporaryRunFile::Read(QueryContext context, const Range& range,
+                            data_ptr_t to,
+                            AllocatedData& read_compressed) const {
+  if (!range.IsCompressed()) {
+    handle->Read(context, to, range.size, range.offset);
+    return;
+  }
+  if (read_compressed.GetSize() < range.stored_size) {
+    read_compressed = Allocator::DefaultAllocator().Allocate(range.stored_size);
+  }
+  handle->Read(context, read_compressed.get(), range.stored_size, range.offset);
+  if (!TemporaryCompression::Decompress(range.codec, read_compressed.get(),
+                                        range.stored_size, to, range.size)) {
+    ThrowDamagedFile(handle->GetPath());
+  }
+}
+
+void TemporaryRunFile::HintRead(const Range& range) const {
+  handle->HintRead(range.offset, range.stored_size);
+}
+
+TemporaryFileInformation TemporaryRunFile::GetTemporaryFile() const {
+  return {handle->GetPath(), stored.load(std::memory_order_relaxed)};
 }
 
 void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock& lock,

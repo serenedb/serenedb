@@ -51,6 +51,17 @@ void TemporaryMemoryState::SetRemainingSizeAndUpdateReservation(
   temporary_memory_manager.UpdateState(context, *this);
 }
 
+bool TemporaryMemoryState::RaiseReservation(ClientContext& context,
+                                            const idx_t wanted) {
+  const absl::MutexLock guard(temporary_memory_manager.lock);
+  if (reservation < wanted) {
+    temporary_memory_manager.SetRemainingSize(
+      *this, std::max<idx_t>(remaining_size, wanted));
+    temporary_memory_manager.UpdateState(context, *this);
+  }
+  return reservation >= wanted;
+}
+
 void TemporaryMemoryState::SetZero() {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   temporary_memory_manager.SetRemainingSize(*this, 0);
@@ -133,6 +144,12 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(
 
   Verify();
   return result;
+}
+
+idx_t TemporaryMemoryManager::GetMemoryLimit(ClientContext& context) {
+  const absl::MutexLock guard(lock);
+  UpdateConfiguration(context);
+  return memory_limit;
 }
 
 void TemporaryMemoryManager::UpdateState(

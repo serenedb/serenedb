@@ -20,10 +20,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <new>
 #include <type_traits>
 #include <vector>
+
+#include "iresearch/utils/containers/free_memory.hpp"
 
 namespace irs {
 
@@ -40,5 +43,14 @@ struct DefaultInitAllocator : std::allocator<T> {
 
 template<typename T>
 using ScratchVector = std::vector<T, DefaultInitAllocator<T>>;
+
+template<typename T>
+T* RoomFor(ScratchVector<T>& scratch, size_t size) {
+  if (scratch.size() < size) {
+    containers::FreeMemory(scratch);
+    scratch.resize(size);
+  }
+  return scratch.data();
+}
 
 }  // namespace irs

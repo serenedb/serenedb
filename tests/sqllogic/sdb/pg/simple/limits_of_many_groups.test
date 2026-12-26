@@ -1,0 +1,184 @@
+control substitution on
+
+# description: A LIMIT above 100000 groups returns the right groups with all their rows, whatever the keys and the number of threads
+
+statement ok
+CREATE TABLE visits AS
+SELECT i, (hash(i) % 400000)::BIGINT * 1000003 AS k, i % 7 AS v, 'page number ' || (hash(i, 1) % 400000) AS page
+FROM range(2400000) r(i);
+
+statement ok
+CREATE TABLE by_k AS SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k;
+
+statement ok
+CREATE TABLE by_page AS SELECT page, count(*) AS c, sum(v) AS s FROM visits GROUP BY page;
+
+statement ok
+CREATE TABLE starts_in_order AS
+SELECT CASE WHEN i < 5000 THEN i ELSE (hash(i, 2) % 150000)::BIGINT END + 0 * (i % 3) AS w FROM range(1500000) r(i);
+
+foreach threads 1 2 32
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_k ORDER BY k LIMIT 150000) q) AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k ORDER BY k LIMIT 150000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	smallest
+150000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, min(f.k) = (SELECT min(k) FROM (SELECT k FROM by_k ORDER BY k DESC LIMIT 190000) q) AS largest
+FROM (SELECT k, count(*) AS c, sum(v) AS s, avg(v) AS a, stddev(v) AS d, sum(i) AS i, min(i) AS first, max(i) AS last, avg(i) AS m FROM visits GROUP BY k ORDER BY k DESC LIMIT 180000 OFFSET 10000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	largest
+180000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.page) = (SELECT max(page) FROM (SELECT page FROM by_page ORDER BY page LIMIT 150000) q) AS smallest
+FROM (SELECT page, count(*) AS c, sum(v) AS s FROM visits GROUP BY page ORDER BY page LIMIT 150000) f JOIN by_page t ON f.page = t.page;
+----
+groups	incomplete	smallest
+150000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_k ORDER BY k LIMIT 390000) q) AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k ORDER BY k LIMIT 390000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	smallest
+390000	0	t
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k LIMIT 390000) f JOIN by_k t ON f.k = t.k;
+----
+groups	keys	incomplete
+390000	390000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k LIMIT 120000) f JOIN by_k t ON f.k = t.k;
+----
+groups	keys	incomplete
+120000	120000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k + 0 * v AS k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k + 0 * v LIMIT 190000) f JOIN by_k t ON f.k = t.k;
+----
+groups	keys	incomplete
+190000	190000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE c <> 1 OR s <> k % 7) AS incomplete, min(k) AS least, max(k) AS most
+FROM (SELECT i AS k, count(*) AS c, sum(v) AS s FROM visits GROUP BY i ORDER BY i DESC LIMIT 1000000) f;
+----
+groups	incomplete	least	most
+1000000	0	1400000	2399999
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, count(*) FILTER (WHERE c <> 1 OR s <> k % 7) AS incomplete
+FROM (SELECT i AS k, count(*) AS c, sum(v) AS s FROM visits GROUP BY i LIMIT 700000) f;
+----
+groups	keys	incomplete
+700000	700000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE c <> 10) AS incomplete, min(w) AS least, max(w) AS most
+FROM (SELECT 1000000 - i // 10 + 0 * v AS w, count(*) AS c FROM visits GROUP BY w ORDER BY w LIMIT 110000) f;
+----
+groups	incomplete	least	most
+110000	0	760001	870000
+
+query
+SELECT count(*) AS groups, count(DISTINCT w) AS keys, count(*) FILTER (WHERE c <> 10) AS incomplete
+FROM (SELECT i // 10 + 0 * v AS w, count(*) AS c FROM visits GROUP BY w LIMIT 110000) f;
+----
+groups	keys	incomplete
+110000	110000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT w) AS keys, count(*) FILTER (WHERE c <> 10) AS incomplete
+FROM (SELECT 1000000 - i // 10 + 0 * v AS w, count(*) AS c FROM visits GROUP BY w LIMIT 110000) f;
+----
+groups	keys	incomplete
+110000	110000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.w) AS keys, count(*) FILTER (WHERE f.c <> t.c) AS incomplete
+FROM (SELECT w, count(*) AS c FROM starts_in_order GROUP BY w LIMIT 60000) f JOIN (SELECT w, count(*) AS c FROM starts_in_order GROUP BY w) t ON f.w = t.w;
+----
+groups	keys	incomplete
+60000	60000	0
+
+query
+WITH RECURSIVE rounds(n, groups, keys, incomplete) AS (
+  SELECT 0, 0::BIGINT, 0::BIGINT, 0::BIGINT
+  UNION ALL
+  SELECT n + 1, q.groups, q.keys, q.incomplete
+  FROM rounds, LATERAL (SELECT count(*) AS groups, count(DISTINCT w) AS keys, count(*) FILTER (WHERE c <> 10) AS incomplete FROM (SELECT i // 10 + 0 * v + n AS w, count(*) AS c FROM visits WHERE i < 600000 GROUP BY w LIMIT 45000) f) q
+  WHERE n < 3
+)
+SELECT * FROM rounds ORDER BY n;
+----
+n	groups	keys	incomplete
+0	0	0	0
+1	45000	45000	0
+2	45000	45000	0
+3	45000	45000	0
+
+endloop
+
+statement ok
+CREATE TABLE often AS SELECT (hash(i) % 80000)::BIGINT AS g, i % 7 AS v FROM range(3000000) r(i);
+
+statement ok
+CREATE TABLE by_g AS SELECT g, count(*) AS c, sum(v) AS s FROM often GROUP BY g;
+
+foreach threads 1 3 8 16
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.g) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT g + 0 * v AS g, count(*) AS c, sum(v) AS s FROM often GROUP BY g + 0 * v LIMIT 50000) f JOIN by_g t ON f.g = t.g;
+----
+groups	keys	incomplete
+50000	50000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.g) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT g + 0 * v AS g, count(*) AS c, sum(v) AS s FROM often GROUP BY g + 0 * v LIMIT 79000) f JOIN by_g t ON f.g = t.g;
+----
+groups	keys	incomplete
+79000	79000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.g) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT g, count(*) AS c, sum(v) AS s FROM often GROUP BY g LIMIT 250000) f JOIN by_g t ON f.g = t.g;
+----
+groups	keys	incomplete
+80000	80000	0
+
+endloop
+
+statement ok
+DROP TABLE often;
+
+statement ok
+DROP TABLE by_g;
+
+statement ok
+DROP TABLE visits;
+
+statement ok
+DROP TABLE starts_in_order;
+
+statement ok
+DROP TABLE by_k;
+
+statement ok
+DROP TABLE by_page;

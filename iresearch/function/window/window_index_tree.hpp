@@ -15,35 +15,16 @@
 
 namespace duckdb {
 
-class WindowIndexTree;
-
-class WindowIndexTreeLocalState : public WindowMergeSortTreeLocalState {
+class WindowIndexTree final : public WindowMergeSortTree {
  public:
-  WindowIndexTreeLocalState(ExecutionContext& context,
-                            WindowIndexTree& index_tree);
-
-  //! Process sorted leaf data
-  void BuildLeaves() override;
-
-  //! The index tree we are building
-  WindowIndexTree& index_tree;
-};
-
-class WindowIndexTree : public WindowMergeSortTree {
- public:
-  WindowIndexTree(ClientContext& context,
-                  const std::vector<BoundOrderByNode>& orders,
-                  const std::vector<column_t>& sort_idx, const idx_t count);
-  WindowIndexTree(ClientContext& context, const BoundOrderModifier& order_bys,
-                  const std::vector<column_t>& sort_idx, const idx_t count);
-  ~WindowIndexTree() override = default;
-
-  std::unique_ptr<LocalSinkState> GetLocalState(
-    ExecutionContext& context) override;
+  using WindowMergeSortTree::WindowMergeSortTree;
 
   //! Find the Nth index in the set of subframes
   //! Returns {nth index, 0} or {nth offset, overflow}
   std::pair<idx_t, idx_t> SelectNth(const SubFrames& frames, idx_t n) const;
+
+ private:
+  void BuildBlocks(const Blocks& blocks) final;
 };
 
 }  // namespace duckdb

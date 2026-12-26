@@ -25,9 +25,11 @@
 #include <iresearch/formats/posting_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/merged_postings.hpp>
 #include <iresearch/utils/memory.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 #include <random>
@@ -183,7 +185,64 @@ Drained Drain(irs::TermPostings& postings, irs::IndexFeatures features) {
   return out;
 }
 
-class ReorderedPostingsTest : public ::testing::Test {
+class MergedPostingsTest : public ::testing::Test {
+ protected:
+  Drained Expected(std::span<const size_t> group,
+                   irs::IndexFeatures features) const {
+    const bool freq = irs::IsSubsetOf(irs::IndexFeatures::Freq, features);
+    const bool pos = irs::IsSubsetOf(irs::IndexFeatures::Pos, features);
+    const bool offs = irs::IsSubsetOf(irs::IndexFeatures::Offs, features);
+    std::vector<std::pair<irs::doc_id_t, const Doc*>> live;
+    for (const auto i : group) {
+      for (const auto& doc : _terms[i].docs) {
+        if (!_remaps[i].IsMasked(doc.doc)) {
+          live.emplace_back(_remaps[i].Remap(doc.doc), &doc);
+        }
+      }
+    }
+    absl::c_sort(live, [](const auto& lhs, const auto& rhs) {
+      return lhs.first < rhs.first;
+    });
+    Drained out;
+    for (const auto& [target, doc] : live) {
+      out.docs.push_back(target);
+      if (freq) {
+        out.freqs.push_back(static_cast<uint32_t>(doc->pos.size()));
+      }
+      if (pos) {
+        out.pos.insert(out.pos.end(), doc->pos.begin(), doc->pos.end());
+      }
+      for (const auto p : doc->pos) {
+        if (offs) {
+          out.offs_start.push_back(OffsStart(p));
+          out.offs_len.push_back(OffsLen(p));
+        }
+      }
+    }
+    return out;
+  }
+
+  template<typename Postings>
+  void ExpectDrained(Postings& postings, std::span<const size_t> group,
+                     irs::IndexFeatures features) {
+    postings.Reset(_inputs, group, features);
+    const auto actual = Drain(postings, features);
+    const auto expected = Expected(group, features);
+    EXPECT_EQ(expected.docs, actual.docs);
+    EXPECT_EQ(expected.freqs, actual.freqs);
+    EXPECT_EQ(expected.pos, actual.pos);
+    EXPECT_EQ(expected.offs_start, actual.offs_start);
+    EXPECT_EQ(expected.offs_len, actual.offs_len);
+    EXPECT_FALSE(postings.Aborted());
+  }
+
+  std::vector<FakeTerms> _terms;
+  std::vector<irs::DocRemap> _remaps;
+  std::vector<FakeInput> _inputs;
+  const irs::MergeProgress _progress = [] { return true; };
+};
+
+class ReorderedPostingsTest : public MergedPostingsTest {
  protected:
   void SetUp() final {
     const std::vector<std::pair<size_t, std::vector<irs::doc_id_t>>> shapes{
@@ -220,61 +279,125 @@ class ReorderedPostingsTest : public ::testing::Test {
       _inputs.push_back(MakeInput(_terms[i], _remaps[i]));
     }
   }
-
-  Drained Expected(std::span<const size_t> group,
-                   irs::IndexFeatures features) const {
-    const bool freq = irs::IsSubsetOf(irs::IndexFeatures::Freq, features);
-    const bool pos = irs::IsSubsetOf(irs::IndexFeatures::Pos, features);
-    const bool offs = irs::IsSubsetOf(irs::IndexFeatures::Offs, features);
-    std::vector<std::pair<irs::doc_id_t, const Doc*>> live;
-    for (const auto i : group) {
-      for (const auto& doc : _terms[i].docs) {
-        if (!_remaps[i].IsMasked(doc.doc)) {
-          live.emplace_back(_remaps[i].Remap(doc.doc), &doc);
-        }
-      }
-    }
-    absl::c_sort(live, [](const auto& lhs, const auto& rhs) {
-      return lhs.first < rhs.first;
-    });
-    Drained out;
-    for (const auto& [target, doc] : live) {
-      out.docs.push_back(target);
-      if (freq) {
-        out.freqs.push_back(static_cast<uint32_t>(doc->pos.size()));
-      }
-      if (pos) {
-        out.pos.insert(out.pos.end(), doc->pos.begin(), doc->pos.end());
-      }
-      for (const auto p : doc->pos) {
-        if (offs) {
-          out.offs_start.push_back(OffsStart(p));
-          out.offs_len.push_back(OffsLen(p));
-        }
-      }
-    }
-    return out;
-  }
-
-  void ExpectDrained(irs::ReorderedPostings& postings,
-                     std::span<const size_t> group,
-                     irs::IndexFeatures features) {
-    postings.Reset(_inputs, group, features);
-    const auto actual = Drain(postings, features);
-    const auto expected = Expected(group, features);
-    EXPECT_EQ(expected.docs, actual.docs);
-    EXPECT_EQ(expected.freqs, actual.freqs);
-    EXPECT_EQ(expected.pos, actual.pos);
-    EXPECT_EQ(expected.offs_start, actual.offs_start);
-    EXPECT_EQ(expected.offs_len, actual.offs_len);
-    EXPECT_FALSE(postings.Aborted());
-  }
-
-  std::vector<FakeTerms> _terms;
-  std::vector<irs::DocRemap> _remaps;
-  std::vector<FakeInput> _inputs;
-  const irs::MergeProgress _progress = [] { return true; };
 };
+
+struct SortedShape {
+  size_t inputs;
+  uint32_t docs;
+  uint32_t stretch;
+  uint32_t term_every;
+  uint32_t masked_every;
+  uint32_t block;
+};
+
+class SortedPostingsTest : public MergedPostingsTest {
+ protected:
+  void Make(const SortedShape& shape, uint32_t seed) {
+    std::mt19937 rng{seed};
+    _terms.assign(shape.inputs, {});
+    _remaps.assign(shape.inputs, {});
+    _inputs.clear();
+    irs::doc_id_t target = 0;
+    for (uint32_t doc = 0; doc < shape.docs;) {
+      const size_t input = rng() % shape.inputs;
+      const uint32_t stretch = 1 + rng() % shape.stretch;
+      for (uint32_t i = 0; i != stretch; ++i, ++doc) {
+        auto& map = _remaps[input].id_map;
+        const auto source = static_cast<irs::doc_id_t>(map.size());
+        const bool masked =
+          shape.masked_every != 0 && rng() % shape.masked_every == 0;
+        map.push_back(masked ? irs::doc_limits::kEOF : target++);
+        if (rng() % shape.term_every != 0) {
+          continue;
+        }
+        auto& entry = _terms[input].docs.emplace_back();
+        entry.doc = source;
+        for (uint32_t k = 0, count = 1 + rng() % 3; k != count; ++k) {
+          entry.pos.push_back(rng() % 100000);
+        }
+      }
+    }
+    for (size_t i = 0; i != _terms.size(); ++i) {
+      _terms[i].block = shape.block;
+      Seal(_terms[i]);
+    }
+    for (size_t i = 0; i != _terms.size(); ++i) {
+      _inputs.push_back(MakeInput(_terms[i], _remaps[i]));
+    }
+  }
+};
+
+TEST_F(SortedPostingsTest, DocsOfAllInputsComeInOrderWithTheirPositions) {
+  constexpr auto kPos = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
+  irs::SortedPostings postings{_progress};
+  uint32_t seed = 0;
+  for (const auto& shape : {
+         SortedShape{1, 1000, 1, 1, 0, 256},
+         SortedShape{2, 3000, 1, 1, 0, 256},
+         SortedShape{2, 3000, 2000, 1, 3, 256},
+         SortedShape{10, 20000, 1, 1, 0, 256},
+         SortedShape{10, 20000, 30, 2, 5, 256},
+         SortedShape{10, 20000, 5, 3, 2, 7},
+         SortedShape{64, 5000, 3, 40, 10, 256},
+         SortedShape{300, 50000, 500, 1, 4, 256},
+         SortedShape{300, 400, 1, 1, 0, 1},
+       }) {
+    Make(shape, ++seed);
+    std::vector<size_t> group(shape.inputs);
+    absl::c_iota(group, size_t{0});
+    for (const auto features :
+         {irs::IndexFeatures::None, irs::IndexFeatures::Freq, kPos,
+          kPos | irs::IndexFeatures::Offs}) {
+      SCOPED_TRACE(seed);
+      ExpectDrained(postings, group, features);
+    }
+    std::vector<size_t> some;
+    for (size_t i = 0; i < shape.inputs; i += 3) {
+      some.push_back(i);
+    }
+    ExpectDrained(postings, some, kPos);
+  }
+}
+
+TEST_F(SortedPostingsTest, AStoppedMergeYieldsNoDocs) {
+  Make({3, 2 * irs::SortedPostings::kProgressStepDocs, 1, 1, 0, 256}, 1);
+  const std::vector<size_t> group{0, 1, 2};
+  const irs::MergeProgress stop = [] { return false; };
+  irs::SortedPostings postings{stop};
+  postings.Reset(_inputs, group, irs::IndexFeatures::Freq);
+  const auto drained = Drain(postings, irs::IndexFeatures::Freq);
+  EXPECT_TRUE(postings.Aborted());
+  EXPECT_LE(drained.docs.size(), irs::SortedPostings::kProgressStepDocs);
+  irs::doc_id_t docs[irs::doc_limits::kBlockSize];
+  uint32_t freqs[irs::doc_limits::kBlockSize];
+  EXPECT_EQ(0, postings.NextDocs(docs, freqs));
+}
+
+TEST_F(SortedPostingsTest, AListOfAnotherLengthThanItsTermEndsWithAnError) {
+  const std::vector<size_t> group{0, 1, 2};
+  for (const int difference : {-1, 1}) {
+    SCOPED_TRACE(difference);
+    Make({3, 3000, 1, 1, 0, 256}, 1);
+    _terms[1].meta.docs_count += difference;
+    irs::SortedPostings postings{_progress};
+    EXPECT_THROW(
+      {
+        postings.Reset(_inputs, group, irs::IndexFeatures::Freq);
+        Drain(postings, irs::IndexFeatures::Freq);
+      },
+      irs::SqlException);
+  }
+}
+
+TEST_F(ReorderedPostingsTest, MoreDocsThanTheTermsHoldEndWithAnError) {
+  const std::vector<size_t> group{0, 1, 2};
+  for (auto& terms : _terms) {
+    terms.meta.docs_count = 1;
+  }
+  irs::ReorderedPostings postings{_progress};
+  EXPECT_THROW(postings.Reset(_inputs, group, irs::IndexFeatures::Freq),
+               irs::SqlException);
+}
 
 TEST_F(ReorderedPostingsTest, DocsComeInTargetOrderWithPositionsAndOffsets) {
   irs::ReorderedPostings postings{_progress};
@@ -317,6 +440,23 @@ TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
   EXPECT_EQ(0, postings.NextDocs(docs, freqs));
 }
 
+TEST(TermFootprintTest, ATermOfSeveralInputsIsSortedWithOneSpareBuffer) {
+  constexpr uint64_t kInputs = 10;
+  constexpr uint64_t kDocs = 1'000'000;
+  const auto features = irs::IndexFeatures::Freq;
+  const auto entry_bytes =
+    irs::ReorderedPostings::EntryBytes(kDocs, 0, features);
+  irs::TermFootprint total;
+  for (uint64_t input = 0; input != kInputs; ++input) {
+    total.Add({.docs = kDocs, .entry_bytes = entry_bytes});
+  }
+  EXPECT_EQ(
+    kInputs * entry_bytes + irs::ReorderedPostings::SpareBytes(kInputs * kDocs),
+    total.Bytes());
+  EXPECT_LT(total.Bytes(), kInputs * entry_bytes * 5 / 4);
+  EXPECT_EQ(0, irs::TermFootprint{}.Bytes());
+}
+
 TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
 #ifndef SERENEDB_HAVE_JEMALLOC
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
@@ -331,7 +471,8 @@ TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
   const auto features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                         irs::IndexFeatures::Offs;
   const auto exact = static_cast<int64_t>(
-    irs::ReorderedPostings::BufferBytes(kDocs, kDocs, features));
+    irs::ReorderedPostings::EntryBytes(kDocs, kDocs, features) +
+    irs::ReorderedPostings::SpareBytes(kDocs));
   irs::ReorderedPostings postings{_progress};
   const auto before = tests::merge::LiveBytes();
   postings.Reset(inputs, group, features);

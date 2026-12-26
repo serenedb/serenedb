@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: ASOF joins whose left rows find their matches all over a much larger right side
+
+statement ok
+CREATE TABLE prices AS SELECT i AS at, i % 1000 AS price, 'price ' || i AS note FROM range(1500000) t(i);
+
+statement ok
+CREATE TABLE trades AS SELECT i * 367 AS at, i FROM range(4100) t(i);
+
+query
+SELECT count(*), sum(i), sum(price), count(DISTINCT note), min(trades.at - prices.at), max(trades.at - prices.at), max(note)
+FROM trades ASOF JOIN prices ON trades.at >= prices.at;
+----
+4100	8402950	2053864	4089	0	4334	price 999708
+
+query
+SELECT count(*), sum(i), sum(price), count(DISTINCT note), min(trades.at - prices.at), max(trades.at - prices.at), max(note)
+FROM trades ASOF LEFT JOIN prices ON trades.i % 3 = prices.at % 3 AND trades.at > prices.at;
+----
+4100	8402950	2053591	4090	3	4335	price 999705
+
+query
+SELECT count(*), sum(i), count(i), sum(price) FROM trades ASOF RIGHT JOIN prices ON trades.at <= prices.at;
+----
+1500000	8353828	4088	749250000
+
+query
+SELECT count(*), sum(i) FROM trades ASOF SEMI JOIN prices ON trades.at - 1000000 >= prices.at;
+----
+1375	4691500
+
+query
+SELECT count(*), sum(i) FROM trades ASOF ANTI JOIN prices ON trades.at - 1000000 >= prices.at;
+----
+2725	3711450

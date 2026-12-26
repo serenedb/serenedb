@@ -1,0 +1,64 @@
+show-column-names false
+
+control substitution on
+
+# description: A partition that begins with the first row of a vector keeps its rows apart when row groups are cut by their size in bytes
+
+statement ok
+SET preserve_insertion_order = false;
+
+
+statement ok
+CREATE TABLE source AS SELECT i % 100 AS p, i % 3 AS few, i AS v, 'x' || i AS s FROM range(409600) t(i);
+
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+
+foreach bytes 1000 50000 100000000
+
+statement ok
+COPY (SELECT p, v, s FROM source) TO '${__TEST_DIR__}/plain_${threads}_${bytes}'
+(FORMAT parquet, PARTITION_BY (p), ROW_GROUP_SIZE_BYTES ${bytes});
+
+
+query
+SELECT count(*), count(DISTINCT v), count(DISTINCT p), count(*) FILTER (WHERE v % 100 != p), count(*) FILTER (WHERE s != 'x' || v)
+FROM read_parquet('${__TEST_DIR__}/plain_${threads}_${bytes}/**/*.parquet', hive_partitioning = true);
+----
+409600	409600	100	0	0
+
+
+statement ok
+COPY (SELECT few, v, s FROM source) TO '${__TEST_DIR__}/few_${threads}_${bytes}'
+(FORMAT parquet, PARTITION_BY (few), ROW_GROUP_SIZE_BYTES ${bytes});
+
+
+query
+SELECT count(*), count(DISTINCT v), count(DISTINCT few), count(*) FILTER (WHERE v % 3 != few), count(*) FILTER (WHERE s != 'x' || v)
+FROM read_parquet('${__TEST_DIR__}/few_${threads}_${bytes}/**/*.parquet', hive_partitioning = true);
+----
+409600	409600	3	0	0
+
+
+statement ok
+COPY (SELECT p, v, s FROM source) TO '${__TEST_DIR__}/ordered_${threads}_${bytes}'
+(FORMAT parquet, PARTITION_BY (p), ORDER_BY (v DESC), ROW_GROUP_SIZE_BYTES ${bytes});
+
+
+query
+SELECT count(*), count(DISTINCT v), count(DISTINCT p), count(*) FILTER (WHERE v % 100 != p), count(*) FILTER (WHERE v > before)
+FROM (SELECT p, v, lag(v) OVER (PARTITION BY filename ORDER BY file_row_number) AS before
+      FROM read_parquet('${__TEST_DIR__}/ordered_${threads}_${bytes}/**/*.parquet', hive_partitioning = true, filename = true,
+                        file_row_number = true)) q;
+----
+409600	409600	100	0	0
+
+
+endloop
+
+
+endloop

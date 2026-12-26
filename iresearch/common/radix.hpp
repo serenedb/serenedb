@@ -54,6 +54,14 @@ struct Radix {
     return DecodeFloating<double, uint64_t>(input);
   }
 
+  static inline bool DecodesExactly(float x) {
+    return DecodesExactly<float, uint32_t>(x);
+  }
+
+  static inline bool DecodesExactly(double x) {
+    return DecodesExactly<double, uint64_t>(x);
+  }
+
  private:
   template<typename T>
   static void EncodeSigned(data_ptr_t dataptr, T value);
@@ -69,20 +77,21 @@ struct Radix {
     constexpr U INFINITE = std::bit_cast<U>(std::numeric_limits<F>::infinity());
     const auto bits = std::bit_cast<U>(x);
     const auto magnitude = static_cast<U>(bits & ~SIGN);
-    if (static_cast<U>(magnitude - 1) >= static_cast<U>(INFINITE - 1))
-      [[unlikely]] {
-      if (magnitude == 0) {
-        return SIGN;
-      }
-      if (magnitude > INFINITE) {
-        return ~U(0);
-      }
-      return bits & SIGN ? U(0) : static_cast<U>(~U(0) - 1);
-    }
-    return static_cast<U>(
-      bits ^ (static_cast<U>(static_cast<std::make_signed_t<U>>(bits) >>
-                             (sizeof(U) * 8 - 1)) |
-              SIGN));
+    const auto negative = static_cast<U>(
+      static_cast<std::make_signed_t<U>>(bits) >> (sizeof(U) * 8 - 1));
+    auto key = static_cast<U>(bits ^ (negative | SIGN));
+    key = magnitude == 0 ? SIGN : key;
+    key = magnitude == INFINITE ? static_cast<U>(~negative & (~U(0) - 1)) : key;
+    return magnitude > INFINITE ? static_cast<U>(~U(0)) : key;
+  }
+
+  template<typename F, typename U>
+  static inline bool DecodesExactly(F x) {
+    constexpr U SIGN = U(1) << (sizeof(U) * 8 - 1);
+    const auto bits = std::bit_cast<U>(x);
+    return (bits != SIGN) &
+           ((bits & ~SIGN) <=
+            std::bit_cast<U>(std::numeric_limits<F>::infinity()));
   }
 
   template<typename F, typename U>

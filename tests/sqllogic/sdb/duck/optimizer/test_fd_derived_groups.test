@@ -15,9 +15,7 @@ CREATE TABLE f(x DOUBLE);
 statement ok
 INSERT INTO f VALUES (1.5), (1.7), (2.3);
 
-# INTERVAL: '1 day' == '24 hour' but datepart('day', ...) distinguishes them. The binder
-# currently wraps INTERVAL groups in normalized_interval(...) so a bare colref shouldn't
-# reach the optimizer, but BaseTypeAllowsCollapse rejects INTERVAL defensively.
+# INTERVAL: '1 day' == '24 hour' but datepart('day', ...) distinguishes them.
 statement ok
 CREATE TABLE iv(i INTERVAL);
 

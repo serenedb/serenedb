@@ -110,7 +110,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
   // groups
   auto& group_by = Make<PhysicalHashAggregate>(
     context, aggregate_types, std::move(aggregates), std::move(groups),
-    child.get().estimated_cardinality);
+    op.EstimateCardinality(context));
   downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data.group_limit =
     std::move(op.group_limit);
   group_by.children.push_back(child);

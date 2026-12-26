@@ -1,0 +1,122 @@
+show-column-names false
+
+control substitution on
+
+# description: Wide rows sorted by keys that don't vary, everywhere or only among the rows of one sorted piece, before and between texts
+
+statement ok
+CREATE TABLE wide AS
+SELECT *, hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12) AS h
+FROM (SELECT i, 7 AS c, 'a text that is the same everywhere' AS d, NULL::BIGINT AS nothing, i // 30000 AS block,
+	CASE WHEN i < 60000 THEN 7 WHEN i % 4 != 0 THEN 6 + i % 3 END AS part, 'one of a hundred texts, number ' || (i * 7919) % 100 AS few,
+	md5(i::VARCHAR) || ' longer' AS s, left(md5((i + 1)::VARCHAR), 20) AS t,
+	CASE WHEN i % 5 != 0 THEN 7 END AS maybe, CASE WHEN i % 7 != 0 THEN md5((i + 2)::VARCHAR) || ' longer' END AS u,
+	(hash(i) >> 1)::BIGINT AS p1, (hash(i + 1) >> 1)::BIGINT AS p2, (hash(i + 2) >> 1)::BIGINT AS p3, (hash(i + 3) >> 1)::BIGINT AS p4,
+	(hash(i + 4) >> 1)::BIGINT AS p5, (hash(i + 5) >> 1)::BIGINT AS p6, (hash(i + 6) >> 1)::BIGINT AS p7, (hash(i + 7) >> 1)::BIGINT AS p8,
+	(hash(i + 8) >> 1)::BIGINT AS p9, (hash(i + 9) >> 1)::BIGINT AS p10, (hash(i + 10) >> 1)::BIGINT AS p11, (hash(i + 11) >> 1)::BIGINT AS p12
+	FROM range(120000) r(i)) q;
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE s < before)
+FROM (SELECT *, lag(s) OVER () AS before FROM (SELECT * FROM wide ORDER BY c, s) q) q;
+----
+120000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE s > before)
+FROM (SELECT *, lag(s) OVER () AS before FROM (SELECT * FROM wide ORDER BY c DESC, d, nothing, s DESC) q) q;
+----
+120000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE t < before)
+FROM (SELECT *, lag(t) OVER () AS before FROM (SELECT * FROM wide ORDER BY nothing NULLS FIRST, c, t) q) q;
+----
+120000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE few < few_before),
+	count(*) FILTER (WHERE few = few_before AND t < before)
+FROM (SELECT *, lag(few) OVER () AS few_before, lag(t) OVER () AS before FROM (SELECT * FROM wide ORDER BY few, c, t) q) q;
+----
+120000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE few < few_before),
+	count(*) FILTER (WHERE few = few_before AND s > before)
+FROM (SELECT *, lag(few) OVER () AS few_before, lag(s) OVER () AS before FROM (SELECT * FROM wide ORDER BY few, d, c, s DESC) q) q;
+----
+120000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE block < block_before),
+	count(*) FILTER (WHERE block = block_before AND s < before)
+FROM (SELECT *, lag(block) OVER () AS block_before, lag(s) OVER () AS before FROM (SELECT * FROM wide ORDER BY c, block, s) q) q;
+----
+120000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)),
+	count(*) FILTER (WHERE coalesce(part, 9) < coalesce(part_before, 9)), count(*) FILTER (WHERE part IS NOT DISTINCT FROM part_before AND s < before)
+FROM (SELECT *, lag(part, 1, 0) OVER () AS part_before, lag(s) OVER () AS before FROM (SELECT * FROM wide ORDER BY part NULLS LAST, s) q) q;
+----
+120000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE few < few_before),
+	count(*) FILTER (WHERE few = few_before AND coalesce(part, 0) < coalesce(part_before, 0)),
+	count(*) FILTER (WHERE few = few_before AND part IS NOT DISTINCT FROM part_before AND t < before)
+FROM (SELECT *, lag(few) OVER () AS few_before, lag(part) OVER () AS part_before, lag(t) OVER () AS before FROM (SELECT * FROM wide ORDER BY few, part NULLS FIRST, t) q) q;
+----
+120000	0	0	0	0
+
+query
+SELECT count(*), count(DISTINCT n), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE s < before)
+FROM (SELECT *, lag(s) OVER (ORDER BY n) AS before FROM (SELECT *, row_number() OVER (PARTITION BY c, d ORDER BY s) AS n FROM wide) q) q;
+----
+120000	120000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE s < before)
+FROM (SELECT *, lag(s) OVER (PARTITION BY part ORDER BY n) AS before FROM (SELECT *, row_number() OVER (PARTITION BY part ORDER BY c, s) AS n FROM wide) q) q;
+----
+120000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.i != b.i), count(*) FILTER (WHERE a.h != hash(b.p1, b.p2, b.p3, b.p4, b.p5, b.p6, b.p7, b.p8, b.p9, b.p10, b.p11, b.p12)),
+	count(*) FILTER (WHERE b.h != hash(a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, a.p7, a.p8, a.p9, a.p10, a.p11, a.p12))
+FROM wide a ASOF JOIN wide b ON a.c = b.c AND a.s >= b.s;
+----
+120000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.i != b.i), count(*) FILTER (WHERE a.h != hash(b.p1, b.p2, b.p3, b.p4, b.p5, b.p6, b.p7, b.p8, b.p9, b.p10, b.p11, b.p12)),
+	count(*) FILTER (WHERE b.h != hash(a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, a.p7, a.p8, a.p9, a.p10, a.p11, a.p12))
+FROM wide a ASOF JOIN wide b ON a.block = b.block AND a.d = b.d AND a.t >= b.t;
+----
+120000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.maybe IS NOT NULL AND a.u IS NOT NULL AND b.i IS DISTINCT FROM a.i), count(*) FILTER (WHERE (a.maybe IS NULL OR a.u IS NULL) AND b.i IS NOT NULL),
+	count(*) FILTER (WHERE a.h != hash(a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, a.p7, a.p8, a.p9, a.p10, a.p11, a.p12)),
+	count(*) FILTER (WHERE b.h != hash(b.p1, b.p2, b.p3, b.p4, b.p5, b.p6, b.p7, b.p8, b.p9, b.p10, b.p11, b.p12))
+FROM wide a ASOF LEFT JOIN wide b ON a.maybe = b.maybe AND a.u >= b.u;
+----
+120000	0	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.i != b.i), count(*) FILTER (WHERE a.h != hash(b.p1, b.p2, b.p3, b.p4, b.p5, b.p6, b.p7, b.p8, b.p9, b.p10, b.p11, b.p12)),
+	count(*) FILTER (WHERE b.h != hash(a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, a.p7, a.p8, a.p9, a.p10, a.p11, a.p12))
+FROM wide a ASOF JOIN wide b ON a.c = b.c AND a.d = b.d AND a.maybe = b.maybe AND a.u <= b.u;
+----
+82286	0	0	0
+
+endloop
+
+statement ok
+DROP TABLE wide;

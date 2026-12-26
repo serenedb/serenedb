@@ -202,6 +202,17 @@ SELECT finalize(to_aggregate_state({
 <REGEX>:.*Invalid approx_top_k state - the filter must be empty.*
 
 
+# importing a state with a NULL among its values is an error
+statement error
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': NULL::VARCHAR, 'count': 5::UBIGINT}]::STRUCT("value" VARCHAR, "count" UBIGINT)[],
+	'filter': list_transform(range(64), lambda x: 0::UBIGINT)
+}, 'approx_top_k', ['VARCHAR', 'BIGINT']));
+----
+<REGEX>:.*Invalid approx_top_k state - the state values cannot be NULL.*
+
+
 statement error
 SELECT finalize(to_aggregate_state({
 	'k': 2::UBIGINT,

@@ -870,15 +870,9 @@ TEST(InverterScatterTest, RemapFoldedDuplicateKeys) {
   AssertRemappedKeys(vals, Shuffled(vals.size(), 5));
 }
 
-template<typename... T>
-size_t CapacityBytes(const std::vector<T>&... buffers) {
-  return ((buffers.capacity() * sizeof(T)) + ...);
-}
-
 size_t ReorderBytes(const ScatterScratch& scratch) {
-  return CapacityBytes(scratch.doc_keys, scratch.doc_keys_alt, scratch.doc_pos,
-                       scratch.doc_pos_alt, scratch.occurrences,
-                       scratch.occurrences_alt, scratch.radix_counts);
+  return scratch.sorted_docs.Bytes() + scratch.sorted_positions.Bytes() +
+         scratch.sorted_occurrences.Bytes();
 }
 
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {

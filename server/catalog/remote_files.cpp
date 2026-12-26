@@ -65,7 +65,7 @@ duckdb::PhysicalOperator& Order(duckdb::ClientContext& context,
   std::vector<duckdb::idx_t> columns(types.size());
   absl::c_iota(columns, duckdb::idx_t{0});
   auto& order = planner.Make<duckdb::PhysicalOrder>(
-    context, types, types, std::move(keys), std::move(columns),
+    context, types, types, std::move(keys), std::move(columns), std::nullopt,
     child.estimated_cardinality);
   order.children.push_back(child);
   return order;

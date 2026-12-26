@@ -67,13 +67,14 @@ DCDC373E539B2B4C
 
 query
 SELECT hex(s) AS signature
-FROM unnest(minhash(['quick', 'brown', 'fox', 'jumps', 'over', 'the', 'lazy', 'dog'], 4)) AS s;
+FROM unnest(minhash(['quick', 'brown', 'fox', 'jumps', 'over', 'the', 'lazy', 'dog'], 4)) AS s
+ORDER BY signature;
 ----
 signature
-ABD5594B754C1286
-F68555031EFBEF27
 53D4048563BFE43C
 63D6ADEB03DCAC09
+ABD5594B754C1286
+F68555031EFBEF27
 
 
 query

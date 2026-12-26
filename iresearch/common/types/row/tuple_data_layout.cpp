@@ -11,13 +11,10 @@
 
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 
-#include "iresearch/common/sorting/sort_key.hpp"
-
 namespace duckdb {
 
 TupleDataLayout::TupleDataLayout()
-  : sort_key_type(SortKeyType::INVALID),
-    flag_width(0),
+  : flag_width(0),
     data_width(0),
     aggr_width(0),
     row_width(0),
@@ -29,7 +26,6 @@ TupleDataLayout TupleDataLayout::Copy() const {
   TupleDataLayout result;
   result.types = this->types;
   result.aggregates = this->aggregates;
-  result.sort_key_type = this->sort_key_type;
   if (this->struct_layouts) {
     result.struct_layouts =
       std::make_unique<irs::containers::NodeHashMap<idx_t, TupleDataLayout>>();
@@ -40,8 +36,6 @@ TupleDataLayout TupleDataLayout::Copy() const {
   result.flag_width = this->flag_width;
   result.data_width = this->data_width;
   result.aggr_width = this->aggr_width;
-  result.sort_width = this->sort_width;
-  result.sort_skippable_bytes = this->sort_skippable_bytes;
   result.row_width = this->row_width;
   result.offsets = this->offsets;
   result.all_constant = this->all_constant;
@@ -55,12 +49,10 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
                                  Aggregates aggregates_p,
                                  TupleDataValidityType validity_type_p,
                                  TupleDataNestednessType nestedness_type) {
-  sort_key_type = SortKeyType::INVALID;
   offsets.clear();
   aggr_destructor_idxs.clear();
   types = std::move(types_p);
   all_constant = true;
-  sort_skippable_bytes.clear();
   variable_columns.clear();
 
   // Null mask at the front - 1 bit per value.
@@ -171,142 +163,6 @@ void TupleDataLayout::Initialize(Aggregates aggregates_p) {
   Initialize(std::vector<LogicalType>(), std::move(aggregates_p),
              TupleDataValidityType::CANNOT_HAVE_NULL_VALUES,
              TupleDataNestednessType::TOP_LEVEL_LAYOUT);
-}
-
-void TupleDataLayout::Initialize(const std::vector<BoundOrderByNode>& orders,
-                                 const LogicalType& type, bool has_payload) {
-  // Reset state
-  types.clear();
-  aggregates.clear();
-  struct_layouts.reset();
-  flag_width = DConstants::INVALID_INDEX;
-  data_width = DConstants::INVALID_INDEX;
-  aggr_width = DConstants::INVALID_INDEX;
-  offsets.clear();
-  sort_skippable_bytes.clear();
-  all_constant = true;
-  heap_size_offset = DConstants::INVALID_INDEX;
-  aggr_destructor_idxs.clear();
-  validity_type = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-
-  // Type is determined by "create_sort_key", if it is <= 8 we get a bigint
-  types.push_back(type);
-
-  sort_width = GetSortKeyWidth(orders);
-  idx_t skippable_width = 0;
-  for (const auto& order : orders) {
-    const auto key_width = GetSortKeyWidth(order.expression->GetReturnType());
-    if (!order.stats || order.stats->CanHaveNull() ||
-        key_width == DConstants::INVALID_INDEX || skippable_width >= 7) {
-      break;
-    }
-    // We don't have to sort by this byte, all values are valid
-    sort_skippable_bytes.emplace_back(skippable_width);
-    skippable_width += key_width;
-  }
-
-  sort_key_type = GetSortKeyType(sort_width, type, has_payload);
-  switch (sort_key_type) {
-    case SortKeyType::NO_PAYLOAD_FIXED_8:
-      row_width = 8;
-      break;
-    case SortKeyType::NO_PAYLOAD_FIXED_16:
-    case SortKeyType::PAYLOAD_FIXED_16:
-      row_width = 16;
-      break;
-    case SortKeyType::NO_PAYLOAD_FIXED_24:
-    case SortKeyType::PAYLOAD_FIXED_24:
-      row_width = 24;
-      break;
-    default:
-      row_width = 32;
-      break;
-  }
-  if (!SortKeyUtils::IsConstantSize(sort_key_type)) {
-    all_constant = false;
-    heap_size_offset =
-      has_payload
-        ? SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::HEAP_SIZE_OFFSET
-        : SortKey<SortKeyType::NO_PAYLOAD_VARIABLE_32>::HEAP_SIZE_OFFSET;
-  }
-}
-
-idx_t TupleDataLayout::GetSortKeyWidth(
-  const std::vector<BoundOrderByNode>& orders) {
-  idx_t width = 0;
-  for (const auto& order : orders) {
-    const auto& logical_type = order.expression->GetReturnType();
-    const auto key_width = GetSortKeyWidth(logical_type);
-    if (key_width != DConstants::INVALID_INDEX) {
-      width += key_width;
-    } else if (logical_type == LogicalType::VARCHAR && order.stats &&
-               StringStats::HasMaxStringLength(*order.stats)) {
-      // NULL byte + maximum string length + string delimiter
-      width += 1 + StringStats::MaxStringLength(*order.stats) + 1;
-    } else {
-      // We don't know how long the key will be
-      return DConstants::INVALID_INDEX;
-    }
-  }
-  return width;
-}
-
-idx_t TupleDataLayout::GetSortKeyWidth(const std::vector<LogicalType>& types) {
-  idx_t width = 0;
-  for (const auto& type : types) {
-    const auto key_width = GetSortKeyWidth(type);
-    if (key_width == DConstants::INVALID_INDEX) {
-      return DConstants::INVALID_INDEX;
-    }
-    width += key_width;
-  }
-  return width;
-}
-
-idx_t TupleDataLayout::GetSortKeyWidth(const LogicalType& type) {
-  const auto physical_type = type.InternalType();
-  if (!TypeIsConstantSize(physical_type)) {
-    return DConstants::INVALID_INDEX;
-  }
-  // NULL byte + fixed-width type
-  return 1 + GetTypeIdSize(physical_type);
-}
-
-SortKeyType TupleDataLayout::GetSortKeyType(
-  const std::vector<BoundOrderByNode>& orders, const LogicalType& type,
-  bool has_payload) {
-  return GetSortKeyType(GetSortKeyWidth(orders), type, has_payload);
-}
-
-SortKeyType TupleDataLayout::GetSortKeyType(idx_t sort_width,
-                                            const LogicalType& type,
-                                            bool has_payload) {
-  idx_t row_width = type.id() == LogicalTypeId::BIGINT ? 8 : sort_width;
-  if (sort_width != DConstants::INVALID_INDEX && has_payload) {
-    row_width += 8;
-  }
-  if (row_width <= 8) {
-    D_ASSERT(!has_payload);
-    return SortKeyType::NO_PAYLOAD_FIXED_8;
-  }
-  if (row_width <= 16) {
-    return has_payload ? SortKeyType::PAYLOAD_FIXED_16
-                       : SortKeyType::NO_PAYLOAD_FIXED_16;
-  }
-  if (row_width <= 24) {
-    return has_payload ? SortKeyType::PAYLOAD_FIXED_24
-                       : SortKeyType::NO_PAYLOAD_FIXED_24;
-  }
-  if (row_width <= 32) {
-    return has_payload ? SortKeyType::PAYLOAD_FIXED_32
-                       : SortKeyType::NO_PAYLOAD_FIXED_32;
-  }
-  return has_payload ? SortKeyType::PAYLOAD_VARIABLE_32
-                     : SortKeyType::NO_PAYLOAD_VARIABLE_32;
-}
-
-bool TupleDataLayout::IsSortKeyLayout() const {
-  return sort_key_type != SortKeyType::INVALID;
 }
 
 bool TupleDataLayout::HasNestedTypes() const {

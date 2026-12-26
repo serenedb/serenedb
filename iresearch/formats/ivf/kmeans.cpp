@@ -33,6 +33,7 @@
 #include "iresearch/index/vector_kernels.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/blas.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -501,7 +502,7 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
   const float* r = rotation ? rotation : made.data();
   std::vector<float> xt(n_in * d_in);
   ApplyRotation(r, d_in, n_in, x, xt.data());
-  sampled = {};
+  containers::FreeMemory(sampled);
   std::vector<float> yt(k_in * d_in);
   {
     std::vector<int32_t> perm(n_in);

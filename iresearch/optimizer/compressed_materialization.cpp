@@ -503,6 +503,14 @@ void CompressedMaterialization::UpdateBindingInfo(
   }
 }
 
+bool CompressedMaterialization::KeepsManyRows(LogicalTopN& top_n) {
+  static constexpr idx_t FEW_ROWS = 5000;
+  static constexpr idx_t LEAST_SHARE = 8;
+  const auto kept = top_n.limit + top_n.offset;
+  return kept > FEW_ROWS &&
+         kept >= top_n.children[0]->EstimateCardinality(context) / LEAST_SHARE;
+}
+
 void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
   if (TopN::CanOptimize(*op)) {  // Let's not mess with the TopN optimizer
     return;
@@ -513,6 +521,11 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_DISTINCT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
+      break;
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      if (!KeepsManyRows(downCast<LogicalTopN>(*op))) {
+        return;
+      }
       break;
     default:
       return;
@@ -556,6 +569,7 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
       }
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_TOP_N:
       CompressOrder(op);
       break;
     default:

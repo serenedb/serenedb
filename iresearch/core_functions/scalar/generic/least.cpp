@@ -222,7 +222,7 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
   }
 
   ExpressionExecutor executor;
-  OrderModifiers modifiers{OrderType::ASCENDING, OrderByNullType::NULLS_LAST};
+  OrderModifiers modifiers;
   const bool encode_keys;
   DataChunk input;
   DataChunk keys;
@@ -272,8 +272,9 @@ struct SortKeyLeastGreatest {
     lstate.sort_keys.Reset();
     lstate.intermediate.Reset();
     for (idx_t c_idx = 0; c_idx < args.ColumnCount(); c_idx++) {
-      CreateSortKeyHelpers::CreateSortKey(args.data[c_idx], lstate.modifiers,
-                                          lstate.sort_keys.data[c_idx]);
+      CreateSortKeyHelpers::CreateExactSortKey(args.data[c_idx], args.size(),
+                                               lstate.modifiers,
+                                               lstate.sort_keys.data[c_idx]);
     }
     return lstate.sort_keys;
   }

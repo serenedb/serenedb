@@ -60,6 +60,7 @@ struct ExpressionFilterExecutor {
   virtual idx_t FilterSelection(SelectionVector& sel, Vector& vector,
                                 idx_t scan_count,
                                 idx_t& approved_tuple_count) = 0;
+  virtual bool HasChanged() const { return false; }
   virtual bool FiltersMasks() const { return false; }
   virtual void FilterMask(Vector& vector, idx_t count, uint64_t* mask);
 

@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -120,6 +121,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       result = PropagateStatistics(downCast<LogicalOrder>(node), node_ptr);
+      break;
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      result = PropagateStatistics(downCast<LogicalTopN>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_WINDOW:
       result = PropagateStatistics(downCast<LogicalWindow>(node), node_ptr);

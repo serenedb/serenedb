@@ -1,0 +1,79 @@
+# description: list_sort, list_reverse_sort and list_grade_up of lists with hundreds of thousands of elements, alone and beside short, empty and NULL lists
+
+statement ok
+CREATE TABLE elements AS SELECT i, (i * 7919) % 300007 AS v FROM range(300007) t(i);
+
+statement ok
+CREATE TABLE long_lists AS
+SELECT list(v ORDER BY i) AS numbers, list(CASE WHEN i % 10 <> 0 THEN v END ORDER BY i) AS some_nulls,
+	list('a text that is not inlined ' || lpad(v::VARCHAR, 6, '0') ORDER BY i) AS texts, list(lpad(v::VARCHAR, 6, '0') ORDER BY i) AS short_texts
+FROM elements;
+
+query
+SELECT list_sort(numbers) = range(300007) AS up, list_sort(numbers, 'DESC') = list_reverse(range(300007)) AS down, list_reverse_sort(numbers) = list_reverse(range(300007)) AS reversed
+FROM long_lists;
+----
+up	down	reversed
+t	t	t
+
+query
+SELECT list_grade_up(numbers) = list_transform(range(300007), lambda v: (v * 236399) % 300007 + 1) AS places FROM long_lists;
+----
+places
+t
+
+query
+SELECT list_sort(texts) = (SELECT list('a text that is not inlined ' || lpad(v::VARCHAR, 6, '0') ORDER BY v) FROM elements) AS long_texts,
+	list_sort(short_texts, 'DESC') = (SELECT list(lpad(v::VARCHAR, 6, '0') ORDER BY v DESC) FROM elements) AS inlined_texts
+FROM long_lists;
+----
+long_texts	inlined_texts
+t	t
+
+query
+SELECT len(sorted) AS size, len(list_filter(sorted[1:30001], lambda v: v IS NOT NULL)) AS among_nulls, sorted[30002:] = present AS rest
+FROM (SELECT list_sort(some_nulls, 'ASC', 'NULLS FIRST') AS sorted FROM long_lists) q, (SELECT list(v ORDER BY v) AS present FROM elements WHERE i % 10 <> 0) p;
+----
+size	among_nulls	rest
+300007	0	t
+
+query
+SELECT len(sorted) AS size, len(list_filter(sorted[270007:], lambda v: v IS NOT NULL)) AS among_nulls, sorted[1:270006] = present AS rest
+FROM (SELECT list_sort(some_nulls, 'DESC', 'NULLS LAST') AS sorted FROM long_lists) q, (SELECT list(v ORDER BY v DESC) AS present FROM elements WHERE i % 10 <> 0) p;
+----
+size	among_nulls	rest
+300007	0	t
+
+query
+SELECT list_sort(pairs) = (SELECT list([v % 7, v] ORDER BY v % 7, v) FROM elements) AS nested FROM (SELECT list([v % 7, v] ORDER BY i) AS pairs FROM elements) q;
+----
+nested
+t
+
+statement ok
+CREATE TABLE mixed_lists AS
+SELECT g, list(v ORDER BY i) AS l
+FROM (SELECT i, v, CASE WHEN i < 140000 THEN 1 WHEN i < 140005 THEN 2 WHEN i < 299000 THEN 3 ELSE 4 END AS g FROM elements) q
+GROUP BY g
+UNION ALL SELECT 5, NULL
+UNION ALL SELECT 6, [];
+
+query
+SELECT m.g, len(sorted) AS size, sorted IS NOT DISTINCT FROM wanted AS is_sorted
+FROM (SELECT g, list_sort(l) AS sorted FROM mixed_lists) m
+LEFT JOIN (SELECT CASE WHEN i < 140000 THEN 1 WHEN i < 140005 THEN 2 WHEN i < 299000 THEN 3 ELSE 4 END AS g, list(v ORDER BY v) AS wanted FROM elements GROUP BY ALL) w ON w.g = m.g
+WHERE m.g < 6
+ORDER BY m.g;
+----
+g	size	is_sorted
+1	140000	t
+2	5	t
+3	158995	t
+4	1007	t
+5	NULL	t
+
+query
+SELECT list_sort(l) AS sorted FROM mixed_lists WHERE g = 6;
+----
+sorted
+{}

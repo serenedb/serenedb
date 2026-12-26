@@ -25,6 +25,8 @@
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/fast_text/model.hpp>
 #include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
+#include <iterator>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -367,6 +369,38 @@ TEST_F(FastTextModelTest, labels_and_words_without_subwords_have_no_neighbors) {
   EXPECT_TRUE(neighbors.empty());
   plain.Nearest("salt", 4, scratch, neighbors);
   EXPECT_EQ(4, neighbors.size());
+}
+
+TEST_F(FastTextModelTest, words_with_a_nan_in_their_vector_have_no_neighbors) {
+  const Config config{.word_ngrams = 1, .bucket = 0, .minn = 0, .maxn = 0};
+  const auto path = Write("nan.bin", config);
+  constexpr size_t kWordCount = std::size(tests::fast_text::kWords);
+  const size_t row = config.dim * sizeof(float);
+  const size_t output = sizeof(uint8_t) + 2 * sizeof(int64_t) +
+                        std::size(tests::fast_text::kLabels) * row;
+  {
+    std::fstream file{path, std::ios::in | std::ios::out | std::ios::binary};
+    for (size_t word = 2; word < kWordCount; word += 2) {
+      file.seekp(
+        -static_cast<std::streamoff>(output + (kWordCount - word) * row),
+        std::ios::end);
+      constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
+      file.write(reinterpret_cast<const char*>(&kNan), sizeof(kNan));
+    }
+  }
+  const Model model{path};
+  Model::Scratch scratch;
+  std::vector<irs::fast_text::Neighbor> neighbors;
+  model.Nearest("salt", kWordCount, scratch, neighbors);
+  ASSERT_EQ(kWordCount / 2, neighbors.size());
+  for (size_t i = 0; i != neighbors.size(); ++i) {
+    EXPECT_TRUE(neighbors[i].word == 0 || neighbors[i].word % 2 == 1) << i;
+    EXPECT_TRUE(i == 0 ||
+                neighbors[i - 1].similarity >= neighbors[i].similarity)
+      << i;
+  }
+  model.Nearest("pepper", kWordCount, scratch, neighbors);
+  EXPECT_TRUE(neighbors.empty());
 }
 
 TEST_F(FastTextModelTest, hierarchical_softmax) {

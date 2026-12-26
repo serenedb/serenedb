@@ -45,7 +45,8 @@ void RowOperations::InitializeStates(TupleDataLayout& layout, Vector& addresses,
 }
 
 void RowOperations::DestroyStates(RowOperationsState& state,
-                                  TupleDataLayout& layout, Vector& addresses) {
+                                  const TupleDataLayout& layout,
+                                  Vector& addresses) {
   auto count = addresses.size();
   if (count == 0) {
     return;
@@ -188,7 +189,7 @@ void RowOperations::CombineStates(RowOperationsState& state,
 }
 
 static void InitializeFinalizeLocalStates(
-  RowOperationsState& state, std::vector<AggregateObject>& aggregates) {
+  RowOperationsState& state, const std::vector<AggregateObject>& aggregates) {
   // initialize the finalize local states once - they are re-used across all
   // finalize calls of this state
   if (state.local_states.size() < aggregates.size()) {
@@ -205,8 +206,9 @@ static void InitializeFinalizeLocalStates(
 }
 
 void RowOperations::FinalizeStates(RowOperationsState& state,
-                                   TupleDataLayout& layout, Vector& addresses,
-                                   DataChunk& result, idx_t aggr_idx) {
+                                   const TupleDataLayout& layout,
+                                   Vector& addresses, DataChunk& result,
+                                   idx_t aggr_idx) {
   // Copy the addresses
   if (!state.addresses) {
     state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
@@ -237,8 +239,9 @@ void RowOperations::FinalizeStates(RowOperationsState& state,
 }
 
 void RowOperations::FinalizeState(RowOperationsState& state,
-                                  TupleDataLayout& layout, Vector& addresses,
-                                  idx_t aggr_idx, Vector& result) {
+                                  const TupleDataLayout& layout,
+                                  Vector& addresses, idx_t aggr_idx,
+                                  Vector& result) {
   if (!state.addresses) {
     state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
   }

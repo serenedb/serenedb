@@ -30,10 +30,9 @@
 namespace sdb::connector {
 namespace {
 
-void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
-  KeyEncoder{duckdb::Allocator::Get(state.GetContext()), args.GetTypes()}
-    .Encode(args, result);
+  KeyEncoder{args.ColumnCount()}.Encode(args, result);
 }
 
 }  // namespace

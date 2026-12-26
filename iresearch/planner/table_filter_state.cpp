@@ -722,6 +722,10 @@ class DynamicFilterExecutor final : public ExpressionFilterExecutor {
                                        approved_tuple_count);
   }
 
+  bool HasChanged() const override {
+    return !constant.IsNewest(filter_data->Constant());
+  }
+
   bool FiltersValues() const override { return true; }
 
   bool FilterValue(const_data_ptr_t value, bool valid) override {
@@ -731,28 +735,22 @@ class DynamicFilterExecutor final : public ExpressionFilterExecutor {
 
  private:
   void Refresh() {
-    if (filter_data->version.load(std::memory_order_acquire) == version) {
+    if (!constant.TryRefresh(filter_data->Constant())) {
       return;
     }
-    Value constant;
-    {
-      absl::ReaderMutexLock guard(filter_data->lock);
-      constant = filter_data->constant;
-      version = filter_data->version.load(std::memory_order_relaxed);
-    }
-    if (version == 0 || constant.type() != column_type) {
+    if (!constant || constant->type() != column_type) {
       comparison.reset();
     } else if (comparison) {
-      comparison->SetConstant(std::move(constant));
+      comparison->SetConstant(*constant);
     } else {
       comparison = std::make_unique<ComparisonFilterExecutor>(
-        filter_data->comparison_type, std::move(constant));
+        filter_data->comparison_type, *constant);
     }
   }
 
   std::shared_ptr<DynamicFilterData> filter_data;
   LogicalType column_type;
-  idx_t version = 0;
+  irs::Published<Value>::Reader constant;
   std::unique_ptr<ComparisonFilterExecutor> comparison;
 };
 
@@ -1032,11 +1030,15 @@ class SelectivityOptionalFilterExecutor final
     if (approved_tuple_count == 0) {
       return 0;
     }
-    if (child) {
-      FilterOptional(stats, sel, approved_tuple_count, [&] {
-        child->FilterSelection(sel, vector, scan_count, approved_tuple_count);
-      });
+    if (!child) {
+      return approved_tuple_count;
     }
+    if (!stats.IsActive() && child->HasChanged()) {
+      stats.FilterChanged();
+    }
+    FilterOptional(stats, sel, approved_tuple_count, [&] {
+      child->FilterSelection(sel, vector, scan_count, approved_tuple_count);
+    });
     return approved_tuple_count;
   }
 

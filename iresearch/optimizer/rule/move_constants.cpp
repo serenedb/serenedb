@@ -52,10 +52,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(
   D_ASSERT(arithmetic.GetChildren()[0]->GetReturnType().IsIntegral());
   if (inner_constant.GetValue().IsNull() ||
       outer_constant.GetValue().IsNull()) {
-    if (comparison.GetExpressionType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        comparison.GetExpressionType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(comparison.GetExpressionType())) {
       return nullptr;
     }
     return std::make_unique<BoundConstantExpression>(
@@ -273,10 +270,7 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
 
   // Handle NULL values
   if (outer_constant.GetValue().IsNull()) {
-    if (comparison.GetExpressionType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        comparison.GetExpressionType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(comparison.GetExpressionType())) {
       return nullptr;
     }
     return std::make_unique<BoundConstantExpression>(

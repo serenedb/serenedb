@@ -67,8 +67,6 @@ class TupleDataAllocator {
 
   //! Get the buffer manager
   BufferManager& GetBufferManager();
-  //! Get the query context used to attribute eviction/spill I/O
-  QueryContext GetContext() const { return context; }
   //! Get the buffer allocator
   Allocator& GetAllocator();
   //! Get the STL allocator
@@ -92,10 +90,10 @@ class TupleDataAllocator {
   void ReleasePreviousBlocks(TupleDataPinState& pin_state,
                              TupleDataSegment& segment);
   //! Initializes a chunk, making its pointers valid
-  void InitializeChunkState(
-    TupleDataSegment& segment, TupleDataPinState& pin_state,
-    TupleDataChunkState& chunk_state, idx_t chunk_idx, bool init_heap,
-    optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
+  void InitializeChunkState(TupleDataSegment& segment,
+                            TupleDataPinState& pin_state,
+                            TupleDataChunkState& chunk_state, idx_t chunk_idx,
+                            bool init_heap);
   static void RecomputeHeapPointers(Vector& old_heap_ptrs,
                                     const SelectionVector& old_heap_sel,
                                     const data_ptr_t row_locations[],
@@ -103,6 +101,10 @@ class TupleDataAllocator {
                                     const idx_t count,
                                     const TupleDataLayout& layout,
                                     const idx_t base_col_offset);
+  static void VerifyStrings(const TupleDataLayout& layout,
+                            const data_ptr_t row_locations[],
+                            const idx_t offset, const idx_t count,
+                            const idx_t base_col_offset);
   static void FindHeapPointers(TupleDataChunkState& chunk_state,
                                SelectionVector& not_found,
                                idx_t& not_found_count,
@@ -131,8 +133,7 @@ class TupleDataAllocator {
   void InitializeChunkStateInternal(
     TupleDataPinState& pin_state, TupleDataChunkState& chunk_state,
     bool init_heap,
-    std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts,
-    optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
+    std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts);
   //! Internal function for ReleaseOrStoreHandles
   static void ReleaseOrStoreHandlesInternal(
     TupleDataSegment& segment, arena_vector<BufferHandle>& pinned_row_handles,

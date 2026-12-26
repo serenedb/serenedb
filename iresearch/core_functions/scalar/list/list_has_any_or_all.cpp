@@ -50,8 +50,7 @@ static void ListHasAnyFunction(DataChunk& args, ExpressionState& state,
   Vector l_sortkey_vec(LogicalType::BLOB, l_size);
   Vector r_sortkey_vec(LogicalType::BLOB, r_size);
 
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
 
   CreateSortKeyHelpers::CreateSortKey(l_child, order_modifiers, l_sortkey_vec);
   CreateSortKeyHelpers::CreateSortKey(r_child, order_modifiers, r_sortkey_vec);
@@ -155,8 +154,7 @@ static void ListHasAllFunction(DataChunk& args, ExpressionState& state,
   Vector l_sortkey_vec(LogicalType::BLOB, l_size);
   Vector r_sortkey_vec(LogicalType::BLOB, r_size);
 
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
 
   CreateSortKeyHelpers::CreateSortKey(l_child, order_modifiers, l_sortkey_vec);
   CreateSortKeyHelpers::CreateSortKey(r_child, order_modifiers, r_sortkey_vec);

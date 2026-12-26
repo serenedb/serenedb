@@ -1,0 +1,149 @@
+control substitution on
+
+# description: Threads that meet the same groups under a LIMIT combine them whatever the type of the keys
+
+statement ok
+CREATE TABLE seen AS SELECT i, hash(i) % 3000 AS n FROM range(600000) t(i);
+
+statement ok
+SET threads = 16;
+
+foreach key n%2=0 nullif(n,5)::INTEGER nullif(n,5)::HUGEINT*1000000007 DATE'2020-01-01'+n::INTEGER (n/7)::DECIMAL(12,3) 'k'||n if(n%5=0,NULL,'a~key~of~many~bytes~'||n) if(n%2=0,-0.0::DOUBLE,n::DOUBLE) to_days(n::INTEGER) [n,NULL] {'a':n,'b':'x'||n}
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL;
+
+foreach limit 3 200 2000 2500
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL ORDER BY k, m LIMIT ${limit}) found
+JOIN whole ON found.k IS NOT DISTINCT FROM whole.k AND found.m = whole.m;
+----
+has_all	incomplete
+1	0
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL ORDER BY m DESC, k DESC LIMIT ${limit}) found
+JOIN whole ON found.k IS NOT DISTINCT FROM whole.k AND found.m = whole.m;
+----
+has_all	incomplete
+1	0
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT ${key} AS k, n % 3 AS m, count(*) AS c, sum(i) AS s FROM seen GROUP BY ALL LIMIT ${limit}) found
+JOIN whole ON found.k IS NOT DISTINCT FROM whole.k AND found.m = whole.m;
+----
+has_all	incomplete
+1	0
+
+endloop
+
+endloop
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT n AS k, 2 * count(*) AS c, 2 * sum(i) AS s, median(i) AS d FROM seen GROUP BY k;
+
+foreach threads 1 2 3 16
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 1 2 5 2000 2600
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT n AS k, i FROM seen UNION ALL SELECT n AS k, i FROM seen) both_inputs GROUP BY k LIMIT ${limit}) found
+JOIN whole USING (k);
+----
+has_all	incomplete
+1	0
+
+query
+SELECT (count(*) = ${limit})::INT AS has_all, count(*) FILTER (WHERE found.c <> whole.c OR found.d <> whole.d) AS incomplete
+FROM (SELECT k, count(*) AS c, median(i) AS d FROM (SELECT n AS k, i FROM seen UNION ALL SELECT n AS k, i FROM seen) both_inputs GROUP BY k ORDER BY k DESC LIMIT ${limit}) found
+JOIN whole USING (k);
+----
+has_all	incomplete
+1	0
+
+endloop
+
+endloop
+
+statement ok
+CREATE TABLE tagged AS
+SELECT i, i % 100 AS id, CASE i // 100 % 5 WHEN 0 THEN NULL WHEN 1 THEN [] WHEN 2 THEN [NULL] WHEN 3 THEN [1] ELSE [1, NULL] END AS tags
+FROM range(50000) t(i);
+
+statement ok
+CREATE TABLE tagged_backwards AS
+SELECT * FROM tagged ORDER BY i DESC;
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 1 2 3 4 5 6 7 8 9 10 50 120 211
+
+query
+SELECT (count(*) = ${limit})::INTEGER AS has_all, min(c) AS fewest, max(c) AS most
+FROM (
+  SELECT id * 3 AS n, tags, count(*) AS c
+  FROM (FROM tagged UNION ALL FROM tagged_backwards) both_inputs
+  GROUP BY n, tags
+  LIMIT ${limit}
+) found;
+----
+has_all	fewest	most
+1	200	200
+
+endloop
+
+endloop
+
+statement ok
+CREATE TABLE one_large_key AS SELECT 1000000::UBIGINT AS n, i FROM range(10) t(i);
+
+foreach threads 1 2 16
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT found.k, found.c, (found.d = whole.d)::INT AS is_median
+FROM (SELECT k, count(*) AS c, median(i) AS d FROM (SELECT n AS k, i FROM one_large_key UNION ALL SELECT n AS k, i FROM seen WHERE n < 20) both_inputs GROUP BY k ORDER BY k LIMIT 3) found
+JOIN whole USING (k) ORDER BY k;
+----
+k	c	is_median
+0	213	1
+1	208	1
+2	171	1
+
+endloop
+
+# Texts that come back in the vectors after a decision how to limit their groups
+
+statement ok
+CREATE TABLE repeated_texts AS SELECT i, 't' || (CASE WHEN hash(i, 5) % 2 = 0 THEN NULL ELSE (hash(i, 6) % 200000)::BIGINT END) AS k FROM range(200000) t(i);
+
+statement ok
+CREATE TABLE every_text AS SELECT k, count(*) AS c, sum(i) AS s FROM repeated_texts GROUP BY k;
+
+statement ok
+SET threads = 2;
+
+foreach run 1 2 3 4 5 6 7 8 9 10
+
+query
+SELECT count(*) AS found, count(*) FILTER (WHERE every.c IS DISTINCT FROM l.c OR every.s IS DISTINCT FROM l.s) AS wrong
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM repeated_texts GROUP BY k LIMIT 40000) l
+LEFT JOIN every_text every ON every.k IS NOT DISTINCT FROM l.k;
+----
+found	wrong
+40000	0
+
+endloop

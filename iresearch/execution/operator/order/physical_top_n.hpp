@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
 
@@ -39,12 +38,9 @@ class PhysicalTopN : public PhysicalOperator {
   //! Dynamic table filter (if any)
   std::shared_ptr<DynamicFilterData> dynamic_filter;
   std::vector<idx_t> projections;
-  SortKeyType sort_key_type;
 
  public:
   // Source interface
-  std::unique_ptr<LocalSourceState> GetLocalSourceState(
-    ExecutionContext& context, GlobalSourceState& gstate) const override;
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context) const override;
   ProgressData GetProgress(ClientContext& context,
@@ -97,6 +93,9 @@ class PhysicalTopN : public PhysicalOperator {
   static void TopNParamsToString(
     InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
     const std::vector<OrderParam>& order_params);
+  static void TopNParamsToString(
+    InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
+    const std::vector<BoundOrderByNode>& orders);
 };
 
 }  // namespace duckdb

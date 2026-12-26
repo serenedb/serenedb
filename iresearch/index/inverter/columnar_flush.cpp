@@ -20,12 +20,9 @@
 
 #include "iresearch/index/inverter/columnar_flush.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
-#include <bit>
 #include <functional>
 #include <type_traits>
 #include <utility>
@@ -34,14 +31,9 @@
 #include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/string.hpp"
 
 namespace irs {
 namespace {
-
-constexpr size_t kRadixThreshold = 2048;
-constexpr uint32_t kRekeyMinShared = 4;
-constexpr uint32_t kRekeyMaxSkip = 64;
 
 [[noreturn]] void ThrowDesyncedLog(field_id field, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -89,55 +81,28 @@ IRS_FORCE_INLINE T Get(T* const* blocks, uint64_t i) noexcept {
                [i & ScatterScratch::kBlockMask];
 }
 
-template<uint32_t kBits, uint32_t kPasses, typename T, typename Key>
-void RadixSort(std::vector<T>& items, std::vector<T>& spare,
-               std::vector<uint32_t>& counts, Key key) {
-  constexpr size_t kBuckets = size_t{1} << kBits;
-  constexpr uint64_t kMask = kBuckets - 1;
-  const size_t n = items.size();
-  spare.reserve(n);
-  spare.resize(n);
-  counts.assign(kPasses * kBuckets, 0);
-  for (const auto& item : items) {
-    const uint64_t k = key(item);
-    for (uint32_t pass = 0; pass < kPasses; ++pass) {
-      ++counts[pass * kBuckets + ((k >> (kBits * pass)) & kMask)];
-    }
-  }
-  const uint64_t probe = key(items[0]);
-  for (uint32_t pass = 0; pass < kPasses; ++pass) {
-    const uint32_t shift = kBits * pass;
-    auto* const c = counts.data() + pass * kBuckets;
-    if (c[(probe >> shift) & kMask] == n) {
-      continue;
-    }
-    uint32_t sum = 0;
-    for (size_t b = 0; b < kBuckets; ++b) {
-      const auto count = c[b];
-      c[b] = sum;
-      sum += count;
-    }
-    for (const auto& item : items) {
-      spare[c[(static_cast<uint64_t>(key(item)) >> shift) & kMask]++] = item;
-    }
-    items.swap(spare);
-  }
+constexpr uint64_t Joined(uint32_t high, uint32_t low) noexcept {
+  return uint64_t{high} << 32 | low;
+}
+constexpr uint32_t HighOf(uint64_t joined) noexcept {
+  return static_cast<uint32_t>(joined >> 32);
+}
+constexpr uint32_t LowOf(uint64_t joined) noexcept {
+  return static_cast<uint32_t>(joined);
 }
 
-constexpr uint32_t kDocRadixBits = 11;
-constexpr uint32_t kDocRadixPasses = 3;
-constexpr uint64_t kDocRadixCountsBytes =
-  kDocRadixPasses * (uint64_t{1} << kDocRadixBits) * sizeof(uint32_t);
-
-template<typename T, typename DocOf>
-void SortByDoc(std::vector<T>& items, std::vector<T>& spare,
-               std::vector<uint32_t>& counts, DocOf doc_of) {
-  constexpr size_t kComparisonSortMax = 256;
-  if (items.size() <= kComparisonSortMax) {
-    absl::c_sort(items);
-    return;
+template<typename T, typename Keys, typename Read, typename Write>
+void SortOccurrences(ordering::SortBuffer<T>& buffer, uint64_t begin,
+                     uint64_t end, Keys keys, Read read, Write write) {
+  const size_t n = end - begin;
+  T* const items = buffer.Start(n);
+  for (size_t i = 0; i != n; ++i) {
+    items[i] = read(begin + i);
   }
-  RadixSort<kDocRadixBits, kDocRadixPasses>(items, spare, counts, doc_of);
+  const auto sorted = buffer.Sort(n, keys);
+  for (size_t i = 0; i != n; ++i) {
+    write(begin + i, sorted[i]);
+  }
 }
 
 }  // namespace
@@ -161,53 +126,39 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
       continue;
     }
     if constexpr (kLayout == TokenLayout::Terms) {
-      auto& keys = _s->doc_keys;
-      keys.clear();
-      keys.reserve(end - begin);
-      for (auto i = begin; i != end; ++i) {
-        keys.emplace_back(Get(docs, i));
-      }
-      SortByDoc(keys, _s->doc_keys_alt, _s->radix_counts,
-                [](uint32_t doc) noexcept { return doc; });
-      for (auto i = begin; const auto doc : keys) {
-        Put(docs, i++, doc);
-      }
+      SortOccurrences(
+        _s->sorted_docs, begin, end, ordering::OneWord{std::identity{}},
+        [&](uint64_t i) { return static_cast<uint32_t>(Get(docs, i)); },
+        [&](uint64_t i, uint32_t doc) { Put(docs, i, doc); });
     } else if constexpr (kLayout == TokenLayout::TermsPos) {
-      auto& pairs = _s->doc_pos;
-      pairs.clear();
-      pairs.reserve(end - begin);
-      for (auto i = begin; i != end; ++i) {
-        const uint32_t doc = Get(docs, i);
-        pairs.emplace_back(uint64_t{doc} << 32 | Get(positions, i));
-      }
-      SortByDoc(pairs, _s->doc_pos_alt, _s->radix_counts,
-                [](uint64_t pair) noexcept {
-                  return static_cast<uint32_t>(pair >> 32);
-                });
-      for (auto i = begin; const auto pair : pairs) {
-        Put(docs, i, static_cast<uint32_t>(pair >> 32));
-        Put(positions, i++, static_cast<uint32_t>(pair));
-      }
+      SortOccurrences(
+        _s->sorted_positions, begin, end, ordering::OneWord{std::identity{}},
+        [&](uint64_t i) { return Joined(Get(docs, i), Get(positions, i)); },
+        [&](uint64_t i, uint64_t doc_pos) {
+          Put(docs, i, HighOf(doc_pos));
+          Put(positions, i, LowOf(doc_pos));
+        });
     } else {
       auto* const* offs_start = _s->offs_start.data();
       auto* const* offs_end = _s->offs_end.data();
-      auto& occurrences = _s->occurrences;
-      occurrences.clear();
-      occurrences.reserve(end - begin);
-      for (auto i = begin; i != end; ++i) {
-        occurrences.emplace_back(Get(docs, i), Get(positions, i),
-                                 Get(offs_start, i), Get(offs_end, i));
-      }
-      SortByDoc(occurrences, _s->occurrences_alt, _s->radix_counts,
-                [](const ScatterScratch::Occurrence& occurrence) noexcept {
-                  return occurrence.doc;
-                });
-      for (auto i = begin; const auto& occurrence : occurrences) {
-        Put(docs, i, occurrence.doc);
-        Put(positions, i, occurrence.pos);
-        Put(offs_start, i, occurrence.offs_start);
-        Put(offs_end, i++, occurrence.offs_end);
-      }
+      SortOccurrences(
+        _s->sorted_occurrences, begin, end,
+        ordering::TwoWords{
+          [](const ScatterScratch::Occurrence& occurrence, size_t depth) {
+            return depth == 0 ? occurrence.doc_pos : occurrence.offsets;
+          }},
+        [&](uint64_t i) {
+          return ScatterScratch::Occurrence{
+            .doc_pos = Joined(Get(docs, i), Get(positions, i)),
+            .offsets = Joined(Get(offs_start, i), Get(offs_end, i)),
+          };
+        },
+        [&](uint64_t i, const ScatterScratch::Occurrence& occurrence) {
+          Put(docs, i, HighOf(occurrence.doc_pos));
+          Put(positions, i, LowOf(occurrence.doc_pos));
+          Put(offs_start, i, HighOf(occurrence.offsets));
+          Put(offs_end, i, LowOf(occurrence.offsets));
+        });
     }
   }
 }
@@ -216,17 +167,12 @@ uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
   const auto occurrences = field.Log().Size();
   switch (field.Layout()) {
     case TokenLayout::Terms:
-      return 2 * occurrences *
-               sizeof(decltype(ScatterScratch::doc_keys)::value_type) +
-             kDocRadixCountsBytes;
+      return ordering::SortBuffer<uint32_t>::BytesFor(occurrences);
     case TokenLayout::TermsPos:
-      return 2 * occurrences *
-               sizeof(decltype(ScatterScratch::doc_pos)::value_type) +
-             kDocRadixCountsBytes;
+      return ordering::SortBuffer<uint64_t>::BytesFor(occurrences);
     case TokenLayout::TermsPosOffs:
-      return 2 * occurrences *
-               sizeof(decltype(ScatterScratch::occurrences)::value_type) +
-             kDocRadixCountsBytes;
+      return ordering::SortBuffer<ScatterScratch::Occurrence>::BytesFor(
+        occurrences);
   }
   SDB_UNREACHABLE();
 }
@@ -237,7 +183,7 @@ void ScatteredField::Reset(const FieldInverter& field, const DocOrder& order) {
     ThrowDesyncedLog(field.Meta().id, "occurrence count overflows u32");
   }
 
-  _s->ranked.clear();
+  _ranked = {};
   _s->docs.clear();
   _s->pos.clear();
   _s->offs_start.clear();
@@ -279,98 +225,35 @@ void ScatteredField::BuildHistogram(const PostingLogBase& log, size_t vocab) {
 }
 
 void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
-  auto& ranked = _s->ranked;
   auto& cursors = _s->cursors;
-  uint64_t min_key = std::numeric_limits<uint64_t>::max();
-  uint64_t max_key = 0;
+  auto* const terms = _s->terms.Start(entries.size());
   ResetSizes();
-  const auto note_live = [&](uint32_t i) {
-    NoteSize(entries[i].GetSize());
-    const auto key = absl::big_endian::Load64(entries[i].GetData());
-    min_key = std::min(min_key, key);
-    max_key = std::max(max_key, key);
-    ranked.push_back({key, i});
-  };
-  ranked.reserve(entries.size());
-  for (uint32_t i = 0; i < entries.size(); ++i) {
+  size_t n = 0;
+  for (size_t i = 0; i < entries.size(); ++i) {
     if (cursors[i] != 0) {
-      note_live(i);
+      NoteSize(entries[i].GetSize());
+      terms[n++].row = i;
     }
   }
-  if (ranked.size() < 2) {
+  if (KeyWidth() == 0 || KeyWidth() > sizeof(uint64_t)) {
+    _ranked = SortTexts(entries.data(), _s->terms, n);
     return;
   }
-  RekeyPastSharedPrefix(entries, min_key, max_key);
-  const auto by_term = [&](const ScatterScratch::RankedTerm& lhs,
-                           const ScatterScratch::RankedTerm& rhs) {
-    const auto& lt = entries[lhs.id];
-    const auto& rt = entries[rhs.id];
-    return lt != rt ? lt < rt : lhs.id < rhs.id;
-  };
-  const auto less = [&](const ScatterScratch::RankedTerm& lhs,
-                        const ScatterScratch::RankedTerm& rhs) {
-    return lhs.key != rhs.key ? lhs.key < rhs.key : by_term(lhs, rhs);
-  };
-  if (absl::c_is_sorted(ranked, less)) {
-    return;
+  for (size_t i = 0; i < n; ++i) {
+    terms[i].word = absl::big_endian::Load64(entries[terms[i].row].GetData());
   }
-  if (ranked.size() < kRadixThreshold) {
-    absl::c_sort(ranked, less);
-    return;
-  }
-  RadixSortByKey();
-  for (size_t lo = 0, n = ranked.size(); lo < n;) {
-    size_t hi = lo + 1;
-    while (hi < n && ranked[hi].key == ranked[lo].key) {
-      ++hi;
-    }
-    if (hi - lo > 1 &&
-        !std::is_sorted(ranked.begin() + lo, ranked.begin() + hi, by_term)) {
-      std::sort(ranked.begin() + lo, ranked.begin() + hi, by_term);
-    }
-    lo = hi;
-  }
-}
-
-void ScatteredField::RadixSortByKey() {
-  RadixSort<16, sizeof(uint64_t) / 2>(
-    _s->ranked, _s->ranked_alt, _s->radix_counts,
-    [](const ScatterScratch::RankedTerm& term) noexcept { return term.key; });
-}
-
-void ScatteredField::RekeyPastSharedPrefix(
-  std::span<const duckdb::string_t> entries, uint64_t min_key,
-  uint64_t max_key) {
-  auto& ranked = _s->ranked;
-  uint32_t skip = 0;
-  while (skip < kRekeyMaxSkip && max_key != 0) {
-    const uint64_t diff = min_key ^ max_key;
-    const auto shared =
-      diff ? static_cast<uint32_t>(std::countl_zero(diff)) / 8 : 8;
-    if (shared < kRekeyMinShared) {
-      break;
-    }
-    skip += shared;
-    min_key = std::numeric_limits<uint64_t>::max();
-    max_key = 0;
-    for (auto& term : ranked) {
-      const auto key = HeadAt(entries[term.id].AsBytesView(), skip);
-      term.key = key;
-      min_key = std::min(min_key, key);
-      max_key = std::max(max_key, key);
-    }
-  }
+  _ranked = _s->terms.Sort(n, ordering::kByWord);
 }
 
 uint64_t ScatteredField::PrefixSums() {
   auto& cursors = _s->cursors;
   auto& bounds = _s->bounds;
   bounds.clear();
-  bounds.reserve(_s->ranked.size() + 1);
+  bounds.reserve(_ranked.size() + 1);
   uint64_t sum = 0;
-  for (const auto& term : _s->ranked) {
-    const auto n = cursors[term.id];
-    cursors[term.id] = static_cast<uint32_t>(sum);
+  for (const auto& term : _ranked) {
+    const auto n = cursors[term.row];
+    cursors[term.row] = static_cast<uint32_t>(sum);
     bounds.push_back(static_cast<uint32_t>(sum));
     sum += n;
   }
@@ -571,8 +454,8 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
       ThrowDesyncedLog(_field->Meta().id, "pos column disagrees with ids");
     }
   }
-  for (size_t r = 0, n = _s->ranked.size(); r < n; ++r) {
-    SDB_ASSERT(_s->cursors[_s->ranked[r].id] == _s->bounds[r + 1]);
+  for (size_t r = 0, n = _ranked.size(); r < n; ++r) {
+    SDB_ASSERT(_s->cursors[_ranked[r].row] == _s->bounds[r + 1]);
   }
 }
 

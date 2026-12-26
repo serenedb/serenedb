@@ -43,6 +43,9 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/rearrange.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace duckdb {
 
@@ -97,8 +100,8 @@ class FlatRTree {
  public:
   using Box = Box2D<float>;
 
-  FlatRTree(Allocator& alloc, uint32_t item_count_p, uint32_t node_size_p)
-    : item_count(item_count_p), node_size(node_size_p) {
+  FlatRTree(Allocator& allocator_p, uint32_t item_count_p, uint32_t node_size_p)
+    : allocator(allocator_p), item_count(item_count_p), node_size(node_size_p) {
     ComputeLayerBounds();
 
     if (item_count_p == 0) {
@@ -106,24 +109,17 @@ class FlatRTree {
     }
 
     const auto nodes = layer_bounds.back();
+    const auto inner_nodes = nodes - item_count;
 
-    box_array_mem = alloc.Allocate(sizeof(Box) * nodes);
-    idx_array_mem = alloc.Allocate(sizeof(uint32_t) * nodes);
-    row_array_mem = alloc.Allocate(sizeof(data_ptr_t) * item_count);
+    box_array_mem = allocator.Allocate(sizeof(Box) * nodes);
+    child_array_mem = allocator.Allocate(sizeof(uint32_t) * inner_nodes);
+    row_array_mem = allocator.Allocate(sizeof(data_ptr_t) * item_count);
 
     box_array.set(reinterpret_cast<Box*>(box_array_mem.get()), nodes);
-    idx_array.set(reinterpret_cast<uint32_t*>(idx_array_mem.get()), nodes);
+    child_array.set(reinterpret_cast<uint32_t*>(child_array_mem.get()),
+                    inner_nodes);
     row_array.set(reinterpret_cast<data_ptr_t*>(row_array_mem.get()),
                   item_count);
-
-    // Make sure that memory is initialized
-    for (size_t i = 0; i < nodes; i++) {
-      box_array[i] = Box();
-      idx_array[i] = 0;
-    }
-    for (size_t i = 0; i < item_count; i++) {
-      row_array[i] = nullptr;
-    }
   }
 
   uint32_t Count() const { return item_count; }
@@ -133,73 +129,13 @@ class FlatRTree {
   // expanded before being pushed)
   const Box& Bounds() const { return tree_box; }
 
-  // Return insertion index
-  uint32_t Push(const Box& box, data_ptr_t row) {
-    // Push the index and the box
-    idx_array[current_position] = current_position;
+  void Push(const Box& box, data_ptr_t row) {
     box_array[current_position] = box;
+    row_array[current_position] = row;
+    current_position++;
 
     // Update the bounds
     tree_box.Union(box);
-
-    // Store the row pointer
-    row_array[current_position] = row;
-
-    return current_position++;
-  }
-
-  void STRSort(typed_view<Box>& box_array, typed_view<uint32_t> idx_array) {
-    // Perform Sort-tile-recursive (STR) packing
-
-    const auto num_leaf_nodes = (item_count + node_size - 1) / node_size;
-    const auto num_vertical_slices =
-      static_cast<uint32_t>(std::ceil(std::sqrt(num_leaf_nodes)));
-    const auto slice_size =
-      (item_count + num_vertical_slices - 1) / num_vertical_slices;
-
-    std::vector<uint32_t> indexes(item_count);
-    absl::c_iota(indexes, 0U);
-
-    // Sort by x-axis into vertical slices
-    absl::c_sort(indexes, [&](uint32_t a, uint32_t b) {
-      return box_array[a].Center().x < box_array[b].Center().x;
-    });
-
-    // Then sort each vertical slice by y-axis
-    for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
-      const auto slice_beg = slice_idx * slice_size;
-      const auto slice_end =
-        std::min<uint32_t>(slice_beg + slice_size, item_count);
-      absl::c_sort(std::span{indexes}.subspan(slice_beg, slice_end - slice_beg),
-                   [&](uint32_t a, uint32_t b) {
-                     return box_array[a].Center().y < box_array[b].Center().y;
-                   });
-    }
-
-    // Reorder the box_array and idx_array based on the sorted indexes
-    // DO this in-place. There cannot be any cycles since all indexes are unique
-    for (int i = 0; i < item_count; i++) {
-      if (indexes[i] == -1) {
-        continue;  // index `i` has been processed, skip
-      }
-      auto box = box_array[i];
-      auto idx = idx_array[i];
-
-      int x = i,
-          y =
-            indexes[i];  // `x` is the current index, `y` is the "target" index
-      while (y != i) {
-        indexes[x] = -1;  // mark index as processed
-        box_array[x] = box_array[y];
-        idx_array[x] = idx_array[y];
-        x = y;
-        y = indexes[x];
-      }
-      // Now `x` is the index that satisfies `indices[x] == i`.
-      box_array[x] = box;
-      idx_array[x] = idx;
-      indexes[x] = -1;
-    }
   }
 
   void Build() {
@@ -219,20 +155,20 @@ class FlatRTree {
     }
 
     if (item_count <= node_size) {
-      box_array[current_position++] = tree_box;
+      AddNode(tree_box, 0);
       return;
     }
 
     // Generate hilbert curve values
     // TODO: Parallelize this with tasks when the number of items is large?
 
-    std::vector<uint64_t> keys(idx_array.data(), idx_array.data() + item_count);
-    SortByCurve(keys);
-    for (uint32_t i = 0; i < item_count; i++) {
-      idx_array[i] = static_cast<uint32_t>(keys[i]);
-    }
-    ReorderBoxes(keys);
-    // STRSort(box_array, idx_array);
+    auto curve_mem = allocator.Allocate(sizeof(uint64_t) * item_count);
+    const std::span curve(reinterpret_cast<uint64_t*>(curve_mem.get()),
+                          item_count);
+    absl::c_iota(curve, uint64_t(0));
+    SortByCurve(curve);
+    irs::ordering::RearrangeInPlace(curve,
+                                    Leaves{box_array.data(), row_array.data()});
 
     size_t layer_idx = 0;
     size_t entry_idx = 0;
@@ -253,9 +189,7 @@ class FlatRTree {
         }
 
         // Add a new parent node
-        idx_array[current_position] = node_idx;
-        box_array[current_position] = node_box;
-        current_position++;
+        AddNode(node_box, NumericCast<uint32_t>(node_idx));
       }
 
       // Go to the next layer
@@ -321,10 +255,10 @@ class FlatRTree {
 
         if (state.entry_beg >= item_count) {
           // Internal node
-          state.search_queue.push(idx_array[state.entry_pos]);
+          state.search_queue.push(child_array[state.entry_pos - item_count]);
         } else {
           // Leaf node
-          yield = callback(row_array[idx_array[state.entry_pos]]);
+          yield = callback(row_array[state.entry_pos]);
         }
 
         state.entry_pos++;
@@ -348,19 +282,42 @@ class FlatRTree {
   }
 
  private:
+  static constexpr uint32_t CODE_SHIFT = 32;
+
+  struct Leaves {
+    struct Item {
+      Box box;
+      data_ptr_t row;
+    };
+
+    Item Get(const size_t at) const { return {boxes[at], rows[at]}; }
+    void Set(const size_t at, const Item& item) const {
+      boxes[at] = item.box;
+      rows[at] = item.row;
+    }
+    void Prefetch(const size_t at) const {
+      __builtin_prefetch(boxes + at, 1);
+      __builtin_prefetch(rows + at, 1);
+    }
+
+    Box* boxes;
+    data_ptr_t* rows;
+  };
+
   static bool IsFinite(const PointXY<float>& point) {
     return std::isfinite(point.x) && std::isfinite(point.y);
   }
 
-  void SetCurveCodes(std::span<uint64_t> keys) const {
-    std::vector<PointXY<float>> centers(keys.size());
+  PointXY<float> CenterOf(const uint64_t key) const {
+    const auto& box = box_array[static_cast<uint32_t>(key)];
+    return {box.min.x / 2 + box.max.x / 2, box.min.y / 2 + box.max.y / 2};
+  }
+
+  void SetCurveCodes(const std::span<uint64_t> keys) const {
     Box bounds;
-    for (size_t i = 0; i < keys.size(); i++) {
-      const auto& box = box_array[static_cast<uint32_t>(keys[i])];
-      centers[i] = {box.min.x / 2 + box.max.x / 2,
-                    box.min.y / 2 + box.max.y / 2};
-      if (IsFinite(centers[i])) {
-        bounds.Stretch(centers[i]);
+    for (const auto key : keys) {
+      if (const auto center = CenterOf(key); IsFinite(center)) {
+        bounds.Stretch(center);
       }
     }
 
@@ -368,30 +325,34 @@ class FlatRTree {
       sgl::math::hilbert_scale<double>(bounds.min.x, bounds.max.x);
     const auto y_scale =
       sgl::math::hilbert_scale<double>(bounds.min.y, bounds.max.y);
-    for (size_t i = 0; i < keys.size(); i++) {
+    for (auto& key : keys) {
       auto code = std::numeric_limits<uint32_t>::max();
-      if (IsFinite(centers[i])) {
-        const auto x = static_cast<uint16_t>(
-          x_scale * (double{centers[i].x} - bounds.min.x));
-        const auto y = static_cast<uint16_t>(
-          y_scale * (double{centers[i].y} - bounds.min.y));
+      if (const auto center = CenterOf(key); IsFinite(center)) {
+        const auto x =
+          static_cast<uint16_t>(x_scale * (double{center.x} - bounds.min.x));
+        const auto y =
+          static_cast<uint16_t>(y_scale * (double{center.y} - bounds.min.y));
         code = sgl::math::hilbert_encode(x, y);
       }
-      keys[i] = uint64_t{code} << 32 | static_cast<uint32_t>(keys[i]);
+      key = uint64_t{code} << CODE_SHIFT | static_cast<uint32_t>(key);
     }
   }
 
-  void SortByCurve(std::span<uint64_t> keys) const {
+  void SortByCurve(const std::span<uint64_t> keys) const {
     SetCurveCodes(keys);
-    absl::c_sort(keys);
+    const auto code = [](uint64_t key) { return key >> CODE_SHIFT; };
+    irs::ordering::RadixSortInPlace(keys, irs::ordering::OneWord(code));
 
     for (size_t cell = 0; cell + node_size < keys.size(); cell++) {
-      if (keys[cell] >> 32 != keys[cell + node_size] >> 32) {
+      if (code(keys[cell]) != code(keys[cell + node_size])) {
         continue;
       }
-      const auto cell_end = std::upper_bound(keys.begin() + cell, keys.end(),
-                                             keys[cell] | 0xFFFFFFFF);
-      const auto cell_keys = keys.subspan(cell, cell_end - keys.begin() - cell);
+      const auto left = keys.subspan(cell);
+      const auto cell_end = absl::c_upper_bound(
+        left, code(left[0]), [&](uint64_t cell_code, uint64_t key) {
+          return cell_code < code(key);
+        });
+      const auto cell_keys = left.first(cell_end - left.begin());
       if (cell_keys.size() < keys.size()) {
         SortByCurve(cell_keys);
       }
@@ -399,15 +360,10 @@ class FlatRTree {
     }
   }
 
-  void ReorderBoxes(std::span<uint64_t> buffer) {
-    for (const auto corner : {&Box::min, &Box::max}) {
-      for (uint32_t i = 0; i < item_count; i++) {
-        buffer[i] = std::bit_cast<uint64_t>(box_array[idx_array[i]].*corner);
-      }
-      for (uint32_t i = 0; i < item_count; i++) {
-        box_array[i].*corner = std::bit_cast<PointXY<float>>(buffer[i]);
-      }
-    }
+  void AddNode(const Box& box, const uint32_t first_child) {
+    child_array[current_position - item_count] = first_child;
+    box_array[current_position] = box;
+    current_position++;
   }
 
   //! (Re)compute the cumulative per-layer node counts for the current
@@ -430,15 +386,16 @@ class FlatRTree {
   std::vector<uint32_t> layer_bounds;
 
   AllocatedData box_array_mem;
-  AllocatedData idx_array_mem;
+  AllocatedData child_array_mem;
   AllocatedData row_array_mem;
 
-  typed_view<uint32_t> idx_array;
+  typed_view<uint32_t> child_array;
   typed_view<Box> box_array;
   typed_view<data_ptr_t> row_array;
 
   Box tree_box;
 
+  Allocator& allocator;
   uint32_t item_count = 0;
   uint32_t node_size = 0;
   uint32_t current_position = 0;

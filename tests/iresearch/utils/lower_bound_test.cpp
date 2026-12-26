@@ -94,6 +94,41 @@ TEST(lower_bound_test, partition_index_finds_the_partition_point) {
   }
 }
 
+TEST(lower_bound_test, gallop_within_stops_near_the_partition_point) {
+  for (const size_t hi : {0, 1, 7, 100, 1000}) {
+    for (const size_t error : {1, 8, 64}) {
+      for (size_t point = 0; point <= hi; point += 1 + hi / 37) {
+        for (size_t from = 0; from <= hi; from += 1 + hi / 11) {
+          size_t probes = 0;
+          const auto found = irs::GallopWithin(from, hi, error, [&](size_t i) {
+            EXPECT_GE(i, from);
+            EXPECT_LT(i, hi);
+            ++probes;
+            return i < point;
+          });
+          const size_t exact = std::max(point, from);
+          ASSERT_LE(found, exact) << hi << " " << error << " " << point;
+          ASSERT_LE(exact, found + error) << hi << " " << error << " " << point;
+          ASSERT_TRUE(found > from || exact == from);
+          ASSERT_LE(probes, 2 * std::bit_width(hi / error) + 3);
+        }
+      }
+    }
+  }
+}
+
+TEST(lower_bound_test, gallop_within_asks_for_the_end_of_a_long_stretch) {
+  for (const size_t hi : {10'000, 1'000'000}) {
+    size_t probes = 0;
+    const auto found = irs::GallopWithin(0, hi, 1024, [&](size_t) {
+      ++probes;
+      return true;
+    });
+    EXPECT_EQ(hi, found);
+    EXPECT_LE(probes, 4);
+  }
+}
+
 TEST(lower_bound_test, fixed_length_matches_std) {
   const auto values = Sorted(128, 7);
   for (uint32_t target = 0; target <= 4 * 128 + 2; ++target) {

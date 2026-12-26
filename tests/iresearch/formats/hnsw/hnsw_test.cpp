@@ -325,7 +325,7 @@ TEST_P(HnswIndexTest, RecallAcrossManyRowBatches) {
 
   size_t total_hits = 0;
   size_t matched = 0;
-  const auto queries = MakeVectors(20, 5);
+  const auto queries = MakeVectors(200, 5);
   for (const auto& q : queries) {
     auto filter = MakeKnnFilter(q, metric, Quant(), kEf);
     const auto got = RunKnn(reader, filter);

@@ -13,8 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -26,44 +28,14 @@ GroupedAggregateData::GetGroupingFunctions() const {
   return grouping_functions;
 }
 
-namespace {
-
-bool HasUncollatedComparison(const LogicalType& type, bool collated) {
-  const bool parts_collated = collated && !ExpressionBinder::HasOwnOrder(type);
-  if (StructType::IsStruct(type)) {
-    return absl::c_any_of(
-      StructType::GetChildTypes(type), [&](const auto& field) {
-        return HasUncollatedComparison(field.second, parts_collated);
-      });
-  }
-  switch (type.id()) {
-    case LogicalTypeId::INTERVAL:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::BIT:
-    case LogicalTypeId::VARIANT:
-      return !collated;
-    case LogicalTypeId::LIST:
-      return HasUncollatedComparison(ListType::GetChildType(type),
-                                     parts_collated);
-    case LogicalTypeId::ARRAY:
-      return HasUncollatedComparison(ArrayType::GetChildType(type),
-                                     parts_collated);
-    case LogicalTypeId::MAP:
-      return HasUncollatedComparison(MapType::KeyType(type), false) ||
-             HasUncollatedComparison(MapType::ValueType(type), false);
-    case LogicalTypeId::UNION:
-      for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
-        if (HasUncollatedComparison(UnionType::GetMemberType(type, i), false)) {
-          return true;
-        }
-      }
-      return false;
-    default:
-      return false;
-  }
+bool GroupedAggregateData::KeepsValues() const {
+  return absl::c_any_of(
+    bindings, [](const BoundAggregateExpression* aggregate) {
+      const auto& function = aggregate->Function();
+      return function.HasStateDestructorCallback() ||
+             function.GetConcatenation() != AggregateConcatenation::NONE;
+    });
 }
-
-}  // namespace
 
 bool GroupedAggregateData::CanLimitGroups(
   const std::vector<std::unique_ptr<Expression>>& groups,
@@ -82,25 +54,48 @@ bool GroupedAggregateData::CanLimitGroups(
   return true;
 }
 
+bool GroupedAggregateData::LimitFitsInMemory(ClientContext& context,
+                                             const idx_t limit) {
+  static constexpr idx_t MEMORY_PER_GROUP = 32;
+  return limit <=
+         BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() /
+           MEMORY_PER_GROUP;
+}
+
+idx_t GroupedAggregateData::MostUnpartitionedGroups(ClientContext& context,
+                                                    const bool keys_in_order) {
+  static constexpr idx_t MOST_GROUPS_PER_THREAD = 200000;
+  static constexpr idx_t FEW_THREADS = 2;
+  static constexpr idx_t MOST_GROUPS = 1000000;
+  const auto threads = TaskScheduler::QueryThreads(context);
+  if (keys_in_order) {
+    return MOST_GROUPS_PER_THREAD;
+  }
+  return threads <= FEW_THREADS ? threads * MOST_GROUPS_PER_THREAD
+                                : MOST_GROUPS;
+}
+
+static bool CutsPartOfGroups(ClientContext& context, const idx_t limit,
+                             const idx_t groups, const idx_t few_threads) {
+  const auto most = TaskScheduler::QueryThreads(context) <= few_threads
+                      ? groups / 3 * 2
+                      : groups / 2;
+  return limit <= most &&
+         GroupedAggregateData::LimitFitsInMemory(context, limit);
+}
+
 bool GroupedAggregateData::LimitCutsGroups(ClientContext& context,
                                            const idx_t limit,
-                                           const idx_t group_count) {
-  return limit <= MAXIMUM_UNPARTITIONED_GROUPS ||
-         limit <= group_count / TaskScheduler::QueryThreads(context);
+                                           const idx_t groups) {
+  return limit <= MostUnpartitionedGroups(context) ||
+         CutsPartOfGroups(context, limit, groups, 2);
 }
 
-bool GroupedAggregateData::SortKeysMatchValues(
-  const std::vector<std::unique_ptr<Expression>>& keys) {
-  for (auto& key : keys) {
-    if (!SortKeysMatchValues(key->GetReturnType())) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool GroupedAggregateData::SortKeysMatchValues(const LogicalType& type) {
-  return !HasUncollatedComparison(type, true);
+bool GroupedAggregateData::TopCutsGroups(ClientContext& context,
+                                         const idx_t limit, const idx_t groups,
+                                         const bool keys_in_order) {
+  return limit <= MostUnpartitionedGroups(context, keys_in_order) ||
+         CutsPartOfGroups(context, limit, groups, 1);
 }
 
 void GroupedAggregateData::InitializeGroupby(

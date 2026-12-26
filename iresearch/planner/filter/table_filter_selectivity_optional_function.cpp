@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -54,6 +56,21 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted,
       pause_multiplier = 0;  // selective enough, reset the pause duration
     }
   }
+}
+
+void SelectivityOptionalFilterState::SelectivityStats::FilterChanged() {
+  static constexpr idx_t FREE_TRIALS = 4;
+  static constexpr idx_t MAXIMUM_WAIT = 4;
+  const auto trials = std::clamp<idx_t>(pause_multiplier, FREE_TRIALS,
+                                        FREE_TRIALS + MAXIMUM_WAIT);
+  if (vectors_processed < n_vectors_to_check + trials - FREE_TRIALS) {
+    return;
+  }
+  pause_multiplier = std::min(pause_multiplier, trials);
+  vectors_processed = n_vectors_to_check - 1;
+  tuples_accepted = 0;
+  tuples_processed = 0;
+  status = FilterStatus::ACTIVE;
 }
 
 bool SelectivityOptionalFilterState::SelectivityStats::IsActive() const {

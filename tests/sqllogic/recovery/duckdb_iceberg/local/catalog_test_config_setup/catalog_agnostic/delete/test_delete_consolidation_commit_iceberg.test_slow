@@ -116,7 +116,7 @@ statement ok
 set variable delete_manifest${i} = (
 	select manifest_path from read_avro(
 		getvariable('last_manifest_list')
-	) where content = 1 order by sequence_number
+	) where content = 1 order by sequence_number, added_files_count
 	offset ${i} limit 1
 );
 

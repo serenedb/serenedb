@@ -234,7 +234,7 @@ static void DeserializeField(const LogicalType& type,
     }
     case AggregateFieldKind::SORT_KEY: {
       Vector sort_keys(LogicalType::BLOB);
-      CreateSortKeyHelpers::CreateSortKey(
+      CreateSortKeyHelpers::CreateExactSortKey(
         input_vec, count,
         OrderModifiers(field.sort_key_order, OrderByNullType::NULLS_LAST),
         sort_keys);
@@ -317,8 +317,8 @@ static void DeserializeField(const LogicalType& type,
         // child up front
         encoded_child = std::make_unique<Vector>(
           LogicalType::BLOB, std::max<idx_t>(child_count, 1));
-        CreateSortKeyHelpers::CreateSortKey(logical_child, child_count,
-                                            modifiers, *encoded_child);
+        CreateSortKeyHelpers::CreateExactSortKey(logical_child, child_count,
+                                                 modifiers, *encoded_child);
         physical_child = *encoded_child;
       }
 

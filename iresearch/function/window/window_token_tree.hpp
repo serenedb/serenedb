@@ -12,32 +12,19 @@
 #pragma once
 
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
 // Builds a merge sort tree that uses integer tokens for the comparison values
 // instead of the sort keys.
-class WindowTokenTree : public WindowMergeSortTree {
+class WindowTokenTree final : public WindowMergeSortTree {
  public:
-  WindowTokenTree(ClientContext& context,
-                  const std::vector<BoundOrderByNode>& orders,
-                  const std::vector<column_t>& order_idx, const idx_t count,
-                  bool unique = false)
-    : WindowMergeSortTree(context, orders, order_idx, count, unique) {}
-  WindowTokenTree(ClientContext& context, const BoundOrderModifier& order_bys,
-                  const std::vector<column_t>& order_idx, const idx_t count,
-                  bool unique = false)
-    : WindowTokenTree(context, order_bys.orders, order_idx, count, unique) {}
-
-  std::unique_ptr<LocalSinkState> GetLocalState(
-    ExecutionContext& context) override;
-
-  //! Thread-safe post-sort cleanup
-  void Finished() override;
+  using WindowMergeSortTree::WindowMergeSortTree;
 
   idx_t Token(const idx_t row_idx) const {
-    return mst64 ? std::as_const(*mst64).LowestLevel()[row_idx]
-                 : std::as_const(*mst32).LowestLevel()[row_idx];
+    return ResolveTree(
+      [&](const auto& tree) -> idx_t { return tree.LowestLevel()[row_idx]; });
   }
 
   //! Find the rank of the row within the range
@@ -47,12 +34,15 @@ class WindowTokenTree : public WindowMergeSortTree {
   idx_t PeerEnd(const idx_t lower, const idx_t upper,
                 const idx_t row_idx) const;
 
-  //! Peer boundaries.
-  std::vector<uint8_t> deltas;
+ private:
+  void Allocate(idx_t count) final;
+  void BuildBlocks(const Blocks& blocks) final;
+  void FinishBlocks(const Blocks& blocks) final;
+  void Finish() final;
 
- protected:
-  //! Find the starts of all the blocks
-  idx_t MeasurePayloadBlocks() override;
+  //! Peer boundaries.
+  irs::ScratchVector<uint8_t> deltas;
+  std::vector<idx_t> task_deltas;
 };
 
 }  // namespace duckdb

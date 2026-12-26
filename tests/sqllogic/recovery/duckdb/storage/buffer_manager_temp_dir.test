@@ -20,9 +20,9 @@ SET memory_limit='12MB'
 # we can't offload anything to disk now
 # hence this creation should fail as the table does not fit within our memory limit
 statement error
-CREATE TABLE t2 AS SELECT * FROM range(1000000) ORDER BY range DESC;
+CREATE TABLE t2 AS SELECT * FROM range(3000000) ORDER BY range DESC;
 ----
-<REGEX>:.*could not allocate block of size.*
+<REGEX>:.*failed to allocate data of size.*
 
 
 # after we set the temp directory, we can create this table
@@ -32,7 +32,7 @@ SET temp_directory='${__TEST_DIR__}/myfile.tmp'
 # serened's memory_limit caps the memory that queries reserve (docs/reference/settings.md), which a table's rows aren't,
 # so this CTAS sorts its rows, as the first one does, to spill them to the temporary directory
 statement ok
-CREATE TABLE t2 AS SELECT * FROM range(1000000) ORDER BY range DESC;
+CREATE TABLE t2 AS SELECT * FROM range(3000000) ORDER BY range DESC;
 
 # after the temp directory is created, we can't change the temp directory again
 statement error

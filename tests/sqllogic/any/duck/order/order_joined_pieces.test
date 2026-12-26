@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: A sort whose threads join their sorted pieces: texts with their heaps, pieces already in order, and pieces whose rows interleave in places
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+CREATE TABLE joined AS
+SELECT i, CASE WHEN i % 13 = 0 THEN NULL WHEN i % 3 = 0 THEN 'k' || (i * 7919) % 3000017 ELSE 'a key longer than twelve bytes ' || (i * 7919) % 3000017 END AS s,
+	i // 40000 * 40000 + (i * 7919) % 40000 AS blocks
+FROM range(3000000) t(i);
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE s < before), count(*) FILTER (WHERE s IS NOT NULL AND before IS NULL AND place > 1),
+	sum(hash(s, i)) = (SELECT sum(hash(s, i)) FROM joined)
+FROM (SELECT s, i, lag(s) OVER () AS before, row_number() OVER () AS place FROM (SELECT s, i FROM joined ORDER BY s)) q;
+----
+3000000	0	0	t
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE i != place - 1)
+FROM (SELECT i, row_number() OVER () AS place FROM (SELECT i FROM joined ORDER BY i)) q;
+----
+3000000	0
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE blocks != place - 1), sum(hash(s, blocks)) = (SELECT sum(hash(s, blocks)) FROM joined)
+FROM (SELECT blocks, s, row_number() OVER () AS place FROM (SELECT blocks, s FROM joined ORDER BY blocks)) q;
+----
+3000000	0	t
+
+
+statement ok
+DROP TABLE joined;

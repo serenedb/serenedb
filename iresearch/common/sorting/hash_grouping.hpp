@@ -20,17 +20,21 @@
 
 #pragma once
 
-#include <absl/numeric/int128.h>
+#include <atomic>
+#include <memory>
+#include <vector>
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/sorting/hash_partition_table.hpp"
+#include "iresearch/common/sorting/hashed_sort.hpp"
 #include "iresearch/common/sorting/row_order_check.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
-
-class HashedSort;
 
 class HashBinTracker {
  public:
@@ -69,16 +73,15 @@ class HashGrouping {
   std::vector<idx_t> partition_begins;
 
  private:
-  static constexpr idx_t SINGLE_UNIT_ROWS = 60 * STANDARD_VECTOR_SIZE;
-  static constexpr idx_t SHARED_UNIT_ROWS = 15 * STANDARD_VECTOR_SIZE;
   static constexpr idx_t PREFETCH_ROWS = 32;
   static constexpr idx_t SAMPLE_ROWS = 256;
 
   enum Step : uint8_t {
     SAMPLE,
-    ALLOCATE,
+    ALLOCATE_LOCATIONS,
     LOCATE,
-    ORDER_BATCHES,
+    CHOOSE,
+    PREPARE_GROUPS,
     GROUP,
     MERGE,
     PLACE,
@@ -87,37 +90,6 @@ class HashGrouping {
     COLLECT_SORTED,
     FINISH,
     STEP_COUNT,
-  };
-
-  struct Partition {
-    hash_t hash;
-    idx_t count = 0;
-    idx_t begin = 0;
-  };
-
-  class PartitionTable {
-   public:
-    PartitionTable() : slots(INITIAL_SLOTS) {}
-
-    uint32_t Find(hash_t hash);
-    void Prefetch(const hash_t hash) const {
-      __builtin_prefetch(&slots[hash & (slots.size() - 1)]);
-    }
-
-    std::vector<Partition> partitions;
-
-   private:
-    static constexpr idx_t INITIAL_SLOTS = 256;
-    static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
-
-    struct Slot {
-      hash_t hash = 0;
-      uint32_t partition = EMPTY;
-    };
-
-    Slot& FindSlot(hash_t hash);
-
-    std::vector<Slot> slots;
   };
 
   struct SortKeys {
@@ -139,10 +111,11 @@ class HashGrouping {
   };
 
   bool HasOrder() const;
-  bool HasScalarOrder() const;
   bool TryGroup();
-  void Allocate();
+  void AllocateLocations();
+  void AllocateGroups();
   void Locate(idx_t unit);
+  bool SortsFaster() const;
   void OrderBatches();
   void Sample();
   void Group(idx_t unit);
@@ -152,16 +125,18 @@ class HashGrouping {
   void Sort(idx_t unit);
   void Finish(bool grouped);
 
-  template<typename OP>
-  void ForEachRow(idx_t unit, OP&& operation) const;
+  template<typename Visit>
+  void ForEachRow(idx_t unit, Visit&& visit) const;
   hash_t GetHash(idx_t row) const;
   void Gather(TupleDataScanState& state, data_ptr_t* row_locations, idx_t count,
               DataChunk& chunk) const;
+  template<typename Visit>
+  void GatherSortColumns(data_ptr_t* row_locations, idx_t count,
+                         Visit&& visit) const;
   SortKeys CreateSortKeys(data_ptr_t* row_locations, idx_t count) const;
-  std::vector<absl::uint128> CreateSortItems(data_ptr_t* row_locations,
-                                             idx_t count) const;
-  bool Check(RowOrderCheck& order_check, const DataChunk& chunk,
-             idx_t partition_starts, bool is_sorted);
+  idx_t CountKeyChanges(const DataChunk& chunk, Vector& orders) const;
+  bool Check(RowOrderCheck& order_check, Vector& key_orders,
+             const DataChunk& chunk, idx_t partition_steps, bool is_sorted);
 
   ClientContext& client;
   const HashedSort& hashed_sort;
@@ -181,6 +156,7 @@ class HashGrouping {
   std::atomic<bool> sorted_collided{false};
   std::atomic<bool> unordered{false};
   bool needs_sort = false;
+  bool sorts_faster = false;
 
   AllocatedData location_data;
   AllocatedData group_data;
@@ -189,9 +165,9 @@ class HashGrouping {
   uint32_t* groups = nullptr;
   data_ptr_t* ordered = nullptr;
 
-  std::vector<PartitionTable> tables;
-  std::vector<std::vector<idx_t>> positions;
-  std::vector<Partition> partitions;
+  std::vector<HashPartitionTable> tables;
+  std::vector<irs::ScratchVector<idx_t>> positions;
+  std::vector<HashPartition> partitions;
   std::vector<idx_t> sort_units;
   idx_t largest = 0;
   std::vector<std::unique_ptr<ColumnDataCollection>> collected;

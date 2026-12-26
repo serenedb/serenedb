@@ -55,6 +55,7 @@ class LogicalTopN : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
   idx_t EstimateCardinality(ClientContext& context) override;
+  bool KeepsFewRows(ClientContext& context) const;
 
  protected:
   void ResolveTypes() override {

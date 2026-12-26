@@ -20,8 +20,7 @@ class PartitionedSort : public SortStrategy {
   PartitionedSort(ClientContext& client,
                   const std::vector<BoundOrderByNode>& order_bys,
                   const Types& payload_types,
-                  const OperatorPartitionInfo& partition_info,
-                  bool require_payload = false);
+                  const OperatorPartitionInfo& partition_info);
 
  public:
   //===--------------------------------------------------------------------===//
@@ -39,11 +38,11 @@ class PartitionedSort : public SortStrategy {
                                 OperatorSinkCombineInput& input) const override;
   SinkFinalizeType Finalize(ClientContext& client,
                             OperatorSinkFinalizeInput& finalize) const override;
-  ProgressData GetSinkProgress(
-    ClientContext& context, GlobalSinkState& gstate,
-    const ProgressData source_progress) const override;
   void Synchronize(ClientContext& client, const GlobalSinkState& source,
                    GlobalSinkState& target) const override;
+  ProgressData GetSinkProgress(
+    const GlobalSinkState& gstate,
+    const ProgressData& source_progress) const override;
 
  public:
   //===--------------------------------------------------------------------===//
@@ -58,18 +57,13 @@ class PartitionedSort : public SortStrategy {
   //===--------------------------------------------------------------------===//
   void SortColumnData(ExecutionContext& context, hash_t hash_bin,
                       OperatorSinkFinalizeInput& finalize) const override;
-  const ChunkRows& GetHashGroups(
-    GlobalSourceState& global_state) const override;
-  SourceResultType MaterializeColumnData(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const override;
+  const ChunkRows& GetChunkRows(GlobalSourceState& global_state) const override;
+  void MaterializeColumnData(ExecutionContext& context, idx_t hash_bin,
+                             OperatorSourceInput& source) const override;
   HashGroupPtr GetColumnData(idx_t hash_bin,
                              OperatorSourceInput& source) const override;
-  SourceResultType MaterializeSortedRun(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const override;
-  SortedRunPtr GetSortedRun(ClientContext& client, idx_t hash_bin,
-                            OperatorSourceInput& source) const override;
+  SortedGroup GetSortedGroup(idx_t hash_bin,
+                             GlobalSinkState& gstate) const override;
 
  private:
   //! The partitions over which this is grouped (if any)

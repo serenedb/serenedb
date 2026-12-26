@@ -103,6 +103,8 @@ SereneDB keeps a [zonemap](https://en.wikipedia.org/wiki/Block_Range_Index), als
 
 Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.
 
+Queries that need only one end of an ordered column read only that end of the table: `ORDER BY ts DESC LIMIT 100`, or the last seven days of `GROUP BY day ORDER BY day DESC LIMIT 7`. A `GROUP BY` with a plain `LIMIT` stops early too when the table is stored in the order of one of its keys. On an unordered column, these queries skip the blocks that can't hold a row of the result, so with a small limit they still read little.
+
 ### Microbenchmark: the effect of ordering
 
 As an example, the [timestamp comparison](#using-temporal-types) was repeated on a `DATETIME` column, once with the rows in ascending order and once unordered:

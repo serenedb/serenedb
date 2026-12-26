@@ -421,8 +421,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::CreateAggregateOperator(
   aggregate_params.push_back(
     std::move(window_expr.OrderByMutable()[0].expression));
   if (params.limit > 1) {
-    aggregate_params.push_back(std::move(
-      std::make_unique<BoundConstantExpression>(Value::BIGINT(params.limit))));
+    aggregate_params.push_back(
+      std::make_unique<BoundConstantExpression>(Value::BIGINT(params.limit)));
   }
 
   auto aggregate_expr =

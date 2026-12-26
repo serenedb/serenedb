@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: Rows of forty numbers and a text stay whole in sorts, limits, windows and joins on many threads
+
+statement ok
+SET threads = 32;
+
+statement ok
+CREATE TABLE shuffled AS
+SELECT n, 'a text that is not inlined ' || n AS t, n + 1 AS c1, n + 2 AS c2, n + 3 AS c3, n + 4 AS c4, n + 5 AS c5, n + 6 AS c6, n + 7 AS c7, n + 8 AS c8
+FROM (SELECT ((i * 7919) % 40009)::HUGEINT AS n FROM range(40009) r(i)) q;
+
+statement ok
+CREATE TABLE wide AS
+SELECT *, COLUMNS('c(\d)') + 10 AS 'd\1', COLUMNS('c(\d)') + 20 AS 'e\1', COLUMNS('c(\d)') + 30 AS 'f\1', COLUMNS('c(\d)') + 40 AS 'g\1'
+FROM shuffled;
+
+statement ok
+CREATE MACRO whole(n, t, c1, d3, e5, f7, g8) AS (t = 'a text that is not inlined ' || n AND c1 = n + 1 AND d3 = n + 13 AND e5 = n + 25 AND f7 = n + 37 AND g8 = n + 48);
+
+query
+SELECT count(*), count(*) FILTER (WHERE n = place - 1 AND whole(n, t, c1, d3, e5, f7, g8))
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM wide ORDER BY n) q) q;
+----
+40009	40009
+
+query
+SELECT count(*), count(*) FILTER (WHERE whole(n, t, c1, d3, e5, f7, g8)), count(*) FILTER (WHERE t > before)
+FROM (SELECT *, lag(t) OVER () AS before FROM (SELECT * FROM wide ORDER BY t DESC) q) q;
+----
+40009	40009	0
+
+query
+SELECT count(*), sum(n), bool_and(whole(n, t, c1, d3, e5, f7, g8)) FROM (SELECT * FROM wide ORDER BY n) q;
+----
+40009	800340036	t
+
+query
+SELECT count(*), count(*) FILTER (WHERE n = 40009 - 500 - place AND whole(n, t, c1, d3, e5, f7, g8))
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM wide ORDER BY n DESC LIMIT 9000 OFFSET 500) q) q;
+----
+9000	9000
+
+query
+SELECT count(*), count(*) FILTER (WHERE r = n // 7 + 1 AND whole(n, t, c1, d3, e5, f7, g8))
+FROM (SELECT *, row_number() OVER (PARTITION BY n % 7 ORDER BY n) AS r FROM wide) q;
+----
+40009	40009
+
+query
+SELECT count(*), count(*) FILTER (WHERE b.n = a.n - a.n % 100 AND whole(a.n, a.t, a.c1, a.d3, a.e5, a.f7, a.g8) AND whole(b.n, b.t, b.c1, b.d3, b.e5, b.f7, b.g8))
+FROM wide a ASOF JOIN (SELECT * FROM wide WHERE n % 100 = 0) b ON a.n >= b.n;
+----
+40009	40009
+
+query
+SELECT count(*), count(*) FILTER (WHERE whole(a.n, a.t, a.c1, a.d3, a.e5, a.f7, a.g8) AND whole(b.n, b.t, b.c1, b.d3, b.e5, b.f7, b.g8))
+FROM wide a JOIN (SELECT * FROM wide WHERE n % 1000 = 0) b ON a.n > b.n AND a.n < b.n + 3;
+----
+82	82

@@ -93,7 +93,7 @@ class StandardBufferManager : public BufferManager {
     std::vector<std::shared_ptr<BlockHandle>>& handles) final;
   void Unpin(BlockMemory& memory) final;
   std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
-    idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+    MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
     const BlockCopyName& copy_name = BlockCopyName()) final;
   BufferHandle LoadClaimed(const QueryContext& context,
                            std::shared_ptr<BlockHandle>& handle) final;
@@ -113,6 +113,8 @@ class StandardBufferManager : public BufferManager {
 
   //! Returns a list of all temporary files
   std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
+  std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag) final;
+  idx_t RoomOnDisk() final;
 
   std::string GetTemporaryDirectory() const final {
     const absl::ReaderMutexLock guard(temporary_directory.lock);

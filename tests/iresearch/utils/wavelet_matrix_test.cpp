@@ -41,7 +41,7 @@ TEST(wavelet_matrix_test, ranks_bits_around_line_boundaries) {
     for (size_t i = 0; i != size; ++i) {
       if (rng() % 3 == 0) {
         reference[i] = true;
-        bits.Set(i);
+        bits.AddToWord(i / 64, uint64_t{1} << (i % 64));
       }
     }
     bits.Finish();

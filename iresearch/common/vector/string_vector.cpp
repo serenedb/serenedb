@@ -80,15 +80,22 @@ void VectorStringBuffer::CopyInternal(const Vector& source,
   const auto* selection = source_sel.data();
   D_ASSERT(!selection || source_offset + copy_count <= source_sel.Capacity());
   auto* output = reinterpret_cast<string_t*>(data_ptr);
-  auto& append_heap = GetHeap();
-  for (idx_t i = 0; i < copy_count; ++i) {
-    const auto target_idx = target_offset + i;
-    if (!validity.RowIsValid(target_idx)) {
-      continue;
+  const auto copy = [&](const auto text_of) {
+    for (idx_t i = 0; i < copy_count; ++i) {
+      const auto target_idx = target_offset + i;
+      if (!validity.RowIsValid(target_idx)) {
+        continue;
+      }
+      const auto source_idx = source_offset + i;
+      output[target_idx] =
+        text_of(input[selection ? selection[source_idx] : source_idx]);
     }
-    const auto source_idx = source_offset + i;
-    output[target_idx] = append_heap.CopyBlob(
-      input[selection ? selection[source_idx] : source_idx]);
+  };
+  if (borrows_texts) {
+    copy([](const string_t text) { return text; });
+  } else {
+    auto& append_heap = GetHeap();
+    copy([&](const string_t text) { return append_heap.CopyBlob(text); });
   }
 }
 

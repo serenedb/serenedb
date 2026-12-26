@@ -16,6 +16,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/scalar/map_functions.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -31,7 +32,8 @@ struct MapConcatInput {
     if (!sort_keys) {
       auto& keys = MapVector::GetKeys(map);
       sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      MapVector::CreateKeySortKeys(keys, *sort_key_data);
+      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
+                                          *sort_key_data);
       sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
     }
     return *sort_keys;

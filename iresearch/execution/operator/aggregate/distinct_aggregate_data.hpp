@@ -66,12 +66,13 @@ struct DistinctAggregateData {
 
  public:
   bool IsDistinct(idx_t index) const;
+  idx_t TableCount() const;
 };
 
 struct DistinctAggregateState {
  public:
   DistinctAggregateState(const DistinctAggregateData& data,
-                         ClientContext& client);
+                         ClientContext& client, const AggregateInput& input);
 
   //! The executor
   ExpressionExecutor child_executor;

@@ -13,7 +13,9 @@
 
 #include <optional>
 
-#include "iresearch/function/window/window_aggregate_states.hpp"
+#include "iresearch/function/aggregate_state.hpp"
+#include "iresearch/function/window/window_boundaries_state.hpp"
+#include "iresearch/function/window/window_tree_states.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -56,9 +58,10 @@ class WindowSegmentTreeGlobalState : public WindowAggregatorGlobalState {
 
   //! The owning aggregator
   const WindowSegmentTree& tree;
+  const ValidityMask& partition_mask;
   //! The actual window segment tree: an array of aggregate states that
   //! represent all the intermediate nodes
-  WindowAggregateStates levels_flat_native;
+  WindowTreeStates levels_flat_native;
   //! For each level, the starting location in the levels_flat_native array
   std::vector<idx_t> levels_flat_start;
   std::unique_ptr<SharedSteps> build_levels;
@@ -345,11 +348,9 @@ WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(
   const ValidityMask& partition_mask)
   : WindowAggregatorGlobalState(client, aggregator, group_count),
     tree(aggregator),
+    partition_mask(partition_mask),
     levels_flat_native(client, aggr) {
   D_ASSERT(!aggregator.wexpr.GetChildren().empty());
-
-  // We need the partition offsets to avoid combining across partitions.
-  BuildPartitionOffsets(group_count, partition_mask);
 
   // compute space required to store internal nodes of segment tree
   levels_flat_start.push_back(0);
@@ -376,8 +377,8 @@ WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(
     ++levels_flat_offset;
   }
 
-  levels_flat_native.Initialize(levels_flat_offset);
-  build_levels = std::make_unique<SharedSteps>(levels_flat_start.size());
+  levels_flat_native.Allocate(levels_flat_offset);
+  build_levels = std::make_unique<SharedSteps>(levels_flat_start.size() + 1);
 }
 
 void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
@@ -399,12 +400,11 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
   // only combine states that do not contain a partition boundary and use the
   // partition mask to exclude them. The uncombined states will be empty, which
   // is fine because they will never be used.
-  const auto& partition_offsets = gstate.partition_offsets;
   idx_t combine_width = gstate.TREE_FANOUT;
-  std::greater<idx_t> combine_cmp;
 
   auto& levels_flat_native = gstate.levels_flat_native;
   const auto& levels_flat_start = gstate.levels_flat_start;
+  levels_flat_native.Initialize(*gstate.build_levels, levels_flat_start.size());
   // iterate over the levels of the segment tree
   for (idx_t level_current = 0; level_current < levels_flat_start.size();
        ++level_current) {
@@ -421,7 +421,6 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
     const idx_t build_units =
       (build_count + gstate.BUILD_BATCH - 1) / gstate.BUILD_BATCH;
 
-    auto combine_begin = partition_offsets.rend();
     gstate.build_levels->Run(level_current, build_units, [&](const idx_t unit) {
       const idx_t build_begin = unit * gstate.BUILD_BATCH;
       const idx_t build_end =
@@ -433,16 +432,12 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
         const idx_t combine_left = build_idx * combine_width;
         const idx_t combine_right =
           std::min(combine_left + combine_width, leaf_count);
-        combine_begin = std::lower_bound(
-          partition_offsets.rbegin(), combine_begin, combine_left, combine_cmp);
-        auto combine_end =
-          std::lower_bound(partition_offsets.rbegin(), combine_begin,
-                           combine_right - 1, combine_cmp);
-        const bool has_boundary = (combine_begin != combine_end);
-        combine_begin = combine_end;
+        idx_t missing = 1;
+        WindowBoundariesState::FindNextStart(
+          gstate.partition_mask, combine_left + 1, combine_right, missing);
 
         // compute the aggregate for this entry in the segment tree
-        if (!has_boundary) {
+        if (missing) {
           const idx_t pos = build_idx * gstate.TREE_FANOUT;
           const idx_t levels_flat_offset =
             levels_flat_start[level_current] + build_idx;

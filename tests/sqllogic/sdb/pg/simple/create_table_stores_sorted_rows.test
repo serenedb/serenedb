@@ -1,0 +1,29 @@
+statement ok
+SET compaction_interval = 0
+
+
+statement ok
+CREATE TABLE stored_by_key AS SELECT (i * 7919) % 1000003 AS k, i AS v FROM range(1000003) r(i) ORDER BY k
+
+
+statement ok
+VACUUM (FLUSH_TABLE) stored_by_key
+
+
+query
+SELECT count(*) AS blocks, min(count) FILTER (WHERE next IS NOT NULL) AS rows, count(*) FILTER (WHERE next <= high) AS overlaps
+FROM (
+  SELECT count, high, lead(low) OVER (ORDER BY low) AS next
+  FROM (
+    SELECT count, (stats).min::BIGINT AS low, (stats).max::BIGINT AS high
+    FROM pragma_storage_info('stored_by_key')
+    WHERE column_name = 'k' AND segment_type <> 'VALIDITY'
+  ) AS stored
+) AS followed;
+----
+blocks	rows	overlaps
+9	122880	0
+
+
+statement ok
+DROP TABLE stored_by_key

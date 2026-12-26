@@ -1299,7 +1299,7 @@ class PartitionedCopyHashGroup {
                    InterruptState& interrupt, const PartitionedCopyTask& task);
   void Mask(const PartitionedCopyTask& task);
   void Batch(const PartitionedCopyTask& task);
-  void Prepare(ExecutionContext& execution_context,
+  bool Prepare(ExecutionContext& execution_context,
                InterruptState& interrupt_state,
                const PartitionedCopyTask& task);
   void Flush(ExecutionContext& execution_context,
@@ -1464,6 +1464,8 @@ class PartitionedCopy : public StateWithBlockableTasks {
                 InterruptState& interrupt_state);
   void Flush(ExecutionContext& execution_context,
              InterruptState& interrupt_state);
+  bool TryFinishFlush(ExecutionContext& execution_context,
+                      InterruptState& interrupt_state);
   void NotifyFlushProgress();
 
  public:
@@ -1481,7 +1483,7 @@ class PartitionedCopy : public StateWithBlockableTasks {
   std::optional<DelayedPartitionFlush> TakeNextDelayedPartition();
   std::optional<DelayedPartitionFlush> CompleteDelayedPartition(
     const std::vector<Value>& values, bool take_ready);
-  bool DrainDelayedPartitions(ExecutionContext& execution_context,
+  void DrainDelayedPartitions(ExecutionContext& execution_context,
                               InterruptState& interrupt_state);
   std::unique_ptr<ColumnDataCollection> SortPartitionCollection(
     ExecutionContext& execution_context, InterruptState& interrupt_state,
@@ -2206,7 +2208,8 @@ bool PartitionedCopyHashGroup::TryPrepareNextStage() {
       return false;
     case PartitionedCopyStage::MATERIALIZE:
       if (materialized == blocks && collection.get()) {
-        partition_mask.Initialize(count);
+        partition_mask.InitializeInvalid(count);
+        partition_mask.SetValidUnsafe(0);
         if (partitioned_copy.op.batch_size_bytes.IsValid()) {
           row_sizes.resize(count);
         }
@@ -2242,7 +2245,7 @@ bool PartitionedCopyHashGroup::TryPrepareNextStage() {
       return false;
     case PartitionedCopyStage::DONE:
     default:
-      return true;
+      return false;
   }
 }
 
@@ -2342,10 +2345,12 @@ PartitionedCopyHashGroup::TryNextBatchTask() {
     if (batch_size_bytes.IsValid()) {
       const auto partition_end = batch_row_idx;
       batch_row_idx = row_before;
-      do {
+      while (batch_row_idx < partition_end) {
         current_batch_size_bytes += row_sizes[batch_row_idx++];
-      } while (batch_row_idx < partition_end &&
-               current_batch_size_bytes < batch_size_bytes.GetIndex());
+        if (current_batch_size_bytes >= batch_size_bytes.GetIndex()) {
+          break;
+        }
+      }
       found_next_partition =
         found_next_partition && batch_row_idx == partition_end;
     } else {
@@ -2494,28 +2499,17 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask& task) {
   D_ASSERT(collection);
   D_ASSERT(partition_mask.IsMaskSet());
 
-  const auto begin_entry =
-    partition_mask.EntryCount(task.begin_idx * STANDARD_VECTOR_SIZE);
-  const auto end_entry = partition_mask.EntryCount(
-    std::min<idx_t>(task.end_idx * STANDARD_VECTOR_SIZE, count));
-
-  if (begin_entry >= end_entry) {
-    masked += (task.end_idx - task.begin_idx);
-    return;
-  }
-
-  partition_mask.SetRangeInvalid(count, begin_entry, end_entry);
-  if (!task.begin_idx) {
-    partition_mask.SetValidUnsafe(0);
-  }
+  const auto chunks = collection->ChunkCount();
+  const auto chunk_begin = task.thread_idx * chunks / group_threads;
+  const auto chunk_end = (task.thread_idx + 1) * chunks / group_threads;
 
   if (!row_sizes.empty()) {
     CopyBatchSlicer batch_slicer(partitioned_copy.write_types,
                                  partitioned_copy.op.batch_size_bytes);
     WindowCollectionChunkScanner scanner(
-      *collection, partitioned_copy.write_columns, task.begin_idx);
-    for (idx_t block_idx = task.begin_idx;
-         block_idx < task.end_idx && scanner.Scan(); block_idx++) {
+      *collection, partitioned_copy.write_columns, chunk_begin);
+    for (idx_t chunk_idx = chunk_begin; chunk_idx < chunk_end; chunk_idx++) {
+      scanner.Scan();
       auto sizes = batch_slicer.ComputeRowSizes(scanner.chunk).Values<idx_t>();
       auto row_idx = scanner.state.current_row_index;
       for (auto entry : sizes) {
@@ -2526,20 +2520,22 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask& task) {
 
   // Only compare partition columns (not order columns)
   const auto key_count = partitioned_copy.op.partition_columns.size();
-  if (key_count == 0) {
-    masked += (task.end_idx - task.begin_idx);
-    return;
+  if (key_count != 0) {
+    auto& scan_cols = partitioned_copy.sort_strategy->sort_ids;
+    WindowDeltaScanner(
+      *collection, chunk_begin, chunk_end, scan_cols, key_count,
+      [&](const idx_t row_idx, DataChunk&, DataChunk&, const idx_t ndistinct,
+          const SelectionVector& distinct, const SelectionVector&) {
+        for (idx_t i = 0; i < ndistinct; i++) {
+          idx_t entry_idx;
+          idx_t idx_in_entry;
+          ValidityMask::GetEntryIndex(row_idx + distinct.get_index_unsafe(i),
+                                      entry_idx, idx_in_entry);
+          std::atomic_ref(partition_mask.GetValidityEntryUnsafe(entry_idx))
+            .fetch_or(validity_t(1) << idx_in_entry, std::memory_order_relaxed);
+        }
+      });
   }
-  auto& scan_cols = partitioned_copy.sort_strategy->sort_ids;
-
-  WindowDeltaScanner(
-    *collection, task.begin_idx, task.end_idx, scan_cols, key_count,
-    [&](const idx_t row_idx, DataChunk&, DataChunk&, const idx_t ndistinct,
-        const SelectionVector& distinct, const SelectionVector&) {
-      for (idx_t i = 0; i < ndistinct; i++) {
-        partition_mask.SetValidUnsafe(row_idx + distinct.get_index_unsafe(i));
-      }
-    });
 
   masked += (task.end_idx - task.begin_idx);
 }
@@ -2668,7 +2664,7 @@ void PartitionedCopyHashGroup::CompletePreparedBatchStates() {
   }
 }
 
-void PartitionedCopyHashGroup::Prepare(ExecutionContext& execution_context,
+bool PartitionedCopyHashGroup::Prepare(ExecutionContext& execution_context,
                                        InterruptState& interrupt_state,
                                        const PartitionedCopyTask& task) {
   D_ASSERT(task.stage == PartitionedCopyStage::PREPARE);
@@ -2687,7 +2683,7 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext& execution_context,
     absl::MutexLock guard(lock);
     auto& batch_state = *batch_states[task.thread_idx];
     batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
-    return;
+    return true;
   }
   D_ASSERT(prepare_action.type ==
            PartitionedCopyPrepareActionType::PREPARE_BATCH);
@@ -2705,6 +2701,7 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext& execution_context,
   }
 
   prepared += row_count;
+  return false;
 }
 
 void PartitionedCopyHashGroup::Flush(ExecutionContext& execution_context,
@@ -2813,7 +2810,7 @@ void PartitionedCopyState::CreateTaskList() {
   global_source_state = partitioned_copy.sort_strategy->GetGlobalSourceState(
     partitioned_copy.context, *global_sink_state);
   const auto& chunk_rows =
-    partitioned_copy.sort_strategy->GetHashGroups(*global_source_state);
+    partitioned_copy.sort_strategy->GetChunkRows(*global_source_state);
   hash_groups.resize(chunk_rows.size());
 
   for (idx_t group_idx = 0; group_idx < hash_groups.size(); ++group_idx) {
@@ -2871,33 +2868,29 @@ bool PartitionedCopyState::HasCompleted() const {
 }
 
 std::optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
-  absl::MutexLock global_guard(lock);
-  for (const auto& group_idx : active_groups) {
-    auto& hash_group = hash_groups[group_idx];
-    absl::MutexLock group_guard(hash_group->lock);
-    hash_group->TryPrepareNextStage();
-    auto task = hash_group->TryNextTask();
-    if (!task) {
-      continue;
+  std::optional<PartitionedCopyTask> task;
+  bool has_new_stage = false;
+  {
+    absl::MutexLock global_guard(lock);
+    const auto assign = [&](const idx_t group_idx) {
+      auto& hash_group = *hash_groups[group_idx];
+      absl::MutexLock group_guard(hash_group.lock);
+      has_new_stage |= hash_group.TryPrepareNextStage();
+      task = hash_group.TryNextTask();
+      return static_cast<bool>(task);
+    };
+    if (absl::c_none_of(active_groups, assign)) {
+      while (!task && next_group < partition_blocks.size()) {
+        const auto group_idx = partition_blocks[next_group++].second;
+        active_groups.emplace_back(group_idx);
+        assign(group_idx);
+      }
     }
-    return task;
   }
-
-  while (next_group < partition_blocks.size()) {
-    const auto group_idx = partition_blocks[next_group++].second;
-    active_groups.emplace_back(group_idx);
-    auto& hash_group = hash_groups[group_idx];
-    absl::MutexLock guard(hash_group->lock);
-    hash_group->TryPrepareNextStage();
-    auto task = hash_group->TryNextTask();
-    if (!task) {
-      continue;
-    }
-
-    return task;
+  if (has_new_stage) {
+    partitioned_copy.NotifyFlushProgress();
   }
-
-  return std::nullopt;
+  return task;
 }
 
 void PartitionedCopyState::ExecuteTask(ExecutionContext& execution_context,
@@ -2919,7 +2912,10 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext& execution_context,
       hash_group.Batch(task);
       break;
     case PartitionedCopyStage::PREPARE:
-      hash_group.Prepare(execution_context, interrupt, task);
+      if (const auto unblocks_tasks =
+            hash_group.Prepare(execution_context, interrupt, task)) {
+        partitioned_copy.NotifyFlushProgress();
+      }
       break;
     case PartitionedCopyStage::FLUSH:
       hash_group.Flush(execution_context, interrupt, task);
@@ -2928,9 +2924,7 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext& execution_context,
       throw InternalException(
         "Invalid PartitionedCopyStage in PartitionedCopyState::ExecuteTask");
   }
-  auto partitions_to_finalize = FinishTask(task);
-  partitioned_copy.NotifyFlushProgress();
-  for (const auto& values : partitions_to_finalize) {
+  for (const auto& values : FinishTask(task)) {
     partitioned_copy.TryFinalizePartitionWrite(values);
   }
 }
@@ -3189,29 +3183,29 @@ void PartitionedCopy::Combine(ExecutionContext& execution_context,
     interrupt_state};
   sort_strategy->Combine(execution_context, sort_strategy_combine_input);
 
+  bool is_last;
   {
     absl::MutexLock guard(lstate.current_state->lock);
     ++lstate.current_state->combined;
+    is_last = lstate.current_state->IsCombineComplete();
   }
 
   // Reset local state
   lstate.sort_strategy_local_state.reset();
   lstate.current_state.reset();
-  NotifyFlushProgress();
+  if (is_last) {
+    NotifyFlushProgress();
+  }
 }
 
-SinkCombineResultType PartitionedCopy::FinishSink(
-  ExecutionContext& execution_context, PartitionedCopyLocalState& lstate,
-  InterruptState& interrupt_state) {
-  Combine(execution_context, lstate, interrupt_state,
-          PartitionedCopyCombineType::DURING_PIPELINE_COMBINE);
-  // Exhausted producers keep helping until the active flush finishes.
+bool PartitionedCopy::TryFinishFlush(ExecutionContext& execution_context,
+                                     InterruptState& interrupt_state) {
   while (true) {
     idx_t observed_progress;
     {
       absl::MutexLock guard(lock);
       if (!flushing) {
-        return SinkCombineResultType::FINISHED;
+        return true;
       }
       observed_progress = flush_progress;
     }
@@ -3220,9 +3214,20 @@ SinkCombineResultType PartitionedCopy::FinishSink(
     };
     if (TryBlockOnFlush(execution_context, interrupt_state, observed_progress,
                         can_finish)) {
-      return SinkCombineResultType::BLOCKED;
+      return false;
     }
   }
+}
+
+SinkCombineResultType PartitionedCopy::FinishSink(
+  ExecutionContext& execution_context, PartitionedCopyLocalState& lstate,
+  InterruptState& interrupt_state) {
+  Combine(execution_context, lstate, interrupt_state,
+          PartitionedCopyCombineType::DURING_PIPELINE_COMBINE);
+  // Exhausted producers keep helping until the active flush finishes.
+  return TryFinishFlush(execution_context, interrupt_state)
+           ? SinkCombineResultType::FINISHED
+           : SinkCombineResultType::BLOCKED;
 }
 
 class PartitionedCopyFinalizeTask : public ExecutorTask {
@@ -3238,18 +3243,10 @@ class PartitionedCopyFinalizeTask : public ExecutorTask {
       event->GetClientContext(), *thread_context,
       downCast<BasePipelineEvent>(*event).pipeline);
     InterruptState interrupt_state(shared_from_this());
-    while (partitioned_copy.flushing.load(std::memory_order_relaxed) ||
-           partitioned_copy.HasDelayedPartitions()) {
-      event->GetClientContext().InterruptCheck();
-      if (partitioned_copy.flushing.load(std::memory_order_relaxed)) {
-        partitioned_copy.Flush(execution_context, interrupt_state);
-      } else {
-        if (!partitioned_copy.DrainDelayedPartitions(execution_context,
-                                                     interrupt_state)) {
-          partitioned_copy.copy_gstate.lifecycle_executor.WorkOnTaskOrYield();
-        }
-      }
+    if (!partitioned_copy.TryFinishFlush(execution_context, interrupt_state)) {
+      return TaskExecutionResult::TASK_BLOCKED;
     }
+    partitioned_copy.DrainDelayedPartitions(execution_context, interrupt_state);
     event->FinishTask();
     return TaskExecutionResult::TASK_FINISHED;
   }
@@ -3436,15 +3433,12 @@ std::optional<DelayedPartitionFlush> PartitionedCopy::CompleteDelayedPartition(
                                             take_ready);
 }
 
-bool PartitionedCopy::DrainDelayedPartitions(
+void PartitionedCopy::DrainDelayedPartitions(
   ExecutionContext& execution_context, InterruptState& interrupt_state) {
-  bool drained = false;
   while (auto partition = TakeNextDelayedPartition()) {
-    drained = true;
     FlushPartitionCollection(execution_context, interrupt_state,
                              std::move(*partition));
   }
-  return drained;
 }
 
 //===--------------------------------------------------------------------===//
@@ -3479,22 +3473,20 @@ std::unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(
 
   auto global_source_state =
     sort_strategy->GetGlobalSourceState(context, *global_sink_state);
-  const auto& hash_groups = sort_strategy->GetHashGroups(*global_source_state);
+  const auto& chunk_rows = sort_strategy->GetChunkRows(*global_source_state);
 
   auto local_source_state =
     sort_strategy->GetLocalSourceState(execution_context, *global_source_state);
   OperatorSourceInput source_input{*global_source_state, *local_source_state,
                                    interrupt_state};
-  for (idx_t group_idx = 0; group_idx < hash_groups.size(); group_idx++) {
-    if (!hash_groups[group_idx].count) {
+  for (idx_t group_idx = 0; group_idx < chunk_rows.size(); group_idx++) {
+    if (!chunk_rows[group_idx].count) {
       continue;
     }
 
     sort_strategy->SortColumnData(execution_context, group_idx, finalize_input);
-    while (sort_strategy->MaterializeColumnData(execution_context, group_idx,
-                                                source_input) ==
-           SourceResultType::HAVE_MORE_OUTPUT) {
-    }
+    sort_strategy->MaterializeColumnData(execution_context, group_idx,
+                                         source_input);
 
     auto result = sort_strategy->GetColumnData(group_idx, source_input);
     if (!result || result->Count() != collection->Count()) {

@@ -34,6 +34,20 @@ BoundWindowExpression::BoundWindowExpression(
     ignore_nulls(false),
     distinct(false) {}
 
+static bool IsPeerBoundary(const WindowBoundary boundary) {
+  return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
+         boundary == WindowBoundary::CURRENT_ROW_GROUPS;
+}
+
+bool BoundWindowExpression::FramesArePartitions() const {
+  const auto all_are_peers = orders.empty();
+  return exclude_clause == WindowExcludeMode::NO_OTHER &&
+         (start == WindowBoundary::UNBOUNDED_PRECEDING ||
+          (all_are_peers && IsPeerBoundary(start))) &&
+         (end == WindowBoundary::UNBOUNDED_FOLLOWING ||
+          (all_are_peers && IsPeerBoundary(end)));
+}
+
 bool BoundWindowExpression::IsNodeVolatile() const {
   auto stability =
     aggregate ? aggregate->GetStability() : window->GetStability();

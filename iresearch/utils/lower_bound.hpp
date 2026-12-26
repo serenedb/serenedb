@@ -214,17 +214,47 @@ IRS_FORCE_INLINE size_t PartitionIndex(size_t lo, size_t hi, Pred&& pred) {
 }
 
 template<typename Pred>
-IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred) {
+IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred,
+                                    size_t step = 1) {
   if (from >= hi || !pred(from)) {
     return from;
   }
   size_t lo = from + 1;
-  size_t step = 1;
   while (lo + step - 1 < hi && pred(lo + step - 1)) {
     lo += step;
     step *= 2;
   }
   return PartitionIndex(lo, std::min(lo + step - 1, hi), pred);
+}
+
+template<typename Pred>
+size_t GallopWithin(size_t from, size_t hi, size_t error, Pred&& pred) {
+  if (from >= hi || !pred(from)) {
+    return from;
+  }
+  size_t lo = from + 1;
+  for (size_t step = error; hi - lo > error; step *= 2) {
+    const bool asks_last = step == 4 * error;
+    const size_t probe =
+      asks_last ? hi - 1 : lo + std::min(step, (hi - lo) / 2);
+    if (pred(probe)) {
+      lo = probe + 1;
+      continue;
+    }
+    hi = probe;
+    if (!asks_last) {
+      break;
+    }
+  }
+  while (hi - lo > error) {
+    const size_t middle = lo + (hi - lo) / 2;
+    if (pred(middle)) {
+      lo = middle + 1;
+    } else {
+      hi = middle;
+    }
+  }
+  return lo;
 }
 
 template<size_t N, typename T>

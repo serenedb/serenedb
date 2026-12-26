@@ -40,5 +40,27 @@ lvl	n
 3	10
 
 
+query
+WITH RECURSIVE t(i) AS (
+  SELECT x FROM range(60, 100) g(x)
+  UNION ALL
+  SELECT f.ofs FROM rsa f SEMI JOIN t ON f.ofs * 2 < t.i)
+SELECT count(*) AS n, min(i) AS low, sum(i) AS total FROM t;
+----
+n	low	total
+137	0	4789
+
+
+query
+WITH RECURSIVE t(i) AS (
+  SELECT x FROM range(60, 100) g(x)
+  UNION ALL
+  SELECT f.ofs FROM rsa f ANTI JOIN t ON f.ofs >= t.i / 2 WHERE f.ofs > 0)
+SELECT count(*) AS n, min(i) AS low, sum(i) AS total FROM t;
+----
+n	low	total
+69	1	3615
+
+
 statement ok
 DROP TABLE rsa;

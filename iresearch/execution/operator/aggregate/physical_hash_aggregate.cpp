@@ -21,6 +21,7 @@
 #include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
+#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
@@ -60,12 +61,14 @@ bool HashAggregateGroupingData::HasDistinct() const {
 }
 
 HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(
-  const HashAggregateGroupingData& data, ClientContext& context) {
-  table_state = data.Visit(
-    [&](const auto& table) { return table.GetGlobalSinkState(context); });
+  const HashAggregateGroupingData& data, ClientContext& context,
+  const AggregateInput& input) {
+  table_state = data.Visit([&](const auto& table) {
+    return table.GetGlobalSinkState(context, input);
+  });
   if (data.HasDistinct()) {
-    distinct_state =
-      std::make_unique<DistinctAggregateState>(*data.distinct_data, context);
+    distinct_state = std::make_unique<DistinctAggregateState>(
+      *data.distinct_data, context, input);
   }
 }
 
@@ -229,6 +232,22 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   }
 }
 
+static bool KnowsRows(ClientContext& context, const PhysicalOperator& op) {
+  if (op.type == PhysicalOperatorType::PROJECTION) {
+    return KnowsRows(context, op.children[0]);
+  }
+  if (op.type != PhysicalOperatorType::TABLE_SCAN) {
+    return false;
+  }
+  const auto& scan = downCast<PhysicalTableScan>(op);
+  const auto table =
+    scan.function.cardinality
+      ? scan.function.cardinality(context, scan.bind_data.get())
+      : nullptr;
+  return table && table->has_max_cardinality &&
+         scan.estimated_cardinality >= table->max_cardinality;
+}
+
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
@@ -237,10 +256,16 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
   HashAggregateGlobalSinkState(const PhysicalHashAggregate& op,
                                ClientContext& context)
     : op(op) {
+    AggregateInput input{.rows = op.InputCardinality(),
+                         .tables = op.groupings.size(),
+                         .knows_rows = KnowsRows(context, op.children[0])};
+    for (const auto& grouping : op.groupings) {
+      input.tables +=
+        grouping.HasDistinct() ? grouping.distinct_data->TableCount() : 0;
+    }
     grouping_states.reserve(op.groupings.size());
-    for (idx_t i = 0; i < op.groupings.size(); i++) {
-      auto& grouping = op.groupings[i];
-      grouping_states.emplace_back(grouping, context);
+    for (const auto& grouping : op.groupings) {
+      grouping_states.emplace_back(grouping, context, input);
     }
     std::vector<LogicalType> filter_types;
     for (auto& aggr : op.grouped_aggregate_data.aggregates) {
@@ -373,30 +398,38 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState& state) {
   }
 }
 
-void PhysicalHashAggregate::FuseTopN(idx_t offset) {
+bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
   auto& data = grouped_aggregate_data;
-  auto& group_limit = data.group_limit;
-  D_ASSERT(group_limit.limit.GetIndex() != 0 &&
-           GroupedAggregateData::SortKeysMatchValues(data.groups));
+  D_ASSERT(data.group_limit.limit.GetIndex() != 0);
   D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
-  group_limit.columns = group_limit.KeyColumns(data.groups.size());
-  group_limit.order = group_limit.KeyOrder(group_limit.columns.size());
   auto& grouping = groupings[0];
+  if (!GroupTopNTable::Fits(context, data, grouping.Table().GetLayout())) {
+    return false;
+  }
+  auto group_limit = data.group_limit;
+  if (!group_limit.by_hash) {
+    group_limit.columns = group_limit.KeyColumns(data.groups.size());
+    group_limit.order = group_limit.KeyOrder(group_limit.columns.size());
+  }
+  if (!group_limit.needs_order) {
+    data.group_limit = GroupLimit();
+    data.group_limit.limit = group_limit.limit;
+  }
   const auto group_validity = grouping.Table().group_validity;
-  grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data,
-                                              group_validity, offset);
+  const auto is_sorted = GroupTopNTable::Sorts(context, data, group_limit);
+  grouping.table_data.emplace<GroupTopNTable>(
+    grouping_sets[0], data, group_validity, std::move(group_limit), is_sorted,
+    is_sorted ? offset : 0);
+  return true;
 }
 
 optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(
   PhysicalOperator& plan) {
-  std::reference_wrapper<PhysicalOperator> child = plan;
-  while (child.get().type == PhysicalOperatorType::PROJECTION) {
-    child = child.get().children[0].get();
-  }
-  if (child.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
+  auto& input = PhysicalProjection::InputOf(plan);
+  if (input.type != PhysicalOperatorType::HASH_GROUP_BY) {
     return nullptr;
   }
-  auto& aggregate = downCast<PhysicalHashAggregate>(child.get());
+  auto& aggregate = downCast<PhysicalHashAggregate>(input);
   auto& data = aggregate.grouped_aggregate_data;
   if (!GroupedAggregateData::CanLimitGroups(
         data.groups, data.aggregates, aggregate.grouping_sets,
@@ -407,18 +440,15 @@ optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(
   return &aggregate;
 }
 
-static optional_idx DecompressedColumn(const Expression& expr) {
+static optional_idx RecodedColumn(const Expression& expr) {
+  const auto keeps_order = [](const LogicalType& type) {
+    return TypeIsIntegral(type.InternalType()) ||
+           type.id() == LogicalTypeId::VARCHAR;
+  };
   const auto input = CMUtils::GetWrappedInput(expr);
-  if (!input || input->GetExpressionType() != ExpressionType::BOUND_REF) {
-    return optional_idx();
-  }
-  const auto& type = expr.GetReturnType();
-  const auto kind =
-    CMUtils::GetExpressionType(downCast<BoundFunctionExpression>(expr));
-  if ((kind != CMExpressionType::CAST &&
-       kind != CMExpressionType::DECOMPRESS) ||
-      (!TypeIsIntegral(type.InternalType()) &&
-       type.id() != LogicalTypeId::VARCHAR)) {
+  if (!input || input->GetExpressionType() != ExpressionType::BOUND_REF ||
+      !keeps_order(expr.GetReturnType()) ||
+      !keeps_order(input->GetReturnType())) {
     return optional_idx();
   }
   return downCast<BoundReferenceExpression>(*input).Index();
@@ -435,12 +465,12 @@ PhysicalHashAggregate::AggregateColumn(PhysicalOperator& plan, idx_t column) {
       column = downCast<BoundReferenceExpression>(expr).Index();
       continue;
     }
-    const auto source = DecompressedColumn(expr);
+    const auto source = RecodedColumn(expr);
     if (!source.IsValid()) {
       return AggregateColumnSource();
     }
     column = source.GetIndex();
-    result.decompressed = true;
+    result.recoded = true;
   }
   result.column = column;
   return result;
@@ -607,6 +637,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
   aggregate_input_chunk.Verify();
 
   // For every grouping set there is one radix_table
+  auto result = SinkResultType::FINISHED;
   for (idx_t i = 0; i < groupings.size(); i++) {
     auto& grouping_global_state = global_state.grouping_states[i];
     auto& grouping_local_state = local_state.grouping_states[i];
@@ -615,13 +646,16 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
                                  *grouping_local_state.table_state,
                                  interrupt_state};
 
-    groupings[i].Visit([&](const auto& table) {
-      table.Sink(context, chunk, sink_input, aggregate_input_chunk,
-                 non_distinct_filter);
+    const auto table_result = groupings[i].Visit([&](const auto& table) {
+      return table.Sink(context, chunk, sink_input, aggregate_input_chunk,
+                        non_distinct_filter);
     });
+    if (table_result != SinkResultType::FINISHED) {
+      result = table_result;
+    }
   }
 
-  return SinkResultType::NEED_MORE_INPUT;
+  return result;
 }
 
 //===--------------------------------------------------------------------===//
@@ -1115,12 +1149,14 @@ class HashAggregateGlobalSourceState : public GlobalSourceState {
 
   const PhysicalHashAggregate& op;
   std::atomic<idx_t> state_index;
+  std::atomic<idx_t> reading_threads;
 
   std::vector<std::unique_ptr<GlobalSourceState>> radix_states;
 
  private:
   void ResetState(ClientContext& context) {
     state_index = 0;
+    reading_threads = 0;
     for (idx_t grouping_idx = 0; grouping_idx < op.groupings.size();
          grouping_idx++) {
       op.groupings[grouping_idx].Visit([&](const auto& table) {
@@ -1174,10 +1210,14 @@ class HashAggregateLocalSourceState : public LocalSourceState {
 
   const PhysicalHashAggregate& op;
   optional_idx radix_idx;
+  bool is_reading;
   std::vector<std::unique_ptr<LocalSourceState>> radix_states;
 
  private:
-  void ResetState() { radix_idx.SetInvalid(); }
+  void ResetState() {
+    radix_idx.SetInvalid();
+    is_reading = false;
+  }
 
  public:
   bool SupportsReuse() const override { return true; }
@@ -1205,6 +1245,12 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(
   auto& sink_gstate = downCast<HashAggregateGlobalSinkState>(*sink_state);
   auto& gstate = downCast<HashAggregateGlobalSourceState>(input.global_state);
   auto& lstate = downCast<HashAggregateLocalSourceState>(input.local_state);
+  if (!std::exchange(lstate.is_reading, true)) {
+    gstate.reading_threads.fetch_add(1);
+  }
+  if (gstate.enough_rows.load()) {
+    return SourceResultType::FINISHED;
+  }
   while (true) {
     if (!lstate.radix_idx.IsValid()) {
       lstate.radix_idx = gstate.state_index.load();
@@ -1244,6 +1290,28 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(
 
   return chunk.size() == 0 ? SourceResultType::FINISHED
                            : SourceResultType::HAVE_MORE_OUTPUT;
+}
+
+void PhysicalHashAggregate::LocalSourceFinished(
+  ExecutionContext&, GlobalSourceState& gstate_p,
+  LocalSourceState& lstate_p) const {
+  auto& gstate = downCast<HashAggregateGlobalSourceState>(gstate_p);
+  auto& lstate = downCast<HashAggregateLocalSourceState>(lstate_p);
+  if (!std::exchange(lstate.is_reading, false)) {
+    return;
+  }
+  const auto is_done =
+    gstate.enough_rows.load() || gstate.state_index.load() >= groupings.size();
+  if (gstate.reading_threads.fetch_sub(1) != 1 || !is_done) {
+    return;
+  }
+  auto& sink = downCast<HashAggregateGlobalSinkState>(*sink_state);
+  for (idx_t i = 0; i < groupings.size(); ++i) {
+    if (const auto table =
+          std::get_if<GroupTopNTable>(&groupings[i].table_data)) {
+      table->Release(*sink.grouping_states[i].table_state);
+    }
+  }
 }
 
 ProgressData PhysicalHashAggregate::GetProgress(

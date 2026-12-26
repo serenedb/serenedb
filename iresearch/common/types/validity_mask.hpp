@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <bit>
 #include <string>
 
@@ -32,6 +33,10 @@ struct TemplatedValidityData {
   inline explicit TemplatedValidityData(idx_t count) : capacity(count) {
     owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
     SetAllValid(count);
+  }
+  TemplatedValidityData(const idx_t count, const V entry) : capacity(count) {
+    owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
+    std::fill_n(owned_data.get(), EntryCount(count), entry);
   }
   inline void SetAllValid(idx_t count) {
     D_ASSERT(count <= capacity);
@@ -364,6 +369,11 @@ struct TemplatedValidityMask {
     validity_mask = validity_data->owned_data.get();
   }
   inline void Initialize() { Initialize(capacity); }
+  void InitializeInvalid(const idx_t count) {
+    capacity = count;
+    validity_data = std::make_shared<ValidityBuffer>(count, V(0));
+    validity_mask = validity_data->owned_data.get();
+  }
   inline void Copy(const TemplatedValidityMask& other, idx_t count) {
     capacity = count;
     if (other.CannotHaveNull()) {

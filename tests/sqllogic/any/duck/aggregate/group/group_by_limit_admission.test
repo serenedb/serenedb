@@ -123,3 +123,44 @@ SELECT id, count(*) FROM capped WHERE id < cap GROUP BY id ORDER BY id DESC LIMI
 121854365562	1
 121853365559	1
 121852365556	2
+
+statement ok
+SET threads = 32
+
+statement ok
+CREATE TABLE spread AS SELECT (i * 7919) % 100003 AS k, 'a key longer than twelve bytes ' || lpad(((i * 7919) % 100003)::VARCHAR, 6, '0') AS s, i % 5 AS v FROM range(1000000) r(i)
+
+query
+SELECT count(*), min(k), max(k), sum(c), sum(v) FROM (SELECT k, count(*) AS c, sum(v) AS v FROM spread GROUP BY k ORDER BY k LIMIT 20000) r
+----
+20000	0	19999	199995	399990
+
+query
+SELECT count(*), min(s), max(s), sum(c), sum(v) FROM (SELECT s, count(*) AS c, sum(v) AS v FROM spread GROUP BY s ORDER BY s DESC LIMIT 20000 OFFSET 5000) r
+----
+20000	a key longer than twelve bytes 075003	a key longer than twelve bytes 095002	199992	399981
+
+query
+SELECT count(*), min(k), max(k), sum(c), sum(v) FROM (SELECT v, k, count(*) AS c FROM spread GROUP BY v, k ORDER BY k DESC, v LIMIT 30000) r
+----
+30000	94003	100002	59998	60000
+
+query
+SELECT count(*), min(k), max(k), sum(c), count(k) FROM (SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k DESC NULLS FIRST LIMIT 100000) r
+----
+100000	1890002	1999999	281818	99999
+
+query
+SELECT count(*), min(k), max(k), sum(c), count(k) FROM (SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k NULLS LAST LIMIT 400000) r
+----
+400000	1	440000	400000	400000
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM spread WHERE spread.k = r.k)) FROM (SELECT k, count(*) AS c FROM spread GROUP BY k LIMIT 20000) r
+----
+20000	t
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM spread WHERE spread.s = r.s)) FROM (SELECT s, count(*) AS c FROM spread GROUP BY s LIMIT 3000) r
+----
+3000	t

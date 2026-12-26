@@ -1,0 +1,93 @@
+# description: Aggregates with an ORDER BY over groups of hundreds of thousands of rows, beside many small and empty ones
+
+statement ok
+CREATE TABLE numbers AS SELECT i, (i * 7919) % 400009 AS v FROM range(400009) t(i);
+
+query
+SELECT list(v ORDER BY v) = range(400009) AS up, list(v ORDER BY v DESC) = list_reverse(range(400009)) AS down, string_agg(v, ',' ORDER BY v) = array_to_string(range(400009), ',') AS texts
+FROM numbers;
+----
+up	down	texts
+t	t	t
+
+query
+SELECT first(v ORDER BY v % 1000, v) AS first, last(v ORDER BY v % 1000, v) AS last, list(v ORDER BY v) FILTER (WHERE v < 0) AS none, sum(v ORDER BY v) AS sum FROM numbers;
+----
+first	last	none	sum
+0	399999	NULL	80003400036
+
+query
+SELECT DISTINCT mode(x ORDER BY y) OVER () AS first, mode(x ORDER BY y DESC) OVER () AS last FROM (SELECT i % 200003 AS x, i AS y FROM range(400006) t(i)) q;
+----
+first	last
+0	200002
+
+query
+SELECT list_transform(list(i ORDER BY v), lambda i: (i * 7919) % 400009) = range(400009) AS other_column, list(CASE WHEN v % 3 <> 0 THEN v END ORDER BY v)[1:7] AS with_nulls FROM numbers;
+----
+other_column	with_nulls
+t	{NULL,1,2,NULL,4,5,NULL}
+
+query
+SELECT count(*) AS texts, count(*) FILTER (WHERE text <> 'a text that is not inlined ' || v) AS broken
+FROM (SELECT unnest(list('a text that is not inlined ' || v ORDER BY i)) AS text, unnest(list(v ORDER BY i)) AS v FROM numbers) q;
+----
+texts	broken
+400009	0
+
+query
+SELECT g, count(*) AS rows, list(v ORDER BY v DESC)[1:3] AS greatest, last(v ORDER BY v) AS last
+FROM (SELECT CASE WHEN v < 150000 THEN 0 WHEN v < 300000 THEN 1 ELSE 2 + v % 3 END AS g, v FROM numbers) q
+GROUP BY g ORDER BY g;
+----
+g	rows	greatest	last
+0	150000	{149999,149998,149997}	149999
+1	150000	{299999,299998,299997}	299999
+2	33337	{400008,400005,400002}	400008
+3	33336	{400006,400003,400000}	400006
+4	33336	{400007,400004,400001}	400007
+
+query
+SELECT count(*) AS groups, sum(size) AS rows, count(*) FILTER (WHERE NOT is_ordered) AS unordered
+FROM (SELECT g, count(*) AS size, list(v ORDER BY v) = list_sort(list(v)) AS is_ordered FROM (SELECT CASE WHEN v < 200000 THEN 0 ELSE v // 5 END AS g, v FROM numbers) q GROUP BY g) q;
+----
+groups	rows	unordered
+40003	400009	0
+
+query
+SELECT list(v ORDER BY -v) AS a, list(v ORDER BY -v) AS b, list(v ORDER BY -v DESC) AS c, list(v ORDER BY v % 2, v) AS d
+FROM numbers WHERE v < 5;
+----
+a	b	c	d
+{4,3,2,1,0}	{4,3,2,1,0}	{0,1,2,3,4}	{0,2,4,1,3}
+
+query
+SELECT count(DISTINCT g) AS groups, count(*) AS texts, count(*) FILTER (WHERE length(text) <> 10006 OR right(text, 6)::INTEGER <> i) AS broken, bool_and(is_ordered) AS ordered
+FROM (
+    SELECT g, unnest(list(text ORDER BY i DESC)) AS text, unnest(list(i ORDER BY i DESC)) AS i, list(i ORDER BY i DESC) = list_reverse_sort(list(i)) AS is_ordered
+    FROM (SELECT i, CASE WHEN i < 7000 THEN 0 ELSE 1 + i % 40 END AS g, repeat(chr(97 + (i % 26)::INTEGER), 10000) || lpad(i::VARCHAR, 6, '0') AS text FROM range(11000) t(i)) documents
+    GROUP BY g
+) q;
+----
+groups	texts	broken	ordered
+41	11000	0	t
+
+statement ok
+SET ordered_aggregate_threshold = 1000000
+
+query
+SELECT count(*) AS groups, sum(size) AS rows, count(*) FILTER (WHERE NOT is_ordered) AS unordered
+FROM (SELECT g, count(*) AS size, list(v ORDER BY v) = list_sort(list(v)) AS is_ordered FROM (SELECT CASE WHEN v < 200000 THEN 0 ELSE v // 5 END AS g, v FROM numbers) q GROUP BY g) q;
+----
+groups	rows	unordered
+40003	400009	0
+
+statement ok
+SET ordered_aggregate_threshold = 1
+
+query
+SELECT count(*) AS groups, sum(size) AS rows, count(*) FILTER (WHERE NOT is_ordered) AS unordered
+FROM (SELECT g, count(*) AS size, list(v ORDER BY v) = list_sort(list(v)) AS is_ordered FROM (SELECT CASE WHEN v < 200000 THEN 0 ELSE v // 5 END AS g, v FROM numbers) q GROUP BY g) q;
+----
+groups	rows	unordered
+40003	400009	0

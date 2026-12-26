@@ -92,6 +92,9 @@ class PhysicalOperator {
   absl::Mutex lock;
 
  public:
+  idx_t InputCardinality() const {
+    return children.empty() ? 0 : children[0].get().estimated_cardinality;
+  }
   virtual std::string GetName() const;
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const {
     return InsertionOrderPreservingMap<std::string>();
@@ -299,6 +302,8 @@ class PhysicalOperator {
   //! If this is set to true, we cannot do things like caching intermediate
   //! vectors
   virtual bool SinkOrderDependent() const { return false; }
+
+  virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
 
  public:
   // Pipeline construction

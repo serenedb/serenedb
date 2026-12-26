@@ -1,0 +1,150 @@
+statement ok
+CREATE TABLE zeros (i INT, x DOUBLE PRECISION, y REAL);
+
+
+statement ok
+INSERT INTO zeros VALUES (1, '-0', '-0'), (2, '0', '0'), (3, '-0', '-0'), (4, '-1.5', '-1.5'), (5, '2.5', '2.5'), (6, '0', '0'), (7, '-0', '-0'), (8, NULL, NULL);
+
+
+query
+SELECT x FROM zeros WHERE i IN (1, 3, 7) ORDER BY x;
+----
+x
+-0
+-0
+-0
+
+
+query
+SELECT y FROM zeros WHERE i IN (1, 3, 7) ORDER BY y;
+----
+y
+-0
+-0
+-0
+
+
+query
+SELECT x, i FROM zeros ORDER BY x, i;
+----
+x	i
+-1.5	4
+-0	1
+0	2
+-0	3
+0	6
+-0	7
+2.5	5
+NULL	8
+
+
+query
+SELECT y, i FROM zeros ORDER BY y DESC NULLS LAST, i;
+----
+y	i
+2.5	5
+-0	1
+0	2
+-0	3
+0	6
+-0	7
+-1.5	4
+NULL	8
+
+
+query
+SELECT x FROM zeros WHERE i IN (1, 3, 7) ORDER BY x LIMIT 2;
+----
+x
+-0
+-0
+
+
+query
+SELECT x, y, i FROM zeros ORDER BY x, i LIMIT 4;
+----
+x	y	i
+-1.5	-1.5	4
+-0	-0	1
+0	0	2
+-0	-0	3
+
+
+query
+SELECT x, y, i FROM zeros ORDER BY y DESC NULLS LAST, i DESC LIMIT 5;
+----
+x	y	i
+2.5	2.5	5
+-0	-0	7
+0	0	6
+-0	-0	3
+0	0	2
+
+
+query
+SELECT array_agg(x ORDER BY x) AS double, array_agg(y ORDER BY y) AS real FROM zeros WHERE i IN (1, 3, 7);
+----
+double	real
+{-0,-0,-0}	{-0,-0,-0}
+
+
+query
+SELECT array_agg(x ORDER BY x, i) AS double, array_agg(y ORDER BY y DESC NULLS LAST, i) AS real FROM zeros;
+----
+double	real
+{-1.5,-0,0,-0,0,-0,2.5,NULL}	{2.5,-0,0,-0,0,-0,-1.5,NULL}
+
+
+query
+SELECT i, x, rank() OVER (ORDER BY x) AS by_double, dense_rank() OVER (ORDER BY y DESC NULLS LAST) AS by_real, row_number() OVER (PARTITION BY x ORDER BY i) AS number FROM zeros ORDER BY i;
+----
+i	x	by_double	by_real	number
+1	-0	2	2	1
+2	0	2	2	2
+3	-0	2	2	3
+4	-1.5	1	3	1
+5	2.5	7	1	1
+6	0	2	2	4
+7	-0	2	2	5
+8	NULL	8	4	1
+
+
+statement ok
+CREATE TABLE many AS
+SELECT i, (CASE i % 5 WHEN 0 THEN '-0' WHEN 1 THEN '0' WHEN 2 THEN '-1' WHEN 3 THEN '1' ELSE '-0' END)::DOUBLE PRECISION AS x,
+  (CASE i % 5 WHEN 0 THEN '-0' WHEN 1 THEN '0' WHEN 2 THEN '-1' WHEN 3 THEN '1' ELSE '-0' END)::REAL AS y
+FROM generate_series(1, 100000) s(i);
+
+
+statement ok
+CREATE TABLE sorted AS SELECT x, y, i FROM many ORDER BY x, y DESC, i;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE s.x::TEXT <> m.x::TEXT OR s.y::TEXT <> m.y::TEXT) AS changed, count(*) FILTER (WHERE s.x::TEXT = '-0') AS negative_zeros
+FROM sorted s JOIN many m USING (i);
+----
+rows	changed	negative_zeros
+100000	0	40000
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE t.x::TEXT <> m.x::TEXT) AS changed, min(t.i) AS first, max(t.i) AS last
+FROM (SELECT x, i FROM many ORDER BY x DESC, i LIMIT 50000) t JOIN many m USING (i);
+----
+rows	changed	first	last
+50000	0	1	99998
+
+
+query
+SELECT by_double, by_real, count(*) AS rows, count(*) FILTER (WHERE x::TEXT = '-0') AS negative_zeros
+FROM (SELECT x, rank() OVER (ORDER BY x) AS by_double, rank() OVER (ORDER BY y) AS by_real FROM many) q GROUP BY by_double, by_real ORDER BY by_double;
+----
+by_double	by_real	rows	negative_zeros
+1	1	20000	0
+20001	20001	60000	40000
+80001	80001	20000	0
+
+
+statement ok
+DROP TABLE zeros, many, sorted;

@@ -74,6 +74,12 @@ struct TypeVisitor {
       type, [&](const LogicalType& child) { return child.id() == type_id; });
   }
 
+  static bool EqualValuesCanDiffer(const LogicalType& type) {
+    return Contains(type, [](const LogicalType& part) {
+      return part.IsFloating() || part.id() == LogicalTypeId::INTERVAL;
+    });
+  }
+
   template<typename F>
   static LogicalType ReplaceChildren(const LogicalType& type, F&& replace) {
     if (!type.HasParameters()) {

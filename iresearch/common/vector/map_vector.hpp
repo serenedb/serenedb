@@ -32,7 +32,6 @@ struct MapVector {
   static const Vector& GetValues(const Vector& vector);
   static Vector& GetKeys(Vector& vector);
   static Vector& GetValues(Vector& vector);
-  static void CreateKeySortKeys(const Vector& keys, Vector& result);
   static MapInvalidReason CheckMapValidity(
     const Vector& map, idx_t count,
     const SelectionVector& sel = *FlatVector::IncrementalSelectionVector());

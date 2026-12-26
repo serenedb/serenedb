@@ -176,9 +176,7 @@ JoinHashTable::JoinHashTable(ClientContext& context_p,
     }
 
     null_values_are_equal.push_back(
-      condition.GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-      condition.GetComparisonType() ==
-        ExpressionType::COMPARE_NOT_DISTINCT_FROM);
+      ComparisonAcceptsNulls(condition.GetComparisonType()));
 
     condition_types.push_back(type);
   }

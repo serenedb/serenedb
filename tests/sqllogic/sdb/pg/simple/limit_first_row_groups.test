@@ -1,0 +1,449 @@
+# The smallest key of every row group is known before a row is read. It gives an ORDER BY or GROUP BY with a LIMIT a first bound, so
+# the scan reads only rows that can be in the result. The result is the same as the start of the whole order.
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+CREATE TABLE spread (id BIGINT, k BIGINT, few INTEGER, name TEXT, at TIMESTAMP, amount DECIMAL(12, 2), maybe BIGINT, part DOUBLE)
+WITH (row_group_size = 2048, compaction_interval = 0);
+
+
+statement ok
+INSERT INTO spread
+SELECT i, h % 40000, h % 5, 'a start that all share ' || h % 9000, TIMESTAMP '2020-01-01' + INTERVAL 1 MINUTE * (h % 500000), (h % 70000) / 100.0,
+       CASE WHEN i / 2048 % 4 = 0 OR (i / 2048 % 4 = 1 AND h % 10 = 0) THEN NULL ELSE h % 30000 END,
+       CASE WHEN h % 2 = 0 THEN -0.0::DOUBLE WHEN h % 97 = 0 THEN 'NaN'::DOUBLE WHEN h % 89 = 0 THEN '-Infinity'::DOUBLE ELSE h % 50 END
+FROM (SELECT i, (hash(i) >> 1)::BIGINT AS h FROM range(65536) t(i)) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) spread;
+
+
+control substitution on
+
+
+foreach state whole updated deleted
+
+
+onlyif state=updated
+statement ok
+UPDATE spread SET k = k + 50000, few = few + 1, at = at + INTERVAL 1 DAY, amount = -amount, maybe = NULL, part = 0.5 WHERE id % 5 = 2;
+
+
+onlyif state=deleted
+statement ok
+DELETE FROM spread WHERE k IN (SELECT min(k) FROM spread GROUP BY id / 2048) OR id % 7 = 3;
+
+
+foreach key k few name at at::DATE amount maybe part
+
+
+foreach filter true id%3=0
+
+
+statement ok
+CREATE TABLE every_group AS SELECT ${key} AS g, count(*) AS c, sum(id) AS s FROM spread WHERE ${filter} GROUP BY g;
+
+
+foreach direction ASC DESC
+
+
+foreach end FIRST LAST
+
+
+foreach size 1 20
+
+
+query
+WITH limited AS (
+  SELECT ${key} AS g, count(*) AS c, sum(id) AS s FROM spread WHERE ${filter} GROUP BY g ORDER BY g ${direction} NULLS ${end} LIMIT ${size}
+), first AS (
+  SELECT g, c, s FROM (SELECT *, row_number() OVER (ORDER BY g ${direction} NULLS ${end}) AS place FROM every_group) w WHERE place <= ${size}
+), different AS (
+  SELECT DISTINCT ${key} AS g FROM spread WHERE ${filter} ORDER BY g ${direction} NULLS ${end} LIMIT ${size}
+), some_groups AS (
+  SELECT ${key} AS g, count(*) AS c, sum(id) AS s FROM spread WHERE ${filter} GROUP BY g LIMIT ${size}
+), top_rows AS (
+  SELECT ${key} AS g FROM spread WHERE ${filter} ORDER BY g ${direction} NULLS ${end} LIMIT ${size}
+), first_rows AS (
+  SELECT g FROM (SELECT g, row_number() OVER (ORDER BY g ${direction} NULLS ${end}) AS place FROM (SELECT ${key} AS g FROM spread WHERE ${filter}) r) w
+  WHERE place <= ${size}
+)
+SELECT (SELECT count(*) FROM (SELECT * FROM limited EXCEPT SELECT * FROM first) q) AS other_groups,
+       (SELECT count(*) FROM (SELECT * FROM different EXCEPT SELECT g FROM first) q) AS other_keys,
+       (SELECT count(*) FROM (SELECT * FROM some_groups EXCEPT SELECT * FROM every_group) q) AS broken_groups,
+       (SELECT count(*) FROM (SELECT * FROM top_rows EXCEPT ALL SELECT * FROM first_rows) q) AS other_rows,
+       (SELECT count(*) FROM limited) = (SELECT count(*) FROM first) AND (SELECT count(*) FROM different) = (SELECT count(*) FROM first)
+         AND (SELECT count(*) FROM some_groups) = (SELECT count(*) FROM first) AND (SELECT count(*) FROM top_rows) = ${size} AS as_many;
+----
+other_groups	other_keys	broken_groups	other_rows	as_many
+0	0	0	0	t
+
+
+endloop
+
+
+endloop
+
+
+endloop
+
+
+statement ok
+DROP TABLE every_group;
+
+
+endloop
+
+
+endloop
+
+
+endloop
+
+
+control substitution off
+
+
+statement ok
+DROP TABLE spread;
+
+
+# Groups that HAVING drops, and rows that a join adds or drops, don't count
+
+
+statement ok
+CREATE TABLE moving (id BIGINT, k BIGINT) WITH (row_group_size = 2048, compaction_interval = 0);
+
+
+statement ok
+INSERT INTO moving SELECT i, (hash(i) >> 1)::BIGINT % 40000 FROM range(131072) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) moving;
+
+
+query
+SELECT k, count(*) AS c FROM moving GROUP BY k HAVING count(*) > 10 ORDER BY k LIMIT 3;
+----
+k	c
+852	11
+2595	11
+3249	12
+
+
+query
+SELECT m.k, count(*) AS c FROM moving m JOIN range(100, 40000, 100) r(n) ON m.k = r.n GROUP BY m.k ORDER BY m.k LIMIT 3;
+----
+k	c
+100	3
+200	6
+300	3
+
+
+query
+SELECT m.k FROM moving m JOIN range(100, 40000, 100) r(n) ON m.k = r.n ORDER BY m.k LIMIT 3;
+----
+k
+100
+100
+100
+
+
+query
+SELECT k FROM (SELECT k, id FROM moving WHERE id % 1000 = 7 OFFSET 0) q ORDER BY k LIMIT 3;
+----
+k
+163
+1573
+1877
+
+
+query
+SELECT k, count(*) AS c FROM (SELECT k FROM moving UNION ALL SELECT k - 5 FROM moving WHERE k < 7) q GROUP BY k ORDER BY k LIMIT 3;
+----
+k	c
+-5	3
+-4	2
+-3	6
+
+
+# Every run of a prepared statement finds its own bound
+
+
+statement ok
+PREPARE first_groups AS SELECT k, count(*) AS c FROM moving GROUP BY k ORDER BY k LIMIT 2;
+
+
+statement ok
+PREPARE first_rows AS SELECT k FROM moving ORDER BY k LIMIT 2;
+
+
+statement ok
+PREPARE some_groups AS SELECT min(k) >= $1 AS after_start, count(*) AS c FROM (SELECT k, count(*) AS c FROM moving GROUP BY k LIMIT 2) q;
+
+
+query
+EXECUTE first_groups;
+----
+k	c
+0	3
+1	2
+
+
+query
+EXECUTE first_rows;
+----
+k
+0
+0
+
+
+query
+EXECUTE some_groups(0);
+----
+after_start	c
+t	2
+
+
+statement ok
+DELETE FROM moving WHERE k < 30000;
+
+
+query
+EXECUTE first_groups;
+----
+k	c
+30000	3
+30001	1
+
+
+query
+EXECUTE first_rows;
+----
+k
+30000
+30000
+
+
+query
+EXECUTE some_groups(30000);
+----
+after_start	c
+t	2
+
+
+statement ok
+INSERT INTO moving SELECT i, i - 10 FROM range(10) t(i);
+
+
+query
+EXECUTE first_groups;
+----
+k	c
+-10	1
+-9	1
+
+
+query
+EXECUTE first_rows;
+----
+k
+-10
+-9
+
+
+query
+EXECUTE some_groups(-10);
+----
+after_start	c
+t	2
+
+
+# Also where the table is read before the rows reach the limit
+
+
+statement ok
+CREATE TABLE names AS SELECT i AS id, 'name ' || i AS name FROM range(200000) t(i);
+
+
+statement ok
+PREPARE joined_rows AS SELECT m.k, n.name FROM names n JOIN moving m ON m.id = n.id ORDER BY m.k, n.name LIMIT 2;
+
+
+statement ok
+PREPARE joined_groups AS SELECT m.k, count(n.name) AS c FROM names n JOIN moving m ON m.id = n.id GROUP BY m.k ORDER BY m.k LIMIT 2;
+
+
+query
+EXECUTE joined_rows;
+----
+k	name
+-10	name 0
+-9	name 1
+
+
+query
+EXECUTE joined_groups;
+----
+k	c
+-10	1
+-9	1
+
+
+statement ok
+DELETE FROM moving WHERE k < 35000;
+
+
+query
+EXECUTE joined_rows;
+----
+k	name
+35000	name 20851
+35000	name 2867
+
+
+query
+EXECUTE joined_groups;
+----
+k	c
+35000	7
+35001	2
+
+
+statement ok
+DROP TABLE names;
+
+
+statement ok
+DROP TABLE moving;
+
+
+# As many rows leave the scan as the result needs, not a vector of every thread
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+statement ok
+CREATE TABLE unordered WITH (row_group_size = 2048, compaction_interval = 0) AS SELECT (hash(i) >> 1)::BIGINT AS k, i AS id, (hash(i) >> 12)::DOUBLE AS d FROM range(131072) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) unordered;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k FROM unordered ORDER BY k LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: k ASC
+      TABLE_SCAN (est=131072, rows=7, time=0.000000s) Table: unordered; Projections: k
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k < ?)}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, id FROM unordered ORDER BY k DESC, id LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: k DESC, id ASC
+      TABLE_SCAN (est=131072, rows=5, time=0.000000s) Table: unordered; Projections: k, id
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k >= ?)}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) FROM unordered GROUP BY k ORDER BY k LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=82853, rows=5, time=0.000000s) Groups: #0; Aggregates: count_star(); Top: 5; Order By: #0 ASC
+      TABLE_SCAN (est=131072, rows=7, time=0.000000s) Table: unordered; Projections: k
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM unordered ORDER BY d DESC LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=131072, rows=5, time=0.000000s) Groups: #0; Top: 5; Order By: #0 DESC
+      TABLE_SCAN (est=131072, rows=5, time=0.000000s) Table: unordered; Projections: d
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: d; Check: optional: Dynamic Filter (d >= ?)}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) FROM unordered GROUP BY k LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=5, time=0.000000s) Limit: 5
+      HASH_GROUP_BY (est=82853, rows=5, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 5
+        TABLE_SCAN (est=131072, rows=2061, time=0.000000s) Table: unordered; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+
+
+# Rows of another branch can give the bound before the scan of a table begins
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) FROM (SELECT -i::BIGINT AS k FROM range(5) t(i) UNION ALL SELECT u.k FROM unordered u JOIN (SELECT i AS x FROM range(1000) r(i)) s ON u.id % 1000 = s.x) q GROUP BY k LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=5, time=0.000000s) Limit: 5
+      HASH_GROUP_BY (est=5, rows=5, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 5
+        UNION (rows=0, time=0.000000s)
+          PROJECTION (est=5, rows=5, time=0.000000s) Projections: k
+            TABLE_SCAN (est=5, rows=5, time=0.000000s) Function: RANGE
+          PROJECTION (est=1000, rows=1, time=0.000000s) Projections: k
+            HASH_JOIN (est=1000, rows=1, time=0.000000s) Join Type: INNER; Conditions: (id % 1000) = x
+              TABLE_SCAN (est=131072, rows=1, time=0.000000s) Table: unordered; Projections: id, k
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+              TABLE_SCAN (est=1000, rows=1000, time=0.000000s) Function: RANGE
+
+
+statement ok
+DROP TABLE unordered;
+
+
+statement ok
+RESET profiling_renderer_settings;
+
+
+statement ok
+RESET threads;

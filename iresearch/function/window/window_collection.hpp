@@ -45,6 +45,7 @@ class WindowCollection {
   void GetCollection(idx_t row_idx, ColumnDataCollectionSpec& spec);
   //! Single-threaded, idempotent ordered combining of all the appended data.
   void Combine(const ColumnSet& build_validity);
+  void CopyValidity(idx_t task, idx_t tasks);
   std::vector<column_t> InputIds(const std::vector<column_t>& column_ids) const;
 
   //! The collection data. May be null if the column count is 0.
@@ -72,6 +73,7 @@ class WindowCollection {
  private:
   ColumnDataCollectionPtr appended;
   std::vector<column_t> input_ids;
+  std::vector<column_t> nullable_ids;
   bool combined = false;
 };
 
@@ -89,8 +91,6 @@ class WindowBuilder {
   ColumnDataCollectionSpec sink;
   //! The state used for appending to the collection
   ColumnDataAppendState appender;
-  //! Are all the sunk rows valid?
-  bool all_valid = true;
 };
 
 class WindowCursor {
@@ -110,8 +110,6 @@ class WindowCursor {
     D_ASSERT(RowIsVisible(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - state.current_row_index);
   }
-  //! Scan the next chunk
-  inline bool Scan() { return paged.inputs->Scan(state, chunk); }
   //! Seek to the given row
   inline idx_t Seek(idx_t row_idx) {
     if (!RowIsVisible(row_idx)) {

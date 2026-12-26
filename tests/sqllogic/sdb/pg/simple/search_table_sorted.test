@@ -450,12 +450,6 @@ DROP TABLE srt_bytes;
 
 
 statement error
-CREATE TABLE srt_bad (a INTERVAL) SORTED BY (a);
-----
-db error: ERROR: SORTED BY cannot use column "a" of type INTERVAL
-
-
-statement error
 CREATE TABLE srt_bad (a TIMETZ) SORTED BY (a DESC);
 ----
 db error: ERROR: SORTED BY cannot use column "a" of type TIME WITH TIME ZONE
@@ -468,15 +462,96 @@ db error: ERROR: SORTED BY cannot use column "a" of type BIT
 
 
 statement error
-CREATE TABLE srt_bad (a STRUCT(n INTEGER, span INTERVAL)) SORTED BY (a);
+CREATE TABLE srt_bad (a STRUCT(n INTEGER, span INTERVAL, at TIMETZ)) SORTED BY (a);
 ----
-db error: ERROR: SORTED BY cannot use column "a" of type STRUCT(n INTEGER, span INTERVAL)
+db error: ERROR: SORTED BY cannot use column "a" of type STRUCT(n INTEGER, span INTERVAL, at TIME WITH TIME ZONE)
 
 
 statement error
 CREATE TABLE srt_bad (a TIMETZ[2]) SORTED BY (a);
 ----
 db error: ERROR: SORTED BY cannot use column "a" of type TIME WITH TIME ZONE[2]
+
+
+statement ok
+CREATE TABLE srt_zones (id INTEGER, a MAP(INTEGER, TIMETZ), b UNION(flags BIT, n INTEGER)) SORTED BY (a, b);
+
+
+statement ok
+INSERT INTO srt_zones SELECT i, MAP {1: ('10:00:00+0' || i)::TIMETZ}, (10 - i)::INTEGER FROM range(6) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_zones;
+
+
+query
+SELECT string_agg(id, ',' ORDER BY a) AS by_map, string_agg(id, ',' ORDER BY b) AS by_union FROM srt_zones;
+----
+by_map	by_union
+5,4,3,2,1,0	5,4,3,2,1,0
+
+
+query
+SELECT id FROM srt_zones ORDER BY a LIMIT 3;
+----
+id
+5
+4
+3
+
+
+statement ok
+DROP TABLE srt_zones;
+
+
+control substitution on
+
+
+foreach column span parts entries
+
+
+statement ok
+CREATE TABLE srt_spans (id INTEGER, span INTERVAL, parts STRUCT(n INTEGER, span INTERVAL), entries MAP(VARCHAR, INTERVAL)) SORTED BY (${column} DESC) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO srt_spans SELECT i, span, {'n': 1, 'span': span}, MAP {'a': span}
+FROM (SELECT i, CASE i % 4 WHEN 0 THEN to_hours((i * 7919 % 2000)::INTEGER) WHEN 1 THEN to_days((i * 7919 % 80)::INTEGER) WHEN 2 THEN to_months((i % 3)::INTEGER) END AS span FROM range(5000) t(i)) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_spans;
+
+
+statement ok
+INSERT INTO srt_spans SELECT id + 5000, span, parts, entries FROM srt_spans WHERE id % 3 = 0;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_spans;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) srt_spans;
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS rows, count(*) FILTER (WHERE ${column} > before) AS misplaced
+FROM (SELECT rowid, ${column}, lag(${column}) OVER (ORDER BY rowid) AS before FROM srt_spans) placed;
+----
+segments	rows	misplaced
+1	6667	0
+
+
+statement ok
+DROP TABLE srt_spans;
+
+
+endloop
+
+
+control substitution off
 
 
 statement error

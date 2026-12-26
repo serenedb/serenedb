@@ -483,21 +483,21 @@ void CentroidsTree::Search(std::span<const float> query,
                                   std::span{&root_view, 1}, 0, root.size,
                                   layers, leaves);
     const auto k = std::min<size_t>(nprobe, leaves.size());
-    const auto mid = leaves.begin() + k;
     const auto by_dist_desc = [](const CentroidsNode::Candidate& l,
                                  const CentroidsNode::Candidate& r) {
       return l.dist > r.dist;
     };
-    absl::c_nth_element(leaves, mid, by_dist_desc);
-    std::sort(leaves.begin(), mid, by_dist_desc);
+    ordering::Select(leaves.data(), leaves.size(), k, by_dist_desc);
+    const auto best = std::span{leaves}.first(k);
+    ordering::UnstableSort(best, by_dist_desc);
     out_ids.reserve(out_ids.size() + k);
     if (out_centroids) {
       out_centroids->reserve(out_centroids->size() + k * _meta.d);
     }
-    for (auto it = leaves.begin(); it != mid; ++it) {
-      out_ids.emplace_back(static_cast<uint32_t>(it->id));
+    for (const auto& each : best) {
+      out_ids.emplace_back(static_cast<uint32_t>(each.id));
       if (out_centroids) {
-        out_centroids->append_range(it->centroid);
+        out_centroids->append_range(each.centroid);
       }
     }
   });

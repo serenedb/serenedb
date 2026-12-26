@@ -54,12 +54,17 @@ struct HashAggregateGroupingData {
   bool ReturnsTopGroups() const {
     return std::holds_alternative<GroupTopNTable>(table_data);
   }
+  bool ReturnsSortedGroups() const {
+    const auto top_n = std::get_if<GroupTopNTable>(&table_data);
+    return top_n && top_n->IsSorted();
+  }
 };
 
 struct HashAggregateGroupingGlobalState {
  public:
   HashAggregateGroupingGlobalState(const HashAggregateGroupingData& data,
-                                   ClientContext& context);
+                                   ClientContext& context,
+                                   const AggregateInput& input);
   // Radix state of the GROUPING_SET ht
   std::unique_ptr<GlobalSinkState> table_state;
   // State of the DISTINCT aggregates of this GROUPING_SET
@@ -132,6 +137,8 @@ class PhysicalHashAggregate : public PhysicalOperator {
     ExecutionContext& context, GlobalSourceState& gstate) const override;
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSourceInput& input) const override;
+  void LocalSourceFinished(ExecutionContext& context, GlobalSourceState& gstate,
+                           LocalSourceState& lstate) const override;
 
   ProgressData GetProgress(ClientContext& context,
                            GlobalSourceState& gstate) const override;
@@ -140,7 +147,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   bool ParallelSource() const override { return true; }
 
   OrderPreservationType SourceOrder() const override {
-    return groupings.size() == 1 && groupings[0].ReturnsTopGroups()
+    return groupings.size() == 1 && groupings[0].ReturnsSortedGroups()
              ? OrderPreservationType::FIXED_ORDER
              : OrderPreservationType::NO_ORDER;
   }
@@ -165,6 +172,11 @@ class PhysicalHashAggregate : public PhysicalOperator {
     ClientContext& context) const override;
 
   bool IsSink() const override { return true; }
+  PipelineSourceConsumption GetSourceConsumption() const override {
+    return grouped_aggregate_data.StopsAtLimit()
+             ? PipelineSourceConsumption::MAY_STOP_EARLY
+             : PipelineSourceConsumption::ALL_INPUT;
+  }
 
   bool ParallelSink() const override { return true; }
   PipelineExternalInputSupport GetExternalInputSupport() const override {
@@ -172,6 +184,10 @@ class PhysicalHashAggregate : public PhysicalOperator {
   }
 
   bool SinkOrderDependent() const override { return false; }
+  bool ResultDependsOnOrder() const override {
+    return AggregateObject::AnyDependsOnOrder(
+      grouped_aggregate_data.aggregates);
+  }
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
@@ -183,11 +199,11 @@ class PhysicalHashAggregate : public PhysicalOperator {
     PhysicalOperator& plan);
   struct AggregateColumnSource {
     optional_idx column;
-    bool decompressed = false;
+    bool recoded = false;
   };
   static AggregateColumnSource AggregateColumn(PhysicalOperator& plan,
                                                idx_t column);
-  void FuseTopN(idx_t offset);
+  bool TryFuseTopN(ClientContext& context, idx_t offset);
 
  private:
   //! When we only have distinct aggregates, we can delay adding groups to the

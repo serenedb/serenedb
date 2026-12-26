@@ -671,30 +671,24 @@ struct DictionaryScan final : SegmentScanState {
           *fn.GetChildren()[0])) {
       return false;
     }
-    duckdb::Value constant;
-    duckdb::idx_t version = 0;
-    {
-      const absl::ReaderMutexLock lock{data->lock};
-      version = data->version.load(std::memory_order_relaxed);
-      constant = data->constant;
-    }
-    if (version == 0) {
+    Published<duckdb::Value>::Reader constant;
+    constant.Refresh(data->Constant());
+    if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
-    } else if (constant.type().id() != duckdb::LogicalTypeId::VARCHAR) {
+    } else if (constant->type().id() != duckdb::LogicalTypeId::VARCHAR) {
       return false;
     } else {
       [[maybe_unused]] const bool resolved =
-        ResolveConstant(data->comparison_type, constant, out);
+        ResolveConstant(data->comparison_type, *constant, out);
       SDB_ASSERT(resolved);
     }
     bound = std::move(data);
-    bound_version = version;
+    bound_constant = constant;
     return true;
   }
 
   bool BoundMoved() const noexcept {
-    return bound &&
-           bound->version.load(std::memory_order_acquire) != bound_version;
+    return bound && !bound_constant.IsNewest(bound->Constant());
   }
 
   bool ResolveConstant(duckdb::ExpressionType comparison,
@@ -959,7 +953,7 @@ struct DictionaryScan final : SegmentScanState {
   RowCodes code_frames;
   FilterVerdicts verdicts;
   std::shared_ptr<duckdb::DynamicFilterData> bound;
-  duckdb::idx_t bound_version = 0;
+  Published<duckdb::Value>::Reader bound_constant;
 };
 
 }  // namespace irs::codecs::text

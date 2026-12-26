@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "iresearch/utils/cpu_groups.hpp"
 #include "iresearch/utils/number_of_cores.hpp"
 
 ABSL_FLAG(uint64_t, io_threads, 0,
@@ -51,6 +52,7 @@ AsyncRuntime::AsyncRuntime(void (*configure)(duckdb::RuntimeConfig&))
     _io{IoThreads()},
     _background{Scheduler(), duckdb::SchedulerClass::BACKGROUND} {
   _io.Start();
+  Run([] { CpuGroups::OfProcess(); }).Detach();
 }
 
 AsyncRuntime::~AsyncRuntime() {

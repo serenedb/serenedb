@@ -315,6 +315,34 @@ statement ok
 RESET memory_limit
 
 statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE many_heavy AS
+SELECT i % 300000 AS k, CASE WHEN i % 5 = 0 THEN 50 + hash(i) % 50 ELSE 1 END AS v
+FROM range(3000000) r(i)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort many_heavy_groups
+SELECT k, sum(v) AS s FROM many_heavy GROUP BY k ORDER BY s DESC, k LIMIT 9
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+statement ok
+SET memory_limit = '150MB'
+
+query nosort many_heavy_groups
+SELECT k, sum(v) AS s FROM many_heavy GROUP BY k ORDER BY s DESC, k LIMIT 9
+----
+
+statement ok
+RESET memory_limit
+
+statement ok
 SET threads = 1
 
 query nosort count_desc

@@ -21,17 +21,17 @@
 #pragma once
 
 #include <atomic>
-#include <bit>
-#include <cmath>
 #include <optional>
 
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/common/radix.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace duckdb {
 
@@ -61,14 +61,10 @@ IRS_FORCE_INLINE int64_t PrunedKey(const T value) {
                           : int64_t(value.lower);
   } else if constexpr (std::is_same_v<T, uint64_t>) {
     return int64_t(value ^ (uint64_t(1) << 63));
-  } else if constexpr (std::is_floating_point_v<T>) {
-    using Bits =
-      std::conditional_t<sizeof(T) == sizeof(int32_t), int32_t, int64_t>;
-    if (std::isnan(value)) {
-      return std::numeric_limits<int64_t>::max();
-    }
-    const auto bits = std::bit_cast<Bits>(value == T(0) ? T(0) : value);
-    return int64_t(bits < 0 ? bits ^ NumericLimits<Bits>::Maximum() : bits);
+  } else if constexpr (std::is_same_v<T, float>) {
+    return int64_t(Radix::EncodeFloat(value));
+  } else if constexpr (std::is_same_v<T, double>) {
+    return PrunedKey(Radix::EncodeDouble(value));
   } else {
     return int64_t(value);
   }
@@ -232,6 +228,7 @@ class TopCandidates {
   idx_t capacity = 0;
   std::unique_ptr<data_ptr_t[]> rows;
   std::unique_ptr<int64_t[]> amounts;
+  irs::ordering::BestValues<int64_t> best;
   idx_t row_count = 0;
   idx_t known_count = 0;
   idx_t next_compaction = 0;

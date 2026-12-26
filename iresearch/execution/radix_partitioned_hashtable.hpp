@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/execution/group_limits.hpp"
 #include "iresearch/execution/grouping_set_table.hpp"
 
 namespace duckdb {
@@ -32,7 +33,7 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
  public:
   //! Sink Interface
   std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
-    ClientContext& context) const;
+    ClientContext& context, const AggregateInput& input) const;
   std::unique_ptr<LocalSinkState> GetLocalSinkState(
     ExecutionContext& context) const;
   void ResetGlobalSinkState(ClientContext& context, GlobalSinkState& gstate,
@@ -40,9 +41,24 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
-  void Sink(ExecutionContext& context, DataChunk& chunk,
-            OperatorSinkInput& input, DataChunk& aggregate_input_chunk,
-            const std::vector<idx_t>& filter) const;
+  static void DecideLimit(GlobalSinkState& gstate, irs::GroupLimiter limiter,
+                          double expected_groups);
+  static void LeaveMemoryWithin(GlobalSinkState& gstate,
+                                std::shared_ptr<irs::GroupBound> bound);
+  void TakeTable(GlobalSinkState& gstate, LocalSinkState& lstate,
+                 std::unique_ptr<GroupedAggregateHashTable> table) const;
+  void TakeGroups(ExecutionContext& context, GlobalSinkState& gstate,
+                  LocalSinkState& lstate,
+                  std::unique_ptr<GroupedAggregateHashTable> groups) const;
+  void TakeRows(ExecutionContext& context, GlobalSinkState& gstate,
+                LocalSinkState& lstate, std::span<data_ptr_t> rows) const;
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input,
+                      DataChunk& aggregate_input_chunk,
+                      const std::vector<idx_t>& filter) const;
+  SinkResultType SinkGroups(ExecutionContext& context, DataChunk& groups,
+                            OperatorSinkInput& input, DataChunk& payload,
+                            const std::vector<idx_t>& filter) const;
   void Combine(ExecutionContext& context, GlobalSinkState& gstate,
                LocalSinkState& lstate) const;
   void Finalize(ClientContext& context, GlobalSinkState& gstate) const;

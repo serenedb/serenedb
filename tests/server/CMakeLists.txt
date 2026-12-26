@@ -14,9 +14,17 @@ add_library(
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
     frame_stream_test.cpp
+    group_limits_test.cpp
+    group_pruning_test.cpp
+    ie_join_test.cpp
     loser_tree_test.cpp
+    merge_sort_tree_test.cpp
     presorted_merge_test.cpp
-    row_sort_test.cpp
+    key_columns_test.cpp
+    sort_test.cpp
+    rank_selection_test.cpp
+    row_group_order_keys_test.cpp
+    top_n_rows_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp
@@ -92,6 +100,7 @@ add_library(
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
     connector/scan_profile_test.cpp
+    connector/scan_units_test.cpp
     connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp

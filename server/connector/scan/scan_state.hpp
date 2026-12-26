@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
@@ -57,6 +58,7 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
+#include <iresearch/utils/ordering/top_k.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -139,6 +141,21 @@ class ScanUnits {
   void Seal(size_t segments, uint32_t workers);
   void Slice();
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
+  template<typename KeysOf>
+  void OrderFewRuns(KeysOf&& keys_of) {
+    constexpr uint32_t kFewUnits = 32;
+    if (_size > kFewUnits) {
+      return;
+    }
+    {
+      const absl::MutexLock lock{&_order_mutex};
+      _heap.clear();
+      _sorting = static_cast<uint32_t>(_runs.size());
+    }
+    for (uint32_t run = 0; run != _runs.size(); ++run) {
+      OrderRun(run, keys_of);
+    }
+  }
 
   uint32_t Size() const noexcept { return _size; }
   ScanUnit At(uint32_t run, uint32_t i) const noexcept {
@@ -194,47 +211,38 @@ class ScanUnits {
   template<typename KeysOf, typename Unknown, typename Pruned>
   bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
                     Unknown&& unknown, Pruned&& pruned) {
-    _order_mutex.Lock();
-    for (;;) {
-      if (!_heap.empty() && !unknown(_heap.front().key) &&
-          pruned(_heap.front().key)) {
-        std::erase_if(
-          _heap, [&](const OrderEntry& entry) { return !unknown(entry.key); });
-        absl::c_make_heap(_heap, std::greater{});
-      }
-      if (_heap.empty()) {
-        _order_mutex.Unlock();
-        return false;
-      }
-      absl::c_pop_heap(_heap, std::greater{});
-      const auto popped = _heap.back().run;
-      _heap.pop_back();
-      const auto& span = _runs[popped];
-      auto& order = _orders[popped];
-      auto& next = _run_next[popped];
-      if (next == kUnsorted) {
-        _order_mutex.Unlock();
-        std::vector<ScanUnit> units(span.count);
-        for (uint32_t i = 0; i != span.count; ++i) {
-          units[i] = Unit(span, i);
+    while (true) {
+      {
+        const absl::MutexLock lock{
+          &_order_mutex, absl::Condition(this, &ScanUnits::KnowsNextRun)};
+        if (!_heap.empty() && !unknown(_heap.front().key) &&
+            pruned(_heap.front().key)) {
+          std::erase_if(_heap, [&](const OrderEntry& entry) {
+            return !unknown(entry.key);
+          });
+          absl::c_make_heap(_heap, std::greater{});
+          continue;
         }
-        order.keys.resize(span.count);
-        keys_of(_run_keys[popped], std::span<const ScanUnit>{units},
-                std::span<duckdb::RowGroupOrderKey>{order.keys});
-        SortRun(units, order);
-        _order_mutex.Lock();
-        next = 0;
-        Push(popped, order.keys.front());
-        continue;
+        if (_heap.empty()) {
+          return false;
+        }
+        absl::c_pop_heap(_heap, std::greater{});
+        run = _heap.back().run;
+        _heap.pop_back();
+        auto& next = _run_next[run];
+        if (next != kUnsorted) {
+          const auto& span = _runs[run];
+          const auto& order = _orders[run];
+          const auto unit = span.first + order.offsets[next];
+          range = {unit, unit + 1};
+          if (++next < span.count) {
+            Push(run, order.keys[next]);
+          }
+          return true;
+        }
+        ++_sorting;
       }
-      const auto unit = span.first + order.offsets[next];
-      range = {unit, unit + 1};
-      run = popped;
-      if (++next < span.count) {
-        Push(popped, order.keys[next]);
-      }
-      _order_mutex.Unlock();
-      return true;
+      OrderRun(run, keys_of);
     }
   }
   bool Finish(const ScanUnit& unit) noexcept {
@@ -297,10 +305,34 @@ class ScanUnits {
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
   static void SortRun(std::span<const ScanUnit> units, RunOrder& order);
+  template<typename KeysOf>
+  void OrderRun(uint32_t run, KeysOf&& keys_of) {
+    const auto& span = _runs[run];
+    auto& order = _orders[run];
+    const absl::Cleanup hand_back = [&] {
+      const absl::MutexLock lock{&_order_mutex};
+      --_sorting;
+      if (!order.offsets.empty()) {
+        _run_next[run] = 0;
+        Push(run, order.keys.front());
+      }
+    };
+    std::vector<ScanUnit> units(span.count);
+    for (uint32_t i = 0; i != span.count; ++i) {
+      units[i] = Unit(span, i);
+    }
+    order.keys.resize(span.count);
+    keys_of(_run_keys[run], std::span<const ScanUnit>{units},
+            std::span<duckdb::RowGroupOrderKey>{order.keys});
+    SortRun(units, order);
+  }
   void Push(uint32_t run, const duckdb::RowGroupOrderKey& key)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
     _heap.push_back({key, run});
     absl::c_push_heap(_heap, std::greater{});
+  }
+  bool KnowsNextRun() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
+    return !_heap.empty() || _sorting == 0;
   }
 
   std::vector<Run> _runs;
@@ -316,15 +348,26 @@ class ScanUnits {
   absl::Mutex _order_mutex;
   std::vector<OrderEntry> _heap ABSL_GUARDED_BY(_order_mutex);
   std::vector<uint32_t> _run_next ABSL_GUARDED_BY(_order_mutex);
+  uint32_t _sorting ABSL_GUARDED_BY(_order_mutex) = 0;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 
 struct ScanOrderBound {
-  uint64_t version = 0;
+  irs::Published<duckdb::Value>::Reader constant;
   bool valid = false;
   duckdb::RowGroupOrderKey key;
+};
+
+using LeastKeys =
+  irs::ordering::BestValues<duckdb::RowGroupOrderKey, std::less<>>;
+
+struct ScanKnownKeys {
+  LeastKeys wanted;
+  absl::Mutex lock;
+  LeastKeys least ABSL_GUARDED_BY(lock);
+  irs::Published<duckdb::RowGroupOrderKey> last;
 };
 
 struct TsDictField {
@@ -398,7 +441,23 @@ class ScanBarrier {
   std::atomic<State> _state{State::Open};
 };
 
+struct BetterScore {
+  bool operator()(const irs::ScoreDoc& l,
+                  const irs::ScoreDoc& r) const noexcept {
+    if (l.score != r.score) {
+      return l.score > r.score;
+    }
+    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
+  }
+};
+
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
+  ~ScanGlobalState() final {
+    if (order_dynamic_filter) {
+      order_dynamic_filter->Reset();
+    }
+  }
+
   const ScanBindData* scan = nullptr;
   duckdb::ClientContext* client_context = nullptr;
   std::span<const irs::SegmentView> reader;
@@ -519,6 +578,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
+  ScanKnownKeys known_keys;
 
   bool Ordered() const noexcept { return ordered; }
 
@@ -573,7 +633,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     ABSL_CACHELINE_ALIGNED std::atomic<irs::score_t> rescore_bar{
       std::numeric_limits<irs::score_t>::lowest()};
     ABSL_CACHELINE_ALIGNED absl::Mutex best_mutex;
-    std::vector<irs::ScoreDoc> best ABSL_GUARDED_BY(best_mutex);
+    std::optional<irs::ordering::TopValues<irs::ScoreDoc, BetterScore>> best
+      ABSL_GUARDED_BY(best_mutex);
     std::vector<irs::ScoreDoc> rescored ABSL_GUARDED_BY(best_mutex);
   };
   AnnState ann;
@@ -628,7 +689,9 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   uint32_t finished = 0;
+  duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;
   ScanOrderBound order_bound;
+  irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   bool has_unit = false;
   ScanUnit unit;
   uint64_t batch = 0;
@@ -837,16 +900,6 @@ template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
                    StreamLocalState<Scored>& l, duckdb::DataChunk& output);
-
-struct BetterScore {
-  bool operator()(const irs::ScoreDoc& l,
-                  const irs::ScoreDoc& r) const noexcept {
-    if (l.score != r.score) {
-      return l.score > r.score;
-    }
-    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
-  }
-};
 
 struct FetchedHits {
   std::unique_ptr<duckdb::DataChunk> chunk;

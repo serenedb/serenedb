@@ -12,16 +12,14 @@
 #include "iresearch/execution/operator/join/physical_asof_join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/sorting/sort_strategy.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
-#include "iresearch/common/types/row/block_iterator.hpp"
+#include "iresearch/common/sorting/sorted_rows.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/operator/join/outer_join_marker.hpp"
-#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
@@ -159,14 +157,14 @@ AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext& client,
     (op.partition_infos.size() > 0) ? op.partition_infos[0] : empty_info;
   sort_strategies[0] = SortStrategy::Factory(
     client, op.lhs_partitions, op.lhs_orders, lhs.GetTypes(), partitions_stats,
-    lhs_partition_info, lhs.estimated_cardinality, true);
+    lhs_partition_info, lhs.estimated_cardinality);
 
   auto& rhs = op.children[1].get();
   const OperatorPartitionInfo& rhs_partition_info =
     (op.partition_infos.size() > 1) ? op.partition_infos[1] : empty_info;
   sort_strategies[1] = SortStrategy::Factory(
     client, op.rhs_partitions, op.rhs_orders, rhs.GetTypes(), partitions_stats,
-    rhs_partition_info, rhs.estimated_cardinality, true);
+    rhs_partition_info, rhs.estimated_cardinality);
 
   GetOrCreatePartition(client, 0);
   GetOrCreatePartition(client, 1);
@@ -331,7 +329,6 @@ enum class AsOfJoinSourceStage : uint8_t {
   INIT,
   SORT,
   MATERIALIZE,
-  GET,
   LEFT,
   RIGHT,
   DONE,
@@ -353,105 +350,48 @@ struct AsOfSourceTask {
   idx_t end_idx = 0;
 };
 
-class AsOfPayloadScanner {
+class AsOfSide {
  public:
-  using Types = std::vector<LogicalType>;
-  using Columns = std::vector<column_t>;
-
-  AsOfPayloadScanner(const SortedRun& sorted_run,
-                     const SortStrategy& sort_strategy);
-  idx_t Base() const { return base; }
-  idx_t Scanned() const { return scanned; }
-  idx_t Remaining() const { return count - scanned; }
-  idx_t NextSize() const {
-    return std::min<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
-  }
-  void SeekBlock(idx_t block_idx) {
-    chunk_idx = block_idx;
-    base = std::min<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
-    scanned = base;
-  }
-  inline void SeekRow(idx_t row_idx) {
-    SeekBlock(row_idx / STANDARD_VECTOR_SIZE);
-  }
-  bool Scan(DataChunk& chunk) {
-    //  Free the previous blocks
-    block_state.SetKeepPinned(true);
-    block_state.SetPinPayload(true);
-
-    base = scanned;
-    const auto result = (this->*scan_func)();
-    chunk.ReferenceColumns(scan_chunk, scan_ids);
-    scanned += scan_chunk.size();
-    ++chunk_idx;
-    return result;
-  }
-
- private:
-  template<SortKeyType SORT_KEY_TYPE>
-  bool TemplatedScan() {
-    using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-    using BLOCK_ITERATOR =
-      block_iterator_t<ExternalBlockIteratorState, SORT_KEY>;
-    BLOCK_ITERATOR itr(block_state, chunk_idx, 0);
-
-    const auto result_count = NextSize();
-    {
-      auto writer =
-        FlatVector::Writer<SORT_KEY*>(sort_key_pointers, result_count);
-      for (idx_t i = 0; i < result_count; ++i) {
-        writer.WriteValue(&itr[i]);
-      }
+  AsOfSide(ClientContext& client, const SortStrategy& strategy,
+           const SortStrategy::SortedGroup& group,
+           std::span<const irs::KeyRange> ranges)
+    : sorted(group.sort.GetSortedRows(client, group.sink, ranges)),
+      partition(
+        group.sort.Format().PlanFor(ranges.first(group.partition_keys))),
+      has_partitions(group.partition_keys != 0) {
+    D_ASSERT(ranges.size() ==
+             group.sort.Format().Columns().OrderTypes().size());
+    columns.reserve(strategy.scan_ids.size());
+    for (const auto column : strategy.scan_ids) {
+      columns.push_back(group.sort.OutputColumns()[column]);
     }
-
-    // Scan
-    scan_chunk.Reset();
-    scan_state.Scan(sorted_run, sort_key_pointers, scan_chunk);
-    return scan_chunk.size() > 0;
   }
 
-  // Only figure out the scan function once.
-  using scan_t = bool (duckdb::AsOfPayloadScanner::*)();
-  scan_t scan_func;
-
-  const SortedRun& sorted_run;
-  ExternalBlockIteratorState block_state;
-  Vector sort_key_pointers = Vector(LogicalType::POINTER);
-  SortedRunScanState scan_state;
-  const Columns scan_ids;
-  DataChunk scan_chunk;
-  const idx_t count;
-  idx_t base = 0;
-  idx_t scanned = 0;
-  idx_t chunk_idx = 0;
+  std::unique_ptr<irs::SortedRows> sorted;
+  const irs::RowFormat::Plan partition;
+  const bool has_partitions;
+  std::vector<column_t> columns;
 };
 
-AsOfPayloadScanner::AsOfPayloadScanner(const SortedRun& sorted_run,
-                                       const SortStrategy& sort_strategy)
-  : sorted_run(sorted_run),
-    block_state(*sorted_run.key_data, sorted_run.payload_data.get()),
-    scan_state(sorted_run.context, sorted_run.sort),
-    scan_ids(sort_strategy.scan_ids),
-    count(sorted_run.Count()) {
-  scan_chunk.Initialize(sorted_run.context, sort_strategy.payload_types);
-  const auto sort_key_type = sorted_run.key_data->GetLayout().GetSortKeyType();
-  switch (sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                           \
-  case SortKeyType::SORT_KEY_TYPE:                                    \
-    scan_func =                                                       \
-      &AsOfPayloadScanner::TemplatedScan<SortKeyType::SORT_KEY_TYPE>; \
-    break;
-    DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-    default:
-      throw NotImplementedException("AsOfPayloadScanner for %s",
-                                    magic_enum::enum_name(sort_key_type));
-  }
-}
+class AsOfReader {
+ public:
+  explicit AsOfReader(const AsOfSide& side)
+    : side(side),
+      rows(*side.sorted),
+      keys(side.sorted->KeyRows()),
+      gatherer(side.sorted->Format(), side.columns) {}
+
+  idx_t Count() const { return side.sorted->Size(); }
+
+  const AsOfSide& side;
+  irs::SortedRows::Reader rows;
+  const irs::RowFormat::Plan::Rows keys;
+  irs::RowGatherer gatherer;
+};
 
 class AsOfHashGroup {
  public:
-  using HashGroupPtr = std::unique_ptr<SortedRun>;
+  using HashGroupPtr = std::unique_ptr<AsOfSide>;
   using ChunkRow = SortStrategy::ChunkRow;
 
   template<typename T>
@@ -490,6 +430,7 @@ class AsOfHashGroup {
   bool TryPrepareNextStage();
   //! Try to get another task for this group
   bool TryNextTask(AsOfSourceTask& task);
+  void StartMerges(ClientContext& client);
   //! The left and right runs that no task needs any more
   using FinishedRuns = std::array<HashGroupPtr, 2>;
   //! Finish the given task, handing over the runs it was the last to need.
@@ -510,6 +451,8 @@ class AsOfHashGroup {
   HashGroupPtr left_group;
   //! The right hash partition data
   HashGroupPtr right_group;
+  absl::Mutex merge_lock;
+  bool merges_started = false;
   //! The right outer join markers
   OuterJoinMarker right_outer;
   // The processing stage for this group
@@ -526,8 +469,6 @@ class AsOfHashGroup {
   std::atomic<idx_t> sorted;
   //! Count of materialization tasks completed
   std::atomic<idx_t> materialized;
-  //! Count of get tasks completed
-  std::atomic<idx_t> gotten;
   //! Count of left side tasks completed
   std::atomic<idx_t> left_completed;
   //! Count of right side tasks completed
@@ -547,7 +488,6 @@ AsOfHashGroup::AsOfHashGroup(const PhysicalAsOfJoin& op,
     stage(AsOfJoinSourceStage::INIT),
     sorted(0),
     materialized(0),
-    gotten(0),
     left_completed(0),
     right_completed(0) {
   right_outer.Initialize(right_stats.count);
@@ -566,9 +506,6 @@ idx_t AsOfHashGroup::InitTasks(idx_t per_thread_p) {
 
   // MATERIALIZE
   stage_tasks.emplace_back(materialize_tasks);
-
-  // GET
-  stage_tasks.emplace_back(materialize_tasks ? 1 : 0);
 
   // LEFT
   const auto left_tasks = BinValue(LeftChunks(), per_thread);
@@ -607,12 +544,6 @@ bool AsOfHashGroup::TryPrepareNextStage() {
       break;
     case AsOfJoinSourceStage::MATERIALIZE:
       if (materialized >= stage_tasks[size_t(stage)]) {
-        stage = AsOfJoinSourceStage::GET;
-        return true;
-      }
-      break;
-    case AsOfJoinSourceStage::GET:
-      if (gotten >= stage_tasks[size_t(stage)]) {
         if (stage_tasks[size_t(AsOfJoinSourceStage::LEFT)]) {
           stage = AsOfJoinSourceStage::LEFT;
         } else if (stage_tasks[size_t(AsOfJoinSourceStage::RIGHT)]) {
@@ -669,22 +600,10 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask& task) {
 
   switch (task.stage) {
     case AsOfJoinSourceStage::SORT:
+    case AsOfJoinSourceStage::MATERIALIZE:
       task.begin_idx = task.thread_idx * per_thread;
       task.max_idx = LeftChunks() + RightChunks();
       task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
-      break;
-    case AsOfJoinSourceStage::MATERIALIZE:
-      if (!left_group || !right_group) {
-        task.begin_idx = task.thread_idx * per_thread;
-        task.max_idx = LeftChunks() + RightChunks();
-        task.end_idx =
-          std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
-      }
-      break;
-    case AsOfJoinSourceStage::GET:
-      task.begin_idx = 0;
-      task.end_idx = 1;
-      task.max_idx = 1;
       break;
     case AsOfJoinSourceStage::LEFT:
       if (left_group) {
@@ -718,7 +637,6 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask& task,
   switch (task.stage) {
     case AsOfJoinSourceStage::SORT:
     case AsOfJoinSourceStage::MATERIALIZE:
-    case AsOfJoinSourceStage::GET:
       break;
     case AsOfJoinSourceStage::LEFT:
       if (left_completed >= stage_tasks[size_t(task.stage)]) {
@@ -738,7 +656,7 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask& task,
       break;
   }
 
-  return (sorted + materialized + gotten + left_completed + right_completed) >=
+  return (sorted + materialized + left_completed + right_completed) >=
          GetTaskCount();
 }
 
@@ -817,7 +735,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext& client,
     auto& strategy_sink = gsink.strategy_sinks[child];
     auto hashed_source =
       sort_strategy.GetGlobalSourceState(client, *strategy_sink);
-    child_groups[child] = sort_strategy.GetHashGroups(*hashed_source);
+    child_groups[child] = sort_strategy.GetChunkRows(*hashed_source);
     hashed_sources[child] = std::move(hashed_source);
   }
 
@@ -878,113 +796,37 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext& client) {
   }
 }
 
-enum class SortKeyPrefixComparisonType : uint8_t {
-  FIXED,
-  VARCHAR,
-  NESTED,
-};
-
-struct SortKeyPrefixComparisonColumn {
-  SortKeyPrefixComparisonType type;
-  idx_t size;
-};
-
-struct SortKeyPrefixComparisonResult {
-  //! The column at which the sides are no longer equal,
-  //! e.g., Compare([42, 84], [42, 83]) would return {1, COMPARE_GREATERTHAN}
-  idx_t column_index;
-  //! Either COMPARE_EQUAL, COMPARE_LESSTHAN, COMPARE_GREATERTHAN
-  ExpressionType type;
-};
-
-struct SortKeyPrefixComparison {
-  std::vector<SortKeyPrefixComparisonColumn> columns;
-  //! Two row buffer for measuring lhs and rhs widths for nested types.
-  //! Gross, but there is currently no way to measure the width of a single key
-  //! except as a side-effect of decoding it...
-  DataChunk decoded;
-
-  template<typename SORT_KEY>
-  SortKeyPrefixComparisonResult Compare(const SORT_KEY& lhs,
-                                        const SORT_KEY& rhs) {
-    SortKeyPrefixComparisonResult result{0, ExpressionType::COMPARE_EQUAL};
-
-    auto lhs_copy = lhs;
-    string_t lhs_key;
-    lhs_copy.Deconstruct(lhs_key);
-    auto lhs_ptr = lhs_key.GetData();
-
-    auto rhs_copy = rhs;
-    string_t rhs_key;
-    rhs_copy.Deconstruct(rhs_key);
-    auto rhs_ptr = rhs_key.GetData();
-
-    // Partition keys are always sorted this way.
-    OrderModifiers modifiers(OrderType::ASCENDING,
-                             OrderByNullType::NULLS_FIRST);
-
-    for (column_t col_idx = 0; col_idx < columns.size(); ++col_idx) {
-      const auto& col = columns[col_idx];
-      auto& vec = decoded.data[col_idx];
-      auto lhs_width = col.size;
-      auto rhs_width = col.size;
-      int cmp = 1;
-      const auto has_null =
-        col.type != SortKeyPrefixComparisonType::NESTED &&
-        (CreateSortKeyHelpers::IsNullSortKey(const_data_ptr_cast(lhs_ptr),
-                                             modifiers.null_type) ||
-         CreateSortKeyHelpers::IsNullSortKey(const_data_ptr_cast(rhs_ptr),
-                                             modifiers.null_type));
-      if (has_null) {
-        lhs_width = 1;
-        rhs_width = 1;
-      }
-
-      switch (col.type) {
-        case SortKeyPrefixComparisonType::FIXED:
-          cmp = memcmp(lhs_ptr, rhs_ptr, lhs_width);
-          break;
-        case SortKeyPrefixComparisonType::VARCHAR:
-          if (!has_null) {
-            // Include first null byte.
-            lhs_width = 1 + strlen(lhs_ptr);
-            rhs_width = 1 + strlen(rhs_ptr);
-          }
-          cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
-          break;
-        case SortKeyPrefixComparisonType::NESTED:
-          decoded.Reset();
-          lhs_width = CreateSortKeyHelpers::DecodeSortKey(
-            string_t(lhs_ptr,
-                     UnsafeNumericCast<uint32_t>(lhs_key.GetData() +
-                                                 lhs_key.GetSize() - lhs_ptr)),
-            vec, 0, modifiers);
-          rhs_width = CreateSortKeyHelpers::DecodeSortKey(
-            string_t(rhs_ptr,
-                     UnsafeNumericCast<uint32_t>(rhs_key.GetData() +
-                                                 rhs_key.GetSize() - rhs_ptr)),
-            vec, 1, modifiers);
-          cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
-          if (!cmp) {
-            cmp = (rhs_width < lhs_width) - (lhs_width < rhs_width);
-          }
-          break;
-      }
-
-      if (cmp) {
-        result.type = (cmp < 0) ? ExpressionType::COMPARE_LESSTHAN
-                                : ExpressionType::COMPARE_GREATERTHAN;
-        return result;
-      }
-
-      ++result.column_index;
-      lhs_ptr += lhs_width;
-      rhs_ptr += rhs_width;
-    }
-
-    return result;
+void AsOfHashGroup::StartMerges(ClientContext& client) {
+  absl::MutexLock guard(merge_lock);
+  if (merges_started) {
+    return;
   }
-};
+  auto& gsink = downCast<AsOfGlobalSinkState>(*op.sink_state);
+  const std::array<idx_t, 2> chunks{LeftChunks(), RightChunks()};
+  std::array<std::optional<SortStrategy::SortedGroup>, 2> groups;
+  std::vector<irs::KeyRange> ranges;
+  for (idx_t child = 0; child < groups.size(); ++child) {
+    if (!chunks[child]) {
+      continue;
+    }
+    groups[child].emplace(gsink.sort_strategies[child]->GetSortedGroup(
+      bin_idx, *gsink.strategy_sinks[child]));
+    const auto own_ranges =
+      groups[child]->sort.GetKeyRanges(groups[child]->sink);
+    ranges.resize(own_ranges.size());
+    for (idx_t key = 0; key < ranges.size(); ++key) {
+      ranges[key].Add(own_ranges[key]);
+    }
+  }
+  const std::array<HashGroupPtr*, 2> sides{&left_group, &right_group};
+  for (idx_t child = 0; child < groups.size(); ++child) {
+    if (groups[child]) {
+      *sides[child] = std::make_unique<AsOfSide>(
+        client, *gsink.sort_strategies[child], *groups[child], ranges);
+    }
+  }
+  merges_started = true;
+}
 
 class AsOfProbeBuffer {
  public:
@@ -1011,43 +853,15 @@ class AsOfProbeBuffer {
     }
   }
 
-  //! Is left cmp right?
-  template<typename T>
-  static inline bool Compare(const T& lhs, const T& rhs, const bool strict) {
-    const bool less_than = lhs < rhs;
-    if (!less_than && !strict) {
-      return !(rhs < lhs);
-    }
-    return less_than;
-  }
-
-  template<SortKeyType SORT_KEY_TYPE>
   void ResolveJoin(idx_t* matches);
-
-  using resolve_join_t = void (duckdb::AsOfProbeBuffer::*)(idx_t*);
-  resolve_join_t resolve_join_func;
+  bool InSamePartition(const irs::ordering::WordRow& left,
+                       const irs::ordering::WordRow& right) const;
 
   void BeginLeftScan(TaskPtr task);
   bool NextLeft();
   void ScanLeft();
   void EndLeftScan();
 
-  //! Create a new iterator for the sorted run
-  static std::unique_ptr<ExternalBlockIteratorState> CreateIteratorState(
-    SortedRun& sorted) {
-    auto state = std::make_unique<ExternalBlockIteratorState>(
-      *sorted.key_data, sorted.payload_data.get());
-
-    // Unless we do this, we will only get values from the first chunk
-    Repin(*state);
-
-    return state;
-  }
-  //! Reset the pins for an iterator so we release memory in a timely manner
-  static void Repin(ExternalBlockIteratorState& iter) {
-    // Don't pin the payload because we are not using it here.
-    iter.SetKeepPinned(true);
-  }
   // resolve joins that output max N elements (SEMI, ANTI, MARK)
   void ResolveSimpleJoin(ExecutionContext& context, DataChunk& chunk);
   // resolve joins that can potentially output N*M elements (LEFT, LEFT, FULL)
@@ -1071,32 +885,25 @@ class AsOfProbeBuffer {
   TaskPtr task;
 
   // LHS scanning
-  optional_ptr<SortedRun> left_group;
   OuterJoinMarker left_outer;
-  std::unique_ptr<ExternalBlockIteratorState> left_itr;
-  std::unique_ptr<AsOfPayloadScanner> lhs_scanner;
+  std::optional<AsOfReader> left;
+  idx_t left_base = 0;
+  idx_t left_count = 0;
+  idx_t left_end = 0;
   DataChunk lhs_payload;
   ExpressionExecutor lhs_executor;
   DataChunk lhs_keys;
   ValidityMask lhs_valid_mask;
-  idx_t left_bin = 0;
   SelectionVector lhs_match_sel;
 
   // RHS scanning
-  optional_ptr<SortedRun> right_group;
   optional_ptr<OuterJoinMarker> right_outer;
-  std::unique_ptr<ExternalBlockIteratorState> right_itr;
-  idx_t right_pos;  // ExternalBlockIteratorState doesn't know this...
-  std::unique_ptr<AsOfPayloadScanner> rhs_scanner;
-  DataChunk rhs_payload;
+  std::optional<AsOfReader> right;
+  idx_t right_pos = 0;
   DataChunk rhs_input;
-  SelectionVector rhs_match_sel;
-  idx_t right_bin = 0;
 
   // Predicate evaluation
   idx_t lhs_match_count;
-
-  SortKeyPrefixComparison prefix;
 };
 
 AsOfProbeBuffer::AsOfProbeBuffer(ClientContext& client,
@@ -1115,92 +922,26 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext& client,
   }
 
   lhs_payload.Initialize(client, op.children[0].get().GetTypes());
-  rhs_payload.Initialize(client, op.children[1].get().GetTypes());
   rhs_input.Initialize(client, op.children[1].get().GetTypes());
 
   lhs_match_sel.Initialize();
-  rhs_match_sel.Initialize();
   left_outer.Initialize(STANDARD_VECTOR_SIZE);
-
-  // If we have equality predicates, set up the prefix data.
-  std::vector<LogicalType> prefix_types;
-  for (idx_t i = 0; i < op.conditions.size() - 1; ++i) {
-    const auto& cond = op.conditions[i];
-    const auto& type = cond.GetLHS().GetReturnType();
-    prefix_types.emplace_back(type);
-    SortKeyPrefixComparisonColumn col;
-    col.size = DConstants::INVALID_INDEX;
-    switch (type.InternalType()) {
-      case PhysicalType::VARCHAR:
-        col.type = type.id() == LogicalTypeId::VARCHAR
-                     ? SortKeyPrefixComparisonType::VARCHAR
-                     : SortKeyPrefixComparisonType::NESTED;
-        break;
-      case PhysicalType::STRUCT:
-      case PhysicalType::LIST:
-      case PhysicalType::ARRAY:
-        col.type = SortKeyPrefixComparisonType::NESTED;
-        break;
-      default:
-        col.type = SortKeyPrefixComparisonType::FIXED;
-        col.size = 1 + GetTypeIdSize(type.InternalType());
-        break;
-    }
-    prefix.columns.emplace_back(col);
-  }
-  if (!prefix_types.empty()) {
-    // LHS, RHS
-    prefix.decoded.Initialize(client, prefix_types, 2);
-  }
 }
 
 void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {
-  auto& gsink = downCast<AsOfGlobalSinkState>(*op.sink_state);
   task = task_p;
-  const auto scan_bin = task->group_idx;
-
-  asof_hash_group = gsource.asof_groups[scan_bin].get();
-
-  // Always set right_bin too for memory management
-  right_group = asof_hash_group->right_group;
-  right_bin = right_group ? scan_bin : gsource.asof_groups.size();
-
-  left_group = asof_hash_group->left_group;
-  left_bin = left_group ? scan_bin : gsource.asof_groups.size();
-  if (!left_group || !left_group->Count()) {
-    return;
-  }
-
-  // Set up function pointer for sort type
-  const auto sort_key_type = left_group->key_data->GetLayout().GetSortKeyType();
-  switch (sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                      \
-  case SortKeyType::SORT_KEY_TYPE:                               \
-    resolve_join_func =                                          \
-      &AsOfProbeBuffer::ResolveJoin<SortKeyType::SORT_KEY_TYPE>; \
-    break;
-    DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-    default:
-      throw NotImplementedException(
-        "Unsupported comparison type for ASOF join");
-  }
-
-  lhs_scanner = std::make_unique<AsOfPayloadScanner>(*left_group,
-                                                     *gsink.sort_strategies[0]);
-  lhs_scanner->SeekBlock(task->begin_idx);
-  left_itr = CreateIteratorState(*left_group);
+  asof_hash_group = gsource.asof_groups[task->group_idx].get();
+  D_ASSERT(asof_hash_group->left_group);
+  left.emplace(*asof_hash_group->left_group);
+  left_base = task->begin_idx * STANDARD_VECTOR_SIZE;
+  left_end =
+    std::min<idx_t>(task->end_idx * STANDARD_VECTOR_SIZE, left->Count());
 
   // We are only probing the corresponding right side bin, which may be empty
-  // If it is empty, we leave the iterator as null so we can emit left matches
   right_pos = 0;
-  if (right_group) {
+  if (asof_hash_group->right_group) {
     right_outer = &asof_hash_group->right_outer;
-    if (right_group && right_group->Count()) {
-      right_itr = CreateIteratorState(*right_group);
-      rhs_scanner = std::make_unique<AsOfPayloadScanner>(
-        *right_group, *gsink.sort_strategies[1]);
-    }
+    right.emplace(*asof_hash_group->right_group);
   }
 }
 
@@ -1209,8 +950,11 @@ bool AsOfProbeBuffer::NextLeft() { return task->begin_idx < task->end_idx; }
 void AsOfProbeBuffer::ScanLeft() {
   // Scan the next sorted chunk
   lhs_payload.Reset();
-  lhs_scanner->Scan(lhs_payload);
-  ++task->begin_idx;
+  left->rows.Locate(left_base, left_count, left->gatherer.Rows());
+  left->gatherer.Gather(left_count, lhs_payload);
+  left_base += left_count;
+  task->begin_idx =
+    left_base == left_end ? task->end_idx : left_base / STANDARD_VECTOR_SIZE;
 
   // Compute the join keys
   lhs_keys.Reset();
@@ -1242,84 +986,66 @@ void AsOfProbeBuffer::EndLeftScan() {
   D_ASSERT(asof_hash_group);
   asof_hash_group->left_completed++;
 
-  right_group = nullptr;
-  right_itr.reset();
-  rhs_scanner.reset();
+  right.reset();
   right_outer = nullptr;
-
-  left_group = nullptr;
-  left_itr.reset();
-  lhs_scanner.reset();
+  left.reset();
 }
 
-template<SortKeyType SORT_KEY_TYPE>
+bool AsOfProbeBuffer::InSamePartition(
+  const irs::ordering::WordRow& left_row,
+  const irs::ordering::WordRow& right_row) const {
+  if (!right->side.has_partitions) {
+    return true;
+  }
+  const irs::RowFormat::Plan::Rows left_keys{left->side.partition};
+  const irs::RowFormat::Plan::Rows right_keys{right->side.partition};
+  const auto left_key = left->side.partition.SortKeys().ItemOf(left_row.row);
+  const auto right_key = right->side.partition.SortKeys().ItemOf(right_row.row);
+  return left_key.word == right_key.word &&
+         !right_keys.Less(right_key, left_keys, left_key, 0);
+}
+
 void AsOfProbeBuffer::ResolveJoin(idx_t* matches) {
-  using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-  using BLOCKS_ITERATOR =
-    block_iterator_t<ExternalBlockIteratorState, SORT_KEY>;
+  left->rows.Forget();
+  left_count = std::min<idx_t>(left_end - left_base, STANDARD_VECTOR_SIZE);
 
   // If there was no right partition, there are no matches
   lhs_match_count = 0;
-  if (!right_itr) {
+  if (!right) {
     return;
   }
+  right->rows.Forget();
 
-  Repin(*left_itr);
-  BLOCKS_ITERATOR left_key(*left_itr);
-
-  Repin(*right_itr);
-  BLOCKS_ITERATOR right_key(*right_itr);
-
-  const auto count = lhs_scanner->NextSize();
-  const auto left_base = lhs_scanner->Scanned();
   // Searching for right <= left
-  for (idx_t i = 0; i < count; ++i) {
+  for (idx_t i = 0; i < left_count; ++i) {
+    if (right->rows.HoldsMany()) {
+      left_count = i;
+      break;
+    }
+    const auto left_row = left->rows.At(left_base + i);
+    const auto comes_before = [&](const irs::ordering::WordRow& right_row) {
+      if (right_row.word != left_row.word) {
+        return right_row.word < left_row.word;
+      }
+      return strict ? right->keys.Less(right_row, left->keys, left_row, 0)
+                    : !left->keys.Less(left_row, right->keys, right_row, 0);
+    };
     // If right > left, then there is no match
-    const auto left_pos = left_base + i;
-    if (!Compare(right_key[right_pos], left_key[left_pos], strict)) {
+    const auto end =
+      right->rows.RowsBefore(right_pos, right->Count(), comes_before);
+    if (end == right_pos) {
       continue;
     }
-
-    // Exponential search forward for a non-matching value using radix iterators
-    // (We use exponential search to avoid thrashing the block manager on large
-    // probes)
-    idx_t bound = 1;
-    idx_t begin = right_pos;
-    while (begin + bound < right_group->Count()) {
-      if (Compare(right_key[begin + bound], left_key[left_pos], strict)) {
-        // If right <= left, jump ahead
-        bound *= 2;
-      } else {
-        break;
-      }
-    }
-
-    // Binary search for the first non-matching value using radix iterators
-    // The previous value (which we know exists) is the match
-    auto first = begin + bound / 2;
-    auto last = std::min<idx_t>(begin + bound, right_group->Count());
-    while (first < last) {
-      const auto mid = first + (last - first) / 2;
-      if (Compare(right_key[mid], left_key[left_pos], strict)) {
-        // If right <= left, new lower bound
-        first = mid + 1;
-      } else {
-        last = mid;
-      }
-    }
-    right_pos = --first;
+    right_pos = end - 1;
 
     // Check partitions for strict equality
-    if (!prefix.columns.empty()) {
-      const auto cmp = prefix.Compare(left_key[left_pos], right_key[right_pos]);
-      if (cmp.column_index < prefix.columns.size()) {
-        continue;
-      }
+    if (!InSamePartition(left_row, right->rows.At(right_pos))) {
+      continue;
     }
 
     // Emit match data
     if (matches) {
-      matches[i] = first;
+      matches[i] = right_pos;
     }
     lhs_match_sel.set_index(lhs_match_count++, i);
   }
@@ -1328,7 +1054,7 @@ void AsOfProbeBuffer::ResolveJoin(idx_t* matches) {
 void AsOfProbeBuffer::ResolveSimpleJoin(ExecutionContext& context,
                                         DataChunk& chunk) {
   // perform the actual join
-  (this->*resolve_join_func)(nullptr);
+  ResolveJoin(nullptr);
 
   // Scan the lhs values (after comparing keys) and filter out the LHS NULLs
   ScanLeft();
@@ -1356,32 +1082,20 @@ void AsOfProbeBuffer::ResolveComplexJoin(ExecutionContext& context,
                                          DataChunk& chunk) {
   // perform the actual join
   idx_t matches[STANDARD_VECTOR_SIZE];
-  (this->*resolve_join_func)(matches);
+  ResolveJoin(matches);
 
   // Scan the lhs values (after comparing keys) and filter out the LHS NULLs
   ScanLeft();
 
   // Extract the rhs input columns from the match
   rhs_input.Reset();
-  idx_t rhs_match_count = 0;
-  for (idx_t i = 0; i < lhs_match_count; ++i) {
-    const auto idx = lhs_match_sel[i];
-    const auto match_pos = matches[idx];
-    // Skip to the range containing the match
-    if (match_pos >= rhs_scanner->Scanned()) {
-      if (rhs_match_count) {
-        rhs_input.Append(rhs_payload, rhs_match_sel, rhs_match_count);
-        rhs_match_count = 0;
-      }
-      rhs_payload.Reset();
-      rhs_scanner->SeekRow(match_pos);
-      rhs_scanner->Scan(rhs_payload);
+  if (lhs_match_count) {
+    const auto rhs_rows = right->gatherer.Rows();
+    for (idx_t i = 0; i < lhs_match_count; ++i) {
+      rhs_rows[i] = right->rows.Row(matches[lhs_match_sel[i]]);
     }
-    // Select the individual values
-    const auto source_offset = match_pos - rhs_scanner->Base();
-    rhs_match_sel.set_index(rhs_match_count++, source_offset);
+    right->gatherer.Gather(lhs_match_count, rhs_input);
   }
-  rhs_input.Append(rhs_payload, rhs_match_sel, rhs_match_count);
 
   // Slice the left payload into the result
   for (column_t i = 0; i < lhs_payload.ColumnCount(); ++i) {
@@ -1453,7 +1167,6 @@ std::unique_ptr<GlobalSourceState> PhysicalAsOfJoin::GetGlobalSourceState(
 
 class AsOfLocalSourceState : public LocalSourceState {
  public:
-  using HashGroupPtr = optional_ptr<SortedRun>;
   using Task = AsOfSourceTask;
   using TaskPtr = optional_ptr<Task>;
 
@@ -1474,8 +1187,6 @@ class AsOfLocalSourceState : public LocalSourceState {
                        OperatorSourceInput& source);
   void ExecuteMaterializeTask(ExecutionContext& context, DataChunk& chunk,
                               OperatorSourceInput& source);
-  void ExecuteGetTask(ExecutionContext& context, DataChunk& chunk,
-                      OperatorSourceInput& source);
   void ExecuteLeftTask(ExecutionContext& context, DataChunk& chunk,
                        OperatorSourceInput& source);
   void ExecuteRightTask(ExecutionContext& context, DataChunk& chunk,
@@ -1489,9 +1200,6 @@ class AsOfLocalSourceState : public LocalSourceState {
         break;
       case AsOfJoinSourceStage::MATERIALIZE:
         ExecuteMaterializeTask(context, chunk, source);
-        break;
-      case AsOfJoinSourceStage::GET:
-        ExecuteGetTask(context, chunk, source);
         break;
       case AsOfJoinSourceStage::LEFT:
         ExecuteLeftTask(context, chunk, source);
@@ -1522,14 +1230,10 @@ class AsOfLocalSourceState : public LocalSourceState {
   //! it
   idx_t task_begin = 0;
   TaskProgressTracker task_progress;
-  //! The rhs group
-  HashGroupPtr hash_group;
   //! The read cursor
-  std::unique_ptr<AsOfPayloadScanner> scanner;
+  std::optional<AsOfReader> reader;
   //! The right outer buffer
   DataChunk rhs_chunk;
-  //! The right outer slicer
-  SelectionVector rsel;
   //! Pointer to the right marker
   const bool* rhs_matches = {};
 
@@ -1544,8 +1248,7 @@ AsOfLocalSourceState::AsOfLocalSourceState(ExecutionContext& context,
                                            const PhysicalAsOfJoin& op)
   : gsource(gsource),
     context(context),
-    probe_buffer(context.client, op, gsource),
-    rsel(STANDARD_VECTOR_SIZE) {
+    probe_buffer(context.client, op, gsource) {
   rhs_chunk.Initialize(context.client, op.children[1].get().GetTypes());
 }
 
@@ -1570,14 +1273,9 @@ void AsOfLocalSourceState::BeginRightScan() {
     return;
   }
 
-  hash_group = asof_groups[hash_bin]->right_group.get();
-  if (!hash_group || !hash_group->Count()) {
-    return;
-  }
-  auto& gsink = downCast<AsOfGlobalSinkState>(*gsource.op.sink_state);
-  scanner = std::make_unique<AsOfPayloadScanner>(*hash_group,
-                                                 *gsink.sort_strategies[1]);
-  scanner->SeekBlock(task->begin_idx);
+  auto& right_group = asof_groups[hash_bin]->right_group;
+  D_ASSERT(right_group);
+  reader.emplace(*right_group);
 
   rhs_matches = asof_groups[hash_bin]->right_outer.GetMatches();
 }
@@ -1631,9 +1329,6 @@ void AsOfLocalSourceState::FinishTask() {
     case AsOfJoinSourceStage::MATERIALIZE:
       gsource.asof_groups[task_local.group_idx]->materialized++;
       break;
-    case AsOfJoinSourceStage::GET:
-      gsource.asof_groups[task_local.group_idx]->gotten++;
-      break;
     case AsOfJoinSourceStage::LEFT:
       probe_buffer.EndLeftScan();
       break;
@@ -1648,12 +1343,11 @@ void AsOfLocalSourceState::FinishTask() {
 
 void AsOfLocalSourceState::InitializeTask() {
   task_begin = task->begin_idx;
-  task_progress.Start();
+  task_progress.Start(1);
 
   switch (task->stage) {
     case AsOfJoinSourceStage::SORT:
     case AsOfJoinSourceStage::MATERIALIZE:
-    case AsOfJoinSourceStage::GET:
       break;
     case AsOfJoinSourceStage::LEFT:
       probe_buffer.BeginLeftScan(*task);
@@ -1729,53 +1423,11 @@ void AsOfLocalSourceState::ExecuteMaterializeTask(ExecutionContext& context,
                                                   DataChunk& chunk,
                                                   OperatorSourceInput& source) {
   auto& asof_group = *gsource.asof_groups[task_local.group_idx];
-
-  // Left or right?
-  const idx_t child = task_local.begin_idx >= asof_group.LeftChunks();
-  const auto& gsink = downCast<AsOfGlobalSinkState>(*gsource.op.sink_state);
-  auto& sort_strategy = *gsink.sort_strategies[child];
-  auto& hashed_source = *gsource.hashed_sources[child];
-
-  auto unused = std::make_unique<LocalSourceState>();
-  OperatorSourceInput hsource{hashed_source, *unused, source.interrupt_state};
-  sort_strategy.MaterializeSortedRun(context, asof_group.bin_idx, hsource);
-
-  // Mark this range as done
-  task->begin_idx = task->end_idx;
-}
-
-void AsOfLocalSourceState::ExecuteGetTask(ExecutionContext& context,
-                                          DataChunk& chunk,
-                                          OperatorSourceInput& source) {
-  auto& asof_group = *gsource.asof_groups[task_local.group_idx];
-
-  const auto& gsink = downCast<AsOfGlobalSinkState>(*gsource.op.sink_state);
-  auto unused = std::make_unique<LocalSourceState>();
-
-  for (idx_t child = 0; child < gsink.sort_strategies.size(); ++child) {
-    // Don't get children that don't exist
-    if (child) {
-      if (!asof_group.RightChunks()) {
-        continue;
-      }
-    } else {
-      if (!asof_group.LeftChunks()) {
-        continue;
-      }
-    }
-
-    auto& sort_strategy = *gsink.sort_strategies[child];
-    auto& hashed_source = *gsource.hashed_sources[child];
-    OperatorSourceInput hsource{hashed_source, *unused, source.interrupt_state};
-
-    auto group =
-      sort_strategy.GetSortedRun(context.client, asof_group.bin_idx, hsource);
-    if (group) {
-      if (child) {
-        asof_group.right_group = std::move(group);
-      } else {
-        asof_group.left_group = std::move(group);
-      }
+  asof_group.StartMerges(context.client);
+  for (const auto& side :
+       {std::ref(asof_group.left_group), std::ref(asof_group.right_group)}) {
+    if (side.get()) {
+      side.get()->sorted->Merge();
     }
   }
 
@@ -1818,45 +1470,21 @@ SourceResultType PhysicalAsOfJoin::GetDataInternal(
   while (gsource.HasUnfinishedTasks() && chunk.size() == 0) {
     if (lsource.TaskFinished()) {
       {
-        // Finish the current task, advance the stages, look for the next task
-        // and decide what to do without one, all under a single acquisition of
-        // the lock: the decision to block has to be made under the same lock as
-        // the failed search, or the unblock could slip in between and no one
-        // would ever wake this task up again.
         AsOfHashGroup::FinishedRuns finished_runs;
         absl::MutexLock guard(gsource.lock);
         lsource.FinishTask();
         if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local,
                                        finished_runs)) {
-          if (!gsource.HasMoreTasks()) {
-            // no more tasks - exit
-            gsource.UnblockTasks();
-            break;
-          }
-          if (lsource.produced) {
-            // The remaining tasks can only start once the other tasks of this
-            // stage have finished (e.g., the RIGHT stage of an outer join waits
-            // for every LEFT task). This task has already handed rows to the
-            // sink, which may in turn be waiting for this task (e.g., a
-            // partitioned COPY cannot flush until every producer has combined),
-            // so blocking here could deadlock: let the tasks that are still
-            // running finish the join instead.
-            return SourceResultType::FINISHED;
-          }
-          // there are more tasks available, but we can't execute them yet
-          // block the source
-          return gsource.BlockSource(input.interrupt_state);
+          return gsource.BlockOrFinishSource(
+            input.interrupt_state, gsource.HasMoreTasks(), lsource.produced);
         }
       }
       // Set up the task outside the lock
       lsource.InitializeTask();
     }
-    try {
-      lsource.ExecuteTask(context, chunk, input);
-    } catch (...) {
-      gsource.stopped = true;
-      throw;
-    }
+    absl::Cleanup stop = [&] { gsource.stopped = true; };
+    lsource.ExecuteTask(context, chunk, input);
+    std::move(stop).Cancel();
     if (lsource.task) {
       auto& task = *lsource.task;
       auto done = task.begin_idx > lsource.task_begin
@@ -1879,17 +1507,19 @@ SourceResultType PhysicalAsOfJoin::GetDataInternal(
 void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext& context,
                                             DataChunk& chunk,
                                             OperatorSourceInput& input) {
+  const auto& op = gsource.op;
   while (task->begin_idx < task->end_idx) {
-    const auto rhs_position = scanner->Scanned();
-    scanner->Scan(rhs_chunk);
-    ++task->begin_idx;
+    const auto begin = task->begin_idx++ * STANDARD_VECTOR_SIZE;
+    const auto end =
+      std::min<idx_t>(begin + STANDARD_VECTOR_SIZE, reader->Count());
+    reader->rows.Forget();
 
     // figure out which tuples didn't find a match in the RHS
-    const auto count = rhs_chunk.size();
+    const auto rows = reader->gatherer.Rows();
     idx_t result_count = 0;
-    for (idx_t i = 0; i < count; i++) {
-      if (!rhs_matches[rhs_position + i]) {
-        rsel.set_index(result_count++, i);
+    for (idx_t row = begin; row < end; ++row) {
+      if (!rhs_matches[row]) {
+        rows[result_count++] = reader->rows.Row(row);
       }
     }
     if (!result_count) {
@@ -1897,22 +1527,22 @@ void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext& context,
     }
 
     // if there were any tuples that didn't find a match, output them
-    const auto& op = gsource.op;
+    rhs_chunk.Reset();
+    reader->gatherer.Gather(result_count, rhs_chunk);
     const idx_t left_column_count = op.children[0].get().GetTypes().size();
     for (idx_t col_idx = 0; col_idx < left_column_count; ++col_idx) {
       ConstantVector::SetNull(chunk.data[col_idx], count_t(result_count));
     }
     for (idx_t col_idx = 0; col_idx < op.right_projection_map.size();
          ++col_idx) {
-      const auto rhs_idx = op.right_projection_map[col_idx];
-      chunk.data[left_column_count + col_idx].Slice(rhs_chunk.data[rhs_idx],
-                                                    rsel, result_count);
+      chunk.data[left_column_count + col_idx].Reference(
+        rhs_chunk.data[op.right_projection_map[col_idx]]);
     }
     return;
   }
 
   // Exhausted the task data
-  scanner.reset();
+  reader.reset();
 }
 
 //===--------------------------------------------------------------------===//

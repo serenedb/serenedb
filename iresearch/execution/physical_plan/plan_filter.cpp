@@ -52,7 +52,7 @@ void TrySetMinimum(PhysicalOperator& plan,
                                  : left;
     const auto source = PhysicalHashAggregate::AggregateColumn(
       plan, downCast<BoundReferenceExpression>(column).Index());
-    if (!source.column.IsValid() || source.decompressed ||
+    if (!source.column.IsValid() || source.recoded ||
         source.column.GetIndex() < data.groups.size() ||
         source.column.GetIndex() >=
           data.groups.size() + data.aggregates.size()) {

@@ -1,0 +1,310 @@
+# description: The first rows of an order, or of the groups in an order, when the limit is just above one vector and far above it, with ties at the limit and with an OFFSET, on one thread and on many
+
+statement ok
+CREATE TABLE numbers AS
+SELECT (i * 7919) % 2000001 AS v, (i * 7919) % 2000001 // 1000 AS tied, 'a text that is not inlined ' || lpad(((i * 7919) % 2000001)::VARCHAR, 7, '0') AS t,
+       CASE WHEN i % 8 = 0 THEN NULL ELSE (i * 7919) % 2000001 END AS n
+FROM range(2000001) r(i);
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 2048) q;
+----
+size	least	most	total
+2048	0	2047	2096128
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 2049) q;
+----
+size	least	most	total
+2049	0	2048	2098176
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 300000) q;
+----
+size	least	most	total
+300000	0	299999	44999850000
+
+query
+SELECT count(*) AS size, count(*) FILTER (WHERE v <> 1700001 - place OR t <> 'a text that is not inlined ' || v) AS misplaced
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v DESC LIMIT 100000 OFFSET 300000) q) q;
+----
+size	misplaced
+100000	0
+
+query
+SELECT count(*) AS size, max(tied) AS most, sum(tied) AS total FROM (SELECT tied FROM numbers ORDER BY tied LIMIT 250500) q;
+----
+size	most	total
+250500	250	31250000
+
+query
+SELECT count(*) AS size, min(tied) AS least, max(tied) AS most, sum(tied) AS total FROM (SELECT tied FROM numbers ORDER BY tied LIMIT 5000 OFFSET 2500) q;
+----
+size	least	most	total
+5000	2	7	22500
+
+query
+SELECT count(*) AS size, min(t) AS least, max(t) AS most FROM (SELECT t FROM numbers ORDER BY t LIMIT 20000 OFFSET 50) q;
+----
+size	least	most
+20000	a text that is not inlined 0000050	a text that is not inlined 0020049
+
+query
+SELECT count(*) AS size, count(n) AS not_null, max(n) AS most FROM (SELECT n FROM numbers ORDER BY n NULLS FIRST LIMIT 250500) q;
+----
+size	not_null	most
+250500	499	570
+
+query
+SELECT count(*) AS size FROM (SELECT v FROM numbers ORDER BY v LIMIT 5000 OFFSET 2000001) q;
+----
+size
+0
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 2048) q;
+----
+groups	least	most	total
+2048	0	2047	6144
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 2049) q;
+----
+groups	least	most	total
+2049	0	2048	6147
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 100000) q;
+----
+groups	least	most	total
+100000	0	99999	300000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> 665667 - place OR total <> 9 * k + 3) AS misplaced
+FROM (SELECT k, total, row_number() OVER () AS place FROM (SELECT v // 3 AS k, sum(v) AS total FROM numbers GROUP BY k ORDER BY k DESC LIMIT 50000 OFFSET 1000) q) q;
+----
+groups	misplaced
+50000	0
+
+query
+SELECT count(*) AS groups, max(tied) AS most, sum(tied) AS total FROM (SELECT tied, v // 3 AS k, count(*) AS size FROM numbers GROUP BY tied, k ORDER BY tied LIMIT 3000) q;
+----
+groups	most	total
+3000	8	11976
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
+----
+groups	keys	total
+2049	2049	6147
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
+----
+groups	keys	total
+100000	100000	300000
+
+statement ok
+SET threads = 8;
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 2048) q;
+----
+size	least	most	total
+2048	0	2047	2096128
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 2049) q;
+----
+size	least	most	total
+2049	0	2048	2098176
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 300000) q;
+----
+size	least	most	total
+300000	0	299999	44999850000
+
+query
+SELECT count(*) AS size, count(*) FILTER (WHERE v <> 1700001 - place OR t <> 'a text that is not inlined ' || v) AS misplaced
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v DESC LIMIT 100000 OFFSET 300000) q) q;
+----
+size	misplaced
+100000	0
+
+query
+SELECT count(*) AS size, max(tied) AS most, sum(tied) AS total FROM (SELECT tied FROM numbers ORDER BY tied LIMIT 250500) q;
+----
+size	most	total
+250500	250	31250000
+
+query
+SELECT count(*) AS size, min(tied) AS least, max(tied) AS most, sum(tied) AS total FROM (SELECT tied FROM numbers ORDER BY tied LIMIT 5000 OFFSET 2500) q;
+----
+size	least	most	total
+5000	2	7	22500
+
+query
+SELECT count(*) AS size, min(t) AS least, max(t) AS most FROM (SELECT t FROM numbers ORDER BY t LIMIT 20000 OFFSET 50) q;
+----
+size	least	most
+20000	a text that is not inlined 0000050	a text that is not inlined 0020049
+
+query
+SELECT count(*) AS size, count(n) AS not_null, max(n) AS most FROM (SELECT n FROM numbers ORDER BY n NULLS FIRST LIMIT 250500) q;
+----
+size	not_null	most
+250500	499	570
+
+query
+SELECT count(*) AS size FROM (SELECT v FROM numbers ORDER BY v LIMIT 5000 OFFSET 2000001) q;
+----
+size
+0
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 2048) q;
+----
+groups	least	most	total
+2048	0	2047	6144
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 2049) q;
+----
+groups	least	most	total
+2049	0	2048	6147
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 100000) q;
+----
+groups	least	most	total
+100000	0	99999	300000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> 665667 - place OR total <> 9 * k + 3) AS misplaced
+FROM (SELECT k, total, row_number() OVER () AS place FROM (SELECT v // 3 AS k, sum(v) AS total FROM numbers GROUP BY k ORDER BY k DESC LIMIT 50000 OFFSET 1000) q) q;
+----
+groups	misplaced
+50000	0
+
+query
+SELECT count(*) AS groups, max(tied) AS most, sum(tied) AS total FROM (SELECT tied, v // 3 AS k, count(*) AS size FROM numbers GROUP BY tied, k ORDER BY tied LIMIT 3000) q;
+----
+groups	most	total
+3000	8	11976
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
+----
+groups	keys	total
+2049	2049	6147
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
+----
+groups	keys	total
+100000	100000	300000
+
+statement ok
+SET threads = 32;
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 2048) q;
+----
+size	least	most	total
+2048	0	2047	2096128
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 2049) q;
+----
+size	least	most	total
+2049	0	2048	2098176
+
+query
+SELECT count(*) AS size, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT v FROM numbers ORDER BY v LIMIT 300000) q;
+----
+size	least	most	total
+300000	0	299999	44999850000
+
+query
+SELECT count(*) AS size, count(*) FILTER (WHERE v <> 1700001 - place OR t <> 'a text that is not inlined ' || v) AS misplaced
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v DESC LIMIT 100000 OFFSET 300000) q) q;
+----
+size	misplaced
+100000	0
+
+query
+SELECT count(*) AS size, max(tied) AS most, sum(tied) AS total FROM (SELECT tied FROM numbers ORDER BY tied LIMIT 250500) q;
+----
+size	most	total
+250500	250	31250000
+
+query
+SELECT count(*) AS size, min(tied) AS least, max(tied) AS most, sum(tied) AS total FROM (SELECT tied FROM numbers ORDER BY tied LIMIT 5000 OFFSET 2500) q;
+----
+size	least	most	total
+5000	2	7	22500
+
+query
+SELECT count(*) AS size, min(t) AS least, max(t) AS most FROM (SELECT t FROM numbers ORDER BY t LIMIT 20000 OFFSET 50) q;
+----
+size	least	most
+20000	a text that is not inlined 0000050	a text that is not inlined 0020049
+
+query
+SELECT count(*) AS size, count(n) AS not_null, max(n) AS most FROM (SELECT n FROM numbers ORDER BY n NULLS FIRST LIMIT 250500) q;
+----
+size	not_null	most
+250500	499	570
+
+query
+SELECT count(*) AS size FROM (SELECT v FROM numbers ORDER BY v LIMIT 5000 OFFSET 2000001) q;
+----
+size
+0
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 2048) q;
+----
+groups	least	most	total
+2048	0	2047	6144
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 2049) q;
+----
+groups	least	most	total
+2049	0	2048	6147
+
+query
+SELECT count(*) AS groups, min(k) AS least, max(k) AS most, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k ORDER BY k LIMIT 100000) q;
+----
+groups	least	most	total
+100000	0	99999	300000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> 665667 - place OR total <> 9 * k + 3) AS misplaced
+FROM (SELECT k, total, row_number() OVER () AS place FROM (SELECT v // 3 AS k, sum(v) AS total FROM numbers GROUP BY k ORDER BY k DESC LIMIT 50000 OFFSET 1000) q) q;
+----
+groups	misplaced
+50000	0
+
+query
+SELECT count(*) AS groups, max(tied) AS most, sum(tied) AS total FROM (SELECT tied, v // 3 AS k, count(*) AS size FROM numbers GROUP BY tied, k ORDER BY tied LIMIT 3000) q;
+----
+groups	most	total
+3000	8	11976
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
+----
+groups	keys	total
+2049	2049	6147
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
+----
+groups	keys	total
+100000	100000	300000

@@ -22,6 +22,7 @@ void CompressedMaterialization::CompressAggregate(
   std::unique_ptr<LogicalOperator>& op) {
   auto& aggregate = downCast<LogicalAggregate>(*op);
   const auto filtered_group = aggregate.group_limit.FilterColumn();
+  const auto split_group = aggregate.group_limit.split_column;
   auto& groups = aggregate.groups;
   column_binding_map_t<idx_t> colref_groups;
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
@@ -46,7 +47,9 @@ void CompressedMaterialization::CompressAggregate(
   const auto bindings_out = aggregate.GetColumnBindings();
   auto keep = [&](idx_t group_idx) {
     return bucketed_groups.contains(bindings_out[group_idx]) ||
-           (filtered_group.IsValid() && filtered_group.GetIndex() == group_idx);
+           (filtered_group.IsValid() &&
+            filtered_group.GetIndex() == group_idx) ||
+           (split_group.IsValid() && split_group.GetIndex() == group_idx);
   };
   column_binding_set_t referenced_bindings;
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {

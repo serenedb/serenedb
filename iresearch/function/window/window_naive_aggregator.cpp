@@ -91,7 +91,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
                 const DataChunk& bounds, Vector& result, idx_t count,
                 idx_t row_idx);
 
-  std::unique_ptr<LocalSinkState> arg_order;
+  std::optional<WindowIndexSort::Local> arg_order;
 
  protected:
   void OrderRows(const WindowNaiveGlobalState& gsink);
@@ -133,14 +133,15 @@ WindowNaiveLocalState::WindowNaiveLocalState(
   ExecutionContext& context, const WindowNaiveAggregator& aggregator,
   const WindowNaiveGlobalState& gstate)
   : WindowAggregatorLocalState(context),
-    arg_order(gstate.arg_order ? gstate.arg_order->GetLocalState(context)
-                               : nullptr),
     aggregator(aggregator),
     state(aggregator.state_size * STANDARD_VECTOR_SIZE),
     statef(LogicalType::POINTER),
     statep((LogicalType::POINTER)),
     flush_count(0),
     hashes(LogicalType::HASH) {
+  if (gstate.arg_order) {
+    arg_order.emplace(context, *gstate.arg_order);
+  }
   InitSubFrames(frames, aggregator.exclude_mode);
 
   update_sel.Initialize();
@@ -371,9 +372,8 @@ void WindowNaiveAggregator::Sink(ExecutionContext& context,
 
   auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
   if (arg_order) {
-    auto& order_state = downCast<WindowMergeSortTreeLocalState>(*arg_order);
-    order_state.Sink(context, sink_chunk, input_idx, nullptr, 0,
-                     sink.interrupt_state);
+    arg_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                    sink.interrupt_state);
   }
 }
 
@@ -383,10 +383,10 @@ void WindowNaiveAggregator::Finalize(ExecutionContext& context,
                                      OperatorSinkInput& sink) {
   WindowAggregator::Finalize(context, collection, stats, sink);
 
-  auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
+  auto& arg_order =
+    downCast<WindowNaiveGlobalState>(sink.global_state).arg_order;
   if (arg_order) {
-    downCast<WindowMergeSortTreeLocalState>(*arg_order)
-      .Finalize(context, sink.interrupt_state);
+    arg_order->Finalize(context, sink.interrupt_state);
   }
 }
 

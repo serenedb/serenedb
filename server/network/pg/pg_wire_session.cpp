@@ -2679,8 +2679,10 @@ yaclib::Task<> PgWireSession::Serve() {
   _proto.Clear();
   if (_conn) {
     _conn->context->Destroy();
+    ConnectionContext::Get(*_conn->context).LeaveRegistry();
   }
   co_await this->DrainSendOnTask();
+  SDB_PARK_ONCE_ON_FAILURE("pause_session_end");
   co_return {};
 }
 

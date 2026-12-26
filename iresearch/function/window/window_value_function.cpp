@@ -73,7 +73,7 @@ class WindowValueLocalState : public WindowExecutorLocalState {
       frames, gvstate.executor.wexpr.WindowExclude());
 
     if (gvstate.value_tree) {
-      local_value = gvstate.value_tree->GetLocalState(context);
+      local_value.emplace(context, *gvstate.value_tree);
       if (gvstate.executor.wexpr.IgnoreNulls()) {
         sort_nulls.Initialize();
       }
@@ -91,7 +91,7 @@ class WindowValueLocalState : public WindowExecutorLocalState {
   //! The corresponding global value state
   const WindowValueGlobalState& gvstate;
   //! The optional sorting state for secondary sorts
-  std::unique_ptr<LocalSinkState> local_value;
+  std::optional<WindowIndexSort::Local> local_value;
   //! Reusable selection vector for NULLs
   SelectionVector sort_nulls;
   //! The frame boundaries, used for EXCLUDE
@@ -131,9 +131,8 @@ void WindowValueLocalState::Sinker(ExecutionContext& context,
       filter_sel = &sort_nulls;
     }
 
-    auto& value_state = downCast<WindowIndexTreeLocalState>(*local_value);
-    value_state.Sink(context, sink_chunk, input_idx, filter_sel, filtered,
-                     sink.interrupt_state);
+    local_value->Sink(context, sink_chunk, input_idx, filter_sel, filtered,
+                      sink.interrupt_state);
   }
 }
 
@@ -149,11 +148,8 @@ void WindowValueLocalState::Finalizer(ExecutionContext& context,
     lvstate.ignore_nulls = &collection->validities[value_idx];
   }
 
-  auto& local_value = lvstate.local_value;
-  if (local_value) {
-    auto& value_state = downCast<WindowIndexTreeLocalState>(*local_value);
-    value_state.Finalize(context, sink.interrupt_state);
-    value_state.index_tree.Build(context.client);
+  if (gvstate.value_tree) {
+    gvstate.value_tree->Build(context, sink.interrupt_state);
   }
 
   // Prepare to scan
@@ -358,7 +354,7 @@ class WindowLeadLagLocalState : public WindowValueLocalState {
                           const WindowLeadLagGlobalState& gstate)
     : WindowValueLocalState(context, gstate) {
     if (gstate.row_tree) {
-      local_row = gstate.row_tree->GetLocalState(context);
+      local_row.emplace(context, *gstate.row_tree);
     }
   }
 
@@ -383,7 +379,7 @@ class WindowLeadLagLocalState : public WindowValueLocalState {
                         OperatorSinkInput& sink);
 
   //! The optional sorting state for the secondary sort row mapping
-  std::unique_ptr<LocalSinkState> local_row;
+  std::optional<WindowIndexSort::Local> local_row;
 };
 
 void WindowLeadLagLocalState::Sinker(ExecutionContext& context,
@@ -396,12 +392,8 @@ void WindowLeadLagLocalState::Sinker(ExecutionContext& context,
   auto& local_row =
     downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
   if (local_row) {
-    idx_t filtered = 0;
-    optional_ptr<SelectionVector> filter_sel;
-
-    auto& row_state = downCast<WindowMergeSortTreeLocalState>(*local_row);
-    row_state.Sink(context, sink_chunk, input_idx, filter_sel, filtered,
-                   sink.interrupt_state);
+    local_row->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                    sink.interrupt_state);
   }
 }
 
@@ -410,12 +402,10 @@ void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
                                         OperatorSinkInput& sink) {
   WindowValueLocalState::Finalizer(context, collection, sink);
 
-  auto& local_row =
-    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
-  if (local_row) {
-    auto& row_state = downCast<WindowMergeSortTreeLocalState>(*local_row);
-    row_state.Finalize(context, sink.interrupt_state);
-    row_state.window_tree.Build(context.client);
+  auto& row_tree =
+    downCast<WindowLeadLagGlobalState>(sink.global_state).row_tree;
+  if (row_tree) {
+    row_tree->Build(context, sink.interrupt_state);
   }
 }
 

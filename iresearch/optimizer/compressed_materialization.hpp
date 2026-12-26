@@ -13,6 +13,7 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
@@ -136,7 +137,8 @@ class CompressedMaterialization {
 
   //! Update statistics after compressing
   void UpdateComparisonJoinStats(LogicalOperator& join);
-  void UpdateOrderStats(LogicalOperator& order);
+  void UpdateOrderStats(std::vector<BoundOrderByNode>& orders);
+  bool KeepsManyRows(LogicalTopN& top_n);
 
   //! Adds bindings referenced in expression to referenced_bindings
   static void GetReferencedBindings(const Expression& expression,

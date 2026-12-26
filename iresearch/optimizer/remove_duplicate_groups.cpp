@@ -52,24 +52,6 @@ bool CollectColumnRefBindings(const Expression& expr,
   return ok;
 }
 
-// Bases where SQL `=` doesn't imply bit-equality are unsafe: 0e0 == -0e0
-// (signbit distinguishes), '1 day' == '24 hour' (datepart distinguishes).
-// INTERVAL today gets wrapped in normalized_interval(...) by the binder, so it
-// shouldn't reach here, but we exclude it defensively in case that wrapping
-// ever changes.
-bool BaseTypeAllowsCollapse(const LogicalType& type) {
-  return !TypeVisitor::Contains(type, [](const LogicalType& t) {
-    switch (t.id()) {
-      case LogicalTypeId::FLOAT:
-      case LogicalTypeId::DOUBLE:
-      case LogicalTypeId::INTERVAL:
-        return true;
-      default:
-        return false;
-    }
-  });
-}
-
 // Derived groups must reference a single bare column-ref base; non-colref bases
 // would need a per-derived injectivity proof.
 void CollectGroupRemovals(const LogicalAggregate& aggr,
@@ -108,7 +90,7 @@ void CollectGroupRemovals(const LogicalAggregate& aggr,
     if (base_it == first_occurrence.end()) {
       continue;
     }
-    if (!BaseTypeAllowsCollapse(
+    if (TypeVisitor::EqualValuesCanDiffer(
           groups[base_it->second.GetIndex()]->GetReturnType())) {
       continue;
     }

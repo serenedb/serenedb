@@ -48,6 +48,9 @@ class SereneDBSearchInsert : public TableWrite {
 
   std::string GetName() const override { return "INSERT"; }
 
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
+    return {false, DEFAULT_ROW_GROUP_SIZE};
+  }
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override;
   std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(

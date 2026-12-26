@@ -58,12 +58,6 @@ class RankBitVector {
 
   size_t Size() const noexcept { return _size; }
 
-  void Set(size_t i) noexcept {
-    SDB_ASSERT(i < _size);
-    std::atomic_ref{_lines[i / kLineBits].words[i % kLineBits / 64]}.fetch_or(
-      uint64_t{1} << (i % 64), std::memory_order_relaxed);
-  }
-
   void SetWord(size_t w, uint64_t bits) noexcept {
     _lines[w / kLineWords].words[w % kLineWords] = bits;
   }

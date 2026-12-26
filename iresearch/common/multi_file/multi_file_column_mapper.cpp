@@ -1116,18 +1116,13 @@ static RewrittenMappedExpression RewriteMappedValueExpression(
 static std::unique_ptr<Expression> RewriteDynamicFilterExpression(
   const std::shared_ptr<DynamicFilterData>& filter_data,
   const LogicalType& target_type) {
-  if (!filter_data ||
-      filter_data->version.load(std::memory_order_acquire) == 0) {
-    return nullptr;
-  }
-  absl::ReaderMutexLock lock(filter_data->lock);
-  auto new_constant = filter_data->constant;
-  if (!TryCastConstant(new_constant, target_type)) {
+  auto constant = filter_data ? filter_data->Constant().Newest() : std::nullopt;
+  if (!constant || !TryCastConstant(*constant, target_type)) {
     return nullptr;
   }
   return BoundComparisonExpression::Create(
     filter_data->comparison_type, CreateReferenceExpression(target_type),
-    std::make_unique<BoundConstantExpression>(std::move(new_constant)));
+    std::make_unique<BoundConstantExpression>(std::move(*constant)));
 }
 
 static std::unique_ptr<Expression> TryCastFilterExpression(

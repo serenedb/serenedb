@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: A sort whose threads bring many sorted pieces, over numbers, texts and several keys
+
+statement ok
+PRAGMA verify_parallelism;
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE shuffled AS
+SELECT (i * 7919) % 300007 AS n, 'item ' || ((i * 7919) % 300007 + 100000) AS s, CASE WHEN i % 11 != 0 THEN i % 7 END AS few,
+	repeat('long ', 1 + i % 5) || (i * 7919) % 300007 AS long
+FROM range(300007) t(i);
+
+query
+SELECT count(*), count(*) FILTER (WHERE n != place - 1)
+FROM (SELECT n, row_number() OVER () AS place FROM (SELECT n FROM shuffled ORDER BY n)) q;
+----
+300007	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE n != place - 1 OR s != 'item ' || (n + 100000))
+FROM (SELECT n, s, row_number() OVER () AS place FROM (SELECT s, n FROM shuffled ORDER BY s)) q;
+----
+300007	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE few < few_before OR (few IS NOT DISTINCT FROM few_before AND n < n_before)), count(*) FILTER (WHERE few IS NULL AND few_before IS NOT NULL)
+FROM (SELECT few, n, lag(few) OVER () AS few_before, lag(n) OVER () AS n_before FROM (SELECT few, n FROM shuffled ORDER BY few NULLS FIRST, n)) q;
+----
+300007	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE long > before), count(DISTINCT long)
+FROM (SELECT long, lag(long) OVER () AS before FROM (SELECT long FROM shuffled ORDER BY long DESC)) q;
+----
+300007	0	300007
+
+# Many rows share the first key, and the rows are wide.
+statement ok
+SET threads = 32;
+
+statement ok
+CREATE TABLE wide AS
+SELECT (hash(i % 50) >> 1)::BIGINT AS a, (hash(i) >> 1)::BIGINT AS b, i AS c, repeat('some text ', 6) || i AS s
+FROM range(200000) t(i);
+
+query
+SELECT count(*), count(*) FILTER (WHERE a < a_before OR (a = a_before AND b < b_before)), sum(c), max(length(s))
+FROM (SELECT *, lag(a) OVER () AS a_before, lag(b) OVER () AS b_before FROM (SELECT * FROM wide ORDER BY a, b)) q;
+----
+200000	0	19999900000	66

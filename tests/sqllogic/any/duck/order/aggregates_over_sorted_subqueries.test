@@ -1,0 +1,147 @@
+# description: aggregates over a sorted subquery of up to a row group, or with a LIMIT, get its rows in their order, on one thread and on several
+
+statement ok
+CREATE TABLE visits AS
+SELECT i AS id, (hash(i) % 5000)::INTEGER AS k, i % 7 AS few, 'name ' || (i % 3000) AS name
+FROM range(60000) r(i)
+
+statement ok
+CREATE TABLE more_visits AS
+SELECT i AS id, (hash(i) % 5000)::INTEGER AS k
+FROM range(400000) r(i)
+
+statement ok
+SET threads = 16
+
+query
+SELECT string_agg(id::VARCHAR, ',') = (SELECT string_agg(id::VARCHAR, ',' ORDER BY k, id) FROM visits) AS joined, list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS listed, first(id) = (SELECT first(id ORDER BY k, id) FROM visits) AS begins, last(id) = (SELECT last(id ORDER BY k, id) FROM visits) AS ends
+FROM (SELECT * FROM visits ORDER BY k, id) q
+----
+joined	listed	begins	ends
+t	t	t	t
+
+query
+SELECT count(*) AS groups, bool_and(q.ids = t.ids AND q.head = t.head) AS same
+FROM (SELECT few, string_agg(id::VARCHAR, ',') AS ids, first(id) AS head FROM (SELECT * FROM visits ORDER BY k, id) q GROUP BY few) q
+JOIN (SELECT few, string_agg(id::VARCHAR, ',' ORDER BY k, id) AS ids, first(id ORDER BY k, id) AS head FROM visits GROUP BY few) t ON q.few = t.few
+----
+groups	same
+7	t
+
+query
+SELECT count(*) AS groups, bool_and(q.ids = t.ids AND q.tail = t.tail) AS same
+FROM (SELECT name, list(id) AS ids, last(id) AS tail FROM (SELECT * FROM visits ORDER BY k, id) q GROUP BY name) q
+JOIN (SELECT name, list(id ORDER BY k, id) AS ids, last(id ORDER BY k, id) AS tail FROM visits GROUP BY name) t ON q.name = t.name
+----
+groups	same
+3000	t
+
+query
+SELECT count(*) AS groups, bool_and(q.id = t.id) AS same
+FROM (SELECT DISTINCT ON (name) name, id FROM (SELECT * FROM visits ORDER BY k, id) q) q
+JOIN (SELECT name, first(id ORDER BY k, id) AS id FROM visits GROUP BY name) t ON q.name = t.name
+----
+groups	same
+3000	t
+
+query
+SELECT array(SELECT id FROM visits ORDER BY k, id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same
+----
+same
+t
+
+query
+SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM (SELECT * FROM more_visits ORDER BY k, id LIMIT 200000) l) AS same
+FROM (SELECT id FROM more_visits ORDER BY k, id LIMIT 200000) q
+----
+same
+t
+
+query
+SELECT list(g) = (SELECT list(g ORDER BY g) FROM (SELECT DISTINCT id // 3 AS g FROM more_visits ORDER BY g LIMIT 100000) l) AS same
+FROM (SELECT id // 3 AS g, count(*) AS c FROM more_visits GROUP BY g ORDER BY g LIMIT 100000) q
+----
+same
+t
+
+query
+SELECT list(g) = (SELECT list(g ORDER BY g) FROM (SELECT DISTINCT k AS g FROM more_visits ORDER BY g LIMIT 2000) l) AS same
+FROM (SELECT DISTINCT k AS g FROM more_visits ORDER BY g LIMIT 2000) q
+----
+same
+t
+
+query
+WITH sorted AS MATERIALIZED (SELECT id FROM visits ORDER BY k, id)
+SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same FROM sorted
+----
+same
+t
+
+statement ok
+SET threads = 1
+
+query
+SELECT string_agg(id::VARCHAR, ',') = (SELECT string_agg(id::VARCHAR, ',' ORDER BY k, id) FROM visits) AS joined, list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS listed, first(id) = (SELECT first(id ORDER BY k, id) FROM visits) AS begins, last(id) = (SELECT last(id ORDER BY k, id) FROM visits) AS ends
+FROM (SELECT * FROM visits ORDER BY k, id) q
+----
+joined	listed	begins	ends
+t	t	t	t
+
+query
+SELECT count(*) AS groups, bool_and(q.ids = t.ids AND q.head = t.head) AS same
+FROM (SELECT few, string_agg(id::VARCHAR, ',') AS ids, first(id) AS head FROM (SELECT * FROM visits ORDER BY k, id) q GROUP BY few) q
+JOIN (SELECT few, string_agg(id::VARCHAR, ',' ORDER BY k, id) AS ids, first(id ORDER BY k, id) AS head FROM visits GROUP BY few) t ON q.few = t.few
+----
+groups	same
+7	t
+
+query
+SELECT count(*) AS groups, bool_and(q.ids = t.ids AND q.tail = t.tail) AS same
+FROM (SELECT name, list(id) AS ids, last(id) AS tail FROM (SELECT * FROM visits ORDER BY k, id) q GROUP BY name) q
+JOIN (SELECT name, list(id ORDER BY k, id) AS ids, last(id ORDER BY k, id) AS tail FROM visits GROUP BY name) t ON q.name = t.name
+----
+groups	same
+3000	t
+
+query
+SELECT count(*) AS groups, bool_and(q.id = t.id) AS same
+FROM (SELECT DISTINCT ON (name) name, id FROM (SELECT * FROM visits ORDER BY k, id) q) q
+JOIN (SELECT name, first(id ORDER BY k, id) AS id FROM visits GROUP BY name) t ON q.name = t.name
+----
+groups	same
+3000	t
+
+query
+SELECT array(SELECT id FROM visits ORDER BY k, id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same
+----
+same
+t
+
+query
+SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM (SELECT * FROM more_visits ORDER BY k, id LIMIT 200000) l) AS same
+FROM (SELECT id FROM more_visits ORDER BY k, id LIMIT 200000) q
+----
+same
+t
+
+query
+SELECT list(g) = (SELECT list(g ORDER BY g) FROM (SELECT DISTINCT id // 3 AS g FROM more_visits ORDER BY g LIMIT 100000) l) AS same
+FROM (SELECT id // 3 AS g, count(*) AS c FROM more_visits GROUP BY g ORDER BY g LIMIT 100000) q
+----
+same
+t
+
+query
+SELECT list(g) = (SELECT list(g ORDER BY g) FROM (SELECT DISTINCT k AS g FROM more_visits ORDER BY g LIMIT 2000) l) AS same
+FROM (SELECT DISTINCT k AS g FROM more_visits ORDER BY g LIMIT 2000) q
+----
+same
+t
+
+query
+WITH sorted AS MATERIALIZED (SELECT id FROM visits ORDER BY k, id)
+SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same FROM sorted
+----
+same
+t

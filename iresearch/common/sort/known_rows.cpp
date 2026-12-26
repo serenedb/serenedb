@@ -1,0 +1,212 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/common/sorting/known_rows.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <mutex>
+#include <span>
+#include <utility>
+
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
+
+namespace irs {
+
+void KnownRows::Add(std::vector<Point>& points) {
+  constexpr size_t kBoundsPerLimit = 64;
+  if (points.empty()) {
+    return;
+  }
+  const std::unique_lock guard{_mutex, std::try_to_lock};
+  if (!guard) {
+    return;
+  }
+  for (Point& point : points) {
+    Take(point);
+  }
+  points.clear();
+  if (_rows >= _limit && _unpublished > _limit / kBoundsPerLimit) {
+    _unpublished = 0;
+    _boundary.Update(duckdb::string_t{_points.front().key});
+  }
+}
+
+void KnownRows::Take(Point& point) {
+  if (_rows >= _limit && point.key >= _points.front().key) {
+    return;
+  }
+  _unpublished += point.rows;
+  _rows += point.rows;
+  _points.push_back(std::move(point));
+  const auto comes_first = [](const Point& lhs, const Point& rhs) {
+    return lhs.key < rhs.key;
+  };
+  absl::c_push_heap(_points, comes_first);
+  while (_rows - _points.front().rows >= _limit) {
+    absl::c_pop_heap(_points, comes_first);
+    _rows -= _points.back().rows;
+    _points.pop_back();
+  }
+}
+
+void KnownRows::Reset() {
+  const absl::MutexLock guard{_mutex};
+  _points.clear();
+  _rows = 0;
+  _unpublished = 0;
+}
+
+std::span<ordering::WordRow> BatchKeys::Load(const duckdb::DataChunk& rows,
+                                             size_t begin) {
+  SDB_ASSERT(begin < rows.size());
+  const auto columns = _columns.Keys();
+  for (size_t i = 0; i < columns.size(); ++i) {
+    _keys.Set(i, rows.data[columns[i].column]);
+  }
+  _keys.FitRanges(begin, rows.size());
+  const size_t count = rows.size() - begin;
+  const std::span items{_items.Start(count), count};
+  for (size_t i = 0; i < count; ++i) {
+    items[i].row = begin + i;
+  }
+  _keys.SortKeys().Load(items.data(), count, 0);
+  return items;
+}
+
+std::span<ordering::WordRow> BatchKeys::SelectFirst(
+  const duckdb::DataChunk& rows) {
+  const auto items = Load(rows, 0);
+  if (items.size() <= _limit) {
+    return items;
+  }
+  ordering::SelectRows(items.data(), items.size(), _limit - 1,
+                       _keys.SortKeys());
+  return items.first(_limit);
+}
+
+std::string BatchKeys::LastKey(const duckdb::DataChunk& rows) {
+  const auto items = Load(rows, 0);
+  const auto last = absl::c_max_element(items, Less());
+  return _columns.SortKeyOf(rows, last->row);
+}
+
+double BatchKeys::PartUpTo(const duckdb::DataChunk& rows,
+                           double quantile_of_others,
+                           std::span<const uint8_t> are_asked) {
+  const auto items = Load(rows, 0);
+  const auto first_asked = absl::c_partition(
+    items, [&](const auto& item) { return are_asked[item.row] == 0; });
+  const auto others = items.first(first_asked - items.begin());
+  const auto asked = items.subspan(others.size());
+  if (others.empty() || asked.empty()) {
+    return 0;
+  }
+  const auto rank =
+    std::min(static_cast<size_t>(quantile_of_others *
+                                 static_cast<double>(others.size())),
+             others.size() - 1);
+  ordering::SelectRows(others.data(), others.size(), rank, _keys.SortKeys());
+  const auto up_to = absl::c_count_if(
+    asked, [&, is_less = Less()](const ordering::WordRow& item) {
+      return !is_less(others[rank], item);
+    });
+  return static_cast<double>(up_to) / static_cast<double>(asked.size());
+}
+
+void BatchKeys::Split(std::span<ordering::WordRow> rows,
+                      std::span<const size_t> ranks) const {
+  ordering::SelectEach(rows.data(), rows.size(), ranks, _keys.SortKeys());
+}
+
+std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
+  const duckdb::DataChunk& rows) {
+  constexpr size_t kWordBits = 64;
+  constexpr size_t kSeenBits = 16;
+  constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
+  constexpr size_t kMostRowsPerGroup = 8;
+  const auto items = Load(rows, 0);
+  const auto keys = _keys.SortKeys();
+  const auto is_less = keys.LessFrom(0);
+  std::array<uint64_t, (size_t{1} << kSeenBits) / kWordBits> seen{};
+  size_t words = 0;
+  size_t groups = 0;
+  size_t size = 0;
+  for (size_t window = _limit + 1;
+       size != items.size() && size < kMostRowsPerGroup * _limit; window *= 2) {
+    const auto rest = items.subspan(size);
+    const auto next = rest.first(std::min(window, items.size()) - size);
+    ordering::SelectRows(rest.data(), rest.size(), next.size() - 1, keys);
+    for (const ordering::WordRow& item : next) {
+      const uint64_t bit = item.word * kSpread >> (kWordBits - kSeenBits);
+      uint64_t& word = seen[bit / kWordBits];
+      const uint64_t mask = uint64_t{1} << (bit % kWordBits);
+      words += (word & mask) == 0;
+      word |= mask;
+    }
+    if (words <= _limit) {
+      ordering::UnstableSort(next, is_less);
+      const auto known = items.first(size + next.size());
+      for (size_t i = size; i < known.size(); ++i) {
+        groups += i == 0 || is_less(known[i - 1], known[i]);
+      }
+    }
+    size += next.size();
+    if (std::max(words, groups) > _limit) {
+      const auto after = std::partition(
+        items.begin() + size, items.end(),
+        [&, last = items[size - 1]](const ordering::WordRow& item) {
+          return !is_less(last, item);
+        });
+      return {items.begin(), after};
+    }
+  }
+  return items;
+}
+
+std::vector<duckdb::sel_t> BatchKeys::SortFirst(
+  const duckdb::DataChunk& rows, size_t begin, ordering::StopCheck check_stop) {
+  const auto items = Load(rows, begin);
+  const auto keys = _keys.SortKeys();
+  const size_t count = std::min(items.size(), _limit);
+  const bool is_in_order =
+    absl::c_adjacent_find(
+      items, [](const ordering::WordRow& lhs, const ordering::WordRow& rhs) {
+        return lhs.word >= rhs.word;
+      }) == items.end();
+  if (!is_in_order && count != items.size()) {
+    ordering::SelectRows(items.data(), items.size(), count - 1, keys);
+  }
+  const auto sorted =
+    is_in_order ? items.first(count) : _items.Sort(count, keys, check_stop);
+  std::vector<duckdb::sel_t> order;
+  order.reserve(count);
+  for (const ordering::WordRow& item : sorted) {
+    order.push_back(static_cast<duckdb::sel_t>(item.row));
+  }
+  return order;
+}
+
+}  // namespace irs

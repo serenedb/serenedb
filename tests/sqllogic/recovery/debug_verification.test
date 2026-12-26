@@ -55,4 +55,20 @@ n
 3
 
 statement ok
+SET sdb_faults = 'force_external';
+
+query
+SELECT count(*) AS n, count(DISTINCT s) AS texts, min(s) AS least FROM (
+    SELECT s, l FROM (
+        SELECT i, 'longer than twelve bytes ' || lpad((i * 7919 % 10007)::TEXT, 5, '0') AS s, ['a list of long texts ' || i] AS l FROM range(10007) t(i)
+    ) ORDER BY s OFFSET 7
+) WHERE len(l[1]) > 21;
+----
+n	texts	least
+10000	10000	longer than twelve bytes 00007
+
+statement ok
+SET sdb_faults = '-force_external';
+
+statement ok
 RESET debug_verification;

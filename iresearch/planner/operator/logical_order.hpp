@@ -14,6 +14,7 @@
 #include "iresearch/planner/bound_query_node.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/range_split.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
@@ -33,6 +34,7 @@ class LogicalOrder : public LogicalOperator {
 
   std::vector<BoundOrderByNode> orders;
   std::vector<ProjectionIndex> projection_map;
+  std::optional<RangeSplit> split;
 
  public:
   std::vector<ColumnBinding> GetColumnBindings() override;

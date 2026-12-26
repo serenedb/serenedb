@@ -37,6 +37,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/dedup_scratch.hpp"
@@ -64,12 +65,8 @@ struct SegmentEntries {
 };
 
 struct SortScratch {
-  struct Key {
-    uint64_t prefix;
-    uint32_t entry;
-  };
-
-  std::vector<Key> order;
+  ordering::SortBuffer<ordering::WordRow> rows;
+  std::span<const ordering::WordRow> order;
   std::vector<uint32_t> remap;
   std::vector<duckdb::string_t> sorted;
 };

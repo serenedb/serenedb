@@ -38,6 +38,7 @@ struct interval_t {  // NOLINT
   // Normalize to interval bounds.
   inline static void Borrow(const int64_t msf, int64_t& lsf, int32_t& f,
                             const int64_t scale);
+  inline bool IsNormalized() const;
   inline interval_t Normalize() const;
 
   inline bool operator==(const interval_t& right) const {
@@ -308,7 +309,15 @@ void interval_t::Borrow(const int64_t msf, int64_t& lsf, int32_t& f,
   }
 }
 
+bool interval_t::IsNormalized() const {
+  return static_cast<uint64_t>(micros) < Interval::MICROS_PER_DAY &&
+         static_cast<uint32_t>(days) < Interval::DAYS_PER_MONTH;
+}
+
 interval_t interval_t::Normalize() const {
+  if (IsNormalized()) {
+    return *this;
+  }
   interval_t result;
 
   int64_t mm;

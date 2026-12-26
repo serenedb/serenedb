@@ -45,8 +45,12 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSample& op) {
 
   switch (op.sample_options->method) {
     case SampleMethod::RESERVOIR_SAMPLE: {
-      auto& sample = Make<PhysicalReservoirSample>(
-        op.types, std::move(op.sample_options), op.estimated_cardinality);
+      const auto fills_vectors =
+        op.sample_options->repeatable &&
+        OrderPreservationRecursive(plan) == OrderPreservationType::FIXED_ORDER;
+      auto& sample =
+        Make<PhysicalReservoirSample>(op.types, std::move(op.sample_options),
+                                      op.estimated_cardinality, fills_vectors);
       sample.children.push_back(plan);
       return sample;
     }

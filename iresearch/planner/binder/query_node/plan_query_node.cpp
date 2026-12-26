@@ -20,9 +20,10 @@
 namespace duckdb {
 
 std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
-  BoundQueryNode& node, std::unique_ptr<LogicalOperator> root) {
+  std::span<std::unique_ptr<BoundResultModifier>> modifiers,
+  std::unique_ptr<LogicalOperator> root) {
   D_ASSERT(root);
-  for (auto& mod : node.modifiers) {
+  for (auto& mod : modifiers) {
     switch (mod->type) {
       case ResultModifierType::DISTINCT_MODIFIER: {
         auto& bound = downCast<BoundDistinctModifier>(*mod);

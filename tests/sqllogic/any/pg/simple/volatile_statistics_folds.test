@@ -360,7 +360,7 @@ EXPLAIN (FORMAT compact) SELECT i, v FROM (SELECT i, nextval('vsf_s') AS v FROM 
 ----
 QUERY PLAN
 FILTER (est=3) Expression: false
-  PROJECTION (est=0) Projections: i, v
+  PROJECTION (est=3) Projections: i, v
     IRESEARCH_SCAN (est=3) Table: vsf_t; Projections: i
 
 

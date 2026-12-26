@@ -409,8 +409,9 @@ static bool LiftProjectionThroughTopN(
 
   bool has_computed = false;
   for (auto& expr : proj.expressions) {
-    if (expr->IsVolatile()) {
-      return false;  // a volatile expr must not be evaluated fewer times
+    if (expr->RequiresOrderedExecution()) {
+      return false;  // a call that follows the input order runs for every input
+                     // row
     }
     has_computed |=
       expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF;

@@ -842,13 +842,16 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                 CorrelatedColumns& correlated);
 
   std::unique_ptr<LogicalOperator> VisitQueryNode(
-    BoundQueryNode& node, std::unique_ptr<LogicalOperator> root);
+    std::span<std::unique_ptr<BoundResultModifier>> modifiers,
+    std::unique_ptr<LogicalOperator> root);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode& statement);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode& node);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode& node);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundJoinRef& ref);
   std::unique_ptr<LogicalOperator> PlanLateralAliases(
     BoundSelectNode& statement, std::unique_ptr<LogicalOperator> root);
+  idx_t PlanSortInput(BoundSelectNode& statement, LogicalProjection& projection,
+                      std::unique_ptr<LogicalOperator>& root);
   std::unique_ptr<LogicalOperator> PlanFilter(
     std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> root);

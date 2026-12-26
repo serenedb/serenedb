@@ -631,6 +631,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
   try {
     EnsureTransaction();
     StartQuery(statement.query);
+    SetDeadline({});
     ExecuteTransaction(info);
     result = EmptyResult(StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {

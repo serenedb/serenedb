@@ -89,7 +89,7 @@ def test_a_failed_thread_ends_the_stalled_read_of_another(own_server) -> None:
                 conn.execute(
                     "SELECT count(a) FROM ("
                     "SELECT content AS a FROM read_text('s3://bucket/data.txt') UNION ALL "
-                    "SELECT CAST(CAST(pg_sleep(2)::VARCHAR || 'x' AS INTEGER) AS VARCHAR))")
+                    "SELECT CAST(CAST(concat(pg_sleep(2), 'x') AS INTEGER) AS VARCHAR))")
             assert fake.read_held.is_set()
             assert time.monotonic() - began < 7
         finally:

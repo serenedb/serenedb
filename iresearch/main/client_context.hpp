@@ -191,6 +191,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   sdb::catalog::SecretsOf SecretsFor(std::string_view path) const;
 
   void WarnUser(std::string_view message, int errcode = ERRCODE_WARNING);
+  void NameTimeout(ErrorData& error) const;
   void ProcessError(ErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();

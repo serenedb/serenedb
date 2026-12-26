@@ -144,13 +144,17 @@ void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
   _session->SettingChanged();
 }
 
-void ClientContext::ProcessError(ErrorData& error,
-                                 std::string_view query) const {
+void ClientContext::NameTimeout(ErrorData& error) const {
   if (error.Type() == ExceptionType::INTERRUPT &&
       DeadlinePassed(query_deadline)) {
     error = ErrorData{ExceptionType::INTERRUPT,
                       InterruptException::TIMEOUT_MESSAGE};
   }
+}
+
+void ClientContext::ProcessError(ErrorData& error,
+                                 std::string_view query) const {
+  NameTimeout(error);
   error.FinalizeError();
   if (Settings::Get<ErrorsAsJSONSetting>(*this)) {
     error.ConvertErrorToJSON();

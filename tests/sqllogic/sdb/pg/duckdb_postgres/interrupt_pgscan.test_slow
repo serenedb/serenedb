@@ -1,11 +1,11 @@
 control substitution on
 
 statement ok
-DETACH DATABASE IF EXISTS ipg;
+DROP SERVER IF EXISTS ipg CASCADE;
 
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=ipg' AS ipg (TYPE postgres);
+CREATE SERVER ipg FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', user '${PGUSER}', dbname 'postgres', application_name 'ipg');
 
 
 control substitution off
@@ -30,7 +30,7 @@ control substitution on
 
 statement ok
 CREATE VIEW ipg_waits AS SELECT * FROM postgres_query('ipg',
-    'SELECT wait_event FROM pg_stat_activity WHERE application_name = ''ipg'' AND wait_event IN (''PgSleep'', ''relation'')');
+    'SELECT wait_event FROM pg_stat_activity WHERE application_name LIKE ''ipg%'' AND wait_event IN (''PgSleep'', ''relation'')');
 
 
 connection waiting
@@ -548,11 +548,11 @@ after_scan
 
 
 statement ok
-DETACH DATABASE IF EXISTS ipg_single;
+DROP SERVER IF EXISTS ipg_single CASCADE;
 
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=ipg' AS ipg_single (TYPE postgres);
+CREATE SERVER ipg_single FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', user '${PGUSER}', dbname 'postgres', application_name 'ipg_single');
 
 
 statement ok
@@ -762,8 +762,8 @@ CALL postgres_execute('ipg', 'DROP SCHEMA ipg CASCADE');
 
 
 statement ok
-DETACH ipg_single;
+DROP SERVER ipg_single;
 
 
 statement ok
-DETACH ipg;
+DROP SERVER ipg;

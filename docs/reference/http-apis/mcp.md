@@ -132,8 +132,8 @@ The endpoint takes JSON-RPC 2.0 requests and answers each request with one JSON 
 
 | Request | Answer |
 | --- | --- |
-| A body that is not JSON | `400 Bad Request` with the JSON-RPC error `-32700`, or `-32600` when the body does not start with `{`, as `not json` does |
-| A batch of requests in a JSON array | `400 Bad Request` with the error `-32600` |
+| A body that is not JSON | `400 Bad Request` with the JSON-RPC error `-32700` |
+| A batch of requests in a JSON array, or another JSON value that is not an object | `400 Bad Request` with the error `-32600` |
 | An unknown method | The error `-32601` |
 | An unknown tool, or an argument of the wrong type | The error `-32602` |
 | A `GET`, which some clients send to open an event stream | `405 Method Not Allowed` with `Allow: POST`, as for `PUT`, `DELETE` and `HEAD` |

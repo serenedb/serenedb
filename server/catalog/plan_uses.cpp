@@ -77,22 +77,17 @@ void ForEachReferring(const CatalogView& view, Oid referenced, Kind kind,
   view.Session().ForEachReference(referenced, kind, visit);
 }
 
-class Comparison {
- public:
-  explicit Comparison(std::span<const Oid> expected) : _expected{expected} {}
-
-  void operator()(Oid found) noexcept {
-    _same = _same && !_expected.empty() && _expected.front() == found;
-    if (_same) {
-      _expected = _expected.subspan(1);
+template<typename Walk>
+bool Finds(std::span<const Oid> expected, Walk&& walk) {
+  bool same = true;
+  walk([&](Oid found) {
+    same = same && !expected.empty() && expected.front() == found;
+    if (same) {
+      expected = expected.subspan(1);
     }
-  }
-  bool Same() const noexcept { return _same && _expected.empty(); }
-
- private:
-  std::span<const Oid> _expected;
-  bool _same = true;
-};
+  });
+  return same && expected.empty();
+}
 
 }  // namespace
 
@@ -272,16 +267,15 @@ bool PlanUses::SameNames(const CatalogView& view) const {
                         }) &&
          absl::c_all_of(_functions,
                         [&](const UsedFunctions& used) {
-                          Comparison found{used.found};
-                          ForEachOverload(view.VersionOf(used.schema),
-                                          used.schema, used.name,
-                                          std::ref(found));
-                          return found.Same();
+                          return Finds(used.found, [&](const auto& each) {
+                            ForEachOverload(view.VersionOf(used.schema),
+                                            used.schema, used.name, each);
+                          });
                         }) &&
          absl::c_all_of(_lists, [&](const UsedList& used) {
-           Comparison found{used.found};
-           ForEachReferring(view, used.referenced, used.kind, std::ref(found));
-           return found.Same();
+           return Finds(used.found, [&](const auto& each) {
+             ForEachReferring(view, used.referenced, used.kind, each);
+           });
          });
 }
 

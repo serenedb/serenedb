@@ -111,14 +111,9 @@ class CatalogVersion final {
 
   template<typename Each>
   void ForEachOidIn(Oid scope, NameSet set, Each&& each) const {
-    _names.ForEachWhile(
-      NameView{scope, set, {}},
-      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
-      [&](const NameKey&, Named named) {
-        if (named.kind != Kind::None) {
-          each(named.oid, named.kind);
-        }
-      });
+    ForEachKeyIn(scope, set, [&](std::string_view, Oid oid, Kind kind) {
+      each(oid, kind);
+    });
   }
 
   template<typename Each>
@@ -131,18 +126,12 @@ class CatalogVersion final {
 
   template<typename Each>
   void ForEachNameIn(Oid scope, NameSet set, Each&& each) const {
-    _names.ForEachWhile(
-      NameView{scope, set, {}},
-      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
-      [&](const NameKey& key, Named named) {
-        if (named.kind != Kind::None) {
-          const std::string_view name{key.name};
-          each(set == NameSet::Functions
-                 ? name.substr(0, name.find(kEndOfFunctionName))
-                 : name,
-               named.oid);
-        }
-      });
+    ForEachKeyIn(scope, set, [&](std::string_view key, Oid oid, Kind) {
+      each(set == NameSet::Functions
+             ? key.substr(0, key.find(kEndOfFunctionName))
+             : key,
+           oid);
+    });
   }
 
   template<typename Each>
@@ -214,6 +203,18 @@ class CatalogVersion final {
     Oid oid = 0;
     ObjectPtr after;
   };
+
+  template<typename Each>
+  void ForEachKeyIn(Oid scope, NameSet set, Each&& each) const {
+    _names.ForEachWhile(
+      NameView{scope, set, {}},
+      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
+      [&](const NameKey& key, Named named) {
+        if (named.kind != Kind::None) {
+          each(std::string_view{key.name}, named.oid, named.kind);
+        }
+      });
+  }
 
   static std::vector<Change> LastOf(std::span<const Operation> operations);
   std::shared_ptr<CatalogVersion> Changed(std::vector<Change> changes) const;

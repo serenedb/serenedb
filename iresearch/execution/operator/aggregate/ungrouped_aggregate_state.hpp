@@ -16,9 +16,12 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/utils/cache_line.hpp"
-#include "iresearch/utils/merge_slot.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
+
+struct LocalUngroupedAggregateState;
 
 struct ABSL_CACHELINE_ALIGNED UngroupedAggregateState {
   UngroupedAggregateState(
@@ -54,14 +57,17 @@ struct GlobalUngroupedAggregateState {
   Allocator& client_allocator;
   //! The aggregates, shared with the operator
   std::shared_ptr<const std::vector<AggregateObject>> aggregates;
-  //! The combined states of the threads
-  irs::MergeSlot<UngroupedAggregateState> combined;
+  //! Merges the states of the threads
+  irs::PairwiseMerge<irs::WeightedPart<UngroupedAggregateState>> merge;
+  //! The merged state, set by Finalize
+  std::unique_ptr<UngroupedAggregateState> state;
 
  public:
   std::unique_ptr<UngroupedAggregateState> CreateState() const {
     return std::make_unique<UngroupedAggregateState>(client_allocator,
                                                      aggregates);
   }
+  void Combine(LocalUngroupedAggregateState& other);
   void Finalize(DataChunk& result, idx_t column_offset = 0);
 };
 

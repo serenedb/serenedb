@@ -105,6 +105,10 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
     }
 
     if (loption == "chunk_size") {
+      if (option.second[0].IsNull()) {
+        throw BinderException("%s expects a non-null integer value",
+                              option.first);
+      }
       bind_data->row_group_size = option.second[0].GetValue<uint64_t>();
     } else if (loption == "kv_metadata") {
       bind_data->kv_metadata =

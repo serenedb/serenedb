@@ -31,6 +31,7 @@
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <ranges>
 #include <vector>
 
 namespace irs::pg {
@@ -153,24 +154,42 @@ duckdb::BoundCastInfo BindMultirangeToText(duckdb::BindCastInput& input,
           InitRangeCast};
 }
 
+bool HasAllRanges(const duckdb::RecursiveUnifiedVectorFormat& multirange,
+                  duckdb::idx_t index) {
+  if (!multirange.unified.validity.RowIsValid(index)) {
+    return false;
+  }
+  const auto entry = duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(
+    multirange.unified)[index];
+  const auto& ranges = multirange.children[0];
+  return absl::c_all_of(
+    std::views::iota(entry.offset, entry.offset + entry.length),
+    [&](duckdb::idx_t range) {
+      return HasAllFields(ranges, ranges.unified.sel->get_index(range));
+    });
+}
+
 template<typename Traits>
 bool StorageToMultirange(duckdb::Vector& source, duckdb::Vector& result,
                          duckdb::idx_t count,
                          duckdb::CastParameters& parameters) {
-  const MultirangeArg<typename Traits::Element> multiranges{source};
+  duckdb::RecursiveUnifiedVectorFormat multiranges;
+  duckdb::Vector::RecursiveToUnifiedFormat(source, multiranges);
   bool converted = true;
   for (duckdb::idx_t row = 0; row < count; ++row) {
-    auto ranges = multiranges[row];
-    if (ranges) {
+    const auto index = multiranges.unified.sel->get_index(row);
+    if (HasAllRanges(multiranges, index)) {
+      auto ranges =
+        ReadMultirange<typename Traits::Element>(multiranges, index);
       std::optional<irs::pg::SqlErrorData> error;
-      for (auto& range : *ranges) {
+      for (auto& range : ranges) {
         error = MakeRange<Traits>(range);
         if (error) {
           break;
         }
       }
       if (!error) {
-        StoreValue(result, row, Normalize<Traits>(std::move(*ranges)));
+        StoreValue(result, row, Normalize<Traits>(std::move(ranges)));
         continue;
       }
       InputError(std::move(*error), parameters);

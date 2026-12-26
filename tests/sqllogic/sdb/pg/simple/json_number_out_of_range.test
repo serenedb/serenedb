@@ -1,0 +1,27 @@
+query
+SELECT i, (x::json::variant)::text AS v
+FROM (VALUES (1, '1'), (2, '1e400'), (3, '33'), (4, '"text"'), (5, '-1e400'), (6, '1e-400')) AS t (i, x)
+ORDER BY i;
+----
+i	v
+1	1
+2	Infinity
+3	33
+4	text
+5	-Infinity
+6	0
+
+
+query
+SELECT (v.a)::double AS a, (v.b)::int AS b, (v.c)::text AS c
+FROM (SELECT '{"a": 1e400, "b": 5, "c": "xyz"}'::json::variant AS v);
+----
+a	b	c
+Infinity	5	xyz
+
+
+query
+SELECT '1e400'::json::double AS big, '-1e400'::json::double AS small, '1e-400'::json::double AS tiny;
+----
+big	small	tiny
+Infinity	-Infinity	0

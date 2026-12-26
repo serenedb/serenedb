@@ -129,6 +129,10 @@ struct LoggingChange final : TableFunctionData {
 };
 
 void AddLogType(LogConfig& config, const Value& name) {
+  if (name.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("the log type cannot be NULL"));
+  }
   const auto text = name.GetValue<std::string>();
   const auto* type = irs::Runtime::Get().Logs().LookupLogType(text);
   if (!type) {
@@ -145,7 +149,7 @@ void AddLogType(LogConfig& config, const Value& name) {
 }
 
 void AddLogTypes(LogConfig& config, const Value& types) {
-  if (types.type() == LogicalType::VARCHAR) {
+  if (types.IsNull() || types.type() == LogicalType::VARCHAR) {
     return AddLogType(config, types);
   }
   if (types.type() != LogicalType::LIST(LogicalType::VARCHAR)) {

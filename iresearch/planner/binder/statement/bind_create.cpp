@@ -55,6 +55,9 @@ namespace {
 constexpr std::string_view kCreateSecret = "CREATE SECRET";
 
 std::vector<std::string> ScopeOf(const Value& scope) {
+  if (scope.IsNull()) {
+    return {};
+  }
   const auto& type = scope.type();
   if (type == LogicalType::VARCHAR) {
     return {scope.GetValue<std::string>()};
@@ -70,6 +73,10 @@ std::vector<std::string> ScopeOf(const Value& scope) {
   std::vector<std::string> prefixes;
   prefixes.reserve(parts.size());
   for (const auto& part : parts) {
+    if (part.IsNull()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Create Secret scope must not contain a NULL"));
+    }
     if (part.type() != LogicalType::VARCHAR) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Invalid input to scope parameter of create "

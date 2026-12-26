@@ -52,17 +52,40 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
+
+void CheckOptionNotNull(const Identifier& name, const Value& value) {
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("NULL is not supported as a valid option for COPY option \"",
+              name, "\""));
+  }
+}
+
+const Value& GetRequiredArg(const Identifier& name,
+                            const std::vector<Value>& arg) {
+  if (arg.empty()) {
+    throw BinderException("%s cannot be empty",
+                          absl::AsciiStrToUpper(name.GetIdentifierName()));
+  }
+  CheckOptionNotNull(name, arg[0]);
+  return arg[0];
+}
+
+bool GetBooleanArg(ClientContext& context, const Identifier& name,
+                   const std::vector<Value>& arg) {
+  return arg.empty() || GetRequiredArg(name, arg)
+                          .CastAs(context, LogicalType::BOOLEAN)
+                          .GetValue<bool>();
+}
+
+}  // namespace
 
 BoundStatement Binder::BindNode(CopyQueryNode& node) {
   CopyStatement statement;
   statement.info = std::move(node.info);
   return Bind(statement, CopyToType::COPY_TO_FILE);
-}
-
-static bool GetBooleanArg(ClientContext& context,
-                          const std::vector<Value>& arg) {
-  return arg.empty() ||
-         arg[0].CastAs(context, LogicalType::BOOLEAN).GetValue<bool>();
 }
 
 irs::containers::FlatHashMap<std::string, CopyOption>
@@ -157,12 +180,7 @@ void Binder::CheckCopyOptions(
       refuse("did not expect a list as argument");
     }
     auto& value = values.front();
-    if (value.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("NULL is not supported as a valid option for "
-                              "COPY option \"",
-                              name, "\""));
-    }
+    CheckOptionNotNull(name, value);
     const auto& given = value.type();
     if (type == given) {
       continue;
@@ -210,7 +228,7 @@ static void ProjectCopySelect(
   select_node.plan = std::move(projection);
 }
 
-static idx_t ParseBytesArg(const Identifier& name, Value& arg) {
+static idx_t ParseBytesArg(const Identifier& name, const Value& arg) {
   if (arg.type().id() == LogicalTypeId::VARCHAR) {
     return RuntimeConfig::ParseMemoryLimit(arg.ToString());
   }
@@ -570,7 +588,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   stmt.info->options.clear();
   for (auto& [option_name, option_values] : original_options) {
     if (option_name == "use_tmp_file") {
-      parsed_options.use_tmp_file = GetBooleanArg(context, option_values);
+      parsed_options.use_tmp_file =
+        GetBooleanArg(context, option_name, option_values);
     } else if (option_name == "overwrite_or_ignore" ||
                option_name == "overwrite" || option_name == "append") {
       if (parsed_options.overwrite_mode.has_value()) {
@@ -578,7 +597,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
           "Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND");
       }
 
-      auto boolean = GetBooleanArg(context, option_values);
+      auto boolean = GetBooleanArg(context, option_name, option_values);
       if (boolean) {
         if (option_name == "overwrite_or_ignore") {
           parsed_options.overwrite_mode =
@@ -596,51 +615,36 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
           CopyOverwriteMode::COPY_ERROR_ON_CONFLICT;
       }
     } else if (option_name == "filename_pattern") {
-      if (option_values.empty()) {
-        throw IOException("FILENAME_PATTERN cannot be empty");
-      }
-      parsed_options.SetFilenamePattern(option_values[0]
-                                          .CastAs(context, LogicalType::VARCHAR)
-                                          .GetValue<std::string>());
+      parsed_options.SetFilenamePattern(
+        GetRequiredArg(option_name, option_values)
+          .CastAs(context, LogicalType::VARCHAR)
+          .GetValue<std::string>());
     } else if (option_name == "file_extension") {
-      if (option_values.empty()) {
-        throw IOException("FILE_EXTENSION cannot be empty");
-      }
-      bind_input.file_extension = option_values[0]
+      bind_input.file_extension = GetRequiredArg(option_name, option_values)
                                     .CastAs(context, LogicalType::VARCHAR)
                                     .GetValue<std::string>();
     } else if (option_name == "per_thread_output") {
-      parsed_options.per_thread_output = GetBooleanArg(context, option_values);
+      parsed_options.per_thread_output =
+        GetBooleanArg(context, option_name, option_values);
     } else if (option_name == "batch_size" || option_name == "row_group_size") {
-      if (option_values.empty()) {
-        throw BinderException("BATCH_SIZE/ROW_GROUP_SIZE cannot be empty");
-      }
-      parsed_options.batch_size = option_values[0].GetValue<uint64_t>();
+      parsed_options.batch_size =
+        GetRequiredArg(option_name, option_values).GetValue<uint64_t>();
     } else if (option_name == "batch_size_bytes" ||
                option_name == "row_group_size_bytes") {
-      if (option_values.empty()) {
-        throw BinderException(
-          "BATCH_SIZE_BYTES/ROW_GROUP_SIZE_BYTES cannot be empty");
-      }
       parsed_options.batch_size_bytes =
-        ParseBytesArg(option_name, option_values[0]);
+        ParseBytesArg(option_name, GetRequiredArg(option_name, option_values));
     } else if (option_name == "file_size_bytes") {
-      if (option_values.empty()) {
-        throw BinderException("FILE_SIZE_BYTES cannot be empty");
-      }
+      const auto& file_size_bytes = GetRequiredArg(option_name, option_values);
       if (!function.file_size_bytes) {
         throw BinderException("FILE_SIZE_BYTES not implemented for %s",
                               function.name);
       }
       parsed_options.file_size_bytes =
-        ParseBytesArg(option_name, option_values[0]);
+        ParseBytesArg(option_name, file_size_bytes);
     } else if (option_name == "batches_per_file" ||
                option_name == "row_groups_per_file") {
-      if (option_values.empty()) {
-        throw BinderException(
-          "BATCHES_PER_FILE/ROW_GROUPS_PER_FILE cannot be empty");
-      }
-      parsed_options.batches_per_file = option_values[0].GetValue<uint64_t>();
+      parsed_options.batches_per_file =
+        GetRequiredArg(option_name, option_values).GetValue<uint64_t>();
       if (parsed_options.batches_per_file.GetIndex() == 0) {
         throw BinderException(
           "BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be greater than 0");
@@ -653,28 +657,30 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
       parsed_options.order_columns =
         ParseOrderByColumns(*this, option_values, select_node);
     } else if (option_name == "return_files") {
-      if (GetBooleanArg(context, option_values)) {
+      if (GetBooleanArg(context, option_name, option_values)) {
         parsed_options.SetReturnType(
           CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST);
       }
     } else if (option_name == "preserve_order") {
-      if (GetBooleanArg(context, option_values)) {
+      if (GetBooleanArg(context, option_name, option_values)) {
         parsed_options.preserve_order = PreserveOrderType::PRESERVE_ORDER;
       } else {
         parsed_options.preserve_order = PreserveOrderType::DONT_PRESERVE_ORDER;
       }
     } else if (option_name == "return_stats") {
-      if (GetBooleanArg(context, option_values)) {
+      if (GetBooleanArg(context, option_name, option_values)) {
         parsed_options.SetReturnType(
           CopyFunctionReturnType::WRITTEN_FILE_STATISTICS);
       }
     } else if (option_name == "write_partition_columns") {
       parsed_options.write_partition_columns =
-        GetBooleanArg(context, option_values);
+        GetBooleanArg(context, option_name, option_values);
     } else if (option_name == "write_empty_file") {
-      parsed_options.write_empty_file = GetBooleanArg(context, option_values);
+      parsed_options.write_empty_file =
+        GetBooleanArg(context, option_name, option_values);
     } else if (option_name == "hive_file_pattern") {
-      parsed_options.hive_file_pattern = GetBooleanArg(context, option_values);
+      parsed_options.hive_file_pattern =
+        GetBooleanArg(context, option_name, option_values);
     } else {
       stmt.info->options[option_name] = option_values;
     }
@@ -903,11 +909,7 @@ std::vector<Value> BindCopyOption(ClientContext& context,
   }
 
   auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
-  if (val.IsNull()) {
-    throw BinderException(
-      absl::StrCat("NULL is not supported as a valid option for COPY option \"",
-                   name.GetIdentifierName(), "\""));
-  }
+  CheckOptionNotNull(name, val);
   if (val.type().id() == LogicalTypeId::TUPLE) {
     // unpack unnamed structs (tuples) into a list of options
     return StructValue::GetChildren(val);

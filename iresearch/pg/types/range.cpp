@@ -133,14 +133,16 @@ bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags) {
 template<typename Traits>
 bool StorageToRange(duckdb::Vector& source, duckdb::Vector& result,
                     duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const RangeArg<typename Traits::Element> ranges{source};
+  duckdb::RecursiveUnifiedVectorFormat ranges;
+  duckdb::Vector::RecursiveToUnifiedFormat(source, ranges);
   bool converted = true;
   for (duckdb::idx_t row = 0; row < count; ++row) {
-    auto range = ranges[row];
-    if (range) {
-      auto error = MakeRange<Traits>(*range);
+    const auto index = ranges.unified.sel->get_index(row);
+    if (HasAllFields(ranges, index)) {
+      auto range = ReadRange<typename Traits::Element>(ranges, index);
+      auto error = MakeRange<Traits>(range);
       if (!error) {
-        StoreValue(result, row, *range);
+        StoreValue(result, row, range);
         continue;
       }
       InputError(std::move(*error), parameters);
@@ -259,6 +261,27 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
     writer.WriteValue(duckdb::string_t::Unsafe(text));
   }
   return true;
+}
+
+bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
+                  duckdb::idx_t index) {
+  const auto valid = [&](duckdb::idx_t child) {
+    const auto& unified = range.children[child].unified;
+    return unified.validity.RowIsValid(unified.sel->get_index(index));
+  };
+  if (!range.unified.validity.RowIsValid(index) ||
+      !valid(kRangeNonemptyChild)) {
+    return false;
+  }
+  if (!Field<bool>(range, kRangeNonemptyChild, index)) {
+    return true;
+  }
+  return valid(kRangeLowerFiniteChild) && valid(kRangeLowerExclusiveChild) &&
+         valid(kRangeUpperInfiniteChild) && valid(kRangeUpperInclusiveChild) &&
+         (!Field<bool>(range, kRangeLowerFiniteChild, index) ||
+          valid(kRangeLowerChild)) &&
+         (Field<bool>(range, kRangeUpperInfiniteChild, index) ||
+          valid(kRangeUpperChild));
 }
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(

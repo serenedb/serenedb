@@ -71,16 +71,17 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
   auto& source_children = StructVector::GetEntries(source);
   auto& target_children = StructVector::GetEntries(result);
 
+  bool all_converted = true;
   for (idx_t i = 0; i < source_children.size(); i++) {
     auto& result_child_vector = target_children[i];
     auto& source_child_vector = source_children[i];
     CastParameters child_parameters(parameters,
                                     cast_data.child_cast_info[i].GetCastData(),
                                     lstate.local_states[i]);
-    auto converted = cast_data.child_cast_info[i].Cast(
-      source_child_vector, result_child_vector, count, child_parameters);
-    (void)converted;
-    D_ASSERT(converted);
+    if (!cast_data.child_cast_info[i].Cast(
+          source_child_vector, result_child_vector, count, child_parameters)) {
+      all_converted = false;
+    }
     // we flatten the child because we use FlatVector::SetNull below and we may
     // get non-flat from source/cast
     result_child_vector.Flatten();
@@ -130,7 +131,7 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
 
   FlatVector::SetSize(result, count_t(count));
   result.Verify();
-  return true;
+  return all_converted;
 }
 
 // Bind cast

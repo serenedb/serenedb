@@ -24,8 +24,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include <array>
-#include <chrono>
 #include <cstdint>
+#include <iresearch/common/time_point.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/timestamp_base.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -118,7 +118,7 @@ class MergeRegistry {
     MergeRegistry& _registry;
     MergeInfo _info;
     const irs::RunningMerge& _merge;
-    std::chrono::steady_clock::time_point _begin;
+    duckdb::TimePoint _begin;
     bool _listed = true;
   };
 

@@ -30,7 +30,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -82,12 +81,6 @@
 
 namespace sdb::search {
 namespace {
-
-uint64_t MillisSince(std::chrono::steady_clock::time_point begin) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-           std::chrono::steady_clock::now() - begin)
-    .count();
-}
 
 std::string MemoryRoot(duckdb::idx_t db_id, duckdb::idx_t id) {
   return duckdb::FileSystem::JoinPath(
@@ -824,7 +817,7 @@ void Store::StartTasks() {
 }
 
 ResultWithTime Store::CleanupUnsafe() {
-  const auto begin = std::chrono::steady_clock::now();
+  const auto begin = duckdb::TimePoint::Tick();
   if (_versions) {
     auto& transactions = catalog::Transactions::Get();
     const auto oldest = transactions.RefreshOldest();
@@ -842,7 +835,7 @@ ResultWithTime Store::CleanupUnsafe() {
   }
   auto result = RemoveReleased();
   SDB_PARK_ONCE_ON_FAILURE("search_cleanup_after_remove");
-  const auto time_ms = MillisSince(begin);
+  const auto time_ms = static_cast<uint64_t>(begin.ElapsedMillis());
   _maintenance.RecordCleanup(result, time_ms);
   return {std::move(result), time_ms};
 }
@@ -908,7 +901,7 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
     _field_options{std::move(field_options)},
     _progress{std::move(progress)},
     _workers{workers},
-    _begin{std::chrono::steady_clock::now()},
+    _begin{duckdb::TimePoint::Tick()},
     _merger{_store->_writes,
             _store->MergeOptions(_field_options.get(), /*to_disk=*/true)},
     _origin{origin} {
@@ -1030,7 +1023,7 @@ MergeOutcome Store::Merge::Commit() {
     _entry->Finish(end, output_docs, output_bytes, std::move(error));
   }
   outcome.status = std::move(_error);
-  outcome.time_ms = MillisSince(_begin);
+  outcome.time_ms = static_cast<uint64_t>(_begin.ElapsedMillis());
   store._maintenance.RecordCompaction(outcome.status, !outcome.merged,
                                       outcome.time_ms);
   if (outcome.merged) {

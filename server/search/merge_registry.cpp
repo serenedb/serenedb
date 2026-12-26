@@ -35,13 +35,6 @@ duckdb::timestamp_tz_t Now() {
   return duckdb::timestamp_tz_t{duckdb::Timestamp::GetCurrentTimestamp()};
 }
 
-uint64_t MillisSince(std::chrono::steady_clock::time_point begin) {
-  return static_cast<uint64_t>(
-    std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now() - begin)
-      .count());
-}
-
 size_t HistorySize() {
   return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
                           kSdbMergesHistorySizeSetting)
@@ -79,7 +72,7 @@ MergeRegistry::Entry::Entry(MergeRegistry& registry, MergeInfo info,
   : _registry{registry},
     _info{std::move(info)},
     _merge{merge},
-    _begin{std::chrono::steady_clock::now()} {
+    _begin{duckdb::TimePoint::Tick()} {
   _info.threads = static_cast<uint32_t>(merge.Threads());
   absl::MutexLock lock{&_registry._mutex};
   _registry._running.push_back(this);
@@ -101,7 +94,7 @@ void MergeRegistry::Entry::Finish(MergeEnd end, uint64_t output_docs,
     .end = end,
     .output_docs = output_docs,
     .output_bytes = output_bytes,
-    .total_ms = MillisSince(_begin),
+    .total_ms = static_cast<uint64_t>(_begin.ElapsedMillis()),
     .peak_memory = _merge.Status().peak_memory,
     .error = std::move(error),
   };
@@ -123,7 +116,7 @@ void MergeRegistry::Entry::Finish(MergeEnd end, uint64_t output_docs,
 RunningMergeRow MergeRegistry::Entry::Snapshot() const {
   return {
     .info = _info,
-    .elapsed_ms = MillisSince(_begin),
+    .elapsed_ms = static_cast<uint64_t>(_begin.ElapsedMillis()),
     .status = _merge.Status(),
   };
 }

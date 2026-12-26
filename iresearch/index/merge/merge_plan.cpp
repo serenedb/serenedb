@@ -25,9 +25,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iterator>
@@ -937,7 +937,7 @@ bool MergePlan::Plan() {
 }
 
 bool MergeUnitItem::Step() {
-  const auto begin = std::chrono::steady_clock::now();
+  const auto begin = duckdb::TimePoint::Tick();
   bool more = false;
   if (!_progress()) {
     _failed = true;
@@ -946,10 +946,7 @@ bool MergeUnitItem::Step() {
   } else {
     _failed = !_finish();
   }
-  _profile.Add(_step, static_cast<uint64_t>(
-                        std::chrono::duration_cast<std::chrono::nanoseconds>(
-                          std::chrono::steady_clock::now() - begin)
-                          .count()));
+  _profile.Add(_step, static_cast<uint64_t>(begin.ElapsedNanos()));
   return more;
 }
 

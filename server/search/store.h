@@ -28,9 +28,9 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <iresearch/common/constants.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -513,7 +513,7 @@ class Store::Merge final {
   std::shared_ptr<const irs::IndexFieldOptions> _field_options;
   irs::MergeProgress _progress;
   irs::Workers _workers;
-  std::chrono::steady_clock::time_point _begin;
+  duckdb::TimePoint _begin;
   std::shared_ptr<const StoreVersion> _cold;
   CompactionClaims::Claim _claim;
   std::vector<std::shared_ptr<const StoreEntry>> _entries;

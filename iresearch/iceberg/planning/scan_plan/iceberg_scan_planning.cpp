@@ -129,13 +129,15 @@ Value PartitionValue(const IcebergPartitionSpecField& field,
                      const rest_api_objects::PrimitiveTypeValue& value) {
   if (field.transform.Type() == IcebergTransformType::DAY &&
       value.date_type_value) {
-    return Value::INTEGER(
-      IcebergColumnDefinition::ParsePrimitiveValue(LogicalType::DATE, value)
-        .GetValue<date_t>()
-        .days);
+    return Value::INTEGER(IcebergColumnDefinition::ParsePrimitiveValue(
+                            LogicalType::DATE, value,
+                            field.GetPartitionSpecFieldName())
+                            .GetValue<date_t>()
+                            .days);
   }
   return IcebergColumnDefinition::ParsePrimitiveValue(
-    field.transform.GetSerializedType(type), value);
+    field.transform.GetSerializedType(type), value,
+    field.GetPartitionSpecFieldName());
 }
 
 PlannedFile FileOf(const ContentFile& planned,

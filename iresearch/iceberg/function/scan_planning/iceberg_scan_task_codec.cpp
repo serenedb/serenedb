@@ -3,7 +3,9 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <utility>
 
 namespace duckdb {
 
@@ -195,7 +197,8 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(const Value &input, const Inp
 		throw InvalidInputException("iceberg_scan_tasks record_count cannot be negative");
 	}
 	auto spec = ReadValue(input, bind, PARTITION_SPEC_ID);
-	if (!metadata.partition_specs.count(IntegerValue::Get(spec))) {
+	auto spec_entry = metadata.partition_specs.find(IntegerValue::Get(spec));
+	if (spec_entry == metadata.partition_specs.end()) {
 		throw InvalidInputException("iceberg_scan_tasks partition_spec_id is absent from the metadata");
 	}
 	auto first_row = ReadValue(input, bind, FIRST_ROW_ID, true);
@@ -213,12 +216,18 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(const Value &input, const Inp
 	auto constants = ReadValue(input, bind, PARTITION_CONSTANTS);
 	auto &values = StructValue::GetChildren(constants);
 	for (idx_t i = 0; i < values.size(); i++) {
-		auto type = IcebergPartitionConstants::GetType(bind.partition_ids[i], schema, metadata.GetSchemas());
+		auto id = bind.partition_ids[i];
+		auto type = IcebergPartitionConstants::GetType(id, schema, metadata.GetSchemas());
 		if (!type || *type != values[i].type()) {
 			throw InvalidInputException("iceberg_scan_tasks partition constant %d does not match the table schemas",
-			                            bind.partition_ids[i]);
+			                            id);
 		}
-		result.partition_constants.emplace(bind.partition_ids[i], values[i]);
+		auto partitions_by = [&](const IcebergPartitionSpecField &field) {
+			return field.transform == IcebergTransformType::IDENTITY && std::cmp_equal(field.source_id, id);
+		};
+		if (!values[i].IsNull() || absl::c_any_of(spec_entry->second.fields, partitions_by)) {
+			result.partition_constants.emplace(id, values[i]);
+		}
 	}
 	auto deletes = ReadValue(input, bind, DELETE_FILES);
 	irs::containers::ReserveMore(result.delete_files, ListValue::GetChildren(deletes).size());

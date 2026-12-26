@@ -54,8 +54,10 @@ irs::containers::NodeHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
 			continue;
 		}
 		for (auto &partition : partition_values) {
-			if (partition.field_id == field.partition_field_id && !partition.value.IsNull()) {
-				constants.emplace(item.first, IcebergValue::TransformPartitionValue(partition.value, *type));
+			if (partition.field_id == field.partition_field_id) {
+				constants.emplace(item.first, partition.value.IsNull()
+				                                  ? Value(*type)
+				                                  : IcebergValue::TransformPartitionValue(partition.value, *type));
 				break;
 			}
 		}

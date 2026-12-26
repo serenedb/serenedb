@@ -8,8 +8,6 @@
 
 namespace duckdb {
 
-struct IcebergTableMetadata;
-
 enum class IcebergSnapshotOperationType : uint8_t { APPEND, REPLACE, OVERWRITE, DELETE };
 
 std::string_view IcebergOperationName(IcebergSnapshotOperationType type);
@@ -17,17 +15,17 @@ std::string_view IcebergOperationName(IcebergSnapshotOperationType type);
 //! An Iceberg snapshot https://iceberg.apache.org/spec/#snapshots
 class IcebergSnapshot {
 public:
-	IcebergSnapshot(int32_t schema_id) : schema_id(schema_id) {
+	IcebergSnapshot(std::optional<int32_t> schema_id) : schema_id(schema_id) {
 	}
 	static int64_t NewSnapshotId();
-	static IcebergSnapshot ParseSnapshot(const rest_api_objects::Snapshot &snapshot, IcebergTableMetadata &metadata);
+	static IcebergSnapshot ParseSnapshot(const rest_api_objects::Snapshot &snapshot);
 	rest_api_objects::Snapshot ToRESTObject() const;
 
 public:
 	int32_t GetSchemaId() const;
 
 private:
-	int32_t schema_id;
+	std::optional<int32_t> schema_id;
 
 public:
 	//! Snapshot metadata

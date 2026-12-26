@@ -25,8 +25,7 @@ RandomEngine::RandomEngine(int64_t seed) {
 	}
 }
 
-RandomEngine::~RandomEngine() {
-}
+RandomEngine::~RandomEngine() = default;
 
 RandomState &RandomEngine::GetState() {
 	if (random_state) {

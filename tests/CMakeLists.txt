@@ -36,7 +36,13 @@ if(SDB_GTEST OR SDB_BENCH_MICRO)
 endif()
 
 if(SDB_GTEST)
-    add_library(serenedb-gtest-command OBJECT gtest_command.cpp re2_command.cpp)
+    add_library(
+        serenedb-gtest-command
+        OBJECT
+        gtest_command.cpp
+        re2_command.cpp
+        test_functions.cpp
+    )
     target_include_directories(
         serenedb-gtest-command
         PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

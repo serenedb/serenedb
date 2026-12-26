@@ -73,11 +73,6 @@ struct JSONCheckVisitor {
 	}
 };
 
-inline simdjson::error_code ValidateJSONValue(simdjson::ondemand::value &value) {
-	JSONCheckVisitor checker;
-	return value.visit(checker);
-}
-
 inline simdjson::error_code ReserveJSONParser(simdjson::ondemand::parser &parser, size_t len) {
 #if SIMDJSON_DEVELOPMENT_CHECKS
 	if (len > parser.capacity() || len > parser.max_depth()) {

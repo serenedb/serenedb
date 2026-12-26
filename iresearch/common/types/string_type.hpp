@@ -9,12 +9,10 @@
 #pragma once
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/char_traits_u8.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/types/hash.hpp"
 
@@ -24,6 +22,7 @@
 #include <array>
 #include <cstring>
 #include <algorithm>
+#include <limits>
 #include <string_view>
 
 namespace duckdb {
@@ -35,7 +34,7 @@ public:
 	static constexpr idx_t PREFIX_BYTES = 4 * sizeof(char);
 	static constexpr idx_t INLINE_BYTES = 12 * sizeof(char);
 	static constexpr idx_t HEADER_SIZE = sizeof(uint32_t) + PREFIX_BYTES;
-	static constexpr idx_t MAX_STRING_SIZE = NumericLimits<uint32_t>::Maximum();
+	static constexpr idx_t MAX_STRING_SIZE = std::numeric_limits<uint32_t>::max();
 	[[noreturn]] DUCKDB_API static void ThrowTooLarge(idx_t size);
 	static string_t Unsafe(std::string_view data) {
 		return string_t(data.data(), UnsafeNumericCast<uint32_t>(data.size()));
@@ -107,7 +106,7 @@ public:
 	}
 
 	uint32_t GetPrefixIntegerComparable() const {
-		return BSwapIfLE(Load<uint32_t>(const_data_ptr_cast(GetPrefix())));
+		return absl::big_endian::Load32(GetPrefix());
 	}
 
 	std::array<uint64_t, 2> GetInlinedWords() const {
@@ -216,13 +215,13 @@ public:
 			//	if the prefix is equal, the extra bytes are guaranteed to be /0 for the shorter one
 
 			if (a_prefix != b_prefix) {
-				return BSwapIfLE(a_prefix) > BSwapIfLE(b_prefix) ? 1 : -1;
+				return absl::big_endian::ToHost32(a_prefix) > absl::big_endian::ToHost32(b_prefix) ? 1 : -1;
 			}
 			if (min_length > PREFIX_LENGTH) {
 				const auto a_rest = Load<uint64_t>(const_data_ptr_cast(left.GetData()) + PREFIX_LENGTH);
 				const auto b_rest = Load<uint64_t>(const_data_ptr_cast(right.GetData()) + PREFIX_LENGTH);
 				if (a_rest != b_rest) {
-					return BSwapIfLE(a_rest) > BSwapIfLE(b_rest) ? 1 : -1;
+					return absl::big_endian::ToHost64(a_rest) > absl::big_endian::ToHost64(b_rest) ? 1 : -1;
 				}
 			}
 			if (min_length > INLINE_LENGTH) {
@@ -242,10 +241,6 @@ public:
 
 	bool operator==(const string_t &r) const {
 		return StringComparisonOperators::Equals(*this, r);
-	}
-
-	bool operator!=(const string_t &r) const {
-		return !(*this == r);
 	}
 
 	bool operator>(const string_t &r) const {

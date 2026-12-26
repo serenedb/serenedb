@@ -13,9 +13,13 @@ INSERT INTO test(val) VALUES (1), (2), (3);
 statement ok
 CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
 
-# serened, as PostgreSQL, accepts a view that reads itself, and reading it fails (sdb/duck/catalog/view/recursive_view.test)
-statement ok
+# serened refuses a view that would read itself (sdb/duck/catalog/view/recursive_view.test)
+statement error
 CREATE OR REPLACE VIEW foo AS (SELECT * FROM foo);
+----
+db error: ERROR: infinite recursion detected in rules for relation "foo"
+
+
 
 # more complex recursive view definition
 statement ok
@@ -24,8 +28,7 @@ CREATE OR REPLACE VIEW foo AS (SELECT * FROM test);
 statement ok
 CREATE OR REPLACE VIEW foo2 AS (SELECT * FROM foo);
 
-# serened names the scalar subquery's column ?column?, so the view would rename val: https://github.com/serenedb/serenedb/issues/3641
 statement error
 CREATE OR REPLACE VIEW foo AS (SELECT (SELECT * FROM foo2));
 ----
-db error: ERROR: cannot change name of view column "val" to "?column?"
+db error: ERROR: infinite recursion detected in rules for relation "foo"

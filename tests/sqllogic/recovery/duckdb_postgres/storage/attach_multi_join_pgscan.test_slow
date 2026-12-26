@@ -34,7 +34,7 @@ select * from test1 a left join test2 b on a.id = b.id left join test3 c on a.id
 ----
 
 statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s1', max_connections=2)
+ALTER SERVER s1 OPTIONS (ADD max_connections '2')
 
 query
 select * from test1 a left join test2 b on a.id = b.id left join test3 c on a.id = c.id;

@@ -2,13 +2,9 @@ control substitution on
 
 # A reshaping ALTER interleaved with the appends around it, across a crash.
 #
-# The rows of a serenedb table are a duckdb DataTable held by the table's own
-# entry, so a reshape of them is recorded in that database's WAL as the alter it
-# is -- between the appends that came before it and the ones that came after.
-# Replay has to take those three records in order: rebuild the rows at the shape
-# the create described, append the first batch into that shape, reshape, then
-# append the second. Getting any of it out of order loses rows, loses the column
-# or refuses to open the database.
+# The log has the rows of the first insert, the change of the table and the rows
+# of the second insert. The start has to take them in this order: out of order it
+# loses rows, loses the column or refuses to open the database.
 #
 # Nothing else covers this. The suites that alter a table do not crash, and the
 # ones that crash do not alter.

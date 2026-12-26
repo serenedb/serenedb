@@ -171,14 +171,14 @@ def registry():
     source = 'the files in server/pg/catalog/tables, table_functions and views'
     return {
       TABLE_DECLARATIONS: generated(source, [
-        f'extern SystemTable g{name};' for name in coded + functions]),
+        f'extern const SystemTable g{name};' for name in coded + functions]),
       VIEW_DECLARATIONS: generated(source, [
         f'extern const std::string_view {const};' for const, _, _ in views] +
         [f'extern const SystemView {const};' for const in sdb_views]),
       REGISTRY: generated(source, [
-        'constexpr SystemTable* kSystemTables[] = {'] +
+        'constexpr const SystemTable* kSystemTables[] = {'] +
         [f'  &g{name},' for name in coded] + ['};'] +
-        ['constexpr SystemTable* kSystemTableFunctions[] = {'] +
+        ['constexpr const SystemTable* kSystemTableFunctions[] = {'] +
         [f'  &g{name},' for name in functions] + ['};'] +
         ['const SystemViewSql kSystemViewSql[] = {'] +
         [f'  {{{cpp_str(schema)}, {cpp_str(name)}, {const}}},'

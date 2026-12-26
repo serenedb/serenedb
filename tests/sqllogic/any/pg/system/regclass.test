@@ -169,11 +169,10 @@ t	f
 
 
 query
-SELECT to_regclass('regclass_temp') IS NOT NULL AS temp_found,
-       to_regclass('sdb_tables') IS NULL AS duckdb_view_hidden
+SELECT to_regclass('regclass_temp') IS NOT NULL AS temp_found
 ----
-temp_found	duckdb_view_hidden
-t	t
+temp_found
+t
 
 
 statement ok

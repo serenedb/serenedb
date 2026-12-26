@@ -6,12 +6,6 @@ TOKENIZER = "tokenizer"
 SERVER = "server"
 DATABASE = "database"
 
-# Kinds that cannot carry a COMMENT ON token, verified: COMMENT ON TEXT SEARCH
-# DICTIONARY and COMMENT ON SERVER are both 42601, and pg_shdescription is empty.
-# Their identity is proven by oid instead, which the oracle checks per incarnation.
-# COMMENT ON DATABASE is 0A000, so a database has no token channel either.
-OID_IDENTITY_KINDS = frozenset({TOKENIZER, SERVER, DATABASE})
-
 
 class Op:
     __slots__ = ("kind", "statements", "creates", "drops", "scope", "token",

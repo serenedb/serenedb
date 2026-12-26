@@ -307,6 +307,7 @@ struct NamedText {
   ObjectMark reference;
   uint32_t node = 0;
   uint16_t call = 0;
+  bool cast = false;
 };
 
 struct RelationInText {
@@ -602,6 +603,12 @@ class Binder : public std::enable_shared_from_this<Binder> {
     optional_ptr<const ExpressionBinder> owner = nullptr, idx_t depth = 0);
   size_t CountTexts() const noexcept {
     return global_binder_state->named_texts.size();
+  }
+  void CastTextsAfter(size_t count) {
+    auto& texts = global_binder_state->named_texts;
+    for (auto i = count; i < texts.size(); ++i) {
+      texts[i].cast = true;
+    }
   }
   void ForgetTextsAfter(size_t count) {
     auto& texts = global_binder_state->named_texts;

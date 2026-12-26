@@ -86,6 +86,10 @@ sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
                           0, NameSet::Schemas, kBuiltinSchema});
 }
 
+const NamedText* UnlessCast(const NamedText* text) noexcept {
+  return text && !text->cast ? text : nullptr;
+}
+
 }  // namespace
 
 std::shared_ptr<Binder> Binder::CreateBinder(ClientContext& context,
@@ -625,7 +629,7 @@ const NamedText* Binder::KnownText(std::string_view text,
 
 const Object* Binder::FindNamed(NameSet set, std::string_view text,
                                 sdb::catalog::AclMode use) {
-  const auto* constant = KnownText(text);
+  const auto* constant = UnlessCast(KnownText(text));
   if (constant && constant->reference) {
     const auto& object = GetObject(
       set, QualifiedName::TryParse(text).value_or(QualifiedName{text}),
@@ -661,7 +665,7 @@ const Object& Binder::GetNamed(NameSet set, std::string_view text,
 std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
   std::string_view text, sdb::catalog::AclMode use, const NamedText* constant) {
   if (!constant) {
-    constant = KnownText(text);
+    constant = UnlessCast(KnownText(text));
   }
   if (constant && constant->reference) {
     const auto& [oid, builtin] = constant->reference;
@@ -720,7 +724,7 @@ void Binder::AllowLocation(std::string_view location) {
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
                                              std::unique_ptr<Expression> cast) {
-  const auto* constant = KnownText(text);
+  const auto* constant = UnlessCast(KnownText(text));
   if (!constant) {
     return cast;
   }

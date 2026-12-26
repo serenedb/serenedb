@@ -77,6 +77,11 @@ struct StoredSetting {
   uint64_t number = 0;
 };
 
+struct OwnSetting {
+  Value value{};
+  bool chosen = false;
+};
+
 struct SettingCallbackInfo {
   RuntimeConfig& config;
   const ConfigurationOption& option;

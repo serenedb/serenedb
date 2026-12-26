@@ -140,7 +140,7 @@ const sdb::catalog::RoleAccess& ClientContext::Role(
 }
 
 void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
-                                    const Value& previous) {
+                                    OwnSetting previous) {
   _session->SettingChanged();
 }
 
@@ -524,7 +524,7 @@ SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
   if (custom == config.custom_settings.end()) {
     return {};
   }
-  result = custom->second;
+  result = custom->second.value;
   return {SettingScope::LOCAL};
 }
 

@@ -70,7 +70,10 @@ void NoteChange(ClientContext& context, const ConfigurationOption& option,
   if (option.survives_rollback) {
     context.Session().SettingChanged();
   } else {
-    context.OnSettingChange(option.name, scope, OwnValue(context, option));
+    context.OnSettingChange(
+      option.name, scope,
+      {OwnValue(context, option),
+       context.config.user_settings.IsChosen(option.index)});
   }
 }
 
@@ -109,14 +112,15 @@ void Forget(ClientContext& context, const ConfigurationOption& option,
 }
 
 void Store(ClientContext& context, const ConfigurationOption& option,
-           SetScope scope, Value value, bool is_reset) {
+           SetScope scope, Value value, bool is_reset, bool chosen) {
   NoteChange(context, option, scope);
   RunCallback(context, option, scope, value, is_reset);
   Keep(context, option, scope, std::move(value));
+  context.config.user_settings.Choose(option.index, chosen);
 }
 
 void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
-                 const Value& value) {
+                 const Value& value, bool chosen) {
   if (!Settings::IsCustomName(name)) {
     Settings::ThrowUnrecognized(context, name);
   }
@@ -128,19 +132,20 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
   auto& settings = context.config.custom_settings;
   const auto previous = settings.find(name);
   context.OnSettingChange(
-    name, scope, previous == settings.end() ? Value{} : previous->second);
+    name, scope, previous == settings.end() ? OwnSetting{} : previous->second);
   settings.insert_or_assign(
-    name, Value{value.IsNull() ? std::string{} : value.ToString()});
+    name, OwnSetting{Value{value.IsNull() ? std::string{} : value.ToString()},
+                     chosen});
 }
 
 void ResetOption(ClientContext& context, const ConfigurationOption& option,
-                 SetScope scope, bool with_all = false) {
+                 SetScope scope) {
   if (scope == SetScope::GLOBAL) {
     Settings::CheckLock(context, option.name);
     irs::Runtime::Get().Config().ResetOption(option, &context);
     return;
   }
-  const auto& session = context.config;
+  auto& session = context.config;
   const bool is_set =
     LivesInSession(option) || session.user_settings.IsSet(option.index);
   const auto kept = session.session_defaults.find(option.index);
@@ -149,22 +154,25 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     has_default &&
     Value::NotDistinctFrom(OwnValue(context, option), kept->second);
   if (!is_set || (is_default && !option.set_callback)) {
-    if (!with_all && context.Session().InTransactionBlock()) {
+    if (context.Session().InTransactionBlock()) {
       NoteChange(context, option, scope);
     }
+    session.user_settings.Choose(option.index, false);
     return;
   }
   if (!is_default) {
     Settings::CheckLock(context, option.name);
   }
   if (has_default) {
-    Store(context, option, scope, kept->second, /*is_reset=*/true);
+    Store(context, option, scope, kept->second, /*is_reset=*/true,
+          /*chosen=*/false);
     return;
   }
   NoteChange(context, option, scope);
   auto value = option.initial.value;
   RunCallback(context, option, scope, value, /*is_reset=*/true);
   Forget(context, option, scope);
+  session.user_settings.Choose(option.index, false);
 }
 
 }  // namespace
@@ -318,7 +326,7 @@ void Settings::Change(ClientContext& context, std::string_view name,
                       const sdb::catalog::RoleAccess* check_as) {
   const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
-    StoreCustom(context, name, scope, value);
+    StoreCustom(context, name, scope, value, /*chosen=*/true);
     return;
   }
   scope = ScopeOf(*option, name, scope);
@@ -339,7 +347,8 @@ void Settings::Change(ClientContext& context, std::string_view name,
   if (scope == SetScope::GLOBAL) {
     irs::Runtime::Get().Config().SetOption(stored, input, &context);
   } else {
-    Store(context, stored, scope, std::move(input), /*is_reset=*/false);
+    Store(context, stored, scope, std::move(input), /*is_reset=*/false,
+          /*chosen=*/true);
   }
 }
 
@@ -347,24 +356,29 @@ void Settings::SetAgain(ClientContext& context, std::string_view name,
                         const Value& value) {
   const auto& option = *RuntimeConfig::GetOptionByName(name);
   CheckLock(context, option.name);
-  Store(context, option, SetScope::SESSION, value, /*is_reset=*/true);
+  Store(context, option, SetScope::SESSION, value, /*is_reset=*/true,
+        /*chosen=*/true);
 }
 
 void Settings::Reset(ClientContext& context, std::string_view name,
                      SetScope scope, const sdb::catalog::RoleAccess* check_as) {
   const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
-    const auto& session = context.config;
+    auto& session = context.config;
     const auto own = session.custom_settings.find(name);
     const auto kept = session.custom_defaults.find(name);
     const bool has_default = kept != session.custom_defaults.end();
     if (scope == SetScope::GLOBAL || !has_default ||
         own == session.custom_settings.end() ||
-        !Value::NotDistinctFrom(own->second, kept->second)) {
-      StoreCustom(context, name, scope, has_default ? kept->second : Value{});
-    } else if (context.Session().InTransactionBlock()) {
+        !Value::NotDistinctFrom(own->second.value, kept->second)) {
+      StoreCustom(context, name, scope, has_default ? kept->second : Value{},
+                  /*chosen=*/false);
+      return;
+    }
+    if (context.Session().InTransactionBlock()) {
       context.OnSettingChange(name, scope, own->second);
     }
+    own->second.chosen = false;
     return;
   }
   scope = ScopeOf(*option, name, scope);
@@ -386,20 +400,13 @@ void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
   for (const auto& option : RuntimeConfig::GetOptions()) {
     const bool skipped =
       option.no_reset_all && !(discard && option.access.session_identity);
-    if (!skipped && !option.to_stored &&
-        option.scope != SettingScopeTarget::GLOBAL_ONLY) {
-      ResetOption(context, option, scope, /*with_all=*/true);
+    if (!skipped && context.config.user_settings.IsChosen(option.index)) {
+      ResetOption(context, option, scope);
     }
   }
-  const auto& session = context.config;
   std::vector<std::string> names;
-  names.reserve(session.custom_settings.size());
-  for (const auto& [name, value] : session.custom_settings) {
-    const auto kept = session.custom_defaults.find(name);
-    const bool is_default = kept == session.custom_defaults.end()
-                              ? StringValue::Get(value).empty()
-                              : Value::NotDistinctFrom(value, kept->second);
-    if (!is_default) {
+  for (const auto& [name, own] : context.config.custom_settings) {
+    if (own.chosen) {
       names.push_back(name);
     }
   }
@@ -414,23 +421,29 @@ void Settings::KeepAsDefault(ClientContext& context, std::string_view name) {
     const auto& stored = StoredAs(*option);
     session.session_defaults.insert_or_assign(stored.index,
                                               OwnValue(context, stored));
+    session.user_settings.Choose(stored.index, false);
   } else if (const auto custom = session.custom_settings.find(name);
              custom != session.custom_settings.end()) {
-    session.custom_defaults.insert_or_assign(name, custom->second);
+    session.custom_defaults.insert_or_assign(name, custom->second.value);
+    custom->second.chosen = false;
   }
 }
 
 void Settings::Restore(ClientContext& context, std::string_view name,
-                       const Value& previous) {
+                       const OwnSetting& previous) {
+  const auto& [value, chosen] = previous;
   const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
     context.config.custom_settings.insert_or_assign(
-      name, previous.IsNull() ? Value{""} : previous);
-  } else if (previous.type().id() == LogicalTypeId::SQLNULL) {
+      name, OwnSetting{value.IsNull() ? Value{""} : value, chosen});
+    return;
+  }
+  if (value.type().id() == LogicalTypeId::SQLNULL) {
     Forget(context, *option, SetScope::SESSION);
   } else {
-    Keep(context, *option, SetScope::SESSION, previous);
+    Keep(context, *option, SetScope::SESSION, value);
   }
+  context.config.user_settings.Choose(option->index, chosen);
 }
 
 Value Settings::FormatDisplayValue(ClientContext& context, const Value& value) {

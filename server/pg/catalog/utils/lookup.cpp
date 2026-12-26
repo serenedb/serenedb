@@ -267,6 +267,7 @@ SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
   if (schema != _schema || &version != _version) {
     _schema = schema;
     _version = &version;
+    _known.clear();
     _unprefixed = true;
     version.ForEachStartingWith(schema, NameSet::Types, "_",
                                 [&](Oid) { _unprefixed = false; });
@@ -275,7 +276,7 @@ SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
   if (_unprefixed) {
     return SystemConcatText{{"_", name}};
   }
-  return catalog::ArrayTypeName(version, element);
+  return catalog::ArrayTypeName(version, element, _known);
 }
 
 catalog::ProgressValue ProgressOf(duckdb::ClientContext& context,

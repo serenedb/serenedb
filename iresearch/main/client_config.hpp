@@ -76,7 +76,7 @@ struct ClientConfig {
 
   LocalUserSettings user_settings;
   irs::containers::FlatHashMap<uint32_t, Value> session_defaults;
-  case_insensitive_map_t<Value> custom_settings;
+  case_insensitive_map_t<OwnSetting> custom_settings;
   case_insensitive_map_t<Value> custom_defaults;
   case_insensitive_map_t<Value> user_variables;
 };

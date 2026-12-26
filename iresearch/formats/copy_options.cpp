@@ -285,11 +285,17 @@ CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier 
 			ThrowInvalid("NULL requires a single string value");
 		}
 		const auto &value = values[0];
-		const bool in_list = value.type().id() == LogicalTypeId::LIST && !value.IsNull();
-		if (in_list && ListValue::GetChildren(value).size() != 1) {
+		if (value.IsNull() || value.type().id() != LogicalTypeId::LIST) {
+			return TextOption(CopyOptionId::NULL_STR, value.ToString());
+		}
+		if (csv && dialect.from) {
+			return TextOption(CopyOptionId::FOREIGN, key.GetIdentifierName());
+		}
+		const auto &texts = ListValue::GetChildren(value);
+		if (texts.size() != 1 || texts[0].IsNull()) {
 			ThrowInvalid("NULL requires a single string value");
 		}
-		return TextOption(CopyOptionId::NULL_STR, (in_list ? ListValue::GetChildren(value)[0] : value).ToString());
+		return TextOption(CopyOptionId::NULL_STR, texts[0].ToString());
 	}
 	if (key == "header") {
 		CsvOptionValue option;

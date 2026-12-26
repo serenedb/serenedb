@@ -269,7 +269,7 @@ If a query returns an unexpected day, hour or year, check the two settings:
 
 An `INTERVAL` is a length of time. Add it to a `DATE`, `TIMESTAMP`, `TIMESTAMPTZ` or `TIME`, or subtract it from one.
 
-An interval keeps three separate counts: months, days and microseconds. Write an amount and a unit, either as a keyword after a number or inside the text. Each unit is turned into the next smaller of the three counts: a year into 12 months, a week into 7 days, an hour into microseconds. An amount that is an expression goes in parentheses. The keyword form takes one unit, so `INTERVAL 1 MONTH 1 DAY` is a syntax error. Text can hold several units, as in `INTERVAL '1 month 1 day'`, or the form `hh:mm:ss`:
+An interval keeps three separate counts: months, days and microseconds. Write an amount and a unit, either as a keyword after a number or inside the text. Each unit is turned into the next smaller of the three counts: a year into 12 months, a week into 7 days, an hour into microseconds. An amount that is an expression goes in parentheses. The keyword form takes one unit, so `INTERVAL 1 MONTH 1 DAY` is a syntax error. Text can hold several units, as in `INTERVAL '1 month 1 day'`, a time as `hh:mm:ss`, and years and months as `1-2`. An `ago` at the end turns the sign around. The two forms of ISO 8601 work as well, as in `INTERVAL 'P1Y2M3DT4H5M6S'` and `INTERVAL 'P0001-02-03T04:05:06'`:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_001" />
 

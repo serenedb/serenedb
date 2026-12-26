@@ -12,6 +12,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
+#include <limits>
 #include <utility>
 
 #include "iresearch/common/clustered_aggregate.hpp"
@@ -441,6 +442,22 @@ struct SortedAggregateFunction {
   static void Finalize(Vector& states,
                        AggregateFinalizeInputData& finalize_input_data,
                        Vector& result, idx_t count, const idx_t offset) {
+    constexpr idx_t kMaxGroups = std::numeric_limits<uint16_t>::max();
+    if (count <= kMaxGroups) {
+      FinalizeGroups(states, finalize_input_data, result, count, offset);
+      return;
+    }
+    for (idx_t begin = 0; begin < count; begin += kMaxGroups) {
+      const auto groups = std::min(kMaxGroups, count - begin);
+      Vector group_states{states, begin, begin + groups};
+      FinalizeGroups(group_states, finalize_input_data, result, groups,
+                     offset + begin);
+    }
+  }
+
+  static void FinalizeGroups(Vector& states,
+                             AggregateFinalizeInputData& finalize_input_data,
+                             Vector& result, idx_t count, const idx_t offset) {
     auto& order_bind =
       downCast<SortedAggregateBindData>(*finalize_input_data.bind_data);
     auto& client = order_bind.context;

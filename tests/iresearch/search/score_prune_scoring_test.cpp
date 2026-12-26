@@ -122,7 +122,7 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
   // score column -- the shape `ColFilterChain::FilterScores` applies.
   const auto score_filter = ScoreBelow(reject_score);
 
-  duckdb::Connection con{irs::Runtime::Get().Db()};
+  duckdb::Connection con;
   duckdb::ClientContext& ctx = *con.context;
 
   auto& allocator = duckdb::Allocator::DefaultAllocator();
@@ -1296,7 +1296,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
       std::move(filter));
   }
   constexpr auto kAllRows = std::numeric_limits<irs::doc_id_t>::max();
-  duckdb::Connection con{irs::Runtime::Get().Db()};
+  duckdb::Connection con;
   for (const auto& [query, filter] : filters) {
     ASSERT_NE(nullptr, filter);
     auto distinct = FilteredRanking(reader, *filter, scorer, kAllRows, nullptr,

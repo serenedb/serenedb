@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import os
 import shutil
@@ -308,3 +309,75 @@ def test_a_cleartext_login_over_plain_tcp_is_refused(server, role):
     with _Wire(server, role) as wire:
         assert wire.error() == (
             "28000", "cleartext password authentication requires TLS")
+
+
+def _connect(server, user="postgres", **parameters):
+    return psycopg.connect(
+        host="127.0.0.1", port=server.port, user=user, password=PASSWORD,
+        dbname="postgres", autocommit=True, connect_timeout=10, **parameters)
+
+
+def test_a_warning_does_not_refuse_a_login(own_server):
+    role = "drv_pg_login_warned"
+    with _connect(own_server) as admin:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+        admin.execute(f"ALTER ROLE {role} SET statement_timeout = 'nan'")
+        admin.execute("SET logging_storage = 'memory'")
+        admin.execute("SET warnings_as_errors = true")
+        with pytest.raises(psycopg.Error,
+                           match="there is no transaction in progress"):
+            admin.execute("COMMIT")
+
+        with _connect(own_server, role, client_encoding="LATIN1") as conn:
+            assert conn.execute("SELECT 1").fetchone() == (1,)
+        logged = [message for message, in admin.execute(
+            "SELECT message FROM sdb_logs WHERE log_level = 'WARNING' "
+            "ORDER BY timestamp")]
+        assert len(logged) == 2, logged
+        assert "statement_timeout" in logged[0], logged
+        assert logged[1] == ('client_encoding "LATIN1" is not supported; '
+                             'using "UTF8"'), logged
+
+
+def test_a_login_passes_a_locked_configuration(own_server):
+    role = "drv_pg_login_locked"
+    connect = functools.partial(_connect, own_server)
+
+    def values(conn, *names):
+        return [conn.execute(f"SHOW {name}").fetchone()[0] for name in names]
+
+    with connect() as admin:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+        admin.execute(f"ALTER ROLE {role} SET extra_float_digits = 0")
+        admin.execute(f"ALTER ROLE {role} SET progress_bar_time = 100")
+        admin.execute(f"ALTER ROLE {role} SET login.note = 'stored'")
+        admin.execute("SET GLOBAL lock_configuration = true")
+
+    sent = ["statement_timeout", "application_name", "login.client"]
+    with connect(application_name="drv_locked",
+                 options="-c statement_timeout=5s -c login.client=sent") as conn:
+        assert values(conn, *sent) == ["5s", "drv_locked", "sent"]
+        for name in sent:
+            with pytest.raises(psycopg.Error, match="the configuration has been locked"):
+                conn.execute(f"SET {name} = '7'")
+        conn.execute("RESET statement_timeout")
+        conn.execute("RESET login.client")
+        conn.execute("DISCARD ALL")
+        assert values(conn, *sent) == ["5s", "drv_locked", "sent"]
+
+    with connect(role, application_name="drv_locked") as conn:
+        assert values(conn, "extra_float_digits", "progress_bar_time",
+                      "login.note") == ["0", "100", "stored"]
+    with pytest.raises(psycopg.OperationalError,
+                       match='permission denied to set parameter "enable_progress_bar_print"'):
+        connect(role, options="-c enable_progress_bar_print=true").close()
+    with pytest.raises(psycopg.OperationalError,
+                       match='parameter "lock_configuration" cannot be set locally'):
+        connect(options="-c lock_configuration=false").close()
+
+    result = subprocess.run(
+        ["psql", f"host=127.0.0.1 port={own_server.port} user=postgres "
+         "dbname=postgres", "-XAtc", "SHOW application_name"],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PGCONNECT_TIMEOUT": "10"})
+    assert (result.returncode, result.stdout.strip()) == (0, "psql"), result.stderr

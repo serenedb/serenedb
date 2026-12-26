@@ -77,6 +77,14 @@ Adding `BY POSITION` results in the same behavior:
 
 This will insert `5` into `b` and `42` into `a`.
 
+#### Fewer Values than Columns
+
+Without a column list, the values can be fewer than the columns of the table: the columns after the last value get their defaults. A [generated column](create-table.md#generated-columns) has its place in this order, and only `DEFAULT` can stand there. Values that have no `DEFAULT` in that place go to the other columns, in their order:
+
+<SqlLogicTest id="sql/statements/insert/fewer_values/example_031" />
+
+More values than columns, and a column list with more or fewer names than values, are errors.
+
 ### `INSERT INTO ... BY NAME`
 
 Using the `BY NAME` modifier, the names of the column list of the `SELECT` statement are matched against the column names of the table to determine the order that values should be inserted into the table. This allows inserting even in cases when the order of the columns in the table differs from the order of the values in the `SELECT` statement or certain columns are missing.
@@ -85,7 +93,7 @@ For example:
 
 <SqlLogicTest id="sql/statements/insert/by_name/example_011" />
 
-It's important to note that when using `INSERT INTO ... BY NAME`, the column names specified in the `SELECT` statement must match the column names in the table. If a column name is misspelled or does not exist in the table, an error will occur. Columns that are missing from the `SELECT` statement will be filled with the default value.
+It's important to note that when using `INSERT INTO ... BY NAME`, the column names specified in the `SELECT` statement must match the column names in the table, [in any letter case](../identifiers-and-keywords.md#columns-in-queries). If a column name is misspelled or does not exist in the table, an error will occur. Columns that are missing from the `SELECT` statement will be filled with the default value.
 
 `BY NAME` takes neither a column list, `VALUES` nor `DEFAULT VALUES`: each of these is an error.
 
@@ -144,7 +152,7 @@ Because we need a way to refer to both the **to-be-inserted** tuple and the **ex
 When the `EXCLUDED` qualifier is provided, the reference refers to the **to-be-inserted** tuple, otherwise, it refers to the **existing** tuple.
 This special qualifier can be used within the `WHERE` clauses and `SET` expressions of the `ON CONFLICT` clause.
 
-`EXCLUDED` has the types and the collations of the table's columns: a proposed value is cast to its column's type before the `SET` and `WHERE` expressions read it, so `EXCLUDED.v * 2` is `4` when `1.6` is proposed for an `INTEGER` column `v`, and `EXCLUDED.c = 'x'` is true when `'X'` is proposed for a `VARCHAR COLLATE NOCASE` column `c`.
+`EXCLUDED` is the whole row as it would be inserted: a column that the statement leaves out has its default, and generated columns have their values. It has the types and the collations of the table's columns: a proposed value is cast to its column's type before the `SET` and `WHERE` expressions read it, so `EXCLUDED.v * 2` is `4` when `1.6` is proposed for an `INTEGER` column `v`, and `EXCLUDED.c = 'x'` is true when `'X'` is proposed for a `VARCHAR COLLATE NOCASE` column `c`.
 
 <SqlLogicTest id="sql/statements/insert/do_update_clause/example_016" />
 
@@ -186,7 +194,7 @@ When multiple columns need to be part of the uniqueness constraint, use a single
 
 ### Defining a Conflict Target
 
-A conflict target may be provided as `ON CONFLICT (conflict_target)`. This is a group of columns that a unique index or a `PRIMARY KEY` or `UNIQUE` constraint is defined on. A conflict on another unique key of the table fails the statement. If the conflict target is omitted, every unique key of the table is targeted.
+A conflict target may be provided as `ON CONFLICT (conflict_target)`. This is a group of columns or expressions that a unique index or a `PRIMARY KEY` or `UNIQUE` constraint is defined on. A conflict on another unique key of the table fails the statement. If the conflict target is omitted, every unique key of the table is targeted.
 
 Specifying a conflict target is optional unless using a [`DO UPDATE`](#do-update-clause-upsert) and there are multiple unique/primary key constraints on the table.
 
@@ -203,6 +211,12 @@ The conflict target can also be backed by a `UNIQUE` constraint. Targeting the `
 When a conflict target is provided, you can further filter this with a `WHERE` clause, that should be met by all conflicts.
 
 <SqlLogicTest id="sql/statements/insert/conflict_target_where/example_026" />
+
+A unique index on an expression is named by that expression, such as `ON CONFLICT (lower(email))`, and a target can mix columns and expressions, in any order. A [partial unique index](create-index.md#partial-indexes) is named together with its predicate, in a `WHERE` directly after the target:
+
+<SqlLogicTest id="sql/statements/insert/conflict_target_partial/example_032" />
+
+The target finds every unique index on exactly its columns and expressions whose predicate is part of this condition: of a predicate `a AND b`, the condition has to contain both `a` and `b`, written the same way, and may contain more. Without the condition the target finds only constraints and indexes that hold for every row, and those are found with a condition too. A target that finds nothing fails with `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. A target needs the `SELECT` privilege on the columns that it reads. `ON CONFLICT ON CONSTRAINT` is not supported.
 
 ## `RETURNING` Clause
 

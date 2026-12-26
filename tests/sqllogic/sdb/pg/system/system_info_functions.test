@@ -22,7 +22,7 @@ duck	search
 
 
 query
-SELECT current_setting(name, true) IS NULL AS unset
+SELECT current_setting(name, true) = '' AS unset
 FROM (VALUES (1, 'azure_account_name'), (2, 'azure_account_name')) AS t(i, name) ORDER BY i;
 ----
 unset

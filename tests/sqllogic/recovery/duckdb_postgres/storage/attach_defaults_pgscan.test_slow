@@ -18,36 +18,36 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s1.test(i INTEGER DEFAULT 42, j INTEGER);
+CREATE OR REPLACE TABLE s1.public.test(i INTEGER DEFAULT 42, j INTEGER);
 
 statement ok
-INSERT INTO s1.test (i) VALUES (3)
+INSERT INTO s1.public.test (i) VALUES (3)
 
 statement ok
-INSERT INTO s1.test (j) VALUES (84)
+INSERT INTO s1.public.test (j) VALUES (84)
 
 query rowsort
-SELECT * FROM s1.test
+SELECT * FROM s1.public.test
 ----
 3	NULL
 42	84
 
 statement ok
-INSERT INTO s1.test (j, i) VALUES (1, 10)
+INSERT INTO s1.public.test (j, i) VALUES (1, 10)
 
 statement ok
-INSERT INTO s1.test (i, j) VALUES (100, 1000)
+INSERT INTO s1.public.test (i, j) VALUES (100, 1000)
 
 query rowsort
-SELECT * FROM s1.test
+SELECT * FROM s1.public.test
 ----
 10	1
 100	1000
 3	NULL
 42	84
 
-statement error does not have a column with name "zzz"
-INSERT INTO s1.test (zzz) VALUES (3)
+statement error column "zzz" of relation "test" does not exist
+INSERT INTO s1.public.test (zzz) VALUES (3)
 
-statement error Duplicate column name "j"
-INSERT INTO s1.test (j, j, j) VALUES (1, 2, 3)
+statement error column "j" specified more than once
+INSERT INTO s1.public.test (j, j, j) VALUES (1, 2, 3)

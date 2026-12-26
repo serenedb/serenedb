@@ -29,7 +29,7 @@ CREATE TABLE rlef_src AS SELECT
 
 
 statement ok
-CREATE TABLE fown.t AS SELECT * FROM rlef_src;
+CREATE TABLE fown.public.t AS SELECT * FROM rlef_src;
 
 
 statement ok
@@ -38,7 +38,7 @@ CHECKPOINT fown;
 
 # forcing took effect, so the packed layout is what is being read
 query
-SELECT count(*) > 0 AS owned_rle FROM pragma_storage_info('fown.t') WHERE compression='RLE';
+SELECT count(*) > 0 AS owned_rle FROM pragma_storage_info('fown.public.t') WHERE compression='RLE';
 ----
 owned_rle
 t
@@ -46,7 +46,7 @@ t
 
 # the packed layout agrees with the source, value for value
 query
-SELECT (SELECT bit_xor(hash(i32, i64, f64, i16_nulls)) FROM fown.t)
+SELECT (SELECT bit_xor(hash(i32, i64, f64, i16_nulls)) FROM fown.public.t)
          = (SELECT bit_xor(hash(i32, i64, f64, i16_nulls)) FROM rlef_src) AS owned_matches;
 ----
 owned_matches
@@ -57,7 +57,7 @@ t
 # When every run is a single value, RLE can only match a plain bitpack of the values while
 # fragmenting into far more segments, so it declines even under force_compression.
 statement ok
-CREATE TABLE fown.singleton AS SELECT (i * 100003 % 2000000000)::INTEGER AS v FROM range(300000) t(i);
+CREATE TABLE fown.public.singleton AS SELECT (i * 100003 % 2000000000)::INTEGER AS v FROM range(300000) t(i);
 
 
 statement ok
@@ -65,7 +65,7 @@ CHECKPOINT fown;
 
 
 query
-SELECT count(*) AS rle_segments FROM pragma_storage_info('fown.singleton') WHERE compression='RLE';
+SELECT count(*) AS rle_segments FROM pragma_storage_info('fown.public.singleton') WHERE compression='RLE';
 ----
 rle_segments
 0
@@ -91,10 +91,10 @@ SELECT 1;
 
 connection after_crash
 query
-SELECT (SELECT count(*) FROM fown.t) AS owned_n,
-       (SELECT bit_xor(hash(i32, i64, f64, i16_nulls)) FROM fown.t)
+SELECT (SELECT count(*) FROM fown.public.t) AS owned_n,
+       (SELECT bit_xor(hash(i32, i64, f64, i16_nulls)) FROM fown.public.t)
          = (SELECT bit_xor(hash(i32, i64, f64, i16_nulls)) FROM rlef_src) AS owned_matches,
-       (SELECT count(*) FROM fown.t WHERE i16_nulls IS NULL) AS owned_nulls;
+       (SELECT count(*) FROM fown.public.t WHERE i16_nulls IS NULL) AS owned_nulls;
 ----
 owned_n	owned_matches	owned_nulls
 200000	t	18200

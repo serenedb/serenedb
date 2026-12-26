@@ -301,7 +301,7 @@ class IndexUnderTest {
   ::tests::Reader Read() { return _dir.Read(); }
 
  private:
-  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       {}, DEFAULT_ROW_GROUP_SIZE, {},

@@ -1,0 +1,98 @@
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS cdss_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS cdss_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdss_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdss_dst_${__DATABASE__};
+
+
+statement ok
+USE cdss_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA cdss_s;
+
+
+statement ok
+CREATE FUNCTION cdss_s.cdss_pos(x INT) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT x > 0';
+
+
+statement ok
+CREATE TABLE cdss_s.cdss_w (id SERIAL, a INT CHECK (cdss_s.cdss_pos(a)));
+
+
+statement ok
+INSERT INTO cdss_s.cdss_w (a) VALUES (1);
+
+
+statement ok
+CREATE TYPE cdss_s.cdss_mood AS ENUM ('ok', 'bad');
+
+
+statement ok
+CREATE TABLE cdss_s.cdss_m (m TEXT CHECK (m::cdss_s.cdss_mood IS NOT NULL));
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cdss_src_${__DATABASE__} TO cdss_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdss_src_${__DATABASE__};
+
+
+statement ok
+USE cdss_dst_${__DATABASE__};
+
+
+statement ok
+INSERT INTO cdss_s.cdss_w (a) VALUES (2);
+
+
+statement ok
+INSERT INTO cdss_s.cdss_m VALUES ('ok');
+
+
+query
+SELECT m FROM cdss_s.cdss_m;
+----
+m
+ok
+
+
+statement error
+INSERT INTO cdss_s.cdss_w (a) VALUES (-1);
+----
+db error: ERROR: new row for relation "cdss_w" violates check constraint "cdss_w_a_check"
+DETAIL: Failing row contains (3, -1).
+
+
+query
+SELECT id, a FROM cdss_s.cdss_w ORDER BY a;
+----
+id	a
+1	1
+2	2
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdss_dst_${__DATABASE__};

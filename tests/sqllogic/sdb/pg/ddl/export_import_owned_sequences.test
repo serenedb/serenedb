@@ -109,25 +109,25 @@ query
 SELECT line
 FROM (
     SELECT unnest(string_split(content, chr(10))) AS line
-    FROM read_text('${__TEST_DIR__}/eios/schema.sql')
+    FROM read_text('${__TEST_DIR__}/eios/load.sql')
 )
 WHERE line LIKE '%OWNED BY%'
 ORDER BY 1;
 ----
 line
-ALTER SEQUENCE eios.serials_big_seq OWNED BY serials.big;
-ALTER SEQUENCE eios.serials_id_seq OWNED BY serials.id;
-ALTER SEQUENCE public.altered_owned OWNED BY owners.d;
-ALTER SEQUENCE public.created_owned OWNED BY owners.c;
-ALTER SEQUENCE public.drawn OWNED BY drawers.b;
+ALTER SEQUENCE eios.serials_big_seq OWNED BY eios.serials.big;
+ALTER SEQUENCE eios.serials_id_seq OWNED BY eios.serials.id;
+ALTER SEQUENCE public.altered_owned OWNED BY public.owners.d;
+ALTER SEQUENCE public.created_owned OWNED BY public.owners.c;
+ALTER SEQUENCE public.drawn OWNED BY public.drawers.b;
 
 
 query
 SELECT position('CREATE SEQUENCE public.free ' IN content) < position('CREATE VIEW eios.free_next ' IN content) AS view_after_sequence,
-       position('CREATE SEQUENCE public.released ' IN content) < position('released_next' IN content) AS macro_after_sequence
+       position('CREATE SEQUENCE public.released ' IN content) > position('released_next' IN content) AS macro_first
 FROM read_text('${__TEST_DIR__}/eios/schema.sql');
 ----
-view_after_sequence	macro_after_sequence
+view_after_sequence	macro_first
 t	t
 
 

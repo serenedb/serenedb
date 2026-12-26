@@ -58,7 +58,7 @@ They can be created using the `CREATE TEMP TABLE` or the `CREATE TEMPORARY TABLE
 
 Temporary tables reside in memory. Rows written when `memory_limit` leaves no room for them go to the directory that `temp_directory` names.
 
-A temporary table can have [inverted indexes](./create-index.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](./vacuum.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes come from the session's database, and dropping a dictionary that such an index uses makes queries on the index and changes to the table's rows fail until the index is dropped. Neither a temporary table nor its indexes can be placed in a [tablespace](./create-tablespace.md).
+A temporary table can have [inverted indexes](./create-index.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](./vacuum.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes can be temporary or not. When another session drops a dictionary that such an index uses, queries on the index and changes to the table's rows fail until the index is dropped. Neither a temporary table nor its indexes can be placed in a [tablespace](./create-tablespace.md).
 
 Create a temporary table from a CSV file (automatically detecting column names and types):
 
@@ -70,7 +70,7 @@ The `temp_directory` [setting](../../settings.md) names the directory for rows o
 
 ## `CREATE OR REPLACE`
 
-The `CREATE OR REPLACE` syntax allows a new table to be created or for an existing table to be overwritten by the new table. This is shorthand for dropping the existing table and then creating the new one.
+The `CREATE OR REPLACE` syntax allows a new table to be created or for an existing table to be overwritten by the new table. The rows, constraints, indexes and triggers of the existing table go, and the table has what the statement gives it. It keeps its owner and its grants, those on columns with the same name included. Views and functions that use the table keep working with the new one. When one of them doesn't fit the new columns, or a foreign key of another table references the table, the statement fails and changes nothing. A [macro](./create-macro.md#text-of-a-macro), and a function whose body is a string, are not checked: when they don't fit, their next call fails.
 
 Create a table with two integer columns (i and j) even if t1 already exists:
 
@@ -97,6 +97,8 @@ This syntax can be used in combination with the [CSV reader](../../../data/forma
 The CTAS construct also works with the `OR REPLACE` modifier, yielding `CREATE OR REPLACE TABLE ... AS` statements:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_015" />
+
+When the query gives several columns the same name, the first keeps it and the others get the lowest number that no other column has: the second `id` of `CREATE TABLE t AS SELECT * FROM a JOIN b ON a.id = b.id` becomes `id_1`. A name that stands twice in a list of columns, as in `CREATE TABLE t (a, a) AS ...`, is an error.
 
 ### Copying the Schema
 
@@ -177,6 +179,8 @@ A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the r
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_026" />
 
+The referenced table can be the table itself or a table in another schema of the same database. A temporary table references only temporary tables, and any other table only tables that aren't temporary.
+
 
 ### Limitations
 
@@ -197,6 +201,8 @@ Generated columns come in two varieties: `VIRTUAL` and `STORED`. The data of vir
 The data of stored generated columns is stored on disk and is computed every time the data of their dependencies change (through `INSERT`, `UPDATE`, `MERGE` or `COPY`).
 
 Both `VIRTUAL` and `STORED` are accepted; `VIRTUAL` is the default when the last field is left blank.
+
+A statement that names a generated column can only give it `DEFAULT`, in `INSERT`, `UPDATE` and `MERGE` alike. A statement that writes rows without naming their columns can [leave the generated ones out](insert.md#fewer-values-than-columns): `INSERT INTO t SELECT ...` needs no column for them, and `COPY t TO` and `COPY t FROM` neither write nor expect them.
 
 The simplest syntax for a generated column:
 
@@ -219,11 +225,17 @@ SereneDB follows PostgreSQL's generated-column behavior in most respects: `VIRTU
 Two expressions that PostgreSQL rejects are accepted by SereneDB:
 
 -   the expression may **reference other generated columns**, not just regular columns of the same row;
--   the expression is **not required to be immutable** — volatile functions such as `random()` are accepted.
+-   the expression of a `STORED` column is **not required to be immutable** — volatile functions such as `random()` are accepted.
 
 ## Functions in Column Expressions
 
-A user-defined function called in a `DEFAULT` value, a `CHECK` constraint or a generated column is looked up through the `search_path` of the statement that defines it, `CREATE TABLE` or `ALTER TABLE`. A function from a schema other than the table's own is kept with its schema: `CHECK (is_positive(v))` on a table in `public`, written while the function's schema `app` is on the `search_path`, is kept and shown as `CHECK (app.is_positive(v))`; a function from another database is kept with its database too, and so is a function of a nested schema, with its full schema path: `CHECK (n1.n2.is_positive(v))` is kept as `CHECK (<database>.n1.n2.is_positive(v))`. Writes, later `ALTER TABLE` statements of the table and a restart call that function whatever the session's `search_path` is. A built-in function or a function of the table's own schema stays the one the expression was written with: a temporary function or a function of a schema on the session's `search_path` with the same name doesn't replace it in writes, generated columns or indexes, and neither does a function with a built-in's name created later in the table's schema. A function of the table's schema named like a built-in is kept with its schema, since built-ins are looked up first. The `USING` expression of `ALTER COLUMN TYPE` and the `DEFAULT` of a field added to a struct column (`ADD COLUMN s.f ... DEFAULT ...`) are looked up the same way. A temporary function, such as one created with `CREATE TEMPORARY MACRO`, cannot be used in these expressions or in an index of a non-temporary table: the statement fails with `Cannot use temporary function "<name>" in a non-temporary relation`. A sequence named in `nextval`, `currval` or `setval`, also as `'<name>'::regclass`, is looked up the same way and kept with its schema when it isn't the one the table's schema holds: `DEFAULT nextval('ids')`, written while the sequence's schema `app` is on the `search_path`, is kept and shown as `nextval('app.ids')`. A temporary sequence can't be used in the expressions of a non-temporary table: the statement fails with `Cannot use temporary sequence "<name>" in a non-temporary relation`. A user-defined type named in such an expression, as in `DEFAULT 'a'::mood`, is not looked up through the `search_path`: it has to be in the table's schema or in `public`, or be written with its schema, as in `'a'::app.mood`; otherwise the statement fails with `Type with name mood does not exist!`. Column types are looked up through the `search_path` as usual.
+The names in a `DEFAULT` value, a `CHECK` constraint and a generated column are looked up once, through the `search_path` of the session that runs the `CREATE TABLE` or `ALTER TABLE`: user-defined functions, types such as the one in `DEFAULT 'a'::mood`, and the sequences named in `nextval`, `currval` or `setval`, also as `'<name>'::regclass`. The same holds for the `USING` expression of `ALTER COLUMN TYPE`, the `DEFAULT` of a field added to a struct column (`ADD COLUMN s.f ... DEFAULT ...`) and the expressions of an index.
+
+From then on the expression uses the objects that it found. Neither the `search_path` of a session that writes to the table nor its temporary objects matter, a function with the same name created later doesn't take the place of the one that was found, and a function, type or sequence that is renamed or moved to another schema is still the same one. The definition of the table shows each of them with its schema: `CHECK (is_positive(v))`, written while the function's schema `app` is on the `search_path`, is shown as `CHECK (app.is_positive(v))`, and `DEFAULT nextval('ids')` as `nextval('app.ids')`. An object of another database is shown with its database too.
+
+The expressions run in the table's database, as the role whose statement writes the row. `DEFAULT current_database()` gives the name of the table's database, also to a row that a session of another database writes, and `current_user` is the role that session uses, or the owner of the `SECURITY DEFINER` function that contains the statement. That role needs [`EXECUTE`](../../../operate/security/privileges.md#available-privileges) on the functions that the expressions call. A `USING` expression is not stored with the table and runs in the database of the session.
+
+A table that uses a temporary function, type or sequence can only be temporary. `CREATE TABLE` without a schema in the table's name makes it so, with the notice `table "<name>" will be a temporary table`. With a schema, and when an `ALTER TABLE` or `CREATE INDEX` brings the temporary object to a table that isn't temporary, the statement fails.
 
 ## Sort Keys
 

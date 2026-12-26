@@ -126,31 +126,36 @@ id	v
 statement error
 INSERT INTO clickclack_dashboards (v) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_dashboards.id
+db error: ERROR: null value in column "id" of relation "clickclack_dashboards" violates not-null constraint
+DETAIL: Failing row contains (null, after).
 
 
 statement error
 INSERT INTO clickclack_ingest_jobs (v) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_ingest_jobs.id
+db error: ERROR: null value in column "id" of relation "clickclack_ingest_jobs" violates not-null constraint
+DETAIL: Failing row contains (null, 42, after).
 
 
 statement error
 INSERT INTO clickclack_query_plans (v) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_query_plans.id
+db error: ERROR: null value in column "id" of relation "clickclack_query_plans" violates not-null constraint
+DETAIL: Failing row contains (null, after).
 
 
 statement error
 INSERT INTO clickclack_error_log (v) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_error_log.id
+db error: ERROR: null value in column "id" of relation "clickclack_error_log" violates not-null constraint
+DETAIL: Failing row contains (null, after).
 
 
 statement error
 INSERT INTO clickclack_audit (v) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_audit.id
+db error: ERROR: null value in column "id" of relation "clickclack_audit" violates not-null constraint
+DETAIL: Failing row contains (null, after).
 
 
 statement count 1

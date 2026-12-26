@@ -33,8 +33,6 @@
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
-
 namespace {
 
 using irs::analysis::Tokenizer;
@@ -148,7 +146,6 @@ class LockFreePool {
 };
 
 struct Pools {
-  duckdb::DuckDB db = tests::NewInstance();
   MutexPool<true> mutex;
   LockFreePool<true> lockfree;
   MutexPool<false> mutex_noacct;

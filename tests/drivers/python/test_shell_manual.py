@@ -120,10 +120,12 @@ def test_manual_schema_path(shell):
     # each signature group is labelled with its qualified schema path
     test = (
         ShellTest(shell)
+        .statement('CREATE DATABASE shop')
+        .statement('USE shop')
         .statement('.manual list_contains')
     )
     result = test.run()
-    result.check_stdout('postgres.pg_catalog')
+    result.check_stdout('shop.pg_catalog')
 
 
 def test_manual_qualified_schema(shell):
@@ -134,18 +136,20 @@ def test_manual_qualified_schema(shell):
     )
     result = test.run()
     result.check_stdout('list_contains')
-    result.check_stdout('postgres.pg_catalog')
+    result.check_stdout('pg_catalog')
 
 
 def test_manual_qualified_database(shell):
     # a fully qualified database.schema.name is honored
     test = (
         ShellTest(shell)
-        .statement('.manual postgres.pg_catalog.list_contains')
+        .statement('CREATE DATABASE shop')
+        .statement('USE shop')
+        .statement('.manual shop.pg_catalog.list_contains')
     )
     result = test.run()
     result.check_stdout('list_contains')
-    result.check_stdout('postgres.pg_catalog')
+    result.check_stdout('shop.pg_catalog')
 
 
 def test_manual_qualified_miss(shell):

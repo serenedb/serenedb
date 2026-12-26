@@ -201,6 +201,70 @@ calls
 
 
 statement ok
+CREATE SEQUENCE volatile_aggregates_view;
+
+
+statement ok
+CREATE VIEW volatile_aggregates_twice AS
+SELECT max(nextval('volatile_aggregates_view')) <> max(nextval('volatile_aggregates_view')) AS differ FROM generate_series(1, 3);
+
+
+query
+SELECT differ FROM volatile_aggregates_twice;
+----
+differ
+t
+
+
+query
+SELECT currval('volatile_aggregates_view') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE TABLE volatile_aggregates_t (g int, v int);
+
+
+statement ok
+INSERT INTO volatile_aggregates_t VALUES (1, 10), (1, 20), (2, 5);
+
+
+statement ok
+CREATE VIEW volatile_aggregates_rank AS
+SELECT g, sum(v + random() * 0) AS total, rank() OVER (ORDER BY sum(v + random() * 0)) AS place FROM volatile_aggregates_t GROUP BY g;
+
+
+statement ok
+ALTER TABLE volatile_aggregates_t RENAME COLUMN v TO amount;
+
+
+query
+SELECT g, total, place FROM volatile_aggregates_rank ORDER BY g;
+----
+g	total	place
+1	30	2
+2	5	1
+
+
+statement ok
+DROP VIEW volatile_aggregates_rank;
+
+
+statement ok
+DROP TABLE volatile_aggregates_t;
+
+
+statement ok
+DROP VIEW volatile_aggregates_twice;
+
+
+statement ok
+DROP SEQUENCE volatile_aggregates_view;
+
+
+statement ok
 DROP SEQUENCE volatile_aggregates_s;
 
 

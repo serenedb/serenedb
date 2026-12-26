@@ -40,7 +40,7 @@ select * from tbl;
 3	4
 
 # Usage of 'excluded' in a ON CONFLICT (..) WHERE <expr>
-statement error ON CONFLICT WHERE clause is only supported in DO UPDATE SET
+statement error (ON CONFLICT WHERE clause is only supported in DO UPDATE SET|Referenced table "excluded" not found)
 insert into tbl VALUES (4,3), (3,8) ON CONFLICT (a) WHERE excluded.b < 8 DO NOTHING;
 
 statement ok

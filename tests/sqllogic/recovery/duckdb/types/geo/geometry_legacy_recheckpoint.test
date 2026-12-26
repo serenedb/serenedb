@@ -9,7 +9,7 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.t1 AS SELECT i, ('POINT(' || i || ' ' || i || ')')::GEOMETRY AS geom FROM range(1000) tbl(i);
+CREATE TABLE db.public.t1 AS SELECT i, ('POINT(' || i || ' ' || i || ')')::GEOMETRY AS geom FROM range(1000) tbl(i);
 
 statement ok
 CHECKPOINT db;
@@ -17,13 +17,13 @@ CHECKPOINT db;
 # delete from another column's row group - the geometry column itself is unchanged,
 # but the row group has changes, forcing the unchanged legacy geometry column to be re-checkpointed
 statement ok
-DELETE FROM db.t1 WHERE i = 5;
+DELETE FROM db.public.t1 WHERE i = 5;
 
 statement ok
 CHECKPOINT db;
 
 query
-SELECT count(*), count(geom) FROM db.t1;
+SELECT count(*), count(geom) FROM db.public.t1;
 ----
 999	999
 
@@ -37,12 +37,12 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT count(*), count(geom) FROM db.t1;
+SELECT count(*), count(geom) FROM db.public.t1;
 ----
 999	999
 
 # serened sends a GEOMETRY to the client as hexadecimal WKB, as its docs on the type say
 query
-SELECT geom FROM db.t1 WHERE i = 4;
+SELECT geom FROM db.public.t1 WHERE i = 4;
 ----
 010100000000000000000010400000000000001040

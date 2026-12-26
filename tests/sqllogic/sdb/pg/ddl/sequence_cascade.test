@@ -97,7 +97,8 @@ INSERT INTO clickclack_dashboards_audit (id, payload) VALUES (100, 'explicit');
 statement error
 INSERT INTO clickclack_dashboards_audit (payload) VALUES ('would-have-been-default');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_dashboards_audit.id
+db error: ERROR: null value in column "id" of relation "clickclack_dashboards_audit" violates not-null constraint
+DETAIL: Failing row contains (null, would-have-been-default).
 
 
 statement ok
@@ -182,7 +183,8 @@ INSERT INTO iceberg_partitions (id, v) VALUES (500, 'explicit-iceberg_partitions
 statement error
 INSERT INTO iceberg_partitions (v) VALUES ('omitted');
 ----
-db error: ERROR: NOT NULL constraint failed: iceberg_partitions.id
+db error: ERROR: null value in column "id" of relation "iceberg_partitions" violates not-null constraint
+DETAIL: Failing row contains (null, omitted).
 
 
 statement count 1
@@ -192,7 +194,8 @@ INSERT INTO iceberg_audits (id, v) VALUES (501, 'explicit-iceberg_audits');
 statement error
 INSERT INTO iceberg_audits (v) VALUES ('omitted');
 ----
-db error: ERROR: NOT NULL constraint failed: iceberg_audits.id
+db error: ERROR: null value in column "id" of relation "iceberg_audits" violates not-null constraint
+DETAIL: Failing row contains (null, omitted).
 
 
 statement ok

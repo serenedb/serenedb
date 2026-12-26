@@ -10,7 +10,22 @@ query
 SELECT pg_get_indexdef('idrt_idx'::regclass) AS def;
 ----
 def
-CREATE INDEX idrt_idx ON public.idrt USING inverted (embedding hnsw (m='32', metric=cosine))
+CREATE INDEX idrt_idx ON public.idrt USING inverted (embedding hnsw (m = 32, metric = 'cosine'))
+
+
+statement ok
+DROP INDEX idrt_idx;
+
+
+statement ok
+CREATE INDEX idrt_idx ON public.idrt USING inverted (embedding hnsw (m = 32, metric = 'cosine'));
+
+
+query
+SELECT pg_get_indexdef('idrt_idx'::regclass) AS def;
+----
+def
+CREATE INDEX idrt_idx ON public.idrt USING inverted (embedding hnsw (m = 32, metric = 'cosine'))
 
 
 statement ok
@@ -25,16 +40,18 @@ query
 SELECT pg_get_indexdef('idrt_idx'::regclass) AS def;
 ----
 def
-CREATE INDEX idrt_idx ON public.idrt USING inverted (embedding hnsw (m='32', metric=cosine))
+CREATE INDEX idrt_idx ON public.idrt USING inverted (embedding hnsw (m = '32', metric = 'cosine'))
 
 
 statement error
 CREATE INDEX idrt_bad ON idrt USING inverted (embedding hnsw (metric = a.b));
 ----
-db error: ERROR: Opclass option must be a constant value
+db error: ERROR: invalid value for parameter "metric": "a.b"
+DETAIL: The value has to be a constant.
 
 
 statement error
 CREATE INDEX idrt_bad ON idrt USING inverted (embedding hnsw (metric = lower('L2')));
 ----
-db error: ERROR: Opclass option must be a constant value
+db error: ERROR: invalid value for parameter "metric": "lower('L2')"
+DETAIL: The value has to be a constant.

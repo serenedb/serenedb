@@ -22,12 +22,12 @@
 
 #include <initializer_list>
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/parser/peg/tokenizer/parser_tokenizer.hpp>
 #include <iresearch/parser/peg/transformer/peg_transformer.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/parser/token_iterator.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -135,9 +135,8 @@ struct Match {
     : tokens{Tokenize(tokenized_by, sql)},
       iterator{tokens, tokenized_by.GetTokenizer().literal_table} {
     duckdb::idx_t max_token_index = 0;
-    result = duckdb::MatchStatement(
-      grammar.GetMatchProgram(), iterator, allocator,
-      duckdb::IdentifierCaseMode::PRESERVE_CASE, max_token_index);
+    result = duckdb::MatchStatement(grammar.GetMatchProgram(), iterator,
+                                    allocator, max_token_index);
   }
 
   std::string Tree() const { return result ? result->ToString() : ""; }
@@ -406,11 +405,15 @@ TEST(PegGrammarTest, SkippedLevelsReturnTheirOnlyChild) {
   }
   const auto every_level = CompiledGrammar::Compile(grammar);
   const auto parse = [](const CompiledGrammar& grammar, std::string_view sql) {
-    auto options = duckdb::ParserOptions::Builtin();
-    options.grammar = &grammar;
-    duckdb::Parser parser{options};
-    parser.ParseQuery(sql);
-    return parser.statements[0]->ToString();
+    const duckdb::ParserOptions options;
+    Match match{grammar, sql};
+    duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
+    return transformer
+      .Transform<std::unique_ptr<duckdb::SQLStatement>>(
+        irs::utils::downCast<ListParseResult>(*match.result)
+          .Child<duckdb::OptionalParseResult>(0)
+          .GetResult())
+      ->ToString();
   };
   for (const std::string_view sql :
        {"SELECT 1, a, t.b, f(c), 'd', (SELECT 2), [3], {'k': 4} FROM t",
@@ -445,29 +448,6 @@ TEST(PegGrammarTest, TreePrintsASharedResultOnce) {
 )");
 }
 
-TEST(PegGrammarTest, PassthroughTakesAnyStatement) {
-  const auto& passthrough = CompiledGrammar::Passthrough();
-  EXPECT_TRUE(Accepts(passthrough, "x"));
-  EXPECT_TRUE(Accepts(passthrough, "FROM . WHERE ((; DISCONNECT; 1 + 'a';;"));
-  Match match{passthrough, "SELECT a.b; DISCONNECT", CompiledGrammar::Base()};
-  EXPECT_EQ(match.iterator.Position(), 5);
-  EXPECT_EQ(match.Tree(),
-            R"(└─ LIST (TopLevelStatement) [2 children]
-   ├─ LIST (Statement) [1 children]
-   │  └─ [CHOICE (idx: 1)] ->
-   │     └─ LIST (PassthroughStatement) [1 children]
-   │        └─ REPEAT [4 children]
-   │           ├─ TOKEN (PassthroughToken): SELECT
-   │           ├─ TOKEN (PassthroughToken): a
-   │           ├─ TOKEN (PassthroughToken): .
-   │           └─ TOKEN (PassthroughToken): b
-   └─ LIST [1 children]
-      └─ [CHOICE (idx: 0)] ->
-         └─ REPEAT [1 children]
-            └─ KEYWORD: ";"
-)");
-}
-
 TEST(PegGrammarTest, TokensOfAnotherGrammarAreLookedUpAgain) {
   const auto grammar = CompileWith("ListenStatement <- 'LISTEN' 'NEWWORD'");
   const std::string_view sql = "LISTEN NEWWORD";
@@ -480,13 +460,13 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
   constexpr std::string_view kRules =
     "TopLevelStatement <- Words EndOfInput\n"
     "Words <- Identifier Identifier\n";
-  const auto options = duckdb::ParserOptions::Builtin();
+  const duckdb::ParserOptions options;
   const auto error = [&]<typename T>(const CompiledGrammar& grammar) {
     Match match{grammar, "a b"};
     duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
     return ErrorOf([&] {
       transformer.Transform<T>(
-        match.result->Cast<ListParseResult>().GetChild(0));
+        irs::utils::downCast<ListParseResult>(*match.result).GetChild(0));
     });
   };
 
@@ -495,11 +475,12 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
             "No transform is registered for rule 'Words'");
   Match match{without_transform, "a b"};
   duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
-  EXPECT_EQ(ErrorOf([&] {
-              transformer.Transform<bool>(
-                match.result->Cast<ListParseResult>().GetChild(1));
-            }),
-            "No transform is registered for rule ''");
+  EXPECT_EQ(
+    ErrorOf([&] {
+      transformer.Transform<bool>(
+        irs::utils::downCast<ListParseResult>(*match.result).GetChild(1));
+    }),
+    "No transform is registered for rule ''");
 
   auto grammar = SmallGrammar(kRules);
   grammar.SetTransform(
@@ -518,12 +499,12 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
 
 TEST(PegGrammarTest, ResultsAndTokensAreCheckedForTheirBounds) {
   Match match{CompiledGrammar::Base(), "SELECT 1"};
-  auto& statement = match.result->Cast<ListParseResult>();
+  auto& statement = irs::utils::downCast<ListParseResult>(*match.result);
   EXPECT_EQ(ErrorOf([&] { statement.GetChild(2); }),
             "Child index out of bounds");
   EXPECT_EQ(ErrorOf([&] { statement.Child<ListParseResult>(0); }),
-            "Failed to cast parse result of type OPTIONAL to type LIST for "
-            "rule Statement");
+            "Failed to cast duckdb::ParseResult to "
+            "duckdb::ParseResultList<(duckdb::ParseResultType)0>");
   EXPECT_EQ(ErrorOf([&] { match.iterator.GetToken(3); }),
             "Token index 3 is out of range (size 3)");
   EXPECT_EQ(ErrorOf([&] { match.iterator.SetPosition(4); }),

@@ -6,8 +6,11 @@ add_library_unity(
   error.cpp
   getvariable.cpp
   invoke.cpp
-  nullif.cpp)
+  nullif.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_generic_main>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_generic_main>
+    PARENT_SCOPE
+)

@@ -36,7 +36,7 @@ USE ${__DATABASE__}
 statement error
 ALTER TABLE test ADD PRIMARY KEY (i)
 ----
-<REGEX>:.*table "test" can have only one primary key.*
+db error: ERROR: multiple primary keys for table "test" are not allowed
 
 
 # serened words the key violation as PostgreSQL does

@@ -1,36 +1,20 @@
 statement ok
 CREATE DOMAIN d_as AS int4;
 
-skipif serenedb
 query
 SELECT pg_typeof(1::d_as);
 ----
 pg_typeof
 d_as
 
-onlyif serenedb
-query
-SELECT pg_typeof(1::d_as);
-----
-pg_typeof
-integer
-
 statement ok
 CREATE DOMAIN d_noas int4;
 
-skipif serenedb
 query
 SELECT pg_typeof(1::d_noas);
 ----
 pg_typeof
 d_noas
-
-onlyif serenedb
-query
-SELECT pg_typeof(1::d_noas);
-----
-pg_typeof
-integer
 
 # A domain over another domain.
 
@@ -45,6 +29,55 @@ SELECT format_type(typbasetype, typtypmod) FROM pg_type WHERE typname = 'd_over'
 ----
 format_type
 d_base
+
+# A value of a domain is written as its base type is.
+
+statement ok
+CREATE DOMAIN d_address AS inet;
+
+query
+SELECT '127.0.0.1'::d_address AS address;
+----
+address
+127.0.0.1
+
+# The client of these tests can't decode an array of a domain that PostgreSQL sends with the oid of the domain's array.
+
+onlyif serenedb
+query
+SELECT ARRAY['10.0.0.1'::d_address] AS addresses;
+----
+addresses
+{10.0.0.1}
+
+statement ok
+CREATE DOMAIN d_document AS json;
+
+query
+SELECT to_json('[1]'::d_document)::text AS document, to_json('127.0.0.1'::d_address)::text AS address, to_json(ARRAY['10.0.0.1'::d_address])::text AS addresses;
+----
+document	address	addresses
+[1]	"127.0.0.1"	["10.0.0.1"]
+
+query
+SELECT a FROM (VALUES ('10.0.0.10'::d_address), ('9.0.0.1'), ('10.0.0.9')) v(a) ORDER BY a;
+----
+a
+9.0.0.1
+10.0.0.9
+10.0.0.10
+
+statement ok
+CREATE DOMAIN d_span AS int4range;
+
+statement ok
+CREATE DOMAIN d_place AS point;
+
+query
+SELECT '[1,5)'::d_span AS span, lower('[1,5)'::d_span) AS lower, '(1,2)'::d_place AS place, '(1,2)'::d_place <-> '(4,6)'::point AS distance, host('127.0.0.1'::d_address) AS host;
+----
+span	lower	place	distance	host
+[1,5)	1	(1,2)	5	127.0.0.1
 
 # A domain over a type that does not exist is rejected.
 

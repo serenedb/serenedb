@@ -29,7 +29,6 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -200,13 +199,17 @@ void PipelineTokenizer::ChainSink::Consume(TokenBatch& batch, DocRuns runs) {
 
 void PipelineTokenizer::ChainSink::PassThrough(TokenBatch& batch, DocRuns runs,
                                                const uint64_t* valid) {
-  if (!valid) {
+  const bool splits_row =
+    runs.tail_open || (runs.size() != 0 && runs[0].doc == _open_doc);
+  const bool moves_positions =
+    splits_row && !_in_dense && _out_layout != TokenLayout::Terms;
+  if (!valid && !moves_positions) {
     _through->Consume(batch, runs);
     return;
   }
   ResolveValues(
     [&](auto layout_tag, auto explicit_pos) IRS_FORCE_INLINE {
-      Compact<layout_tag(), explicit_pos()>(batch, runs, valid);
+      Compact<layout_tag(), explicit_pos()>(batch, runs, _valid);
     },
     _out_layout, !_in_dense);
   _through->Consume(batch, {{_cruns.get(), runs.size()}, runs.tail_open});
@@ -531,7 +534,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
   }
   auto& input = _chain == 0 ? sink : _head->writer;
   auto* const input_rejects = input.BindRejects(sink.Rejects());
-  Finally unbind = [&]() noexcept { input.BindRejects(input_rejects); };
+  absl::Cleanup unbind = [&] { input.BindRejects(input_rejects); };
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   ctx.traits = ComputeBlockTraits(fmt, count, data, _wanted_traits, ctx.traits);
@@ -540,7 +543,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
   }
   _head->SetAscii(ctx.traits.ascii || _split_mixed_blocks);
   TokenConsumer* prev = nullptr;
-  Finally restore = [&]() noexcept {
+  absl::Cleanup restore = [&] {
     if (!prev) {
       return;
     }

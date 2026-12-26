@@ -1,6 +1,5 @@
-# Vedernikoff function-cascade scenarios. SDB-specific function syntax
-# (CREATE FUNCTION name(args) AS expr) -- not valid in upstream PG, so this
-# test lives in sdb/.
+# Vedernikoff function-cascade scenarios. SDB-specific: a macro
+# (CREATE FUNCTION name(args) AS expr) is what the others depend on.
 
 # --- 1. Deep call chain ----------------------------------------------------
 
@@ -9,19 +8,19 @@ CREATE FUNCTION vedernikoff_step1(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step2(x INT) AS vedernikoff_step1(x) * 2;
+CREATE FUNCTION vedernikoff_step2(x INT) RETURNS int RETURN vedernikoff_step1(x) * 2;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step3(x INT) AS vedernikoff_step2(x) - 3;
+CREATE FUNCTION vedernikoff_step3(x INT) RETURNS int RETURN vedernikoff_step2(x) - 3;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step4(x INT) AS vedernikoff_step3(x) + 7;
+CREATE FUNCTION vedernikoff_step4(x INT) RETURNS int RETURN vedernikoff_step3(x) + 7;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step5(x INT) AS vedernikoff_step4(x) * 10;
+CREATE FUNCTION vedernikoff_step5(x INT) RETURNS int RETURN vedernikoff_step4(x) * 10;
 
 
 query
@@ -91,19 +90,19 @@ CREATE FUNCTION vedernikoff_step1(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step2(x INT) AS vedernikoff_step1(x) * 2;
+CREATE FUNCTION vedernikoff_step2(x INT) RETURNS int RETURN vedernikoff_step1(x) * 2;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step3(x INT) AS vedernikoff_step2(x) - 3;
+CREATE FUNCTION vedernikoff_step3(x INT) RETURNS int RETURN vedernikoff_step2(x) - 3;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step4(x INT) AS vedernikoff_step3(x) + 7;
+CREATE FUNCTION vedernikoff_step4(x INT) RETURNS int RETURN vedernikoff_step3(x) + 7;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_step5(x INT) AS vedernikoff_step4(x) * 10;
+CREATE FUNCTION vedernikoff_step5(x INT) RETURNS int RETURN vedernikoff_step4(x) * 10;
 
 
 statement ok
@@ -125,8 +124,8 @@ CREATE SEQUENCE vedernikoff_iceberg_snap_seq;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_iceberg_next_snap()
-  AS nextval('vedernikoff_iceberg_snap_seq');
+CREATE FUNCTION vedernikoff_iceberg_next_snap() RETURNS bigint
+  RETURN nextval('vedernikoff_iceberg_snap_seq');
 
 
 query
@@ -160,8 +159,8 @@ CREATE SEQUENCE vedernikoff_solid_partition_seq;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_solid_next_partition()
-  AS nextval('vedernikoff_solid_partition_seq');
+CREATE FUNCTION vedernikoff_solid_next_partition() RETURNS bigint
+  RETURN nextval('vedernikoff_solid_partition_seq');
 
 
 statement ok
@@ -371,19 +370,22 @@ CREATE TABLE vedernikoff_iceberg_t_charlie (
 statement error
 INSERT INTO vedernikoff_iceberg_t_alpha VALUES (500);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_alpha" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_alpha" violates check constraint "ck_a"
+DETAIL: Failing row contains (500).
 
 
 statement error
 INSERT INTO vedernikoff_iceberg_t_bravo VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_bravo" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_bravo" violates check constraint "ck_b"
+DETAIL: Failing row contains (-1).
 
 
 statement error
 INSERT INTO vedernikoff_iceberg_t_charlie VALUES (10000);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_charlie" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_charlie" violates check constraint "ck_c"
+DETAIL: Failing row contains (10000).
 
 
 statement error
@@ -500,11 +502,11 @@ CREATE FUNCTION vedernikoff_solid_root_fn() AS 42;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_solid_mid_fn() AS vedernikoff_solid_root_fn() * 2;
+CREATE FUNCTION vedernikoff_solid_mid_fn() RETURNS int RETURN vedernikoff_solid_root_fn() * 2;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_solid_top_fn() AS vedernikoff_solid_mid_fn() - 7;
+CREATE FUNCTION vedernikoff_solid_top_fn() RETURNS int RETURN vedernikoff_solid_mid_fn() - 7;
 
 
 statement ok
@@ -593,7 +595,7 @@ CREATE FUNCTION vedernikoff_ml_base(x INT) AS x + 1;
 
 
 statement ok
-CREATE FUNCTION vedernikoff_ml_mid(x INT) AS vedernikoff_ml_base(x) * 2;
+CREATE FUNCTION vedernikoff_ml_mid(x INT) RETURNS int RETURN vedernikoff_ml_base(x) * 2;
 
 
 statement ok

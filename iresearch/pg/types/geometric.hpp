@@ -36,14 +36,6 @@
 
 namespace irs::pg {
 
-inline constexpr std::string_view kPointAlias = "point";
-inline constexpr std::string_view kLineAlias = "line";
-inline constexpr std::string_view kLsegAlias = "lseg";
-inline constexpr std::string_view kBoxAlias = "box";
-inline constexpr std::string_view kPathAlias = "path";
-inline constexpr std::string_view kPolygonAlias = "polygon";
-inline constexpr std::string_view kCircleAlias = "circle";
-
 enum class Geometric : uint8_t {
   Point,
   Line,

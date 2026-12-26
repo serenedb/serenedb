@@ -29,10 +29,10 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/entry/inverted_index.h"
-#include "connector/optimizer/plan_index.h"
-#include "connector/scan/scan_bind.h"
+#include "connector/optimizer/plan_index.hpp"
+#include "connector/scan/scan_bind.hpp"
 #include "connector/search_filter_builder.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::optimizer {
 
@@ -46,8 +46,8 @@ bool TryClaimIResearchConjunct(
   duckdb::ClientContext& context, connector::FilterScorers* scorers = nullptr);
 
 inline connector::SearchColumnInfo MakeSearchColumnInfo(
-  irs::field_id field, const catalog::InvertedIndexField* info,
-  duckdb::LogicalType type, catalog::ColumnTokenizer tokenizer) {
+  irs::field_id field, const search::FormField* info, duckdb::LogicalType type,
+  search::ColumnTokenizer tokenizer) {
   const bool json_leaves = info && info->HasJsonLeafFields();
   return {
     .field_id = field,

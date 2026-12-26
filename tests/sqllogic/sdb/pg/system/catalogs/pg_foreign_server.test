@@ -19,7 +19,7 @@ srvname
 statement error
 CREATE SERVER chopa_srv_meat FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', database 'chopa_db');
 ----
-db error: ERROR: Unable to connect to Postgres<slt:ignore>
+db error: ERROR: could not connect to server "chopa_srv_meat": connection to server at "127.0.0.1", port 1 failed: Connection refused<slt:ignore>
 
 
 query

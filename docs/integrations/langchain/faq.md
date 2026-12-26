@@ -20,7 +20,7 @@ Questions that come up when working with the integration, each with the cause an
 | Adding a document replaced an existing one | [Writes are upserts on the id column](#upsert) |
 | `add_texts(ids=...)` fails on the id column | [Declare the id column as `VARCHAR`](#ids) |
 | Search is slow even though the index exists | [Build the index for the store's distance strategy](#index-routing) |
-| Searches fail with `Table with name ...langchainvectorindex does not exist!` | [Create the store again after its index was dropped](./indexes.md#one-index) |
+| Searches fail with `relation "...langchainvectorindex" does not exist` | [Create the store again after its index was dropped](./indexes.md#one-index) |
 | Searches fail with `IVFQueryOptions tunes IVF indexes, but ...` | [Pass the query options for the index type](./indexes.md#options-mismatch) |
 | `reindex()` raises `NotImplementedError` | [Drop and re-apply the index instead](#reindex) |
 | A metadata filter is not using the index | [Pass `metadata_index` in both places](#metadata-index-config) |

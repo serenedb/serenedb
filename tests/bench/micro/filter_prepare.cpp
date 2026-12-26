@@ -27,12 +27,9 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/common/allocator.hpp>
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
@@ -190,10 +187,7 @@ void FilterPrepareFixture::BuildIndex(size_t num_segments) {
   }
   std::filesystem::remove_all(_dir_path);
   std::filesystem::create_directories(_dir_path);
-  auto* db = &irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
-  const auto root = _dir_path.string();
-  tests::IndexDir dir{*db, fs, root};
+  tests::IndexDir dir{_dir_path.string()};
 
   tests::IndexOptions writer_opts;
   writer_opts.fields =

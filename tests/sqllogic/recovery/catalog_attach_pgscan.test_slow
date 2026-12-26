@@ -1,9 +1,8 @@
 control substitution on
 
-# ATTACHed databases are ephemeral and must NOT survive a serened restart --
-# their config lives only in the running duckdb instance. Other recovery
-# tests (catalog_database.test etc.) cover the opposite: catalog state that
-# DOES survive restart.
+# An ATTACHed database belongs to its session and must NOT survive a serened
+# restart. Other recovery tests (catalog_database.test etc.) cover the opposite:
+# catalog state that DOES survive restart.
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS db121 (TYPE postgres);

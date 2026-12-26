@@ -57,46 +57,39 @@ CREATE TEMPORARY MACRO body() AS (E'# Real Heading\n\nBody [real](http://r) and 
 # ---- body() is the control: these compare against a reference rather than
 # ---- against a hardcoded number that could drift with the fixture.
 
-# the temporary macros are named with temp: serened, as PostgreSQL, finds a temporary function only by a qualified name
 query
-SELECT len(md_extract_links(temp.fm())) = len(md_extract_links(temp.body()));
+SELECT len(md_extract_links(fm())) = len(md_extract_links(body()));
 ----
 t
 
-# as above
 query
-SELECT len(md_extract_images(temp.fm())) = len(md_extract_images(temp.body()));
+SELECT len(md_extract_images(fm())) = len(md_extract_images(body()));
 ----
 t
 
-# as above
 query
-SELECT len(md_extract_wikilinks(temp.fm())) = len(md_extract_wikilinks(temp.body()));
+SELECT len(md_extract_wikilinks(fm())) = len(md_extract_wikilinks(body()));
 ----
 t
 
-# as above
 query
-SELECT len(md_extract_tags(temp.fm())) = len(md_extract_tags(temp.body()));
+SELECT len(md_extract_tags(fm())) = len(md_extract_tags(body()));
 ----
 t
 
-# as above
 query
-SELECT len(md_extract_code_blocks(temp.fm())) = len(md_extract_code_blocks(temp.body()));
+SELECT len(md_extract_code_blocks(fm())) = len(md_extract_code_blocks(body()));
 ----
 t
 
-# as above
 query
-SELECT len(md_extract_table_rows(temp.fm())) = len(md_extract_table_rows(temp.body()));
+SELECT len(md_extract_table_rows(fm())) = len(md_extract_table_rows(body()));
 ----
 t
 
-# as above
 query
-SELECT (md_stats(temp.fm())).word_count = (md_stats(temp.body())).word_count,
-       (md_stats(temp.fm())).link_count = (md_stats(temp.body())).link_count;
+SELECT (md_stats(fm())).word_count = (md_stats(body())).word_count,
+       (md_stats(fm())).link_count = (md_stats(body())).link_count;
 ----
 t	t
 
@@ -104,10 +97,9 @@ t	t
 # ---- the same way would still fail here. The frontmatter carries one link, one
 # ---- image, one wikilink and one tag; the body carries one of each.
 
-# the macro is named with temp, as above
 query
-SELECT len(md_extract_links(temp.fm())), len(md_extract_images(temp.fm())),
-       len(md_extract_wikilinks(temp.fm())), len(md_extract_tags(temp.fm()));
+SELECT len(md_extract_links(fm())), len(md_extract_images(fm())),
+       len(md_extract_wikilinks(fm())), len(md_extract_tags(fm()));
 ----
 1	1	1	1
 
@@ -201,14 +193,12 @@ FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/frontmatter_extr
 # ---- itself had been changed to pad -- the obvious one-helper shortcut -- these
 # ---- would gain leading blank lines.
 
-# the macros are named with temp, as above
 query
-SELECT md_to_text(temp.fm()) = md_to_text(temp.body());
+SELECT md_to_text(fm()) = md_to_text(body());
 ----
 t
 
-# as above
 query
-SELECT md_to_text(temp.fm()) LIKE 'Real Heading%';
+SELECT md_to_text(fm()) LIKE 'Real Heading%';
 ----
 t

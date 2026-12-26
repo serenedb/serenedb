@@ -24,7 +24,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "network/credentials.h"
+#include "network/credentials.hpp"
 
 // --- md5 password verifier crypto ------------------------------------------
 

@@ -18,15 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/option_help.h"
+#include "pg/option_help.hpp"
 
-#include <absl/strings/internal/damerau_levenshtein_distance.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/string_distance.hpp>
 #include <string_view>
 #include <variant>
 
@@ -128,18 +129,16 @@ std::string FormatHelp(const OptionGroup& group) {
 
 std::string_view FindClosestName(std::span<const std::string_view> known_names,
                                  std::string_view name) {
-  const uint8_t max_distance =
-    static_cast<uint8_t>(std::min<size_t>(name.size() / 2 + 1, 3));
   std::string_view best;
-  uint8_t best_distance = max_distance;
+  uint64_t limit = std::min<uint64_t>(name.size() / 2, 2);
 
-  for (const auto& known : known_names) {
-    uint8_t distance = absl::strings_internal::CappedDamerauLevenshteinDistance(
-      std::string_view{name.data(), name.size()},
-      std::string_view{known.data(), known.size()}, best_distance);
-    if (distance < best_distance) {
-      best_distance = distance;
+  for (const auto known : known_names) {
+    const uint64_t distance =
+      irs::AlignmentDistance(irs::TextUnit::Byte, name, known, limit);
+    SDB_ASSERT(distance != 0);
+    if (distance <= limit) {
       best = known;
+      limit = distance - 1;
     }
   }
   return best;

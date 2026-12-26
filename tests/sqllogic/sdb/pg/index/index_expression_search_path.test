@@ -51,3 +51,56 @@ INSERT INTO iesp_s.iesp_t VALUES (1);
 
 statement ok
 DROP SCHEMA iesp_s CASCADE;
+
+
+statement ok
+CREATE TABLE iesp_schema (type OID, modifier INT, body TEXT);
+
+
+statement ok
+CREATE INDEX iesp_schema_i ON iesp_schema USING inverted
+  ((information_schema._pg_numeric_scale(type, modifier)), body);
+
+
+statement ok
+INSERT INTO iesp_schema VALUES (1700, 655366, 'two digits'), (23, -1, 'none');
+
+
+query
+SELECT body FROM iesp_schema WHERE information_schema._pg_numeric_scale(type, modifier) = 2;
+----
+body
+two digits
+
+
+statement ok
+DROP TABLE iesp_schema;
+
+
+statement ok
+CREATE TABLE iesp_names (id INT, price INT);
+
+
+statement ok
+CREATE INDEX iesp_names_i ON iesp_names USING inverted (id, (price % 9));
+
+
+statement ok
+INSERT INTO iesp_names VALUES (1, 5), (2, 6);
+
+
+statement ok
+ALTER TABLE iesp_names RENAME price TO cost;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM iesp_names WHERE (cost % 9) = 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: iesp_names; Projections: id
+  Index Filter:
+    Term {Field: (cost % 9)(numeric); Value: 5}
+
+
+statement ok
+DROP TABLE iesp_names;

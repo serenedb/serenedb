@@ -150,6 +150,10 @@ In the select list, `recursive := true` makes both the rows and a column for eac
 
 These columns can't be used by name in `WHERE` or `ORDER BY` of the same query. The example sorts them by position. The form with `FROM` has no such limit, and `AS l(line)` with `line.*` returns all fields there.
 
+For an array of a [composite type](../statements/create-type.md), `unnest` in `FROM` returns a column for each field, and the alias stands for the whole value:
+
+<SqlLogicTest id="reference/sql/select/unnest/composite_type" />
+
 ## Unnest nested lists {#recursive-unnest}
 
 `unnest` opens one level of a nested list:
@@ -205,7 +209,7 @@ To change or sort the elements of an array, a [list function](../functions/lists
 ## Differences from PostgreSQL
 
 - For a nested array such as `ARRAY[[1, 2], [3, 4]]`, PostgreSQL returns the four numbers. SereneDB returns the two inner arrays. `recursive := true` returns the numbers.
-- For an array of a composite type, `unnest` in `FROM` returns one column with the whole value. PostgreSQL returns a column for each field.
+- An array of structs without a type of their own, such as `[{'a': 1}]`, gives one column with the whole value in `FROM`. PostgreSQL refuses such an array without a list of column definitions.
 - The columns of `unnest` with several arrays are named `unnest1`, `unnest2` and so on. In PostgreSQL, each of them is named `unnest`.
 - `unnest` with several arrays also works in the select list. PostgreSQL allows it only in `FROM`.
 - PostgreSQL accepts `INSERT INTO ... VALUES (unnest(...))`. In SereneDB it is an error. Use `INSERT INTO ... SELECT unnest(...)`.

@@ -34,7 +34,7 @@ GRANT esow_root, esow_r TO esow_caller;
 
 statement ok
 CREATE SERVER esow_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
-  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}', password 'esow_not_a_secret');
 
 
 statement ok

@@ -104,7 +104,7 @@ In this dataset `day` is a `DATE`, and the leading zeros make `warehouse` a `VAR
 
 Use it for folders such as `month=01`, and for timestamps in folders that `COPY` writes, where the space and the colons are [percent-encoded](#null-and-special-characters-in-folder-names).
 
-The names in `hive_types` must match the folder names, including their letter case. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
+A name in `hive_types` finds its partition key in any letter case, such as `year` for the folder `Year=2025`. A key with exactly this name goes first. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
 
 <SqlLogicTest id="data/partitioned-files/hive_types_errors" />
 
@@ -120,7 +120,9 @@ The names in `hive_types` must match the folder names, including their letter ca
 | --- | --- |
 | `NULL` | `city=__HIVE_DEFAULT_PARTITION__` |
 | Empty text | `city=` |
+| The text `NULL`, in any letter case | The first letter is percent-encoded, such as `city=%4EULL` |
 | Text with spaces, slashes or other special characters | Percent-encoded, such as `city=New%20York` |
+| A `BYTEA` | Printable bytes as characters, the others as `\x` and two digits, percent-encoded: `key=a%5Cx00` for `\x6100` |
 
 <SqlLogicTest id="data/partitioned-files/special_values" />
 
@@ -140,7 +142,7 @@ A slash or another special character in the name of a partition column is percen
 
 <SqlLogicTest id="data/partitioned-files/write" />
 
-`PARTITION_BY` takes only column names. A name that isn't a column fails the statement:
+`PARTITION_BY` takes only column names. To partition by a computed value, compute it in the query and name its column, as above: an expression in `PARTITION_BY` fails the statement. So does a name that isn't a column:
 
 <SqlLogicTest id="data/partitioned-files/write_missing_column" />
 

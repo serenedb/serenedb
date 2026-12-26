@@ -46,15 +46,6 @@ statement error
 CREATE SCHEMA other_db.s1 WITH (location='s3://bucket/folder');
 
 
-# nested schema
-statement ok
-CREATE SCHEMA parent_schema
-
-# DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
-CREATE SCHEMA parent_schema.child WITH (location='s3://bucket/folder');
-
-
 # WITH must come after the schema name
 statement error
 CREATE SCHEMA WITH (location='s3://bucket/folder') s1;

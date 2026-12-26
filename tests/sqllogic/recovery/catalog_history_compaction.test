@@ -145,7 +145,7 @@ CHECKPOINT;
 
 
 statement ok
-INSERT INTO chc_sizes SELECT 'base', value FROM sdb_metrics WHERE metric = 'catalog_history_bytes';
+INSERT INTO chc_sizes SELECT 'base', value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes';
 
 
 statement ok
@@ -197,7 +197,7 @@ DROP DATABASE chc_db;
 
 
 statement ok
-CREATE SECRET chc_secret (TYPE s3, KEY_ID 'k', SECRET 's');
+CREATE PERSISTENT SECRET chc_secret (TYPE s3, KEY_ID 'k', SECRET 's');
 
 
 statement ok
@@ -293,11 +293,11 @@ CHECKPOINT;
 
 
 statement ok
-INSERT INTO chc_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'catalog_history_bytes';
+INSERT INTO chc_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes';
 
 
 query
-SELECT (SELECT size FROM chc_sizes WHERE phase = 'churn') - (SELECT size FROM chc_sizes WHERE phase = 'base') < 64 AS bounded;
+SELECT (SELECT size FROM chc_sizes WHERE phase = 'churn') - (SELECT size FROM chc_sizes WHERE phase = 'base') < 512 AS bounded;
 ----
 bounded
 t

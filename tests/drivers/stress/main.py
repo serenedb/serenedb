@@ -69,11 +69,8 @@ def preflight(dsn):
             cur.execute("SELECT version()")
             info["server_version"] = cur.fetchone()[0][:120]
             info["fault_injection"] = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
-            try:
-                cur.execute("SELECT count(*) FROM sdb_catalog_sets()")
-                info["catalog_sets_rows"] = cur.fetchone()[0]
-            except Exception as exc:
-                info["catalog_sets_rows"] = f"unavailable: {exc}"[:120]
+            cur.execute("SELECT count(*) FROM pg_class")
+            info["relations"] = cur.fetchone()[0]
     info["psycopg"] = psycopg.__version__
     info["libpq"] = psycopg.pq.version()
     return info
@@ -160,7 +157,7 @@ def main(argv=None):
     print(f"[stress] iceberg_fixtures={len(fixtures)}")
     print(f"[stress] port={server.port} fault_injection={info['fault_injection']} "
           f"psycopg={info['psycopg']} libpq={info['libpq']} "
-          f"catalog_sets_rows={info['catalog_sets_rows']}")
+          f"relations={info['relations']}")
 
     jrnl = journal_mod.Journal(outdir / "ops.jsonl")
     findings = []
@@ -555,7 +552,7 @@ def run_oracle(workers, pause_event, dsn, run_tag, datadir, oid_registry, label,
                 conn.autocommit = True
                 snap = snapshot_mod.take(conn, run_tag, datadir=datadir,
                                          scan_artifacts=scan_artifacts)
-                found = oracle.run_all(models, snap, conn, oid_registry)
+                found = oracle.run_all(models, snap, oid_registry)
             if while_drained is not None:
                 while_drained()
             return found

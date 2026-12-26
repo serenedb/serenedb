@@ -7,8 +7,9 @@ statement ok
 SELECT * FROM sdb_keywords();
 
 query
-SELECT keyword_name, keyword_category FROM sdb_keywords() WHERE keyword_name IN ('destroy', 'register', 'resources') ORDER BY ALL
+SELECT keyword_name, keyword_category FROM sdb_keywords() WHERE keyword_name IN ('dictionary', 'between', 'left', 'select') ORDER BY ALL
 ----
-destroy	unreserved
-register	unreserved
-resources	unreserved
+between	column_name
+dictionary	unreserved
+left	type_function
+select	reserved

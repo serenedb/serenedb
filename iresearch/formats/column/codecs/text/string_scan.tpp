@@ -362,8 +362,7 @@ struct EntryFrames {
   }
 
   template<typename Entry>
-  void EnsureEach(idx_t count, Entry entry_at) {
-    const bool sparse = count <= kSparseRows;
+  void EnsureEach(idx_t count, Entry entry_at, bool sparse) {
     uint32_t f = kNoFrame;
     for (idx_t i = 0; i < count; ++i) {
       const auto e = static_cast<uint32_t>(entry_at(i));
@@ -644,11 +643,13 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
                 !Scan::Leaf::kStoredSizes) {
     if (fetch.room) {
       DecodeWhenWorth<Scan>(segment, fetch, base);
-    } else if (!frames.decoded && fetch.template MeasureWhenWorth<O>(segment)) {
-      for (const auto& [entry, at] : order) {
-        lengths[at] = fetch.lengths[entry];
+    } else if (!frames.decoded) {
+      if (const auto* whole = fetch.template WholeLengths<O>(segment)) {
+        for (const auto& [entry, at] : order) {
+          lengths[at] = whole[entry];
+        }
+        return;
       }
-      return;
     }
   }
   const auto write = [&](idx_t at, uint64_t bytes) IRS_FORCE_INLINE {

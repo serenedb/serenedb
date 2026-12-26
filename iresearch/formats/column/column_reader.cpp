@@ -121,12 +121,17 @@ bool FewerRuns(const duckdb::SelectionVector& sel, duckdb::idx_t hits,
   return runs < limit;
 }
 
+bool FewRuns(const duckdb::SelectionVector& sel, duckdb::idx_t hits,
+             duckdb::idx_t span) noexcept {
+  return FewerRuns(sel, hits, (120 * (span - hits) + 999) / 1000);
+}
+
 bool FewStringRuns(const duckdb::LogicalType& type, const ScanColumn& column,
                    const duckdb::SelectionVector& sel, duckdb::idx_t hits,
                    duckdb::idx_t span) noexcept {
   return column.KeepsType() &&
          type.InternalType() == duckdb::PhysicalType::VARCHAR &&
-         FewerRuns(sel, hits, (120 * (span - hits) + 999) / 1000);
+         FewRuns(sel, hits, span);
 }
 
 bool ScatterWins(const codecs::DecompressionFunction& function,
@@ -983,6 +988,7 @@ void ColumnReader::SelectAcross(ScanState& s,
                                 duckdb::Vector& out, duckdb::idx_t at) const {
   out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto& piece = column_internal::Allocated(s.piece);
+  s.st.few_rows = FewRuns(sel, hits, span);
   duckdb::idx_t row = 0;
   for (duckdb::idx_t i = 0; i < hits;) {
     SkipRows(s, sel.get_index(i) - row);
@@ -1005,6 +1011,7 @@ void ColumnReader::SelectAcross(ScanState& s,
     row += taken;
     i = end;
   }
+  s.st.few_rows = false;
   SkipRows(s, span - row);
 }
 

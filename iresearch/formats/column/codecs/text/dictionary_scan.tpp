@@ -114,13 +114,16 @@ class RowCodes {
   std::optional<numeric::RunsReader<uint32_t>> _runs;
 };
 
+template<typename Leaf, ColumnOutput O>
+struct Outputs;
+
 template<typename Leaf>
 struct DictionaryFetch final : SegmentScanState {
   static constexpr Shape kShape = Shape::Dictionary;
 
   void Reset(const ColumnSegment& segment) {
     code_frames.reset();
-    lengths.clear();
+    lengths.reset();
     frames.decoded = CachedDictionary(segment.cache_slot);
     room = duckdb::GlobalObjectCache::Get().CanAdmit(
       segment.cache_slot.cache, DictionaryBytes(frames.header));
@@ -208,24 +211,20 @@ struct DictionaryFetch final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  bool MeasureWhenWorth(const ColumnSegment& segment) {
-    const uint32_t entries = frames.header.entry_count;
-    if (lengths.empty() &&
-        frames.leaf.Walked() + frames.order.size() >= entries) {
-      lengths.resize(entries);
-      EntryFrames<kShape, Leaf> whole{segment, segment.Pin()};
-      constexpr auto kFirst = decltype(whole)::kFirstEntry;
-      whole.template Lengths<O>(entries - kFirst, EntryRun{kFirst},
-                                [&](idx_t i, uint64_t length) IRS_FORCE_INLINE {
-                                  lengths[kFirst + i] =
-                                    static_cast<int64_t>(length);
-                                });
+  const int64_t* WholeLengths(const ColumnSegment& segment) {
+    const auto& h = frames.header;
+    const uint64_t length = h.raw_bytes / h.entry_count;
+    const uint64_t rows = frames.leaf.Walked() + frames.order.size();
+    if (!lengths && rows * (length + kSingleRowCost) >=
+                      h.entry_count * (length + kFrameRowCost)) {
+      lengths = Outputs<Leaf, O>{segment, segment.Pin()}.Whole();
     }
-    return !lengths.empty();
+    return lengths ? duckdb::FlatVector::GetData<int64_t>(lengths->data)
+                   : nullptr;
   }
 
   FetchFrames<Leaf> frames;
-  ScratchVector<int64_t> lengths;
+  std::shared_ptr<duckdb::DictionaryEntry> lengths;
   bool room = false;
   std::optional<RowCodes> code_frames;
 };
@@ -532,6 +531,7 @@ struct RowsAsked {
   idx_t rest = 0;
   uint64_t seen = 0;
   bool decodes = false;
+  bool few = false;
 };
 
 template<bool kSurvivors, typename Entry, typename Row, typename ValueOf>
@@ -556,9 +556,6 @@ IRS_FORCE_INLINE void WriteRows(idx_t count, idx_t span, Entry entry_at,
     }
   }
 }
-
-template<typename Leaf, ColumnOutput O>
-struct Outputs;
 
 template<typename LeafT>
 struct Outputs<LeafT, ColumnOutput::Values> {
@@ -723,13 +720,15 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     }
     if constexpr (kReadsChains<Leaf>) {
       const auto& h = entries.header;
-      if (!room && uint64_t{asked.count} * h.row_count * kMeanChainWalk <=
-                     uint64_t{asked.span} * h.entry_count) {
+      if (asked.few ||
+          (!room && uint64_t{asked.count} * h.row_count * kMeanChainWalk <=
+                      uint64_t{asked.span} * h.entry_count)) {
         entries.EnsureRows(asked.count, entry_at);
         return;
       }
     }
-    entries.EnsureEach(asked.count, entry_at);
+    entries.EnsureEach(asked.count, entry_at,
+                       asked.few || asked.count <= kSparseRows);
     if (entries.Complete()) {
       Admit();
     }
@@ -742,8 +741,8 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     return *second_read;
   }
 
-  bool ReadsEncoded() {
-    return kMeasuresCodes<Leaf> && !Ready() && !(room && SecondRead());
+  bool ReadsEncoded(bool few = false) {
+    return kMeasuresCodes<Leaf> && !Ready() && (few || !(room && SecondRead()));
   }
 
   template<typename Before>
@@ -1053,8 +1052,6 @@ struct Outputs {
   static constexpr bool kFilters = !kSlices;
   static constexpr uint64_t kDecodedRowCost =
     kSlices ? 1 : ABSL_CACHELINE_SIZE / sizeof(string_t);
-  static constexpr uint64_t kEncodedRowCost =
-    kSlices && kReadsChains<Leaf> ? kChainRestart : kMeanChainWalk;
 
   Outputs(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : strings{segment, std::move(handle)},
@@ -1074,7 +1071,9 @@ struct Outputs {
     return derived;
   }
 
-  bool ReadsEncoded() { return !kFromSizes<Leaf, O> && strings.ReadsEncoded(); }
+  bool ReadsEncoded(const RowsAsked& asked) {
+    return !kFromSizes<Leaf, O> && strings.ReadsEncoded(asked.few);
+  }
 
   bool WholePays(const RowsAsked& asked) {
     return (!kFromSizes<Leaf, O> && asked.decodes &&
@@ -1083,14 +1082,33 @@ struct Outputs {
   }
 
   bool RowsPayWhole(const RowsAsked& asked) {
-    const bool encoded = ReadsEncoded();
+    const bool encoded = ReadsEncoded(asked);
+    if (kSlices && encoded) {
+      return HeadsPay(asked);
+    }
     const uint64_t row_cost = kFromSizes<Leaf, O> ? kGroup
-                              : encoded           ? kEncodedRowCost
+                              : encoded           ? kMeanChainWalk
                                                   : kDecodedRowCost;
     const uint64_t rows = strings.entries.header.entry_count / row_cost;
     return (encoded && asked.decodes) ||
            (asked.seen >= rows &&
             asked.rest * asked.count >= rows * asked.span);
+  }
+
+  bool HeadsPay(const RowsAsked& asked) const {
+    static constexpr uint64_t kDecodedForRow =
+      kReadsChains<Leaf> ? kMeanChainWalk : 1;
+    const auto& h = strings.entries.header;
+    const uint64_t entries = h.entry_count;
+    const uint64_t length = h.raw_bytes / entries;
+    const uint64_t head = std::min(length, column.TextBytes());
+    const uint64_t rows = asked.rest * asked.count / asked.span;
+    const uint64_t heads = entries * (head + 2 * kFrameRowCost);
+    if (asked.decodes) {
+      return heads <= entries * (length + kFrameRowCost) + rows * kFrameRowCost;
+    }
+    return heads <= std::min(rows, asked.seen) *
+                      (kDecodedForRow * length + kSingleRowCost);
   }
 
   bool FiltersAtOnce() const noexcept { return kFromSizes<Leaf, O> || Ready(); }
@@ -1103,7 +1121,7 @@ struct Outputs {
                             value_of);
     };
     if (!derived && RowsPayWhole(asked)) {
-      DeriveAll();
+      DeriveAll(asked.few);
     }
     if (derived) {
       const auto& data = derived->data;
@@ -1115,7 +1133,7 @@ struct Outputs {
       return;
     }
     if constexpr (!kReadsText<O>) {
-      if (kFromSizes<Leaf, O> || ReadsEncoded()) {
+      if (kFromSizes<Leaf, O> || ReadsEncoded(asked)) {
         write([this](idx_t code) IRS_FORCE_INLINE {
           Value length = 0;
           strings.entries.template Lengths<O>(
@@ -1175,9 +1193,9 @@ struct Outputs {
                  filter_state, verdicts);
   }
 
-  IRS_NO_INLINE void DeriveAll() {
+  IRS_NO_INLINE void DeriveAll(bool few = false) {
     if constexpr (!kFromSizes<Leaf, O>) {
-      if (!strings.ReadsEncoded()) {
+      if (!strings.ReadsEncoded(few)) {
         strings.EnsureDictionary();
       }
     }
@@ -1367,6 +1385,7 @@ struct DictionaryScan final : SegmentScanState {
               state.GetPositionInSegment(),
       .seen = std::max(state.rows_expected, state.rows_read + count),
       .decodes = decodes,
+      .few = state.few_rows,
     };
   }
 

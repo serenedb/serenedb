@@ -111,6 +111,7 @@ struct ColumnScanState {
   uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
+  bool few_rows = false;
 };
 
 struct ColumnFetchState {

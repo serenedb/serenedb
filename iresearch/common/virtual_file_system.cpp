@@ -119,15 +119,12 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 				if (fifo || !file_handle->CanSeek()) {
 					return PipeFileSystem::OpenPipe(context, std::move(file_handle), this, std::move(candidate));
 				}
-				char prefix[4];
-				const auto size = std::min<idx_t>(sizeof(prefix), file_handle->GetFileSize());
-				if (size) {
-					file_handle->Read(context, prefix, size, 0);
+				CompressionProbe probe;
+				probe.size = std::min<idx_t>(sizeof(probe.prefix), file_handle->GetFileSize());
+				if (probe.size) {
+					file_handle->Read(context, probe.prefix, probe.size, 0);
 				}
-				auto detected = DetectFileCompression({prefix, size});
-				if (candidate.IsAutoDetect() || candidate == detected) {
-					compression = std::move(detected);
-				}
+				compression = FileStreamDecoder::Detect(candidate, probe.Bytes(), true);
 			}
 		}
 		if (fifo) {

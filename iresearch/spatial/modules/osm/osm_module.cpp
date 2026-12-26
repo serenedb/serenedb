@@ -14,6 +14,7 @@
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/protobuf.hpp"
+#include "iresearch/formats/row_input.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
 #include <absl/strings/match.h>
@@ -92,12 +93,9 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	// Create bind data
 	auto file_name = StringValue::Get(input.inputs[0]);
 	context.CheckFileAccess(file_name, RoleCapability::ReadServerFiles);
-	auto result = std::make_unique<BindData>(file_name);
-	auto compression = input.named_parameters.find("file_compression");
-	if (compression != input.named_parameters.end()) {
-		result->file_name.SetReadCompression(ParseFileCompressionOption(compression->second));
-	}
-	return std::move(result);
+	auto result = std::make_unique<BindData>(std::move(file_name));
+	result->file_name.SetReadCompression(TakeReadCompression(input.named_parameters, false));
+	return result;
 }
 
 enum class FileBlockType { Header, Data };
@@ -158,16 +156,12 @@ class GlobalState final : public GlobalTableFunctionState {
 	idx_t max_threads;
 
 	bool ReadPart(data_ptr_t target, idx_t size, const char *part, bool allow_eof = false) {
-		idx_t offset = 0;
-		while (offset < size) {
-			auto count = NumericCast<idx_t>(handle->Read(target + offset, size - offset));
-			if (count == 0) {
-				if (allow_eof && offset == 0) {
-					return false;
-				}
-				throw ParserException("Unexpected end of file when reading %s", part);
+		const auto count = ReadUpTo(*handle, target, size);
+		if (count != size) {
+			if (allow_eof && !count) {
+				return false;
 			}
-			offset += count;
+			throw ParserException("Unexpected end of file when reading %s", part);
 		}
 		bytes_read += size;
 		return true;

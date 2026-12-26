@@ -54,21 +54,6 @@ private:
 	bool ended = false;
 };
 
-struct GZipFileSystemHolder {
-	GZipFileSystem gzip_fs;
-};
-
-class GZipFile : private GZipFileSystemHolder, public CompressedFile {
-public:
-	GZipFile(QueryContext context, std::unique_ptr<FileHandle> child_handle_p, const std::string &path, bool write)
-	    : CompressedFile(gzip_fs, std::move(child_handle_p), path) {
-		Initialize(context, write);
-	}
-	FileCompressionType GetFileCompressionType() override {
-		return FileCompressionType::GZIP;
-	}
-};
-
 } // namespace
 
 std::string GZipFileSystem::UncompressGZIPString(const std::string &in) {
@@ -85,27 +70,6 @@ std::string GZipFileSystem::UncompressGZIPString(const char *data, idx_t size) {
 		throw IOException("Failed to uncompress a GZIP stream: %s", error);
 	}
 	return std::string(const_char_ptr_cast(decompressed.get()), decompressed_size);
-}
-
-std::unique_ptr<FileHandle> GZipFileSystem::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
-                                                          bool write) {
-	try {
-		auto path = handle->path;
-		return std::make_unique<GZipFile>(context, std::move(handle), path, write);
-	} catch (...) {
-		auto error = std::current_exception();
-		if (handle) {
-			try {
-				handle->AbortWrite();
-			} catch (...) { // NOLINT
-			}
-		}
-		std::rethrow_exception(error);
-	}
-}
-
-std::unique_ptr<StreamWrapper> GZipFileSystem::CreateStream() {
-	return CreateCodecStream(FileCompressionType::GZIP);
 }
 
 std::unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(std::optional<int64_t> level) {

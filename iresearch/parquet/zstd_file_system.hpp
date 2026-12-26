@@ -19,10 +19,8 @@
 
 namespace duckdb {
 
-class ZStdFileSystem : public CompressedFileSystem {
+class ZStdFileSystem : public CodecFileSystem<ZStdFileSystem> {
 public:
-	std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle, bool write) override;
-
 	std::string GetName() const override {
 		return "ZStdFileSystem";
 	}
@@ -35,7 +33,6 @@ public:
 		return IsFileCompressed(fpath, FileCompressionType::ZSTD);
 	}
 
-	std::unique_ptr<StreamWrapper> CreateStream() override;
 	idx_t InBufferSize() override;
 	idx_t OutBufferSize() override;
 	std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t> level) override;

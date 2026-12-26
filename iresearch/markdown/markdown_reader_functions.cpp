@@ -27,7 +27,6 @@ enum class MarkdownReadKind : uint8_t { DOCUMENTS, SECTIONS, BLOCKS };
 
 struct MarkdownFileBindData : public TableFunctionData {
 	MarkdownReader::MarkdownReadOptions options;
-	std::string file;
 	std::vector<std::string> names;
 	OpenFileInfo file_info;
 	idx_t bytes_per_row = 1;
@@ -299,7 +298,6 @@ static std::unique_ptr<FunctionData> MarkdownFileBind(ClientContext &context, Ta
 	auto result = std::make_unique<MarkdownFileBindData>();
 	result->file_info = TableFunctionFileBindInput::GetFile(context, input);
 	ParseMarkdownOptions(input.named_parameters, result->options);
-	result->file = result->file_info.path;
 	switch (KIND) {
 	case MarkdownReadKind::DOCUMENTS:
 		result->bytes_per_row = 0;
@@ -348,7 +346,7 @@ static std::unique_ptr<GlobalTableFunctionState> MarkdownFileInitGlobal(ClientCo
 template <MarkdownReadKind KIND>
 static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData &bind, MarkdownFileGlobalState &state) {
 	const auto &options = bind.options;
-	const auto &file_path = bind.file;
+	const auto &file_path = bind.file_info.path;
 	try {
 		state.content = MarkdownReader::ReadMarkdownFile(context, bind.file_info, options);
 		const auto content = state.content.text;
@@ -440,7 +438,7 @@ static void WriteDocumentRow(const MarkdownFileBindData &bind, const MarkdownFil
 	}
 	if (options.include_filepath) {
 		if (auto target = next()) {
-			WriteFilePath(*target, output_idx, bind.file);
+			WriteFilePath(*target, output_idx, bind.file_info.path);
 		}
 	}
 	if (options.extract_wikilinks) {
@@ -502,7 +500,7 @@ static void WriteSectionRow(const MarkdownFileBindData &bind, const MarkdownFile
 	}
 	if (options.include_filepath) {
 		if (auto target = next()) {
-			WriteFilePath(*target, output_idx, bind.file);
+			WriteFilePath(*target, output_idx, bind.file_info.path);
 		}
 	}
 	if (options.extract_wikilinks) {
@@ -532,7 +530,7 @@ static void WriteBlockRow(const MarkdownFileBindData &bind, const MarkdownFileGl
 	}
 	if (options.include_filepath) {
 		if (auto target = next()) {
-			WriteFilePath(*target, output_idx, bind.file);
+			WriteFilePath(*target, output_idx, bind.file_info.path);
 		}
 	}
 	if (options.extract_wikilinks) {

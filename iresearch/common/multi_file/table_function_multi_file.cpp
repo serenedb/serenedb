@@ -50,15 +50,6 @@ public:
 	idx_t filter_file = DConstants::INVALID_INDEX;
 };
 
-static void BindReadCompression(std::optional<FileCompressionType> &mode, const Identifier &key, const Value &value,
-                                optional_ptr<FileSystem> codecs) {
-	auto parsed = ParseFileCompressionOption(value, key, codecs);
-	if (mode) {
-		mode->CheckReadOption(parsed);
-	}
-	mode = std::move(parsed);
-}
-
 OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const TableFunctionBindInput &input,
                                                  bool compression_alias) {
 	auto &file_input = Get(input);
@@ -69,21 +60,8 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const T
 		throw BinderException("%s requires a non-NULL file name", input.table_function.GetName().GetIdentifierName());
 	}
 	OpenFileInfo file(StringValue::Get(input.inputs[0]));
-	std::optional<FileCompressionType> mode;
-	auto take = [&](const Identifier &key) {
-		auto it = input.named_parameters.find(key);
-		if (it != input.named_parameters.end()) {
-			BindReadCompression(mode, key, it->second, FileSystem::GetFileSystem(context));
-			input.named_parameters.erase(it);
-		}
-	};
-	take("file_compression");
-	if (compression_alias) {
-		take("compression");
-	}
-	if (mode) {
-		file.SetReadCompression(*mode);
-	}
+	file.SetReadCompression(
+	    TakeReadCompression(input.named_parameters, compression_alias, FileSystem::GetFileSystem(context)));
 	context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
 	return file;
 }
@@ -137,9 +115,7 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 	TableFunctionBindInput bind_input(inputs, parameters, input_table_types, input_table_names,
 	                                  function.function_info.get(), nullptr, info->bound, info->ref);
 	TableFunctionFileBindInput file_input;
-	if (options.copy_rules) {
-		file.SetReadCompression(options.copy_rules->options.compression);
-	} else if (options.read_compression) {
+	if (options.read_compression) {
 		file.SetReadCompression(*options.read_compression);
 	}
 	file_input.file = file;
@@ -595,7 +571,11 @@ bool TableFunctionMultiFileWrapper::ParseNamedParameter(const Identifier &key, c
 		return false;
 	}
 	if (key == "file_compression" || (key == "compression" && settings.compression_is_file_compression)) {
-		BindReadCompression(options.read_compression, key, val, codecs);
+		auto mode = ParseFileCompressionOption(val, key, codecs);
+		if (options.read_compression) {
+			options.read_compression->CheckReadOption(mode);
+		}
+		options.read_compression = std::move(mode);
 		return true;
 	}
 	// under the name of the option, whichever alias was used
@@ -656,6 +636,9 @@ void TableFunctionMultiFileWrapper::FinalizeCopyBind(TableFunctionFileReaderOpti
 	options.expected_names = expected_names;
 	options.expected_types = expected_types;
 	options.copy_rules = copy_rules;
+	if (copy_rules) {
+		options.read_compression = copy_rules->options.compression;
+	}
 }
 
 std::unique_ptr<TableFunctionData>

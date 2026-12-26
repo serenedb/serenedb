@@ -841,11 +841,12 @@ FileCompressionType ParseFileCompressionOption(const Value &value, const Identif
 	throw InvalidInputException("Unknown %s '%s'. Expected auto, none, gzip or zstd", key.GetIdentifierName(), type.ToString());
 }
 
-FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key) {
+FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key,
+                                               optional_ptr<FileSystem> codecs) {
 	if (values.size() != 1) {
 		throw InvalidInputException("%s requires one codec", key);
 	}
-	return ParseFileCompressionOption(values[0], key);
+	return ParseFileCompressionOption(values[0], key, codecs);
 }
 
 std::string CopyOptionString(const Value &value, const Identifier &key) {

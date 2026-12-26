@@ -47,13 +47,12 @@ int64_t PipeFile::ReadChunk(void *buffer, int64_t nr_bytes) {
 	if (codecs) {
 		FileCompressionType detected;
 		do {
-			char bytes[4];
-			const auto n = child_handle->Read(context, bytes, sizeof(bytes) - probe.size);
-			std::string_view input(bytes, NumericCast<idx_t>(n));
-			detected = probe.Feed(input, !n);
+			const auto n = child_handle->Read(context, probe.prefix + probe.size, sizeof(probe.prefix) - probe.size);
+			probe.size += NumericCast<idx_t>(n);
+			detected = FileStreamDecoder::Detect(candidate, probe.Bytes(), !n);
 		} while (detected.IsAutoDetect());
 		auto registry = std::exchange(codecs, nullptr);
-		if (detected.IsCompressed() && (candidate.IsAutoDetect() || candidate == detected)) {
+		if (detected.IsCompressed()) {
 			auto fs = registry->GetCompressedFileSystem(detected, path);
 			child_handle = fs->OpenCompressedFile(context, std::move(child_handle), false);
 			child_handle->Cast<CompressedFile>().Prime(probe.Bytes());

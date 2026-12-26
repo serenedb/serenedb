@@ -179,7 +179,27 @@ bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key);
 std::string CopyOptionString(const Value &value, const Identifier &key);
 DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key = "file_compression",
                                                          optional_ptr<FileSystem> codecs = nullptr);
-DUCKDB_API FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key);
+DUCKDB_API FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key,
+                                                         optional_ptr<FileSystem> codecs = nullptr);
+
+template <typename Options>
+FileCompressionType TakeReadCompression(Options &options, bool compression_alias, optional_ptr<FileSystem> codecs = nullptr) {
+	auto mode = FileCompressionType::AUTO_DETECT;
+	bool specified = false;
+	auto take = [&](const Identifier &key) {
+		auto it = options.find(key);
+		if (it != options.end()) {
+			mode.SetReadOption(ParseFileCompressionOption(it->second, key, codecs), specified);
+			options.erase(it);
+		}
+	};
+	take("file_compression");
+	if (compression_alias) {
+		take("compression");
+	}
+	return mode;
+}
+
 struct CopyCompression {
 	FileCompressionType file = FileCompressionType::AUTO_DETECT;
 	std::optional<BlockCodec> block;

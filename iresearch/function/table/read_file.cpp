@@ -8,7 +8,6 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
-#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table/range.hpp"
@@ -331,10 +330,9 @@ std::unique_ptr<FunctionData> ReadFileBind(ClientContext &context, TableFunction
 		names.emplace_back(name);
 		return_types.emplace_back(type);
 	}
-	auto result = std::make_unique<ReadFileBindData>(TableFunctionFileBindInput::GetFile(context, input),
-	                                                LogicalType(CONTENT),
-	                                                static_cast<bool>(TableFunctionFileBindInput::Get(input).file));
-	return result;
+	return std::make_unique<ReadFileBindData>(TableFunctionFileBindInput::GetFile(context, input),
+	                                          LogicalType(CONTENT),
+	                                          static_cast<bool>(TableFunctionFileBindInput::Get(input).file));
 }
 
 std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(ClientContext &, TableFunctionInitInput &input) {

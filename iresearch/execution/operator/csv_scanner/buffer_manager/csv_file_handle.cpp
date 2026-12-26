@@ -12,14 +12,13 @@ namespace duckdb {
 
 CSVFileHandle::CSVFileHandle(ClientContext &context_p, std::unique_ptr<FileHandle> file_handle_p, const OpenFileInfo &file_p,
                              const CSVReaderOptions &options)
-    : compression_type(options.compression), context(context_p), file_handle(std::move(file_handle_p)),
+    : compression_type(file_handle_p->GetFileCompressionType()), context(context_p), file_handle(std::move(file_handle_p)),
       encoder(context_p, options.encoding, options.buffer_size_option.GetValue()), file(file_p),
       postgres_errors(options.copy_rules != nullptr) {
 	can_seek = file_handle->CanSeek();
 	on_disk_file = file_handle->OnDiskFile();
 	file_size = file_handle->GetFileSize();
 	is_pipe = file_handle->IsPipe();
-	compression_type = file_handle->GetFileCompressionType();
 }
 
 std::unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,

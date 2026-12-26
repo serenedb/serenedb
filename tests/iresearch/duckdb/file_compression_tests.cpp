@@ -109,6 +109,37 @@ TEST(FileCompression, IndependentFileOptions) {
   EXPECT_EQ(second.extended_info->file_size.GetIndex(), 42);
 }
 
+TEST_F(FileCompressionTest, BufferedAndDirectReads) {
+  auto db = tests::NewInstance();
+  auto& fs = db.instance->GetFileSystem();
+  std::string input((1 << 20) + 37, '\0');
+  for (size_t i = 0; i < input.size(); ++i) {
+    input[i] = static_cast<char>(i % 113);
+  }
+  for (const auto& codec :
+       {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
+    const auto path = (test_dir() / codec.ToString()).string();
+    auto writer =
+      fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                          FileFlags::FILE_FLAGS_FILE_CREATE_NEW | codec);
+    writer->Write(input.data(), input.size());
+    writer->Close();
+    auto file = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | codec);
+    std::string output(input.size(), '\0');
+    ASSERT_EQ(file->Read(output.data(), 3), 3);
+    file->Reset();
+    ASSERT_EQ(file->Read(output.data(), 7), 7);
+    ASSERT_EQ(file->Read(output.data() + 7, input.size() - 8),
+              input.size() - 8);
+    ASSERT_EQ(file->Read(&output.back(), 1), 1);
+    EXPECT_EQ(output, input);
+    EXPECT_EQ(file->Read(output.data(), 1), 0);
+    file->Reset();
+    ASSERT_EQ(file->Read(output.data(), output.size()), input.size());
+    EXPECT_EQ(output, input);
+  }
+}
+
 TEST_F(FileCompressionTest, RegisteredCodec) {
   class RegisteredGzip : public GZipFileSystem {
    public:

@@ -1339,21 +1339,11 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count = 0;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  auto& info = statement->Cast<duckdb::CopyStatement>().info;
-  info = sdb::connector::BindCopyOptions(*_connection_ctx, *info);
-  auto& copy_info = *info;
-  duckdb::FileCompressionType compression;
-  if (IsNativeCopyFormat(format)) {
-    const auto options = duckdb::ParseCopyFormatOptions(
-      NativeCopyFormat(format), true, copy_info.options);
-    duckdb::CheckCopyFormatOptions(options, true);
-    compression = options.compression;
-    copy_info.options.erase("file_compression");
-    copy_info.options.erase("compression");
-  } else {
-    compression =
-      sdb::connector::TakeStreamCompression(*_connection_ctx, copy_info);
-  }
+  auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
+  auto compression = sdb::connector::BindCopyFromStdin(
+    *_connection_ctx, copy_info,
+    IsNativeCopyFormat(format) ? std::optional{NativeCopyFormat(format)}
+                               : std::nullopt);
   auto copy_columns = copy_info.select_list.size();
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());

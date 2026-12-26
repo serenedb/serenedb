@@ -1,6 +1,7 @@
 #include "iresearch/storage/magic_bytes.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/formats/row_input.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
@@ -34,25 +35,18 @@ DataFileType MagicBytes::CheckMagicBytes(QueryContext context, FileSystem &fs, c
 		return DataFileType::FILE_DOES_NOT_EXIST;
 	}
 
-	// Zero-initialized so a short read at EOF still yields a well-defined (non-matching) classification.
 	if (handle->IsPipe() || handle->IsAnonymousInput()) {
 		return DataFileType::UNKNOWN_FILE;
 	}
+	// Zero-initialized so a short read at EOF still yields a well-defined (non-matching) classification.
 	char buffer[MAGIC_BYTES_READ_SIZE] = {};
-	idx_t to_read = 0;
 	if (handle->CanSeek()) {
-		to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
+		const auto to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
 		if (to_read) {
 			handle->Read(context, buffer, to_read, 0);
 		}
 	} else {
-		while (to_read < MAGIC_BYTES_READ_SIZE) {
-			auto count = handle->Read(context, buffer + to_read, MAGIC_BYTES_READ_SIZE - to_read);
-			if (!count) {
-				break;
-			}
-			to_read += NumericCast<idx_t>(count);
-		}
+		ReadUpTo(*handle, data_ptr_cast(buffer), sizeof(buffer), context);
 	}
 
 	return ClassifyMagicBytes(buffer);

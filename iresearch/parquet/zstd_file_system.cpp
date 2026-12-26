@@ -87,44 +87,7 @@ constexpr uint32_t ZSTD_SKIPPABLE_MASK = 0xFFFFFFF0;
 constexpr idx_t ZSTD_SKIPPABLE_HEADER = 8;
 constexpr idx_t ZSTD_PIECE_LIMIT = idx_t(1) << 26;
 
-struct ZStdFileSystemHolder {
-	ZStdFileSystem zstd_fs;
-};
-
-class ZStdFile : private ZStdFileSystemHolder, public CompressedFile {
-public:
-	ZStdFile(QueryContext context, std::unique_ptr<FileHandle> child_handle_p, const std::string &path, bool write)
-	    : CompressedFile(zstd_fs, std::move(child_handle_p), path) {
-		Initialize(context, write);
-	}
-
-	FileCompressionType GetFileCompressionType() override {
-		return FileCompressionType::ZSTD;
-	}
-};
-
 } // namespace
-
-std::unique_ptr<FileHandle> ZStdFileSystem::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
-                                                          bool write) {
-	try {
-		auto path = handle->path;
-		return std::make_unique<ZStdFile>(context, std::move(handle), path, write);
-	} catch (...) {
-		auto error = std::current_exception();
-		if (handle) {
-			try {
-				handle->AbortWrite();
-			} catch (...) { // NOLINT
-			}
-		}
-		std::rethrow_exception(error);
-	}
-}
-
-std::unique_ptr<StreamWrapper> ZStdFileSystem::CreateStream() {
-	return CreateCodecStream(FileCompressionType::ZSTD);
-}
 
 std::unique_ptr<PiecedFile> ZStdFileSystem::CreatePieces(std::optional<int64_t> level) {
 	return std::make_unique<ZstdPiecedFile>(BlockCompressor::CheckLevel(BlockCodec::ZSTD, level));

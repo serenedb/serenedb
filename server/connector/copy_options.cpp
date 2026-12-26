@@ -37,30 +37,26 @@ std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   return bound;
 }
 
-duckdb::FileCompressionType TakeStreamCompression(
-  duckdb::ClientContext& context, duckdb::CopyInfo& info) {
-  auto codec = duckdb::FileCompressionType::AUTO_DETECT;
-  bool specified = false;
-  const auto take = [&](const duckdb::Identifier& key) {
-    auto entry = info.options.find(key);
-    if (entry != info.options.end()) {
-      codec.SetReadOption(
-        duckdb::ParseFileCompressionOption(entry->second, key), specified);
-      info.options.erase(entry);
+duckdb::FileCompressionType BindCopyFromStdin(
+  duckdb::ClientContext& context, duckdb::CopyInfo& info,
+  std::optional<duckdb::CopyFormat> native) {
+  bool alias = false;
+  context.RunFunctionInTransaction([&] {
+    auto binder = duckdb::Binder::CreateBinder(context);
+    binder->BindCopyOptions(info);
+    if (!native && info.options.contains("compression")) {
+      alias = duckdb::TableFunctionMultiFileWrapper::UsesFileCompressionAlias(
+        binder->ResolveCopyFunction(info));
     }
-  };
-  take("file_compression");
-  if (info.options.contains("compression")) {
-    context.RunFunctionInTransaction([&] {
-      const auto& function =
-        duckdb::Binder::CreateBinder(context)->ResolveCopyFunction(info);
-      if (duckdb::TableFunctionMultiFileWrapper::UsesFileCompressionAlias(
-            function)) {
-        take("compression");
-      }
-    });
+  });
+  if (!native) {
+    return duckdb::TakeReadCompression(info.options, alias);
   }
-  return codec;
+  auto options = duckdb::ParseCopyFormatOptions(*native, true, info.options);
+  duckdb::CheckCopyFormatOptions(options, true);
+  info.options.erase("file_compression");
+  info.options.erase("compression");
+  return std::move(options.compression);
 }
 
 bool HasEncodingOption(const duckdb::CopyInfo& info) {

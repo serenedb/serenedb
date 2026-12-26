@@ -69,6 +69,18 @@ idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
 	return available;
 }
 
+idx_t ReadUpTo(FileHandle &handle, data_ptr_t target, idx_t size, QueryContext context) {
+	idx_t done = 0;
+	while (done < size) {
+		const auto count = handle.Read(context, target + done, size - done);
+		if (!count) {
+			break;
+		}
+		done += NumericCast<idx_t>(count);
+	}
+	return done;
+}
+
 idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
                     AllocatedData &data, idx_t file_size, idx_t padding, idx_t max_size) {
 	const bool until_end = file_size == 0 || handle.GetFileCompressionType().IsCompressed() || handle.IsPipe();

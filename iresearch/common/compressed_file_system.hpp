@@ -20,8 +20,6 @@
 #include <span>
 
 namespace duckdb {
-class CompressedFile;
-
 class CompressedPiece : public AsyncWritePayload {
 public:
 	data_ptr_t Ptr() override {
@@ -71,33 +69,6 @@ public:
 	DUCKDB_API virtual void Continue(data_ptr_t out, idx_t count) = 0;
 };
 
-struct StreamData {
-	// various buffers & pointers
-	bool write = false;
-	std::unique_ptr<data_t[]> in_buff;
-	std::unique_ptr<data_t[]> out_buff;
-	data_ptr_t out_buff_start = nullptr;
-	data_ptr_t out_buff_end = nullptr;
-	data_ptr_t out_buff_limit = nullptr;
-	data_ptr_t in_buff_start = nullptr;
-	data_ptr_t in_buff_end = nullptr;
-
-	idx_t in_buf_size = 0;
-	idx_t out_buf_size = 0;
-};
-
-struct StreamWrapper {
-	DUCKDB_API virtual ~StreamWrapper();
-
-	DUCKDB_API virtual void Initialize(QueryContext context, CompressedFile &file, bool write) = 0;
-	DUCKDB_API virtual bool Read(StreamData &stream_data) = 0;
-	DUCKDB_API virtual void FinalizeRead(StreamData &stream_data);
-	DUCKDB_API virtual void Write(CompressedFile &file, StreamData &stream_data, data_ptr_t buffer, int64_t nr_bytes);
-	DUCKDB_API virtual void Close() = 0;
-	DUCKDB_API void AbortWrite();
-	DUCKDB_API virtual void IgnoreChecksums();
-};
-
 class CompressedFileSystem : public FileSystem {
 public:
 	DUCKDB_API FileMetadata Stats(FileHandle &handle) override;
@@ -119,7 +90,6 @@ public:
 	//! Filesystems that do not override this do not participate in compression auto-detection.
 	DUCKDB_API bool CanHandleFile(const std::string &fpath) override;
 
-	DUCKDB_API virtual std::unique_ptr<StreamWrapper> CreateStream() = 0;
 	DUCKDB_API virtual idx_t InBufferSize() = 0;
 	DUCKDB_API virtual idx_t OutBufferSize() = 0;
 	DUCKDB_API virtual std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t> level);
@@ -129,6 +99,7 @@ public:
 
 class FileStreamDecoder {
 public:
+	static FileCompressionType Detect(const FileCompressionType &candidate, std::string_view prefix, bool at_eof);
 	FileStreamDecoder(const FileCompressionType &type, std::string_view path);
 	idx_t Decode(std::string_view &input, std::span<char> output);
 	void Finish() const;
@@ -142,7 +113,6 @@ private:
 	std::string_view path;
 };
 
-DUCKDB_API std::unique_ptr<StreamWrapper> CreateCodecStream(const FileCompressionType &type);
 DUCKDB_API std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, int level, bool whole_frames,
                                                                   bool crc);
 
@@ -151,7 +121,7 @@ DUCKDB_API std::unique_ptr<PiecedFile> CreatePiecedFile(FileSystem &fs, const Fi
 
 class CompressedFile : public FileHandle {
 public:
-	DUCKDB_API CompressedFile(CompressedFileSystem &fs, std::unique_ptr<FileHandle> child_handle_p, const std::string &path);
+	DUCKDB_API CompressedFile(CompressedFileSystem &fs, std::unique_ptr<FileHandle> &&child_handle_p);
 	DUCKDB_API ~CompressedFile() override;
 
 	DUCKDB_API idx_t GetProgress() override;
@@ -164,7 +134,6 @@ public:
 	std::unique_ptr<FileHandle> child_handle;
 	//! Whether the file is opened for reading or for writing
 	bool write = false;
-	StreamData stream_data;
 	//! The query context, used to attribute the (compressed) on-disk I/O of the child handle to the query
 	QueryContext context;
 	bool ignore_checksums = false;
@@ -182,7 +151,6 @@ public:
 
 private:
 	void Clear(); // for Initialize re-use to support FS.Reset()
-	void ResetStreamData();
 	void WritePiece(const_data_ptr_t data, idx_t size, bool last);
 
 	//! The number of compressed bytes read from the child handle
@@ -190,12 +158,46 @@ private:
 	//! The number of compressed bytes consumed by the decompressor (for progress)
 	std::atomic<idx_t> compressed_bytes_consumed {0};
 	bool initialized = false;
-	std::unique_ptr<StreamWrapper> stream_wrapper;
+	struct ReadState;
+	std::unique_ptr<ReadState> reader;
 	std::unique_ptr<PiecedFile> pieced;
 	std::unique_ptr<PieceCompressor> compressor;
 	std::unique_ptr<data_t[]> pending;
 	idx_t pending_size = 0;
 	CompressedPiece piece;
+};
+
+template <typename FS>
+class CodecFileSystem : public CompressedFileSystem {
+	struct Holder {
+		FS fs;
+	};
+	class File final : private Holder, public CompressedFile {
+	public:
+		explicit File(std::unique_ptr<FileHandle> &&child) : CompressedFile(this->fs, std::move(child)) {
+		}
+		FileCompressionType GetFileCompressionType() override {
+			return this->fs.GetCompressionType();
+		}
+	};
+
+public:
+	std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
+	                                               bool write) override {
+		try {
+			auto file = std::make_unique<File>(std::move(handle));
+			file->Initialize(context, write);
+			return file;
+		} catch (...) {
+			if (handle) {
+				try {
+					handle->AbortWrite();
+				} catch (...) { // NOLINT
+				}
+			}
+			throw;
+		}
+	}
 };
 
 } // namespace duckdb

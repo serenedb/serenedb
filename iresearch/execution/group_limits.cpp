@@ -1895,6 +1895,7 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
   constexpr size_t kRowsPerUpdate = 16;
   constexpr size_t kUpdatesPerCheck = 2;
   constexpr size_t kUpdatesPerLookup = 6;
+  constexpr size_t kFewThreads = 2;
   table.KeepNewRows(false);
   if (_unchecked_chunks != 0) {
     --_unchecked_chunks;
@@ -1914,8 +1915,10 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
   const size_t updates = table.GetLayout().GetAggregates().size();
   const bool drops_little =
     (kUpdatesPerLookup + updates) * dropped < kUpdatesPerCheck * rows;
+  const bool has_room =
+    _threads <= kFewThreads && table.Count() <= _first.Most() + SpareGroups();
   if (kRowsPerUpdate * (1 + updates) * dropped < rows ||
-      (drops_little && table.Count() <= _first.Most() + SpareGroups())) {
+      (drops_little && has_room)) {
     _unchecked_chunks = kChunksPerCheck - 1;
   }
   _selected.AddTo(table, filter);

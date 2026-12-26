@@ -1666,11 +1666,9 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
-  const auto bound_size =
-    lstate.bounded_groups ? lstate.bounded_groups->AllocatedBytes() : 0;
   const auto total_size =
     aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() +
-    GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t) + bound_size;
+    GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {

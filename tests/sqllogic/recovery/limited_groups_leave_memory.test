@@ -26,7 +26,7 @@ FROM (
 ) l;
 ----
 has_all	wrong
-true	0
+t	0
 
 query
 SELECT max(g) + 1 = ${limit} AS are_first, count(*) FILTER (WHERE c <> 4 OR s <> 40 * g + 6 OR m <> 10 * g + 1.5) AS wrong
@@ -36,21 +36,21 @@ FROM (
 ) l;
 ----
 are_first	wrong
-true	0
+t	0
 
 query
 SELECT count(*) = ${limit} AS has_all, count(*) FILTER (WHERE len(texts) <> 4 OR s <> 40 * g + 6) AS wrong
 FROM (SELECT g, list(repeat(v::VARCHAR, 50)) AS texts, sum(v) AS s FROM numbers GROUP BY g LIMIT ${limit}) q;
 ----
 has_all	wrong
-true	0
+t	0
 
 query
 SELECT max(g) + 1 = ${limit} AS are_first, count(*) FILTER (WHERE len(texts) <> 4 OR s <> 40 * g + 6) AS wrong
 FROM (SELECT g, list(repeat(v::VARCHAR, 50)) AS texts, sum(v) AS s FROM numbers GROUP BY g ORDER BY g LIMIT ${limit}) q;
 ----
 are_first	wrong
-true	0
+t	0
 
 endloop
 

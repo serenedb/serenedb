@@ -63,6 +63,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -575,7 +576,7 @@ struct DictionaryScan final : DictionaryBlock {
     const uint32_t n = entries.header.entry_count;
     switch (expr.GetExpressionClass()) {
       case duckdb::ExpressionClass::BOUND_OPERATOR: {
-        const auto& op = expr.Cast<duckdb::BoundOperatorExpression>();
+        const auto& op = utils::downCast<duckdb::BoundOperatorExpression>(expr);
         const auto type = op.GetExpressionType();
         if (type == duckdb::ExpressionType::COMPARE_IN) {
           return entries.header.sorted != 0 && ResolveIn(op.GetChildren(), out);
@@ -602,11 +603,11 @@ struct DictionaryScan final : DictionaryBlock {
           return Resolve(*child, out);
         }
         return entries.header.sorted != 0 &&
-               ResolveComparison(expr.Cast<duckdb::BoundFunctionExpression>(),
-                                 out);
+               ResolveComparison(
+                 utils::downCast<duckdb::BoundFunctionExpression>(expr), out);
       case duckdb::ExpressionClass::BOUND_CONJUNCTION: {
         const auto& conjunction =
-          expr.Cast<duckdb::BoundConjunctionExpression>();
+          utils::downCast<duckdb::BoundConjunctionExpression>(expr);
         const auto kind = conjunction.GetExpressionType();
         const auto& children = conjunction.GetChildren();
         if (!Resolve(*children[0], out)) {
@@ -644,8 +645,8 @@ struct DictionaryScan final : DictionaryBlock {
           duckdb::ExpressionClass::BOUND_CONSTANT) {
         return false;
       }
-      const auto* value =
-        StringConstant(child->Cast<duckdb::BoundConstantExpression>());
+      const auto* value = StringConstant(
+        utils::downCast<duckdb::BoundConstantExpression>(*child));
       if (!value) {
         return false;
       }
@@ -673,8 +674,8 @@ struct DictionaryScan final : DictionaryBlock {
   bool ResolveBound(const duckdb::Expression& expr,
                     std::shared_ptr<duckdb::DynamicFilterData> data,
                     EntryRanges& out) {
-    const auto& fn = duckdb::ExpressionFilter::GetOptionalFilterChild(expr)
-                       ->Cast<duckdb::BoundFunctionExpression>();
+    const auto& fn = utils::downCast<duckdb::BoundFunctionExpression>(
+      *duckdb::ExpressionFilter::GetOptionalFilterChild(expr));
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
           *fn.GetChildren()[0])) {
       return false;
@@ -844,8 +845,8 @@ struct DictionaryScan final : DictionaryBlock {
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
-      if (EntryRanges ranges;
-          Resolve(*filter.Cast<duckdb::ExpressionFilter>().expr, ranges)) {
+      if (EntryRanges ranges; Resolve(
+            *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
         verdicts.Accept(ranges, dict_count);
       } else {
         bound = nullptr;
@@ -989,8 +990,8 @@ struct DictionaryScan final : DictionaryBlock {
 
   idx_t FilterEntries(const duckdb::TableFilter& filter,
                       duckdb::TableFilterState& filter_state) final {
-    if (EntryRanges ranges;
-        Resolve(*filter.Cast<duckdb::ExpressionFilter>().expr, ranges)) {
+    if (EntryRanges ranges; Resolve(
+          *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
       verdicts.Accept(ranges, EntryCount());
     } else {
       FilterEveryEntry(filter_state);

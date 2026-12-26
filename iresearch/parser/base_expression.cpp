@@ -28,6 +28,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/pg/types/mapping.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,7 @@ static bool IsArrayType(const TypeExpression& type) {
 static std::string ColumnNameOfType(const TypeExpression& written) {
   auto type = &written;
   while (IsArrayType(*type)) {
-    type = &type->GetChildren()[0]->Cast<TypeExpression>();
+    type = &downCast<TypeExpression>(*type->GetChildren()[0]);
   }
   const auto& name = type->GetTypeName().GetIdentifierName();
   const auto* builtin =
@@ -70,12 +71,12 @@ static int FigureColnameInternal(const BaseExpression& expr,
                                  std::string& name) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
-      auto& column_ref = expr.Cast<ColumnRefExpression>();
+      auto& column_ref = downCast<ColumnRefExpression>(expr);
       name = column_ref.GetColumnName().GetIdentifierName();
       return 2;
     }
     case ExpressionClass::FUNCTION: {
-      auto& function = expr.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(expr);
       if (function.IsOperator()) {
         return 0;
       }
@@ -88,7 +89,7 @@ static int FigureColnameInternal(const BaseExpression& expr,
       return 2;
     }
     case ExpressionClass::CAST: {
-      auto& cast = expr.Cast<CastExpression>();
+      auto& cast = downCast<CastExpression>(expr);
       int strength = FigureColnameInternal(cast.Child(), name);
       if (strength <= 1) {
         name = ColumnNameOfType(cast.TargetType());
@@ -97,11 +98,11 @@ static int FigureColnameInternal(const BaseExpression& expr,
       return strength;
     }
     case ExpressionClass::COLLATE: {
-      auto& collate = expr.Cast<CollateExpression>();
+      auto& collate = downCast<CollateExpression>(expr);
       return FigureColnameInternal(collate.Child(), name);
     }
     case ExpressionClass::CASE: {
-      auto& case_expr = expr.Cast<CaseExpression>();
+      auto& case_expr = downCast<CaseExpression>(expr);
       int strength = FigureColnameInternal(case_expr.Else(), name);
       if (strength <= 1) {
         name = "case";
@@ -111,7 +112,7 @@ static int FigureColnameInternal(const BaseExpression& expr,
     }
     case ExpressionClass::SUBQUERY: {
       // PG: T_SubLink
-      auto& subquery = expr.Cast<SubqueryExpression>();
+      auto& subquery = downCast<SubqueryExpression>(expr);
       switch (subquery.GetSubqueryType()) {
         case SubqueryType::EXISTS:
         case SubqueryType::NOT_EXISTS:
@@ -121,7 +122,7 @@ static int FigureColnameInternal(const BaseExpression& expr,
           // PG: EXPR_SUBLINK -- get column name of the subquery's single target
           if (subquery.Subquery() && subquery.Subquery()->node &&
               subquery.Subquery()->node->type == QueryNodeType::SELECT_NODE) {
-            auto& select = subquery.Subquery()->node->Cast<SelectNode>();
+            auto& select = downCast<SelectNode>(*subquery.Subquery()->node);
             if (select.select_list.size() == 1) {
               auto& target = *select.select_list[0];
               if (!target.GetAlias().empty()) {
@@ -138,7 +139,7 @@ static int FigureColnameInternal(const BaseExpression& expr,
       }
     }
     case ExpressionClass::OPERATOR: {
-      auto& op = expr.Cast<OperatorExpression>();
+      auto& op = downCast<OperatorExpression>(expr);
       switch (op.GetExpressionType()) {
         // PG: T_A_Expr AEXPR_NULLIF
         case ExpressionType::OPERATOR_NULLIF:
@@ -168,7 +169,7 @@ static int FigureColnameInternal(const BaseExpression& expr,
               op.GetChildren()[1]->GetExpressionClass() ==
                 ExpressionClass::CONSTANT) {
             auto& literal =
-              op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
+              downCast<ConstantExpression>(*op.GetChildren()[1]).GetLiteral();
             if (literal.kind == LiteralKind::STRING) {
               name = literal.text;
               return 2;
@@ -180,7 +181,7 @@ static int FigureColnameInternal(const BaseExpression& expr,
       }
     }
     case ExpressionClass::WINDOW: {
-      auto& window = expr.Cast<WindowExpression>();
+      auto& window = downCast<WindowExpression>(expr);
       name = window.FunctionName();
       return 2;
     }

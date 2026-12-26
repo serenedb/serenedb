@@ -89,7 +89,7 @@ bool InsertQueryNode::Equals(const QueryNode* other_p) const {
   if (!QueryNode::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p->Cast<InsertQueryNode>();
+  auto& other = downCast<InsertQueryNode>(*other_p);
   if (qualified_name != other.qualified_name || alias != other.alias) {
     return false;
   }
@@ -127,7 +127,7 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
   result->column_order = column_order;
   if (select_statement) {
     result->select_statement =
-      irs::utils::downCast<SelectStatement>(select_statement->Copy());
+      downCast<SelectStatement>(select_statement->Copy());
   }
   for (auto& expr : returning_list) {
     result->returning_list.push_back(expr->Copy());
@@ -145,7 +145,7 @@ optional_ptr<ExpressionListRef> InsertQueryNode::GetValuesList() const {
       !select_statement->node->cte_map.map.empty()) {
     return nullptr;
   }
-  return select_statement->node->Cast<SelectNode>().GetValuesList();
+  return downCast<SelectNode>(*select_statement->node).GetValuesList();
 }
 
 }  // namespace duckdb

@@ -37,6 +37,7 @@
 #include <iresearch/planner/operator/logical_aggregate.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <vector>
 
@@ -55,7 +56,8 @@ bool AnyVolatile(const Expressions& expressions) {
 }
 
 bool CountsRows(const std::unique_ptr<duckdb::Expression>& expr) {
-  const auto& aggregate = expr->Cast<duckdb::BoundAggregateExpression>();
+  const auto& aggregate =
+    irs::utils::downCast<duckdb::BoundAggregateExpression>(*expr);
   return aggregate.Function().GetName() == duckdb::CountStarFun::Name &&
          aggregate.GetReturnType() == duckdb::LogicalType::BIGINT &&
          !aggregate.GetFilter();
@@ -95,7 +97,8 @@ uint64_t LeastCount(duckdb::LogicalOperator& having,
     if (!duckdb::BoundComparisonExpression::IsComparison(*expr)) {
       continue;
     }
-    const auto& comparison = expr->Cast<duckdb::BoundFunctionExpression>();
+    const auto& comparison =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr);
     auto type = duckdb::ExpressionType::INVALID;
     const auto constant =
       duckdb::ExpressionFilter::TryGetColumnConstantComparison(comparison,
@@ -108,8 +111,8 @@ uint64_t LeastCount(duckdb::LogicalOperator& having,
       &left == constant.get()
         ? duckdb::BoundComparisonExpression::Right(comparison)
         : left;
-    const auto source =
-      index.Walk(column.Cast<duckdb::BoundColumnRefExpression>().Binding());
+    const auto source = index.Walk(
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(column).Binding());
     if (!source.stop_expr && source.binding.table_index == counts) {
       least =
         std::max(least, kCount.Minimum(type, constant->GetValue()).value_or(0));
@@ -140,13 +143,14 @@ void CountInScan(duckdb::LogicalAggregate& aggregate,
     one_to_one = one_to_one && absl::c_all_of(source->expressions, [](auto& e) {
                    return OneToOne(*e);
                  });
-    anchor = source->Cast<duckdb::LogicalProjection>().table_index;
+    anchor =
+      irs::utils::downCast<duckdb::LogicalProjection>(*source).table_index;
     source = source->children[0].get();
   }
   if (source->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return;
   }
-  auto& get = source->Cast<duckdb::LogicalGet>();
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(*source);
   if (!ReadsOneText(get)) {
     return;
   }
@@ -184,7 +188,8 @@ void duckdb::PushdownCounts(duckdb::LogicalOperator& plan) {
     }
   }
   if (below->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    sdb::optimizer::CountInScan(below->Cast<LogicalAggregate>(), plan);
+    sdb::optimizer::CountInScan(irs::utils::downCast<LogicalAggregate>(*below),
+                                plan);
   }
   for (auto& child : plan.children) {
     PushdownCounts(*child);

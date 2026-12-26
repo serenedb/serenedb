@@ -14,6 +14,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -216,7 +217,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownOuterJoin(
     return FinishPushdown(std::move(op));
   }
 
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   D_ASSERT(join.join_type == JoinType::OUTER);
 
   FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);

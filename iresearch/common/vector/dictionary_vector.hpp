@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -125,28 +126,28 @@ struct DictionaryVector {
   }
   static inline const SelectionVector& SelVector(const Vector& vector) {
     VerifyDictionary(vector);
-    return vector.Buffer().Cast<DictionaryBuffer>().GetSelVector();
+    return downCast<DictionaryBuffer>(vector.Buffer()).GetSelVector();
   }
   static inline SelectionVector& SelVector(Vector& vector) {
     VerifyDictionary(vector);
-    return vector.BufferMutable().Cast<DictionaryBuffer>().GetSelVector();
+    return downCast<DictionaryBuffer>(vector.BufferMutable()).GetSelVector();
   }
   static inline const Vector& Child(const Vector& vector) {
     VerifyDictionary(vector);
-    return vector.Buffer().Cast<DictionaryBuffer>().GetEntry().data;
+    return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().data;
   }
   static inline Vector& Child(Vector& vector) {
     VerifyDictionary(vector);
-    return vector.BufferMutable().Cast<DictionaryBuffer>().GetEntry().data;
+    return downCast<DictionaryBuffer>(vector.BufferMutable()).GetEntry().data;
   }
   static inline optional_idx DictionarySize(const Vector& vector) {
     VerifyDictionary(vector);
-    const auto& dict_buffer = vector.Buffer().Cast<DictionaryBuffer>();
+    const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionarySize();
   }
   static inline const std::string& DictionaryId(const Vector& vector) {
     VerifyDictionary(vector);
-    const auto& dict_buffer = vector.Buffer().Cast<DictionaryBuffer>();
+    const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionaryId();
   }
   static inline bool CanCacheHashes(const LogicalType& type) {
@@ -167,8 +168,7 @@ struct DictionaryVector {
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
       return false;
     }
-    return vector.Buffer()
-      .Cast<DictionaryBuffer>()
+    return downCast<DictionaryBuffer>(vector.Buffer())
       .GetEntry()
       .global_dictionary;
   }

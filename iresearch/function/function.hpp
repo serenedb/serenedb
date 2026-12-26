@@ -70,7 +70,7 @@ enum class FunctionCollationHandling : uint8_t {
 struct Castable {
   template<typename Target, typename Self>
   auto& Cast(this Self& self) {
-    return irs::utils::downCast<Target>(self);
+    return downCast<Target>(self);
   }
 };
 
@@ -89,7 +89,7 @@ struct FunctionData : Castable {
 
   template<typename Target>
   Target& CastNoConst() const {
-    return const_cast<Target&>(Cast<Target>());
+    return const_cast<Target&>(downCast<Target>(*this));
   }
 };
 

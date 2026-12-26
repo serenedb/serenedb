@@ -17,6 +17,7 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -62,25 +63,25 @@ void PipeFileSystem::Reset(FileHandle& handle) {
 
 int64_t PipeFileSystem::Read(FileHandle& handle, void* buffer,
                              int64_t nr_bytes) {
-  auto& pipe = handle.Cast<PipeFile>();
+  auto& pipe = downCast<PipeFile>(handle);
   return pipe.ReadChunk(buffer, nr_bytes);
 }
 
 int64_t PipeFileSystem::Write(FileHandle& handle, void* buffer,
                               int64_t nr_bytes) {
-  auto& pipe = handle.Cast<PipeFile>();
+  auto& pipe = downCast<PipeFile>(handle);
   return pipe.WriteChunk(buffer, nr_bytes);
 }
 
 int64_t PipeFileSystem::GetFileSize(FileHandle& handle) { return 0; }
 
 timestamp_t PipeFileSystem::GetLastModifiedTime(FileHandle& handle) {
-  auto& child_handle = *handle.Cast<PipeFile>().child_handle;
+  auto& child_handle = *downCast<PipeFile>(handle).child_handle;
   return child_handle.file_system.GetLastModifiedTime(child_handle);
 }
 
 bool PipeFileSystem::WritesMayBlock(FileHandle& handle) {
-  return handle.Cast<PipeFile>().child_handle->WritesMayBlock();
+  return downCast<PipeFile>(handle).child_handle->WritesMayBlock();
 }
 
 void PipeFileSystem::FileSync(FileHandle& handle) {}

@@ -35,6 +35,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <memory>
@@ -81,7 +82,8 @@ irs::codecs::DictionaryBlock& OpenDictionary(
   irs::ColumnReader::ScanState& state, uint64_t row) {
   column.Skip(state, row - column.GatherCursor(state));
   column.Scan(state, Picked(g, c), 0);
-  return state.st.scan_state->Cast<irs::codecs::DictionaryBlock>();
+  return irs::utils::downCast<irs::codecs::DictionaryBlock>(
+    *state.st.scan_state);
 }
 
 irs::codecs::DictionaryBlock& OpenDictionary(const ScanGlobalState& g,

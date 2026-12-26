@@ -28,6 +28,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -319,7 +320,7 @@ std::unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {
 }
 
 bool BloomFilterFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<BloomFilterFunctionData>();
+  auto& other = downCast<BloomFilterFunctionData>(other_p);
   return filter.get() == other.filter.get() &&
          filters_null_values == other.filters_null_values &&
          key_column_name == other.key_column_name && key_type == other.key_type;
@@ -405,7 +406,7 @@ static idx_t SelectBloomFilter(Vector& input,
 static std::unique_ptr<FunctionLocalState> BloomFilterInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& data = bind_data->Cast<BloomFilterFunctionData>();
+  auto& data = downCast<BloomFilterFunctionData>(*bind_data);
   if (!data.filter) {
     return nullptr;
   }
@@ -417,15 +418,15 @@ static idx_t BloomFilterSelect(DataChunk& args, ExpressionState& state,
                                optional_ptr<const SelectionVector> sel,
                                optional_ptr<SelectionVector> true_sel,
                                optional_ptr<SelectionVector> false_sel) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& func_data = func_expr.BindInfo()->Cast<BloomFilterFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& func_data = downCast<BloomFilterFunctionData>(*func_expr.BindInfo());
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
   auto count = args.size();
   if (!func_data.filter) {
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
   }
   D_ASSERT(local_state_ptr);
-  auto& local_state = local_state_ptr->Cast<BloomFilterLocalState>();
+  auto& local_state = downCast<BloomFilterLocalState>(*local_state_ptr);
   if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
     local_state.Update(0, 0);
     return SetAllTrueSelection(count, sel, true_sel, false_sel);
@@ -503,7 +504,7 @@ FilterPropagateResult BloomFilterScalarFun::FilterPrune(
   if (!input.bind_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& data = input.bind_data->Cast<BloomFilterFunctionData>();
+  auto& data = downCast<BloomFilterFunctionData>(*input.bind_data);
   if (!data.filter || !data.filter->IsInitialized()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

@@ -13,6 +13,7 @@
 
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression_util.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,7 +49,7 @@ bool BoundConjunctionExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundConjunctionExpression>();
+  auto& other = downCast<BoundConjunctionExpression>(other_p);
   return ExpressionUtil::SetEquals(children, other.children);
 }
 

@@ -38,18 +38,6 @@ class ColumnWriterStatistics {
   virtual optional_ptr<GeometryStatsData> GetGeoStats();
   virtual void WriteGeoStats(ParquetWriter& writer,
                              duckdb_parquet::GeospatialStatistics& stats);
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    D_ASSERT(dynamic_cast<const TARGET*>(this));
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 template<typename SRC, typename T, typename OP>

@@ -28,6 +28,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
@@ -162,8 +163,8 @@ void ClusteredSort::HashRuns(ExecutionContext& context,
 
 void ClusteredSort::MoveToHashed(ExecutionContext& context,
                                  OperatorSinkInput& sink) const {
-  auto& gstate = sink.global_state.Cast<ClusteredSortGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<ClusteredSortLocalSinkState>();
+  auto& gstate = downCast<ClusteredSortGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<ClusteredSortLocalSinkState>(sink.local_state);
   if (!lstate.ordered) {
     return;
   }
@@ -216,8 +217,8 @@ class HashRunsTask : public BaseExecutorTask {
 
 SinkNextBatchType ClusteredSort::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& batch) const {
-  auto& gstate = batch.global_state.Cast<ClusteredSortGlobalSinkState>();
-  auto& lstate = batch.local_state.Cast<ClusteredSortLocalSinkState>();
+  auto& gstate = downCast<ClusteredSortGlobalSinkState>(batch.global_state);
+  auto& lstate = downCast<ClusteredSortLocalSinkState>(batch.local_state);
   if (lstate.ordered) {
     lstate.ordered->partition_info.batch_index =
       lstate.partition_info.batch_index;
@@ -233,8 +234,8 @@ SinkNextBatchType ClusteredSort::NextBatch(
 
 SinkResultType ClusteredSort::Sink(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSinkInput& sink) const {
-  auto& gstate = sink.global_state.Cast<ClusteredSortGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<ClusteredSortLocalSinkState>();
+  auto& gstate = downCast<ClusteredSortGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<ClusteredSortLocalSinkState>(sink.local_state);
   lstate.has_rows = true;
   if (!gstate.is_hashed) {
     OperatorSinkInput ordered_sink{*gstate.ordered, *lstate.ordered,
@@ -255,8 +256,8 @@ SinkResultType ClusteredSort::Sink(ExecutionContext& context, DataChunk& chunk,
 
 SinkCombineResultType ClusteredSort::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& combine) const {
-  auto& gstate = combine.global_state.Cast<ClusteredSortGlobalSinkState>();
-  auto& lstate = combine.local_state.Cast<ClusteredSortLocalSinkState>();
+  auto& gstate = downCast<ClusteredSortGlobalSinkState>(combine.global_state);
+  auto& lstate = downCast<ClusteredSortLocalSinkState>(combine.local_state);
   if (!lstate.has_rows) {
     return SinkCombineResultType::FINISHED;
   }
@@ -281,7 +282,7 @@ SinkCombineResultType ClusteredSort::Combine(
 SinkFinalizeType ClusteredSort::Finalize(
   ClientContext& client, OperatorSinkFinalizeInput& finalize) const {
   const auto& gstate =
-    finalize.global_state.Cast<ClusteredSortGlobalSinkState>();
+    downCast<ClusteredSortGlobalSinkState>(finalize.global_state);
   D_ASSERT(gstate.is_hashed || ordered.IsOrdered(*gstate.ordered));
   if (gstate.is_hashed) {
     auto runs = ordered.TakeRuns(*gstate.ordered);
@@ -312,14 +313,14 @@ SinkFinalizeType ClusteredSort::Finalize(
 ProgressData ClusteredSort::GetSinkProgress(
   ClientContext& client, GlobalSinkState& gstate_p,
   const ProgressData source_progress) const {
-  const auto& gstate = gstate_p.Cast<ClusteredSortGlobalSinkState>();
+  const auto& gstate = downCast<ClusteredSortGlobalSinkState>(gstate_p);
   return gstate.ChosenSort().GetSinkProgress(client, gstate.ChosenState(),
                                              source_progress);
 }
 
 std::unique_ptr<GlobalSourceState> ClusteredSort::GetGlobalSourceState(
   ClientContext& client, GlobalSinkState& sink) const {
-  const auto& gstate = sink.Cast<ClusteredSortGlobalSinkState>();
+  const auto& gstate = downCast<ClusteredSortGlobalSinkState>(sink);
   const auto& sort = gstate.ChosenSort();
   return std::make_unique<ClusteredSortGlobalSourceState>(
     sort, sort.GetGlobalSourceState(client, gstate.ChosenState()));
@@ -329,7 +330,7 @@ void ClusteredSort::SortColumnData(ExecutionContext& context,
                                    const hash_t hash_bin,
                                    OperatorSinkFinalizeInput& finalize) const {
   const auto& gstate =
-    finalize.global_state.Cast<ClusteredSortGlobalSinkState>();
+    downCast<ClusteredSortGlobalSinkState>(finalize.global_state);
   OperatorSinkFinalizeInput chosen{gstate.ChosenState(),
                                    finalize.interrupt_state};
   gstate.ChosenSort().SortColumnData(context, hash_bin, chosen);
@@ -338,7 +339,7 @@ void ClusteredSort::SortColumnData(ExecutionContext& context,
 SourceResultType ClusteredSort::MaterializeColumnData(
   ExecutionContext& context, const idx_t hash_bin,
   OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<ClusteredSortGlobalSourceState>();
+  auto& gsource = downCast<ClusteredSortGlobalSourceState>(source.global_state);
   OperatorSourceInput chosen{*gsource.state, source.local_state,
                              source.interrupt_state};
   return gsource.sort.MaterializeColumnData(context, hash_bin, chosen);
@@ -346,7 +347,7 @@ SourceResultType ClusteredSort::MaterializeColumnData(
 
 ClusteredSort::HashGroupPtr ClusteredSort::GetColumnData(
   const idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<ClusteredSortGlobalSourceState>();
+  auto& gsource = downCast<ClusteredSortGlobalSourceState>(source.global_state);
   OperatorSourceInput chosen{*gsource.state, source.local_state,
                              source.interrupt_state};
   return gsource.sort.GetColumnData(hash_bin, chosen);
@@ -354,7 +355,7 @@ ClusteredSort::HashGroupPtr ClusteredSort::GetColumnData(
 
 std::vector<idx_t> ClusteredSort::GetPartitionBegins(
   const idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<ClusteredSortGlobalSourceState>();
+  auto& gsource = downCast<ClusteredSortGlobalSourceState>(source.global_state);
   OperatorSourceInput chosen{*gsource.state, source.local_state,
                              source.interrupt_state};
   return gsource.sort.GetPartitionBegins(hash_bin, chosen);
@@ -372,7 +373,7 @@ ClusteredSort::SortedRunPtr ClusteredSort::GetSortedRun(
 
 const ClusteredSort::ChunkRows& ClusteredSort::GetHashGroups(
   GlobalSourceState& gstate) const {
-  auto& gsource = gstate.Cast<ClusteredSortGlobalSourceState>();
+  auto& gsource = downCast<ClusteredSortGlobalSourceState>(gstate);
   return gsource.sort.GetHashGroups(*gsource.state);
 }
 

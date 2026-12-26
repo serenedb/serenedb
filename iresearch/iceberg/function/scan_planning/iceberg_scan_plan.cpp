@@ -37,6 +37,7 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_planner.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -70,7 +71,7 @@ struct ScanPlanState final : GlobalTableFunctionState {
   static std::unique_ptr<GlobalTableFunctionState> Init(
     ClientContext& context, TableFunctionInitInput& input) {
     return std::make_unique<ScanPlanState>(
-      context, input.bind_data->Cast<ScanPlanData>());
+      context, downCast<ScanPlanData>(*input.bind_data));
   }
 
   IcebergTableFilters FiltersFrom(ClientContext& context,
@@ -160,8 +161,8 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
 }
 
 void Scan(ClientContext&, TableFunctionInput& input, DataChunk& output) {
-  const auto& data = input.bind_data->Cast<ScanPlanData>();
-  auto& state = input.global_state->Cast<ScanPlanState>();
+  const auto& data = downCast<ScanPlanData>(*input.bind_data);
+  auto& state = downCast<ScanPlanState>(*input.global_state);
   if (state.done) {
     return;
   }

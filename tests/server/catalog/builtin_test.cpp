@@ -32,12 +32,12 @@
 #include <thread>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/builtin_text.h"
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/tree.h"
+#include "catalog/builtin.hpp"
+#include "catalog/builtin_text.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/tree.hpp"
 
 namespace sdb::catalog {
 namespace {

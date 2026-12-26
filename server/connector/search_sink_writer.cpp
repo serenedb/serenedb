@@ -36,8 +36,8 @@
 #include <iterator>
 #include <span>
 
-#include "connector/common.h"
-#include "connector/term_dict.h"
+#include "connector/common.hpp"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 namespace {

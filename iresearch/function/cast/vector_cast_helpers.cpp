@@ -40,23 +40,10 @@ static bool IsNull(const char* buf, idx_t pos, idx_t end_pos) {
   return absl::EqualsIgnoreCase(std::string_view(buf + pos, 4), "null");
 }
 
-struct CountPartOperation {
-  idx_t count = 0;
-
-  bool HandleKey(const char* buf, idx_t start_pos, idx_t pos) {
-    count++;
-    return true;
-  }
-  void HandleValue(const char* buf, idx_t start_pos, idx_t pos) { count++; }
-};
-
 static const ByteSet NESTED_TEXT_SPECIALS("\\'\"[]{}()");
 
-template<bool RESPECT_SCOPES = true>
-static string_t HandleString(Vector& vec, const char* buf, idx_t start,
-                             idx_t end) {
-  D_ASSERT(start <= end);
-  const std::string_view text(buf + start, end - start);
+template<bool RESPECT_SCOPES>
+static string_t UnescapePart(Vector& vec, std::string_view text) {
   auto allocated_string = StringVector::EmptyString(vec, text.size());
   auto string_data = allocated_string.GetDataWriteable();
   bool quoted = false;
@@ -106,28 +93,78 @@ static string_t HandleString(Vector& vec, const char* buf, idx_t start,
                   UnsafeNumericCast<uint32_t>(written - string_data));
 }
 
+template<bool RESPECT_SCOPES = true>
+static string_t HandleString(Vector& vec, const char* buf, idx_t start,
+                             idx_t end) {
+  D_ASSERT(start <= end);
+  const std::string_view text(buf + start, end - start);
+  const idx_t special = FindSpecial(text, 0, NESTED_TEXT_SPECIALS);
+  if (special == text.size()) {
+    return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
+  }
+  if (special == 0 && (text[0] == '\'' || text[0] == '"')) {
+    const idx_t close = FindSpecial(text, 1, NESTED_TEXT_SPECIALS);
+    if (close + 1 == text.size() && text[close] == text[0]) {
+      return string_t(text.data() + 1,
+                      UnsafeNumericCast<uint32_t>(text.size() - 2));
+    }
+  }
+  return UnescapePart<RESPECT_SCOPES>(vec, text);
+}
+
+static string_t* ReserveParts(Vector& vec, idx_t capacity) {
+  vec.Reserve(capacity);
+  return FlatVector::GetDataMutable<string_t>(vec);
+}
+
 // ------- LIST SPLIT -------
 struct SplitStringListOperation {
  public:
-  SplitStringListOperation(string_t* child_data, idx_t& entry_count,
-                           Vector& child)
-    : child_data(child_data), entry_count(entry_count), child(child) {}
+  SplitStringListOperation(idx_t& entry_count, Vector& child)
+    : entry_count(entry_count),
+      child(child),
+      child_data(FlatVector::GetDataMutable<string_t>(child)),
+      capacity(child.Buffer().Capacity()) {}
 
  public:
   void HandleValue(const char* buf, idx_t start, idx_t end) {
+    if (entry_count == capacity) [[unlikely]] {
+      child_data = ReserveParts(child, entry_count + 1);
+      capacity = child.Buffer().Capacity();
+    }
     if (IsNull(buf, start, end)) {
       FlatVector::SetNull(child, entry_count, true);
-      entry_count++;
-      return;
+    } else {
+      child_data[entry_count] = HandleString(child, buf, start, end);
     }
-    child_data[entry_count] = HandleString(child, buf, start, end);
     entry_count++;
   }
 
  private:
-  string_t* child_data;
   idx_t& entry_count;
   Vector& child;
+  string_t* child_data;
+  idx_t capacity;
+};
+
+struct SplitStringArrayOperation {
+  void HandleValue(const char* buf, idx_t start, idx_t end) {
+    const idx_t entry = elements++;
+    if (entry >= array_size) {
+      return;
+    }
+    if (IsNull(buf, start, end)) {
+      FlatVector::SetNull(child, child_begin + entry, true);
+    } else {
+      child_data[child_begin + entry] = HandleString(child, buf, start, end);
+    }
+  }
+
+  idx_t child_begin;
+  idx_t array_size;
+  idx_t& elements;
+  Vector& child;
+  string_t* child_data;
 };
 
 template<typename OP, bool CUSTOM_DELIMITER>
@@ -150,79 +187,76 @@ static bool SplitStringListInternal(const string_t& input, char array_delimiter,
 }
 
 bool VectorStringToList::SplitStringList(const string_t& input,
-                                         string_t* child_data,
-                                         idx_t& child_start, Vector& child,
+                                         idx_t& child_end, Vector& child,
                                          const CastParameters& parameters) {
-  SplitStringListOperation state(child_data, child_start, child);
+  SplitStringListOperation state(child_end, child);
   return SplitStringListInternal<SplitStringListOperation, false>(
     input, ',', state, parameters);
 }
 
 bool VectorStringToList::SplitStringList(const string_t& input,
-                                         char array_delimiter,
-                                         string_t* child_data,
-                                         idx_t& child_start, Vector& child,
+                                         char array_delimiter, idx_t& child_end,
+                                         Vector& child,
                                          const CastParameters& parameters) {
-  SplitStringListOperation state(child_data, child_start, child);
+  SplitStringListOperation state(child_end, child);
   return SplitStringListInternal<SplitStringListOperation, true>(
     input, array_delimiter, state, parameters);
 }
 
-idx_t VectorStringToList::CountPartsList(const string_t& input,
-                                         const CastParameters& parameters) {
-  CountPartOperation state;
-  SplitStringListInternal<CountPartOperation, false>(input, ',', state,
-                                                     parameters);
-  return state.count;
-}
-
-idx_t VectorStringToList::CountPartsList(const string_t& input,
-                                         char array_delimiter,
-                                         const CastParameters& parameters) {
-  CountPartOperation state;
-  SplitStringListInternal<CountPartOperation, true>(input, array_delimiter,
-                                                    state, parameters);
-  return state.count;
+bool VectorStringToArray::SplitStringArray(const string_t& input,
+                                           idx_t child_begin, idx_t array_size,
+                                           idx_t& elements, Vector& child,
+                                           const CastParameters& parameters) {
+  SplitStringArrayOperation state{child_begin, array_size, elements, child,
+                                  FlatVector::GetDataMutable<string_t>(child)};
+  return SplitStringListInternal<SplitStringArrayOperation, false>(
+    input, ',', state, parameters);
 }
 
 // ------- MAP SPLIT -------
 struct SplitStringMapOperation {
-  SplitStringMapOperation(string_t* child_key_data, string_t* child_val_data,
-                          idx_t& child_start, Vector& varchar_key,
+  SplitStringMapOperation(idx_t& child_end, Vector& varchar_key,
                           Vector& varchar_val)
-    : child_key_data(child_key_data),
-      child_val_data(child_val_data),
-      child_start(child_start),
+    : child_end(child_end),
       varchar_key(varchar_key),
-      varchar_val(varchar_val) {}
+      varchar_val(varchar_val),
+      child_key_data(FlatVector::GetDataMutable<string_t>(varchar_key)),
+      child_val_data(FlatVector::GetDataMutable<string_t>(varchar_val)),
+      capacity(varchar_key.Buffer().Capacity()) {
+    D_ASSERT(capacity == varchar_val.Buffer().Capacity());
+  }
 
-  string_t* child_key_data;
-  string_t* child_val_data;
-  idx_t& child_start;
+  idx_t& child_end;
   Vector& varchar_key;
   Vector& varchar_val;
+  string_t* child_key_data;
+  string_t* child_val_data;
+  idx_t capacity;
 
   bool HandleKey(const char* buf, idx_t start_pos, idx_t pos) {
+    if (child_end == capacity) [[unlikely]] {
+      child_key_data = ReserveParts(varchar_key, child_end + 1);
+      child_val_data = ReserveParts(varchar_val, child_end + 1);
+      capacity = varchar_key.Buffer().Capacity();
+    }
     if (IsNull(buf, start_pos, pos)) {
-      FlatVector::SetNull(varchar_val, child_start, true);
-      FlatVector::SetNull(varchar_key, child_start, true);
-      child_start++;
+      FlatVector::SetNull(varchar_val, child_end, true);
+      FlatVector::SetNull(varchar_key, child_end, true);
+      child_end++;
       return false;
     }
-    child_key_data[child_start] =
-      HandleString(varchar_key, buf, start_pos, pos);
+    child_key_data[child_end] = HandleString(varchar_key, buf, start_pos, pos);
     return true;
   }
 
   void HandleValue(const char* buf, idx_t start_pos, idx_t pos) {
     if (IsNull(buf, start_pos, pos)) {
-      FlatVector::SetNull(varchar_val, child_start, true);
-      child_start++;
-      return;
+      FlatVector::SetNull(varchar_val, child_end, true);
+    } else {
+      child_val_data[child_end] =
+        HandleString(varchar_val, buf, start_pos, pos);
     }
-    child_val_data[child_start] =
-      HandleString(varchar_val, buf, start_pos, pos);
-    child_start++;
+    child_end++;
   }
 };
 
@@ -253,23 +287,12 @@ static bool SplitStringMapInternal(const string_t& input, OP& state,
     [&] { parameters.InterruptCheck(); });
 }
 
-bool VectorStringToMap::SplitStringMap(const string_t& input,
-                                       string_t* child_key_data,
-                                       string_t* child_val_data,
-                                       idx_t& child_start, Vector& varchar_key,
-                                       Vector& varchar_val,
+bool VectorStringToMap::SplitStringMap(const string_t& input, idx_t& child_end,
+                                       Vector& varchar_key, Vector& varchar_val,
                                        const CastParameters& parameters) {
-  SplitStringMapOperation state(child_key_data, child_val_data, child_start,
-                                varchar_key, varchar_val);
+  SplitStringMapOperation state(child_end, varchar_key, varchar_val);
   return SplitStringMapInternal<SplitStringMapOperation>(input, state,
                                                          parameters);
-}
-
-idx_t VectorStringToMap::CountPartsMap(const string_t& input,
-                                       const CastParameters& parameters) {
-  CountPartOperation state;
-  SplitStringMapInternal<CountPartOperation>(input, state, parameters);
-  return state.count;
 }
 
 // ------- STRUCT SPLIT -------

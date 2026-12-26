@@ -409,18 +409,15 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
   const string_t& input, Vector& result, JSONFunctionLocalState& lstate,
   CastParameters& parameters, bool& success) {
   const auto current_size = ListVector::GetListSize(result);
-  ListVector::Reserve(result, current_size + VectorStringToList::CountPartsList(
-                                               input, parameters));
   auto& child = ListVector::GetChildMutable(result);
-  const auto elements = FlatVector::GetDataMutable<string_t>(child);
   idx_t end = current_size;
   std::string error_message;
-  if (!VectorStringToList::SplitStringList(input, elements, end, child,
-                                           parameters)) {
+  if (!VectorStringToList::SplitStringList(input, end, child, parameters)) {
     error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
                                  "' can't be cast to the destination type ",
                                  result.GetType().ToString());
   }
+  const auto elements = FlatVector::GetData<string_t>(child);
   for (idx_t i = current_size; error_message.empty() && i < end; i++) {
     JSONParseError error;
     if (!FlatVector::IsNull(child, i) &&
@@ -449,6 +446,7 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
   auto& lstate = parameters.local_state->Cast<JSONFunctionLocalState>();
 
   bool success = true;
+  StringVector::AddHeapReference(ListVector::GetChildMutable(result), source);
   UnaryExecutor::Execute<string_t, list_entry_t>(
     source, result, count,
     [&](const string_t& input) -> std::optional<list_entry_t> {

@@ -30,6 +30,8 @@
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/common/json_parser_buffers.hpp>
 #include <iresearch/common/json_raw_reader.hpp>
+#include <iresearch/common/serializer/deserializer.hpp>
+#include <iresearch/common/serializer/serializer.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -42,6 +44,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -55,6 +58,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -198,10 +202,16 @@ duckdb::LogicalType PathType(PathArgs args) {
   }
 }
 
+struct PathStep {
+  bool operator==(const PathStep&) const = default;
+
+  PathArgs args;
+  duckdb::Value value;
+};
+
 struct PgPathData final : duckdb::FunctionData {
-  PgPathData(PathArgs args_p, std::vector<duckdb::Value> constants_p,
-             bool constant_p)
-    : args{args_p}, constants{std::move(constants_p)}, constant{constant_p} {
+  PgPathData(std::vector<PathStep> steps_p, bool constant_p)
+    : steps{std::move(steps_p)}, constant{constant_p} {
     if (constant) {
       null = !Compile();
       tree = &path.Tree();
@@ -209,17 +219,16 @@ struct PgPathData final : duckdb::FunctionData {
   }
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return std::make_unique<PgPathData>(args, constants, constant);
+    return std::make_unique<PgPathData>(steps, constant);
   }
 
   bool Equals(const duckdb::FunctionData& other_p) const final {
     const auto& other = other_p.Cast<PgPathData>();
-    return args == other.args && constant == other.constant &&
-           constants == other.constants;
+    return constant == other.constant && steps == other.steps;
   }
 
   bool Compile() {
-    for (const auto& value : constants) {
+    for (const auto& [args, value] : steps) {
       if (value.IsNull()) {
         return false;
       }
@@ -246,8 +255,7 @@ struct PgPathData final : duckdb::FunctionData {
     return true;
   }
 
-  PathArgs args;
-  std::vector<duckdb::Value> constants;
+  std::vector<PathStep> steps;
   bool constant;
   bool null = false;
   PgJsonPath path;
@@ -258,17 +266,16 @@ template<PathArgs Args>
 std::unique_ptr<duckdb::FunctionData> JsonExtractBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& arguments = input.GetArguments();
-  std::vector<duckdb::Value> constants;
-  constants.reserve(arguments.size() - 1);
+  std::vector<PathStep> steps;
+  steps.reserve(arguments.size() - 1);
   for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
     auto value = input.TryGetConstant(i);
     if (!value) {
-      return std::make_unique<PgPathData>(Args, std::vector<duckdb::Value>{},
-                                          false);
+      return std::make_unique<PgPathData>(std::vector<PathStep>{}, false);
     }
-    constants.push_back(value->DefaultCastAs(PathType(Args)));
+    steps.emplace_back(Args, value->DefaultCastAs(PathType(Args)));
   }
-  return std::make_unique<PgPathData>(Args, std::move(constants), true);
+  return std::make_unique<PgPathData>(std::move(steps), true);
 }
 
 bool ValidatingCast(const duckdb::Expression& expr) {
@@ -409,6 +416,37 @@ void JsonExtractFunction(duckdb::DataChunk& args,
   }
 }
 
+void SerializePath(duckdb::Serializer& serializer,
+                   const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
+                   const duckdb::BoundScalarFunction&) {
+  const auto& path = bind_data->Cast<PgPathData>();
+  serializer.WriteProperty(200, "constant", path.constant);
+  serializer.WriteList(201, "steps", path.steps.size(),
+                       [&](duckdb::Serializer::List& list, duckdb::idx_t i) {
+                         list.WriteObject([&](duckdb::Serializer& step) {
+                           step.WriteProperty(1, "args", path.steps[i].args);
+                           step.WriteProperty(2, "value", path.steps[i].value);
+                         });
+                       });
+}
+
+std::unique_ptr<duckdb::FunctionData> DeserializePath(
+  duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction&) {
+  const auto constant = deserializer.ReadProperty<bool>(200, "constant");
+  std::vector<PathStep> steps;
+  deserializer.ReadList(
+    201, "steps", [&](duckdb::Deserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::Deserializer& step) {
+        const auto args = step.ReadProperty<PathArgs>(1, "args");
+        steps.emplace_back(args, step.ReadProperty<duckdb::Value>(2, "value"));
+      });
+    });
+  return std::make_unique<PgPathData>(std::move(steps), constant);
+}
+
+std::unique_ptr<duckdb::Expression> MergePaths(
+  duckdb::BoundFunctionExpression& extract);
+
 template<JSONPathOutput Output, PathArgs Args>
 duckdb::ScalarFunction MakeExtractFunction(
   std::string_view name, std::vector<duckdb::LogicalType> arguments,
@@ -425,7 +463,87 @@ duckdb::ScalarFunction MakeExtractFunction(
   if (special_nulls) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   }
+  function.SetExecutionRewriteCallback(MergePaths);
+  function.SetSerializeCallback(SerializePath);
+  function.SetDeserializeCallback(DeserializePath);
   return function;
+}
+
+std::string_view ExtractName(PathArgs args, bool text) {
+  switch (args) {
+    case PathArgs::Index:
+    case PathArgs::Key:
+      return text ? "->>" : "json_extract";
+    case PathArgs::List:
+      return text ? "pg_json_extract_path_text" : "pg_json_extract_path";
+    case PathArgs::Variadic:
+      return text ? "json_extract_path_text" : "json_extract_path";
+  }
+}
+
+std::unique_ptr<duckdb::ParsedExpression> UnbindPaths(
+  duckdb::FunctionUnbindInput& input) {
+  const auto& steps = input.expression.BindInfo()->Cast<PgPathData>().steps;
+  const bool text = !input.expression.GetReturnType().IsJSONType();
+  auto result = std::move(input.children[0]);
+  for (size_t i = 0; i < steps.size(); ++i) {
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> arguments;
+    arguments.push_back(std::move(result));
+    arguments.push_back(std::move(input.children[i + 1]));
+    result = duckdb::FunctionExpression::Builtin(
+      duckdb::Identifier{
+        ExtractName(steps[i].args, text && i + 1 == steps.size())},
+      std::move(arguments));
+  }
+  return result;
+}
+
+const PgPathData* ConstantPath(const duckdb::BoundFunctionExpression& extract) {
+  if (extract.Function().GetExecutionRewriteCallback() != MergePaths) {
+    return nullptr;
+  }
+  const auto& path = extract.BindInfo()->Cast<PgPathData>();
+  return path.constant && !path.null ? &path : nullptr;
+}
+
+std::unique_ptr<duckdb::Expression> MergePaths(
+  duckdb::BoundFunctionExpression& extract) {
+  std::vector<duckdb::BoundFunctionExpression*> calls;
+  for (auto* call = &extract; ConstantPath(*call);) {
+    calls.push_back(call);
+    auto& document = *call->GetChildrenMutable()[0];
+    if (document.GetExpressionClass() !=
+          duckdb::ExpressionClass::BOUND_FUNCTION ||
+        !document.GetReturnType().IsJSONType()) {
+      break;
+    }
+    call = &document.Cast<duckdb::BoundFunctionExpression>();
+  }
+  if (calls.size() < 2) {
+    return nullptr;
+  }
+  std::vector<PathStep> steps;
+  std::vector<std::unique_ptr<duckdb::Expression>> arguments;
+  arguments.push_back(std::move(calls.back()->GetChildrenMutable()[0]));
+  for (auto* call : calls | std::views::reverse) {
+    absl::c_copy(ConstantPath(*call)->steps, std::back_inserter(steps));
+    absl::c_move(std::span{call->GetChildrenMutable()}.subspan(1),
+                 std::back_inserter(arguments));
+  }
+  std::vector<duckdb::LogicalType> types;
+  absl::c_transform(
+    arguments, std::back_inserter(types),
+    [](const auto& argument) { return argument->GetReturnType(); });
+  auto function =
+    extract.GetReturnType().IsJSONType()
+      ? MakeExtractFunction<JSONPathOutput::JSON_RAW, PathArgs::Variadic>(
+          "json_extract_path", std::move(types))
+      : MakeExtractFunction<JSONPathOutput::TEXT_RAW, PathArgs::Variadic>(
+          "json_extract_path_text", std::move(types));
+  function.SetUnbindCallback(UnbindPaths);
+  return std::make_unique<duckdb::BoundFunctionExpression>(
+    duckdb::BoundScalarFunction{function}, std::move(arguments),
+    std::make_unique<PgPathData>(std::move(steps), true));
 }
 
 std::string_view PgTypeName(duckdb::JSONValueType type) {

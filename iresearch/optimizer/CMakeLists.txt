@@ -30,8 +30,8 @@ add_library_unity(
   cte_runtime_filter_pushdown.cpp
   cte_inlining.cpp
   deliminator.cpp
-  distance_checks.cpp
   multi_stage_aggregate_rewriter.cpp
+  execution_rewrites.cpp
   expression_heuristics.cpp
   expression_rewriter.cpp
   filter_statistics.cpp

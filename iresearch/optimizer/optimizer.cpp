@@ -14,9 +14,9 @@
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/deliminator.hpp"
-#include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/multi_stage_aggregate_rewriter.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
+#include "iresearch/optimizer/execution_rewrites.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/filter_statistics.hpp"
 #include "iresearch/optimizer/filter_pullup.hpp"
@@ -644,7 +644,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
 	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { SpatialJoinOptimizer::Optimize(input, plan); });
 	RunOptimizer(OptimizerType::REMOTE_PUSHDOWN, [&]() { sdb::remote::PushOrderAndLimit(input, plan); });
-	RunOptimizer(OptimizerType::EXPRESSION_REWRITER, [&]() { DistanceChecks().VisitOperator(*plan); });
+	RunOptimizer(OptimizerType::EXPRESSION_REWRITER, [&]() { ExecutionRewrites().VisitOperator(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(std::unique_ptr<LogicalOperator> plan_p) {

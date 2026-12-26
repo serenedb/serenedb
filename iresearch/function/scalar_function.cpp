@@ -72,7 +72,8 @@ bool ScalarFunctionCallbacks::operator==(
          bind_expression == other.bind_expression && unbind == other.unbind &&
          serialize == other.serialize && deserialize == other.deserialize &&
          filter_prune == other.filter_prune &&
-         bucket_rewrite == other.bucket_rewrite;
+         bucket_rewrite == other.bucket_rewrite &&
+         execution_rewrite == other.execution_rewrite;
 }
 
 ScalarFunction::ScalarFunction(Identifier name, FunctionSignature signature,

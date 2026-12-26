@@ -25,8 +25,8 @@
 #include <vector>
 
 #include "benchmark/benchmark.h"
-#include "network/http/compression.h"
-#include "server/utils/message_buffer.h"
+#include "network/http/compression.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace {
 

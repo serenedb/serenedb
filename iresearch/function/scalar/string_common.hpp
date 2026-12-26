@@ -57,26 +57,26 @@ inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
 	return count;
 }
 
-inline idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
-	const auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
-	if (ascii == chars) {
-		return chars;
-	}
-	chars -= ascii;
-	idx_t offset = size;
-	VisitUtf8Leads(data + ascii, size - ascii, [&](idx_t at, uint64_t leads) {
+inline idx_t Utf8CharacterStart(const char *input, idx_t n, idx_t character) {
+	idx_t start = n;
+	VisitUtf8Leads(input, n, [&](idx_t at, uint64_t leads) {
 		const idx_t count = std::popcount(leads);
-		if (chars >= count) {
-			chars -= count;
+		if (character >= count) {
+			character -= count;
 			return false;
 		}
-		for (; chars != 0; chars--) {
+		for (; character != 0; character--) {
 			leads &= leads - 1;
 		}
-		offset = ascii + at + std::countr_zero(leads);
+		start = at + std::countr_zero(leads);
 		return true;
 	});
-	return offset;
+	return start;
+}
+
+inline idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
+	const auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
+	return ascii == chars ? chars : ascii + Utf8CharacterStart(data + ascii, size - ascii, chars - ascii);
 }
 
 template <typename Write>
@@ -136,9 +136,9 @@ inline std::string_view SubstringCodePoints(std::string_view input, idx_t skip, 
 		return input.substr(std::min<idx_t>(skip, input.size()), take);
 	}
 	if (skip != 0) {
-		input.remove_prefix(CharacterOffset(input.data(), input.size(), skip));
+		input.remove_prefix(Utf8CharacterStart(input.data(), input.size(), skip));
 	}
-	return input.substr(0, CharacterOffset(input.data(), input.size(), take));
+	return input.substr(0, Utf8CharacterStart(input.data(), input.size(), take));
 }
 string_t SubstringASCII(Vector &result, const string_t &input, int64_t offset, int64_t length);
 string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset, int64_t length);

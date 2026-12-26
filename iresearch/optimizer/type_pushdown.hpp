@@ -32,6 +32,7 @@ struct GetAnalysis {
    * or without expression in the query plan.
    */
   irs::containers::NodeHashMap<ProjectionIndex, const Expression*> col_to_expr;
+  irs::containers::NodeHashSet<ProjectionIndex> only_nested;
 
   idx_t StorageIndex(ProjectionIndex idx) const;
 };
@@ -67,7 +68,7 @@ struct CastCollect final : LogicalOperatorVisitor {
   Analyses& analyses;
   const Projections& projections;
   // Casts that are direct outputs of a clean projection over a GET. Only these
-  // start a pushdown candidate; a nested cast may push down a different value.
+  // can be pushed; a nested cast may push down a different value.
   // See test/sql/copy/csv/auto/test_large_integer_detection.test
   irs::containers::NodeHashSet<const Expression*> top_level_casts;
 
@@ -135,11 +136,13 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
         continue;
       }
       if (analysis.get.GetColumnIds()[column_index].IsVirtualColumn()) {
+        expr = nullptr;
         continue;
       }
       TableFunctionProjectionExpressionInput input{analysis.get, *expr,
                                                    column_index};
-      if (analysis.get.function.projection_expression_pushdown(context,
+      if (!analysis.only_nested.contains(column_index) &&
+          analysis.get.function.projection_expression_pushdown(context,
                                                                input)) {
         analysis.get.has_pushed_projection = true;
         analysis.get.returned_types[analysis.StorageIndex(column_index)] =

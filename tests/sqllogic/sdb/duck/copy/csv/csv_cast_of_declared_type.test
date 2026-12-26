@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, '9.5', '9.5'), (2, '0.49', '0.49')) t(id, i, d) ORDER BY id) TO '${__TEST_DIR__}/csv_declared.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT i::VARCHAR AS i, d::VARCHAR AS d FROM read_csv('${__TEST_DIR__}/csv_declared.csv', columns = {'id': 'INTEGER', 'i': 'INTEGER', 'd': 'DECIMAL(4,1)'}, header = true) ORDER BY id;
+----
+i	d
+10	9.5
+0	0.5
+
+
+query
+SELECT i::VARCHAR AS i, d::DOUBLE AS d FROM read_csv('${__TEST_DIR__}/csv_declared.csv', types = {'i': 'INTEGER'}) ORDER BY id;
+----
+i	d
+10	9.5
+0	0.49
+
+
+query
+SELECT i::VARCHAR AS i, d::VARCHAR AS d FROM read_csv(['${__TEST_DIR__}/csv_declared.csv', '${__TEST_DIR__}/csv_declared.csv'], types = ['INTEGER', 'INTEGER'], union_by_name = true) ORDER BY id;
+----
+i	d
+10	9.5
+10	9.5
+0	0.49
+0	0.49
+
+
+statement ok
+COPY (SELECT 'abc' AS a) TO '${__TEST_DIR__}/csv_declared_text.csv' (FORMAT csv, HEADER);
+
+
+statement error
+SELECT a::VARCHAR FROM read_csv('${__TEST_DIR__}/csv_declared_text.csv', columns = {'a': 'INTEGER'}, header = true);
+----
+<REGEX>:.*CSV Error on Line: 2\nOriginal Line: abc\nError when converting column "a"\. Could not convert string .abc. to .?INTEGER.*
+
+
+query
+SELECT a::VARCHAR AS a FROM read_csv('${__TEST_DIR__}/csv_declared_text.csv', columns = {'a': 'INTEGER'}, header = true, ignore_errors = true);
+----
+a

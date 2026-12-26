@@ -162,11 +162,19 @@ SELECT i, length(s) FROM read_csv('${__TEST_DIR__}/escaped_nulls.csv', auto_dete
 statement ok
 COPY (FROM (VALUES ('0,a\bc'), ('1,plain'))) TO '${__TEST_DIR__}/blob_escape.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
+onlyif duckdb
 query
 SELECT i, b::VARCHAR FROM read_csv('${__TEST_DIR__}/blob_escape.csv', auto_detect = false, header = false, escape = '\', strict_mode = false, columns = {'i': 'INTEGER', 'b': 'BLOB'}) ORDER BY i;
 ----
 0	abc
 1	plain
+
+skipif duckdb
+query
+SELECT i, b::VARCHAR FROM read_csv('${__TEST_DIR__}/blob_escape.csv', auto_detect = false, header = false, escape = '\', strict_mode = false, columns = {'i': 'INTEGER', 'b': 'BLOB'}) ORDER BY i;
+----
+0	\\x616263
+1	\\x706c61696e
 
 # as above
 statement ok

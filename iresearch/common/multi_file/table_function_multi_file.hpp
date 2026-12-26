@@ -254,6 +254,8 @@ struct TableFunctionMultiFileData : public TableFunctionData {
   //! determined on, or given by COPY from the target table
   bool HasExpectedSchema() const { return !options.expected_names.empty(); }
 
+  static const FunctionData* FileBindData(const MultiFileBindData& bind_data);
+
   std::unique_ptr<FunctionData> Copy() const override {
     auto result = std::make_unique<TableFunctionMultiFileData>();
     result->options = options;

@@ -1543,17 +1543,16 @@ JsonRecordResult JsonScan::DirectRecordAgain(JsonRecordResult result, simdjson::
 
 bool JsonScan::FindTwoSpellings(simdjson::ondemand::object &object, idx_t column_count) {
 	auto found = direct_found.Data();
-	return decoder.FindTwoSpellings(
-	    object, global.keys, found, column_count, [&](simdjson::ondemand::field &field) {
-		    simdjson::ondemand::object properties;
-		    if (!global.has_properties || field.escaped_key() != "properties" ||
-		        std::move(field).value().get_object().get(properties)) {
-			    return false;
-		    }
-		    decoder.NoteSpellings(properties, global.property_keys, found,
-		                          [](simdjson::ondemand::field &) { return false; });
-		    return true;
-	    });
+	return decoder.FindTwoSpellings(object, global.keys, found, column_count, [&](simdjson::ondemand::field &field) {
+		simdjson::ondemand::object properties;
+		if (!global.has_properties || field.escaped_key() != "properties" ||
+		    std::move(field).value().get_object().get(properties)) {
+			return false;
+		}
+		decoder.NoteSpellings(properties, global.property_keys, found,
+		                      [](simdjson::ondemand::field &) { return false; });
+		return true;
+	});
 }
 
 JsonRecordResult JsonScan::ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,

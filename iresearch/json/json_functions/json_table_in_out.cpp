@@ -399,7 +399,7 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext &, TableFuncti
 	// Set constant virtual columns ("json", "root", and "empty")
 	if (gstate.json_column_index.IsValid()) {
 		auto &json_vector = output.data[gstate.json_column_index.GetIndex()];
-		json_vector.Reference(input.data[0]);
+		json_vector.Reinterpret(input.data[0]);
 	}
 	if (gstate.root_column_index.IsValid()) {
 		auto &root_vector = output.data[gstate.root_column_index.GetIndex()];

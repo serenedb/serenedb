@@ -178,9 +178,10 @@ private:
 	                              const std::vector<Vector *> &vectors);
 	JsonRecordResult ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
 	                                const std::vector<Vector *> &vectors);
-	[[gnu::noinline]] JsonRecordResult DirectRecordAgain(JsonRecordResult result, simdjson::ondemand::document &document,
-	                                                     simdjson::ondemand::object &object, const char *json, idx_t len,
-	                                                     idx_t readable, idx_t row, JsonDirectPass pass,
+	[[gnu::noinline]] JsonRecordResult DirectRecordAgain(JsonRecordResult result,
+	                                                     simdjson::ondemand::document &document,
+	                                                     simdjson::ondemand::object &object, const char *json,
+	                                                     idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
 	                                                     const std::vector<Vector *> &vectors);
 	bool FindTwoSpellings(simdjson::ondemand::object &object, idx_t column_count);
 	[[gnu::noinline]] JsonRecordResult CheckedFields(simdjson::ondemand::document &document,

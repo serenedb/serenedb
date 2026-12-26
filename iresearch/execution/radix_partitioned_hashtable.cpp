@@ -15,6 +15,7 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
 #include "iresearch/execution/operator/aggregate/group_sort_keys.hpp"
+#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -1305,6 +1306,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	MaybeRepartition(context.client, gstate, lstate, true);
 
 	auto &ht = *lstate.ht;
+	DUCKDB_LOG(context.client, PhysicalOperatorLogType, *context.pipeline->GetSink(), "RadixPartitionedHashTable",
+	           "Combine", {{"rows", absl::StrCat(ht.GetSinkCount())}, {"lookups", absl::StrCat(ht.GetLookupCount())}});
 	auto lstate_data = ht.TakePartitionedData();
 	absl::Cleanup destroy = [&] {
 		if (lstate_data) {

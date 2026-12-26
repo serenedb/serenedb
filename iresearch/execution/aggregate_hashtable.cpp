@@ -925,6 +925,17 @@ static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validi
 		MarkRunStarts(data, count, starts);
 		return;
 	}
+	if (format.validity.CannotHaveNull()) {
+		T values[BITS + 1];
+		for (idx_t begin = 0; begin + 1 < count; begin += BITS) {
+			const auto rows = std::min(BITS + 1, count - begin);
+			for (idx_t row = 0; row < rows; row++) {
+				values[row] = data[format.sel->get_index(begin + row)];
+			}
+			MarkRunStarts(values, rows, starts + begin / BITS);
+		}
+		return;
+	}
 	auto previous = format.sel->get_index(0);
 	auto previous_valid = format.validity.RowIsValid(previous);
 	for (idx_t begin = 0; begin < count; begin += BITS) {
@@ -945,18 +956,30 @@ static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validi
 
 using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
 static constexpr idx_t ROWS_PER_REPEAT = 8;
+static constexpr idx_t ROWS_PER_SLICED_RUN = 2;
+
+static bool HasDictionary(const Vector &vector) {
+	if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+		return false;
+	}
+	const auto size = DictionaryVector::DictionarySize(vector);
+	return size.IsValid() &&
+	       (!DictionaryVector::DictionaryId(vector).empty() || 2 * size.GetIndex() <= vector.size());
+}
+
+static bool IsSlice(const Vector &vector) {
+	return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR && !HasDictionary(vector);
+}
 
 static bool CanMarkRunStarts(const Vector &vector) {
-	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		return DictionaryVector::SelVector(vector).IsSet();
-	}
-	return RunKeyAxis::Contains(vector.GetType().InternalType());
+	return HasDictionary(vector) ? DictionaryVector::SelVector(vector).IsSet()
+	                             : RunKeyAxis::Contains(vector.GetType().InternalType());
 }
 
 static void MarkRunStarts(Vector &vector, idx_t count, validity_t starts[]) {
 	UnifiedVectorFormat format;
 	vector.ToUnifiedFormat(format);
-	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+	if (HasDictionary(vector)) {
 		MarkRunStarts(format.sel->data(), count, starts);
 		return;
 	}
@@ -969,7 +992,8 @@ static idx_t SelectRunStarts(DataChunk &groups, idx_t count, validity_t starts[]
 	if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
 		return count;
 	}
-	const auto max_runs = count - count / ROWS_PER_REPEAT;
+	const auto sliced = absl::c_any_of(groups.data, IsSlice);
+	const auto max_runs = sliced ? count / ROWS_PER_SLICED_RUN : count - count / ROWS_PER_REPEAT;
 	const auto words = ValidityMask::EntryCount(count);
 	std::fill_n(starts, words, validity_t(0));
 	starts[0] = 1;
@@ -1013,7 +1037,8 @@ void ExpandRuns(Vector &vector, const sel_t *row_runs, idx_t count) {
 
 idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
 	const auto count = groups.size();
-	const auto first_rows = count <= ValidityMask::BITS_PER_VALUE ? 0 : ValidityMask::BITS_PER_VALUE + 1;
+	const auto sliced = absl::c_any_of(groups.data, IsSlice);
+	const auto first_rows = sliced || count <= ValidityMask::BITS_PER_VALUE ? 0 : ValidityMask::BITS_PER_VALUE + 1;
 	if (state.run_backoff.Skips() &&
 	    SelectRunStarts(groups, first_rows, state.run_bits, state.run_starts) == first_rows) {
 		return count;

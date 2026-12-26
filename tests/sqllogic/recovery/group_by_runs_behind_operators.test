@@ -1,0 +1,72 @@
+# description: GROUP BY looks a run of equal keys up once, also when a filter or a join above the scan hands the rows over as a selection
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE gbro (r BIGINT, t TEXT, x BIGINT, f INTEGER) WITH (compaction_interval = 0)
+
+statement count 204800
+INSERT INTO gbro SELECT i // 20 * 1000003::BIGINT, 'text key ' || i // 20, i::BIGINT * 7919 % 400009 * 1000003, i % 10 FROM generate_series(0, 204799) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) gbro
+
+statement ok
+CREATE TABLE gbro_few AS SELECT i::INTEGER AS f FROM generate_series(0, 4) t(i)
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory')
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT r, count(*) AS n FROM gbro GROUP BY r)
+----
+groups	n
+10240	204800
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT r, count(*) AS n FROM gbro WHERE f < 5 GROUP BY r)
+----
+groups	n
+10240	102400
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT r, count(*) AS n FROM gbro WHERE f < 5 OR random() < 0 GROUP BY r)
+----
+groups	n
+10240	102400
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT r, count(*) AS n FROM gbro JOIN gbro_few USING (f) GROUP BY r)
+----
+groups	n
+10240	102400
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT t, count(*) AS n FROM gbro WHERE f < 5 OR random() < 0 GROUP BY t)
+----
+groups	n
+10240	102400
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT x, count(*) AS n FROM gbro WHERE f < 5 OR random() < 0 GROUP BY x)
+----
+groups	n
+102400	102400
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT parameters['Groups'] AS groups, info['rows'] AS rows, info['lookups']::BIGINT * 5 < info['rows']::BIGINT AS once_per_run
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'RadixPartitionedHashTable' AND event = 'Combine'
+ORDER BY timestamp
+----
+groups	rows	once_per_run
+#0	204800	t
+#0	102400	t
+#0	102400	t
+#0	102400	t
+#0	102400	t
+#0	102400	f

@@ -41,7 +41,8 @@ materialized and its definition is duplicated in each place it is referenced.
 Inlining is done using the following heuristics:
 
 -   The CTE is not referenced more than once.
--   Evaluating the CTE again returns the same rows: it does not contain a `VOLATILE` function, a window function, an aggregate whose result can depend on the order of its rows (all but `count`, `min`, `max`, `bool_and`, `bool_or`, the bitwise ones and a `sum` of integers or decimals), a `DISTINCT ON`, a `LIMIT`, an `OFFSET`, or a sample without a `REPEATABLE` seed.
+-   The CTE does not end in an aggregation, a `DISTINCT` or a window function.
+-   Evaluating the CTE again returns the same rows: it does not contain a `VOLATILE` function, a window function, an aggregate whose result can depend on the order of its rows, a `DISTINCT ON`, a `LIMIT`, an `OFFSET`, or a sample without a `REPEATABLE` seed. The result of `count`, `count_if` and `approx_count_distinct` never depends on that order, and neither does the result of `min`, `max`, `sum`, `bool_and`, `bool_or`, the bitwise aggregates, `median` and the quantiles, unless their input is floating-point, an `INTERVAL` or a `VARIANT`.
 -   The CTE is using `AS NOT MATERIALIZED` and does not use `AS MATERIALIZED`.
 
 `AS MATERIALIZED` always computes the CTE once and stores its rows. `AS NOT MATERIALIZED` inlines it even if it is referenced more than once. As in PostgreSQL, a CTE that contains a `VOLATILE` function, such as `random()`, is the exception: its copies would return different values, so it is computed once and every reference reads the same rows. Note that inlining is not always possible, even if the heuristics are met. For example, if the CTE contains a `read_csv` function, it cannot be inlined.
@@ -58,7 +59,7 @@ If the CTE body is expensive, materializing it with the `MATERIALIZED` keyword c
 
 <SqlLogicTest id="reference/sql/select/with/example_006" hideResult />
 
-A materialized CTE does not have to compute rows that nothing reads: conditions that all references to it share also filter the CTE body. This does not apply to a body that writes: one that modifies data or calls `nextval()` or `setval()` is computed in full, as in PostgreSQL, so `nextval()` advances its sequence once for every row of the body.
+A materialized CTE does not have to compute rows that nothing reads: conditions that all references to it share also filter the CTE body. They don't filter a body that modifies data, which is always computed in full, as in PostgreSQL, or one that calls `nextval()` or `setval()`. A body that only calls these functions can still end early when the query needs no more of its rows, for example under a `LIMIT`.
 
 If one wants to disable materialization, use `NOT MATERIALIZED`:
 

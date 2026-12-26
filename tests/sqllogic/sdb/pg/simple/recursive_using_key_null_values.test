@@ -1,0 +1,52 @@
+# Aggregates of a USING KEY recursion that have no value yet, keys that appear next to known ones, and top groups of an iteration.
+
+statement ok
+SET threads = 4;
+
+
+query
+WITH RECURSIVE t(k, a, b, n) USING KEY (k, bit_or(a), sum(b), max(n)) AS (SELECT i::INT, CASE WHEN i % 2 = 0 THEN i END::INT, CASE WHEN i % 3 = 0 THEN i END::INT, 0 FROM range(3000) r(i)
+  UNION SELECT t.k, NULL::INT, NULL::INT, t.n + 1 FROM t JOIN recurring.t r ON r.k = t.k WHERE t.n < 4)
+SELECT count(*) AS c, count(a) AS a, sum(a) AS sa, count(b) AS b, sum(b) AS sb, max(n) AS n FROM t;
+----
+c	a	sa	b	sb	n
+3000	1500	2248500	1000	1498500	4
+
+
+query
+WITH RECURSIVE t(k, a, n) USING KEY (k, bool_and(a), max(n)) AS (SELECT i::INT, CASE WHEN i % 2 = 0 THEN true END, 0 FROM range(3000) r(i)
+  UNION SELECT r.k, CASE WHEN r.n = 2 THEN false ELSE r.a END, r.n + 1 FROM t JOIN recurring.t r ON r.k = t.k WHERE t.n < 4)
+SELECT count(*) AS c, count(a) AS a, count(*) FILTER (WHERE a) AS yes, max(n) AS n FROM t;
+----
+c	a	yes	n
+3000	3000	0	4
+
+
+query
+WITH RECURSIVE t(k, a, n) USING KEY (k, avg(a), max(n)) AS (SELECT i::INT, CASE WHEN i % 2 = 0 THEN i END::DOUBLE, 0 FROM range(5000) r(i)
+  UNION SELECT (k + 1700 * (n + 1))::INT, a, n + 1 FROM t WHERE n < 4)
+SELECT count(*) AS c, count(a) AS a, max(k) AS k, max(n) AS n FROM t;
+----
+c	a	k	n
+20100	10050	21999	4
+
+
+statement ok
+CREATE TABLE ruk_dim AS SELECT 'k' || range AS k FROM range(32);
+
+statement ok
+SET disabled_optimizers = 'build_side_probe_side';
+
+query
+WITH RECURSIVE r(i, k, v) AS (SELECT 0, 'k' || range % 32, range FROM range(300000)
+  UNION ALL SELECT a.i + 1, a.k, a.v FROM (
+    SELECT d.k, max(b.i) AS i, max(b.v) AS v FROM ruk_dim d LEFT JOIN (SELECT k, max(i) AS i, max(v) AS v FROM r GROUP BY k) b ON b.k = d.k GROUP BY d.k ORDER BY d.k LIMIT 10) a
+  WHERE a.i < 4)
+SELECT count(*) AS c, sum(v) AS s FROM r;
+----
+c	s
+300040	45011849156
+
+
+statement ok
+DROP TABLE ruk_dim;

@@ -163,6 +163,14 @@ bool PartitionIsCovered(const LogicalWindow &window, const ColumnBinding row_num
 	       });
 }
 
+bool NumbersEveryRow(const LogicalWindow &window, const ColumnBinding column) {
+	if (column.table_index != window.window_index) {
+		return false;
+	}
+	auto &expression = window.expressions[column.column_index]->Cast<BoundWindowExpression>();
+	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER && expression.Partitions().empty();
+}
+
 } // namespace
 
 bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys) {
@@ -190,7 +198,9 @@ bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys) {
 			break;
 		case LogicalOperatorType::LOGICAL_WINDOW: {
 			auto &window = node.Cast<LogicalWindow>();
-			return absl::c_any_of(at_most_one,
+			return absl::c_any_of(keys,
+			                      [&](const ColumnBinding column) { return NumbersEveryRow(window, column); }) ||
+			       absl::c_any_of(at_most_one,
 			                      [&](const ColumnBinding column) { return PartitionIsCovered(window, column, keys); });
 		}
 		case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:

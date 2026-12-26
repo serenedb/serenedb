@@ -180,5 +180,12 @@ groups	one_row
 8	8
 
 
+query
+SELECT DISTINCT ON (k) k, id, arr FROM (VALUES (1, 1, NULL::INT[], NULL::INT), (1, 2, ARRAY[2], NULL)) t(k, id, arr, o) ORDER BY k, o NULLS LAST;
+----
+k	id	arr
+1	1	NULL
+
+
 statement ok
 DROP TABLE dk;

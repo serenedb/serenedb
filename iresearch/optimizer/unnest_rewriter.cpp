@@ -17,6 +17,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 
 #include <absl/algorithm/container.h>
 #include <algorithm>
@@ -232,6 +233,41 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE &domain_cte, LogicalOpe
 	return !dedup_columns.empty();
 }
 
+static bool JoinsEachRowWithItself(const LogicalComparisonJoin &join, idx_t domain_side,
+                                   const std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> &path,
+                                   const std::vector<ColumnBinding> &dedup_bindings,
+                                   const std::vector<ColumnBinding> &domain_columns, LogicalOperator &domain) {
+	auto &condition = join.conditions[0];
+	if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		return false;
+	}
+	auto &domain_key = domain_side == 0 ? condition.GetLHS() : condition.GetRHS();
+	auto &unnest_key = domain_side == 0 ? condition.GetRHS() : condition.GetLHS();
+	if (domain_key.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+	    unnest_key.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		return false;
+	}
+	auto binding = unnest_key.Cast<BoundColumnRefExpression>().Binding();
+	for (auto &op : path) {
+		auto &projection = op.get()->Cast<LogicalProjection>();
+		const auto column = FindBindingIndex(projection.GetColumnBindings(), binding);
+		if (!column.IsValid() ||
+		    projection.expressions[column.GetIndex()]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			return false;
+		}
+		binding = projection.expressions[column.GetIndex()]->Cast<BoundColumnRefExpression>().Binding();
+	}
+	const auto key = FindBindingIndex(dedup_bindings, binding);
+	const auto column = FindBindingIndex(join.children[domain_side]->GetColumnBindings(),
+	                                     domain_key.Cast<BoundColumnRefExpression>().Binding());
+	const auto domain_bindings = domain.GetColumnBindings();
+	if (!key.IsValid() || !column.IsValid() || column.GetIndex() >= domain_bindings.size() ||
+	    domain_bindings[column.GetIndex()] != domain_columns[key.GetIndex()]) {
+		return false;
+	}
+	return CountUniqueBindings(domain_columns) == 1 || KeysAreUnique(domain, {domain_columns[key.GetIndex()]});
+}
+
 void UnnestRewriter::RewriteCandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
                                        UnnestRewriterPlanUpdater &updater) {
 	for (auto &child : op->children) {
@@ -303,7 +339,9 @@ void UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
 		return;
 	}
 	auto dedup_bindings = unnest.children[0]->GetColumnBindings();
-	if (dedup_bindings.size() != candidate_domain_columns.size()) {
+	if (dedup_bindings.size() != candidate_domain_columns.size() ||
+	    !JoinsEachRowWithItself(join, domain_side.GetIndex(), path_to_unnest, dedup_bindings, candidate_domain_columns,
+	                            *domain_cte.children[0])) {
 		return;
 	}
 

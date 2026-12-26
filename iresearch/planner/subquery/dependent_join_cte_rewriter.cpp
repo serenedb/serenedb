@@ -2753,47 +2753,11 @@ DependentJoinCTERewriter::RewriteResult DependentJoinCTERewriter::MaterializeDom
 	}
 	generated_dedup_cte_indexes.push_back(dedup_cte_index);
 	auto left_bindings = plan->children[0]->GetColumnBindings();
-	auto visible_left_column_count = left_bindings.size();
-
 	std::vector<idx_t> dedup_column_indices;
-	std::vector<std::unique_ptr<Expression>> extra_left_expressions;
 	dedup_column_indices.reserve(domain_columns.size());
 	for (auto &expr : domain_columns) {
-		optional_idx binding_index;
-		if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-			binding_index = FindBindingIndex(left_bindings, expr->Cast<BoundColumnRefExpression>().Binding());
-		}
-		if (binding_index.IsValid()) {
-			dedup_column_indices.push_back(binding_index.GetIndex());
-		} else {
-			dedup_column_indices.push_back(left_bindings.size() + extra_left_expressions.size());
-			extra_left_expressions.push_back(expr->Copy());
-		}
-	}
-
-	if (!extra_left_expressions.empty()) {
-		auto old_left_bindings = left_bindings;
-		auto projection = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(), std::move(plan->children[0]));
-		for (auto &expr : extra_left_expressions) {
-			projection->expressions.push_back(std::move(expr));
-		}
-		plan->children[0] = std::move(projection);
-		left_bindings = plan->children[0]->GetColumnBindings();
-		std::vector<ColumnBinding> projected_left_bindings(
-		    left_bindings.begin(),
-		    left_bindings.begin() + NumericCast<std::vector<ColumnBinding>::difference_type>(old_left_bindings.size()));
-		auto projection_replacements = CreateConstructedBindingReplacements(old_left_bindings, projected_left_bindings);
-		CorrelatedColumnBindingReplacer projection_replacer;
-		projection_replacements.AddTo(projection_replacer);
-		projection_replacer.stop_operator = plan->children[1];
-		projection_replacer.VisitOperator(*plan);
-		result.replacements.Merge(projection_replacements);
-		if (join.left_projection_map.empty()) {
-			join.left_projection_map.reserve(visible_left_column_count);
-			for (idx_t i = 0; i < visible_left_column_count; i++) {
-				join.left_projection_map.emplace_back(i);
-			}
-		}
+		dedup_column_indices.push_back(
+		    FindBindingIndex(left_bindings, expr->Cast<BoundColumnRefExpression>().Binding()).GetIndex());
 	}
 
 	auto left_column_count = left_bindings.size();

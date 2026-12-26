@@ -29,6 +29,7 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/planner/subquery/equal_outer_values.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/has_volatile_expressions.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
@@ -414,8 +415,8 @@ static bool CanDeduplicate(const LogicalType &type) {
 }
 
 static bool DeduplicateCorrelatedColumns(Binder &binder, CorrelatedColumns &correlated_columns,
-                                         bool dependent_plan_is_volatile) {
-	if (!dependent_plan_is_volatile && (!Settings::Get<EnableOptimizerSetting>(binder.context) ||
+                                         bool needs_every_row) {
+	if (!needs_every_row && (!Settings::Get<EnableOptimizerSetting>(binder.context) ||
 	                                    absl::c_all_of(correlated_columns, [](const CorrelatedColumnInfo &column) {
 		                                    return CanDeduplicate(column.type);
 	                                    }))) {
@@ -620,10 +621,11 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundS
 	// Deterministic ANY queries run once per distinct outer key. Volatile ANY queries require
 	// row identity for the same reason as other correlated subqueries: sharing one result between equal outer values
 	// changes their evaluation cardinality.
-	const bool plan_is_volatile = !expr.IsCorrelated() || HasVolatileExpressionsIgnoringError(*plan);
-	bool deduplicate = expr.GetSubqueryType() == SubqueryType::ANY && !plan_is_volatile
+	const bool needs_every_row = !expr.IsCorrelated() || HasVolatileExpressionsIgnoringError(*plan) ||
+	                             TellsEqualValuesApart(binder.context, correlated_columns, *plan, nullptr);
+	bool deduplicate = expr.GetSubqueryType() == SubqueryType::ANY && !needs_every_row
 	                       ? true
-	                       : DeduplicateCorrelatedColumns(binder, correlated_columns, plan_is_volatile);
+	                       : DeduplicateCorrelatedColumns(binder, correlated_columns, needs_every_row);
 	D_ASSERT(expr.IsCorrelated());
 	// correlated subquery
 	// for a more in-depth explanation of this code, read the paper "Unnesting Arbitrary Subqueries"
@@ -1451,7 +1453,9 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 	}
 
 	auto deduplicate = DeduplicateCorrelatedColumns(
-	    *this, correlated, HasVolatileExpressionsIgnoringError(*right) || (condition && condition->IsVolatile()));
+	    *this, correlated,
+	    HasVolatileExpressionsIgnoringError(*right) || (condition && condition->IsVolatile()) ||
+	        TellsEqualValuesApart(context, correlated, *right, condition.get()));
 	auto dependent_join = CreateDependentJoin(correlated, join_type, std::move(left), deduplicate);
 
 	// Store all information required to perform UNNESTING later.

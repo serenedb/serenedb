@@ -1135,7 +1135,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(s
 	auto &aggr = plan->Cast<LogicalAggregate>();
 	for (auto &expr : plan->expressions) {
 		auto &aggr_expr = expr->Cast<BoundAggregateExpression>();
-		propagate_null_values &= !aggr_expr.IsVolatile() && aggr_expr.PropagatesNullValues();
+		propagate_null_values &= !aggr_expr.IsVolatile() && aggr_expr.IsNullWithoutRows();
 	}
 	// the aggregate observes child row presence through groups, grouping sets and GROUPING()
 	const bool is_distinct = propagate_null_values && aggr.expressions.empty() &&

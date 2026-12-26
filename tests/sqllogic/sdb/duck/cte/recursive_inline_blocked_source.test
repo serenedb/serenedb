@@ -11,8 +11,7 @@ control comparemode duckdb
 # executor tasks deadlocks the first query below.
 # query_timeout is the primary bound on a regression: its watchdog calls Interrupt(), which the
 # parked client loop observes. max_execution_time additionally bounds regressions where tasks
-# still execute without making progress, but cannot fire while the query is fully parked. The
-# runner's process timeout remains the last resort.
+# still execute without making progress. The runner's process timeout remains the last resort.
 # This file keeps the fast deadlock gate for every CI run. Broader suspension coverage (keyed
 # path, prepared re-execution, multi-threaded event-path epochs) is in
 # recursive_blocked_source_coverage.test_slow.

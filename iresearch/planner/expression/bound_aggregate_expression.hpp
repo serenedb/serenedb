@@ -79,6 +79,7 @@ public:
 	}
 	using Expression::IsVolatile;
 	bool PropagatesNullValues() const override;
+	bool IsNullWithoutRows() const;
 
 	std::string ToString() const override;
 

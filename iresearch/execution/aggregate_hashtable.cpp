@@ -1543,8 +1543,11 @@ void GroupedAggregateHashTable::ZeroTrailingRegion(Vector &row_locations, idx_t 
 	}
 	const auto region_offset = layout_ptr->GetTrailingRegionOffset();
 	const auto locations = FlatVector::GetData<data_ptr_t>(row_locations);
-	for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-		memset(locations[row_idx] + region_offset, 0, region_width);
+	D_ASSERT(region_width % sizeof(uint64_t) == 0);
+	for (idx_t offset = region_offset; offset < region_offset + region_width; offset += sizeof(uint64_t)) {
+		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+			Store<uint64_t>(0, locations[row_idx] + offset);
+		}
 	}
 }
 

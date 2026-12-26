@@ -1,0 +1,56 @@
+# The difference of two times is an interval
+query
+SELECT time '10:00' - time '09:30' AS later, time '09:30' - time '10:00' AS earlier, time '24:00' - time '00:00' AS day, time '10:00' - NULL::time AS unknown, pg_typeof(time '10:00' - time '09:30') AS type;
+----
+later	earlier	day	unknown	type
+00:30:00	-00:30:00	24:00:00	NULL	interval
+
+
+query
+SELECT time '10:00' - interval '1 hour' AS shifted, pg_typeof(time '10:00' - interval '1 hour') AS type, time '10:00' - '01:00' AS constant;
+----
+shifted	type	constant
+09:00:00	time without time zone	09:00:00
+
+
+statement ok
+CREATE TABLE tmt (worker TEXT, began TIME, ended TIME);
+
+
+statement ok
+INSERT INTO tmt VALUES ('a', '08:00', '12:15:30.25'), ('a', '13:00', '17:00'), ('b', '09:00', NULL);
+
+
+query
+SELECT worker, ended - began AS worked FROM tmt ORDER BY worker, began;
+----
+worker	worked
+a	04:15:30.25
+a	04:00:00
+b	NULL
+
+
+query
+SELECT worker, extract(epoch FROM max(ended - began))::int AS longest FROM tmt WHERE ended - began > interval '1 hour' GROUP BY worker;
+----
+worker	longest
+a	15330
+
+
+statement ok
+PREPARE tmt_since AS SELECT count(*) AS n FROM tmt WHERE ended - $1::time > interval '3 hours';
+
+
+query
+EXECUTE tmt_since('12:00');
+----
+n
+1
+
+
+statement ok
+DEALLOCATE tmt_since;
+
+
+statement ok
+DROP TABLE tmt;

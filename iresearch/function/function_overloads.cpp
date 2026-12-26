@@ -120,14 +120,26 @@ LogicalType SharedType(std::span<const ArgumentType> arguments) {
   return shared;
 }
 
+bool IsTextOrList(const LogicalType& type) {
+  return type == LogicalType::VARCHAR ||
+         (type.id() == LogicalTypeId::LIST &&
+          IsTextOrList(ListType::GetChildType(type)));
+}
+
 const LogicalType* AgreedType(
   std::span<const FunctionSignature* const> signatures, idx_t position) {
-  const auto takes_text = [&](const FunctionSignature* signature) {
-    return TypeAt(*signature, position) == LogicalType::VARCHAR;
-  };
-  const auto text = absl::c_find_if(signatures, takes_text);
-  if (text != signatures.end()) {
-    return &TypeAt(**text, position);
+  const LogicalType* text = nullptr;
+  for (const auto* signature : signatures) {
+    const auto& type = TypeAt(*signature, position);
+    if (type == LogicalType::VARCHAR) {
+      return &type;
+    }
+    if (!text && IsTextOrList(type)) {
+      text = &type;
+    }
+  }
+  if (text) {
+    return text;
   }
   const auto& type = TypeAt(*signatures.front(), position);
   const bool agreed =
@@ -208,13 +220,14 @@ ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
                             const Value& constant) {
   static const LogicalType kText{LogicalTypeId::STRING_LITERAL};
   if (type == LogicalType::VARCHAR && StringType::GetCollation(type).empty()) {
-    return {.name = name, .type = &kText};
+    return {.name = name, .type = &kText, .untyped = &constant};
   }
   const bool is_integer = type.IsIntegral() && !constant.IsNull();
   return {
     .name = name,
     .type = &type,
     .integer = is_integer ? &constant : nullptr,
+    .untyped = type.id() == LogicalTypeId::SQLNULL ? &constant : nullptr,
   };
 }
 
@@ -262,6 +275,40 @@ bool HasUnknownPosition(std::span<const ArgumentType> arguments) {
   return absl::c_any_of(arguments, [](const ArgumentType& argument) {
     return argument.name.empty() && argument.type->IsUnknown();
   });
+}
+
+bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments) {
+  const auto positional = arguments.first(PositionalCount(arguments));
+  const auto is_untyped = [](const ArgumentType& argument) {
+    return argument.untyped != nullptr;
+  };
+  return absl::c_any_of(positional, is_untyped) &&
+         !absl::c_all_of(positional, is_untyped);
+}
+
+bool ReadsAs(ClientContext& context, const Value& constant,
+             const LogicalType& type) {
+  if (constant.IsNull() || type.id() == LogicalTypeId::VARCHAR ||
+      !type.IsComplete()) {
+    return true;
+  }
+  const bool any_size =
+    type.id() == LogicalTypeId::ARRAY && ArrayType::IsAnySize(type);
+  return constant
+    .TryCastAs(context, any_size ? ArrayType::ConvertToList(type) : type)
+    .has_value();
+}
+
+bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
+                    std::span<const ArgumentType> arguments) {
+  const auto positional = PositionalCount(arguments);
+  for (idx_t i = 0; i < positional; ++i) {
+    const auto* constant = arguments[i].untyped;
+    if (constant && !ReadsAs(context, *constant, TypeAt(signature, i))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 idx_t OverloadCost(const FunctionSignature& signature,
@@ -330,6 +377,36 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
     throw ParameterNotResolvedException();
   }
   return chosen.GetIndex();
+}
+
+optional_idx ChooseForConstants(
+  ClientContext& context, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments) {
+  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
+  absl::InlinedVector<const FunctionSignature*, 8> readable;
+  OverloadIndexes indexes;
+  for (uint32_t i = 0; i < functions.size(); ++i) {
+    const auto& signature = functions[i]->GetSignature();
+    if (OverloadCost(signature, arguments) != kNoMatch &&
+        ReadsConstants(context, signature, arguments)) {
+      readable.push_back(&signature);
+      indexes.push_back(i);
+    }
+  }
+  if (readable.empty()) {
+    return {};
+  }
+  auto chosen = OnlyCheapest(readable, arguments);
+  if (!chosen.IsValid()) {
+    ArgumentTypes unknown{arguments.begin(), arguments.end()};
+    for (auto& argument : unknown) {
+      if (argument.untyped) {
+        argument.type = &kUnknown;
+      }
+    }
+    chosen = InferAndChoose(readable, unknown);
+  }
+  return chosen.IsValid() ? optional_idx{indexes[chosen.GetIndex()]} : chosen;
 }
 
 ErrorData OverloadError(const Identifier& name,

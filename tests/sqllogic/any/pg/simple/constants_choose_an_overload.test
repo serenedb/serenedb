@@ -1,0 +1,101 @@
+statement ok
+CREATE TABLE ccao_t (id INT, ts TIMESTAMP, d DATE, t TIME, x INT);
+
+
+statement ok
+INSERT INTO ccao_t VALUES (1, '2024-01-01 12:00', '2024-01-01', '10:00', 5), (2, '2024-01-03 00:00', '2024-01-03', '23:30', 7), (3, '2024-01-03 18:00', '2024-01-10', '00:15', 9);
+
+
+query
+SELECT id, ts - '2024-01-01' AS since, d - '2024-01-01' AS days FROM ccao_t ORDER BY id;
+----
+id	since	days
+1	12:00:00	0
+2	2 days	2
+3	2 days 18:00:00	9
+
+
+query
+SELECT id, '2024-01-10' - d AS days_left, '2024-01-04' - ts AS time_left FROM ccao_t ORDER BY id;
+----
+id	days_left	time_left
+1	9	2 days 12:00:00
+2	7	1 day
+3	0	06:00:00
+
+
+query
+SELECT id, t + '1 hour' AS later, t - '00:15' AS since FROM ccao_t ORDER BY id;
+----
+id	later	since
+1	11:00:00	09:45:00
+2	00:30:00	23:15:00
+3	01:15:00	00:00:00
+
+
+query
+SELECT id, x + '1' AS more, '100' / x AS part FROM ccao_t ORDER BY id;
+----
+id	more	part
+1	6	20
+2	8	14
+3	10	11
+
+
+query
+SELECT id, (ts, ts + INTERVAL '1 day') OVERLAPS ('2024-01-02', '2024-01-03') AS meets FROM ccao_t ORDER BY id;
+----
+id	meets
+1	t
+2	f
+3	f
+
+
+query
+SELECT id, sum(x) OVER (ORDER BY ts RANGE BETWEEN '1 day' PRECEDING AND CURRENT ROW) AS near, count(*) OVER (ORDER BY d RANGE BETWEEN '2 days' PRECEDING AND '7 days' FOLLOWING) AS week FROM ccao_t ORDER BY id;
+----
+id	near	week
+1	5	2
+2	7	3
+3	16	1
+
+
+query
+SELECT id, g::date AS day FROM ccao_t, generate_series(ts, '2024-01-04', '1 day') g ORDER BY id, day;
+----
+id	day
+1	2024-01-01
+1	2024-01-02
+1	2024-01-03
+2	2024-01-03
+2	2024-01-04
+3	2024-01-03
+
+
+query
+SELECT point '(1,2)' <-> '(4,6)' AS distance, '10.1.0.0/16'::inet << '10.0.0.0/8' AS inside;
+----
+distance	inside
+5	t
+
+
+statement error
+SELECT '10.1.0.0/16' << '10.0.0.0/8';
+----
+<REGEX>:(?s).*(is not unique|Could not choose a best candidate function).*
+
+
+statement error
+SELECT '1 day' + '2 days';
+----
+<REGEX>:(?s).*(is not unique|Could not choose a best candidate function).*
+
+
+statement error
+SELECT ts - 'yesterday noon or so' FROM ccao_t;
+----
+<REGEX>:.*
+
+
+statement ok
+DROP TABLE ccao_t;

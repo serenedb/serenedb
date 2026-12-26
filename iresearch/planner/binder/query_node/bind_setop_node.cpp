@@ -14,6 +14,7 @@
 
 #include <utility>
 
+#include "iresearch/function/function_overloads.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -53,6 +54,53 @@ struct SetOpAliasGatherer {
 };
 
 namespace {
+
+const Value* TextConstant(const BoundStatement& child, idx_t column) {
+  const auto& plan = *child.plan;
+  if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION ||
+      plan.expressions.size() != child.types.size()) {
+    return nullptr;
+  }
+  const auto argument = ArgumentTypeOf({}, *plan.expressions[column]);
+  return argument.type->id() == LogicalTypeId::STRING_LITERAL ? argument.untyped
+                                                              : nullptr;
+}
+
+class SetOpColumn {
+ public:
+  explicit SetOpColumn(ClientContext& context) : _context(context) {}
+
+  void Add(const BoundStatement& child, idx_t column) {
+    if (const auto* constant = TextConstant(child, column)) {
+      _constants.push_back(constant);
+    } else {
+      Combine(child.types[column]);
+    }
+  }
+
+  LogicalType Type() {
+    const bool gives_type = _type.id() != LogicalTypeId::INVALID &&
+                            _type.id() != LogicalTypeId::SQLNULL;
+    if (!_constants.empty() &&
+        (!gives_type || !absl::c_all_of(_constants, [&](const Value* constant) {
+          return ReadsAs(_context, *constant, _type);
+        }))) {
+      Combine(LogicalType::VARCHAR);
+    }
+    return _type;
+  }
+
+ private:
+  void Combine(const LogicalType& type) {
+    _type = _type.id() == LogicalTypeId::INVALID
+              ? type
+              : LogicalType::ForceMaxLogicalType(_context, _type, type);
+  }
+
+  ClientContext& _context;
+  LogicalType _type;
+  std::vector<const Value*> _constants;
+};
 
 void NumberUnnamedColumns(std::vector<Identifier>& names) {
   idx_t count = 0;
@@ -205,10 +253,9 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
   // construct the return type of each of the columns
   for (idx_t i = 0; i < new_size; ++i) {
     auto& col_name = result.names[i];
-    LogicalType result_type(LogicalTypeId::INVALID);
+    SetOpColumn column(context);
     for (idx_t child_idx = 0; child_idx < result.bound_children.size();
          ++child_idx) {
-      auto& child_types = result.bound_children[child_idx].types;
       auto& child_name_map = node_name_maps[child_idx];
       // check if the column exists in this child node
       auto entry = child_name_map.find(col_name);
@@ -216,14 +263,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
         need_reorder = true;
       } else {
         auto col_idx_in_child = entry->second;
-        auto& child_col_type = child_types[col_idx_in_child];
-        // the child exists in this node - compute the type
-        if (result_type.id() == LogicalTypeId::INVALID) {
-          result_type = child_col_type;
-        } else {
-          result_type = LogicalType::ForceMaxLogicalType(context, result_type,
-                                                         child_col_type);
-        }
+        column.Add(result.bound_children[child_idx], col_idx_in_child);
         if (i != col_idx_in_child) {
           // the column exists - but the children are out-of-order, so we need
           // to re-order anyway
@@ -231,7 +271,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
         }
       }
     }
-    result.types.push_back(result_type);
+    result.types.push_back(column.Type());
   }
 
   if (!need_reorder) {
@@ -479,16 +519,12 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
       }
     }
 
-    // figure out the types of the setop result by picking the max of both
     for (idx_t i = 0; i < result_columns; i++) {
-      auto result_type = result.bound_children[0].types[i];
-      for (idx_t child_idx = 1; child_idx < result.bound_children.size();
-           ++child_idx) {
-        auto& child_types = result.bound_children[child_idx].types;
-        result_type = LogicalType::ForceMaxLogicalType(context, result_type,
-                                                       child_types[i]);
+      SetOpColumn column(context);
+      for (auto& child : result.bound_children) {
+        column.Add(child, i);
       }
-      result.types.push_back(result_type);
+      result.types.push_back(column.Type());
     }
   }
 

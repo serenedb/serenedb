@@ -332,7 +332,7 @@ The operators `+` and `-` add an interval to a `TIMESTAMP`, `TIMESTAMPTZ`, `DATE
 A `DATE` plus an `INTERVAL` is a `TIMESTAMP`, also when the interval has no microseconds. The date counts as midnight of that day, as if it was cast to `TIMESTAMP` first.
 </DocCallout>
 
-The difference of two `TIMESTAMP`s, or of two `TIMESTAMPTZ`s, is an `INTERVAL` with days and microseconds and no months. The difference of two `DATE`s is the number of days between them, as an integer:
+The difference of two `TIMESTAMP`s, or of two `TIMESTAMPTZ`s, is an `INTERVAL` with days and microseconds and no months. The difference of two `TIME`s is an `INTERVAL` as well. The difference of two `DATE`s is the number of days between them, as an integer:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_007" />
 

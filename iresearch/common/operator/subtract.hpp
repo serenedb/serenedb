@@ -50,6 +50,8 @@ timestamp_t SubtractOperator::Operation(timestamp_t left, interval_t right);
 template<>
 interval_t SubtractOperator::Operation(timestamp_t left, timestamp_t right);
 template<>
+interval_t SubtractOperator::Operation(dtime_t left, dtime_t right);
+template<>
 int64_t SubtractOperator::Operation(timestamp_t left, timestamp_t right);
 
 struct TrySubtractOperator {

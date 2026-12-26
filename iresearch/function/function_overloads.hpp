@@ -44,6 +44,7 @@ struct ArgumentType {
   std::string_view name;
   const LogicalType* type;
   const Value* integer = nullptr;
+  const Value* untyped = nullptr;
 };
 
 using ArgumentTypes = absl::InlinedVector<ArgumentType, 8>;
@@ -65,12 +66,21 @@ CallTypes ToCallTypes(std::span<const ArgumentType> arguments);
 
 bool HasNamedType(std::span<const ArgumentType> arguments);
 bool HasUnknownPosition(std::span<const ArgumentType> arguments);
+bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments);
+
+bool ReadsAs(ClientContext& context, const Value& constant,
+             const LogicalType& type);
+bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
+                    std::span<const ArgumentType> arguments);
 
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments);
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
                           bool infer_parameters);
+optional_idx ChooseForConstants(
+  ClientContext& context, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments);
 
 ErrorData OverloadError(const Identifier& name,
                         std::span<const SimpleFunction* const> functions,
@@ -160,6 +170,16 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             std::span<const ArgumentType> arguments,
                             ErrorData& error, bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
+  if (set.functions.size() > 1 && HasUntypedBesideTyped(arguments) &&
+      (cheapest.size() != 1 ||
+       !ReadsConstants(context, set.functions[cheapest.front()]->GetSignature(),
+                       arguments))) {
+    const auto chosen =
+      ChooseForConstants(context, FunctionsOf(set), arguments);
+    if (chosen.IsValid()) {
+      return chosen;
+    }
+  }
   if (cheapest.size() == 1) {
     return cheapest.front();
   }

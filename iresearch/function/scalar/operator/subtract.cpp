@@ -87,6 +87,11 @@ timestamp_t SubtractOperator::Operation(timestamp_t left, interval_t right) {
 }
 
 template<>
+interval_t SubtractOperator::Operation(dtime_t left, dtime_t right) {
+  return {0, 0, left.value - right.value};
+}
+
+template<>
 interval_t SubtractOperator::Operation(timestamp_t left, timestamp_t right) {
   return Interval::GetDifference(left, right);
 }

@@ -8,6 +8,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -87,7 +88,7 @@ const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheSta
 Calendar *ICUDateFunc::CalendarCacheState::GetCalendar(const string_t &tz_id) {
 	auto &entry = GetEntry(tz_id);
 	if (!entry.calendar) {
-		throw NotImplementedException(entry.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.error));
 	}
 	return entry.calendar.get();
 }
@@ -95,7 +96,7 @@ Calendar *ICUDateFunc::CalendarCacheState::GetCalendar(const string_t &tz_id) {
 const TimestampTzZone *ICUDateFunc::CalendarCacheState::GetZone(const string_t &tz_id) {
 	auto &entry = GetEntry(tz_id);
 	if (!entry.zone) {
-		throw NotImplementedException(entry.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.error));
 	}
 	return entry.zone.get();
 }
@@ -107,7 +108,7 @@ void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar *calendar, const stri
 			*error_message = entry.error;
 			return;
 		}
-		throw NotImplementedException(entry.error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.error));
 	}
 	calendar->SetTimeZone(entry.tz->Copy());
 }

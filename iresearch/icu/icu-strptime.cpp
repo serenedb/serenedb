@@ -390,7 +390,7 @@ struct ICUStrptime : public ICUDateFunc {
 				std::string error_msg;
 				cache.SetTimeZone(calendar, tz, &error_msg);
 				if (!error_msg.empty()) {
-					HandleCastError::AssignError(error_msg, parameters);
+					HandleCastError::AssignError(error_msg, parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 					return std::nullopt;
 				}
 			}

@@ -90,6 +90,22 @@ SELECT now() AT TIME ZONE 'nozone';
 
 
 statement error (22023)
+SELECT TIMESTAMP '2020-01-01' AT TIME ZONE zone FROM (VALUES ('nozone')) t(zone);
+
+
+statement error (22023)
+SELECT date_trunc('day', now(), 'nozone');
+
+
+statement error (22023)
+SELECT make_timestamptz(2020, 1, 1, 0, 0, 0, 'nozone');
+
+
+statement error (22007)
+SELECT '2020-01-01 10:00:00 nozone'::TIMESTAMPTZ;
+
+
+statement error (22023)
 SELECT date_trunc('foo', now());
 
 

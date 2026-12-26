@@ -1,0 +1,58 @@
+# Two conditions on a list column can be met by two different elements, so they aren't merged into one.
+statement ok
+CREATE TABLE lemc_t (id INT, tags VARCHAR[], nums INT[], fixed VARCHAR[2], word VARCHAR);
+
+
+statement ok
+INSERT INTO lemc_t VALUES (1, ARRAY['a', 'z'], ARRAY[1, 10], ARRAY['a', 'z'], 'a'), (2, ARRAY['m'], ARRAY[5], ARRAY['m', 'm'], 'm'),
+  (3, ARRAY['abc', 'xab'], ARRAY[7, 8], ARRAY['abc', 'xab'], 'abc');
+
+
+statement ok
+CREATE INDEX lemc_i ON lemc_t USING inverted (id, tags, nums, fixed, word);
+
+
+foreach flushed no yes
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM lemc_t WHERE tags @@ ts_gt('m') AND tags @@ ts_lt('b')) AS text,
+  (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM lemc_t WHERE nums @@ ts_gt(5) AND nums @@ ts_lt(3)) AS number,
+  (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM lemc_t WHERE fixed @@ ts_gt('m') AND fixed @@ ts_lt('b')) AS fixed,
+  (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM lemc_t WHERE tags @@ ts_ge('m') AND tags @@ ts_le('m')) AS both,
+  (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM lemc_t WHERE tags @@ ts_starts_with('xa') AND tags @@ ts_levenshtein('abd', 1)) AS fuzzy,
+  (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM lemc_t WHERE word @@ ts_gt('a') AND word @@ ts_lt('b')) AS word;
+----
+text	number	fixed	both	fuzzy	word
+1,3	1	1,3	1,2,3	3	3
+
+
+statement ok
+VACUUM (FLUSH_TABLE) lemc_t;
+
+
+endloop
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM lemc_t WHERE tags @@ ts_gt('m') AND tags @@ ts_lt('b');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: lemc_t; Projections: id
+  Index Filter:
+    And
+      Range {Field: tags; Range: >m}
+      Range {Field: tags; Range: <b}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM lemc_t WHERE word @@ ts_gt('a') AND word @@ ts_lt('b');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: lemc_t; Projections: id
+  Index Filter:
+    Range {Field: word(string); Range: >a, <b}
+
+
+statement ok
+DROP TABLE lemc_t;

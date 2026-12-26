@@ -30,8 +30,6 @@
 #include <string>
 #include <vector>
 
-#include "test_resources.hpp"
-
 namespace {
 
 constexpr size_t kRows = size_t{1} << 21;
@@ -70,17 +68,8 @@ const std::vector<Dataset>& Datasets() {
   return datasets;
 }
 
-constinit std::unique_ptr<duckdb::DuckDB> gDb;
-
-duckdb::DuckDB& Db() {
-  if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
-  }
-  return *gDb;
-}
-
 void DuckDBTable(benchmark::State& state, const Dataset& data) {
-  duckdb::Connection con(Db());
+  duckdb::Connection con;
   auto& context = *con.context;
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   duckdb::DataChunk groups;
@@ -108,7 +97,7 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
 
 void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
                       size_t split_bits) {
-  duckdb::Connection con(Db());
+  duckdb::Connection con;
   auto& context = *con.context;
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   duckdb::DataChunk groups;
@@ -339,7 +328,6 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-  gDb.reset();
   sdb::bench::StopEngine();
   return 0;
 }

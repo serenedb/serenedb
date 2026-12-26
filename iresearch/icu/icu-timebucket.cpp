@@ -601,7 +601,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 	}
 
 	static std::unique_ptr<FunctionData> BindOffset(BindScalarFunctionInput &input) {
-		SetOrderUnderShift(input, 1, 2, DayLength::Fixed, ArgProperties().NonDecreasing());
+		CheckOrderUnderShift(input, 2, DayLength::Fixed);
 		return Bind(input);
 	}
 
@@ -640,10 +640,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 		set.ApplyToFunctions([](ScalarFunction &func) {
 			func.SetFallible();
 			func.SetInitStateCallback(InitCalendarCache);
-			const auto &signature = func.GetSignature();
-			if (signature.GetParameterCount() != 3 || signature.GetParameter(2).GetType() != LogicalType::INTERVAL) {
-				func.SetArgProperties(1, ArgProperties().NonDecreasing());
-			}
+			func.SetArgProperties(1, ArgProperties().NonDecreasing());
 			func.SetBucketRewriteCallback(ICUTimeBucketBucketRewrite);
 		});
 		loader.AddFunction(set);

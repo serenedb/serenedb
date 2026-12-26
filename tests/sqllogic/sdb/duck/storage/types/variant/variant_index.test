@@ -4,7 +4,6 @@ show-column-names false
 statement ok
 CREATE TABLE tbl(col VARIANT UNIQUE, b INTEGER)
 
-# See FIXME in art.cpp:ART::ART to support nested types
 # serened has the table, so the records DuckDB skips here run on it
 statement ok
 INSERT into tbl select {'a': i, 'b': i % 5} col, i from range(1000) t(i)

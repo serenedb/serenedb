@@ -335,12 +335,6 @@ void CountParts(DataChunk &args, Vector &result, COUNT count) {
 	});
 }
 
-template <typename Function>
-void SetDifferenceOrder(Function &function) {
-	function.SetArgProperties(1, ArgProperties().NonIncreasing());
-	function.SetArgProperties(2, ArgProperties().NonDecreasing());
-}
-
 template <typename T>
 std::unique_ptr<BaseStatistics> CompleteMonthsStatistics(ClientContext &, FunctionStatisticsInput &input) {
 	const auto &part = *input.expr.GetChildren()[0];
@@ -373,14 +367,14 @@ template <typename T>
 std::unique_ptr<FunctionData> BindDateSub(BindScalarFunctionInput &input) {
 	const auto name = input.TryGetConstant(0);
 	DatePartSpecifier part;
-	if (!name || name->IsNull() || !TryGetDatePartSpecifier(StringValue::Get(*name), part)) {
+	const bool known = name && !name->IsNull() && TryGetDatePartSpecifier(StringValue::Get(*name), part);
+	if (known && MicrosPerPart(part) > 0) {
 		return nullptr;
 	}
 	auto &function = input.GetBoundFunction();
-	if (MicrosPerPart(part) > 0) {
-		SetDifferenceOrder(function);
-	} else if constexpr (!std::is_same_v<T, dtime_t>) {
-		if (MonthsPerPart(part) > 0) {
+	function.DropArgProperties();
+	if constexpr (!std::is_same_v<T, dtime_t>) {
+		if (known && MonthsPerPart(part) > 0) {
 			function.SetStatisticsCallback(CompleteMonthsStatistics<T>);
 		}
 	}
@@ -472,9 +466,9 @@ ScalarFunction MakeCountFunction(const LogicalType &type) {
 	    .AddParameter("enddate", type);
 	if constexpr (std::is_same_v<Counter, DateSub>) {
 		function.SetBindCallback(BindDateSub<T>);
-	} else {
-		SetDifferenceOrder(function);
 	}
+	function.SetArgProperties(1, ArgProperties().NonIncreasing());
+	function.SetArgProperties(2, ArgProperties().NonDecreasing());
 	return function;
 }
 

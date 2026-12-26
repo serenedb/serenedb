@@ -41,23 +41,13 @@ static_assert(std::endian::native == std::endian::little);
 bool IsHashable(const duckdb::LogicalType& type) {
   switch (type.id()) {
     case duckdb::LogicalTypeId::BOOLEAN:
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::HUGEINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-    case duckdb::LogicalTypeId::UHUGEINT:
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
     case duckdb::LogicalTypeId::VARCHAR:
     case duckdb::LogicalTypeId::BLOB:
       return true;
     default:
-      return false;
+      return type.IsIntegral();
   }
 }
 
@@ -137,8 +127,7 @@ void HashCity64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 }  // namespace
 
-void RegisterHashFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterHashFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction func{"hash_city64",
                               {duckdb::LogicalType::ANY},
                               duckdb::LogicalType::UBIGINT,

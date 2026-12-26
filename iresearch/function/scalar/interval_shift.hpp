@@ -22,7 +22,6 @@
 
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/function/arg_properties.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -32,15 +31,14 @@ enum class DayLength : uint8_t {
 	ByClock,
 };
 
-inline void SetOrderUnderShift(BindScalarFunctionInput &input, idx_t shifted, idx_t interval, DayLength day,
-                               ArgProperties order) {
-	const auto constant = input.TryGetConstant(interval);
-	if (!constant || constant->IsNull()) {
-		return;
-	}
-	const auto shift = IntervalValue::Get(*constant);
-	if (shift.months == 0 && (shift.days == 0 || day == DayLength::Fixed)) {
-		input.GetBoundFunction().SetArgProperties(shifted, order);
+inline bool KeepsOrder(const interval_t &shift, DayLength day) {
+	return shift.months == 0 && (shift.days == 0 || day == DayLength::Fixed);
+}
+
+inline void CheckOrderUnderShift(BindScalarFunctionInput &input, idx_t interval, DayLength day) {
+	const auto shift = input.TryGetConstant(interval);
+	if (!shift || shift->IsNull() || !KeepsOrder(IntervalValue::Get(*shift), day)) {
+		input.GetBoundFunction().DropArgProperties();
 	}
 }
 

@@ -387,7 +387,7 @@ void TimeBucketOriginFunction(DataChunk &args, ExpressionState &state, Vector &r
 }
 
 std::unique_ptr<FunctionData> BindTimeBucketOffset(BindScalarFunctionInput &input) {
-	SetOrderUnderShift(input, 1, 2, DayLength::Fixed, ArgProperties().NonDecreasing());
+	CheckOrderUnderShift(input, 2, DayLength::Fixed);
 	return nullptr;
 }
 
@@ -439,9 +439,8 @@ ScalarFunctionSet TimeBucketFun::GetFunctions() {
 		const auto &signature = func.GetSignature();
 		if (signature.GetParameterCount() == 3 && signature.GetParameter(2).GetType() == LogicalType::INTERVAL) {
 			func.SetBindCallback(BindTimeBucketOffset);
-		} else {
-			func.SetArgProperties(1, ArgProperties().NonDecreasing());
 		}
+		func.SetArgProperties(1, ArgProperties().NonDecreasing());
 		func.SetBucketRewriteCallback(TimeBucketBucketRewrite);
 	});
 

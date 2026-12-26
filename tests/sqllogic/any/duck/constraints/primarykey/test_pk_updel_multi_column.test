@@ -131,4 +131,4 @@ SELECT * FROM test ORDER BY a;
 statement error
 UPDATE test SET b = NULL WHERE a = 13;
 ----
-<REGEX>:.*NOT NULL constraint failed.*
+<REGEX>:.*(NOT NULL constraint failed|null value in column "b" of relation "test" violates not-null constraint).*

@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -433,7 +432,7 @@ bool IntegerOverflowWraps(ClientContext &context) {
 void BindWrappingArithmetic(BoundScalarFunction &bound_function, scalar_function_t function) {
 	bound_function.SetFunctionCallback(std::move(function));
 	bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-	bound_function.SetArgProperties({});
+	bound_function.DropArgProperties();
 }
 
 template <class CHECKED_OP>
@@ -446,9 +445,9 @@ std::unique_ptr<FunctionData> BindIntegerArithmetic(BindScalarFunctionInput &inp
 	return nullptr;
 }
 
-template <idx_t TIMESTAMP>
+template <idx_t INTERVAL>
 std::unique_ptr<FunctionData> BindTimestampShift(BindScalarFunctionInput &input) {
-	SetOrderUnderShift(input, TIMESTAMP, 1 - TIMESTAMP, DayLength::Fixed, ArgProperties().StrictlyIncreasing());
+	CheckOrderUnderShift(input, INTERVAL, DayLength::Fixed);
 	return nullptr;
 }
 
@@ -613,7 +612,8 @@ ScalarFunction AddFunction::GetFunction(const LogicalType &left_type, const Logi
 			ScalarFunction function("+", {left_type, right_type}, LogicalType::TIMESTAMP,
 			                        ScalarFunction::BinaryFunction<interval_t, timestamp_t, timestamp_t, AddOperator>);
 			function.SetFallible();
-			function.SetBindCallback(BindTimestampShift<1>);
+			function.SetArgProperties({unset, inc});
+			function.SetBindCallback(BindTimestampShift<0>);
 			return function;
 		}
 		break;
@@ -649,7 +649,8 @@ ScalarFunction AddFunction::GetFunction(const LogicalType &left_type, const Logi
 			ScalarFunction function("+", {left_type, right_type}, LogicalType::TIMESTAMP,
 			                        ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t, AddOperator>);
 			function.SetFallible();
-			function.SetBindCallback(BindTimestampShift<0>);
+			function.SetArgProperties({ArgProperties().StrictlyIncreasing(), ArgProperties()});
+			function.SetBindCallback(BindTimestampShift<1>);
 			return function;
 		}
 		break;
@@ -921,7 +922,8 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &left_type, const
 			    "-", {left_type, right_type}, LogicalType::TIMESTAMP,
 			    ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t, SubtractOperator>);
 			function.SetFallible();
-			function.SetBindCallback(BindTimestampShift<0>);
+			function.SetArgProperties({ArgProperties().StrictlyIncreasing(), ArgProperties()});
+			function.SetBindCallback(BindTimestampShift<1>);
 			return function;
 		}
 		break;
@@ -1186,9 +1188,9 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 namespace {
 
 [[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
-	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
-	                            ". Use TRY(...) to return NULL for this expression.");
-	throw Exception(ExceptionType::DIVIDE_BY_ZERO, message);
+	throw Exception(ExceptionType::DIVIDE_BY_ZERO,
+	                absl::StrCat("Division by zero in expression ", state.expr.ToString(),
+	                             ". Use TRY(...) to return NULL for this expression."));
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {

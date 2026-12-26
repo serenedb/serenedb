@@ -21,6 +21,7 @@
 
 #include "storage/storage.h"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/flags/flag.h>
 
 #include <exception>
@@ -28,20 +29,15 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 #include "backup/pg_control.h"
-#include "catalog/boot.h"
-#include "catalog/database_directory.h"
-#include "catalog/transaction.h"
+#include "catalog/start.h"
+#include "catalog/transactions.h"
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
 #include "server/utils/lifecycle.h"
@@ -158,25 +154,25 @@ StorageConfig ReadStorageConfig() {
   return config;
 }
 
-Storage::Storage(irs::Runtime& runtime, const StorageConfig& config)
-  : _runtime{runtime}, _search{runtime}, _layout{config.layout} {
+Storage::Storage(irs::AsyncRuntime& runtime, const StorageConfig& config)
+  : _runtime{runtime}, _search{runtime} {
   if (!config.layout.InMemory()) {
     Lock(config.layout);
     network::pg::hba::SetHbaConfig(config.hba_config);
     network::pg::hba::SetIdentConfig(config.ident_config);
   }
-  try {
-    catalog::InitCatalog({.default_database = config.default_database,
-                          .require_existing = config.require_existing,
-                          .abandon_wal = config.abandon_wal,
-                          .wal_owner = _wal_owner ? &*_wal_owner : nullptr,
-                          .temp_owner = _temp_owner ? &*_temp_owner : nullptr});
-    _search.Start();
-  } catch (...) {
-    Close();
-    throw;
-  }
-  _state = State::kRunning;
+  absl::Cleanup close = [this] { Close(); };
+  catalog::StartCatalog({
+    .directory = config.layout,
+    .default_database = config.default_database,
+    .require_existing = config.require_existing,
+    .abandon_wal = config.abandon_wal,
+    .wal_owner = _wal_owner ? &*_wal_owner : nullptr,
+    .temp_owner = _temp_owner ? &*_temp_owner : nullptr,
+  });
+  _search.Start();
+  std::move(close).Cancel();
+  _state = State::Running;
 }
 
 Storage::~Storage() { Close(); }
@@ -219,7 +215,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   const auto lock_owner = [&](const std::string& path) {
     create(path);
     try {
-      return catalog::LockOwner(path);
+      return catalog::LockOwner("directory", path);
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, duckdb::ErrorData{e}.RawMessage());
     }
@@ -241,8 +237,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
 }
 
 bool Storage::Close() noexcept {
-  const auto state = std::exchange(_state, State::kClosed);
-  if (state == State::kClosed) {
+  const auto state = std::exchange(_state, State::Closed);
+  if (state == State::Closed) {
     return true;
   }
   _runtime.RequestStop();
@@ -250,55 +246,42 @@ bool Storage::Close() noexcept {
   _runtime.Background().Drain();
   auto& transactions = catalog::Transactions::Get();
   bool closed = true;
-  std::optional<catalog::Transactions::Checkpoint> final;
-  if (state == State::kRunning && lifecycle::HandoverRequested()) {
+  const auto attempt = [&](std::string_view what, const auto& step) {
     try {
-      final = transactions.CaptureFinalCheckpoint();
-    } catch (const std::exception& ex) {
-      SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",
-                duckdb::ErrorData{ex}.RawMessage());
+      step();
+    } catch (const std::exception& e) {
+      SDB_ERROR(GENERAL, what, " failed: ", duckdb::ErrorData{e}.RawMessage());
       closed = false;
     }
+  };
+  std::optional<catalog::Transactions::Checkpoint> final;
+  if (state == State::Running) {
+    attempt("logging the sequences", [&] { transactions.LogCounters(); });
+    if (lifecycle::HandoverRequested()) {
+      attempt("the checkpoint of the stop",
+              [&] { final = transactions.CaptureFinalCheckpoint(); });
+    }
   }
-  auto& databases = duckdb::DatabaseManager::Get(_runtime.Db());
+  attempt("closing the catalog", [&] { transactions.CloseCatalog(); });
   if (final) {
-    try {
-      for (const auto& db : databases.GetDatabases()) {
-        if (!db->IsSystem()) {
-          db->Close();
-        }
-      }
+    attempt("the checkpoint of the stop", [&] {
       if (transactions.WriteFinalCheckpoint(std::move(*final),
                                             catalog::StorageTidy())) {
-        catalog::ReleaseServerOwner(_layout);
-      } else {
-        SDB_ERROR(GENERAL,
-                  "the stop did not hand the server over: index files no "
-                  "longer in use could not be removed, as the warnings before "
-                  "this one say, so ",
-                  catalog::kOwnerFile,
-                  " stays and the next start needs this WAL directory");
-        closed = false;
+        catalog::HandOver();
+        return;
       }
-    } catch (const std::exception& ex) {
-      SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",
-                duckdb::ErrorData{ex}.RawMessage());
+      SDB_ERROR(GENERAL,
+                "the stop did not hand the server over: index files no "
+                "longer in use could not be removed, as the warnings before "
+                "this one say, so ",
+                catalog::kOwnerFile,
+                " stays and the next start needs this WAL directory");
       closed = false;
-    }
+    });
+  } else {
+    attempt("logging the stop", [] { catalog::LogStop(); });
   }
-  try {
-    databases.ResetDatabases();
-    if (final) {
-      transactions.Close();
-    } else {
-      catalog::CloseLog();
-    }
-  } catch (const std::exception& ex) {
-    SDB_ERROR(GENERAL, "closing the databases failed: ",
-              duckdb::ErrorData{ex}.RawMessage());
-    transactions.Close();
-    closed = false;
-  }
+  transactions.Close();
   return closed;
 }
 

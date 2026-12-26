@@ -266,9 +266,9 @@ struct ICUDateAdd : public ICUDateFunc {
 		                      ICUBindIntervalMonths);
 	}
 
-	template <idx_t TIMESTAMP>
+	template <idx_t INTERVAL>
 	static std::unique_ptr<FunctionData> BindShift(BindScalarFunctionInput &input) {
-		SetOrderUnderShift(input, TIMESTAMP, 1 - TIMESTAMP, DayLength::ByClock, ArgProperties().StrictlyIncreasing());
+		CheckOrderUnderShift(input, INTERVAL, DayLength::ByClock);
 		return ICUBindIntervalMonths(input);
 	}
 
@@ -276,7 +276,9 @@ struct ICUDateAdd : public ICUDateFunc {
 	static ScalarFunction GetDateAddFunction(const LogicalTypeId &left_type, const LogicalTypeId &right_type) {
 		auto function =
 		    GetBinaryDateFunction<TA, TB, timestamp_tz_t, OP>(left_type, right_type, LogicalType::TIMESTAMP_TZ);
-		function.SetBindCallback(BindShift<std::is_same_v<TA, timestamp_tz_t> ? 0 : 1>);
+		constexpr idx_t TIMESTAMP = std::is_same_v<TA, timestamp_tz_t> ? 0 : 1;
+		function.SetArgProperties(TIMESTAMP, ArgProperties().StrictlyIncreasing());
+		function.SetBindCallback(BindShift<1 - TIMESTAMP>);
 		return function;
 	}
 

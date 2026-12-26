@@ -1,4 +1,5 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
+#include "iresearch/common/name_lookup.hpp"
 
 #include <algorithm>
 #include <array>
@@ -63,11 +64,16 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	const std::array<LogicalType, 6> candidates_by_specificity = {LogicalType::BOOLEAN, LogicalType::BIGINT,
 	                                                         LogicalType::HUGEINT, LogicalType::BIGNUM,
 	                                                         LogicalType::DOUBLE,  LogicalType::VARCHAR};
-	const bool by_name =
-	    absl::c_all_of(columns, [&](const auto &column) { return other.name_idx_map.contains(column.name); });
+	const auto names = SpellLike(StringsToIdentifiers(GetNames()), StringsToIdentifiers(other.GetNames()));
+	identifier_map_t<idx_t> positions;
+	positions.reserve(names.size());
+	for (idx_t i = 0; i < names.size(); i++) {
+		positions.emplace(names[i], i);
+	}
+	const bool by_name = absl::c_all_of(columns, [&](const auto &column) { return positions.contains(column.name); });
 	const auto shared = by_name ? columns.size() : std::min(columns.size(), other.columns.size());
 	for (idx_t i = 0; i < shared; i++) {
-		const auto &other_column = other.columns[by_name ? other.name_idx_map.find(columns[i].name)->second : i];
+		const auto &other_column = other.columns[by_name ? positions.find(columns[i].name)->second : i];
 		auto this_type = columns[i].type.id();
 		auto other_type = other_column.type.id();
 		if (columns[i].type != other_column.type) {
@@ -88,9 +94,8 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 
 	if (null_padding && other.columns.size() > columns.size()) {
 		for (idx_t i = by_name ? 0 : columns.size(); i < other.columns.size(); i++) {
-			const auto &column = other.columns[i];
-			if (name_idx_map.try_emplace(column.name, columns.size()).second || !by_name) {
-				columns.push_back(column);
+			if (name_idx_map.try_emplace(names[i], columns.size()).second || !by_name) {
+				columns.push_back(other.columns[i]);
 			}
 		}
 	}
@@ -153,6 +158,7 @@ idx_t CSVSchema::GetRowsRead() const {
 bool CSVSchema::SchemasMatch(std::string &error_message, SnifferResult &sniffer_result, const std::string &cur_file_path,
                              bool is_minimal_sniffer) const {
 	D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
+	sniffer_result.names = SpellLike(StringsToIdentifiers(GetNames()), std::move(sniffer_result.names));
 	irs::containers::NodeHashMap<std::string, TypeIdxPair> current_schema;
 
 	for (idx_t i = 0; i < sniffer_result.names.size(); i++) {

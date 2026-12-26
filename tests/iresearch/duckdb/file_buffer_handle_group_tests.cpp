@@ -22,13 +22,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/file_buffer_handle_group.hpp>
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -36,7 +34,7 @@ namespace {
 class FileBufferHandleGroupTest : public ::testing::Test {
  protected:
   duckdb::FilePin AllocateAndFill(size_t size, uint8_t fill) {
-    auto pin = duckdb::ExternalFileCache::AllocateUncached(*_db.instance, size);
+    auto pin = duckdb::ExternalFileCache::AllocateUncached(size);
     std::memset(pin.GetDataMutable(), fill, size);
     return pin;
   }
@@ -44,8 +42,7 @@ class FileBufferHandleGroupTest : public ::testing::Test {
   template<size_t CopySize>
   void CheckSinglePin(size_t offset) {
     constexpr size_t kBufferSize = 256;
-    auto pin =
-      duckdb::ExternalFileCache::AllocateUncached(*_db.instance, kBufferSize);
+    auto pin = duckdb::ExternalFileCache::AllocateUncached(kBufferSize);
     auto* data = pin.GetDataMutable();
     for (size_t i = 0; i < kBufferSize; ++i) {
       data[i] = static_cast<uint8_t>(i & 0xff);
@@ -63,10 +60,6 @@ class FileBufferHandleGroupTest : public ::testing::Test {
       ASSERT_EQ(dest[i], static_cast<uint8_t>(offset + i)) << i;
     }
   }
-
- private:
-  // The in-memory buffer manager must outlive the pins it allocates.
-  duckdb::DuckDB _db = tests::NewInstance();
 };
 
 }  // namespace

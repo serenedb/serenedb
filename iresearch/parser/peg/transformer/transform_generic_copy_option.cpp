@@ -6,8 +6,6 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
-#include <absl/strings/ascii.h>
-
 namespace duckdb {
 
 std::vector<GenericCopyOption>
@@ -15,10 +13,9 @@ PEGTransformerFactory::TransformGenericCopyOptionList(PEGTransformer &transforme
                                                       const std::vector<GenericCopyOption> &generic_copy_option) {
 	identifier_set_t option_names;
 	for (const auto &option : generic_copy_option) {
-		if (option_names.find(option.name) != option_names.end()) {
+		if (!option_names.insert(option.name).second) {
 			throw ParserException("Unexpected duplicate option %s", option.name);
 		}
-		option_names.insert(option.name);
 	}
 	return generic_copy_option;
 }
@@ -98,16 +95,16 @@ static std::unique_ptr<ParsedExpression> CreateExpressionRowFunction(std::vector
 static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_option_name,
                                                 std::optional<GenericCopyOptionValue> generic_copy_option_value) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(absl::AsciiStrToLower(generic_copy_option_name.GetIdentifierName()));
+	copy_option.name = generic_copy_option_name;
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
-	if (!has_value && copy_option.name == "PARTITION_PATH") {
+	if (!has_value && copy_option.name == "partition_path") {
 		throw ParserException("PARTITION_PATH expects an expression");
 	}
 	if (!has_value) {
 		return copy_option;
 	}
 
-	if (copy_option.name == "PARTITION_PATH") {
+	if (copy_option.name == "partition_path") {
 		// kept as-is, as it is bound against the partition columns
 		if (!generic_copy_option_value->is_order_list) {
 			copy_option.expression = std::move(generic_copy_option_value->expression);
@@ -133,7 +130,7 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 			}
 		}
 
-		if (copy_option.name == "ORDER_BY") {
+		if (copy_option.name == "order_by") {
 			copy_option.expression = CreateOrderByRowFunction(orders);
 		} else if (has_order_modifier) {
 			throw ParserException("ORDER BY modifiers are only supported in the ORDER BY option");
@@ -195,52 +192,6 @@ GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionKeyword(
 std::vector<OrderByNode> PEGTransformerFactory::TransformGenericCopyOptionParenthesizedExpressionList(
     PEGTransformer &transformer, std::vector<OrderByNode> order_by_expression_list) {
 	return order_by_expression_list;
-}
-
-void PEGTransformerFactory::SplitGenericOptions(const std::vector<GenericCopyOption> &options_in,
-                                                case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
-                                                irs::containers::NodeHashMap<std::string, Value> &options, const char *statement_name) {
-	for (const auto &option : options_in) {
-		if (option.expression) {
-			parsed_options[option.name.GetIdentifierName()] = option.expression->Copy();
-			continue;
-		}
-		if (option.children.empty()) {
-			options[option.name.GetIdentifierName()] = Value(true);
-		} else if (option.children.size() == 1) {
-			if (option.children[0].IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for %s option %s", statement_name,
-				                      option.name);
-			}
-			options[option.name.GetIdentifierName()] = option.children[0];
-		} else {
-			throw ParserException("Option %s can only have one argument", option.name);
-		}
-	}
-}
-
-void PEGTransformerFactory::CollectGenericOptions(const std::vector<GenericCopyOption> &options_in,
-                                                  case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &options,
-                                                  const char *statement_name) {
-	for (const auto &option : options_in) {
-		const auto &name = option.name.GetIdentifierName();
-		if (option.expression) {
-			options[name] = option.expression->Copy();
-			continue;
-		}
-		if (option.children.empty()) {
-			// Bare flag (e.g. `(SPOT)`) binds to boolean true, as in SplitGenericOptions.
-			options[name] = ConstantExpression::Boolean(true);
-		} else if (option.children.size() == 1) {
-			if (option.children[0].IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for %s option %s", statement_name,
-				                      option.name);
-			}
-			options[name] = ConstantExpression::FromValue(option.children[0]);
-		} else {
-			throw ParserException("Option %s can only have one argument", option.name);
-		}
-	}
 }
 
 } // namespace duckdb

@@ -11,7 +11,7 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/tableref.hpp"
+#include "iresearch/parser/reference.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -37,18 +37,16 @@ public:
 	//! Column names to insert into
 	std::vector<Identifier> columns;
 
-	//! The qualified name of the table to insert to (catalog/schema/name)
 	QualifiedName qualified_name;
-
-	void SetQualifiedName(Identifier catalog, Identifier schema, Identifier name) {
-		qualified_name = QualifiedName(std::move(catalog), std::move(schema), std::move(name));
-	}
+	Identifier alias;
+	Reference reference;
+	SeenRelation seen;
+	uint32_t node = 0;
 
 	//! keep track of optional returningList if statement contains a RETURNING keyword
 	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 
 	std::unique_ptr<OnConflictInfo> on_conflict_info;
-	std::unique_ptr<TableRef> table_ref;
 
 	//! Whether or not this a DEFAULT VALUES
 	bool default_values = false;

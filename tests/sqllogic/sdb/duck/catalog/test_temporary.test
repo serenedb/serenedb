@@ -24,14 +24,14 @@ CREATE TEMPORARY SCHEMA asdf
 statement error
 CREATE TEMPORARY TABLE main.integersy(i INTEGER)
 ----
-db error: ERROR: Schema with name main does not exist!
+db error: ERROR: schema "main" does not exist<slt:ignore>
 
 
 statement ok
 CREATE TEMPORARY TABLE s1 AS SELECT 42
 
 query
-SELECT * FROM temp.s1
+SELECT * FROM pg_temp.s1
 ----
 42
 
@@ -40,10 +40,11 @@ SELECT * FROM s1
 ----
 42
 
+# temp is no name of serened's: a schema called so has to be created first
 statement error
 CREATE TABLE temp.integersy(i INTEGER)
 ----
-<REGEX>:.*Only TEMPORARY.*
+db error: ERROR: schema "temp" does not exist<slt:ignore>
 
 
 statement ok
@@ -73,10 +74,10 @@ statement ok
 DROP TABLE integersx
 
 statement ok
-CREATE TEMPORARY TABLE temp.integersx(i INTEGER)
+CREATE TEMPORARY TABLE pg_temp.integersx(i INTEGER)
 
 statement ok
-DROP TABLE temp.integersx
+DROP TABLE pg_temp.integersx
 
 # unsupported
 statement error

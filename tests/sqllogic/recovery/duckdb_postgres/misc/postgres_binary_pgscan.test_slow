@@ -23,14 +23,14 @@ statement count 100
 COPY (SELECT i::INTEGER FROM range(100) t(i)) TO '${__TEST_DIR__}/integers.bin' (FORMAT binary);
 
 statement ok
-CREATE TABLE s.binary_copy_test(i INTEGER);
+CREATE TABLE s.public.binary_copy_test(i INTEGER);
 
 # PostgreSQL runs in its own container, so only the client can open the local file.
 system ok
 psql -X -v ON_ERROR_STOP=1 -d "$__DATABASE__" -c 'COPY binary_copy_test FROM STDIN (FORMAT binary)' < "$__TEST_DIR__/integers.bin"
 
 query
-SELECT count(*), min(i), max(i), sum(i) FROM s.binary_copy_test;
+SELECT count(*), min(i), max(i), sum(i) FROM s.public.binary_copy_test;
 ----
 count	min	max	sum
 100	0	99	4950
@@ -60,9 +60,9 @@ psql -X -v ON_ERROR_STOP=1 -d "$__DATABASE__" -c 'COPY binary_all_types FROM STD
 
 query
 SELECT count(*) AS mismatches FROM (
-    (FROM all_types_tbl EXCEPT ALL FROM s.binary_all_types)
+    (FROM all_types_tbl EXCEPT ALL FROM s.public.binary_all_types)
     UNION ALL
-    (FROM s.binary_all_types EXCEPT ALL FROM all_types_tbl)
+    (FROM s.public.binary_all_types EXCEPT ALL FROM all_types_tbl)
 ) t;
 ----
 mismatches

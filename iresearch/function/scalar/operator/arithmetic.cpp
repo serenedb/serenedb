@@ -839,7 +839,8 @@ struct DaysBetweenOperator {
 	}
 };
 
-static std::unique_ptr<BaseStatistics> PropagateDaysBetweenStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> PropagateDaysBetweenStats(ClientContext &context,
+                                                                 FunctionStatisticsInput &input) {
 	auto &left = input.child_stats[0];
 	auto &right = input.child_stats[1];
 	if (!NumericStats::HasMinMax(left) || !NumericStats::HasMinMax(right)) {

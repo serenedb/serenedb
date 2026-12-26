@@ -143,7 +143,7 @@ public:
 	//! Create a Date object from a specified (year, month, day) combination
 	DUCKDB_API static date_t FromDate(int32_t year, int32_t month, int32_t day);
 	static bool TryFromDate(int32_t year, int32_t month, int32_t day, date_t &result) {
-		const auto shifted = static_cast<uint32_t>(year - (EPOCH_YEAR - YEAR_INTERVAL));
+		const auto shifted = static_cast<uint32_t>(year) - static_cast<uint32_t>(EPOCH_YEAR - YEAR_INTERVAL);
 		if (shifted >= 2 * YEAR_INTERVAL || month < 1 || month > 12 || day < 1) {
 			return TryFromDateSlow(year, month, day, result);
 		}

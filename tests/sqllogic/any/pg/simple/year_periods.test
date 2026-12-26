@@ -112,7 +112,19 @@ skipif postgres
 statement error
 SELECT make_date(-44, 2, 30);
 ----
-db error: ERROR: Date out of range: -44-2-30
+db error: ERROR: date field value out of range: -44-02-30
+
+
+statement error
+SELECT make_date(-2147483648, 1, 1);
+----
+db error: ERROR: date field value out of range: -2147483648-01-01
+
+
+statement error
+SELECT make_date(2147483647, 12, 31);
+----
+<slt:ignore>out of range: 2147483647-12-31
 
 
 onlyif postgres

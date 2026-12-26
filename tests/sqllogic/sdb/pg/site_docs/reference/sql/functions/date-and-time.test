@@ -78,7 +78,7 @@ leap_day	time_of_day	local_timestamp	berlin_timestamp
 statement error
 SELECT make_date(2023, 2, 29);
 ----
-db error: ERROR: Date out of range: 2023-2-29
+db error: ERROR: date field value out of range: 2023-02-29
 
 
 # DOCS_TEST: make_date_forms

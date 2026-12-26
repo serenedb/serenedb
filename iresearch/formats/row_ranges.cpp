@@ -346,9 +346,7 @@ void RowRanges::FoundEnd(idx_t end) {
 		}
 		WakeAllParked(wake);
 	}
-	for (auto &state : wake) {
-		state.Callback();
-	}
+	CallbackAll(wake);
 }
 
 bool RowRanges::Parks(const TableFunctionInput &input) const {
@@ -605,9 +603,7 @@ void RowRanges::PassRead(idx_t to) {
 		source.Release(to);
 		WakeParked(wake);
 	}
-	for (auto &state : wake) {
-		state.Callback();
-	}
+	CallbackAll(wake);
 }
 
 bool RowRanges::Idle(idx_t range, idx_t read_to) const {
@@ -617,11 +613,7 @@ bool RowRanges::Idle(idx_t range, idx_t read_to) const {
 
 bool RowRanges::ClaimCut(idx_t range, RowClaim &claim) {
 	std::vector<InterruptState> wake;
-	absl::Cleanup notify = [&wake] {
-		for (auto &state : wake) {
-			state.Callback();
-		}
-	};
+	absl::Cleanup notify = [&wake] { CallbackAll(wake); };
 	const auto turn = [&]() {
 		return failed || intake_drained || serving == range;
 	};
@@ -672,11 +664,7 @@ void RowRanges::Cut(idx_t end, std::vector<RowView> rest, idx_t read_to, CSVStat
 void RowRanges::PassCut(idx_t end, std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, CSVState origin,
                         idx_t line_end) {
 	std::vector<InterruptState> wake;
-	absl::Cleanup notify = [&wake] {
-		for (auto &state : wake) {
-			state.Callback();
-		}
-	};
+	absl::Cleanup notify = [&wake] { CallbackAll(wake); };
 	const absl::MutexLock guard(&lock);
 	intake_begin = end;
 	intake_carry = std::move(rest);
@@ -703,11 +691,7 @@ void RowRanges::CarryOn(std::vector<RowView> rest, idx_t read_to, const RowSearc
 void RowRanges::PassCarry(std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, const RowSearch &search,
                           bool idle) {
 	std::vector<InterruptState> wake;
-	absl::Cleanup notify = [&wake] {
-		for (auto &state : wake) {
-			state.Callback();
-		}
-	};
+	absl::Cleanup notify = [&wake] { CallbackAll(wake); };
 	const absl::MutexLock guard(&lock);
 	intake_carry = std::move(rest);
 	intake_views = std::move(views);
@@ -729,9 +713,7 @@ void RowRanges::FailIntake() {
 		WakeAllParked(wake);
 	}
 	source.Nudge();
-	for (auto &state : wake) {
-		state.Callback();
-	}
+	CallbackAll(wake);
 }
 
 bool RowRanges::Failed() const {

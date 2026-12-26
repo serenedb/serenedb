@@ -2025,10 +2025,4 @@ void PipelineBroadcastExchange::LogTransitions(const std::vector<ExchangeLogEntr
 	}
 }
 
-void PipelineBroadcastExchange::CallbackAll(std::vector<InterruptState> &interrupts) {
-	for (auto &interrupt : interrupts) {
-		interrupt.Callback();
-	}
-}
-
 } // namespace duckdb

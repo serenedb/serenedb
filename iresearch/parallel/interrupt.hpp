@@ -64,6 +64,9 @@ protected:
 	std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
+//! Wake up tasks taken from a state whose lock has been released: the first thing they do is take it
+void CallbackAll(const std::vector<InterruptState> &interrupts);
+
 class StateWithBlockableTasks {
 public:
 	void PreventBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
@@ -110,9 +113,7 @@ public:
 		if (blocked_tasks.empty()) {
 			return false;
 		}
-		for (auto &entry : blocked_tasks) {
-			entry.Callback();
-		}
+		CallbackAll(blocked_tasks);
 		blocked_tasks.clear();
 		return true;
 	}

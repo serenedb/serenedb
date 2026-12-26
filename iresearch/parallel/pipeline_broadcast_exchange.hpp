@@ -266,7 +266,6 @@ private:
 	                       WriterWakeMode mode = WriterWakeMode::LOW_WATERMARK) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void WakeAppendersLocked(std::vector<InterruptState> &appenders) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void LogTransitions(const std::vector<ExchangeLogEntry> &log_entries) const;
-	static void CallbackAll(std::vector<InterruptState> &interrupts);
 
 private:
 	ClientContext &context;

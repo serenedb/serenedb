@@ -1531,9 +1531,7 @@ SourceResultType RecursiveCTEState::GetUnionData(ExecutionContext &context, Data
 				woken_tasks = source.TakeBlockedTasks();
 			}
 		}
-		for (auto &task : woken_tasks) {
-			task.Callback();
-		}
+		CallbackAll(woken_tasks);
 		if (!has_output) {
 			return SourceResultType::FINISHED;
 		}

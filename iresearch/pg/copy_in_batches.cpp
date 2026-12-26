@@ -36,12 +36,6 @@ constexpr int64_t kSpinWhilePushedWithin = 1'000'000;
 constexpr int64_t kSpinFor = 250'000;
 constexpr int kRelaxesPerCheck = 32;
 
-void Wake(const std::vector<duckdb::InterruptState>& waiters) {
-  for (const auto& waiter : waiters) {
-    waiter.Callback();
-  }
-}
-
 int64_t SteadyNanos() noexcept {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
            std::chrono::steady_clock::now().time_since_epoch())
@@ -86,7 +80,7 @@ bool CopyInBatches::NeedSpace() {
     _space_waiter = true;
     waiters = TakeWaiters(_pushed - _taken);
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
   return true;
 }
 
@@ -110,7 +104,7 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
     _changes.fetch_add(1, std::memory_order_release);
     waiters = TakeWaiters(1);
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
 }
 
 bool CopyInBatches::ParkUntilPush(const duckdb::InterruptState& state) {
@@ -134,7 +128,7 @@ void CopyInBatches::WakeParked() {
     Guard guard{_waiters.lock};
     waiters = TakeAllWaiters();
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
 }
 
 void CopyInBatches::Release(duckdb::message::Chain released) {
@@ -160,7 +154,7 @@ void CopyInBatches::Finish() {
     _finished = true;
     waiters = TakeAllWaiters();
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
 }
 
 void CopyInBatches::Fail(std::exception_ptr error) {
@@ -172,7 +166,7 @@ void CopyInBatches::Fail(std::exception_ptr error) {
     }
     waiters = TakeAllWaiters();
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
 }
 
 void CopyInBatches::Abort() {
@@ -197,7 +191,7 @@ void CopyInBatches::Abort() {
     space = std::exchange(_space_waiter, false);
     waiters = TakeAllWaiters();
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
   if (space && _on_wake) {
     _on_wake();
   }
@@ -215,7 +209,7 @@ void CopyInBatches::Nudge() {
     _nudged = true;
     waiters = TakeAllWaiters();
   }
-  Wake(waiters);
+  duckdb::CallbackAll(waiters);
 }
 
 bool CopyInBatches::Ended() const {

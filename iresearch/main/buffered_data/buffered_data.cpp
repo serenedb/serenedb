@@ -42,9 +42,7 @@ ResultLifetime BufferedData::Decide(ResultLifetime decision) {
 		undecided_sinks.clear();
 	}
 	// Callback() takes the executor lock, so the wake runs outside glock
-	for (auto &state : to_wake) {
-		state.Callback();
-	}
+	CallbackAll(to_wake);
 	return lifetime;
 }
 

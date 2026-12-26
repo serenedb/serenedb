@@ -11,6 +11,7 @@
 
 #include "iresearch/optimizer/statistics_propagator.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   }
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
     auto copy = aggr.Copy();
-    auto& copied = copy->Cast<BoundAggregateExpression>();
+    auto& copied = downCast<BoundAggregateExpression>(*copy);
     AggregateStatisticsInput input(copied.BindInfo(), stats, node_stats.get());
     return copied.Function().GetCallbacks().GetStatisticsCallback()(
       context, copied, input);

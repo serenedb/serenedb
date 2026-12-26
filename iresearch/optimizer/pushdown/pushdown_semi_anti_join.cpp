@@ -16,6 +16,7 @@
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ void FilterPushdown::SimplifyNullSafeSemiJoinConditions(
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   std::unique_ptr<LogicalOperator> op) {
-  auto& join = op->Cast<LogicalJoin>();
+  auto& join = downCast<LogicalJoin>(*op);
 
   // push all current filters down the left side
   RewriteChild(*op, 0);
@@ -86,7 +87,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   }
   if (join.join_type == JoinType::SEMI &&
       op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    SimplifyNullSafeSemiJoinConditions(op->Cast<LogicalComparisonJoin>());
+    SimplifyNullSafeSemiJoinConditions(downCast<LogicalComparisonJoin>(*op));
   }
   return op;
 }

@@ -27,6 +27,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/copy_of.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -64,7 +65,7 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
   if (source.get().type != LogicalOperatorType::LOGICAL_GET) {
     return nullptr;
   }
-  auto& get = source.get().Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(source.get());
   if (!get.function.consume_top_n || !get.bind_data ||
       get.extra_info.sample_options) {
     // the Top-N of a sample is taken from the sampled rows - a scan that
@@ -100,7 +101,7 @@ void LogicalGet::AddScanParams(MAP& result) const {
   bool first_item = true;
   for (auto& kv : table_filters) {
     auto filter_idx = kv.GetIndex();
-    auto& filter = kv.Filter().Cast<ExpressionFilter>();
+    auto& filter = downCast<ExpressionFilter>(kv.Filter());
     auto& col_id_entry = column_ids[filter_idx];
     const auto col_id = col_id_entry.GetPrimaryIndex();
     if (col_id_entry.IsVirtualColumn()) {

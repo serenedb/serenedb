@@ -17,6 +17,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -238,14 +239,14 @@ static std::unique_ptr<LocalTableFunctionState> JSONTableInOutInitLocal(
   ExecutionContext& context, TableFunctionInitInput&,
   GlobalTableFunctionState* global_state) {
   return std::make_unique<JSONTableInOutLocalState>(
-    global_state->Cast<JSONTableInOutGlobalState>(),
+    downCast<JSONTableInOutGlobalState>(*global_state),
     BufferAllocator::Get(context.client));
 }
 
 static double JSONTableInOutProgress(
   ClientContext&, const FunctionData*,
   const GlobalTableFunctionState* global_state) {
-  auto& gstate = global_state->Cast<JSONTableInOutGlobalState>();
+  auto& gstate = downCast<JSONTableInOutGlobalState>(*global_state);
   auto total_rows = gstate.total_rows.load(std::memory_order_relaxed);
   if (total_rows == 0) {
     return 0;
@@ -428,8 +429,8 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
                                                  TableFunctionInput& data_p,
                                                  DataChunk& input,
                                                  DataChunk& output) {
-  auto& gstate = data_p.global_state->Cast<JSONTableInOutGlobalState>();
-  auto& lstate = data_p.local_state->Cast<JSONTableInOutLocalState>();
+  auto& gstate = downCast<JSONTableInOutGlobalState>(*data_p.global_state);
+  auto& lstate = downCast<JSONTableInOutLocalState>(*data_p.local_state);
 
   JSONTableInOutResult result(gstate, output);
   if (!lstate.initialized) {

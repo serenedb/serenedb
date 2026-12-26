@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,12 +38,12 @@ static optional_ptr<const BoundColumnRefExpression> CarriedColumn(
         ExpressionType::BOUND_COLUMN_REF) {
     return nullptr;
   }
-  return aggregate.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+  return downCast<BoundColumnRefExpression>(*aggregate.GetChildren()[0]);
 }
 
 static bool IsSortKey(const Expression& expression) {
   return expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-         expression.Cast<BoundFunctionExpression>().Function().GetName() ==
+         downCast<BoundFunctionExpression>(expression).Function().GetName() ==
            "create_sort_key";
 }
 
@@ -50,7 +51,7 @@ static bool OrdersBySortKey(const LogicalAggregate& aggregate) {
   return absl::c_any_of(
     aggregate.expressions, [](const std::unique_ptr<Expression>& expression) {
       const auto& children =
-        expression->Cast<BoundAggregateExpression>().GetChildren();
+        downCast<BoundAggregateExpression>(*expression).GetChildren();
       return children.size() == 2 && IsSortKey(*children[1]);
     });
 }
@@ -59,7 +60,7 @@ void CompressedMaterialization::PullUpSortKeys(LogicalAggregate& aggregate) {
   if (aggregate.children[0]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return;
   }
-  auto& projection = aggregate.children[0]->Cast<LogicalProjection>();
+  auto& projection = downCast<LogicalProjection>(*aggregate.children[0]);
   const auto pass_through = [&](const BoundColumnRefExpression& column) {
     for (idx_t i = 0; i < projection.expressions.size(); i++) {
       if (projection.expressions[i]->Equals(column)) {
@@ -78,13 +79,13 @@ void CompressedMaterialization::PullUpSortKeys(LogicalAggregate& aggregate) {
   column_binding_map_t<std::unique_ptr<Expression>> sort_keys;
   for (auto& expression : aggregate.expressions) {
     auto& children =
-      expression->Cast<BoundAggregateExpression>().GetChildrenMutable();
+      downCast<BoundAggregateExpression>(*expression).GetChildrenMutable();
     if (children.size() != 2 ||
         children[1]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
     const auto binding =
-      children[1]->Cast<BoundColumnRefExpression>().Binding();
+      downCast<BoundColumnRefExpression>(*children[1]).Binding();
     auto sort_key = sort_keys.find(binding);
     if (sort_key == sort_keys.end()) {
       if (!IsSortKey(*projection.expressions[binding.column_index])) {
@@ -120,14 +121,14 @@ void CompressedMaterialization::PullUpSortKeys(LogicalAggregate& aggregate) {
 
 bool CompressedMaterialization::CompressOrderedDistinct(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& aggregate = op->Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(*op);
   auto& groups = aggregate.groups;
   auto& group_stats = aggregate.group_stats;
   if (!aggregate.removes_duplicates || group_stats.size() != groups.size() ||
       absl::c_any_of(aggregate.expressions,
                      [](const std::unique_ptr<Expression>& expression) {
                        const auto& function =
-                         expression->Cast<BoundAggregateExpression>();
+                         downCast<BoundAggregateExpression>(*expression);
                        return function.GetFilter() || function.GetOrderBys() ||
                               function.IsDistinct();
                      })) {
@@ -157,7 +158,7 @@ bool CompressedMaterialization::CompressOrderedDistinct(
                                                    bindings_out[group_idx]));
   }
   for (auto& expression : aggregate.expressions) {
-    auto& function = expression->Cast<BoundAggregateExpression>();
+    auto& function = downCast<BoundAggregateExpression>(*expression);
     auto& children = function.GetChildren();
     read_column(*children[0], true);
     for (idx_t child = 1; child < children.size(); child++) {
@@ -166,7 +167,7 @@ bool CompressedMaterialization::CompressOrderedDistinct(
         continue;
       }
       for (auto& key :
-           children[child]->Cast<BoundFunctionExpression>().GetChildren()) {
+           downCast<BoundFunctionExpression>(*children[child]).GetChildren()) {
         read_column(*key, true);
       }
     }
@@ -227,7 +228,7 @@ bool CompressedMaterialization::CompressOrderedDistinct(
                            BaseStatistics& stats) {
     CMBindingInfo binding_info(output, input.GetReturnType());
     binding_info.materialization_type =
-      compressed.at(input.Cast<BoundColumnRefExpression>().Binding())
+      compressed.at(downCast<BoundColumnRefExpression>(input).Binding())
         ->materialization_type;
     binding_info.stats = stats.ToUnique();
     info.binding_map.emplace(output, std::move(binding_info));
@@ -235,12 +236,12 @@ bool CompressedMaterialization::CompressOrderedDistinct(
   const auto is_compressed = [&](const Expression& input) {
     return input.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
            compressed.contains(
-             input.Cast<BoundColumnRefExpression>().Binding());
+             downCast<BoundColumnRefExpression>(input).Binding());
   };
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& group = groups[group_idx];
     if (is_compressed(*group)) {
-      const auto binding = group->Cast<BoundColumnRefExpression>().Binding();
+      const auto binding = downCast<BoundColumnRefExpression>(*group).Binding();
       restore(*group, bindings_out[group_idx],
               group_stats[group_idx] ? *group_stats[group_idx]
                                      : *statistics_map.at(binding));
@@ -255,11 +256,11 @@ bool CompressedMaterialization::CompressOrderedDistinct(
        expr_idx++) {
     auto& expression = aggregate.expressions[expr_idx];
     auto children = std::move(
-      expression->Cast<BoundAggregateExpression>().GetChildrenMutable());
+      downCast<BoundAggregateExpression>(*expression).GetChildrenMutable());
     if (is_compressed(*children[0])) {
       const auto output = bindings_out[groups.size() + expr_idx];
       const auto binding =
-        children[0]->Cast<BoundColumnRefExpression>().Binding();
+        downCast<BoundColumnRefExpression>(*children[0]).Binding();
       const auto result_stats = statistics_map.find(output);
       const bool can_be_null = result_stats == statistics_map.end() ||
                                !result_stats->second ||
@@ -280,13 +281,13 @@ bool CompressedMaterialization::CompressOrderedDistinct(
         child = binder.BindScalarFunction(
           "create_sort_key",
           std::move(
-            child->Cast<BoundFunctionExpression>().GetChildrenMutable()));
+            downCast<BoundFunctionExpression>(*child).GetChildrenMutable()));
       }
       types.push_back(child->GetReturnType());
     }
     const auto function = GetBuiltinAggregateFunction(
       context,
-      expression->Cast<BoundAggregateExpression>().Function().GetName(),
+      downCast<BoundAggregateExpression>(*expression).Function().GetName(),
       std::move(types));
     auto alias = expression->GetAlias();
     expression = binder.BindAggregateFunction(function, std::move(children));
@@ -302,7 +303,7 @@ void CompressedMaterialization::CompressAggregate(
   if (CompressOrderedDistinct(op)) {
     return;
   }
-  auto& aggregate = op->Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(*op);
   const auto filtered_group = aggregate.group_limit.FilterColumn();
   auto& groups = aggregate.groups;
   column_binding_map_t<idx_t> colref_groups;
@@ -311,7 +312,7 @@ void CompressedMaterialization::CompressAggregate(
           ExpressionType::BOUND_COLUMN_REF &&
         !colref_groups
            .emplace(
-             groups[group_idx]->Cast<BoundColumnRefExpression>().Binding(),
+             downCast<BoundColumnRefExpression>(*groups[group_idx]).Binding(),
              group_idx)
            .second) {
       return;  // Duplicate group - don't compress
@@ -346,7 +347,7 @@ void CompressedMaterialization::CompressAggregate(
        expr_idx++) {
     const auto& expr = *aggregate.expressions[expr_idx];
     D_ASSERT(expr.GetExpressionType() == ExpressionType::BOUND_AGGREGATE);
-    const auto& aggr_expr = expr.Cast<BoundAggregateExpression>();
+    const auto& aggr_expr = downCast<BoundAggregateExpression>(expr);
     const auto column =
       aggregate.removes_duplicates ? CarriedColumn(aggr_expr) : nullptr;
     if (!column || colref_groups.contains(column->Binding()) ||
@@ -384,7 +385,7 @@ void CompressedMaterialization::CompressAggregate(
     if (keep(group_idx) ||
         (group_expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
          referenced_bindings.contains(
-           group_expr->Cast<BoundColumnRefExpression>().Binding()))) {
+           downCast<BoundColumnRefExpression>(*group_expr).Binding()))) {
       continue;
     }
     optional_ptr<BaseStatistics> stats = GetVariantWrapperStats(*group_expr);
@@ -405,7 +406,7 @@ void CompressedMaterialization::CompressAggregate(
     info.binding_map.emplace(bindings_out[group_idx], std::move(binding_info));
     if (group_expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
         !CompressIntoChildProjection(
-          *op, group_expr->Cast<BoundColumnRefExpression>().Binding(),
+          *op, downCast<BoundColumnRefExpression>(*group_expr).Binding(),
           *compress_expr)) {
       group_expr = std::move(compress_expr->expression);
     }
@@ -415,7 +416,7 @@ void CompressedMaterialization::CompressAggregate(
   }
   for (auto& expression : aggregate.expressions) {
     auto& order_bys =
-      expression->Cast<BoundAggregateExpression>().GetOrderBysMutable();
+      downCast<BoundAggregateExpression>(*expression).GetOrderBysMutable();
     if (!order_bys) {
       continue;
     }
@@ -424,7 +425,7 @@ void CompressedMaterialization::CompressAggregate(
       if (key->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
         continue;
       }
-      const auto binding = key->Cast<BoundColumnRefExpression>().Binding();
+      const auto binding = downCast<BoundColumnRefExpression>(*key).Binding();
       const auto group = colref_groups.find(binding);
       if (group != colref_groups.end()) {
         key = groups[group->second]->Copy();
@@ -448,7 +449,7 @@ void CompressedMaterialization::CompressAggregate(
   for (auto& [binding, expr_idx] : carried) {
     auto& expression = aggregate.expressions[expr_idx];
     auto& children =
-      expression->Cast<BoundAggregateExpression>().GetChildrenMutable();
+      downCast<BoundAggregateExpression>(*expression).GetChildrenMutable();
     const auto stats = statistics_map.find(binding);
     auto compress_expr =
       stats == statistics_map.end() || !stats->second
@@ -474,7 +475,7 @@ void CompressedMaterialization::CompressAggregate(
     }
     auto alias = expression->GetAlias();
     auto& filter =
-      expression->Cast<BoundAggregateExpression>().GetFilterMutable();
+      downCast<BoundAggregateExpression>(*expression).GetFilterMutable();
     const auto function = GetBuiltinAggregateFunction(
       context, FirstFun::Name, {children[0]->GetReturnType()});
     expression = FunctionBinder(context).BindAggregateFunction(

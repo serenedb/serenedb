@@ -57,6 +57,7 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -97,7 +98,7 @@ bool ReadsGroup(const LogicalOperator& groups, const Expression& key) {
   while (column) {
     if (op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
       return column->table_index ==
-             op.get().Cast<LogicalAggregate>().group_index;
+             downCast<LogicalAggregate>(op.get()).group_index;
     }
     if (op.get().children.size() != 1) {
       return false;
@@ -285,7 +286,7 @@ class SubqueryJoinOptimizer::JoinEstimates {
       return std::nullopt;
     }
     return RelationStatisticsHelper::FindValueRange(
-      *join.children[side], key.Cast<BoundColumnRefExpression>().Binding(),
+      *join.children[side], downCast<BoundColumnRefExpression>(key).Binding(),
       context);
   }
 
@@ -369,15 +370,18 @@ std::unique_ptr<Expression> CompareWithBounds(ClientContext& context,
 
 bool ReadsNullAsFalse(const Expression& expression, TableIndex mark_index) {
   if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    return expression.Cast<BoundColumnRefExpression>().Binding().table_index !=
-           mark_index;
+    return downCast<BoundColumnRefExpression>(expression)
+             .Binding()
+             .table_index != mark_index;
   }
   if (expression.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
-    auto& children = expression.Cast<BoundOperatorExpression>().GetChildren();
+    auto& children =
+      downCast<BoundOperatorExpression>(expression).GetChildren();
     if (children.size() == 2 &&
         children[0]->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
         children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-      auto& otherwise = children[1]->Cast<BoundConstantExpression>().GetValue();
+      auto& otherwise =
+        downCast<BoundConstantExpression>(*children[1]).GetValue();
       return !otherwise.IsNull() && otherwise.type() == LogicalType::BOOLEAN &&
              !BooleanValue::Get(otherwise);
     }
@@ -418,7 +422,7 @@ bool SubqueryJoinOptimizer::ReadsAllRows(LogicalOperator& op) {
       return absl::c_any_of(
         op.expressions, [&](const std::unique_ptr<Expression>& expr) {
           return !PhysicalStreamingWindow::IsStreamingFunction(
-            optimizer.context, expr->Cast<BoundWindowExpression>());
+            optimizer.context, downCast<BoundWindowExpression>(*expr));
         });
     default:
       return false;
@@ -441,7 +445,8 @@ void SubqueryJoinOptimizer::VisitChildren(LogicalOperator& op) {
       streams_outer_rows = true;
     } else if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
                child_idx == 1 &&
-               op.Cast<LogicalComparisonJoin>().join_type != JoinType::INNER) {
+               downCast<LogicalComparisonJoin>(op).join_type !=
+                 JoinType::INNER) {
       streams_outer_rows = in_recursive_step;
     }
     RewriteChild(op, child_idx, [&](std::unique_ptr<LogicalOperator>& child) {
@@ -457,7 +462,7 @@ void SubqueryJoinOptimizer::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
   if (op->type == LogicalOperatorType::LOGICAL_PROJECTION &&
       op->children[0]->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op->children[0]->Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(*op->children[0]);
     if (join.join_type == JoinType::MARK &&
         absl::c_all_of(op->expressions, [&](const auto& expression) {
           return ReadsNullAsFalse(*expression, join.mark_index);
@@ -469,7 +474,7 @@ void SubqueryJoinOptimizer::VisitOperator(
   if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return;
   }
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   if (join.conditions.empty()) {
     return;
   }
@@ -560,12 +565,12 @@ void SubqueryJoinOptimizer::VisitOperator(
 
 bool SubqueryJoinOptimizer::RestrictBelowOuterJoin(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& semi_join = op->Cast<LogicalComparisonJoin>();
+  auto& semi_join = downCast<LogicalComparisonJoin>(*op);
   if (semi_join.children[0]->type != LogicalOperatorType::LOGICAL_ANY_JOIN ||
       semi_join.HasProjectionMap()) {
     return false;
   }
-  auto& outer_join = semi_join.children[0]->Cast<LogicalAnyJoin>();
+  auto& outer_join = downCast<LogicalAnyJoin>(*semi_join.children[0]);
   const bool keeps_left_rows = outer_join.join_type == JoinType::LEFT ||
                                outer_join.join_type == JoinType::MARK ||
                                outer_join.join_type == JoinType::SINGLE;
@@ -603,7 +608,7 @@ bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin& join) {
     if (condition.IsEquality() && condition.GetRHS().GetExpressionType() ==
                                     ExpressionType::BOUND_COLUMN_REF) {
       keys.push_back(
-        condition.GetRHS().Cast<BoundColumnRefExpression>().Binding());
+        downCast<BoundColumnRefExpression>(condition.GetRHS()).Binding());
     }
   }
   return KeysAreUnique(*join.children[1], keys);
@@ -655,9 +660,9 @@ bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin& join,
   }
   auto outer_keys = estimates.Keys(0);
   if (outer.get().type == LogicalOperatorType::LOGICAL_GET) {
-    outer_keys = std::min(outer_keys,
-                          RelationStatisticsHelper::EstimateRowsInRange(
-                            outer.get().Cast<LogicalGet>(), optimizer.context));
+    outer_keys = std::min(
+      outer_keys, RelationStatisticsHelper::EstimateRowsInRange(
+                    downCast<LogicalGet>(outer.get()), optimizer.context));
   }
   auto inner_keys = estimates.Keys(1);
   if (!estimates.HasCountedKeys(1)) {
@@ -755,7 +760,7 @@ void SubqueryJoinOptimizer::ReduceInnerSide(LogicalComparisonJoin& join,
   auto aggregate = GroupByJoinKeys(optimizer.binder, join);
   auto compared = CompareWithBounds(optimizer.context, *aggregate, inequality);
   if (BoundComparisonExpression::IsComparison(*compared)) {
-    auto& comparison = compared->Cast<BoundFunctionExpression>();
+    auto& comparison = downCast<BoundFunctionExpression>(*compared);
     inequality.RightReference() =
       std::move(BoundComparisonExpression::RightMutable(comparison));
   } else {
@@ -771,7 +776,7 @@ void SubqueryJoinOptimizer::ReduceInnerSide(LogicalComparisonJoin& join,
 void SubqueryJoinOptimizer::GroupInnerSide(std::unique_ptr<LogicalOperator>& op,
                                            idx_t inequality, idx_t key_count) {
   auto& binder = optimizer.binder;
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   join.ResolveOperatorTypes();
   const auto outputs = join.GetColumnBindings();
   const auto output_types = join.types;
@@ -929,7 +934,7 @@ std::vector<ExpressionType> SubqueryJoinOptimizer::ComparisonsOfKeys(
 
 void SubqueryJoinOptimizer::RestrictByNullSafeKeys(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   const auto is_key = [](const JoinCondition& condition) {
     return IsKey(condition, true);
   };
@@ -947,7 +952,7 @@ void SubqueryJoinOptimizer::RestrictByNullSafeKeys(
 
 void SubqueryJoinOptimizer::RestrictGroupedSide(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   const JoinEstimates estimates(optimizer.context, join);
   if (!estimates.GroupsInnerRows() || estimates.Size(0, estimates.Rows(0)) <=
                                         estimates.Size(1, estimates.Rows(1))) {
@@ -977,7 +982,7 @@ SubqueryJoinOptimizer::GroupedKeys SubqueryJoinOptimizer::FindGroupedKeys(
   while (true) {
     optional_ptr<LogicalAggregate> aggregate;
     if (op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-      aggregate = op.get().Cast<LogicalAggregate>();
+      aggregate = downCast<LogicalAggregate>(op.get());
     }
     if (aggregate ? aggregate->grouping_sets.size() > 1
                   : op.get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
@@ -987,7 +992,7 @@ SubqueryJoinOptimizer::GroupedKeys SubqueryJoinOptimizer::FindGroupedKeys(
       if (key->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
         return GroupedKeys();
       }
-      const auto binding = key->Cast<BoundColumnRefExpression>().Binding();
+      const auto binding = downCast<BoundColumnRefExpression>(*key).Binding();
       if (aggregate && binding.table_index != aggregate->group_index) {
         return GroupedKeys();
       }
@@ -1009,7 +1014,7 @@ SubqueryJoinOptimizer::GroupedKeys SubqueryJoinOptimizer::FindGroupedKeys(
 void SubqueryJoinOptimizer::RestrictInnerSide(
   std::unique_ptr<LogicalOperator>& op, idx_t key_count,
   bool only_null_safe_keys) {
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   const auto comparisons = ComparisonsOfKeys(join);
   auto grouped = FindGroupedKeys(join, only_null_safe_keys);
   OuterRows outer(*this, join);
@@ -1063,7 +1068,7 @@ void SubqueryJoinOptimizer::RestrictInnerSide(
 
 void SubqueryJoinOptimizer::SearchDistinctOuterKeys(
   std::unique_ptr<LogicalOperator>& op, idx_t inequality) {
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   const auto comparisons = ComparisonsOfKeys(join);
   OuterRows outer(*this, join);
   ColumnBindingReplacer row_replacer;

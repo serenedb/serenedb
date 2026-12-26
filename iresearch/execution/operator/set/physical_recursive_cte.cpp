@@ -25,6 +25,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -101,26 +102,27 @@ std::unique_ptr<GlobalSinkState> PhysicalRecursiveCTE::GetGlobalSinkState(
 
 std::unique_ptr<LocalSinkState> PhysicalRecursiveCTE::GetLocalSinkState(
   ExecutionContext& context) const {
-  return sink_state->Cast<RecursiveCTEState>().GetLocalSinkState(context);
+  return downCast<RecursiveCTEState>(*sink_state).GetLocalSinkState(context);
 }
 
 SinkResultType PhysicalRecursiveCTE::Sink(ExecutionContext& context,
                                           DataChunk& chunk,
                                           OperatorSinkInput& input) const {
-  return input.global_state.Cast<RecursiveCTEState>().Sink(context, chunk,
-                                                           input);
+  return downCast<RecursiveCTEState>(input.global_state)
+    .Sink(context, chunk, input);
 }
 
 void PhysicalRecursiveCTE::PrepareFinalize(ClientContext& context,
                                            GlobalSinkState& sink_state) const {
   if (UsingKey()) {
-    sink_state.Cast<RecursiveCTEKeyedState>().CommitUsingKeyUpdates();
+    downCast<RecursiveCTEKeyedState>(sink_state).CommitUsingKeyUpdates();
   }
 }
 
 SinkCombineResultType PhysicalRecursiveCTE::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return input.global_state.Cast<RecursiveCTEState>().Combine(context, input);
+  return downCast<RecursiveCTEState>(input.global_state)
+    .Combine(context, input);
 }
 
 //===--------------------------------------------------------------------===//
@@ -129,7 +131,8 @@ SinkCombineResultType PhysicalRecursiveCTE::Combine(
 SourceResultType PhysicalRecursiveCTE::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  return sink_state->Cast<RecursiveCTEState>().GetData(context, chunk, input);
+  return downCast<RecursiveCTEState>(*sink_state)
+    .GetData(context, chunk, input);
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalRecursiveCTE::GetGlobalSourceState(
@@ -210,7 +213,7 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 
 ProgressData PhysicalRecursiveCTE::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return gstate.Cast<RecursiveCTEGlobalSourceState>().GetProgress();
+  return downCast<RecursiveCTEGlobalSourceState>(gstate).GetProgress();
 }
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>

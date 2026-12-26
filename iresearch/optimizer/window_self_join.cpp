@@ -33,6 +33,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -213,11 +214,11 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   if (op->type != LogicalOperatorType::LOGICAL_WINDOW) {
     return op;
   }
-  auto& window = op->Cast<LogicalWindow>();
-  auto& w_expr0 = window.expressions[0]->Cast<BoundWindowExpression>();
+  auto& window = downCast<LogicalWindow>(*op);
+  auto& w_expr0 = downCast<BoundWindowExpression>(*window.expressions[0]);
   const auto can_optimize = [&](const std::unique_ptr<Expression>& expr) {
     return !expr->IsVolatile() &&
-           CanOptimize(expr->Cast<BoundWindowExpression>(), w_expr0);
+           CanOptimize(downCast<BoundWindowExpression>(*expr), w_expr0);
   };
   if (!CanOptimize(*window.children[0]) ||
       !absl::c_all_of(window.expressions, can_optimize)) {
@@ -263,7 +264,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   }
 
   for (auto& expr : window.expressions) {
-    auto& w_expr = expr->Cast<BoundWindowExpression>();
+    auto& w_expr = downCast<BoundWindowExpression>(*expr);
     aggregates.emplace_back(TranslateAggregate(optimizer.GetContext(), w_expr));
   }
 

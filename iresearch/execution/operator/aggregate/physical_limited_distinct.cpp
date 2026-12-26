@@ -16,6 +16,7 @@
 
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -74,8 +75,8 @@ std::unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(
 SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
                                              DataChunk& chunk,
                                              OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
+  auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<LimitedDistinctLocalSinkState>(input.local_state);
 
   if (limit == 0) {
     return SinkResultType::FINISHED;
@@ -102,8 +103,8 @@ SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalLimitedDistinct::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
+  auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<LimitedDistinctLocalSinkState>(input.local_state);
 
   if (lstate.ht.Count() > 0) {
     absl::MutexLock guard(gstate.combine_lock);
@@ -126,7 +127,7 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
                                    ClientContext& context)
     : initialized(false),
       total_rows(
-        op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht.Count()),
+        downCast<LimitedDistinctGlobalSinkState>(*op.sink_state).ht.Count()),
       rows_scanned(0) {
     group_chunk.Initialize(Allocator::Get(context), op.group_types);
   }
@@ -146,7 +147,7 @@ PhysicalLimitedDistinct::GetGlobalSourceState(ClientContext& context) const {
 
 ProgressData PhysicalLimitedDistinct::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<LimitedDistinctGlobalSourceState>();
+  auto& state = downCast<LimitedDistinctGlobalSourceState>(gstate);
   ProgressData progress;
   progress.total = double(std::max<idx_t>(state.total_rows, 1));
   progress.done =
@@ -158,7 +159,7 @@ ProgressData PhysicalLimitedDistinct::GetProgress(
 
 void PhysicalLimitedDistinct::SourceFinished(ClientContext& context,
                                              GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<LimitedDistinctGlobalSourceState>();
+  auto& state = downCast<LimitedDistinctGlobalSourceState>(gstate);
   state.rows_scanned.store(state.total_rows, std::memory_order_relaxed);
 }
 
@@ -170,9 +171,9 @@ std::unique_ptr<LocalSourceState> PhysicalLimitedDistinct::GetLocalSourceState(
 SourceResultType PhysicalLimitedDistinct::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate_sink = sink_state->Cast<LimitedDistinctGlobalSinkState>();
+  auto& gstate_sink = downCast<LimitedDistinctGlobalSinkState>(*sink_state);
   auto& gstate_source =
-    input.global_state.Cast<LimitedDistinctGlobalSourceState>();
+    downCast<LimitedDistinctGlobalSourceState>(input.global_state);
 
   if (!gstate_source.initialized) {
     gstate_sink.ht.InitializeScan(gstate_source.scan_state);

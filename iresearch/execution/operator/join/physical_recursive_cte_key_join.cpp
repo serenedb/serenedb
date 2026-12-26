@@ -21,6 +21,7 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte_keyed_state.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -641,9 +642,9 @@ OperatorResultType PhysicalRecursiveCTEKeyJoin::ExecuteInternal(
     throw InternalException("USING KEY direct probe has no recursive state");
   }
   auto& recursive_state =
-    state_scan.recursive_cte->sink_state->Cast<RecursiveCTEKeyedState>();
-  return state_p.Cast<RecursiveCTEKeyJoinState>().Execute(input, chunk, layout,
-                                                          recursive_state);
+    downCast<RecursiveCTEKeyedState>(*state_scan.recursive_cte->sink_state);
+  return downCast<RecursiveCTEKeyJoinState>(state_p).Execute(
+    input, chunk, layout, recursive_state);
 }
 
 std::string PhysicalRecursiveCTEKeyJoin::GetName() const {

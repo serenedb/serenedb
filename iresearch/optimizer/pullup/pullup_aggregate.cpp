@@ -26,6 +26,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ static bool ReadsOnlyGroups(
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupAggregate(
   std::unique_ptr<LogicalOperator> op) {
-  auto& aggregate = op->Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(*op);
   column_binding_map_t<ProjectionIndex> groups;
   for (auto group_idx : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
     auto& group = *aggregate.groups[group_idx];
@@ -51,7 +52,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupAggregate(
         absl::c_all_of(aggregate.grouping_sets, [&](const GroupingSet& set) {
           return set.contains(group_idx);
         })) {
-      groups.emplace(group.Cast<BoundColumnRefExpression>().Binding(),
+      groups.emplace(downCast<BoundColumnRefExpression>(group).Binding(),
                      group_idx);
     }
   }

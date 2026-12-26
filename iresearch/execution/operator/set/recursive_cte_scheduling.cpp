@@ -33,6 +33,7 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/pipeline_finish_event.hpp"
 #include "iresearch/parallel/pipeline_prepare_finish_event.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -772,7 +773,7 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator& op,
   if (op.type != PhysicalOperatorType::RECURSIVE_KEY_JOIN) {
     return false;
   }
-  auto& key_join = op.Cast<PhysicalRecursiveCTEKeyJoin>();
+  auto& key_join = downCast<PhysicalRecursiveCTEKeyJoin>(op);
   return key_join.StateScan().cte_index == cte_index;
 }
 
@@ -966,7 +967,7 @@ static bool ContainsVisibleRecursiveScanInternal(
   }
   if (op.type == PhysicalOperatorType::RECURSIVE_CTE_SCAN ||
       op.type == PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN) {
-    auto& scan = op.Cast<PhysicalColumnDataScan>();
+    auto& scan = downCast<PhysicalColumnDataScan>(op);
     if (scan.cte_index == cte_index) {
       return true;
     }
@@ -989,7 +990,7 @@ void CountDirectRecursiveReferences(const PhysicalOperator& op,
                                     TableIndex cte_index,
                                     RecursiveCTEReferenceInfo& references) {
   if (IsDirectRecursiveKeyProbe(op, cte_index)) {
-    auto& key_join = op.Cast<PhysicalRecursiveCTEKeyJoin>();
+    auto& key_join = downCast<PhysicalRecursiveCTEKeyJoin>(op);
     if (key_join.Layout().IsPartial()) {
       references.partial_key_probes++;
     } else {
@@ -1009,7 +1010,7 @@ void CountDirectRecursiveReferences(const PhysicalOperator& op,
       op.type != PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN) {
     return;
   }
-  auto& scan = op.Cast<PhysicalColumnDataScan>();
+  auto& scan = downCast<PhysicalColumnDataScan>(op);
   if (scan.cte_index != cte_index) {
     return;
   }
@@ -1132,7 +1133,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
     bool can_cache_build = false;
     switch (sink->type) {
       case PhysicalOperatorType::CTE: {
-        auto& cte = sink->Cast<PhysicalCTE>();
+        auto& cte = downCast<PhysicalCTE>(*sink);
         can_cache_build =
           meta_pipeline->Type() == MetaPipelineType::REGULAR &&
           !cte.cte_body_has_side_effects &&
@@ -1143,7 +1144,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         if (meta_pipeline->Type() != MetaPipelineType::JOIN_BUILD) {
           break;
         }
-        auto& hash_join = sink->Cast<PhysicalHashJoin>();
+        auto& hash_join = downCast<PhysicalHashJoin>(*sink);
         can_cache_build = !PropagatesBuildSide(hash_join.join_type);
         break;
       }
@@ -1151,7 +1152,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         if (meta_pipeline->Type() != MetaPipelineType::JOIN_BUILD) {
           break;
         }
-        auto& nested_loop_join = sink->Cast<PhysicalNestedLoopJoin>();
+        auto& nested_loop_join = downCast<PhysicalNestedLoopJoin>(*sink);
         can_cache_build = !PropagatesBuildSide(nested_loop_join.join_type);
         break;
       }
@@ -1159,7 +1160,7 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         if (meta_pipeline->Type() != MetaPipelineType::JOIN_BUILD) {
           break;
         }
-        auto& blockwise_nl_join = sink->Cast<PhysicalBlockwiseNLJoin>();
+        auto& blockwise_nl_join = downCast<PhysicalBlockwiseNLJoin>(*sink);
         can_cache_build = !PropagatesBuildSide(blockwise_nl_join.join_type);
         break;
       }
@@ -1188,7 +1189,7 @@ void ConfigureInvariantRecursiveBuildReuse(
     if (!sink || sink->type != PhysicalOperatorType::HASH_JOIN) {
       continue;
     }
-    sink->Cast<PhysicalHashJoin>().SetPreserveBuildForRecursiveReuse(
+    downCast<PhysicalHashJoin>(*sink).SetPreserveBuildForRecursiveReuse(
       preserve_build);
   }
 }
@@ -1206,7 +1207,8 @@ bool InvariantRecursiveBuildsRemainReusable(
     if (!sink || sink->type != PhysicalOperatorType::HASH_JOIN) {
       continue;
     }
-    if (!sink->Cast<PhysicalHashJoin>().CanPreserveBuildForRecursiveReuse()) {
+    if (!downCast<PhysicalHashJoin>(*sink)
+           .CanPreserveBuildForRecursiveReuse()) {
       return false;
     }
   }
@@ -1467,7 +1469,7 @@ static void GatherRecursiveScansInternal(
     return;
   }
   if (op.type == PhysicalOperatorType::RECURSIVE_CTE_SCAN) {
-    auto& scan = op.Cast<PhysicalColumnDataScan>();
+    auto& scan = downCast<PhysicalColumnDataScan>(op);
     if (scan.cte_index == cte_index) {
       recursive_scans.push_back(scan);
     }

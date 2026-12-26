@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ std::optional<UpperBound> GetUpperBound(const Expression& condition) {
         ExpressionType::COMPARE_LESSTHANOREQUALTO) {
     return std::nullopt;
   }
-  auto& comparison = condition.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(condition);
   auto& column = BoundComparisonExpression::Left(comparison);
   auto& constant = BoundComparisonExpression::Right(comparison);
   if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
@@ -53,11 +54,11 @@ std::optional<UpperBound> GetUpperBound(const Expression& condition) {
       constant.GetReturnType() != LogicalType::BIGINT) {
     return std::nullopt;
   }
-  auto& value = constant.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(constant).GetValue();
   if (value.IsNull() || value.GetValue<int64_t>() < 0) {
     return std::nullopt;
   }
-  return UpperBound{column.Cast<BoundColumnRefExpression>().Binding(),
+  return UpperBound{downCast<BoundColumnRefExpression>(column).Binding(),
                     NumericCast<idx_t>(value.GetValue<int64_t>())};
 }
 
@@ -109,7 +110,7 @@ bool TraceThroughProjection(const LogicalProjection& projection,
   if (expression.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return false;
   }
-  column = expression.Cast<BoundColumnRefExpression>().Binding();
+  column = downCast<BoundColumnRefExpression>(expression).Binding();
   return true;
 }
 
@@ -146,8 +147,8 @@ bool PartitionIsCovered(const LogicalWindow& window,
   if (row_number.table_index != window.window_index) {
     return false;
   }
-  auto& expression =
-    window.expressions[row_number.column_index]->Cast<BoundWindowExpression>();
+  auto& expression = downCast<BoundWindowExpression>(
+    *window.expressions[row_number.column_index]);
   return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER &&
          expression.ArgOrders().empty() &&
          absl::c_all_of(
@@ -157,7 +158,7 @@ bool PartitionIsCovered(const LogicalWindow& window,
                       ExpressionType::BOUND_COLUMN_REF &&
                     absl::c_linear_search(
                       keys,
-                      partition->Cast<BoundColumnRefExpression>().Binding());
+                      downCast<BoundColumnRefExpression>(*partition).Binding());
            });
 }
 
@@ -166,7 +167,7 @@ bool NumbersEveryRow(const LogicalWindow& window, const ColumnBinding column) {
     return false;
   }
   auto& expression =
-    window.expressions[column.column_index]->Cast<BoundWindowExpression>();
+    downCast<BoundWindowExpression>(*window.expressions[column.column_index]);
   return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER &&
          expression.ArgOrders().empty() && expression.Partitions().empty();
 }
@@ -180,7 +181,7 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys) {
     auto& node = current.get();
     switch (node.type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
-        auto& projection = node.Cast<LogicalProjection>();
+        auto& projection = downCast<LogicalProjection>(node);
         for (auto& key : keys) {
           if (!TraceThroughProjection(projection, key)) {
             return false;
@@ -192,13 +193,13 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys) {
         break;
       }
       case LogicalOperatorType::LOGICAL_FILTER:
-        CollectColumnsAtMostOne(node.Cast<LogicalFilter>(), at_most_one);
+        CollectColumnsAtMostOne(downCast<LogicalFilter>(node), at_most_one);
         break;
       case LogicalOperatorType::LOGICAL_ORDER_BY:
       case LogicalOperatorType::LOGICAL_SECURE_VIEW:
         break;
       case LogicalOperatorType::LOGICAL_WINDOW: {
-        auto& window = node.Cast<LogicalWindow>();
+        auto& window = downCast<LogicalWindow>(node);
         return absl::c_any_of(keys,
                               [&](const ColumnBinding column) {
                                 return NumbersEveryRow(window, column);
@@ -208,9 +209,9 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys) {
                });
       }
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-        return GroupsAreCovered(node.Cast<LogicalAggregate>(), keys);
+        return GroupsAreCovered(downCast<LogicalAggregate>(node), keys);
       case LogicalOperatorType::LOGICAL_GET:
-        return absl::c_any_of(GetUniqueKeys(node.Cast<LogicalGet>()),
+        return absl::c_any_of(GetUniqueKeys(downCast<LogicalGet>(node)),
                               [&](const column_binding_set_t& unique) {
                                 return absl::c_all_of(
                                   unique, [&](const ColumnBinding column) {
@@ -236,14 +237,14 @@ bool EndsInWindow(const LogicalOperator& op) {
 bool PlanReturnsExactlyOneRow(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = op.Cast<LogicalAggregate>();
+      auto& aggr = downCast<LogicalAggregate>(op);
       return aggr.groups.empty() && aggr.grouping_sets.empty() &&
              aggr.grouping_functions.empty();
     }
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
       return true;
     case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = op.Cast<LogicalLimit>();
+      auto& limit = downCast<LogicalLimit>(op);
       if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
           limit.limit_val.GetConstantValue() != 1) {
         return false;

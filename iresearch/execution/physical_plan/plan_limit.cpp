@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ static optional_ptr<PhysicalTableScan> FindUnfilteredScan(
   if (current.get().type != PhysicalOperatorType::TABLE_SCAN) {
     return nullptr;
   }
-  auto& scan = current.get().Cast<PhysicalTableScan>();
+  auto& scan = downCast<PhysicalTableScan>(current.get());
   if (scan.table_filters && scan.table_filters->HasFilters()) {
     return nullptr;
   }
@@ -129,7 +130,7 @@ static PhysicalOperator* TryLimitGroups(PhysicalPlanGenerator& generator,
                                         PhysicalOperator& plan, idx_t limit) {
   switch (plan.type) {
     case PhysicalOperatorType::HASH_GROUP_BY: {
-      auto& aggregate = plan.Cast<PhysicalHashAggregate>();
+      auto& aggregate = downCast<PhysicalHashAggregate>(plan);
       if (!CanUseLimitedDistinct(aggregate)) {
         return nullptr;
       }
@@ -137,7 +138,7 @@ static PhysicalOperator* TryLimitGroups(PhysicalPlanGenerator& generator,
         generator, aggregate, aggregate.grouped_aggregate_data.groups, limit);
     }
     case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
-      auto& aggregate = plan.Cast<PhysicalPerfectHashAggregate>();
+      auto& aggregate = downCast<PhysicalPerfectHashAggregate>(plan);
       if (!aggregate.aggregates.empty() || aggregate.max_groups < limit) {
         return nullptr;
       }
@@ -149,7 +150,7 @@ static PhysicalOperator* TryLimitGroups(PhysicalPlanGenerator& generator,
                                     limit);
     }
     case PhysicalOperatorType::PARTITIONED_AGGREGATE: {
-      auto& aggregate = plan.Cast<PhysicalPartitionedAggregate>();
+      auto& aggregate = downCast<PhysicalPartitionedAggregate>(plan);
       if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit)) {
         return nullptr;
       }
@@ -166,7 +167,7 @@ static PhysicalOperator* TryCreateLimitedDistinct(
   if (plan.type != PhysicalOperatorType::PROJECTION) {
     return TryLimitGroups(generator, plan, limit);
   }
-  auto& projection = plan.Cast<PhysicalProjection>();
+  auto& projection = downCast<PhysicalProjection>(plan);
   D_ASSERT(projection.children.size() == 1);
   auto limited = TryLimitGroups(generator, projection.children[0].get(), limit);
   if (!limited) {
@@ -182,7 +183,7 @@ static PhysicalOperator* TryCreateLimitedDistinct(
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
   D_ASSERT(op.children.size() == 1);
   if (op.children[0]->type == LogicalOperatorType::LOGICAL_ORDER_BY) {
-    auto& order = op.children[0]->Cast<LogicalOrder>();
+    auto& order = downCast<LogicalOrder>(*op.children[0]);
     if (auto consumed =
           TryConsumeTopN(*order.children[0], order.orders.size(),
                          order.projection_map, op.limit_val, op.offset_val)) {

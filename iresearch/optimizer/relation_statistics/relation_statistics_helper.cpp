@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,7 +39,7 @@ static ExpressionBinding GetChildColumnBinding(Expression& expr) {
   ExpressionBinding result;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = expr.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(expr);
       if (function.GetChildren().empty()) {
         result.expression = expr;
         result.expression_is_constant = true;
@@ -48,7 +49,7 @@ static ExpressionBinding GetChildColumnBinding(Expression& expr) {
     }
     case ExpressionClass::BOUND_COLUMN_REF: {
       result.expression = expr;
-      result.child_binding = expr.Cast<BoundColumnRefExpression>().Binding();
+      result.child_binding = downCast<BoundColumnRefExpression>(expr).Binding();
       return result;
     }
     case ExpressionClass::BOUND_LAMBDA:
@@ -143,8 +144,8 @@ static std::optional<idx_t> EstimateFirstRows(const LogicalWindow& window,
   if (!bound || bound->column.table_index != window.window_index) {
     return std::nullopt;
   }
-  auto& row_number = window.expressions[bound->column.column_index]
-                       ->Cast<BoundWindowExpression>();
+  auto& row_number = downCast<BoundWindowExpression>(
+    *window.expressions[bound->column.column_index]);
   if (row_number.GetExpressionType() != ExpressionType::WINDOW_ROW_NUMBER) {
     return std::nullopt;
   }
@@ -154,7 +155,7 @@ static std::optional<idx_t> EstimateFirstRows(const LogicalWindow& window,
       return std::nullopt;
     }
     auto column = stats.GetColumnStats(
-      partition->Cast<BoundColumnRefExpression>().Binding());
+      downCast<BoundColumnRefExpression>(*partition).Binding());
     if (!column) {
       return std::nullopt;
     }
@@ -179,7 +180,7 @@ idx_t RelationStatisticsHelper::EstimateFilterCardinality(
   for (auto& filter : filters) {
     for (auto& condition : filter.get().expressions) {
       const auto rows = input.type == LogicalOperatorType::LOGICAL_WINDOW
-                          ? EstimateFirstRows(input.Cast<LogicalWindow>(),
+                          ? EstimateFirstRows(downCast<LogicalWindow>(input),
                                               *condition, input_stats)
                           : std::nullopt;
       if (rows) {
@@ -220,7 +221,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
         continue;
       }
       auto column = child_columns.GetColumnStats(
-        group.Cast<BoundColumnRefExpression>().Binding());
+        downCast<BoundColumnRefExpression>(group).Binding());
       if (!column) {
         return {};
       }
@@ -248,7 +249,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
                                  DistinctCountSource::CARDINALITY);
     if (group.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
       auto child_column = child_columns.GetColumnStats(
-        group.Cast<BoundColumnRefExpression>().Binding());
+        downCast<BoundColumnRefExpression>(group).Binding());
       if (!child_column) {
         return {};
       }

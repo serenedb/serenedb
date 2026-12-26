@@ -20,6 +20,7 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ struct AggregateInputs {
   const Expression& GetExpression(ColumnBinding binding) const {
     auto& expr = aggr.GetExpression(binding);
     return binding.table_index == aggr.aggregate_index
-             ? *expr.Cast<BoundAggregateExpression>().GetChildren()[0]
+             ? *downCast<BoundAggregateExpression>(expr).GetChildren()[0]
              : expr;
   }
 };
@@ -78,8 +79,8 @@ static std::unique_ptr<Expression> ReplaceFirstValues(
       if (column.Binding().table_index != aggr.aggregate_index) {
         return;
       }
-      auto& aggregate = aggr.expressions[column.Binding().column_index]
-                          ->Cast<BoundAggregateExpression>();
+      auto& aggregate = downCast<BoundAggregateExpression>(
+        *aggr.expressions[column.Binding().column_index]);
       if (aggregate.Function().GetName() != FirstFun::Name ||
           aggregate.GetFilter() || aggregate.IsDistinct()) {
         only_first_values = false;
@@ -114,7 +115,7 @@ static void ReadGroupsOfFirstValues(const LogicalAggregate& aggr,
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY);
-  auto& aggr = op->Cast<LogicalAggregate>();
+  auto& aggr = downCast<LogicalAggregate>(*op);
 
   // pushdown into AGGREGATE and GROUP BY
   // we cannot push expressions that refer to the aggregate

@@ -20,6 +20,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ BindResult HavingBinder::BindColumnRef(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
   // Keep the original column name to return a meaningful error message.
-  auto col_ref = expr_ptr->Cast<ColumnRefExpression>();
+  auto col_ref = downCast<ColumnRefExpression>(*expr_ptr);
   const auto& column_name = col_ref.GetColumnName();
 
   if (auto parameter =
@@ -71,7 +72,7 @@ BindResult HavingBinder::BindColumnRef(
       absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
                    " must appear in the GROUP BY clause or be used in an "
                    "aggregate function"));
-    auto result = BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(),
+    auto result = BindInEnclosingScope(downCast<ColumnRefExpression>(*expr_ptr),
                                        depth, expr_ptr, std::move(local_error));
     if (auto keyword = KeywordFunction(col_ref); keyword && result.HasError()) {
       return BindExpression(keyword, depth);

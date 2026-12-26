@@ -18,6 +18,7 @@
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -62,7 +63,7 @@ bool LogicalAggregate::IgnoresDuplicates() const {
                  expr->IsVolatile()) {
                return false;
              }
-             auto& aggregate = expr->Cast<BoundAggregateExpression>();
+             auto& aggregate = downCast<BoundAggregateExpression>(*expr);
              if (aggregate.StateExportMode() ==
                  AggregateStateExportMode::STATE_EXPORT) {
                return false;
@@ -78,12 +79,12 @@ bool LogicalAggregate::IgnoresDuplicates() const {
 
 bool LogicalAggregate::KeepsAnyRow() const {
   return removes_duplicates && grouping_sets.size() <= 1 &&
-         absl::c_all_of(expressions,
-                        [](const std::unique_ptr<Expression>& expr) {
-                          auto& value = expr->Cast<BoundAggregateExpression>();
-                          return value.Function().GetName() == FirstFun::Name &&
-                                 !value.GetOrderBys();
-                        });
+         absl::c_all_of(
+           expressions, [](const std::unique_ptr<Expression>& expr) {
+             auto& value = downCast<BoundAggregateExpression>(*expr);
+             return value.Function().GetName() == FirstFun::Name &&
+                    !value.GetOrderBys();
+           });
 }
 
 void LogicalAggregate::ResolveTypes() {

@@ -33,6 +33,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -50,7 +51,7 @@ bool ComparesValues(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const std::string_view name = expr.Cast<BoundFunctionExpression>()
+  const std::string_view name = downCast<BoundFunctionExpression>(expr)
                                   .Function()
                                   .GetName()
                                   .GetIdentifierName();
@@ -59,7 +60,7 @@ bool ComparesValues(const Expression& expr) {
 
 bool IsColumn(const Expression& expr, IsOuterColumn is_outer) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-         is_outer(expr.Cast<BoundColumnRefExpression>().Binding());
+         is_outer(downCast<BoundColumnRefExpression>(expr).Binding());
 }
 
 bool TellsApart(const Expression& expr, IsOuterColumn is_outer) {
@@ -67,7 +68,7 @@ bool TellsApart(const Expression& expr, IsOuterColumn is_outer) {
     return true;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    const auto& plan = expr.Cast<BoundSubqueryExpression>().Subquery().plan;
+    const auto& plan = downCast<BoundSubqueryExpression>(expr).Subquery().plan;
     if (!plan || TellsApart(*plan, is_outer)) {
       return true;
     }

@@ -25,6 +25,7 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/unique_keys.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -99,7 +100,7 @@ void ApplyFunctionalDependencies::VisitLogicalProjection(
        ProjectionIndex::GetIndexes(projection.expressions.size())) {
     auto& expr = *projection.expressions[expr_idx];
     if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      forwarded.emplace(expr.Cast<BoundColumnRefExpression>().Binding(),
+      forwarded.emplace(downCast<BoundColumnRefExpression>(expr).Binding(),
                         ColumnBinding(projection.table_index, expr_idx));
     }
   }
@@ -159,7 +160,7 @@ void ApplyFunctionalDependencies::VisitOrderBys(
     if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    prefix.insert(expr.Cast<BoundColumnRefExpression>().Binding());
+    prefix.insert(downCast<BoundColumnRefExpression>(expr).Binding());
     for (auto& unique_set : result) {
       bool covered = true;
       for (auto& binding : unique_set) {
@@ -205,7 +206,8 @@ void ApplyFunctionalDependencies::VisitPartitioning(
     if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    partition_bindings.insert(expr->Cast<BoundColumnRefExpression>().Binding());
+    partition_bindings.insert(
+      downCast<BoundColumnRefExpression>(*expr).Binding());
   }
 
   // Find the smallest unique set that is covered by the bindings
@@ -235,7 +237,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(
       if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
         continue;
       }
-      const auto& ref = expr->Cast<BoundColumnRefExpression>();
+      const auto& ref = downCast<BoundColumnRefExpression>(*expr);
       if (!unique_set.count(ref.Binding())) {
         continue;
       }
@@ -278,7 +280,7 @@ void ApplyFunctionalDependencies::VisitExpression(
   std::unique_ptr<Expression>* expression) {
   switch ((*expression)->GetExpressionClass()) {
     case ExpressionClass::BOUND_WINDOW:
-      VisitWindowExpression((*expression)->Cast<BoundWindowExpression>());
+      VisitWindowExpression(downCast<BoundWindowExpression>(**expression));
       break;
     default:
       break;
@@ -288,7 +290,7 @@ void ApplyFunctionalDependencies::VisitExpression(
 void ApplyFunctionalDependencies::VisitOperator(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      VisitLogicalOrder(op.Cast<LogicalOrder>());
+      VisitLogicalOrder(downCast<LogicalOrder>(op));
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_LIMIT:
@@ -300,13 +302,13 @@ void ApplyFunctionalDependencies::VisitOperator(LogicalOperator& op) {
       // Windowing only adds bindings
       break;
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      VisitLogicalProjection(op.Cast<LogicalProjection>());
+      VisitLogicalProjection(downCast<LogicalProjection>(op));
       break;
     case LogicalOperatorType::LOGICAL_GET:
-      VisitLogicalGet(op.Cast<LogicalGet>());
+      VisitLogicalGet(downCast<LogicalGet>(op));
       break;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      VisitLogicalAggregate(op.Cast<LogicalAggregate>());
+      VisitLogicalAggregate(downCast<LogicalAggregate>(op));
       break;
     default:
       VisitOperatorChildren(op);

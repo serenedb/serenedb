@@ -41,33 +41,11 @@ class OperatorState {
   virtual bool SupportsReuse() const { return false; }
 
   virtual void Reset() {}
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 class GlobalOperatorState {
  public:
   virtual ~GlobalOperatorState() = default;
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 
   virtual idx_t MaxThreads(idx_t source_max_threads) {
     return source_max_threads;
@@ -96,17 +74,6 @@ class GlobalSinkState : public StateWithBlockableTasks {
   virtual void AdjustRescheduledWorkers(ClientContext& context,
                                         idx_t scheduled_workers) {}
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
   virtual idx_t MaxThreads(idx_t source_max_threads) {
     return source_max_threads;
   }
@@ -122,17 +89,6 @@ class LocalSinkState {
   virtual bool SupportsReuse() const { return false; }
 
   virtual void Reset(ExecutionContext& context, GlobalSinkState& gstate) {}
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 class GlobalSourceState : public StateWithBlockableTasks {
@@ -149,17 +105,6 @@ class GlobalSourceState : public StateWithBlockableTasks {
     ResetBlocking();
   }
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
   std::atomic<bool> enough_rows{false};
 };
 
@@ -170,17 +115,6 @@ class LocalSourceState {
   virtual bool SupportsReuse() const { return false; }
 
   virtual void Reset(ExecutionContext& context, GlobalSourceState& gstate) {}
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 struct OperatorSinkInput {

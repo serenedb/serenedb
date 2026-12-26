@@ -25,13 +25,14 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 bool HasVolatileExpressionsIgnoringError(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = expr.Cast<BoundFunctionExpression>().Function();
+      auto& function = downCast<BoundFunctionExpression>(expr).Function();
       if (function.HasBindLambdaCallback() ||
           (function.GetStability() == FunctionStability::VOLATILE &&
            !ErrorFun::IsError(function))) {

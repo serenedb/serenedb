@@ -22,6 +22,7 @@
 #include "iresearch/planner/operator/logical_lookup_join.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -77,7 +78,7 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return LogicalOperatorRepeatability::REPEATABLE;
     case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       if (!SampleIsRepeatable(get.extra_info.sample_options.get()) ||
           get.dynamic_filters) {
         return LogicalOperatorRepeatability::NON_REPEATABLE;
@@ -93,9 +94,9 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator& op) {
                : LogicalOperatorRepeatability::REPEATABLE;
     }
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
-      return ClassifyOperatorType(op.Cast<LogicalLookupJoin>().GetSource());
+      return ClassifyOperatorType(downCast<LogicalLookupJoin>(op).GetSource());
     case LogicalOperatorType::LOGICAL_SAMPLE: {
-      auto& sample = op.Cast<LogicalSample>();
+      auto& sample = downCast<LogicalSample>(op);
       return SampleIsRepeatable(sample.sample_options.get())
                ? LogicalOperatorRepeatability::REPEATABLE
                : LogicalOperatorRepeatability::NON_REPEATABLE;
@@ -141,10 +142,10 @@ static void GatherLocalCTEInfo(
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-      definitions.insert(op.Cast<LogicalCTE>().table_index);
+      definitions.insert(downCast<LogicalCTE>(op).table_index);
       break;
     case LogicalOperatorType::LOGICAL_CTE_REF:
-      references.insert(op.Cast<LogicalCTERef>().cte_index);
+      references.insert(downCast<LogicalCTERef>(op).cte_index);
       break;
     default:
       break;

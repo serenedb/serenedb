@@ -19,6 +19,7 @@
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -234,7 +235,7 @@ void ColumnBindingReplacer::VisitOperator(LogicalOperator& op) {
 void ColumnBindingReplacer::VisitOperatorBindings(LogicalOperator& op) {
   IndexScope scope(*this);
   if (op.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
-    auto& view = op.Cast<LogicalSecureView>();
+    auto& view = downCast<LogicalSecureView>(op);
     for (auto& binding : view.output_bindings) {
       ApplyReplacements(binding, [&](const ReplacementBinding& replacement) {
         binding = replacement.new_binding;
@@ -279,13 +280,13 @@ void CorrelatedColumnBindingReplacer::VisitOperatorBindings(
   IndexScope scope(*this);
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-      auto& dependent_join = op.Cast<LogicalDependentJoin>();
+      auto& dependent_join = downCast<LogicalDependentJoin>(op);
       ReplaceCorrelatedColumns(dependent_join.correlated_columns);
       break;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-      ReplaceCorrelatedColumns(op.Cast<LogicalCTE>().correlated_columns);
+      ReplaceCorrelatedColumns(downCast<LogicalCTE>(op).correlated_columns);
       break;
     default:
       break;

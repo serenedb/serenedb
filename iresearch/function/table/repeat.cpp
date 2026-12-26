@@ -13,6 +13,7 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/function/table/range.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -58,8 +59,8 @@ static std::unique_ptr<GlobalTableFunctionState> RepeatInit(
 
 static void RepeatFunction(ClientContext& context, TableFunctionInput& data_p,
                            DataChunk& output) {
-  auto& bind_data = data_p.bind_data->Cast<RepeatFunctionData>();
-  auto& state = data_p.global_state->Cast<RepeatOperatorData>();
+  auto& bind_data = downCast<RepeatFunctionData>(*data_p.bind_data);
+  auto& state = downCast<RepeatOperatorData>(*data_p.global_state);
 
   idx_t remaining = std::min<idx_t>(
     bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
@@ -73,8 +74,8 @@ static double RepeatProgress(ClientContext&, const FunctionData* bind_data_p,
   if (!state_p) {
     return -1;
   }
-  auto& bind_data = bind_data_p->Cast<RepeatFunctionData>();
-  auto& state = state_p->Cast<RepeatOperatorData>();
+  auto& bind_data = downCast<RepeatFunctionData>(*bind_data_p);
+  auto& state = downCast<RepeatOperatorData>(*state_p);
   return bind_data.target_count == 0
            ? 100
            : 100.0 * double(state.current_count.load()) /
@@ -83,7 +84,7 @@ static double RepeatProgress(ClientContext&, const FunctionData* bind_data_p,
 
 static std::unique_ptr<NodeStatistics> RepeatCardinality(
   ClientContext& context, const FunctionData* bind_data_p) {
-  auto& bind_data = bind_data_p->Cast<RepeatFunctionData>();
+  auto& bind_data = downCast<RepeatFunctionData>(*bind_data_p);
   return std::make_unique<NodeStatistics>(bind_data.target_count,
                                           bind_data.target_count);
 }

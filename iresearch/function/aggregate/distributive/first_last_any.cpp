@@ -60,8 +60,7 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
   if (!input.aggregate.GetOrderBys()) {
     return nullptr;
   }
-  auto aggregate =
-    irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
+  auto aggregate = downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
   FunctionBinder binder(input.context);
   auto children = std::move(aggregate->GetChildrenMutable());

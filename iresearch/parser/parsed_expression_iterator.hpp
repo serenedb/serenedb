@@ -15,6 +15,7 @@
 
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/tokens.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,7 +61,7 @@ class ParsedExpressionIterator {
   static void VisitExpressionMutable(
     ParsedExpression& expr, const std::function<void(T& child)>& callback) {
     VisitExpressionClassMutable(expr, T::TYPE, [&](ParsedExpression& child) {
-      callback(child.Cast<T>());
+      callback(downCast<T>(child));
     });
   }
   template<typename T>
@@ -68,7 +69,7 @@ class ParsedExpressionIterator {
     const ParsedExpression& expr,
     const std::function<void(const T& child)>& callback) {
     VisitExpressionClass(expr, T::TYPE, [&](const ParsedExpression& child) {
-      callback(child.Cast<T>());
+      callback(downCast<T>(child));
     });
   }
 

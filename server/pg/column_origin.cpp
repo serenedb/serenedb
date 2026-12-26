@@ -35,6 +35,7 @@
 #include <iresearch/planner/operator/logical_write.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iterator>
 #include <variant>
 
@@ -135,7 +136,7 @@ class Origins final {
       const duckdb::Expression* shown = nullptr;
       switch (op.type) {
         case LogicalOperatorType::LOGICAL_GET: {
-          const auto& get = op.Cast<duckdb::LogicalGet>();
+          const auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
           return get.relation
                    ? ReadFrom(*get.relation,
                               get.GetColumnIndex(binding).GetPrimaryIndex())
@@ -147,8 +148,8 @@ class Origins final {
         case LogicalOperatorType::LOGICAL_MERGE_INTO:
           return At(op, column);
         case LogicalOperatorType::LOGICAL_CTE_REF: {
-          const auto query =
-            _makers.find(op.Cast<duckdb::LogicalCTERef>().cte_index);
+          const auto query = _makers.find(
+            irs::utils::downCast<duckdb::LogicalCTERef>(op).cte_index);
           return query == _makers.end() ? ColumnOrigin{}
                                         : At(*query->second, column);
         }
@@ -156,7 +157,8 @@ class Origins final {
           shown = op.expressions[column].get();
           break;
         case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-          const auto& aggregate = op.Cast<duckdb::LogicalAggregate>();
+          const auto& aggregate =
+            irs::utils::downCast<duckdb::LogicalAggregate>(op);
           if (binding.table_index == aggregate.group_index) {
             shown = aggregate.groups[column].get();
             break;
@@ -165,8 +167,9 @@ class Origins final {
               !aggregate.removes_duplicates) {
             return {};
           }
-          const auto& first = aggregate.expressions[column]
-                                ->Cast<duckdb::BoundAggregateExpression>();
+          const auto& first =
+            irs::utils::downCast<duckdb::BoundAggregateExpression>(
+              *aggregate.expressions[column]);
           if (first.Function().GetName() != duckdb::FirstFun::Name ||
               first.GetChildren().size() != 1) {
             return {};
@@ -180,13 +183,14 @@ class Origins final {
       if (irs::pg::IsTid(shown->GetReturnType()) &&
           duckdb::BoundCastExpression::IsCast(*shown)) {
         return OfRow(duckdb::BoundCastExpression::Child(
-          shown->Cast<duckdb::BoundFunctionExpression>()));
+          irs::utils::downCast<duckdb::BoundFunctionExpression>(*shown)));
       }
       if (shown->GetExpressionClass() !=
           duckdb::ExpressionClass::BOUND_COLUMN_REF) {
         return {};
       }
-      binding = shown->Cast<duckdb::BoundColumnRefExpression>().Binding();
+      binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*shown)
+                  .Binding();
     }
   }
 
@@ -196,13 +200,13 @@ class Origins final {
       return {};
     }
     const auto binding =
-      address.Cast<duckdb::BoundColumnRefExpression>().Binding();
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(address).Binding();
     const auto maker = _makers.find(binding.table_index);
     if (maker == _makers.end() ||
         maker->second->type != LogicalOperatorType::LOGICAL_GET) {
       return {};
     }
-    const auto& get = maker->second->Cast<duckdb::LogicalGet>();
+    const auto& get = irs::utils::downCast<duckdb::LogicalGet>(*maker->second);
     return get.relation && get.GetColumnIndex(binding).GetPrimaryIndex() ==
                              connector::kColumnIdentifierDocAddress
              ? ReadFrom(*get.relation, duckdb::COLUMN_IDENTIFIER_CTID)

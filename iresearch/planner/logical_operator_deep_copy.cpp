@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,7 @@ bool DependsOnlyOnRows(const Expression& expression) {
     "min",      "max",     "sum",           "sum_no_overflow",
     "bool_and", "bool_or", "bit_and",       "bit_or",
     "bit_xor",  "median",  "quantile_disc", "quantile_cont"};
-  auto& aggregate = expression.Cast<BoundAggregateExpression>();
+  auto& aggregate = downCast<BoundAggregateExpression>(expression);
   const auto& name = aggregate.Function().GetName().GetIdentifierName();
   return absl::c_linear_search(COUNTS, name) ||
          (absl::c_linear_search(EXACT, name) &&
@@ -54,7 +55,7 @@ bool DependsOnlyOnRows(const Expression& expression) {
 }
 
 bool IsPlainAggregate(const Expression& expression, const Identifier& name) {
-  auto& aggregate = expression.Cast<BoundAggregateExpression>();
+  auto& aggregate = downCast<BoundAggregateExpression>(expression);
   return aggregate.Function().GetName() == name && !aggregate.GetFilter() &&
          !aggregate.IsDistinct();
 }
@@ -62,7 +63,7 @@ bool IsPlainAggregate(const Expression& expression, const Identifier& name) {
 bool RaisesError(const Expression& expression) {
   return (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
           ErrorFun::IsError(
-            expression.Cast<BoundFunctionExpression>().Function())) ||
+            downCast<BoundFunctionExpression>(expression).Function())) ||
          ExpressionIterator::AnyChild(expression, RaisesError);
 }
 
@@ -74,8 +75,8 @@ optional_ptr<LogicalOperator> FindSubqueryInput(LogicalOperator& op) {
     RaisesError(*op.expressions[0]);
   auto& values = checks_one_row ? *op.children[0] : op;
   if (values.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
-      !values.Cast<LogicalAggregate>().groups.empty() ||
-      values.Cast<LogicalAggregate>().grouping_sets.size() > 1) {
+      !downCast<LogicalAggregate>(values).groups.empty() ||
+      downCast<LogicalAggregate>(values).grouping_sets.size() > 1) {
     return nullptr;
   }
   auto& input = *values.children[0];
@@ -91,7 +92,7 @@ optional_ptr<LogicalOperator> FindSubqueryInput(LogicalOperator& op) {
       input.type != LogicalOperatorType::LOGICAL_LIMIT) {
     return nullptr;
   }
-  auto& limit = input.Cast<LogicalLimit>();
+  auto& limit = downCast<LogicalLimit>(input);
   return limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
              limit.offset_val.Type() == LimitNodeType::UNSET
            ? input.children[0].get()
@@ -125,7 +126,7 @@ RowsOfCopy ClassifyCopy(LogicalOperator& op) {
       }
       break;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = op.Cast<LogicalAggregate>();
+      auto& aggregate = downCast<LogicalAggregate>(op);
       if (no_input) {
         return aggregate.groups.empty() ||
                    absl::c_any_of(aggregate.grouping_sets, &GroupingSet::empty)
@@ -143,11 +144,11 @@ RowsOfCopy ClassifyCopy(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_WINDOW:
       return no_input ? RowsOfCopy::None : RowsOfCopy::MayDiffer;
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-      return op.Cast<LogicalRecursiveCTE>().key_targets.empty()
+      return downCast<LogicalRecursiveCTE>(op).key_targets.empty()
                ? RowsOfCopy::Same
                : RowsOfCopy::MayDiffer;
     case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       if (!get.function.serialize && !get.extra_info.file_filters.empty()) {
         return RowsOfCopy::MayDiffer;
       }
@@ -221,7 +222,7 @@ struct TableIndexAccessor<LogicalJoin> {
 // Single-field version
 template<typename T>
 void LogicalOperatorDeepCopy::ReplaceTableIndex(LogicalOperator& op) {
-  auto& plan = op.Cast<T>();
+  auto& plan = downCast<T>(op);
   auto& field = TableIndexAccessor<T>::Get(plan);
   auto new_idx = binder.GenerateTableIndex();
   table_idx_replacements[field] = new_idx;
@@ -231,7 +232,7 @@ void LogicalOperatorDeepCopy::ReplaceTableIndex(LogicalOperator& op) {
 // Multi-field version
 template<typename T>
 void LogicalOperatorDeepCopy::ReplaceTableIndexMulti(LogicalOperator& op) {
-  auto& plan = op.Cast<T>();
+  auto& plan = downCast<T>(op);
   for (auto& field_ref : TableIndexAccessor<T>::Get(plan)) {
     auto& field = field_ref.get();
     auto new_idx = binder.GenerateTableIndex();
@@ -288,7 +289,7 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT: {
-      auto& empty_result = op.Cast<LogicalEmptyResult>();
+      auto& empty_result = downCast<LogicalEmptyResult>(op);
       for (auto& binding : empty_result.bindings) {
         if (table_idx_replacements.find(binding.table_index) ==
             table_idx_replacements.end()) {
@@ -310,7 +311,7 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_JOIN: {
-      auto& join = op.Cast<LogicalJoin>();
+      auto& join = downCast<LogicalJoin>(op);
       // Only replace the mark index for JOINs that have a valid mark index in
       // the first place
       if (join.join_type == JoinType::MARK) {
@@ -348,7 +349,7 @@ void TableBindingReplacer::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
       // The visitor does not catch the correlated_column vector,
       // therefore we need to special case it.
-      auto& cte = op.Cast<LogicalCTE>();
+      auto& cte = downCast<LogicalCTE>(op);
       for (auto& col : cte.correlated_columns) {
         auto entry = table_idx_replacements.find(col.binding.table_index);
         if (entry != table_idx_replacements.end()) {
@@ -361,7 +362,7 @@ void TableBindingReplacer::VisitOperator(LogicalOperator& op) {
       // Similarly, the visitor is unable to replace the cte reference's
       // cte_index, which may have changed. We have to check that and adapt
       // accordingly.
-      auto& cteref = op.Cast<LogicalCTERef>();
+      auto& cteref = downCast<LogicalCTERef>(op);
       auto entry = table_idx_replacements.find(cteref.cte_index);
       if (entry != table_idx_replacements.end()) {
         cteref.cte_index = entry->second;
@@ -369,7 +370,7 @@ void TableBindingReplacer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_SECURE_VIEW: {
-      auto& view = op.Cast<LogicalSecureView>();
+      auto& view = downCast<LogicalSecureView>(op);
       for (auto& binding : view.output_bindings) {
         auto entry = table_idx_replacements.find(binding.table_index);
         if (entry != table_idx_replacements.end()) {
@@ -379,7 +380,7 @@ void TableBindingReplacer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT: {
-      auto& empty_result = op.Cast<LogicalEmptyResult>();
+      auto& empty_result = downCast<LogicalEmptyResult>(op);
       for (auto& binding : empty_result.bindings) {
         auto entry = table_idx_replacements.find(binding.table_index);
         if (entry != table_idx_replacements.end()) {
@@ -404,7 +405,7 @@ void TableBindingReplacer::VisitExpression(
   std::unique_ptr<Expression>* expression) {
   auto& expr = *expression;
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& bound_column_ref = expr->Cast<BoundColumnRefExpression>();
+    auto& bound_column_ref = downCast<BoundColumnRefExpression>(*expr);
     auto entry =
       table_idx_replacements.find(bound_column_ref.Binding().table_index);
     if (entry != table_idx_replacements.end()) {

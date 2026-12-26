@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -83,12 +84,12 @@ bool Expression::IsParallelUnsafe() const {
 
 static bool IsNonNullConstant(const Expression& expr) {
   if (BoundCastExpression::IsCast(expr)) {
-    auto& cast = expr.Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(expr);
     return !BoundCastExpression::IsTryCast(cast) &&
            IsNonNullConstant(BoundCastExpression::Child(cast));
   }
   return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-         !expr.Cast<BoundConstantExpression>().GetValue().IsNull();
+         !downCast<BoundConstantExpression>(expr).GetValue().IsNull();
 }
 
 bool Expression::PropagatesNullValues() const {

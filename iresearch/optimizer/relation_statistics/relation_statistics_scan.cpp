@@ -31,6 +31,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -295,15 +296,15 @@ RelationStats RelationStatisticsHelper::ExtractColumnDataGetStats(
 static bool ReadsWholeColumn(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_REF ||
          (BoundCastExpression::IsCast(expr) &&
-          ReadsWholeColumn(
-            BoundCastExpression::Child(expr.Cast<BoundFunctionExpression>())));
+          ReadsWholeColumn(BoundCastExpression::Child(
+            downCast<BoundFunctionExpression>(expr))));
 }
 
 static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
                                      BaseStatistics& base_stats) {
   auto cardinality_after_filters = cardinality;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function = expr.Cast<BoundFunctionExpression>();
+    auto& function = downCast<BoundFunctionExpression>(expr);
     if (function.Function().GetName() == "!~~" && !base_stats.CanHaveNull()) {
       if (cardinality == 0) {
         return 0;
@@ -316,7 +317,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
     }
   }
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conjunction = expr.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expr);
     for (auto& child : conjunction.GetChildren()) {
       cardinality_after_filters =
         std::min(cardinality_after_filters,
@@ -331,7 +332,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
     return cardinality;
   }
   if (expr.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& children = expr.Cast<BoundOperatorExpression>().GetChildren();
+    auto& children = downCast<BoundOperatorExpression>(expr).GetChildren();
     const auto value_count = children.size() - 1;
     const bool is_selective = static_cast<double>(value_count) <
                               static_cast<double>(column_count) *
@@ -347,7 +348,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
       expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
     return cardinality;
   }
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   const bool reads_column =
     ReadsWholeColumn(BoundComparisonExpression::Left(comparison)) ||
     ReadsWholeColumn(BoundComparisonExpression::Right(comparison));
@@ -386,7 +387,8 @@ static std::optional<double> GetPosition(const Value& value) {
 
 static void NarrowRange(const Expression& expr, double& lower, double& upper) {
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    for (auto& child : expr.Cast<BoundConjunctionExpression>().GetChildren()) {
+    for (auto& child :
+         downCast<BoundConjunctionExpression>(expr).GetChildren()) {
       NarrowRange(*child, lower, upper);
     }
     return;
@@ -394,7 +396,7 @@ static void NarrowRange(const Expression& expr, double& lower, double& upper) {
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return;
   }
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   auto& column = BoundComparisonExpression::Left(comparison);
   auto& constant = BoundComparisonExpression::Right(comparison);
   if (column.GetExpressionClass() != ExpressionClass::BOUND_REF ||
@@ -402,7 +404,7 @@ static void NarrowRange(const Expression& expr, double& lower, double& upper) {
     return;
   }
   const auto position =
-    GetPosition(constant.Cast<BoundConstantExpression>().GetValue());
+    GetPosition(downCast<BoundConstantExpression>(constant).GetValue());
   if (!position) {
     return;
   }
@@ -436,7 +438,7 @@ static std::optional<ValueRange> GetValueRange(
 std::optional<ValueRange> RelationStatisticsHelper::FindValueRange(
   LogicalOperator& op, const ColumnBinding& column, ClientContext& context) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     if (get.table_index != column.table_index) {
       return std::nullopt;
     }
@@ -445,15 +447,15 @@ std::optional<ValueRange> RelationStatisticsHelper::FindValueRange(
     return statistics ? GetValueRange(*statistics) : std::nullopt;
   }
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = op.Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(op);
     if (projection.table_index != column.table_index) {
       return std::nullopt;
     }
     auto& value = *projection.expressions[column.column_index];
     return value.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
-             ? FindValueRange(*op.children[0],
-                              value.Cast<BoundColumnRefExpression>().Binding(),
-                              context)
+             ? FindValueRange(
+                 *op.children[0],
+                 downCast<BoundColumnRefExpression>(value).Binding(), context)
              : std::nullopt;
   }
   for (auto& child : op.children) {

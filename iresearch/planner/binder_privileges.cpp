@@ -43,6 +43,7 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -520,7 +521,7 @@ void Binder::NoteRead(const Binding& binding, column_t column) {
   }
   if (column >= VIRTUAL_COLUMN_START) {
     const auto& virtual_column =
-      binding.Cast<TableBinding>().virtual_columns.at(column);
+      downCast<TableBinding>(binding).virtual_columns.at(column);
     recorder->ReadVirtual(binding.node, virtual_column.name,
                           virtual_column.type);
     return;

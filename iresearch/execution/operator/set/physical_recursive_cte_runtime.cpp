@@ -18,6 +18,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -118,7 +119,7 @@ void PhysicalRecursiveCTE::StartRecursiveEpoch(
   const RecursiveCTEPipelineSchedulePlan& schedule_plan,
   const RecursiveSchedulingContext& scheduling_context,
   const InterruptState& interrupt_state) const {
-  auto& gstate = sink_state->Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(*sink_state);
   auto& scheduler = gstate.GetScheduler();
   auto& progress = gstate.GetEpochProgress();
   const auto allow_reuse = gstate.AllowsExecutorReuse();
@@ -175,7 +176,7 @@ void PhysicalRecursiveCTE::StartRecursiveEpoch(
 
   progress.max_worker_count = parallelism.MaxWorkerCount();
   if (mode == RecursiveCTEMode::UNION_ALL) {
-    auto& union_state = gstate.Cast<RecursiveCTEUnionState>();
+    auto& union_state = downCast<RecursiveCTEUnionState>(gstate);
     const auto source_tasks_write_recursive_output =
       parallelism.frontier_worker_count == 1 &&
       parallelism.source_task_worker_count > 1 &&
@@ -194,8 +195,8 @@ void PhysicalRecursiveCTE::StartRecursiveEpoch(
   } else if (mode == RecursiveCTEMode::UNION && progress.max_worker_count > 1) {
     const auto partition_count =
       std::min<idx_t>(std::bit_ceil(progress.max_worker_count), 4);
-    gstate.Cast<RecursiveCTEUnionState>().PromoteDistinctState(context.client,
-                                                               partition_count);
+    downCast<RecursiveCTEUnionState>(gstate).PromoteDistinctState(
+      context.client, partition_count);
   }
 
   progress.inline_execution = allow_reuse && parallelism.IsInline();
@@ -214,7 +215,7 @@ void PhysicalRecursiveCTE::StartRecursiveEpoch(
 }
 
 void PhysicalRecursiveCTE::FinishRecursiveEpoch() const {
-  auto& gstate = sink_state->Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(*sink_state);
   auto& metrics = gstate.GetMetrics();
   auto& progress = gstate.GetEpochProgress();
   if (metrics.Enabled()) {
@@ -254,7 +255,7 @@ RecursiveEpochResult PhysicalRecursiveCTE::ExecuteRecursivePipelines(
   // single-threaded
   // - a custom recursive Event graph when the iteration still benefits from
   // parallel execution
-  auto& gstate = sink_state->Cast<RecursiveCTEState>();
+  auto& gstate = downCast<RecursiveCTEState>(*sink_state);
   auto& executor = recursive_meta_pipeline->GetExecutor();
   auto& progress = gstate.GetEpochProgress();
   const auto collect_metrics = gstate.GetMetrics().Enabled();

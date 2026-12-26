@@ -24,6 +24,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,12 +41,12 @@ static void ReplaceTableIndex(std::unique_ptr<Expression>& expr,
 static TableIndex RenameOutput(LogicalOperator& root, TableIndex new_index) {
   switch (root.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      return std::exchange(root.Cast<LogicalProjection>().table_index,
+      return std::exchange(downCast<LogicalProjection>(root).table_index,
                            new_index);
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
-      return std::exchange(root.Cast<LogicalSetOperation>().table_index,
+      return std::exchange(downCast<LogicalSetOperation>(root).table_index,
                            new_index);
     default:
       throw InternalException("DISTINCT is applied to an unexpected operator");
@@ -70,7 +71,7 @@ std::unique_ptr<LogicalOperator> Binder::PlanDistinct(
   for (auto& target : distinct.target_distincts) {
     ReplaceTableIndex(target, result_index, input_index);
     if (target->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      column_groups[target->Cast<BoundColumnRefExpression>()
+      column_groups[downCast<BoundColumnRefExpression>(*target)
                       .Binding()
                       .column_index.GetIndex()] = aggregate->groups.size();
     }
@@ -128,7 +129,7 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
     auto& mod = node.modifiers[mod_idx];
     switch (mod->type) {
       case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& bound = mod->Cast<BoundDistinctModifier>();
+        auto& bound = downCast<BoundDistinctModifier>(*mod);
         if (bound.target_distincts.empty()) {
           break;
         }
@@ -136,20 +137,20 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
         if (mod_idx + 1 < node.modifiers.size() &&
             node.modifiers[mod_idx + 1]->type ==
               ResultModifierType::ORDER_MODIFIER) {
-          order = node.modifiers[mod_idx + 1]->Cast<BoundOrderModifier>();
+          order = downCast<BoundOrderModifier>(*node.modifiers[mod_idx + 1]);
         }
         root = PlanDistinct(bound, order, std::move(root));
         break;
       }
       case ResultModifierType::ORDER_MODIFIER: {
-        auto& bound = mod->Cast<BoundOrderModifier>();
+        auto& bound = downCast<BoundOrderModifier>(*mod);
         auto order = std::make_unique<LogicalOrder>(std::move(bound.orders));
         order->AddChild(std::move(root));
         root = std::move(order);
         break;
       }
       case ResultModifierType::LIMIT_MODIFIER: {
-        auto& bound = mod->Cast<BoundLimitModifier>();
+        auto& bound = downCast<BoundLimitModifier>(*mod);
         auto limit = std::make_unique<LogicalLimit>(
           std::move(bound.limit_val), std::move(bound.offset_val));
         limit->AddChild(std::move(root));

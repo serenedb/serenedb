@@ -23,6 +23,7 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/subquery/has_volatile_expressions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -49,7 +50,7 @@ bool CTEInlining::RegisterScans(std::unique_ptr<LogicalOperator>& op) {
     auto scan_id = scans.size();
     scans.push_back(CTEScan{op.get(), op});
     scan_index.emplace(op.get(), scan_id);
-    cte_scans[op->Cast<LogicalCTERef>().cte_index].push_back(scan_id);
+    cte_scans[downCast<LogicalCTERef>(*op).cte_index].push_back(scan_id);
   }
   for (auto& child : op->children) {
     has_cte |= RegisterScans(child);
@@ -93,7 +94,7 @@ static idx_t CountBaseTableReferences(const LogicalOperator& op) {
 static idx_t CountCTEReferences(const LogicalOperator& op,
                                 TableIndex cte_index) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte = op.Cast<LogicalCTERef>();
+    auto& cte = downCast<LogicalCTERef>(op);
     if (cte.cte_index == cte_index) {
       return 1;
     }
@@ -180,7 +181,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(
 CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
   std::unique_ptr<LogicalOperator>& op, const SubtreeInfo& definition,
   const SubtreeInfo& body) {
-  auto& cte = op->Cast<LogicalMaterializedCTE>();
+  auto& cte = downCast<LogicalMaterializedCTE>(*op);
   std::vector<idx_t> scan_ids;
   auto entry = cte_scans.find(cte.table_index);
   if (entry != cte_scans.end()) {
@@ -291,7 +292,7 @@ idx_t CTEInlining::Inline(LogicalOperator& materialized_cte,
     }
     auto& slot = scans[scan_id].slot.get();
     D_ASSERT(slot.get() == scans[scan_id].op.get());
-    auto& cteref = slot->Cast<LogicalCTERef>();
+    auto& cteref = downCast<LogicalCTERef>(*slot);
     std::unique_ptr<LogicalProjection> projection;
     if (copied_rows) {
       // there are multiple references to the CTE, we need to copy it

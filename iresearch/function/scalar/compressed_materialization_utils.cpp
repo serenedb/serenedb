@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -63,7 +64,7 @@ optional_ptr<const Expression> CMUtils::GetWrappedInput(
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& function = expression.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expression);
   if (function.GetChildren().empty() ||
       GetExpressionType(function) == CMExpressionType::NONE) {
     return nullptr;
@@ -73,7 +74,7 @@ optional_ptr<const Expression> CMUtils::GetWrappedInput(
 
 CMExpressionType CMUtils::GetExpressionType(const Expression& expression) {
   return expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION
-           ? GetExpressionType(expression.Cast<BoundFunctionExpression>())
+           ? GetExpressionType(downCast<BoundFunctionExpression>(expression))
            : CMExpressionType::NONE;
 }
 
@@ -88,7 +89,7 @@ static std::unique_ptr<Expression> CompareUncompressed(
   }
   auto& column = *CMUtils::GetWrappedInput(compressed);
   auto value =
-    constant.Cast<BoundConstantExpression>().GetValue().DefaultTryCastAs(
+    downCast<BoundConstantExpression>(constant).GetValue().DefaultTryCastAs(
       column.GetReturnType());
   return value && column.GetReturnType().IsIntegral()
            ? BoundComparisonExpression::Create(
@@ -103,7 +104,7 @@ void CMUtils::RemoveCompression(std::unique_ptr<Expression>& expr) {
     [](std::unique_ptr<Expression>& child) { RemoveCompression(child); });
   if (BoundComparisonExpression::IsComparison(*expr)) {
     if (auto uncompressed =
-          CompareUncompressed(expr->Cast<BoundFunctionExpression>())) {
+          CompareUncompressed(downCast<BoundFunctionExpression>(*expr))) {
       expr = std::move(uncompressed);
     }
     return;
@@ -112,7 +113,7 @@ void CMUtils::RemoveCompression(std::unique_ptr<Expression>& expr) {
   if (!is_cast && GetExpressionType(*expr) != CMExpressionType::DECOMPRESS) {
     return;
   }
-  auto& compressed = *expr->Cast<BoundFunctionExpression>().GetChildren()[0];
+  auto& compressed = *downCast<BoundFunctionExpression>(*expr).GetChildren()[0];
   if (GetExpressionType(compressed) !=
       (is_cast ? CMExpressionType::CAST : CMExpressionType::COMPRESS)) {
     return;

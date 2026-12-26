@@ -16,6 +16,7 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -41,8 +42,8 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& constant = bindings[1].get().Cast<BoundConstantExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;
   D_ASSERT(root.GetChildren().size() == 2);
   (void)root;

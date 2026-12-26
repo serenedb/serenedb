@@ -26,6 +26,7 @@
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/planner/subquery/pair_dependent_full_outer_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -86,7 +87,7 @@ bool RecursiveDependentJoinPlanner::CanRewritePairDependentJoinCondition(
       op.children.size() != 2) {
     return false;
   }
-  auto& join = op.Cast<LogicalAnyJoin>();
+  auto& join = downCast<LogicalAnyJoin>(op);
   if (!join.condition || !SupportsPairDependentRewrite(join.join_type)) {
     return false;
   }
@@ -160,7 +161,7 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
     return false;
   }
 
-  auto& join = op->Cast<LogicalAnyJoin>();
+  auto& join = downCast<LogicalAnyJoin>(*op);
   auto join_type = join.join_type;
   auto expected_bindings = op->GetColumnBindings();
   irs::containers::NodeHashSet<TableIndex> left_bindings;

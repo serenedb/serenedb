@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -60,7 +61,7 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
 
 void CTEFilterPusher::ClearDependencies(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    op.Cast<LogicalMaterializedCTE>().filter_dependency.reset();
+    downCast<LogicalMaterializedCTE>(op).filter_dependency.reset();
   }
   for (auto& child : op.children) {
     ClearDependencies(*child);
@@ -69,7 +70,7 @@ void CTEFilterPusher::ClearDependencies(LogicalOperator& op) {
 
 static bool CallsWritingFunction(const Expression& expr) {
   return (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-          expr.Cast<BoundFunctionExpression>()
+          downCast<BoundFunctionExpression>(expr)
             .Function()
             .RequiresOrderedExecution()) ||
          ExpressionIterator::AnyChild(expr, CallsWritingFunction);
@@ -93,7 +94,7 @@ void CTEFilterPusher::Visit(
   optional_ptr<std::unique_ptr<LogicalOperator>> filter) {
   StackDepth::Check();
   if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto& cte = op->Cast<LogicalMaterializedCTE>();
+    auto& cte = downCast<LogicalMaterializedCTE>(*op);
     cte_consumers.try_emplace(cte.table_index);
     Visit(cte.children[1], nullptr);
     auto consumers = std::move(cte_consumers.extract(cte.table_index).mapped());
@@ -102,7 +103,7 @@ void CTEFilterPusher::Visit(
     return;
   }
   if (op->type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& ref = op->Cast<LogicalCTERef>();
+    auto& ref = downCast<LogicalCTERef>(*op);
     if (auto entry = cte_consumers.find(ref.cte_index);
         entry != cte_consumers.end()) {
       entry->second.push_back(Consumer{ref, filter, recursive_steps > 0});

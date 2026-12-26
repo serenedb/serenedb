@@ -16,6 +16,7 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte_union_state.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -92,7 +93,7 @@ class RecursiveCTEUnionLocalState : public LocalSinkState {
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSinkState& gstate) override {
-    auto& recursive_state = gstate.Cast<RecursiveCTEUnionState>();
+    auto& recursive_state = downCast<RecursiveCTEUnionState>(gstate);
     if (op.UnionAll() && !recursive_state.UsesLocalUnionAllOutput()) {
       return;
     }
@@ -286,12 +287,12 @@ SinkResultType RecursiveCTEUnionState::Sink(ExecutionContext& context,
       AppendOutput(chunk);
       return SinkResultType::NEED_MORE_INPUT;
     }
-    auto& lstate = input.local_state.Cast<RecursiveCTEUnionLocalState>();
+    auto& lstate = downCast<RecursiveCTEUnionLocalState>(input.local_state);
     D_ASSERT(lstate.output);
     lstate.output->Append(lstate.append_state, chunk);
     return SinkResultType::NEED_MORE_INPUT;
   }
-  auto& lstate = input.local_state.Cast<RecursiveCTEUnionLocalState>();
+  auto& lstate = downCast<RecursiveCTEUnionLocalState>(input.local_state);
   D_ASSERT(lstate.output);
   if (!HasDistinctPartitions()) {
     SinkSerialDistinct(chunk, lstate);
@@ -306,7 +307,7 @@ SinkCombineResultType RecursiveCTEUnionState::Combine(
   if (op.UnionAll() && !UsesLocalUnionAllOutput()) {
     return SinkCombineResultType::FINISHED;
   }
-  auto& lstate = input.local_state.Cast<RecursiveCTEUnionLocalState>();
+  auto& lstate = downCast<RecursiveCTEUnionLocalState>(input.local_state);
   D_ASSERT(lstate.output);
   CombineOutput(*lstate.output);
   return SinkCombineResultType::FINISHED;
@@ -427,8 +428,9 @@ SourceResultType RecursiveCTEUnionState::GetData(ExecutionContext& context,
                                                  DataChunk& chunk,
                                                  OperatorSourceInput& input) {
   using Phase = RecursiveCTEUnionSourcePhase;
-  auto& source = input.global_state.Cast<RecursiveCTEUnionGlobalSourceState>();
-  auto& local = input.local_state.Cast<RecursiveCTEUnionLocalSourceState>();
+  auto& source =
+    downCast<RecursiveCTEUnionGlobalSourceState>(input.global_state);
+  auto& local = downCast<RecursiveCTEUnionLocalSourceState>(input.local_state);
   while (true) {
     if (local.phase == Phase::INITIAL) {
       absl::MutexLock guard(source.lock);

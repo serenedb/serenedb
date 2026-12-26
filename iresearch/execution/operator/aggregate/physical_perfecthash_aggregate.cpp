@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,7 +55,7 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
   for (auto& expr : aggregates) {
     D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
     D_ASSERT(expr->IsAggregate());
-    auto& aggr = expr->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*expr);
     bindings.push_back(&aggr);
 
     D_ASSERT(!aggr.IsDistinct());
@@ -74,14 +75,14 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
   // filter_indexes must be pre-built, not lazily instantiated in parallel...
   idx_t aggregate_input_idx = 0;
   for (auto& aggregate : aggregates) {
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     aggregate_input_idx += aggr.GetChildren().size();
   }
   for (auto& aggregate : aggregates) {
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetFilter()) {
       auto& filter_ref = *aggr.GetFilter();
-      auto& bound_ref_expr = filter_ref.Cast<BoundReferenceExpression>();
+      auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
       auto it = filter_indexes.find(filter_ref);
       if (it == filter_indexes.end()) {
         filter_indexes[filter_ref] = bound_ref_expr.Index();
@@ -169,32 +170,32 @@ std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(
 
 SinkResultType PhysicalPerfectHashAggregate::Sink(
   ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
   if (gstate.has_enough_groups.load(std::memory_order_relaxed)) {
     return SinkResultType::FINISHED;
   }
-  auto& lstate = input.local_state.Cast<PerfectHashAggregateLocalState>();
+  auto& lstate = downCast<PerfectHashAggregateLocalState>(input.local_state);
   DataChunk& group_chunk = lstate.group_chunk;
   DataChunk& aggregate_input_chunk = lstate.aggregate_input_chunk;
 
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& group = groups[group_idx];
     D_ASSERT(group->GetExpressionType() == ExpressionType::BOUND_REF);
-    auto& bound_ref_expr = group->Cast<BoundReferenceExpression>();
+    auto& bound_ref_expr = downCast<BoundReferenceExpression>(*group);
     group_chunk.data[group_idx].Reference(chunk.data[bound_ref_expr.Index()]);
   }
   idx_t aggregate_input_idx = 0;
   for (auto& aggregate : aggregates) {
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     for (auto& child_expr : aggr.GetChildren()) {
       D_ASSERT(child_expr->GetExpressionType() == ExpressionType::BOUND_REF);
-      auto& bound_ref_expr = child_expr->Cast<BoundReferenceExpression>();
+      auto& bound_ref_expr = downCast<BoundReferenceExpression>(*child_expr);
       aggregate_input_chunk.data[aggregate_input_idx++].Reference(
         chunk.data[bound_ref_expr.Index()]);
     }
   }
   for (auto& aggregate : aggregates) {
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetFilter()) {
       auto it = filter_indexes.find(*aggr.GetFilter());
       D_ASSERT(it != filter_indexes.end());
@@ -227,8 +228,8 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(
 //===--------------------------------------------------------------------===//
 SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& lstate = input.local_state.Cast<PerfectHashAggregateLocalState>();
-  auto& gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+  auto& lstate = downCast<PerfectHashAggregateLocalState>(input.local_state);
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
   if (!lstate.ht) {
     return SinkCombineResultType::FINISHED;
   }
@@ -285,7 +286,7 @@ std::unique_ptr<GlobalSourceState>
 PhysicalPerfectHashAggregate::GetGlobalSourceState(
   ClientContext& context) const {
   return std::make_unique<PerfectHashAggregateState>(
-    context, *this, *sink_state->Cast<PerfectHashAggregateGlobalState>().ht);
+    context, *this, *downCast<PerfectHashAggregateGlobalState>(*sink_state).ht);
 }
 
 std::unique_ptr<LocalSourceState>
@@ -296,26 +297,26 @@ PhysicalPerfectHashAggregate::GetLocalSourceState(
 
 ProgressData PhysicalPerfectHashAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& state = gstate_p.Cast<PerfectHashAggregateState>();
-  auto& gstate = sink_state->Cast<PerfectHashAggregateGlobalState>();
+  auto& state = downCast<PerfectHashAggregateState>(gstate_p);
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
   return ProgressData{double(state.scanned_slots.load()),
                       double(gstate.ht->Capacity()), false};
 }
 
 void PhysicalPerfectHashAggregate::SourceFinished(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& state = gstate_p.Cast<PerfectHashAggregateState>();
-  auto& gstate = sink_state->Cast<PerfectHashAggregateGlobalState>();
+  auto& state = downCast<PerfectHashAggregateState>(gstate_p);
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
   state.scanned_slots = gstate.ht->Capacity();
 }
 
 SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& state = input.global_state.Cast<PerfectHashAggregateState>();
+  auto& state = downCast<PerfectHashAggregateState>(input.global_state);
   auto& scan =
-    input.local_state.Cast<PerfectHashAggregateLocalSourceState>().scan;
-  auto& gstate = sink_state->Cast<PerfectHashAggregateGlobalState>();
+    downCast<PerfectHashAggregateLocalSourceState>(input.local_state).scan;
+  auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
 
   while (chunk.size() == 0) {
     if (scan.position == scan.end && !state.NextRange(scan)) {

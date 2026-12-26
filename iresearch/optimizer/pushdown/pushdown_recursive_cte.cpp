@@ -24,6 +24,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -55,7 +56,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
   }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_CTE_REF: {
-      auto& ref = op.Cast<LogicalCTERef>();
+      auto& ref = downCast<LogicalCTERef>(op);
       if (ref.is_recurring || ref.correlated_columns != 0) {
         return false;
       }
@@ -67,12 +68,12 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
     }
     case LogicalOperatorType::LOGICAL_GET:
       return op.children.empty() &&
-             !op.Cast<LogicalGet>().extra_info.sample_options;
+             !downCast<LogicalGet>(op).extra_info.sample_options;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return FindForwardedColumns(*op.children[0], result);
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       if (!FindForwardedColumns(*projection.children[0], result)) {
         return false;
       }
@@ -83,8 +84,8 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
         if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
           continue;
         }
-        auto entry =
-          result.columns.find(expr.Cast<BoundColumnRefExpression>().Binding());
+        auto entry = result.columns.find(
+          downCast<BoundColumnRefExpression>(expr).Binding());
         if (entry != result.columns.end()) {
           projected.emplace(ColumnBinding(projection.table_index, expr_idx),
                             entry->second);
@@ -94,7 +95,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
       return true;
     }
     case LogicalOperatorType::LOGICAL_UNION: {
-      auto& setop = op.Cast<LogicalSetOperation>();
+      auto& setop = downCast<LogicalSetOperation>(op);
       for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
         ForwardedColumns child;
         if (!FindForwardedColumns(*op.children[child_idx], child) ||
@@ -122,7 +123,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
       return true;
     }
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
-      auto& cte = op.Cast<LogicalMaterializedCTE>();
+      auto& cte = downCast<LogicalMaterializedCTE>(op);
       ForwardedColumns producer;
       if (!FindForwardedColumns(*cte.children[1], result) ||
           result.cte_index != cte.table_index ||
@@ -143,7 +144,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      switch (op.Cast<LogicalJoin>().join_type) {
+      switch (downCast<LogicalJoin>(op).join_type) {
         case JoinType::INNER:
         case JoinType::LEFT:
         case JoinType::RIGHT:
@@ -171,7 +172,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
     }
     if (result.cte_index.IsValid() ||
         (op.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
-         !JoinOutputsInput(op.Cast<LogicalJoin>(), i))) {
+         !JoinOutputsInput(downCast<LogicalJoin>(op), i))) {
       return false;
     }
     result = std::move(child);
@@ -183,7 +184,7 @@ bool FindForwardedColumns(LogicalOperator& op, ForwardedColumns& result) {
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownRecursiveCTE(
   std::unique_ptr<LogicalOperator> op) {
-  auto& cte = op->Cast<LogicalRecursiveCTE>();
+  auto& cte = downCast<LogicalRecursiveCTE>(*op);
   if (filters.empty() || cte.ref_recurring || !cte.key_targets.empty() ||
       !cte.payload_aggregates.empty() || !cte.correlated_columns.empty() ||
       absl::c_any_of(filters, [](const std::unique_ptr<Filter>& filter) {

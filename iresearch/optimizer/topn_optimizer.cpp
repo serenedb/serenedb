@@ -30,6 +30,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/storage/table/scan_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator& op) {
   if (child->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     return nullptr;
   }
-  auto& aggregate = child->Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(*child);
   D_ASSERT(!aggregate.group_limit.limit.IsValid());
   if (!GroupedAggregateData::CanLimitGroups(
         aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
@@ -72,11 +73,11 @@ static optional_idx OrderColumn(LogicalOperator& op, const Expression& expr,
   if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return optional_idx();
   }
-  auto binding = expr.Cast<BoundColumnRefExpression>().Binding();
+  auto binding = downCast<BoundColumnRefExpression>(expr).Binding();
   for (auto child = op.children[0].get();
        child->type == LogicalOperatorType::LOGICAL_PROJECTION;
        child = child->children[0].get()) {
-    auto& projection = child->Cast<LogicalProjection>();
+    auto& projection = downCast<LogicalProjection>(*child);
     if (binding.table_index != projection.table_index) {
       return optional_idx();
     }
@@ -84,7 +85,7 @@ static optional_idx OrderColumn(LogicalOperator& op, const Expression& expr,
     if (projected.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       return optional_idx();
     }
-    binding = projected.Cast<BoundColumnRefExpression>().Binding();
+    binding = downCast<BoundColumnRefExpression>(projected).Binding();
   }
   if (binding.table_index == aggregate.group_index) {
     return optional_idx(binding.column_index.GetIndex());
@@ -112,7 +113,7 @@ static bool KeepsFirstGroups(ClientContext& context, LogicalLimit& limit) {
     return false;
   }
   GroupingSet ordered_groups;
-  for (auto& node : order->Cast<LogicalOrder>().orders) {
+  for (auto& node : downCast<LogicalOrder>(*order).orders) {
     const auto column = OrderColumn(*order, *node.expression, *aggregate);
     if (!column.IsValid() || column.GetIndex() >= aggregate->groups.size()) {
       return false;
@@ -125,7 +126,7 @@ static bool KeepsFirstGroups(ClientContext& context, LogicalLimit& limit) {
 bool TopN::CanOptimize(LogicalOperator& op,
                        optional_ptr<ClientContext> context) {
   if (op.type == LogicalOperatorType::LOGICAL_LIMIT) {
-    auto& limit = op.Cast<LogicalLimit>();
+    auto& limit = downCast<LogicalLimit>(op);
 
     if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE) {
       // we need LIMIT to be present AND be a constant value for us to be able
@@ -192,7 +193,7 @@ void TopN::PushdownDynamicFilters(LogicalTopN& op) {
     // dynamic filter is already set
     return;
   }
-  auto& colref = op.orders[0].expression->Cast<BoundColumnRefExpression>();
+  auto& colref = downCast<BoundColumnRefExpression>(*op.orders[0].expression);
   ExpressionType comparison_type;
   if (op.orders[0].type == OrderType::ASCENDING) {
     // for ascending order, we want the lowest N elements, so we filter on C <=
@@ -393,7 +394,7 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(
 static bool LiftProjectionThroughTopN(
   LogicalTopN& topn,
   std::vector<std::unique_ptr<LogicalOperator>>& projections) {
-  auto& proj = topn.children[0]->Cast<LogicalProjection>();
+  auto& proj = downCast<LogicalProjection>(*topn.children[0]);
   if (!proj.TryLiftAboveSort(topn.orders)) {
     return false;
   }
@@ -458,12 +459,12 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(
       child = std::move(tmp);
     }
     D_ASSERT(child->type == LogicalOperatorType::LOGICAL_ORDER_BY);
-    auto& order_by = child->Cast<LogicalOrder>();
+    auto& order_by = downCast<LogicalOrder>(*child);
 
     // Move order by operator into children of limit operator
     op->children[0] = std::move(child);
 
-    auto& limit = op->Cast<LogicalLimit>();
+    auto& limit = downCast<LogicalLimit>(*op);
     auto limit_val = limit.limit_val.GetConstantValue();
     idx_t offset_val = 0;
     if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
@@ -487,7 +488,7 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(
     // of what LimitPushdown already does for a bare LIMIT). It joins the
     // collected projections and is rebuilt above the TopN by the loop below.
     if (op->children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      LiftProjectionThroughTopN(op->Cast<LogicalTopN>(), projections);
+      LiftProjectionThroughTopN(downCast<LogicalTopN>(*op), projections);
     }
 
     // reconstruct all projection nodes above limit operator
@@ -499,11 +500,11 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(
     }
   }
   if (op->type == LogicalOperatorType::LOGICAL_TOP_N &&
-      !PushdownGroupOrderBound(op->Cast<LogicalTopN>())) {
-    PushdownDynamicFilters(op->Cast<LogicalTopN>());
+      !PushdownGroupOrderBound(downCast<LogicalTopN>(*op))) {
+    PushdownDynamicFilters(downCast<LogicalTopN>(*op));
   }
   if (op->type == LogicalOperatorType::LOGICAL_LIMIT) {
-    PushdownGroupLimitFilter(op->Cast<LogicalLimit>());
+    PushdownGroupLimitFilter(downCast<LogicalLimit>(*op));
   }
 
   for (auto& child : op->children) {

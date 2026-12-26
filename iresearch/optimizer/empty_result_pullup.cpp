@@ -21,6 +21,7 @@
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -34,10 +35,10 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(
   switch (op->type) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      join_type = op->Cast<LogicalComparisonJoin>().join_type;
+      join_type = downCast<LogicalComparisonJoin>(*op).join_type;
       break;
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      join_type = op->Cast<LogicalAnyJoin>().join_type;
+      join_type = downCast<LogicalAnyJoin>(*op).join_type;
       break;
     case LogicalOperatorType::LOGICAL_EXCEPT:
       join_type = JoinType::ANTI;
@@ -102,12 +103,12 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(
     op->children[i] = Optimize(std::move(op->children[i]));
     if (i == 0 && op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
         op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
-      empty_ctes.insert(op->Cast<LogicalMaterializedCTE>().table_index);
+      empty_ctes.insert(downCast<LogicalMaterializedCTE>(*op).table_index);
     }
   }
   switch (op->type) {
     case LogicalOperatorType::LOGICAL_CTE_REF:
-      if (empty_ctes.contains(op->Cast<LogicalCTERef>().cte_index)) {
+      if (empty_ctes.contains(downCast<LogicalCTERef>(*op).cte_index)) {
         op = std::make_unique<LogicalEmptyResult>(std::move(op));
       }
       return op;
@@ -127,7 +128,7 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(
       return op;
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = op->Cast<LogicalAggregate>();
+      auto& aggregate = downCast<LogicalAggregate>(*op);
       if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
           !aggregate.groups.empty() &&
           absl::c_none_of(aggregate.grouping_sets, &GroupingSet::empty)) {

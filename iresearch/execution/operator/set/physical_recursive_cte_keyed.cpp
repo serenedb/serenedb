@@ -21,6 +21,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,7 @@ RecursiveCTEKeyedProperties RecursiveCTEKeyedProperties::Derive(
   for (idx_t payload_idx = 0; payload_idx < op.payload_types.size();
        payload_idx++) {
     auto& aggregate =
-      op.payload_aggregates[payload_idx]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*op.payload_aggregates[payload_idx]);
     if (!aggregate.Function().HasStateCombineCallback() ||
         aggregate.Function().GetOrderDependent() ==
           AggregateOrderDependent::ORDER_DEPENDENT) {
@@ -54,12 +55,12 @@ RecursiveCTEKeyedProperties RecursiveCTEKeyedProperties::Derive(
                               payload_idx < op.payload_types.size();
        payload_idx++) {
     auto& aggregate =
-      op.payload_aggregates[payload_idx]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*op.payload_aggregates[payload_idx]);
     auto& children = aggregate.GetChildren();
     result.can_reuse_new_group_candidates =
       aggregate.Function().HasSingleValueIdentity() && !children.empty() &&
       children[0]->GetExpressionClass() == ExpressionClass::BOUND_REF &&
-      children[0]->Cast<BoundReferenceExpression>().Index() ==
+      downCast<BoundReferenceExpression>(*children[0]).Index() ==
         op.payload_idx[payload_idx];
   }
   result.can_reuse_changed_group_candidates =
@@ -107,7 +108,7 @@ RecursiveCTEKeyedProperties RecursiveCTEKeyedProperties::Derive(
     for (idx_t payload_idx = 0; payload_idx < op.payload_aggregates.size();
          payload_idx++) {
       auto& aggregate =
-        op.payload_aggregates[payload_idx]->Cast<BoundAggregateExpression>();
+        downCast<BoundAggregateExpression>(*op.payload_aggregates[payload_idx]);
       auto& function = aggregate.Function();
       const auto physical_type = op.aggregate_types[payload_idx].InternalType();
       const auto read = function.GetStateValueRead();
@@ -179,7 +180,7 @@ RecursiveCTEFinalizedValues::RecursiveCTEFinalizedValues(
     idx_t child_offset = 0;
     for (auto& payload_aggregate : op.payload_aggregates) {
       auto& children =
-        payload_aggregate->Cast<BoundAggregateExpression>().GetChildren();
+        downCast<BoundAggregateExpression>(*payload_aggregate).GetChildren();
       D_ASSERT(!children.empty());
       candidate_source_columns.push_back(child_offset);
       child_offset += children.size();
@@ -566,7 +567,8 @@ RecursiveCTEKeyedCandidateExtractor::RecursiveCTEKeyedCandidateExtractor(
   for (auto& payload_aggregate : op.payload_aggregates) {
     D_ASSERT(payload_aggregate->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
-    auto& bound_aggregate = payload_aggregate->Cast<BoundAggregateExpression>();
+    auto& bound_aggregate =
+      downCast<BoundAggregateExpression>(*payload_aggregate);
     for (auto& child : bound_aggregate.GetChildren()) {
       payload_executor.AddExpression(*child);
       payload_types.push_back(child->GetReturnType());
@@ -624,7 +626,7 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext& context,
     D_ASSERT(op.payload_aggregates[i]->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
     auto& bound_aggr_expr =
-      op.payload_aggregates[i]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*op.payload_aggregates[i]);
     payload_aggregate_objects.emplace_back(bound_aggr_expr);
   }
 
@@ -821,7 +823,7 @@ class RecursiveCTELocalPreaggregationState {
       hashes(LogicalType::HASH) {
     for (auto& payload_aggregate : op.payload_aggregates) {
       auto& bound_aggregate =
-        payload_aggregate->Cast<BoundAggregateExpression>();
+        downCast<BoundAggregateExpression>(*payload_aggregate);
       aggregates.emplace_back(bound_aggregate);
     }
     keys.Initialize(Allocator::Get(context), op.hash_key_types);
@@ -1437,7 +1439,7 @@ SinkResultType RecursiveCTEKeyedState::Sink(ExecutionContext& context,
     AppendOutput(chunk);
     return SinkResultType::NEED_MORE_INPUT;
   }
-  auto& lstate = input.local_state.Cast<RecursiveCTEKeyedLocalState>();
+  auto& lstate = downCast<RecursiveCTEKeyedLocalState>(input.local_state);
   lstate.SinkUsingKeyOutput(chunk, *this);
   return SinkResultType::NEED_MORE_INPUT;
 }
@@ -1447,7 +1449,7 @@ SinkCombineResultType RecursiveCTEKeyedState::Combine(
   if (op.UnionAll()) {
     return SinkCombineResultType::FINISHED;
   }
-  auto& lstate = input.local_state.Cast<RecursiveCTEKeyedLocalState>();
+  auto& lstate = downCast<RecursiveCTEKeyedLocalState>(input.local_state);
   if (!lstate.buffer_using_key_output && !lstate.direct_using_key_output &&
       lstate.output && lstate.output->Count() >= STANDARD_VECTOR_SIZE &&
       lstate.using_key_candidate_count > CurrentInputCount() &&
@@ -1496,7 +1498,7 @@ idx_t RecursiveCTEKeyedState::RecurringStateChunks() const {
 SourceResultType RecursiveCTEKeyedState::GetData(ExecutionContext& context,
                                                  DataChunk& chunk,
                                                  OperatorSourceInput& input) {
-  auto& source = input.global_state.Cast<RecursiveCTEGlobalSourceState>();
+  auto& source = downCast<RecursiveCTEGlobalSourceState>(input.global_state);
   return metrics.Enabled() ? GetUsingKeyDataInternal<true>(
                                context, chunk, source, input.interrupt_state)
                            : GetUsingKeyDataInternal<false>(
@@ -1676,7 +1678,7 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
     throw InternalException("USING KEY state scan has no recursive state");
   }
   auto& recursive_state =
-    recursive_cte->sink_state->Cast<RecursiveCTEKeyedState>();
+    downCast<RecursiveCTEKeyedState>(*recursive_cte->sink_state);
   if (!recursive_state.GetMetrics().Enabled()) {
     return GetDataFromState(chunk, input, recursive_state);
   }
@@ -1691,8 +1693,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
 SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
   DataChunk& chunk, OperatorSourceInput& input,
   RecursiveCTEKeyedState& recursive_state) const {
-  auto& gstate = input.global_state.Cast<RecursiveCTEStateScanGlobalState>();
-  auto& lstate = input.local_state.Cast<RecursiveCTEStateScanLocalState>();
+  auto& gstate = downCast<RecursiveCTEStateScanGlobalState>(input.global_state);
+  auto& lstate = downCast<RecursiveCTEStateScanLocalState>(input.local_state);
   const auto read_finalized = recursive_state.UsesFinalizedValues();
   while (true) {
     {
@@ -1752,7 +1754,7 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
 
 ProgressData PhysicalRecursiveCTEStateScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<RecursiveCTEStateScanGlobalState>();
+  auto& gstate = downCast<RecursiveCTEStateScanGlobalState>(gstate_p);
   idx_t total_groups = gstate.total_groups;
   ProgressData progress;
   progress.total = static_cast<double>(std::max<idx_t>(total_groups, 1));

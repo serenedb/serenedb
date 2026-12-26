@@ -354,7 +354,12 @@ static ListOrder TakeOrder(BindScalarFunctionInput &input) {
 	D_ASSERT(!arguments.empty() && arguments.size() <= 3);
 	ListOrder result;
 	if (arguments.size() >= 2) {
-		result.order = GetOrder(input.GetConstant(1), OrderType::DESCENDING, OrderType::ASCENDING);
+		const auto order = input.GetConstant(1);
+		result.order = GetOrder(order, OrderType::DESCENDING, OrderType::ASCENDING);
+		if (order.type().id() == LogicalTypeId::BOOLEAN) {
+			result.nulls = result.order == OrderType::DESCENDING ? OrderByNullType::NULLS_FIRST
+			                                                    : OrderByNullType::NULLS_LAST;
+		}
 	}
 	if (arguments.size() == 3) {
 		result.nulls = GetOrder(input.GetConstant(2), OrderByNullType::NULLS_FIRST, OrderByNullType::NULLS_LAST);

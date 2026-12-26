@@ -805,13 +805,14 @@ WHERE m.body IS NULL;
 parts
 0
 
-statement error
-SELECT *
-FROM regexp_split_to_table('1a2A3', 'a', 'i');
+query
+SELECT part
+FROM regexp_split_to_table('1a2A3', 'a', 'i') AS t(part);
 ----
-db error: ERROR: Macro regexp_split_to_table() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
-	regexp_split_to_table(text, pattern)
+part
+1
+2
+3
 
 
 # DOCS_TEST: count_and_position

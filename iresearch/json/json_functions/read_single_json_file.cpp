@@ -126,6 +126,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     result->options.name_list = *file_input.expected_names;
     result->options.sql_type_list = *file_input.expected_types;
     result->key_names = source.key_names;
+    result->names_differ_only_in_case = source.names_differ_only_in_case;
     result->feature_columns = source.feature_columns;
     // the date/timestamp formats that auto-detection settled on are part of how
     // the scan is read
@@ -169,8 +170,6 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
   auto result = std::make_unique<ReadSingleJSONFileGlobalState>();
   JsonScanColumns gstate;
   gstate.transform_options = json_data.transform_options;
-  gstate.key_columns.assign(json_data.key_names.size(),
-                            DConstants::INVALID_INDEX);
 
   auto& file_input = TableFunctionFileInitInput::Get(input);
   for (idx_t col_idx = 0; col_idx < input.column_indexes.size(); col_idx++) {
@@ -184,11 +183,13 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
       }
       continue;
     }
-    gstate.key_columns[col_id] = gstate.names.size();
     gstate.names.push_back(json_data.key_names[col_id]);
     gstate.types.push_back(json_data.types[col_id]);
     gstate.column_ids.push_back(col_idx);
     gstate.column_indices.push_back(column_index);
+    if (!json_data.feature_columns.empty()) {
+      gstate.feature_columns.push_back(json_data.feature_columns[col_id]);
+    }
   }
   if (gstate.names.size() < json_data.key_names.size()) {
     gstate.transform_options.error_unknown_key = false;
@@ -299,6 +300,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     result->options = first.options;
     result->parsed_options = first.parsed_options;
     result->key_names = first.key_names;
+    result->names_differ_only_in_case = first.names_differ_only_in_case;
     result->feature_columns = first.feature_columns;
     result->date_format_map =
       std::make_unique<DateFormatMap>(*first.date_format_map);
@@ -343,7 +345,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   JSONScan::StructureToColumns(context, result->options, merged,
                                result->feature_columns, return_types, names);
 
-  result->key_names = IdentifiersToStrings(names);
+  result->SetKeys(names, return_types);
   JSONScan::DeduplicateColumnNames(names);
   result->options.name_list = names;
   result->options.sql_type_list = return_types;

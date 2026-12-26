@@ -23,7 +23,6 @@
 #include <absl/base/optimization.h>
 
 #include <cmath>
-#include <span>
 
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/json_document.hpp"
@@ -115,14 +114,10 @@ enum class JsonFieldIntercept : uint8_t {
   STOP,
 };
 
-struct JsonKey {
-  std::string_view name;
-  idx_t column;
-};
-
 class JsonKeyMap {
  public:
-  void Assign(std::span<const JsonKey> names);
+  void Add(const std::string& name, idx_t position, idx_t column);
+  void AddUnread(const std::string& name, idx_t position);
   [[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(
     std::vector<JsonKeyHint>& hints, idx_t position,
     std::string_view key) const;
@@ -148,8 +143,13 @@ class JsonKeyMap {
                                         std::string_view key) const;
   void Classify(std::string_view key, JsonKeyHint& hint) const;
 
+  struct Folded {
+    idx_t position;
+    idx_t column;
+  };
+
   irs::containers::NodeHashMap<std::string, idx_t> keys;
-  case_insensitive_map_t<idx_t> folded_keys;
+  case_insensitive_map_t<Folded> folded_keys;
 };
 
 struct JsonDirectNode {
@@ -199,6 +199,7 @@ struct JsonDirectNodeState {
 
 struct JsonPlanOptions {
   bool rendering = false;
+  bool names_differ_only_in_case = false;
   optional_ptr<const DateFormatMap> date_format_map;
 };
 

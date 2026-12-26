@@ -91,7 +91,7 @@ struct JsonScanColumns {
   std::vector<LogicalType> types;
   std::vector<column_t> column_ids;
   std::vector<ColumnIndex> column_indices;
-  std::vector<idx_t> key_columns;
+  std::vector<JSONFeatureColumn> feature_columns;
   idx_t file_row_number = DConstants::INVALID_INDEX;
   std::vector<JsonScanFilter> filters;
   optional_ptr<const TableFilterSet> filter_set;

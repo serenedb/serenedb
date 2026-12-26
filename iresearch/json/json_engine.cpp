@@ -615,7 +615,7 @@ void JsonScanGlobal::PlanDirect() {
     return;
   }
   const idx_t column_count = columns.names.size();
-  features = !bind.feature_columns.empty();
+  features = !columns.feature_columns.empty();
   filtered.assign(column_count, false);
   for (auto& filter : columns.filters) {
     if (filter.name.IsValid()) {
@@ -630,23 +630,30 @@ void JsonScanGlobal::PlanDirect() {
       filtered[i];
   }
   key_names.resize(column_count);
-  D_ASSERT(columns.key_columns.size() == bind.key_names.size());
-  std::vector<JsonKey> names;
-  std::vector<JsonKey> properties;
-  names.reserve(bind.key_names.size());
-  for (idx_t i = 0; i < bind.key_names.size(); i++) {
-    const auto& key =
-      features ? bind.feature_columns[i].key : bind.key_names[i];
-    const bool property = features && bind.feature_columns[i].from_properties;
-    const auto column = columns.key_columns[i];
-    (property ? properties : names).push_back({key, column});
-    if (column != DConstants::INVALID_INDEX) {
-      key_names[column] = key;
-      has_properties = has_properties || property;
+  for (idx_t i = 0; i < column_count; i++) {
+    const auto position = columns.column_indices[i].GetPrimaryIndex();
+    if (features) {
+      const auto& feature = columns.feature_columns[i];
+      key_names[i] = feature.key;
+      (feature.from_properties ? property_keys : keys)
+        .Add(feature.key, position, i);
+      has_properties = has_properties || feature.from_properties;
+    } else {
+      key_names[i] = columns.names[i];
+      keys.Add(columns.names[i], position, i);
     }
   }
-  keys.Assign(names);
-  property_keys.Assign(properties);
+  if (bind.names_differ_only_in_case) {
+    for (idx_t i = 0; i < bind.key_names.size(); i++) {
+      if (features) {
+        const auto& feature = bind.feature_columns[i];
+        (feature.from_properties ? property_keys : keys)
+          .AddUnread(feature.key, i);
+      } else {
+        keys.AddUnread(bind.key_names[i], i);
+      }
+    }
+  }
   walked.assign(column_count, false);
   if (options.record_type == JSONRecordType::RECORDS && !features) {
     for (auto& filter : columns.filters) {
@@ -671,6 +678,7 @@ void JsonScanGlobal::PlanDirect() {
   }
   JsonPlanOptions plan;
   plan.rendering = options.rendering != ValueRendering::NATIVE;
+  plan.names_differ_only_in_case = bind.names_differ_only_in_case;
   plan.date_format_map = columns.transform_options.date_format_map;
   column_nodes.assign(column_count, DConstants::INVALID_INDEX);
   for (idx_t i = 0; i < column_count; i++) {

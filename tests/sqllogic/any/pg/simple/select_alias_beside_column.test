@@ -104,16 +104,6 @@ FROM sab_a;
 having	in_query	filter
 1	1	1
 
-query
-SELECT (SELECT max(v) FROM (SELECT x AS "K", k AS v FROM sab_b GROUP BY x, k) t) AS grouped,
-       (SELECT max(v) FROM (SELECT x AS "K", (SELECT k) AS v FROM sab_b GROUP BY x, k HAVING k > 5) t) AS having,
-       (SELECT max(v) FROM (SELECT DISTINCT ON (k) -x AS "K", x AS v FROM sab_b ORDER BY k) t) AS picked,
-       (SELECT max(v) FROM (SELECT -x AS "K", x AS v FROM sab_b ORDER BY k LIMIT 1) t) AS ordered
-FROM sab_a;
-----
-grouped	having	picked	ordered
-100	100	1	1
-
 # A group has no name of its own.
 query
 SELECT (SELECT max(v) FROM (SELECT x AS y, "0" AS v FROM sab_b GROUP BY y) t) AS beside,

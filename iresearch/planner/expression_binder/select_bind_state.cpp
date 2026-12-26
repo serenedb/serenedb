@@ -83,13 +83,17 @@ NameMatch SelectBindState::FindOutputExactly(
 
 NameMatch SelectBindState::FindOutput(
   Binder& binder, const ColumnRefExpression& written) const {
-  if (const auto output = FindOutputExactly(binder, written);
-      output || binder.KnowsFurtherOut(written)) {
+  if (const auto output = FindOutputExactly(binder, written)) {
     return output;
   }
   const auto& name = written.GetColumnName();
   const auto alias = TakeItem(binder, written, alias_map.Find(name));
-  return alias ? alias : TakeItem(binder, written, name_map.Find(name));
+  const auto output =
+    alias ? alias : TakeItem(binder, written, name_map.Find(name));
+  if (output && binder.KnowsFurtherOut(written)) {
+    ThrowTwoMeanings(name, output.name, written.GetQueryLocation());
+  }
+  return output;
 }
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {

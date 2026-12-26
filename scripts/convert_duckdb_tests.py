@@ -858,8 +858,6 @@ AREAS = [
     ("types/enum/test_alter_enum.test", "sdb",
      "serened's typeof names an enum by its type, and a column keeps its enum type from being dropped, as in PostgreSQL"),
     ("types/enum/test_enum_case.test", "sdb", "serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL"),
-    ("types/enum/test_enum_comparisons.test", "sdb",
-     "serened compares and combines two enum types through the first one's type (serenedb/serenedb#3761)"),
     ("types/enum/test_enum_table.test", "sdb",
      "serened compares an enum with a text in the enum's order, as PostgreSQL does"),
     ("types/enum/test_enum_temp_tbl.test", "sdb", "serened refuses to drop a type that a column uses, as PostgreSQL does"),

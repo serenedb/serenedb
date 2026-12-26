@@ -1,0 +1,105 @@
+# A word, a quoted part or a group that the dictionary leaves without tokens is no part of a search query.
+statement ok
+CREATE TEXT SEARCH DICTIONARY wwt_en AS split_text(case := 'lower') | remove_stopwords(['the', 'a']) | stem_words('en') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE wwt_docs (id INTEGER PRIMARY KEY, body TEXT);
+
+
+statement ok
+CREATE INDEX wwt_idx ON wwt_docs USING inverted (id, body wwt_en);
+
+
+statement ok
+INSERT INTO wwt_docs VALUES (1, 'the database'), (2, 'a backup & restore of the database'), (3, 'nothing'), (4, NULL);
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('the database')) AS stop_word, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('backup & restore ?')) AS signs, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('backup "&" "the" restore')) AS quoted, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('backup the OR nothing')) AS either, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('database -the -backup')) AS without;
+----
+stop_word	signs	quoted	either	without
+1,2	2	2	NULL	1
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('the')) AS nothing_left, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery('-the')) AS excluded, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ websearch_to_tsquery(')( database \\ backup <->')) AS only_signs;
+----
+nothing_left	excluded	only_signs
+NULL	NULL	2
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('the AND database')) AS both, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('+the +database')) AS required, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('database AND "the"')) AS phrase, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('backup AND (the OR a) AND database')) AS grouped, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('database AND NOT the AND NOT backup')) AS without, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('the^2 AND database^3')) AS boosted;
+----
+both	required	phrase	grouped	without	boosted
+1,2	1,2	1,2	2	1	1,2
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('the')) AS nothing_left, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('NOT the')) AS excluded, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('(the AND a)')) AS grouped, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE NOT body @@ to_tsquery('the')) AS negated;
+----
+nothing_left	excluded	grouped	negated
+NULL	NULL	NULL	1,2,3
+
+
+statement ok
+DROP TABLE wwt_docs;
+
+
+# ts_between without bounds finds every row that has a value
+statement ok
+CREATE TABLE wwt_n (id INT PRIMARY KEY, n INT, b TEXT);
+
+
+statement ok
+CREATE INDEX wwt_n_idx ON wwt_n USING inverted (id, n, b wwt_en);
+
+
+statement ok
+INSERT INTO wwt_n VALUES (1, 1, 'one 1'), (2, NULL, NULL), (3, 5, 'two');
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_n_idx WHERE n @@ ts_between(NULL, NULL, true, true)) AS numbers, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_n_idx WHERE b @@ ts_between(NULL, NULL, false, false)) AS texts, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_n_idx WHERE NOT n @@ ts_between(NULL, NULL, true, true)) AS negated;
+----
+numbers	texts	negated
+1,3	1,3	NULL
+
+
+query
+SELECT id FROM wwt_n_idx WHERE n @@ ts_between(NULL, NULL, true, true) ORDER BY id;
+----
+id
+1
+3
+
+
+# a number is searched in a number column, and is an error in a text column
+query
+SELECT id FROM wwt_n_idx WHERE n @@ 1::boost(2);
+----
+id
+1
+
+
+statement error
+SELECT id FROM wwt_n_idx WHERE b @@ 1::boost(2);
+----
+db error: ERROR: cannot search a text column for a value of type INTEGER
+HINT: Write the search term as text, for example '1'::boost(2).
+
+
+query
+SELECT id FROM wwt_n_idx WHERE b @@ '1'::boost(2);
+----
+id
+1
+
+
+statement ok
+DROP TABLE wwt_n;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY wwt_en;

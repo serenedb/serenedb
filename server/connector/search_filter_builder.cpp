@@ -3440,6 +3440,15 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
                      /*require_all=*/false);
       return;
     }
+    if (const auto column = column_info.logical_type.id();
+        column == duckdb::LogicalTypeId::VARCHAR ||
+        column == duckdb::LogicalTypeId::BLOB) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
+        ERR_MSG("cannot search a text column for a value of type ",
+                val.type().ToString()),
+        ERR_HINT("Write the search term as text, for example '1'::boost(2)."));
+    }
     BuildFtsTerm(parent, ctx, column_info, val);
     return;
   }

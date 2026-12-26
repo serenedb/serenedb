@@ -232,11 +232,9 @@ void FromBetween(BoolTarget parent, const FilterContext& ctx,
                  const duckdb::BoundFunctionExpression& func) {
   const auto args = ParseRangeArgs(func);
   if (!args.min && !args.max) {
-    if (ctx.negated) {
-      AddFilter<irs::Empty>(parent);
-    } else {
-      AddFilter<irs::All>(parent).SetBoost(ctx.boost);
-    }
+    auto opposite = ctx;
+    opposite.negated = !ctx.negated;
+    AddMaybeNegated<irs::Empty>(parent, opposite, column_info);
     return;
   }
   AddRange(parent, ctx, column_info, args, "ts_between");

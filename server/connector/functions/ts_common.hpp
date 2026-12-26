@@ -242,6 +242,8 @@ void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info,
                   const duckdb::Value& value);
+bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text);
+
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all);

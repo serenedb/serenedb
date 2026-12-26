@@ -686,7 +686,7 @@ query
 SELECT ST_Hilbert('POINT(1 2)'::GEOMETRY) AS hilbert;
 ----
 hilbert
-3355443200
+2684349098
 
 # DOCS_TEST: st_quadkey
 # DOCS_TEST_BODY

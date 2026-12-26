@@ -87,7 +87,7 @@ A `UNION` value casts to another `UNION` type that has all of its members. Membe
 
 <SqlLogicTest id="reference/sql/types/union/union_to_union" />
 
-The cast fails when the target lacks one of the members, even if no value holds that member:
+The cast fails when the target lacks one of the members, even if no value holds that member. `TRY_CAST` gives `NULL` there:
 
 <SqlLogicTest id="reference/sql/types/union/union_to_union_error" />
 
@@ -116,6 +116,8 @@ There is no cast from a `UNION` to the type of one of its members, because a val
 <SqlLogicTest id="reference/sql/types/union/to_member_type" />
 
 [Read the member](#read-a-member) with a dot or `union_extract` to get its value.
+
+Two `UNION` types in one column, for example of the queries of a `UNION ALL`, combine to a type with the members of both. A member that both have gets a type that fits both, such as `BIGINT` for `INTEGER` and `BIGINT`.
 
 ## Compare and sort UNION values {#comparison-and-sorting}
 

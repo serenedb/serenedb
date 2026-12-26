@@ -26,12 +26,14 @@ namespace duckdb {
 
 class BoundOperatorExpression;
 
-//! Evaluates IN / NOT IN over a short list of constants with one typed pass over the input, keeping SQL NULL
-//! semantics. Returns false when the expression has another shape and the generic evaluation must run.
+//! Evaluates IN / NOT IN over a short list of constants with one typed pass
+//! over the input, keeping SQL NULL semantics. Returns false when the
+//! expression has another shape and the generic evaluation must run.
 struct ConstantInList {
-	static constexpr idx_t MAX_CONSTANTS = 32;
-	static bool Supports(const LogicalType &type);
-	static bool TryExecute(const BoundOperatorExpression &expr, Vector &left, idx_t count, Vector &result);
+  static constexpr idx_t MAX_CONSTANTS = 32;
+  static bool Supports(const LogicalType& type);
+  static bool TryExecute(const BoundOperatorExpression& expr, Vector& left,
+                         idx_t count, Vector& result);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -20,7 +20,7 @@
 
 #include "iresearch/common/build_info/build_info.hpp"
 
-#include "build_commit.h"
+#include "build_commit.hpp"
 
 namespace irs::build {
 

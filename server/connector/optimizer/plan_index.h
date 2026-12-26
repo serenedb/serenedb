@@ -24,6 +24,7 @@
 #include <iresearch/planner/column_binding.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
+#include <iresearch/planner/operator/logical_aggregate.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -35,6 +36,12 @@
 #include "connector/column_id.h"
 #include "connector/scan/scan_bind.h"
 
+namespace duckdb {
+
+class BoundColumnRefExpression;
+class ClientContext;
+
+}  // namespace duckdb
 namespace sdb::optimizer {
 
 duckdb::column_t PrimaryColumn(duckdb::ColumnBinding binding,
@@ -105,6 +112,7 @@ class PlanIndex {
   const duckdb::LogicalProjection* Projection(duckdb::TableIndex index) const;
   ForwardedBinding Walk(duckdb::ColumnBinding binding) const;
   ScanColumn Column(duckdb::ColumnBinding binding);
+  ScanColumn Source(duckdb::ColumnBinding binding);
   ScanColumn ColumnThroughCtes(
     duckdb::ColumnBinding binding,
     duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX);
@@ -121,6 +129,13 @@ class PlanIndex {
                                duckdb::idx_t get_column, std::string_view name,
                                const duckdb::LogicalType& type);
 
+  duckdb::ColumnBinding ExposeBeside(duckdb::ClientContext& context,
+                                     duckdb::ColumnBinding anchor,
+                                     const PlannedScan& scan,
+                                     duckdb::idx_t get_column,
+                                     std::string_view name,
+                                     const duckdb::LogicalType& type);
+
   void Add(duckdb::LogicalOperator& op);
   void AddTree(duckdb::LogicalOperator& op);
 
@@ -131,10 +146,14 @@ class PlanIndex {
     bool padded = false;
   };
 
+  const duckdb::BoundColumnRefExpression* Forwarded(
+    duckdb::ColumnBinding binding) const;
   void Visit(duckdb::LogicalOperator& op, bool padded);
   void Register(duckdb::LogicalOperator& op, bool padded);
   PlannedScan* AddScan(duckdb::LogicalGet& get, bool padded);
 
+  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::LogicalAggregate*>
+    _distincts;
   irs::containers::FlatHashMap<duckdb::idx_t, Producer> _producers;
   irs::containers::FlatHashMap<duckdb::idx_t, duckdb::LogicalOperator*>
     _cte_definitions;

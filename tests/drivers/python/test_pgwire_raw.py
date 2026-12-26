@@ -6165,3 +6165,17 @@ def test_columns_name_the_relation_they_come_from(conn):
     assert _origins(conn, "SELECT ctid FROM rd_origin") == [("ctid", table, -1)]
     assert _origins(conn, "SELECT relname FROM pg_class") == [("relname", 1259, 2)]
     conn.run_ok("DROP TABLE rd_origin CASCADE")
+
+
+def test_distinct_columns_name_the_table_they_come_from(conn):
+    conn.run_ok("DROP TABLE IF EXISTS rd_distinct")
+    conn.run_ok("CREATE TABLE rd_distinct (c int4, a int4, b text)")
+    table = int(first_field(conn.run_ok("SELECT 'rd_distinct'::regclass::oid")))
+    columns = [("a", table, 2), ("b", table, 3)]
+    for query in (
+        "SELECT DISTINCT a, b FROM rd_distinct",
+        "SELECT DISTINCT ON (a) a, b FROM rd_distinct",
+        "SELECT DISTINCT ON (a) a, b FROM rd_distinct ORDER BY a, c",
+    ):
+        assert _origins(conn, query) == columns, query
+    conn.run_ok("DROP TABLE rd_distinct")

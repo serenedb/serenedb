@@ -1,5 +1,7 @@
 #include <absl/algorithm/container.h>
 
+#include "connector/functions/search.h"
+
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -508,6 +510,12 @@ bool ComputesExpensivelyFromOuter(const Expression &expr) {
 	       ExpressionIterator::AnyChild(expr, ComputesExpensivelyFromOuter);
 }
 
+bool CallsSearchFunction(const Expression &expr) {
+	return (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	        sdb::connector::IsSearchStub(expr.Cast<BoundFunctionExpression>())) ||
+	       ExpressionIterator::AnyChild(expr, CallsSearchFunction);
+}
+
 std::unique_ptr<Expression> PullUpValue(ClientContext &context, const BoundSubqueryExpression &expr,
                                         LogicalOperator &plan, CorrelatedColumns &correlated_columns) {
 	if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION || plan.expressions.size() != 1) {
@@ -515,7 +523,7 @@ std::unique_ptr<Expression> PullUpValue(ClientContext &context, const BoundSubqu
 	}
 	auto &projected = *plan.expressions[0];
 	if (projected.GetReturnType() != expr.GetReturnType() || projected.HasSubquery() || projected.IsVolatile() ||
-	    ExpressionBarrier::Contains(projected)) {
+	    ExpressionBarrier::Contains(projected) || CallsSearchFunction(projected)) {
 		return nullptr;
 	}
 	OuterColumnCollector outer;

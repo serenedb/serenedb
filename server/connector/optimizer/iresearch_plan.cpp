@@ -632,30 +632,38 @@ const duckdb::BoundColumnRefExpression* AnchorOf(
   return &children[0]->Cast<duckdb::BoundColumnRefExpression>();
 }
 
+PlannedScan* ScanBehind(PlanIndex& index, duckdb::ColumnBinding anchor) {
+  if (auto* scan = index.Scan(anchor.table_index)) {
+    return scan;
+  }
+  return index.Source(anchor).scan;
+}
+
 std::unique_ptr<duckdb::Expression> MakeVirtualRef(
-  PlanIndex& index, PlannedScan& scan, duckdb::TableIndex anchor,
+  CallRewrite& rewrite, PlannedScan& scan, duckdb::ColumnBinding anchor,
   connector::ColumnId id, const duckdb::LogicalType& type,
   std::string_view name) {
   const auto get_column = scan.Ensure(id, type, name);
   return std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{name}, type,
-    index.Expose(anchor, scan, get_column, name, type));
+    rewrite.index.ExposeBeside(rewrite.context, anchor, scan, get_column, name,
+                               type));
 }
 
-std::unique_ptr<duckdb::Expression> MakeScoreRef(PlanIndex& index,
+std::unique_ptr<duckdb::Expression> MakeScoreRef(CallRewrite& rewrite,
                                                  PlannedScan& scan,
-                                                 duckdb::TableIndex anchor) {
-  return MakeVirtualRef(index, scan, anchor, connector::kInvertedIndexScoreId,
+                                                 duckdb::ColumnBinding anchor) {
+  return MakeVirtualRef(rewrite, scan, anchor, connector::kInvertedIndexScoreId,
                         duckdb::LogicalType::FLOAT, connector::kScoreName);
 }
 
 std::unique_ptr<duckdb::Expression> PushdownScorerCall(
-  duckdb::BoundFunctionExpression& func, PlanIndex& index) {
+  duckdb::BoundFunctionExpression& func, CallRewrite& rewrite) {
   const auto* anchor = AnchorOf(func);
   if (!anchor) {
     return nullptr;
   }
-  auto* scan = index.Scan(anchor->Binding().table_index);
+  auto* scan = ScanBehind(rewrite.index, anchor->Binding());
   if (!scan) {
     return nullptr;
   }
@@ -668,7 +676,7 @@ std::unique_ptr<duckdb::Expression> PushdownScorerCall(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, "() arguments must be constants"));
   }
-  auto ref = MakeScoreRef(index, *scan, anchor->Binding().table_index);
+  auto ref = MakeScoreRef(rewrite, *scan, anchor->Binding());
   if (!func.GetAlias().empty()) {
     ref->SetAlias(func.GetAlias());
   }
@@ -676,19 +684,18 @@ std::unique_ptr<duckdb::Expression> PushdownScorerCall(
 }
 
 std::unique_ptr<duckdb::Expression> PushdownExplainCall(
-  duckdb::BoundFunctionExpression& func, PlanIndex& index) {
+  duckdb::BoundFunctionExpression& func, CallRewrite& rewrite) {
   const auto* anchor = AnchorOf(func);
   if (!anchor) {
     return nullptr;
   }
-  auto* scan = index.Scan(anchor->Binding().table_index);
+  auto* scan = ScanBehind(rewrite.index, anchor->Binding());
   if (!scan) {
     return nullptr;
   }
-  auto ref =
-    MakeVirtualRef(index, *scan, anchor->Binding().table_index,
-                   connector::kInvertedIndexExplainId,
-                   duckdb::LogicalType::VARIANT(), connector::kExplainName);
+  auto ref = MakeVirtualRef(
+    rewrite, *scan, anchor->Binding(), connector::kInvertedIndexExplainId,
+    duckdb::LogicalType::VARIANT(), connector::kExplainName);
   if (!func.GetAlias().empty()) {
     ref->SetAlias(func.GetAlias());
   }
@@ -747,7 +754,18 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
 
+  duckdb::ColumnBinding anchor{*anchor_ti, duckdb::ProjectionIndex{0}};
   auto* scan = rewrite.index.Scan(*anchor_ti);
+  std::unique_ptr<duckdb::Expression> source_column;
+  if (!scan &&
+      column.GetExpressionType() == duckdb::ExpressionType::BOUND_COLUMN_REF) {
+    anchor = column.Cast<duckdb::BoundColumnRefExpression>().Binding();
+    const auto source = rewrite.index.Source(anchor);
+    scan = source.scan;
+    source_column = column.Copy();
+    source_column->Cast<duckdb::BoundColumnRefExpression>().BindingMutable() =
+      source.binding;
+  }
   if (!scan) {
     return nullptr;
   }
@@ -757,7 +775,8 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
 
-  const auto call_field_id = ResolveAnnTargetFieldId(column, *scan, context);
+  const auto call_field_id = ResolveAnnTargetFieldId(
+    source_column ? *source_column : column, *scan, context);
   if (!irs::field_limits::valid(call_field_id)) {
     return nullptr;
   }
@@ -807,7 +826,7 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     }
   }
 
-  auto ref = MakeScoreRef(rewrite.index, *scan, *anchor_ti);
+  auto ref = MakeScoreRef(rewrite, *scan, anchor);
   const auto& want_type = func.GetReturnType();
   if (want_type.id() != duckdb::LogicalTypeId::FLOAT) {
     ref = duckdb::BoundCastExpression::AddCastToType(context, std::move(ref),
@@ -817,6 +836,11 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     ref->SetAlias(func.GetAlias());
   }
   return ref;
+}
+
+ScanColumn SourceOfOffsets(PlanIndex& index, duckdb::ColumnBinding anchor) {
+  const auto column = index.Column(anchor);
+  return column ? column : index.Source(anchor);
 }
 
 std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
@@ -857,7 +881,7 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
     return raw == 0 ? std::numeric_limits<size_t>::max() : raw;
   }();
 
-  const auto resolved = index.Column(col_ref.Binding());
+  const auto resolved = SourceOfOffsets(index, col_ref.Binding());
   if (!resolved) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -944,8 +968,8 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
   }
   auto out = std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{offsets_col_name}, col_type,
-    index.Expose(col_ref.Binding().table_index, scan, get_column,
-                 offsets_col_name, col_type));
+    index.ExposeBeside(context, col_ref.Binding(), scan, get_column,
+                       offsets_col_name, col_type));
   out->SetAlias(func.GetAlias());
   return out;
 }
@@ -996,11 +1020,12 @@ void CollectTextCalls(const duckdb::Expression& expr, CallRewrite& rewrite) {
     const auto& name = func.Function().GetName().GetIdentifierName();
     if (const auto* anchor = AnchorOf(func)) {
       if (IsScorerFunctionName(name)) {
-        if (auto* scan = rewrite.index.Scan(anchor->Binding().table_index)) {
+        if (auto* scan = ScanBehind(rewrite.index, anchor->Binding())) {
           rewrite.text_scans.insert(scan);
         }
       } else if (name == connector::kOffsets) {
-        if (const auto column = rewrite.index.Column(anchor->Binding())) {
+        if (const auto column =
+              SourceOfOffsets(rewrite.index, anchor->Binding())) {
           rewrite.text_scans.insert(column.scan);
         }
       }
@@ -1065,8 +1090,8 @@ void RewriteCallInExpr(std::unique_ptr<duckdb::Expression>& expr,
           duckdb::Value{func.GetReturnType()});
         return;
       }
-      if (auto repl = explain ? PushdownExplainCall(func, index)
-                              : PushdownScorerCall(func, index)) {
+      if (auto repl = explain ? PushdownExplainCall(func, rewrite)
+                              : PushdownScorerCall(func, rewrite)) {
         expr = std::move(repl);
         return;
       }

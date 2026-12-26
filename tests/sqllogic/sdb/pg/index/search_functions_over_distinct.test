@@ -1,0 +1,155 @@
+# Scores, offsets and highlights find their index through DISTINCT, DISTINCT ON, joins and correlated subqueries.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sfd_txt AS split_text() | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE sfd(id INT PRIMARY KEY, author INT, body VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO sfd SELECT i, i % 3, CASE WHEN i % 2 = 0 THEN 'the quick fox number ' ELSE 'a slow dog and one fox jumped ' END || i FROM generate_series(1, 12) x(i);
+
+statement ok
+CREATE INDEX sfd_idx ON sfd USING inverted(id, body sfd_txt);
+
+statement ok
+VACUUM (FLUSH_TABLE) sfd;
+
+statement ok
+CREATE TABLE sfd_t(id INT, country TEXT);
+
+statement ok
+INSERT INTO sfd_t VALUES (1, 'x'), (2, 'y'), (3, 'x');
+
+statement ok
+CREATE TABLE sfd_a(id INT, country TEXT);
+
+statement ok
+INSERT INTO sfd_a VALUES (0, 'X'), (1, 'Y'), (2, 'X');
+
+
+query
+SELECT count(*), min(h) FROM (SELECT ts_highlight(q.body) AS h FROM (SELECT DISTINCT id, body FROM sfd_idx WHERE body @@ ts_phrase('fox')) q) z;
+----
+count	min
+12	a slow dog and one <b>fox</b> jumped 1
+
+
+query
+SELECT q.author, ts_highlight(q.body) FROM (SELECT DISTINCT ON (author) author, body FROM sfd_idx WHERE body @@ ts_phrase('fox') ORDER BY author, id DESC) q ORDER BY 1;
+----
+author	ts_highlight
+0	the quick <b>fox</b> number 12
+1	the quick <b>fox</b> number 10
+2	a slow dog and one <b>fox</b> jumped 11
+
+
+query
+WITH q AS (SELECT DISTINCT author, body FROM sfd_idx WHERE body @@ ts_phrase('fox')) SELECT count(ts_highlight(body)) FROM q;
+----
+count
+12
+
+
+query
+SELECT count(s) FROM (SELECT BM25(q.tableoid) AS s FROM (SELECT DISTINCT id, body, tableoid FROM sfd_idx) q WHERE q.body @@ ts_phrase('fox')) z;
+----
+count
+12
+
+
+query
+SELECT count(o) FROM (SELECT ts_offsets(q.body) AS o FROM (SELECT DISTINCT id, body FROM sfd_idx WHERE body @@ ts_phrase('fox')) q) z;
+----
+count
+12
+
+
+query
+SELECT sfd_t.id, (SELECT round(BM25(d.tableoid)::numeric, 1) > 0 FROM sfd_idx d WHERE d.body @@ ts_phrase('fox') AND d.id = sfd_t.id) AS s FROM sfd_t ORDER BY 1;
+----
+id	s
+1	f
+2	f
+3	f
+
+
+query
+SELECT sfd_t.id, (SELECT (BM25(d.tableoid) * 100)::int * 0 + sfd_t.id FROM sfd_idx d WHERE d.body @@ ts_phrase('fox') AND d.id = sfd_t.id) AS s FROM sfd_t ORDER BY 1;
+----
+id	s
+1	1
+2	2
+3	3
+
+
+query
+SELECT sfd_t.id, (SELECT ts_highlight(d.body) FROM sfd_idx d WHERE d.body @@ ts_phrase('fox') AND d.id = sfd_t.id) AS h, (SELECT count(*) FROM sfd_a u WHERE u.id < sfd_t.id) AS n FROM sfd_t ORDER BY 1;
+----
+id	h	n
+1	a slow dog and one <b>fox</b> jumped 1	1
+2	the quick <b>fox</b> number 2	2
+3	a slow dog and one <b>fox</b> jumped 3	3
+
+
+query
+SELECT sfd_t.id, s.id, s.score > 0 FROM sfd_t, LATERAL (SELECT d.id, BM25(d.tableoid) AS score FROM sfd_idx d JOIN sfd_a a ON a.id = d.author WHERE d.body @@ ts_phrase('fox') AND lower(a.country) = sfd_t.country) s ORDER BY 1, 2 LIMIT 3;
+----
+id	id	?column?
+1	2	t
+1	3	t
+1	5	t
+
+
+query
+SELECT q.id, BM25(q.tableoid) > 0 FROM (SELECT id, body, tableoid FROM sfd_idx WHERE body @@ ts_phrase('fox')) q JOIN sfd_t m ON m.id = q.id ORDER BY 1;
+----
+id	?column?
+1	t
+2	t
+3	t
+
+
+query
+SELECT q.author, q.id, ts_highlight(q.body) FROM (SELECT DISTINCT ON (author) author, id, body FROM sfd_idx WHERE body @@ ts_phrase('fox') ORDER BY author, id DESC) q ORDER BY 1;
+----
+author	id	ts_highlight
+0	12	the quick <b>fox</b> number 12
+1	10	the quick <b>fox</b> number 10
+2	11	a slow dog and one <b>fox</b> jumped 11
+
+
+query
+SELECT q.author, q.id, ts_highlight(q.body) FROM (SELECT DISTINCT ON (author) author, id, body FROM sfd_idx WHERE body @@ ts_phrase('fox') ORDER BY author, length(body) DESC, id) q ORDER BY 1;
+----
+author	id	ts_highlight
+0	3	a slow dog and one <b>fox</b> jumped 3
+1	1	a slow dog and one <b>fox</b> jumped 1
+2	11	a slow dog and one <b>fox</b> jumped 11
+
+
+query
+SELECT count(ts_highlight(q.body)) FROM (SELECT DISTINCT ON (author) author, body FROM sfd_idx WHERE body @@ ts_phrase('fox')) q;
+----
+count
+3
+
+
+query
+SELECT count(*) FROM (SELECT BM25(z.tableoid) AS s FROM (SELECT DISTINCT tableoid, id, body FROM (SELECT DISTINCT id, author, body, tableoid FROM sfd_idx WHERE body @@ ts_phrase('fox')) y) z) x WHERE s IS NOT NULL;
+----
+count
+12
+
+
+query error
+SELECT ts_highlight(q.body) FROM (SELECT body, count(*) FROM sfd_idx WHERE body @@ ts_phrase('fox') GROUP BY body) q;
+----
+db error: ERROR: ts_offsets(body) requires an inverted index scan in the same sub-query
+
+
+statement ok
+DROP TABLE sfd_a, sfd_t, sfd;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sfd_txt;

@@ -23,7 +23,9 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <iresearch/function/aggregate/distributive_functions.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -155,10 +157,21 @@ class Origins final {
           break;
         case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
           const auto& aggregate = op.Cast<duckdb::LogicalAggregate>();
-          if (binding.table_index != aggregate.group_index) {
+          if (binding.table_index == aggregate.group_index) {
+            shown = aggregate.groups[column].get();
+            break;
+          }
+          if (binding.table_index != aggregate.aggregate_index ||
+              !aggregate.removes_duplicates) {
             return {};
           }
-          shown = aggregate.groups[column].get();
+          const auto& first = aggregate.expressions[column]
+                                ->Cast<duckdb::BoundAggregateExpression>();
+          if (first.Function().GetName() != duckdb::FirstFun::Name ||
+              first.GetChildren().size() != 1) {
+            return {};
+          }
+          shown = first.GetChildren()[0].get();
           break;
         }
         default:

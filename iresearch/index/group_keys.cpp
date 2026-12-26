@@ -56,7 +56,6 @@ bool HoldsOneGroup(const SegmentView& segment, const SummaryScope& scope) {
 struct GroupKeys::KeyScan {
   std::vector<ColumnReader::ScanState> scans;
   duckdb::DataChunk keys;
-  std::vector<duckdb::Value> last;
 };
 
 GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
@@ -162,7 +161,7 @@ GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
 }
 
 bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
-  if (_first <= begin && end <= _read) {
+  if (Knows(begin, end)) {
     return true;
   }
   std::vector<duckdb::FileRange> ranges;
@@ -177,72 +176,63 @@ bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
 
 bool GroupKeys::Pays(uint64_t begin, uint64_t end,
                      const duckdb::FileRange& block) const {
-  const bool known = begin >= _first && end <= _read;
-  if (known || begin >= Resume() || _vain * _row_bytes <= block.size) {
+  if (begin >= Resume() || _vain * _row_bytes <= block.size ||
+      Knows(begin, end)) {
     return true;
   }
   const auto* file = _ctx.File();
   return file && block.size != 0 && !file->IsResident(block.offset, block.size);
 }
 
+bool GroupKeys::Knows(uint64_t begin, uint64_t end) const {
+  while (begin < end) {
+    const auto* window = Find(begin);
+    if (!window) {
+      return false;
+    }
+    begin = window->end;
+  }
+  return true;
+}
+
+const GroupKeys::Window* GroupKeys::Find(uint64_t row) const {
+  const auto next = _windows.upper_bound(row);
+  if (next == _windows.begin()) {
+    return nullptr;
+  }
+  const auto& window = std::prev(next)->second;
+  return row < window.end ? &window : nullptr;
+}
+
 bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
-  if (begin < _first || begin >= _read) {
-    const auto known = _looks.find(begin);
-    if (known != _looks.end() &&
-        (known->second.closed || known->second.end >= end)) {
-      return known->second.end >= end;
+  const Window* before = nullptr;
+  for (auto row = begin; row < end; row = before->end) {
+    const auto* window = Find(row);
+    if (!window) {
+      window = &ReadAround(row);
     }
-  }
-  const auto read = _read;
-  const auto run = Look(begin, end);
-  if (_read != read) {
-    if (_looks.size() == STANDARD_VECTOR_SIZE) {
-      _looks.clear();
+    if (before && !absl::c_equal(before->last, window->first,
+                                 duckdb::Value::NotDistinctFrom)) {
+      return false;
     }
-    _looks[begin] = run;
-  }
-  if (run.end < end) {
-    return false;
+    if (window->NextStart(row) < std::min(end, window->end)) {
+      return false;
+    }
+    before = window;
   }
   _vain = 0;
   return true;
 }
 
 uint64_t GroupKeys::Window::NextStart(uint64_t row) const noexcept {
-  const auto from = row < begin ? 0 : row - begin + 1;
+  const auto from = row - begin + 1;
   if (from >= end - begin) {
     return end;
   }
   return std::min(end, begin + NextSetBit(starts.data(), from, kWords));
 }
 
-GroupKeys::Run GroupKeys::Look(uint64_t begin, uint64_t end) {
-  if (begin < _first || begin >= _read + STANDARD_VECTOR_SIZE) {
-    _first = _read = begin;
-    _windows.clear();
-  }
-  const auto known = _windows.empty() ? begin : _windows.front().begin;
-  for (size_t i = begin < known ? 0 : (begin - known) / STANDARD_VECTOR_SIZE;;
-       ++i) {
-    if (i == _windows.size()) {
-      if (_read >= end) {
-        return {.end = _read};
-      }
-      if (_windows.size() == kKnownWindows) {
-        _first = begin;
-        _windows.clear();
-        i = 0;
-      }
-      ReadKeys(end);
-    }
-    const auto& window = _windows[i];
-    if (const auto next = window.NextStart(begin); next != window.end) {
-      return {.end = next, .closed = true};
-    }
-  }
-}
-
-void GroupKeys::ReadKeys(uint64_t end) {
+const GroupKeys::Window& GroupKeys::ReadAround(uint64_t row) {
   if (!_scan) {
     _scan = std::make_unique<KeyScan>();
     std::vector<duckdb::LogicalType> types;
@@ -251,43 +241,43 @@ void GroupKeys::ReadKeys(uint64_t end) {
       types.push_back(column->Type());
     }
     _scan->keys.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-    _scan->last.resize(types.size());
   }
-  auto& [scans, keys, last] = *_scan;
+  auto& [scans, keys] = *_scan;
+  uint64_t first = 0;
   auto limit = std::numeric_limits<uint64_t>::max();
   for (size_t i = 0; i != _columns.size(); ++i) {
-    limit =
-      std::min(limit, _columns[i]->Locate(end - 1, _blocks[i].window).end);
+    const auto block = _columns[i]->Locate(row, _blocks[i].window);
+    first = std::max(first, block.begin);
+    limit = std::min(limit, block.end);
   }
-  const auto count = std::min<uint64_t>(STANDARD_VECTOR_SIZE, limit - _read);
+  const auto begin = row - (row - first) % STANDARD_VECTOR_SIZE;
+  const auto count = std::min<uint64_t>(STANDARD_VECTOR_SIZE, limit - begin);
   keys.Reset();
   for (size_t i = 0; i != _columns.size(); ++i) {
     const auto& column = *_columns[i];
-    if (column.GatherCursor(scans[i]) > _read) {
+    if (column.GatherCursor(scans[i]) > begin) {
       scans[i] = column.InitScan(_ctx);
     }
-    column.Skip(scans[i], _read - column.GatherCursor(scans[i]));
+    column.Skip(scans[i], begin - column.GatherCursor(scans[i]));
     column.Scan(scans[i], keys.data[i], count);
   }
   keys.SetChildCardinality(count);
-  auto& window = _windows.emplace_back(_read, _read + count);
+  auto& window = _windows[begin];
+  window.begin = begin;
+  window.end = begin + count;
   if (duckdb::MarkRunStarts(keys, window.starts.data()) == count) {
     window.starts.fill(~uint64_t{0});
   }
-  bool joins = _read != _first;
   for (size_t i = 0; i != _columns.size(); ++i) {
-    joins =
-      joins && duckdb::Value::NotDistinctFrom(last[i], keys.GetValue(i, 0));
-    last[i] = keys.GetValue(i, count - 1);
+    window.first.push_back(keys.GetValue(i, 0));
+    window.last.push_back(keys.GetValue(i, count - 1));
   }
-  if (joins) {
-    window.starts.front() &= ~uint64_t{1};
-  }
-  _read += count;
+  _read = std::max(_read, window.end);
   _vain += count;
   if (_counts) {
     _counts->keys += count;
   }
+  return window;
 }
 
 }  // namespace irs

@@ -24,6 +24,8 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/common/types/validity_mask.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -55,6 +57,9 @@ class GroupKeys {
             SummaryCounts* counts);
   ~GroupKeys();
 
+  void BeginUnit(uint64_t begin) {
+    _windows.erase(_windows.begin(), _windows.lower_bound(begin));
+  }
   Proof OneGroup(uint64_t begin, uint64_t end);
   uint64_t ProofEnd() const noexcept { return _proof_end; }
   bool InMemory(uint64_t begin, uint64_t end) const;
@@ -63,8 +68,6 @@ class GroupKeys {
   bool OneRun(uint64_t begin, uint64_t end);
 
  private:
-  static constexpr size_t kKnownWindows = 32;
-
   enum class Values : uint8_t {
     Unknown,
     One,
@@ -76,10 +79,6 @@ class GroupKeys {
     Values values = Values::Unknown;
   };
   struct KeyScan;
-  struct Run {
-    uint64_t end = 0;
-    bool closed = false;
-  };
   struct Window {
     static constexpr auto kWords = duckdb::ValidityMask::STANDARD_ENTRY_COUNT;
 
@@ -88,12 +87,15 @@ class GroupKeys {
     uint64_t begin = 0;
     uint64_t end = 0;
     std::array<uint64_t, kWords> starts{};
+    std::vector<duckdb::Value> first;
+    std::vector<duckdb::Value> last;
   };
 
   static Values ValuesOf(const duckdb::BaseStatistics& stats);
   Proof Prove(uint64_t begin, uint64_t end) const;
-  Run Look(uint64_t begin, uint64_t end);
-  void ReadKeys(uint64_t end);
+  const Window* Find(uint64_t row) const;
+  const Window& ReadAround(uint64_t row);
+  bool Knows(uint64_t begin, uint64_t end) const;
 
   const SummaryScope& _scope;
   ReadContext& _ctx;
@@ -105,10 +107,8 @@ class GroupKeys {
   bool _comparable = true;
   uint64_t _proof_end = 0;
   containers::FlatHashMap<uint64_t, Proof> _proofs;
-  containers::FlatHashMap<uint64_t, Run> _looks;
   std::unique_ptr<KeyScan> _scan;
-  std::vector<Window> _windows;
-  uint64_t _first = 0;
+  std::map<uint64_t, Window> _windows;
   uint64_t _read = 0;
   uint64_t _vain = STANDARD_VECTOR_SIZE;
 };

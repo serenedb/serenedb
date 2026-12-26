@@ -72,6 +72,9 @@ class FullScanner {
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
   void BeginUnit(uint64_t begin, uint64_t end) {
+    if (_keys) {
+      _keys->BeginUnit(begin);
+    }
     for (auto& summary : _summaries) {
       summary.BeginUnit(begin, end);
     }

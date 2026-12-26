@@ -107,6 +107,11 @@ int H1Codec::OnHeadersComplete(llhttp_t* parser) {
   auto* self = static_cast<H1Codec*>(parser->data);
   self->_keep_alive = llhttp_should_keep_alive(parser) != 0;
   self->_chunked = (parser->flags & F_CHUNKED) != 0;
+  // llhttp refuses a Transfer-Encoding whose final coding isn't chunked only
+  // after this callback returns, and pausing here skips that check.
+  if ((parser->flags & F_TRANSFER_ENCODING) != 0 && !self->_chunked) {
+    return self->Fail(http::HttpStatus::BadRequest);
+  }
   self->_content_length = self->_chunked ? 0 : parser->content_length;
   if (self->_content_length > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);

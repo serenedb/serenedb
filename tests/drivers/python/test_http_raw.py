@@ -98,6 +98,22 @@ def test_connection_close_honored(conn):
     response.read()
 
 
+@pytest.mark.parametrize("coding", ["gzip", "identity", "gzip, deflate"])
+def test_transfer_encoding_without_final_chunked_is_refused(coding):
+    if not _reachable(ES_PORT):
+        pytest.skip(f"no HTTP endpoint at {HOST}:{ES_PORT}")
+    head = f"Host: {HOST}\r\nAuthorization: {AUTH}\r\n"
+    with socket.create_connection((HOST, ES_PORT), timeout=10) as sock:
+        sock.sendall(
+            f"POST / HTTP/1.1\r\n{head}Transfer-Encoding: {coding}\r\n\r\n"
+            f"GET / HTTP/1.1\r\n{head}Connection: close\r\n\r\n".encode())
+        received = b""
+        while chunk := sock.recv(65536):
+            received += chunk
+    assert received.startswith(b"HTTP/1.1 400 Bad Request\r\n")
+    assert received.count(b"HTTP/1.1 ") == 1
+
+
 class TestTestApi:
 
     @pytest.fixture()

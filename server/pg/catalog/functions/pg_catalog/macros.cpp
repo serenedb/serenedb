@@ -276,15 +276,6 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
 
   // PG math functions missing from DuckDB
 
-  // Degree-based trigonometric functions
-  {"sind", {{"x"}}, "sin(radians(x))"},
-  {"cosd", {{"x"}}, "cos(radians(x))"},
-  {"tand", {{"x"}}, "tan(radians(x))"},
-  {"asind", {{"x"}}, "degrees(asin(x))"},
-  {"acosd", {{"x"}}, "degrees(acos(x))"},
-  {"atand", {{"x"}}, "degrees(atan(x))"},
-  {"atan2d", {{"y"}, {"x"}}, "degrees(atan2(y, x))"},
-
   {"int4inc", {{"x", "integer"}}, "x + 1"},
   {"int8_sum", {{"running_sum"}, {"value", "bigint"}},
    R"(coalesce(running_sum + CAST(value AS DECIMAL(19, 0)), running_sum,

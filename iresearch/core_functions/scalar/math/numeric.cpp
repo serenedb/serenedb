@@ -362,8 +362,8 @@ ScalarFunctionSet BitCountFun::GetFunctions() {
     LogicalType::BIGINT));
   functions.AddFunction(NameXArgument(
     ScalarFunction(
-      {}, LogicalType::TINYINT,
-      ScalarFunction::UnaryFunction<hugeint_t, int8_t, HugeIntBitCntOperator>),
+      {}, LogicalType::SMALLINT,
+      ScalarFunction::UnaryFunction<hugeint_t, int16_t, HugeIntBitCntOperator>),
     LogicalType::HUGEINT));
   functions.AddFunction(NameXArgument(
     ScalarFunction({}, LogicalType::BIGINT,
@@ -924,28 +924,25 @@ struct TruncDecimalPositivePrecisionOperator {
   }
 };
 
+template<typename T>
+T PowerOfTen(int32_t exponent) {
+  if constexpr (sizeof(T) <= sizeof(uint64_t)) {
+    return static_cast<T>(NumberText::POW10[exponent]);
+  } else {
+    return DecimalCastTraits<T>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[exponent];
+  }
+}
+
 struct TruncIntegerOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA input, TB precision) {
-    if (precision < 0) {
-      // Do all the arithmetic at higher precision
-      using POWERS_OF_TEN_CLASS =
-        typename DecimalCastTraits<TA>::POWERS_OF_TEN_CLASS;
-      if (precision <= -POWERS_OF_TEN_CLASS::CACHED_POWERS_OF_TEN) {
-        return 0;
-      }
-      const auto power_of_ten = POWERS_OF_TEN_CLASS::POWERS_OF_TEN[-precision];
-      auto result = input;
-      result /= power_of_ten;
-      if (result) {
-        return UnsafeNumericCast<TR>(result * power_of_ten);
-      } else {
-        return 0;
-      }
-    } else {
-      // Truncating integers to higher precision is a NOP
+    if (precision >= 0) {
       return input;
     }
+    if (precision <= -static_cast<TB>(NumericLimits<TA>::Digits())) {
+      return 0;
+    }
+    return static_cast<TR>(input - input % PowerOfTen<TA>(-precision));
   }
 };
 

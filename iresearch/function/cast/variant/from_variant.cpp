@@ -39,13 +39,11 @@ struct FromVariantConversionData {
     : variant(variant_format), client(client), json_writer(client) {}
 
   std::optional<Value> TryCastAs(const Value& value,
-                                 const LogicalType& target_type,
-                                 std::string* error_message = nullptr,
-                                 bool strict = false) {
+                                 const LogicalType& target_type) {
     if (client) {
-      return value.TryCastAs(*client, target_type, error_message, strict);
+      return value.TryCastAs(*client, target_type);
     }
-    return value.DefaultTryCastAs(target_type, error_message, strict);
+    return value.DefaultTryCastAs(target_type);
   }
 
  public:
@@ -235,8 +233,7 @@ static bool CastVariantToPrimitive(FromVariantConversionData& conversion_data,
     if (!converted) {
       auto value = VariantUtils::ConvertVariantToValue(conversion_data.variant,
                                                        row_index, sel[i]);
-      auto cast_value =
-        conversion_data.TryCastAs(value, target_type, nullptr, true);
+      auto cast_value = conversion_data.TryCastAs(value, target_type);
       if (!cast_value) {
         conversion_data.error =
           absl::StrCat("Can't convert VARIANT(", magic_enum::enum_name(type_id),
@@ -681,8 +678,7 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
       auto value = VariantUtils::ConvertVariantToValue(conversion_data.variant,
                                                        row_index, value_index);
       try {
-        auto cast_value =
-          conversion_data.TryCastAs(value, target_type, nullptr, true);
+        auto cast_value = conversion_data.TryCastAs(value, target_type);
         if (!cast_value) {
           cast_value = Value(target_type);
           all_valid = false;

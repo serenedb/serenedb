@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/hugeint.hpp>
@@ -2349,8 +2350,8 @@ class NumProcessor {
       _inout_p{inout},
       _input_length{input_length} {}
 
-  char* Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
-            int32_t sign) {
+  std::string_view Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
+                       int32_t sign) {
     if (_num.zero_start) {
       --_num.zero_start;
     }
@@ -2359,7 +2360,7 @@ class NumProcessor {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("\"EEEE\" not supported for input"));
       }
-      return std::strcpy(_inout, _number);
+      return _number;
     }
     if (_is_to_char) {
       _sign = sign;
@@ -2419,16 +2420,13 @@ class NumProcessor {
       }
     }
     if (_is_to_char) {
-      *_inout_p = '\0';
-      return _inout;
+      return {_inout, _text_end ? _text_end : _inout_p};
     }
     if (*(_number_p - 1) == '.') {
-      *(_number_p - 1) = '\0';
-    } else {
-      *_number_p = '\0';
+      --_number_p;
     }
     _num.post = _read_post;
-    return _number;
+    return {_number, _number_p};
   }
 
  private:
@@ -2504,6 +2502,9 @@ class NumProcessor {
         return ApplySign('+');
       case NumKey::kPlusMinus:
         if (_is_to_char) {
+          if (_sign == 0) {
+            EndText(_inout_p);
+          }
           *_inout_p = static_cast<char>(_sign);
           return true;
         }
@@ -2571,6 +2572,12 @@ class NumProcessor {
     _num.post = 0;
   }
 
+  void EndText(const char* end) {
+    if (!_text_end) {
+      _text_end = end;
+    }
+  }
+
   void AppendSign() { *_inout_p++ = _sign == '-' ? '-' : '+'; }
 
   void WriteNumberPart(NumKey id) {
@@ -2609,7 +2616,8 @@ class NumProcessor {
       *_inout_p++ = '0';
       _num_in = true;
     } else {
-      if (*_number_p == '.') {
+      const char digit = *_number_p;
+      if (digit == '.') {
         *_inout_p++ = '.';
       } else if (!_last_relevant || _number_p <= _last_relevant ||
                  id == NumKey::kZero) {
@@ -2620,12 +2628,14 @@ class NumProcessor {
             *_inout_p++ = '0';
           }
         } else {
-          *_inout_p++ = *_number_p;
+          *_inout_p++ = digit;
           _num_in = true;
         }
       }
-      if (*_number_p != '\0') {
+      if (digit != '\0') {
         ++_number_p;
+      } else if (_num_in) {
+        EndText(_inout_p - 1);
       }
     }
     int32_t end =
@@ -2794,6 +2804,7 @@ class NumProcessor {
   char* _number_p;
   char* _inout;
   char* _inout_p;
+  const char* _text_end = nullptr;
   const char* _last_relevant = nullptr;
   int32_t _input_length;
 };
@@ -2821,6 +2832,15 @@ void SetSignedDigits(NumberText& text, std::string digits) {
     digits.erase(0, 1);
   }
   text.number = std::move(digits);
+}
+
+void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
+  using Text = duckdb::NumberText;
+  const auto magnitude = Text::Magnitude(value);
+  const auto digits = Text::Digits(magnitude);
+  text.sign = value < 0 ? '-' : '+';
+  text.number.resize(digits + zeros, '0');
+  Text::Portable::WriteUnsignedExact(magnitude, digits, text.number.data());
 }
 
 enum class FloatStyle : uint8_t {
@@ -2910,18 +2930,18 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
       FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
     return text;
   }
+  int64_t shifted = value;
+  int32_t zeros = 0;
   if (num.Has(kNumMulti)) {
-    constexpr std::array<int32_t, 10> kPowers = {
+    constexpr std::array<int64_t, 10> kPowers = {
       1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
     };
-    const auto factor = num.multi < static_cast<int32_t>(kPowers.size())
-                          ? kPowers[num.multi]
-                          : std::numeric_limits<int32_t>::min();
-    value = static_cast<int32_t>(static_cast<uint32_t>(value) *
-                                 static_cast<uint32_t>(factor));
+    const auto step = std::min<int32_t>(num.multi, kPowers.size() - 1);
+    shifted *= kPowers[step];
+    zeros = value == 0 ? 0 : num.multi - step;
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, shifted, zeros);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -2956,7 +2976,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
     }
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, value);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -3248,21 +3268,36 @@ template<typename T, typename Prepare>
 void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result, Prepare prepare) {
   auto& local = GetFormattingState(state);
+  const auto convert = [&](T value, std::string_view format,
+                           const ParsedFormat<NumKeyword>& parsed) {
+    if (format.empty()) {
+      return duckdb::string_t{""};
+    }
+    auto num = parsed.num;
+    auto text = prepare(value, num);
+    local.output.assign(
+      format.size() * kNumMaxItemSize + text.number.size() + 2, '\0');
+    NumProcessor processor{num, true, text.number.data(), local.output.data(),
+                           0};
+    return duckdb::StringVector::AddString(
+      result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+  };
+  auto& formats = args.data[1];
+  if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+      !duckdb::ConstantVector::IsNull(formats)) {
+    const auto format =
+      duckdb::ConstantVector::GetData<duckdb::string_t>(formats)->AsView();
+    const auto& parsed = local.number_formats.Get(format);
+    duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
+      args.data[0], result, args.size(),
+      [&](T value) { return convert(value, format, parsed); });
+    return;
+  }
   duckdb::BinaryExecutor::Execute<T, duckdb::string_t, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
+    args.data[0], formats, result, args.size(),
     [&](T value, duckdb::string_t format) {
-      if (format.GetSize() == 0) {
-        return duckdb::string_t{""};
-      }
-      const auto& parsed = local.number_formats.Get(format.AsView());
-      auto num = parsed.num;
-      auto text = prepare(value, num);
-      local.output.assign(
-        format.GetSize() * kNumMaxItemSize + text.number.size() + 2, '\0');
-      NumProcessor processor{num, true, text.number.data(), local.output.data(),
-                             0};
-      return duckdb::StringVector::AddString(
-        result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+      const auto text = format.AsView();
+      return convert(value, text, local.number_formats.Get(text));
     });
 }
 
@@ -3314,7 +3349,7 @@ DecimalNumber ReadNumber(FormattingState& local,
   local.number.assign(format_length * kNumMaxItemSize + 2, '\0');
   NumProcessor processor{num, false, local.number.data(), local.input.data(),
                          static_cast<int32_t>(value.size())};
-  const std::string_view digits{processor.Run(parsed.nodes, 0, 0)};
+  const auto digits = processor.Run(parsed.nodes, 0, 0);
   const int32_t scale = num.post;
   const int32_t precision = num.pre + num.multi + scale;
   auto number = NumericInput(digits);

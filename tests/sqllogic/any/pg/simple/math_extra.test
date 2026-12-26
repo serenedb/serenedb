@@ -145,59 +145,98 @@ lcm
 # Degree trig functions
 
 query
-SELECT sind(30) + 0.01;
+SELECT x, sind(x), cosd(90 - x), sind(x + 360), sind(-x), cosd(x - 90), sind(x + 36000000)
+FROM (VALUES (0::float8), (30), (90), (150), (180), (210), (270), (330), (360)) t(x);
 ----
-?column?
-0.5<slt:ignore>
+x	sind	cosd	sind	sind	cosd	sind
+0	0	0	0	-0	0	0
+30	0.5	0.5	0.5	-0.5	0.5	0.5
+90	1	1	1	-1	1	1
+150	0.5	0.5	0.5	-0.5	0.5	0.5
+180	0	0	0	-0	0	0
+210	-0.5	-0.5	-0.5	0.5	-0.5	-0.5
+270	-1	-1	-1	1	-1	-1
+330	-0.5	-0.5	-0.5	0.5	-0.5	-0.5
+360	0	0	0	-0	0	0
 
 
 query
-SELECT cosd(60);
+SELECT x, tand(x), cotd(x), tand(-x), cotd(-x), tand(x + 360), cotd(x + 36000000)
+FROM (VALUES (0::float8), (45), (90), (135), (180), (225), (270), (315), (360)) t(x);
 ----
-cosd
-0.5<slt:ignore>
+x	tand	cotd	tand	cotd	tand	cotd
+0	0	Infinity	0	-Infinity	0	Infinity
+45	1	1	-1	-1	1	1
+90	Infinity	0	-Infinity	0	Infinity	0
+135	-1	-1	1	1	-1	-1
+180	0	-Infinity	0	Infinity	0	-Infinity
+225	1	1	-1	-1	1	1
+270	-Infinity	0	Infinity	0	-Infinity	0
+315	-1	-1	1	1	-1	-1
+360	0	Infinity	0	-Infinity	0	Infinity
 
 
 query
-SELECT tand(45) + 0.01;
+SELECT x, sind(x)::real, cosd(x)::real, tand(x)::real, cotd(x)::real
+FROM (VALUES (1::float8), (30), (45), (60), (89), (120), (150), (200), (240), (300), (330), (-15), (-100), (750), (36000030)) t(x);
 ----
-?column?
-1.<slt:ignore>
+x	sind	cosd	tand	cotd
+1	0.017452406	0.9998477	0.017455066	57.289963
+30	0.5	0.8660254	0.57735026	1.7320508
+45	0.70710677	0.70710677	1	1
+60	0.8660254	0.5	1.7320508	0.57735026
+89	0.9998477	0.017452406	57.289963	0.017455066
+120	0.8660254	-0.5	-1.7320508	-0.57735026
+150	0.5	-0.8660254	-0.57735026	-1.7320508
+200	-0.34202015	-0.9396926	0.36397022	2.7474775
+240	-0.8660254	-0.5	1.7320508	0.57735026
+300	-0.8660254	0.5	-1.7320508	-0.57735026
+330	-0.5	0.8660254	-0.57735026	-1.7320508
+-15	-0.25881904	0.9659258	-0.2679492	-3.732051
+-100	-0.9848077	-0.17364818	5.671282	0.17632698
+750	0.5	0.8660254	0.57735026	1.7320508
+36000030	0.5	0.8660254	0.57735026	1.7320508
 
 
 query
-SELECT cotd(45) + 0.01;
+SELECT x, asind(x), acosd(x), atand(x * 2) FROM (VALUES (-0.5::float8), (0), (0.5), ('NaN'), (NULL)) t(x);
 ----
-?column?
-1.<slt:ignore>
+x	asind	acosd	atand
+-0.5	-30	120	-45
+0	0	90	0
+0.5	30	60	45
+NaN	NaN	NaN	NaN
+NULL	NULL	NULL	NULL
 
 
 query
-SELECT asind(0.5) + 0.01;
+SELECT asind(-1), asind(1), acosd(-1), acosd(1), atand('Infinity'), atand('-Infinity');
 ----
-?column?
-30.<slt:ignore>
+asind	asind	acosd	acosd	atand	atand
+-90	90	180	0	90	-90
 
 
 query
-SELECT acosd(0.5) + 0.01;
+SELECT atan2d(1, 0), atan2d(1, 1), atan2d(-1, 1), atan2d(0, -1), sind(9223372036854775807)::real, sind('NaN'), cotd(NULL);
 ----
-?column?
-60.<slt:ignore>
+atan2d	atan2d	atan2d	atan2d	sind	sind	cotd
+90	45	-45	180	0.1391731	NaN	NULL
 
 
-query
-SELECT atand(1);
-----
-atand
-45
+control substitution on
 
 
-query
-SELECT atan2d(1, 0);
-----
-atan2d
-90
+foreach call sind('Infinity') cosd('-Infinity') tand('Infinity') cotd('Infinity') asind(1.5) acosd(-1.5)
+
+
+statement error input is out of range
+SELECT ${call};
+
+
+endloop
+
+
+control substitution off
 
 
 # erf / erfc

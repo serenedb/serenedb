@@ -21,7 +21,9 @@ namespace {
 constexpr BuiltinMacro kMacros[] = {
   {"current_catalog", {}, "current_database()"},
   {"user", {}, "current_user"},
-  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
+  {"pg_sleep",
+   {{"seconds"}},
+   "sleep_ms(CAST(CAST(seconds AS DOUBLE) * 1000 AS BIGINT))"},
   {"if", {{"a"}, {"b"}, {"c"}}, "CASE WHEN a THEN b ELSE c END"},
   {"assert_true",
    {{"condition"}},

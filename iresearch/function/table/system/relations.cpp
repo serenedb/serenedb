@@ -180,8 +180,9 @@ constexpr std::tuple kSequenceColumns{
   Col{"cycle", [](const auto& row) { return SequenceOf(row).cycle; }},
   Col{"last_value",
       [](const auto& row) {
-        const auto value =
-          row.object->template RunningAs<catalog::Counter>().Value();
+        const auto value = row.schema->view->NewestOf(*row.object)
+                             .template RunningAs<catalog::Counter>()
+                             .Value();
         return value.called ? std::optional{value.last} : std::nullopt;
       }},
   Col{"sql", listed::kSql},

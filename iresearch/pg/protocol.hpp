@@ -1,18 +1,16 @@
-/*-------------------------------------------------------------------------
- *
- * protocol.h
- *		Definitions of the request/response codes for the wire protocol.
- *
- *
- * Portions Copyright (c) 1996-2023, PostgreSQL Global Development Group
- * Portions Copyright (c) 1994, Regents of the University of California
- *
- * src/include/libpq/protocol.h
- *
- *-------------------------------------------------------------------------
- */
-#ifndef PROTOCOL_H
-#define PROTOCOL_H
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Portions Copyright (c) 1996-2023, PostgreSQL Global Development Group
+/// Portions Copyright (c) 1994, Regents of the University of California
+///
+/// Licensed under the PostgreSQL License, the text of which is in
+/// third_party/postgres/COPYRIGHT
+///
+/// Copyright holder is PostgreSQL Global Development Group
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
 
 #include <stdint.h>
 
@@ -78,5 +76,3 @@ typedef uint32_t ProtocolVersion;
 #define NEGOTIATE_GSS_CODE PG_PROTOCOL(1234, 5680)
 
 #define MAX_STARTUP_PACKET_LENGTH 10000
-
-#endif /* PROTOCOL_H */

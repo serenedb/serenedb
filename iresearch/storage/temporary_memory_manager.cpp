@@ -2,9 +2,9 @@
 
 #include <map>
 #include <set>
+#include "catalog/transactions.h"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -97,7 +97,7 @@ void TemporaryMemoryManager::UpdateConfiguration(ClientContext &context) {
 	    LossyNumericCast<idx_t>(MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(buffer_manager.GetMaxMemory()));
 	has_temporary_directory = buffer_manager.HasTemporaryDirectory();
 	num_threads = TaskScheduler::QueryThreads(context);
-	num_connections = ConnectionManager::Get(context).GetConnectionCount();
+	num_connections = sdb::catalog::Transactions::Get().SessionCount();
 	query_max_memory = buffer_manager.GetOperatorMemoryLimit();
 }
 
@@ -128,7 +128,7 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 	if (temporary_memory_state.GetRemainingSize() == 0) {
 		// Sometimes set to 0 to denote end of state (before actually deleting the state)
 		SetReservation(temporary_memory_state, 0);
-	} else if (Settings::Get<DebugForceExternalSetting>(context)) {
+	} else if (SDB_FAILURE_ARMED("force_external")) {
 		// We're forcing external processing. Give it the minimum
 		SetReservation(temporary_memory_state, lower_bound);
 	} else if (!has_temporary_directory) {

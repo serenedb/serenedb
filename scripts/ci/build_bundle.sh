@@ -6,9 +6,10 @@ WORKSPACE="${WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 cd "$WORKSPACE"
 # shellcheck source=scripts/ci/config.sh
 source scripts/ci/config.sh
+# shellcheck source=scripts/ci/ccache.sh
+source scripts/ci/ccache.sh
 sdb_config "$@"
 
-: "${CCACHE_HOST_DIR:=/mnt/data/.ccache}"
 : "${CARGO_HOME_CACHE:=/mnt/data/.cargo-home-sqllogic}"
 : "${CARGO_TARGET_CACHE:=/mnt/data/.cargo-target-sqllogic}"
 
@@ -40,25 +41,33 @@ if [[ " ${TARGETS[*]} " == *" croaring-tests "* ]]; then
 	git submodule update --init --checkout --depth 1 third_party/cmocka
 fi
 
-remote=()
-if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_HOST:-}" ]]; then
-	remote=(-e "CCACHE_REMOTE_STORAGE=$SDB_STORE_HOST/ccache|layout=bazel")
-fi
 mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
+
+network=()
+if [[ -n "${SDB_STORE_S3:-}" ]] && on_aws; then
+	ccache_s3 "$SDB_STORE_S3"
+	if signer=$(docker run -d --rm \
+		${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
+		-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
+		"${CCACHE_S3_SERVER[@]}"); then
+		trap 'docker rm -f "$signer" >/dev/null || true' EXIT
+		network=(--network "container:$signer")
+	else
+		CCACHE_S3_REMOTE=""
+		echo "the S3 compiler cache does not start: building without it" >&2
+	fi
+fi
+ccache_container
 
 ./scripts/ci/machine.sh shared docker run --rm \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
+	"${network[@]}" \
 	-e HOME=/serenedb/out/home \
-	-e CCACHE_DIR=/.ccache \
-	-e CCACHE_BASEDIR=/serenedb \
-	-e CCACHE_NOHASHDIR=1 \
-	-e CCACHE_MAXSIZE=100G \
-	"${remote[@]}" \
+	"${CCACHE_ARGS[@]}" \
 	-e BUILD_DIR -e BUILDMODE -e SDB_DEBUG_INFO -e SDB_DEV -e SDB_GTEST -e SDB_FAULT_INJECTION \
 	-e SDB_LTO -e SDB_COVERAGE -e SDB_VTUNE -e SDB_ALLOC -e SANITIZERS -e EXTRA_CMAKE_FLAGS \
 	-v "$WORKSPACE:/serenedb" \
-	-v "$CCACHE_HOST_DIR:/.ccache" \
 	"$BUILD_IMAGE" /serenedb/scripts/ci/build.bash "${TARGETS[@]}"
 
 runner=()

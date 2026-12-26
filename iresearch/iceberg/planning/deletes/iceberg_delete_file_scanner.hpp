@@ -18,8 +18,6 @@ struct IcebergDeletePlan {
 struct IcebergDeleteExecutionContext {
 	ClientContext &context;
 	FileSystem &fs;
-	const std::string &table_path;
-	const IcebergOptions &options;
 	const IcebergTableMetadata &metadata;
 };
 
@@ -65,15 +63,14 @@ class IcebergDeleteExecutionState {
 public:
 	IcebergDeletePlan ProcessDeletes(const IcebergDeleteExecutionContext &context, const std::string &data_file_path,
 	                                 const std::vector<IcebergDeleteFile> &descriptors);
-	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(const std::string &file_path) const;
+	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(std::string_view file_path) const;
 
 private:
 	mutable absl::Mutex lock;
 	//! Assembled task results retained for DELETE/UPDATE, never used to filter another task.
 	position_delete_map_t positional_delete_data;
 	//! File identities select buckets; complete descriptors retain scan semantics.
-	irs::containers::NodeHashMap<IcebergFileIdentity, std::vector<std::pair<IcebergDeleteFile, std::shared_ptr<IcebergDeleteFileLoadState>>>,
-	              IcebergFileIdentityHash>
+	irs::containers::NodeHashMap<IcebergFileIdentity, std::vector<std::pair<IcebergDeleteFile, std::shared_ptr<IcebergDeleteFileLoadState>>>>
 	    descriptor_loads;
 };
 

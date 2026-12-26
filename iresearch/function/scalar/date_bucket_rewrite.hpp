@@ -56,7 +56,7 @@ public:
 	std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override {
 		return inner->TryTimeOfDay(context, input);
 	}
-	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override {
+	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) override {
 		return inner->TryBucketRange(input_stats, min_bucket, max_bucket);
 	}
 	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
@@ -76,7 +76,7 @@ public:
 	int64_t GranularityMicros() const override;
 	BucketGrid Grid() const override;
 	bool Contains(const BucketGrid &finer) const override;
-	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override;
+	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) override;
 	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override;
 	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
 	std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override;
@@ -116,7 +116,7 @@ public:
 
 	idx_t InputIndex() const override;
 	optional_ptr<Expression> CustomInput() const override;
-	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override;
+	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) override;
 	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override;
 	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
 
@@ -143,7 +143,7 @@ public:
 
 	idx_t InputIndex() const override;
 	bool TryConstantRange(int64_t &min_bucket, int64_t &max_bucket) const override;
-	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override;
+	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) override;
 	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
 
 protected:

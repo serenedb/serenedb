@@ -20,19 +20,11 @@
 
 #pragma once
 
-#include <cstdint>
 #include <iresearch/common/enums/statement_type.hpp>
-#include <memory>
-#include <span>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <string_view>
 
-namespace duckdb {
-
-class PreparedStatement;
-class SQLStatement;
-class ClientContext;
-
-}  // namespace duckdb
 namespace sdb::pg {
 
 struct CommandTag {
@@ -44,9 +36,9 @@ struct CommandTag {
   // `<TAG> N` form.
   duckdb::StatementType effective_type;
   // PG's display_rowcount: whether CommandComplete appends an affected/returned
-  // row count. True for SELECT / INSERT / UPDATE / DELETE / MERGE / COPY (and
-  // CREATE TABLE AS, which completes as "SELECT N"); false for everything else,
-  // including TRUNCATE ("TRUNCATE TABLE", no count), DDL, BEGIN, SET, ...
+  // row count. True for SELECT / INSERT / UPDATE / DELETE / MERGE / COPY; false
+  // for everything else, including TRUNCATE ("TRUNCATE TABLE", no count), DDL,
+  // BEGIN, SET, ...
   bool rowcount = false;
 };
 
@@ -58,13 +50,5 @@ struct CommandTag {
 // underlying statement of EXECUTE tags.
 CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                            duckdb::ClientContext& context);
-
-CommandTag ExpandedCommandTag(
-  const CommandTag& written,
-  std::span<const std::unique_ptr<duckdb::SQLStatement>> expansion,
-  duckdb::ClientContext& context);
-
-const duckdb::SQLStatement* UnboundStatement(
-  const duckdb::PreparedStatement& prepared);
 
 }  // namespace sdb::pg

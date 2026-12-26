@@ -15,9 +15,6 @@ namespace duckdb {
 //! A grammar-local literal ID and opaque keyword properties.
 class LiteralInfo {
 public:
-	static constexpr uint16_t MAX_LITERAL_ID = 0xFFFF;
-
-public:
 	//! Zero denotes an unknown literal with no keyword flags, such as a non-keyword identifier.
 	LiteralInfo() : literal_id(0) {
 	}
@@ -46,9 +43,7 @@ public:
 		return (category_flags & mask) != keyword_categories_t();
 	}
 
-	bool operator==(const LiteralInfo &other) const {
-		return literal_id == other.literal_id && category_flags == other.category_flags;
-	}
+	bool operator==(const LiteralInfo &other) const = default;
 
 private:
 	uint16_t literal_id = 0;

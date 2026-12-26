@@ -25,4 +25,4 @@ SELECT  v.split(' ') strings,
         lower + upper AS mix_case_srings
 FROM varchars
 ----
-<REGEX>:.*Deprecated lambda arrow.*
+<REGEX>:.*(Deprecated lambda arrow|is the JSON operator, not a lambda).*

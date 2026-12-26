@@ -37,7 +37,6 @@ enum class PhysicalOperatorType : uint8_t {
 	STREAMING_SAMPLE,
 	STREAMING_WINDOW,
 	PIVOT,
-	COPY_DATABASE,
 
 	// -----------------------------
 	// Scans
@@ -65,6 +64,8 @@ enum class PhysicalOperatorType : uint8_t {
 	RIGHT_DELIM_JOIN,
 	POSITIONAL_JOIN,
 	ASOF_JOIN,
+	RECURSIVE_KEY_JOIN,
+	LOOKUP_JOIN,
 	// -----------------------------
 	// SetOps
 	// -----------------------------
@@ -76,49 +77,17 @@ enum class PhysicalOperatorType : uint8_t {
 	// -----------------------------
 	// Updates
 	// -----------------------------
-	INSERT,
-	BATCH_INSERT,
-	DELETE_OPERATOR,
-	UPDATE,
 	MERGE_INTO,
-
-	// -----------------------------
-	// Schema
-	// -----------------------------
-	CREATE_TABLE,
-	CREATE_TABLE_AS,
-	BATCH_CREATE_TABLE_AS,
-	CREATE_INDEX,
-	ALTER,
-	CREATE_SEQUENCE,
-	CREATE_VIEW,
-	CREATE_SCHEMA,
-	CREATE_MACRO,
-	DROP,
-	PRAGMA,
-	TRANSACTION,
-	CREATE_TYPE,
-	CREATE_TRIGGER,
-	CREATE_JOB,
-	CREATE_ROLE,
-	CREATE_FOREIGN_SERVER,
-	CREATE_TOKENIZER,
-	CREATE_DATABASE,
-	CREATE_TABLESPACE,
-	CREATE_SUBSCRIPTION,
-	ATTACH,
-	DETACH,
+	MERGE_ACTION_SOURCE,
 
 	// -----------------------------
 	// Helpers
 	// -----------------------------
-	EXPLAIN,
 	EXPLAIN_ANALYZE,
 	EMPTY_RESULT,
 	EXECUTE,
 	PREPARE,
-	VACUUM,
-	EXPORT,
+	PRAGMA,
 	SET,
 	SET_VARIABLE,
 	INOUT_FUNCTION,
@@ -126,25 +95,8 @@ enum class PhysicalOperatorType : uint8_t {
 	RESET,
 	EXTENSION,
 	VERIFY_VECTOR,
-	CONNECT,
-	DISCONNECT,
-	EXTERNAL_RESOURCE,
-
-	// -----------------------------
-	// Secret
-	// -----------------------------
-	CREATE_SECRET,
-
-	// Physical-only recursive CTE specialization. Keep appended to preserve existing enum values.
-	RECURSIVE_KEY_JOIN,
 	SECURE_VIEW,
-	//! Source of a MERGE INTO action pipeline. Keep appended to preserve existing enum values.
-	MERGE_ACTION_SOURCE,
-	LOOKUP_JOIN,
-	DISCARD,
-	CHECKPOINT,
-	EXECUTE_JOB,
-	REINDEX,
+	COMMAND,
 };
 
 std::string_view PhysicalOperatorToString(PhysicalOperatorType type);

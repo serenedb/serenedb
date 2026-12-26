@@ -35,9 +35,9 @@ template<typename Leaf>
 class Posting {
  public:
   Posting(const PostingMeta& meta, const PostingPositions& positions,
-          const duckdb::InputFile* doc_in, IndexFeatures layout,
+          const duckdb::InputFile* doc_in, IndexFeatures layout, bool bounds,
           const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in) {
-    _leaf.Prepare(meta, positions, doc_in, layout, pos_in, pay_in);
+    _leaf.Prepare(meta, positions, doc_in, layout, bounds, pos_in, pay_in);
   }
 
   uint32_t Run(doc_id_t doc, std::span<Range> out) {

@@ -1,7 +1,5 @@
 #include "iresearch/optimizer/regex_range_filter.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-
 #include "iresearch/function/scalar/string_functions.hpp"
 
 #include "iresearch/planner/expression.hpp"

@@ -1,6 +1,5 @@
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/printer.hpp"
@@ -8,7 +7,7 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -19,7 +18,7 @@
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
-// Path / type extraction (ported from ducklake_variant_stats.cpp)
+// Path / type extraction
 //===--------------------------------------------------------------------===//
 
 //! Extract the variant field names from a stats path. The path inside the variant alternates
@@ -108,13 +107,7 @@ static std::optional<std::string> SerializeBoundsVariant(ClientContext &context,
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::make_unique<BoundConstantExpression>(std::move(*variant_value)));
 
-	ErrorData error;
-	FunctionBinder binder(context);
-	auto expr = binder.BindScalarFunction(DEFAULT_SCHEMA, "variant_to_parquet_variant", std::move(children), error);
-	if (!expr) {
-		return std::nullopt;
-	}
-
+	const auto expr = BindBuiltinScalarExpression(context, "variant_to_parquet_variant", std::move(children));
 	Value result;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, *expr, result) || result.IsNull()) {
 		return std::nullopt;
@@ -297,13 +290,7 @@ bool IcebergVariantBoundsReader::Deserialize(ClientContext &context, const strin
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::make_unique<BoundConstantExpression>(Value::BLOB_RAW(blob.AsView())));
 
-	ErrorData error;
-	FunctionBinder binder(context);
-	auto expr = binder.BindScalarFunction(DEFAULT_SCHEMA, "variant_bytes_to_variant", std::move(children), error);
-	if (!expr) {
-		return false;
-	}
-
+	const auto expr = BindBuiltinScalarExpression(context, "variant_bytes_to_variant", std::move(children));
 	Value variant_value;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, *expr, variant_value) || variant_value.IsNull()) {
 		return false;

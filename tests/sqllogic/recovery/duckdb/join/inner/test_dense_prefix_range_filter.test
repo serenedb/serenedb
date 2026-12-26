@@ -120,8 +120,9 @@ SET perfect_ht_threshold=0;
 
 foreach external false true
 
+onlyif external=true
 statement ok
-SET debug_force_external=${external};
+SET sdb_faults = 'force_external';
 
 skipif external=true
 query
@@ -142,10 +143,11 @@ SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
 ----
 1100002
 
-endloop
-
+onlyif external=true
 statement ok
-RESET debug_force_external;
+SET sdb_faults = '-force_external';
+
+endloop
 
 # Persisted nullable RLE requires row filtering; a preceding predicate leaves a partial selection.
 statement ok
@@ -223,7 +225,7 @@ statement ok
 CREATE OR REPLACE TABLE build AS SELECT i::SMALLINT AS k FROM range(-32,97) t(i);
 
 statement ok
-SET debug_verify_vector='dictionary_expression';
+SET sdb_faults = 'verify_vector_dictionary_expression';
 
 statement ok
 SET explain_output_format = 'CLI'

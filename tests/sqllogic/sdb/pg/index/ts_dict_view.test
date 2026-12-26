@@ -138,7 +138,7 @@ PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
       Index Filter:
         Or
-          Terms {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Values: 'alpha', 'beta'}
+          Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'alpha', 'beta'}
 
 # --- GROUPING SETS over two view keys: marginal counts for each dimension in
 # --- one query.

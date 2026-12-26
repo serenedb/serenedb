@@ -10,16 +10,19 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include <algorithm>
+
+#include <absl/algorithm/container.h>
+
+#include <memory>
+#include <span>
+#include <string_view>
 
 namespace duckdb {
 
 //! The FunctionMatcher class contains a set of matchers that can be used to pattern match specific functions
 class FunctionMatcher {
 public:
-	virtual ~FunctionMatcher() {
-	}
+	virtual ~FunctionMatcher() = default;
 
 	virtual bool Match(const Identifier &name) = 0;
 
@@ -49,15 +52,15 @@ private:
 //! It only references the set - pass storage that outlives the matcher (e.g. a function-local static).
 class ManyFunctionMatcher : public FunctionMatcher {
 public:
-	explicit ManyFunctionMatcher(const case_insensitive_set_view_t *names_p) : names(*names_p) {
+	explicit ManyFunctionMatcher(std::span<const std::string_view> names_p) : names(names_p) {
 	}
 
 	bool Match(const Identifier &name) override {
-		return names.find(name.GetIdentifierName()) != names.end();
+		return absl::c_linear_search(names, std::string_view {name});
 	}
 
 private:
-	const case_insensitive_set_view_t &names;
+	std::span<const std::string_view> names;
 };
 
 } // namespace duckdb

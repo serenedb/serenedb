@@ -77,7 +77,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachStatement(
   if (options) {
     info.options = OptionsOf(*options);
   }
-  info.on_conflict = or_replace ? OnCreateConflict::REPLACE_ON_CONFLICT
+  info.on_conflict = or_replace      ? OnCreateConflict::REPLACE_ON_CONFLICT
                      : if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT
                                      : OnCreateConflict::ERROR_ON_CONFLICT;
   return std::make_unique<AttachStatement>(std::move(info));
@@ -104,7 +104,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(
 }
 
 QualifiedName PEGTransformerFactory::TransformUseSchema(
-  PEGTransformer& transformer, const Identifier& place, const Identifier& schema,
+  PEGTransformer& transformer, const Identifier& place,
+  const Identifier& schema,
   const std::optional<std::vector<Identifier>>& rest) {
   std::vector parts{place, schema};
   if (rest) {

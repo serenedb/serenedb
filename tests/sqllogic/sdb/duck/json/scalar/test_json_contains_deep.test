@@ -1,0 +1,35 @@
+control substitution on
+
+query
+SELECT json_contains('{"a": 1, "a": 2}', '{"a": 2}') AS last_value, json_contains('{"a": 1, "a": 2}', '{"a": 1}') AS first_value,
+       json_contains('[{"a": 1, "a": 2}]', '[{"a": 1, "a": 2}]') AS same, json_contains('[{"a": 1, "a": 2}]', '{"a": 2, "a": 1}') AS swapped,
+       json_contains('{"b": [{"a": 1, "a": 2}, 3]}', '{"b": [{"a": 1, "a": 2}]}') AS nested;
+----
+last_value	first_value	same	swapped	nested
+f	t	t	f	t
+
+
+query
+SELECT json_contains('[[1, 2], [3, [4, 5]]]', '[[3, [5]]]') AS a, json_contains('[[1, 2], [3, [4, 5]]]', '[3, [5]]') AS b,
+       json_contains('[[1, 2], [3, [4, 5]]]', '[[3, [6]]]') AS c, json_contains('{"a": {"b": {"c": [1, 2]}}}', '{"b": {"c": [2]}}') AS d,
+       json_contains('{"a": {"b": {"c": [1, 2]}}}', '{"b": {"c": [3]}}') AS e;
+----
+a	b	c	d	e
+t	t	f	t	f
+
+
+statement ok
+SET max_execution_time = 2000 * ${SDB_SLOWDOWN};
+
+
+query
+SELECT json_contains(repeat('[', 3000) || '1' || repeat(']', 3000), repeat('[', 3000) || '2' || repeat(']', 3000)) AS arrays,
+       json_contains(repeat('{"a":', 3000) || '1' || repeat('}', 3000), repeat('{"a":', 3000) || '2' || repeat('}', 3000)) AS objects,
+       json_contains(repeat('[', 3000) || '1' || repeat(']', 3000), repeat('[', 1500) || '1' || repeat(']', 1500)) AS suffix;
+----
+arrays	objects	suffix
+f	f	t
+
+
+statement ok
+RESET max_execution_time;

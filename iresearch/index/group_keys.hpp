@@ -45,11 +45,11 @@ struct SummaryCounts {
 struct KeyAttempts {
   struct Wait {
     void Fail(uint64_t end, uint64_t rows) noexcept {
-      vain += rows;
-      next = end + vain;
+      pause = 2 * pause + rows;
+      next = end + pause;
     }
 
-    uint64_t vain = 0;
+    uint64_t pause = 0;
     uint64_t next = 0;
   };
 

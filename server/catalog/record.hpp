@@ -73,6 +73,10 @@ struct ObjectChange {
 class RecordWriter final {
  public:
   RecordWriter() : _serializer{_buffer} { _serializer.Begin(); }
+  explicit RecordWriter(const CatalogVersion& version) : RecordWriter{} {
+    _known.version = &version;
+    _serializer.known_type.emplace(_known);
+  }
   RecordWriter(const RecordWriter&) = delete;
   RecordWriter& operator=(const RecordWriter&) = delete;
 
@@ -93,8 +97,15 @@ class RecordWriter final {
   }
 
  private:
+  struct KnownTypes {
+    bool operator()(const duckdb::LogicalType& type) const;
+
+    const CatalogVersion* version = nullptr;
+  };
+
   RecordBuffer _buffer;
   duckdb::BinarySerializer _serializer;
+  KnownTypes _known;
 };
 
 RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta);

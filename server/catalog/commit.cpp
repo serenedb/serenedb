@@ -298,13 +298,18 @@ void Transaction::Commitment::Encode() {
   std::vector<const Object*> objects;
   std::vector<ObjectChange> changes;
   std::vector<Oid> drops;
+  ptrdiff_t new_types = 0;
   for (const auto oid : changed) {
     const auto* before = _installed->Find(oid).get();
     const auto* after = committing->Find(oid).get();
+    const bool is_type = after && after->header.kind == Kind::Type;
     if (before && after) {
+      SDB_ASSERT(!is_type || before->As<TypeDefinition>().type.IsSame(
+                               after->As<TypeDefinition>().type));
       changes.emplace_back(before, after);
     } else if (after) {
-      objects.push_back(after);
+      objects.insert(is_type ? objects.begin() + new_types++ : objects.end(),
+                     after);
     } else if (before) {
       drops.push_back(oid);
     }
@@ -316,7 +321,7 @@ void Transaction::Commitment::Encode() {
   _objects = std::move(objects);
   _changes = std::move(changes);
   _drops = std::move(drops);
-  _writer.emplace();
+  _writer.emplace(*committing);
   _writer->Objects(_objects, _drops);
   _writer->Changes(_changes);
   _writer->Oids(Transactions::Get().PeekOid());

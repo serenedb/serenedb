@@ -24,6 +24,9 @@
 
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/index/storage_versions.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
@@ -202,6 +205,64 @@ TEST(RecordTest, WhatIsMissingIsADamagedLog) {
             std::string::npos);
   Read(contents, Changes({test::Make<SchemaDefinition>(kSchema, kPlace, "s")}));
   EXPECT_NE(Refusal([&] { VersionOf(contents); }).find("the WAL is damaged"),
+            std::string::npos);
+}
+
+TEST(RecordTest, AUserOfATypeHoldsItsOid) {
+  constexpr auto kTable = test::Stored(10);
+  constexpr auto kMood = test::Stored(30);
+  constexpr auto kPair = test::Stored(31);
+  constexpr duckdb::idx_t kLabels = 1'000;
+  duckdb::Vector labels{duckdb::LogicalType::VARCHAR, kLabels};
+  auto* names = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(labels);
+  for (duckdb::idx_t i = 0; i != kLabels; ++i) {
+    names[i] =
+      duckdb::StringVector::AddString(labels, absl::StrCat("label_", i));
+  }
+  const auto mood = test::Make<TypeDefinition>(
+    kMood, kSchema, "mood",
+    {.type = duckdb::LogicalType::ENUM(labels, kLabels)});
+  const auto mood_type = duckdb::TypeOf(*mood);
+  const auto pair =
+    test::Make<TypeDefinition>(kPair, kSchema, "pair",
+                               {.type = duckdb::LogicalType::STRUCT({
+                                  {"number", duckdb::LogicalType::INTEGER},
+                                  {"mood", mood_type},
+                                })});
+  TableDefinition definition;
+  definition.columns = {
+    test::MakeColumn(test::Stored(11), "one", mood_type),
+    test::MakeColumn(test::Stored(12), "many",
+                     duckdb::LogicalType::LIST(mood_type)),
+    test::MakeColumn(test::Stored(13), "pair", duckdb::TypeOf(*pair)),
+  };
+  const auto table =
+    test::Make<TableDefinition>(kTable, kSchema, "t", std::move(definition));
+  auto objects = Place();
+  objects.append_range(std::vector{mood, pair, table});
+  const auto version = test::VersionOf(objects);
+
+  LogContents contents;
+  size_t bytes = 0;
+  for (const auto& record : CatalogRecords(*version, 1, {})) {
+    bytes += record.PayloadBytes();
+    Read(contents, record);
+  }
+  EXPECT_LT(bytes, BytesOf(*mood).size() + 500);
+  const auto& written = table->As<TableDefinition>().columns;
+  const auto& read = contents.objects.at(kTable)->As<TableDefinition>().columns;
+  ASSERT_EQ(read.size(), written.size());
+  for (size_t i = 0; i != read.size(); ++i) {
+    EXPECT_TRUE(read[i].type.EqualsIncludingCollation(written[i].type));
+    EXPECT_EQ(read[i].type.ToString(), written[i].type.ToString());
+  }
+
+  RecordWriter writer{*version};
+  const Object* const without_its_types[] = {table.get()};
+  writer.Objects(without_its_types, {});
+  const auto record = std::move(writer).Finish();
+  LogContents damaged;
+  EXPECT_NE(Refusal([&] { Read(damaged, record); }).find("the WAL is damaged"),
             std::string::npos);
 }
 

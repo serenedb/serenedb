@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -70,9 +71,9 @@ bool ReadField(duckdb::BinaryDeserializer& in, duckdb::field_id_t field,
   return present;
 }
 
-template<typename Write>
-RecordBuffer RecordOf(Write&& write) {
-  RecordWriter writer;
+template<typename Write, typename... Version>
+RecordBuffer RecordOf(Write&& write, const Version&... version) {
+  RecordWriter writer{version...};
   write(writer);
   return std::move(writer).Finish();
 }
@@ -110,6 +111,13 @@ void Forget(LogContents& contents, Oid oid) {
 }
 
 }  // namespace
+
+bool RecordWriter::KnownTypes::operator()(
+  const duckdb::LogicalType& type) const {
+  const auto& object = version->Find(type.Oid());
+  return object && object->header.kind == Kind::Type &&
+         duckdb::TypeOf(*object).EqualsIncludingCollation(type);
+}
 
 void RecordWriter::Objects(std::span<const Object* const> objects,
                            std::span<const Oid> drops) {
@@ -217,11 +225,12 @@ std::vector<RecordBuffer> CatalogRecords(
   const CatalogVersion& version, Tick commit,
   std::span<const UnreleasedLocation> unreleased) {
   std::vector<const Object*> objects;
+  std::vector<const Object*> others;
   std::vector<CounterState> counters;
   std::vector<ProgressState> progress;
   version.ForEach([&](const ObjectPtr& object) {
     const auto& header = object->header;
-    objects.push_back(object.get());
+    (header.kind == Kind::Type ? objects : others).push_back(object.get());
     if (header.kind == Kind::Sequence) {
       const auto& counter = object->RunningAs<Counter>();
       counters.push_back(
@@ -233,15 +242,18 @@ std::vector<RecordBuffer> CatalogRecords(
          .change = WholeOf(object->RunningAs<Progress>().At(commit))});
     }
   });
+  objects.append_range(others);
   std::vector<RecordBuffer> records;
   records.reserve(objects.size() / kObjectsPerRecord + 2);
   for (size_t begin = 0; begin < objects.size(); begin += kObjectsPerRecord) {
-    records.push_back(RecordOf([&](RecordWriter& writer) {
-      writer.Objects(
-        std::span{objects}.subspan(
-          begin, std::min(kObjectsPerRecord, objects.size() - begin)),
-        {});
-    }));
+    records.push_back(RecordOf(
+      [&](RecordWriter& writer) {
+        writer.Objects(
+          std::span{objects}.subspan(
+            begin, std::min(kObjectsPerRecord, objects.size() - begin)),
+          {});
+      },
+      version));
   }
   if (!counters.empty() || !progress.empty() || !unreleased.empty()) {
     records.push_back(RecordOf([&](RecordWriter& writer) {
@@ -260,6 +272,14 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
   if (contents.renumber_type) {
     in.Set(*contents.renumber_type);
   }
+  const auto find_type = [&](Oid oid) {
+    const auto it = contents.objects.find(oid);
+    if (it == contents.objects.end() || it->second->header.kind != Kind::Type) {
+      ThrowBrokenLog(oid, "the type");
+    }
+    return duckdb::TypeOf(*it->second);
+  };
+  in.Set(duckdb::FindType{find_type});
   in.Begin();
   in.ReadOptionalList(
     kObjects, "objects", [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {

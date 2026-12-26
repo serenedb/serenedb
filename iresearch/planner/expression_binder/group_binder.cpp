@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -67,7 +68,7 @@ void GroupBinder::ReplaceSelectRef(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
       // root is a column - check if it refers to an alias in the select list
-      auto& colref = expr.Cast<ColumnRefExpression>();
+      auto& colref = downCast<ColumnRefExpression>(expr);
       if (!IsPotentialAlias(colref)) {
         return;
       }
@@ -81,7 +82,7 @@ void GroupBinder::ReplaceSelectRef(
     }
     case ExpressionClass::CONSTANT: {
       // root is a constant
-      auto& constant = expr.Cast<ConstantExpression>();
+      auto& constant = downCast<ConstantExpression>(expr);
       int64_t index;
       if (!constant.GetLiteral().TryGetInt64(index)) {
         // non-integral expression, we just leave the constant here.

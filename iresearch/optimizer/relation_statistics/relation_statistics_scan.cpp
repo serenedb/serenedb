@@ -25,6 +25,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -303,7 +304,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
                                      BaseStatistics& base_stats) {
   auto cardinality_after_filters = cardinality;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function = expr.Cast<BoundFunctionExpression>();
+    auto& function = downCast<BoundFunctionExpression>(expr);
     if (function.Function().GetName() == "!~~" && !base_stats.CanHaveNull()) {
       if (cardinality == 0) {
         return 0;
@@ -316,7 +317,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
     }
   }
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conjunction = expr.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expr);
     for (auto& child : conjunction.GetChildren()) {
       cardinality_after_filters =
         std::min(cardinality_after_filters,
@@ -327,7 +328,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return cardinality_after_filters;
   }
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   if (comparison.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
     return cardinality_after_filters;
   }

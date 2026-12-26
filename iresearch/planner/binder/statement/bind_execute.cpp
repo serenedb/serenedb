@@ -46,6 +46,7 @@
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -100,7 +101,7 @@ BoundParameterData Evaluate(Binder& binder,
     auto type = value.type();
     return {std::move(value), std::move(type)};
   }
-  auto& literal = bound->Cast<BoundConstantExpression>();
+  auto& literal = downCast<BoundConstantExpression>(*bound);
   const auto& type = literal.GetReturnType();
   auto known = [&] -> LogicalType {
     if (type.id() == LogicalTypeId::VARCHAR &&
@@ -138,7 +139,7 @@ size_t CountFailingCasts(LogicalOperator& plan) {
         *root, [&](std::unique_ptr<Expression>& expression) {
           count += BoundCastExpression::IsCast(*expression) &&
                    BoundCastExpression::GetBoundCast(
-                     expression->Cast<BoundFunctionExpression>())
+                     downCast<BoundFunctionExpression>(*expression))
                      .IsNullCast();
         });
     });

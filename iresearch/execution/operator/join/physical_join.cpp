@@ -14,6 +14,7 @@
 #include "iresearch/execution/operator/join/physical_hash_join.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -95,7 +96,7 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
 
   // Join can become a source operator if it's RIGHT/OUTER, or if the hash join
   // goes out-of-core
-  if (op.Cast<PhysicalJoin>().IsSource()) {
+  if (downCast<PhysicalJoin>(op).IsSource()) {
     meta_pipeline.CreateChildPipeline(current, op, last_pipeline);
   }
 }

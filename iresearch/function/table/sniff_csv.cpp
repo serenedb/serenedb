@@ -24,6 +24,7 @@
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -128,13 +129,13 @@ std::string FormatOptions(std::string opt) {
 
 static void CSVSniffFunction(ClientContext& context, TableFunctionInput& data_p,
                              DataChunk& output) {
-  auto& global_state = data_p.global_state->Cast<CSVSniffGlobalState>();
+  auto& global_state = downCast<CSVSniffGlobalState>(*data_p.global_state);
   // Are we done?
   if (global_state.done) {
     return;
   }
   const CSVSniffFunctionData& data =
-    data_p.bind_data->Cast<CSVSniffFunctionData>();
+    downCast<CSVSniffFunctionData>(*data_p.bind_data);
 
   auto& fs = FileSystem::GetFileSystem(context);
   auto files = fs.GlobFiles(data.path, FileGlobOptions::DISALLOW_EMPTY);

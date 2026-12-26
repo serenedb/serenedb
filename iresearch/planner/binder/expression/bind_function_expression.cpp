@@ -51,6 +51,7 @@
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -80,7 +81,7 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
       return;
     }
     order = EnumFromString<OrderType>(absl::AsciiStrToUpper(
-      written.Cast<ConstantExpression>().GetLiteral().text));
+      downCast<ConstantExpression>(written).GetLiteral().text));
   }
   order = RuntimeConfig::ResolveOrder(context, order);
   const auto nulls = RuntimeConfig::ResolveNullOrder(
@@ -141,7 +142,8 @@ LogicalType ListReduceBindLambdaOverride(
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   D_ASSERT(bind_lambda_context);
-  auto bind_context = bind_lambda_context->Cast<ListReduceBindLambdaContext>();
+  auto bind_context =
+    downCast<ListReduceBindLambdaContext>(*bind_lambda_context);
 
   auto list_child_type = function_child_types[0];
   if (list_child_type.id() != LogicalTypeId::SQLNULL &&
@@ -193,7 +195,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
 
   const bool has_initial = function_child_types.size() == 3;
   auto& bound_lambda_expr =
-    bind_lambda_result.expression->Cast<BoundLambdaExpression>();
+    downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
   const auto& lambda_return_type =
     bound_lambda_expr.LambdaExpr()->GetReturnType();
 
@@ -235,7 +237,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     rebind_child_types[2] = accumulator_type;
 
     if (accumulator_type != function_child_types[2]) {
-      auto& lambda_expr_rebind = lambda_expr_copy->Cast<LambdaExpression>();
+      auto& lambda_expr_rebind = downCast<LambdaExpression>(*lambda_expr_copy);
       bind_lambda_result =
         bind_lambda_expression(lambda_expr_rebind, depth, rebind_child_types,
                                &bind_lambda_function, bind_lambda_context);
@@ -245,7 +247,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     }
 
     auto& rebound_lambda_expr =
-      bind_lambda_result.expression->Cast<BoundLambdaExpression>();
+      downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
     // Avoid repeated rebinds for DECIMAL type widening by forcing the lambda
     // return type to the chosen accumulator type when decimals are involved.
     if (TypeContainsDecimal(accumulator_type) ||
@@ -271,7 +273,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     if (!lambda_expr_copy) {
       throw InternalException("list_reduce lambda copy is missing for rebind");
     }
-    auto& lambda_expr_rebind = lambda_expr_copy->Cast<LambdaExpression>();
+    auto& lambda_expr_rebind = downCast<LambdaExpression>(*lambda_expr_copy);
     result.override_bind_lambda = &ListReduceBindLambdaOverride;
     result.override_bind_lambda_context =
       std::make_unique<ListReduceBindLambdaContext>(accumulator_type);
@@ -293,7 +295,7 @@ bool IsListLiteral(const ParsedExpression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<FunctionExpression>();
+  auto& function = downCast<FunctionExpression>(expr);
   return !function.IsOperator() && function.GetQualifiedName().schema.empty() &&
          function.FunctionName() == "list_value";
 }
@@ -342,15 +344,15 @@ void RejectArrowLambdas(const FunctionExpression& function,
 
 bool ReadsAsParameterNames(const ParsedExpression& expr, bool takes_value) {
   if (expr.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-    auto& name = expr.Cast<ColumnRefExpression>();
+    auto& name = downCast<ColumnRefExpression>(expr);
     return !takes_value ||
            !(name.IsQualified() || name.MacroParameter().IsValid());
   }
   if (expr.GetExpressionClass() != ExpressionClass::FUNCTION ||
-      expr.Cast<FunctionExpression>().FunctionName() != "row") {
+      downCast<FunctionExpression>(expr).FunctionName() != "row") {
     return false;
   }
-  auto& names = expr.Cast<FunctionExpression>().GetArguments();
+  auto& names = downCast<FunctionExpression>(expr).GetArguments();
   return !takes_value ||
          (!names.empty() &&
           absl::c_all_of(names, [](const FunctionArgument& name) {
@@ -434,7 +436,8 @@ void ExpressionBinder::RejectArrowLambda(const ParsedExpression& expr,
                                          bool takes_value) {
   if (expr.GetExpressionType() == ExpressionType::ARROW &&
       ReadsAsParameterNames(
-        *expr.Cast<OperatorExpression>().GetChildren().front(), takes_value)) {
+        *downCast<OperatorExpression>(expr).GetChildren().front(),
+        takes_value)) {
     auto extra_info = Exception::InitializeExtraInfo(expr);
     extra_info["hint"] = LAMBDA_SYNTAX_HINT;
     throw BinderException(extra_info,
@@ -455,7 +458,7 @@ bool ExpressionBinder::HoldsLambda(const ParsedExpression& expr) {
   if (!IsListLiteral(expr)) {
     return false;
   }
-  for (auto& element : expr.Cast<FunctionExpression>().GetArguments()) {
+  for (auto& element : downCast<FunctionExpression>(expr).GetArguments()) {
     if (HoldsLambda(element.GetExpression())) {
       return true;
     }
@@ -470,7 +473,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(
       Value(SourceOf(binder, *expr))
         .WithType(FunctionSignature::LambdaSourceType()));
   }
-  auto& list = expr->Cast<FunctionExpression>();
+  auto& list = downCast<FunctionExpression>(*expr);
   std::vector<std::unique_ptr<Expression>> elements;
   for (auto& element : list.GetArgumentsMutable()) {
     auto& child = element.GetExpressionMutable();
@@ -554,7 +557,7 @@ bool ExpressionBinder::CallReturnsSet(const FunctionExpression& function,
   }
   auto copy = function.Copy();
   const auto call =
-    ChooseRoutine(binder, routines, copy->Cast<FunctionExpression>(), depth,
+    ChooseRoutine(binder, routines, downCast<FunctionExpression>(*copy), depth,
                   {.lambda_bindings = lambda_bindings});
   return returns_set(call.function);
 }
@@ -590,7 +593,7 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::RowsOfCall(
   const FunctionExpression& call, idx_t depth) {
   auto function = call.Copy();
   for (auto& argument :
-       function->Cast<FunctionExpression>().GetArgumentsMutable()) {
+       downCast<FunctionExpression>(*function).GetArgumentsMutable()) {
     auto& expression = argument.GetExpressionMutable();
     MacroArgumentScan scan;
     ScanMacroArgument(*expression, scan);
@@ -895,7 +898,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
   }
 
   auto& lambda_expr =
-    args[lambda_expr_idx].GetExpressionMutable()->Cast<LambdaExpression>();
+    downCast<LambdaExpression>(*args[lambda_expr_idx].GetExpressionMutable());
   return BindLambdaFunction(function, func, lambda_expr, lambda_expr_idx,
                             std::move(bound_children),
                             std::move(function_child_types), depth);
@@ -971,7 +974,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
 
   // capture the (lambda) columns
   auto& bound_lambda_expr =
-    children[lambda_expr_idx]->Cast<BoundLambdaExpression>();
+    downCast<BoundLambdaExpression>(*children[lambda_expr_idx]);
   auto captured_body = CaptureLambdaColumns(
     bound_lambda_expr, bound_lambda_expr.LambdaExprMutable(),
     capture_bind_lambda, override_bind_lambda_context, capture_child_types);
@@ -989,7 +992,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
     auto& body = bound_lambda_expr.LambdaExprMutable();
     const auto visit_references = [&](auto&& callback) {
       if (body.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-        callback(body.Cast<BoundReferenceExpression>());
+        callback(downCast<BoundReferenceExpression>(body));
         return;
       }
       ExpressionIterator::EnumerateChildren(
@@ -1032,14 +1035,13 @@ BindResult ExpressionBinder::BindLambdaFunction(
     error.Throw();
   }
 
-  auto& bound_function_expr = result->Cast<BoundFunctionExpression>();
+  auto& bound_function_expr = downCast<BoundFunctionExpression>(*result);
 
   // the lambda expression stays in the children, so that the argument positions
   // do not shift. it has no runtime value - the expression executor fills its
   // slot with a constant placeholder
-  auto& bound_lambda =
-    bound_function_expr.GetChildrenMutable()[lambda_expr_idx]
-      ->Cast<BoundLambdaExpression>();
+  auto& bound_lambda = downCast<BoundLambdaExpression>(
+    *bound_function_expr.GetChildrenMutable()[lambda_expr_idx]);
 
   // push back (in reverse order) any nested lambda parameters so that we can
   // later use them in the lambda expression (rhs). This happens after we bound

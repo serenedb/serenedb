@@ -28,6 +28,7 @@
 #include "iresearch/json/json_scan.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -528,8 +529,8 @@ static bool TransformFunctionInternal(const Vector& input, const idx_t count,
 template<bool strict>
 static void TransformFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& lstate =
-    JSONFunctionLocalState::ResetAndGet(state).Cast<JSONTransformLocalState>();
+  auto& lstate = downCast<JSONTransformLocalState>(
+    JSONFunctionLocalState::ResetAndGet(state));
 
   JSONTransformOptions options(strict, strict, strict, false);
   options.parameters.context = &state.GetContext();
@@ -577,7 +578,7 @@ ScalarFunctionSet JSONFunctions::GetTransformStrictFunction() {
 
 static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-  auto& lstate = parameters.local_state->Cast<JSONTransformLocalState>();
+  auto& lstate = downCast<JSONTransformLocalState>(*parameters.local_state);
   lstate.arena.Reset();
 
   JSONTransformOptions options(true, true, true, true);

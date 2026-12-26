@@ -33,6 +33,7 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -263,9 +264,8 @@ struct DatePart {
   template<typename TR, typename OP>
   static void ZonedFunction(DataChunk& input, ExpressionState& state,
                             Vector& result) {
-    const auto& info = state.expr.Cast<BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<ICUDateFunc::BindData>();
+    const auto& info = downCast<ICUDateFunc::BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     UnaryExecutor::Execute<timestamp_tz_t, TR>(
       input.data.back(), result,
       [zone = info.zone.get()](timestamp_tz_t instant) -> std::optional<TR> {
@@ -280,7 +280,7 @@ struct DatePart {
   template<typename OP>
   static std::unique_ptr<BaseStatistics> PropagateZonedStatistics(
     ClientContext& context, FunctionStatisticsInput& input) {
-    const auto& info = input.bind_data->Cast<ICUDateFunc::BindData>();
+    const auto& info = downCast<ICUDateFunc::BindData>(*input.bind_data);
     const auto range =
       LocalRange::TryGet<timestamp_tz_t>(input.child_stats[0], info.zone.get());
     timestamp_t local_min;
@@ -1042,8 +1042,8 @@ struct DatePart {
 template<typename OP, typename T>
 void DatePartCachedFunction(DataChunk& args, ExpressionState& state,
                             Vector& result) {
-  auto& lstate = ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<DateCacheLocalState<OP>>();
+  auto& lstate = downCast<DateCacheLocalState<OP>>(
+    *ExecuteFunctionState::GetFunctionState(state));
   UnaryExecutor::Execute<T, int64_t>(args.data[0], result, [&](T input) {
     return lstate.cache.ExtractElement(input);
   });
@@ -2720,8 +2720,8 @@ struct StructDatePart {
   template<typename INPUT_TYPE>
   static void Function(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     // the part list is folded into the bind data during the bind - only the
     // trailing temporal argument is read. plans written by versions that erased
     // the part list have a single argument
@@ -2817,7 +2817,7 @@ struct StructDatePart {
                                 const optional_ptr<FunctionData> bind_data_p,
                                 const BoundScalarFunction& function) {
     D_ASSERT(bind_data_p);
-    auto& info = bind_data_p->Cast<BindData>();
+    auto& info = downCast<BindData>(*bind_data_p);
     serializer.WriteProperty(100, "stype", info.stype);
     serializer.WriteProperty(101, "part_codes", info.part_codes);
   }

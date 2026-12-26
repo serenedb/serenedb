@@ -52,17 +52,6 @@ struct CreateInfo {
 
   std::string Head(std::string_view noun) const;
 
-  template<typename Info>
-  Info& Cast() {
-    SDB_ASSERT(kind == Info::kKind);
-    return static_cast<Info&>(*this);
-  }
-  template<typename Info>
-  const Info& Cast() const {
-    SDB_ASSERT(kind == Info::kKind);
-    return static_cast<const Info&>(*this);
-  }
-
   sdb::catalog::Kind kind;
   OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
   bool temporary = false;

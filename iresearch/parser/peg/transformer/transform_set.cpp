@@ -25,6 +25,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -46,7 +47,7 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
       return expr.ToString();
     }
     if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-      auto& literal = expr.Cast<ConstantExpression>().GetLiteral();
+      auto& literal = downCast<ConstantExpression>(expr).GetLiteral();
       if (literal.kind == LiteralKind::STRING && !literal.text.empty()) {
         return SQLQuotedIdentifier::ToString(literal.text);
       }
@@ -64,7 +65,7 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
       return std::make_unique<ResetVariableStatement>(name, scope);
     }
     if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-        expr.Cast<ConstantExpression>().GetLiteral().kind ==
+        downCast<ConstantExpression>(expr).GetLiteral().kind ==
           LiteralKind::STRING) {
       return make_set(serialize(expr));
     }
@@ -275,7 +276,7 @@ PEGTransformerFactory::TransformStandardAssignment(
   auto value = std::move(set_assignment[0]);
   if (value->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
     // SET value cannot be a column reference
-    auto& col_ref = value->Cast<ColumnRefExpression>();
+    auto& col_ref = downCast<ColumnRefExpression>(*value);
     value = ConstantExpression::String(
       col_ref.IsQualified() ? col_ref.ToString()
                             : col_ref.GetColumnName().GetIdentifierName());
@@ -385,7 +386,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneNumber(
     return number_literal;
   }
   return std::make_unique<ConstantExpression>(
-    number_literal->Cast<ConstantExpression>().GetLiteral().Negate());
+    downCast<ConstantExpression>(*number_literal).GetLiteral().Negate());
 }
 
 }  // namespace duckdb

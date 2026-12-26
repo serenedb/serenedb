@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
 
 BoundLambdaExpression::BoundLambdaExpression(
@@ -38,7 +40,7 @@ bool BoundLambdaExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundLambdaExpression>();
+  auto& other = downCast<BoundLambdaExpression>(other_p);
   if (lambda_expr != other.lambda_expr &&
       !Expression::Equals(*lambda_expr, *other.lambda_expr)) {
     return false;

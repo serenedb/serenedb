@@ -34,6 +34,7 @@
 #include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
@@ -52,7 +53,7 @@ struct SequenceBindData final : FunctionData {
   }
   bool Equals(const FunctionData& other) const final {
     return sequence->header.oid ==
-           other.Cast<SequenceBindData>().sequence->header.oid;
+           downCast<SequenceBindData>(other).sequence->header.oid;
   }
 
   catalog::ObjectPtr sequence;
@@ -148,7 +149,7 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
   }
   auto& context = state.GetContext();
   const auto& view = context.View();
-  const auto& bound = bind_data->Cast<SequenceBindData>().sequence;
+  const auto& bound = downCast<SequenceBindData>(*bind_data).sequence;
   const auto& now = view.Find(bound->header.oid);
   const auto& sequence = now ? *now : *bound;
   catalog::Check(view, catalog::RunRole(context, call.Scope().get()), sequence,
@@ -165,12 +166,13 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
 
 SequenceState* StateOf(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-  if (!state.expr.Cast<BoundFunctionExpression>().BindInfo()) {
+  if (!downCast<BoundFunctionExpression>(state.expr).BindInfo()) {
     ConstantVector::SetNull(result, count_t(args.size()));
     return nullptr;
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  return &ExecuteFunctionState::GetFunctionState(state)->Cast<SequenceState>();
+  return &downCast<SequenceState>(
+    *ExecuteFunctionState::GetFunctionState(state));
 }
 
 void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -238,7 +240,7 @@ void Serialize(Serializer& serializer, const optional_ptr<FunctionData> data,
                const BoundScalarFunction&) {
   serializer.WritePropertyWithDefault<catalog::Oid>(
     100, "sequence",
-    data ? data->Cast<SequenceBindData>().sequence->header.oid : 0);
+    data ? downCast<SequenceBindData>(*data).sequence->header.oid : 0);
 }
 
 std::unique_ptr<FunctionData> Deserialize(Deserializer& deserializer,

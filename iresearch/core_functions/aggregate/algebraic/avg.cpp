@@ -168,6 +168,85 @@ struct DiscreteAverageOperation
   }
 };
 
+struct TimestampAverageOperation
+  : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
+  static constexpr uint64_t INFINITE_COUNT =
+    std::numeric_limits<uint64_t>::max();
+  static constexpr uint64_t SAW_INFINITY = 1;
+  static constexpr uint64_t SAW_NEGATIVE_INFINITY = 2;
+
+  template<typename STATE>
+  [[gnu::noinline]] static void AddInfinities(STATE& state,
+                                              uint64_t infinities) {
+    if (state.count != INFINITE_COUNT) {
+      state.count = INFINITE_COUNT;
+      state.value = hugeint_t(0);
+    }
+    state.value.lower |= infinities;
+  }
+
+  template<typename STATE>
+  static bool TryAddInfinity(STATE& state, int64_t input) {
+    if (timestamp_t(input).IsFinite()) [[likely]] {
+      return false;
+    }
+    AddInfinities(state, input > 0 ? SAW_INFINITY : SAW_NEGATIVE_INFINITY);
+    return true;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput& unary_input) {
+    if (!TryAddInfinity(state, input) && state.count != INFINITE_COUNT) {
+      DiscreteAverageOperation::Operation<INPUT_TYPE, STATE, OP>(state, input,
+                                                                 unary_input);
+    }
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput& unary_input, idx_t count) {
+    if (!TryAddInfinity(state, input) && state.count != INFINITE_COUNT) {
+      DiscreteAverageOperation::ConstantOperation<INPUT_TYPE, STATE, OP>(
+        state, input, unary_input, count);
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    if (source.count == INFINITE_COUNT) {
+      AddInfinities(target, source.value.lower);
+    } else if (target.count != INFINITE_COUNT) {
+      target.Combine(source);
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    if (source.count == INFINITE_COUNT || target.count == INFINITE_COUNT) {
+      Combine<STATE, OP>(source, target, input);
+    } else {
+      RepeatedAverageState::Combine(source, target, input, count);
+    }
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.count != INFINITE_COUNT) {
+      DiscreteAverageOperation::Finalize<T, STATE>(state, target,
+                                                   finalize_data);
+    } else if (state.value == hugeint_t(SAW_INFINITY)) {
+      target = timestamp_t::infinity().value;
+    } else if (state.value == hugeint_t(SAW_NEGATIVE_INFINITY)) {
+      target = timestamp_t::ninfinity().value;
+    } else {
+      finalize_data.ReturnNull();
+    }
+  }
+};
+
 struct HugeintAverageOperation
   : public BaseSumOperation<AverageSetOperation, HugeintAdd> {
   template<typename STATE, typename OP>
@@ -375,14 +454,14 @@ AggregateFunctionSet AvgFun::GetFunctions() {
 
   auto timestamp_avg =
     AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      DiscreteAverageOperation>(
+                                      TimestampAverageOperation>(
       LogicalType::TIMESTAMP, LogicalType::TIMESTAMP);
   timestamp_avg.GetSignature().GetParameter(0).SetName("x");
   avg.AddFunction(timestamp_avg);
 
   auto timestamp_tz_avg =
     AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      DiscreteAverageOperation>(
+                                      TimestampAverageOperation>(
       LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ);
   timestamp_tz_avg.GetSignature().GetParameter(0).SetName("x");
   avg.AddFunction(timestamp_tz_avg);

@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ static ExpressionBinding GetChildColumnBinding(Expression& expr) {
   ExpressionBinding result;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = expr.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(expr);
       if (function.GetChildren().empty()) {
         result.expression = expr;
         result.expression_is_constant = true;
@@ -46,7 +47,7 @@ static ExpressionBinding GetChildColumnBinding(Expression& expr) {
     }
     case ExpressionClass::BOUND_COLUMN_REF: {
       result.expression = expr;
-      result.child_binding = expr.Cast<BoundColumnRefExpression>().Binding();
+      result.child_binding = downCast<BoundColumnRefExpression>(expr).Binding();
       return result;
     }
     case ExpressionClass::BOUND_LAMBDA:
@@ -146,7 +147,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
         continue;
       }
       auto column = child_columns.GetColumnStats(
-        group.Cast<BoundColumnRefExpression>().Binding());
+        downCast<BoundColumnRefExpression>(group).Binding());
       if (!column) {
         return {};
       }
@@ -173,7 +174,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
                                  DistinctCountSource::CARDINALITY);
     if (group.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
       auto child_column = child_columns.GetColumnStats(
-        group.Cast<BoundColumnRefExpression>().Binding());
+        downCast<BoundColumnRefExpression>(group).Binding());
       if (!child_column) {
         return {};
       }
@@ -233,12 +234,12 @@ static std::optional<DistinctCount> GetDistinctTargetCount(
   switch (target.GetExpressionClass()) {
     case ExpressionClass::BOUND_COLUMN_REF: {
       auto column = child_stats.GetColumnStats(
-        target.Cast<BoundColumnRefExpression>().Binding());
+        downCast<BoundColumnRefExpression>(target).Binding());
       return column ? std::optional<DistinctCount>(column->distinct_count)
                     : std::optional<DistinctCount>();
     }
     case ExpressionClass::BOUND_REF: {
-      auto index = target.Cast<BoundReferenceExpression>().Index();
+      auto index = downCast<BoundReferenceExpression>(target).Index();
       return index < child_stats.columns.size()
                ? std::optional<DistinctCount>(
                    child_stats.columns[index].distinct_count)

@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -104,13 +105,13 @@ class ExpressionIterator {
                                      F&& callback) {
     VisitExpressionClassMutable(expr, T::TYPE,
                                 [&](std::unique_ptr<Expression>& child) {
-                                  callback(child->Cast<T>(), child);
+                                  callback(downCast<T>(*child), child);
                                 });
   }
   template<typename T, typename F>
   static void VisitExpression(const Expression& expr, F&& callback) {
     VisitExpressionClass(expr, T::TYPE, [&](const Expression& child) {
-      callback(child.Cast<T>());
+      callback(downCast<T>(child));
     });
   }
   template<typename F>
@@ -126,7 +127,7 @@ class ExpressionIterator {
   template<typename T, typename F>
   static bool AnyExpression(const Expression& expr, F&& predicate) {
     return AnyExpressionClass(expr, T::TYPE, [&](const Expression& child) {
-      return predicate(child.Cast<T>());
+      return predicate(downCast<T>(child));
     });
   }
 
@@ -148,7 +149,7 @@ class ExpressionIterator {
     StackDepth::Check();
     switch (expr.GetExpressionClass()) {
       case ExpressionClass::BOUND_AGGREGATE: {
-        auto& aggr_expr = expr.Cast<BoundAggregateExpression>();
+        auto& aggr_expr = downCast<BoundAggregateExpression>(expr);
         for (auto& child : aggr_expr.GetChildrenMutable()) {
           if (callback(child)) {
             return true;
@@ -169,7 +170,7 @@ class ExpressionIterator {
         return false;
       }
       case ExpressionClass::BOUND_CASE: {
-        auto& case_expr = expr.Cast<BoundCaseExpression>();
+        auto& case_expr = downCast<BoundCaseExpression>(expr);
         for (auto& case_check : case_expr.CaseChecksMutable()) {
           if (callback(case_check.when_expr)) {
             return true;
@@ -182,19 +183,22 @@ class ExpressionIterator {
       }
       case ExpressionClass::BOUND_CONJUNCTION:
         return VisitAllUntil(
-          expr.Cast<BoundConjunctionExpression>().GetChildrenMutable(),
+          downCast<BoundConjunctionExpression>(expr).GetChildrenMutable(),
           callback);
       case ExpressionClass::BOUND_FUNCTION:
         return VisitAllUntil(
-          expr.Cast<BoundFunctionExpression>().GetChildrenMutable(), callback);
+          downCast<BoundFunctionExpression>(expr).GetChildrenMutable(),
+          callback);
       case ExpressionClass::BOUND_OPERATOR:
         return VisitAllUntil(
-          expr.Cast<BoundOperatorExpression>().GetChildrenMutable(), callback);
+          downCast<BoundOperatorExpression>(expr).GetChildrenMutable(),
+          callback);
       case ExpressionClass::BOUND_SUBQUERY:
         return VisitAllUntil(
-          expr.Cast<BoundSubqueryExpression>().GetChildrenMutable(), callback);
+          downCast<BoundSubqueryExpression>(expr).GetChildrenMutable(),
+          callback);
       case ExpressionClass::BOUND_WINDOW: {
-        auto& window_expr = expr.Cast<BoundWindowExpression>();
+        auto& window_expr = downCast<BoundWindowExpression>(expr);
         if (VisitAllUntil(window_expr.PartitionsMutable(), callback)) {
           return true;
         }
@@ -226,7 +230,7 @@ class ExpressionIterator {
         return false;
       }
       case ExpressionClass::BOUND_UNNEST:
-        return callback(expr.Cast<BoundUnnestExpression>().ChildMutable());
+        return callback(downCast<BoundUnnestExpression>(expr).ChildMutable());
       case ExpressionClass::BOUND_COLUMN_REF:
       // TODO: enumerate the lambda body here. That would give volatility,
       // CanThrow and Hash for free, but the body's BoundReferenceExpressions

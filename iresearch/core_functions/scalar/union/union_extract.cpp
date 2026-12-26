@@ -15,6 +15,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -32,15 +33,15 @@ struct UnionExtractBindData : public FunctionData {
     return std::make_unique<UnionExtractBindData>(Identifier(key), index, type);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<UnionExtractBindData>();
+    auto& other = downCast<UnionExtractBindData>(other_p);
     return key == other.key && index == other.index && type == other.type;
   }
 };
 
 void UnionExtractFunction(DataChunk& args, ExpressionState& state,
                           Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<UnionExtractBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<UnionExtractBindData>(*func_expr.BindInfo());
 
   // this should be guaranteed by the binder
   const auto& vec = args.data[0];

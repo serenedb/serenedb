@@ -12,6 +12,7 @@
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ bool ColumnDataRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<ColumnDataRef>();
+  auto& other = downCast<ColumnDataRef>(other_p);
   auto expected_types = collection->Types();
   auto other_expected_types = other.collection->Types();
   if (expected_types.size() != other_expected_types.size()) {

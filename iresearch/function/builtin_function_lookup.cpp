@@ -111,7 +111,7 @@ std::unique_ptr<BoundFunctionExpression> BindBuiltinScalarFunction(
   auto bound = BindBuiltinScalarExpression(context, name, std::move(children));
   SDB_ENSURE(bound->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION,
              "binding ", name, " gave no call");
-  return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
+  return downCast<BoundFunctionExpression>(std::move(bound));
 }
 
 std::unique_ptr<BoundAggregateExpression> BindBuiltinAggregate(

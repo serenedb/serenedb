@@ -18,6 +18,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -45,9 +46,8 @@ struct JSONExecutors {
   static void ExecutePath(DataChunk& args, ExpressionState& state,
                           Vector& result) {
     using T = typename JSONPathResult<OUTPUT>::T;
-    const auto& info = state.expr.Cast<BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<JSONReadFunctionData>();
+    const auto& info = downCast<JSONReadFunctionData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
     auto& matches = lstate.Matches<OUTPUT>();
     if (info.constant && info.tree.Wildcard()) {
@@ -101,9 +101,8 @@ struct JSONExecutors {
   static void ExecutePaths(DataChunk& args, ExpressionState& state,
                            Vector& result) {
     using T = typename JSONPathResult<OUTPUT>::T;
-    const auto& info = state.expr.Cast<BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<JSONReadManyFunctionData>();
+    const auto& info = downCast<JSONReadManyFunctionData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
     auto& matches = lstate.Matches<OUTPUT>();
     const idx_t num_paths = info.paths.size();

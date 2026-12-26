@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -93,9 +94,9 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  const auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& func = bindings[1].get().Cast<BoundFunctionExpression>();
-  const auto& constant = bindings[4].get().Cast<BoundConstantExpression>();
+  const auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
+  const auto& constant = downCast<BoundConstantExpression>(bindings[4].get());
   auto& children = func.GetChildrenMutable();
 
   if (constant.GetValue().IsNull()) {
@@ -107,7 +108,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
   auto& function_name = func.Function().GetName();
   if (function_name == "left") {
     D_ASSERT(children.size() == 2);
-    auto& count = children[1]->Cast<BoundConstantExpression>().GetValue();
+    auto& count = downCast<BoundConstantExpression>(*children[1]).GetValue();
     if (count.IsNull()) {
       return RewriteAsNull(comparison);
     }
@@ -120,7 +121,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
     }
   } else if (function_name == "substring" || function_name == "substr") {
     D_ASSERT(children.size() == 2 || children.size() == 3);
-    auto& start = children[1]->Cast<BoundConstantExpression>().GetValue();
+    auto& start = downCast<BoundConstantExpression>(*children[1]).GetValue();
     if (start.IsNull()) {
       return RewriteAsNull(comparison);
     }
@@ -134,7 +135,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
     if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       return nullptr;
     }
-    auto& length = children[2]->Cast<BoundConstantExpression>().GetValue();
+    auto& length = downCast<BoundConstantExpression>(*children[2]).GetValue();
     if (length.IsNull()) {
       return RewriteAsNull(comparison);
     }
@@ -151,7 +152,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
       return nullptr;
     }
 
-    auto& begin = children[1]->Cast<BoundConstantExpression>().GetValue();
+    auto& begin = downCast<BoundConstantExpression>(*children[1]).GetValue();
     if (begin.IsNull()) {
       return RewriteAsNull(comparison);
     }
@@ -163,7 +164,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
       }
     }
 
-    auto& end = children[2]->Cast<BoundConstantExpression>().GetValue();
+    auto& end = downCast<BoundConstantExpression>(*children[2]).GetValue();
     if (end.IsNull()) {
       return RewriteAsNull(comparison);
     }
@@ -206,9 +207,9 @@ std::unique_ptr<Expression> InstrPrefixRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& func = bindings[1].get().Cast<BoundFunctionExpression>();
-  auto& needle = bindings[3].get().Cast<BoundConstantExpression>();
-  auto& position = bindings[4].get().Cast<BoundConstantExpression>();
+  auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
+  auto& needle = downCast<BoundConstantExpression>(bindings[3].get());
+  auto& position = downCast<BoundConstantExpression>(bindings[4].get());
 
   // If requested position is 1, rewrite as prefix comparison.
   if (position.GetValue().IsNull() ||

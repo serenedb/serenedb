@@ -25,6 +25,7 @@
 #include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -108,10 +109,10 @@ class WindowValueLocalState : public WindowExecutorLocalState {
 void WindowValueLocalState::Sinker(ExecutionContext& context,
                                    DataChunk& sink_chunk, DataChunk& coll_chunk,
                                    idx_t input_idx, OperatorSinkInput& sink) {
-  auto& lvstate = sink.local_state.Cast<WindowValueLocalState>();
+  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
   auto& local_value = lvstate.local_value;
   if (local_value) {
-    const auto& gvstate = sink.global_state.Cast<WindowValueGlobalState>();
+    const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
     idx_t filtered = 0;
     optional_ptr<SelectionVector> filter_sel;
 
@@ -130,7 +131,7 @@ void WindowValueLocalState::Sinker(ExecutionContext& context,
       filter_sel = &sort_nulls;
     }
 
-    auto& value_state = local_value->Cast<WindowIndexTreeLocalState>();
+    auto& value_state = downCast<WindowIndexTreeLocalState>(*local_value);
     value_state.Sink(context, sink_chunk, input_idx, filter_sel, filtered,
                      sink.interrupt_state);
   }
@@ -139,18 +140,18 @@ void WindowValueLocalState::Sinker(ExecutionContext& context,
 void WindowValueLocalState::Finalizer(ExecutionContext& context,
                                       CollectionPtr collection,
                                       OperatorSinkInput& sink) {
-  auto& gvstate = sink.global_state.Cast<WindowValueGlobalState>();
+  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
   auto& executor = gvstate.executor;
   const auto& value_idx = gvstate.value_idx;
 
-  auto& lvstate = sink.local_state.Cast<WindowValueLocalState>();
+  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
   if (value_idx != DConstants::INVALID_INDEX && executor.wexpr.IgnoreNulls()) {
     lvstate.ignore_nulls = &collection->validities[value_idx];
   }
 
   auto& local_value = lvstate.local_value;
   if (local_value) {
-    auto& value_state = local_value->Cast<WindowIndexTreeLocalState>();
+    auto& value_state = downCast<WindowIndexTreeLocalState>(*local_value);
     value_state.Finalize(context, sink.interrupt_state);
     value_state.index_tree.Build(context.client);
   }
@@ -284,7 +285,7 @@ std::unique_ptr<GlobalSinkState> WindowValueExecutor::GetGlobal(
 
 std::unique_ptr<LocalSinkState> WindowValueExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
-  const auto& gvstate = gstate.Cast<WindowValueGlobalState>();
+  const auto& gvstate = downCast<WindowValueGlobalState>(gstate);
   return std::make_unique<WindowValueLocalState>(context, gvstate);
 }
 
@@ -392,12 +393,13 @@ void WindowLeadLagLocalState::Sinker(ExecutionContext& context,
   WindowValueLocalState::Sinker(context, sink_chunk, coll_chunk, input_idx,
                                 sink);
 
-  auto& local_row = sink.local_state.Cast<WindowLeadLagLocalState>().local_row;
+  auto& local_row =
+    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
   if (local_row) {
     idx_t filtered = 0;
     optional_ptr<SelectionVector> filter_sel;
 
-    auto& row_state = local_row->Cast<WindowMergeSortTreeLocalState>();
+    auto& row_state = downCast<WindowMergeSortTreeLocalState>(*local_row);
     row_state.Sink(context, sink_chunk, input_idx, filter_sel, filtered,
                    sink.interrupt_state);
   }
@@ -408,9 +410,10 @@ void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
                                         OperatorSinkInput& sink) {
   WindowValueLocalState::Finalizer(context, collection, sink);
 
-  auto& local_row = sink.local_state.Cast<WindowLeadLagLocalState>().local_row;
+  auto& local_row =
+    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
   if (local_row) {
-    auto& row_state = local_row->Cast<WindowMergeSortTreeLocalState>();
+    auto& row_state = downCast<WindowMergeSortTreeLocalState>(*local_row);
     row_state.Finalize(context, sink.interrupt_state);
     row_state.window_tree.Build(context.client);
   }
@@ -646,8 +649,8 @@ struct WindowLeadLagExecutor : public WindowValueExecutor {
   static void StreamData(ExecutionContext& context, DataChunk& input,
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
-    state.Cast<WindowLeadLagStreamingState>().Execute(context, input, delayed,
-                                                      delayed_capacity, result);
+    downCast<WindowLeadLagStreamingState>(state).Execute(
+      context, input, delayed, delayed_capacity, result);
   }
 };
 
@@ -731,7 +734,7 @@ std::unique_ptr<GlobalSinkState> WindowLeadLagExecutor::GetGlobal(
 
 std::unique_ptr<LocalSinkState> WindowLeadLagExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
-  const auto& glstate = gstate.Cast<WindowLeadLagGlobalState>();
+  const auto& glstate = downCast<WindowLeadLagGlobalState>(gstate);
   return std::make_unique<WindowLeadLagLocalState>(context, glstate);
 }
 
@@ -739,8 +742,8 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
                                     DataChunk& eval_chunk, DataChunk& bounds,
                                     Vector& result, idx_t row_idx,
                                     OperatorSinkInput& sink) {
-  auto& glstate = sink.global_state.Cast<WindowLeadLagGlobalState>();
-  auto& llstate = sink.local_state.Cast<WindowLeadLagLocalState>();
+  auto& glstate = downCast<WindowLeadLagGlobalState>(sink.global_state);
+  auto& llstate = downCast<WindowLeadLagLocalState>(sink.local_state);
   const auto count = bounds.size();
   auto& cursor = *llstate.cursor;
   auto& rows = llstate.rows;
@@ -961,7 +964,7 @@ void WindowFirstValueExecutor::StreamData(ExecutionContext& context,
                                           idx_t delayed_capacity,
                                           Vector& result,
                                           WindowExecutorStreamingState& state) {
-  auto& sstate = state.Cast<WindowValueStreamingState>();
+  auto& sstate = downCast<WindowValueStreamingState>(state);
   auto& wexpr = sstate.wexpr;
   const auto count = input.size();
 
@@ -1018,8 +1021,8 @@ void WindowFirstValueExecutor::GetData(ExecutionContext& context,
                                        DataChunk& eval_chunk, DataChunk& bounds,
                                        Vector& result, idx_t row_idx,
                                        OperatorSinkInput& sink) {
-  auto& gvstate = sink.global_state.Cast<WindowValueGlobalState>();
-  auto& lvstate = sink.local_state.Cast<WindowValueLocalState>();
+  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
   auto& cursor = *lvstate.cursor;
   const auto count = bounds.size();
   auto& frames = lvstate.frames;
@@ -1096,7 +1099,7 @@ void WindowLastValueExecutor::StreamData(ExecutionContext& context,
                                          idx_t delayed_capacity, Vector& result,
                                          WindowExecutorStreamingState& state) {
   // Evaluate the argument and copy the values
-  auto& sstate = state.Cast<WindowValueStreamingState>();
+  auto& sstate = downCast<WindowValueStreamingState>(state);
   auto& wexpr = sstate.wexpr;
   const auto count = input.size();
   auto& executor = sstate.eval;
@@ -1153,8 +1156,8 @@ void WindowLastValueExecutor::GetData(ExecutionContext& context,
                                       DataChunk& eval_chunk, DataChunk& bounds,
                                       Vector& result, idx_t row_idx,
                                       OperatorSinkInput& sink) {
-  auto& gvstate = sink.global_state.Cast<WindowValueGlobalState>();
-  auto& lvstate = sink.local_state.Cast<WindowValueLocalState>();
+  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
   auto& cursor = *lvstate.cursor;
   const auto count = bounds.size();
   auto& frames = lvstate.frames;
@@ -1283,8 +1286,8 @@ struct WindowNthValueExecutor : public WindowValueExecutor {
   static void StreamData(ExecutionContext& context, DataChunk& input,
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
-    state.Cast<WindowNthValueStreamingState>().StreamData(context, input,
-                                                          result);
+    downCast<WindowNthValueStreamingState>(state).StreamData(context, input,
+                                                             result);
   }
 };
 
@@ -1355,8 +1358,8 @@ void WindowNthValueExecutor::GetData(ExecutionContext& context,
                                      DataChunk& eval_chunk, DataChunk& bounds,
                                      Vector& result, idx_t row_idx,
                                      OperatorSinkInput& sink) {
-  auto& gvstate = sink.global_state.Cast<WindowValueGlobalState>();
-  auto& lvstate = sink.local_state.Cast<WindowValueLocalState>();
+  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
   auto& cursor = *lvstate.cursor;
   const auto count = bounds.size();
   auto& frames = lvstate.frames;
@@ -1829,8 +1832,8 @@ void WindowFillLocalState::Finalizer(ExecutionContext& context,
   WindowLeadLagLocalState::Finalizer(context, collection, sink);
 
   // Prepare to scan
-  auto& gfstate = sink.global_state.Cast<WindowFillGlobalState>();
-  auto& lfstate = sink.local_state.Cast<WindowFillLocalState>();
+  auto& gfstate = downCast<WindowFillGlobalState>(sink.global_state);
+  auto& lfstate = downCast<WindowFillLocalState>(sink.local_state);
   if (!lfstate.order_cursor && gfstate.order_idx != DConstants::INVALID_INDEX) {
     lfstate.order_cursor =
       std::make_unique<WindowCursor>(*collection, gfstate.order_idx);
@@ -1862,7 +1865,7 @@ std::unique_ptr<GlobalSinkState> WindowFillExecutor::GetGlobal(
 
 std::unique_ptr<LocalSinkState> WindowFillExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
-  const auto& gfstate = gstate.Cast<WindowFillGlobalState>();
+  const auto& gfstate = downCast<WindowFillGlobalState>(gstate);
   return std::make_unique<WindowFillLocalState>(context, gfstate);
 }
 
@@ -1870,7 +1873,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
                                  DataChunk& eval_chunk, DataChunk& bounds,
                                  Vector& result, idx_t row_idx,
                                  OperatorSinkInput& sink) {
-  auto& lfstate = sink.local_state.Cast<WindowFillLocalState>();
+  auto& lfstate = downCast<WindowFillLocalState>(sink.local_state);
   const auto count = bounds.size();
   auto& cursor = *lfstate.cursor;
   auto& order_cursor = *lfstate.order_cursor;
@@ -1885,7 +1888,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
   }
 
   // Missing values - linear interpolation
-  auto& gfstate = sink.global_state.Cast<WindowFillGlobalState>();
+  auto& gfstate = downCast<WindowFillGlobalState>(sink.global_state);
   auto partition_begin =
     FlatVector::GetData<const idx_t>(bounds.data[PARTITION_BEGIN]);
   auto partition_end =

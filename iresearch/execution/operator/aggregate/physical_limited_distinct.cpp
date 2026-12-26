@@ -18,6 +18,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ static std::vector<LogicalType> GetPayloadTypes(
   const std::vector<std::unique_ptr<Expression>>& aggregates) {
   std::vector<LogicalType> payload_types;
   for (auto& aggr_expr : aggregates) {
-    auto& aggr = aggr_expr->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggr_expr);
     for (auto& child : aggr.GetChildren()) {
       payload_types.push_back(child->GetReturnType());
     }
@@ -37,7 +38,7 @@ static std::vector<AggregateObject> GetAggregateObjects(
   const std::vector<std::unique_ptr<Expression>>& aggregates) {
   std::vector<BoundAggregateExpression*> aggregate_ptrs;
   for (auto& aggr : aggregates) {
-    aggregate_ptrs.push_back(&aggr->Cast<BoundAggregateExpression>());
+    aggregate_ptrs.push_back(&downCast<BoundAggregateExpression>(*aggr));
   }
   return AggregateObject::CreateAggregateObjects(aggregate_ptrs);
 }
@@ -94,7 +95,7 @@ struct LimitedDistinctLocalSinkState : public LocalSinkState {
 
     // Build payload executor for aggregate children
     for (auto& aggr_expr : op.aggregates) {
-      auto& aggr = aggr_expr->Cast<BoundAggregateExpression>();
+      auto& aggr = downCast<BoundAggregateExpression>(*aggr_expr);
       for (auto& child : aggr.GetChildren()) {
         payload_executor.AddExpression(*child);
       }
@@ -125,8 +126,8 @@ std::unique_ptr<LocalSinkState> PhysicalLimitedDistinct::GetLocalSinkState(
 SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
                                              DataChunk& chunk,
                                              OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
+  auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<LimitedDistinctLocalSinkState>(input.local_state);
 
   if (limit == 0) {
     return SinkResultType::FINISHED;
@@ -164,8 +165,8 @@ SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalLimitedDistinct::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<LimitedDistinctGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<LimitedDistinctLocalSinkState>();
+  auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<LimitedDistinctLocalSinkState>(input.local_state);
 
   if (lstate.ht->Count() > 0) {
     absl::MutexLock guard(gstate.combine_lock);
@@ -188,13 +189,13 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
                                    ClientContext& context)
     : initialized(false),
       total_rows(
-        op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht->Count()),
+        downCast<LimitedDistinctGlobalSinkState>(*op.sink_state).ht->Count()),
       rows_scanned(0) {
     group_chunk.Initialize(Allocator::Get(context), op.group_types);
 
     std::vector<LogicalType> payload_types;
     for (auto& aggr_expr : op.aggregates) {
-      auto& aggr = aggr_expr->Cast<BoundAggregateExpression>();
+      auto& aggr = downCast<BoundAggregateExpression>(*aggr_expr);
       payload_types.push_back(aggr.GetReturnType());
     }
     if (!payload_types.empty()) {
@@ -217,7 +218,7 @@ PhysicalLimitedDistinct::GetGlobalSourceState(ClientContext& context) const {
 
 ProgressData PhysicalLimitedDistinct::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<LimitedDistinctGlobalSourceState>();
+  auto& state = downCast<LimitedDistinctGlobalSourceState>(gstate);
   ProgressData progress;
   progress.total = double(std::max<idx_t>(state.total_rows, 1));
   progress.done =
@@ -229,7 +230,7 @@ ProgressData PhysicalLimitedDistinct::GetProgress(
 
 void PhysicalLimitedDistinct::SourceFinished(ClientContext& context,
                                              GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<LimitedDistinctGlobalSourceState>();
+  auto& state = downCast<LimitedDistinctGlobalSourceState>(gstate);
   state.rows_scanned.store(state.total_rows, std::memory_order_relaxed);
 }
 
@@ -241,9 +242,9 @@ std::unique_ptr<LocalSourceState> PhysicalLimitedDistinct::GetLocalSourceState(
 SourceResultType PhysicalLimitedDistinct::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate_sink = sink_state->Cast<LimitedDistinctGlobalSinkState>();
+  auto& gstate_sink = downCast<LimitedDistinctGlobalSinkState>(*sink_state);
   auto& gstate_source =
-    input.global_state.Cast<LimitedDistinctGlobalSourceState>();
+    downCast<LimitedDistinctGlobalSourceState>(input.global_state);
 
   if (!gstate_source.initialized) {
     gstate_sink.ht->InitializeScan(gstate_source.scan_state);

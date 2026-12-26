@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -62,7 +63,7 @@ void LogicalRecursiveCTE::ResolveTypes() {
   for (auto& key_target : key_targets) {
     D_ASSERT(key_target->GetExpressionType() ==
              ExpressionType::BOUND_COLUMN_REF);
-    auto& bound_ref = key_target->Cast<BoundColumnRefExpression>();
+    auto& bound_ref = downCast<BoundColumnRefExpression>(*key_target);
     key_idx.insert(bound_ref.Binding().column_index);
   }
 

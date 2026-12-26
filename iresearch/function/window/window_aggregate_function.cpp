@@ -25,6 +25,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -153,9 +154,9 @@ class WindowAggregateExecutorLocalState : public WindowExecutorLocalState {
                                     const GlobalSinkState& gstate,
                                     const WindowAggregator& aggregator)
     : WindowExecutorLocalState(
-        context, gstate.Cast<WindowAggregateExecutorGlobalState>()),
+        context, downCast<WindowAggregateExecutorGlobalState>(gstate)),
       filter_executor(context.client) {
-    auto& gastate = gstate.Cast<WindowAggregateExecutorGlobalState>();
+    auto& gastate = downCast<WindowAggregateExecutorGlobalState>(gstate);
     aggregator_state = aggregator.GetLocalState(context, *gastate.gsink);
 
     // evaluate the FILTER clause and stuff it into a large mask for compactness
@@ -186,8 +187,9 @@ void WindowAggregateExecutor::Sink(ExecutionContext& context,
                                    DataChunk& sink_chunk, DataChunk& coll_chunk,
                                    const idx_t input_idx,
                                    OperatorSinkInput& sink) const {
-  auto& gastate = sink.global_state.Cast<WindowAggregateExecutorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowAggregateExecutorLocalState>();
+  auto& gastate =
+    downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
+  auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   auto& filter_sel = lastate.filter_sel;
   auto& filter_executor = lastate.filter_executor;
 
@@ -279,7 +281,8 @@ void WindowAggregateExecutor::Finalize(ExecutionContext& context,
                                        OperatorSinkInput& sink) const {
   WindowExecutor::Finalize(context, collection, sink);
 
-  auto& gastate = sink.global_state.Cast<WindowAggregateExecutorGlobalState>();
+  auto& gastate =
+    downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
   auto& gsink = gastate.gsink;
   D_ASSERT(aggregator);
 
@@ -298,7 +301,7 @@ void WindowAggregateExecutor::Finalize(ExecutionContext& context,
   base = wexpr.ExprStats().empty() ? nullptr : wexpr.ExprStats()[1].get();
   ApplyWindowStats(wexpr.WindowEnd(), stats[1], base, false);
 
-  auto& lastate = sink.local_state.Cast<WindowAggregateExecutorLocalState>();
+  auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   OperatorSinkInput asink{*gsink, *lastate.aggregator_state,
                           sink.interrupt_state};
   aggregator->Finalize(context, collection, stats, asink);
@@ -309,8 +312,9 @@ void WindowAggregateExecutor::EvaluateInternal(ExecutionContext& context,
                                                DataChunk& bounds,
                                                Vector& result, idx_t row_idx,
                                                OperatorSinkInput& sink) const {
-  auto& gastate = sink.global_state.Cast<WindowAggregateExecutorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowAggregateExecutorLocalState>();
+  auto& gastate =
+    downCast<WindowAggregateExecutorGlobalState>(sink.global_state);
+  auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   auto& gsink = gastate.gsink;
   D_ASSERT(aggregator);
 

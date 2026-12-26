@@ -16,6 +16,7 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -63,7 +64,7 @@ bool MergeQueryNode::Equals(const QueryNode* other_p) const {
   if (!QueryNode::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p->Cast<MergeQueryNode>();
+  auto& other = downCast<MergeQueryNode>(*other_p);
   if (!TableRef::Equals(target, other.target)) {
     return false;
   }

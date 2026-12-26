@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,7 +43,7 @@ struct ListSliceBindData : public FunctionData {
 };
 
 bool ListSliceBindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<ListSliceBindData>();
+  auto& other = downCast<ListSliceBindData>(other_p);
   return return_type == other.return_type &&
          begin_is_empty == other.begin_is_empty &&
          end_is_empty == other.end_is_empty;
@@ -317,8 +318,8 @@ void ArraySliceFunction(DataChunk& args, ExpressionState& state,
     step_vector = &args.data[3];
   }
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ListSliceBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ListSliceBindData>(*func_expr.BindInfo());
   auto begin_is_empty = info.begin_is_empty;
   auto end_is_empty = info.end_is_empty;
   switch (result.GetType().id()) {
@@ -354,14 +355,14 @@ bool CheckIfParamIsEmpty(std::unique_ptr<duckdb::Expression>& param) {
     return false;
   }
   if (param->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& function = param->Cast<BoundFunctionExpression>();
+    auto& function = downCast<BoundFunctionExpression>(*param);
     if (function.Function().GetName() == "list_value" &&
         function.GetChildren().empty()) {
       return true;
     }
   }
   if (param->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    auto& value = param->Cast<BoundConstantExpression>().GetValue();
+    auto& value = downCast<BoundConstantExpression>(*param).GetValue();
     if (!value.IsNull() && ListValue::GetChildren(value).empty()) {
       return true;
     }
@@ -443,7 +444,7 @@ bool TryGetConstantSliceIndex(const Expression& expression, int64_t& result) {
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& value = expression.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(expression).GetValue();
   if (value.IsNull()) {
     return false;
   }
@@ -460,7 +461,7 @@ std::unique_ptr<BaseStatistics> ArraySlicePropagateStats(
     return nullptr;
   }
 
-  auto& bind_data = input.bind_data->Cast<ListSliceBindData>();
+  auto& bind_data = downCast<ListSliceBindData>(*input.bind_data);
   int64_t begin = 0;
   if (!bind_data.begin_is_empty &&
       (!TryGetConstantSliceIndex(*children[1], begin) || begin < 0)) {
@@ -488,19 +489,19 @@ std::unique_ptr<ParsedExpression> ArraySliceUnbind(FunctionUnbindInput& input) {
       !input.expression.BindInfo()) {
     return nullptr;
   }
-  auto& data = input.expression.BindInfo()->Cast<ListSliceBindData>();
+  auto& data = downCast<ListSliceBindData>(*input.expression.BindInfo());
   for (idx_t i = 1; i < 3; i++) {
     auto& child = *input.expression.GetChildren()[i];
     if (child.GetReturnType().id() != LogicalTypeId::LIST) {
       continue;
     }
     if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      auto& value = child.Cast<BoundConstantExpression>().GetValue();
+      auto& value = downCast<BoundConstantExpression>(child).GetValue();
       if (!value.IsNull() && ListValue::GetChildren(value).empty()) {
         continue;
       }
     } else if (child.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-      auto& function = child.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(child);
       auto& definition = function.Function().GetDefinition();
       if (definition && definition->GetName() == "list_value" &&
           function.GetChildren().empty()) {

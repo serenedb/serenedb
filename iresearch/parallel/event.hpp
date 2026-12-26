@@ -58,17 +58,6 @@ class Event : public std::enable_shared_from_this<Event> {
 
   ClientContext& GetClientContext();
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
  protected:
   Executor& executor;
   //! The current threads working on the event

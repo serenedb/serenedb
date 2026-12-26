@@ -1226,7 +1226,7 @@ std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(
     default:
       throw InternalException("Unsupported ParquetMetadataOperatorType");
   }
-  return downCast<ParquetMetadataLocalState>(std::move(res));
+  return res;
 }
 
 void ParquetMetaDataOperator::Function(ClientContext& context,

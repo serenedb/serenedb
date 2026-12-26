@@ -12,14 +12,23 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+
+#include <algorithm>
 #include <limits>
+#include <optional>
+#include <ranges>
+#include <string_view>
+#include <utility>
 
 namespace duckdb {
 
 namespace {
-constexpr idx_t MAX_EXACT_FRACTION_DIGITS = 15;
 constexpr idx_t MICROSECOND_DIGITS = 6;
 
 void AssignFieldOverflowErrorOrThrow(std::string_view input, std::string *error_message) {
@@ -44,7 +53,7 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 		AssignFieldOverflowErrorOrThrow(input, error_message);
 		return false;
 	}
-	if (std::fabs(fraction) > 1e-10) {
+	if (fraction != 0) {
 		const double scaled = fraction * static_cast<double>(multiplier);
 		if constexpr (std::is_same_v<T, int64_t>) {
 			addition = static_cast<int64_t>(scaled);
@@ -139,7 +148,7 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 		break;
 	}
 	case DatePartSpecifier::MICROSECONDS:
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, 1, error_message)) {
+		if (!IntervalTryAddition<int64_t>(input, result.micros, number, 1, error_message, fraction)) {
 			return false;
 		}
 		break;
@@ -175,354 +184,366 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 	return true;
 }
 
-bool Interval::FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict) {
-	const std::string_view input(str, len);
-	idx_t pos = 0;
-	idx_t start_pos;
-	bool negative;
-	bool found_any = false;
-	int64_t number;
-	double fraction;
-	DatePartSpecifier specifier;
-	std::string_view specifier_str;
+namespace {
 
-	result.days = 0;
-	result.micros = 0;
-	result.months = 0;
+using IntervalFields = absl::InlinedVector<std::string_view, 8>;
 
-	if (len == 0) {
+idx_t CountDigits(std::string_view text) {
+	return NumericCast<idx_t>(std::ranges::find_if_not(text, absl::ascii_isdigit) - text.begin());
+}
+
+std::string_view TakeFirst(std::string_view &text, idx_t size) {
+	const auto first = text.substr(0, size);
+	text.remove_prefix(size);
+	return first;
+}
+
+bool TakeSign(std::string_view &text) {
+	if (text.empty() || (text[0] != '-' && text[0] != '+')) {
 		return false;
 	}
+	return TakeFirst(text, 1) == "-";
+}
 
-	switch (str[pos]) {
-	case '@':
-		pos++;
-		goto standard_interval;
-	case 'P':
-	case 'p':
-		pos++;
-		goto posix_interval;
-	default:
-		goto standard_interval;
+double ParseFraction(std::string_view digits) {
+	return Cast::Operation<string_t, double>(absl::StrCat(".", digits));
+}
+
+bool ParseWhole(std::string_view input, std::string_view digits, int64_t &whole, std::string *error_message) {
+	whole = 0;
+	if (digits.empty() || absl::SimpleAtoi(digits, &whole)) {
+		return true;
 	}
-standard_interval:
-	// start parsing a standard interval (e.g. 2 years 3 months...)
-	for (; pos < len; pos++) {
-		char c = str[pos];
-		if (c == ' ' || c == '\t' || c == '\n') {
-			// skip spaces
+	AssignFieldOverflowErrorOrThrow(input, error_message);
+	return false;
+}
+
+bool SplitInterval(std::string_view text, IntervalFields &fields) {
+	while (!text.empty()) {
+		const char first = text[0];
+		idx_t size = 1;
+		if (absl::ascii_isalpha(first)) {
+			while (size < text.size() && absl::ascii_isalpha(text[size])) {
+				size++;
+			}
+		} else if (absl::ascii_isdigit(first) || absl::StrContains(".+-", first)) {
+			while ((first == '+' || first == '-') && size < text.size() && absl::ascii_isspace(text[size])) {
+				size++;
+			}
+			while (size < text.size() && (absl::ascii_isdigit(text[size]) || absl::StrContains(".:-", text[size]))) {
+				size++;
+			}
+		} else if (absl::ascii_isspace(first) || absl::ascii_ispunct(first)) {
+			text.remove_prefix(1);
 			continue;
-		} else if (c >= '0' && c <= '9') {
-			// start parsing a positive number
-			negative = false;
-			goto interval_parse_number;
-		} else if (c == '-' || c == '+') {
-			negative = c == '-';
-			pos++;
-			goto interval_parse_number;
-		} else if (c == 'a' || c == 'A') {
-			// parse the word "ago" as the final specifier
-			goto interval_parse_ago;
 		} else {
-			// unrecognized character, expected a number or end of string
 			return false;
 		}
+		fields.push_back(TakeFirst(text, size));
 	}
-	goto end_of_string;
-interval_parse_number:
-	start_pos = pos;
-	for (; pos < len; pos++) {
-		char c = str[pos];
-		if (c >= '0' && c <= '9') {
-			// the number continues
-			continue;
-		} else if (c == ':') {
-			// colon: we are parsing a time
-			goto interval_parse_time;
-		} else {
-			break;
-		}
+	return true;
+}
+
+bool AddIntervalTime(std::string_view input, std::string_view field, interval_t &result, std::string *error_message) {
+	const bool negative = TakeSign(field);
+	dtime_t time;
+	idx_t pos;
+	return Time::TryConvertInterval(field.data(), field.size(), pos, time) && pos == field.size() &&
+	       IntervalTryAddition<int64_t>(input, result.micros, negative ? -time.value : time.value, 1, error_message);
+}
+
+bool AddIntervalNumber(std::string_view input, std::string_view field, std::optional<DatePartSpecifier> unit,
+                       std::string_view name, interval_t &result, std::string *error_message) {
+	const bool negative = TakeSign(field);
+	field = absl::StripLeadingAsciiWhitespace(field);
+	const auto digits = TakeFirst(field, CountDigits(field));
+	int64_t whole;
+	if (!ParseWhole(input, digits, whole, error_message)) {
+		return false;
 	}
-	{
-		if (pos == start_pos) {
+	double fraction = 0;
+	if (!digits.empty() && absl::ConsumePrefix(&field, "-")) {
+		int64_t months;
+		if (!absl::SimpleAtoi(TakeFirst(field, CountDigits(field)), &months) || months >= Interval::MONTHS_PER_YEAR) {
 			return false;
 		}
-		string_t nr_string(str + start_pos, UnsafeNumericCast<uint32_t>(pos - start_pos));
-		if (!TryCast::Operation<string_t, int64_t>(nr_string, number)) {
+		unit = DatePartSpecifier::MONTH;
+		if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(whole, Interval::MONTHS_PER_YEAR, whole) ||
+		    !TryAddOperator::Operation<int64_t, int64_t, int64_t>(whole, months, whole)) {
 			AssignFieldOverflowErrorOrThrow(input, error_message);
 			return false;
 		}
-		fraction = 0;
-		if (pos < len && str[pos] == '.') {
-			idx_t frac_start = 0;
-			for (++pos; pos < len && absl::ascii_isdigit(str[pos]); ++pos) {
-				if (frac_start == 0) {
-					frac_start = pos;
-				}
-			}
-			if (frac_start != 0) {
-				string_t frac_string(str + frac_start - 1, UnsafeNumericCast<uint32_t>(pos - frac_start + 1));
-				fraction = Cast::Operation<string_t, double>(frac_string);
-			}
+	} else if (absl::ConsumePrefix(&field, ".")) {
+		const auto fraction_digits = TakeFirst(field, CountDigits(field));
+		if (!fraction_digits.empty()) {
+			fraction = ParseFraction(fraction_digits);
+		} else if (digits.empty()) {
+			return false;
 		}
-		if (negative) {
-			number = -number;
-			fraction = -fraction;
-		}
-		goto interval_parse_identifier;
-	}
-interval_parse_time : {
-	// parse the remainder of the time as a Time type
-	dtime_t time;
-	idx_t pos;
-	if (!Time::TryConvertInterval(str + start_pos, len - start_pos, pos, time)) {
+	} else if (digits.empty()) {
 		return false;
 	}
-	if (!IntervalTryAddition<int64_t>(input, result.micros, negative ? -time.value : time.value, 1, error_message)) {
-		return false;
-	}
-	found_any = true;
-	goto end_of_string;
+	return field.empty() && unit &&
+	       AddIntervalPart(input, result, *unit, name, negative ? -whole : whole, negative ? -fraction : fraction,
+	                       error_message);
 }
-interval_parse_identifier:
-	for (; pos < len; pos++) {
-		char c = str[pos];
-		if (c == ' ' || c == '\t' || c == '\n') {
-			// skip spaces at the start
-			continue;
-		} else {
-			break;
-		}
-	}
-	// now parse the identifier
-	start_pos = pos;
-	for (; pos < len; pos++) {
-		char c = str[pos];
-		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-			// keep parsing the string
-			continue;
-		} else {
-			break;
-		}
-	}
-	specifier_str = std::string_view(str + start_pos, pos - start_pos);
 
-	// Special case SS[.FFFFFF] - implied SECONDS/MICROSECONDS
-	if (specifier_str.empty() && !found_any) {
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, MICROS_PER_SEC, error_message) ||
-		    !IntervalTryAddition<int64_t>(input, result.micros, 0, MICROS_PER_SEC, error_message, fraction)) {
-			return false;
-		}
-		found_any = true;
-		// parse any trailing whitespace
-		for (; pos < len; pos++) {
-			char c = str[pos];
-			if (c == ' ' || c == '\t' || c == '\n') {
-				continue;
-			} else {
-				return false;
-			}
-		}
-		goto end_of_string;
-	}
-
-	if (!TryGetDatePartSpecifier(specifier_str, specifier)) {
-		HandleCastError::AssignError(absl::StrCat("extract specifier \"", specifier_str, "\" not recognized"),
-		                             error_message);
-		return false;
-	}
-	if (!AddIntervalPart(input, result, specifier, specifier_str, number, fraction, error_message)) {
-		return false;
-	}
-	found_any = true;
-	goto standard_interval;
-interval_parse_ago:
-	D_ASSERT(str[pos] == 'a' || str[pos] == 'A');
-	// parse the "ago" string at the end of the interval
-	if (len - pos < 3) {
-		return false;
-	}
-	pos++;
-	if (!(str[pos] == 'g' || str[pos] == 'G')) {
-		return false;
-	}
-	pos++;
-	if (!(str[pos] == 'o' || str[pos] == 'O')) {
-		return false;
-	}
-	pos++;
-	// parse any trailing whitespace
-	for (; pos < len; pos++) {
-		char c = str[pos];
-		if (c == ' ' || c == '\t' || c == '\n') {
-			continue;
-		} else {
-			return false;
-		}
-	}
-	// invert all the values
+bool NegateInterval(std::string_view input, interval_t &result, std::string *error_message) {
 	if (result.months == std::numeric_limits<int32_t>::min() || result.days == std::numeric_limits<int32_t>::min() ||
 	    result.micros == std::numeric_limits<int64_t>::min()) {
 		AssignFieldOverflowErrorOrThrow(input, error_message);
 		return false;
 	}
-
 	result.months = -result.months;
 	result.days = -result.days;
 	result.micros = -result.micros;
-	goto end_of_string;
-end_of_string:
-	if (!found_any) {
-		// end of string and no identifiers were found: cannot convert empty interval
+	return true;
+}
+
+bool ReadIntervalWords(std::string_view input, interval_t &result, std::string *error_message) {
+	IntervalFields fields;
+	if (!SplitInterval(input, fields)) {
 		return false;
 	}
-	return true;
-posix_interval:
-	// ISO 8601 duration: P[n]Y[n]M[n]W[n]D[T[n]H[n]M[n]S]
-	// M before T = months, M after T = minutes.
-	{
-		bool in_time_section = false;
-		bool parsed_any = false;
-		while (pos < len) {
-			char c = str[pos];
-			if (c == 'T' || c == 't') {
-				in_time_section = true;
-				pos++;
+	const bool ago = !fields.empty() && absl::EqualsIgnoreCase(fields.back(), "ago");
+	if (ago) {
+		fields.pop_back();
+	}
+	std::optional<DatePartSpecifier> unit = DatePartSpecifier::SECOND;
+	std::string_view name;
+	bool found = false;
+	bool found_seconds = false;
+	for (const auto field : std::views::reverse(fields)) {
+		if (absl::ascii_isalpha(field[0])) {
+			if (!name.empty()) {
+				return false;
+			}
+			name = field;
+			if (!TryGetDatePartSpecifier(name, unit.emplace())) {
+				HandleCastError::AssignError(absl::StrCat("extract specifier \"", name, "\" not recognized"),
+				                             error_message);
+				return false;
+			}
+			continue;
+		}
+		if (absl::StrContains(field, ':')) {
+			if (found_seconds || !AddIntervalTime(input, field, result, error_message)) {
+				return false;
+			}
+			unit = DatePartSpecifier::DAY;
+		} else {
+			if (!AddIntervalNumber(input, field, unit, name, result, error_message)) {
+				return false;
+			}
+			found_seconds = !found && name.empty();
+			unit = unit == DatePartSpecifier::HOUR ? std::optional(DatePartSpecifier::DAY) : std::nullopt;
+		}
+		name = {};
+		found = true;
+	}
+	return found && name.empty() && (!ago || NegateInterval(input, result, error_message));
+}
+
+struct IsoNumber {
+	int64_t whole = 0;
+	double fraction = 0;
+	int64_t exact_fraction = 0;
+	idx_t fraction_digits = 0;
+	idx_t whole_digits = 0;
+};
+
+class IsoIntervalReader {
+public:
+	IsoIntervalReader(std::string_view input_p, interval_t &result_p, std::string *error_message_p)
+	    : input(input_p), rest(input_p.substr(1)), result(result_p), error_message(error_message_p) {
+	}
+
+	bool Read() {
+		if (rest.empty()) {
+			return false;
+		}
+		bool in_time = false;
+		bool found = false;
+		while (!rest.empty()) {
+			if (Next() == 'T') {
+				rest.remove_prefix(1);
+				in_time = true;
+				found = false;
 				continue;
 			}
-			// parse a signed number (optionally with fractional part)
-			bool neg = false;
-			if (c == '-') {
-				neg = true;
-				pos++;
-			} else if (c == '+') {
-				pos++;
-			}
-			if (pos >= len || !absl::ascii_isdigit(str[pos])) {
+			IsoNumber number;
+			if (!Take(number)) {
 				return false;
 			}
-			int64_t num = 0;
-			while (pos < len && absl::ascii_isdigit(str[pos])) {
-				const int64_t digit = str[pos] - '0';
-				if (num > (std::numeric_limits<int64_t>::max() - digit) / 10) [[unlikely]] {
-					AssignFieldOverflowErrorOrThrow(input, error_message);
+			const auto designator = Next();
+			if (designator == '\0' || designator == 'T' || designator == '-' || designator == ':') {
+				if (found || !(in_time ? AddTime(number) : AddDate(number))) {
 					return false;
 				}
-				num = num * 10 + digit;
-				pos++;
+				continue;
 			}
-			int64_t digits = 0;
-			idx_t digit_count = 0;
-			if (pos < len && str[pos] == '.') {
-				const idx_t digits_start = ++pos;
-				for (; pos < len && absl::ascii_isdigit(str[pos]); ++pos) {
-					if (pos - digits_start < MAX_EXACT_FRACTION_DIGITS) {
-						digits = digits * 10 + (str[pos] - '0');
-					}
-				}
-				digit_count = pos - digits_start;
-			}
-			if (neg) {
-				num = -num;
-				digits = -digits;
-			}
-			if (pos >= len) {
+			rest.remove_prefix(1);
+			const auto part = PartOf(designator, in_time);
+			if (!part || !Add(*part, number)) {
 				return false;
 			}
-			DatePartSpecifier part;
-			bool added;
-			switch (str[pos++]) {
-			case 'Y':
-			case 'y':
-				part = DatePartSpecifier::YEAR;
-				added = !in_time_section &&
-				        IntervalTryAddition<int32_t>(input, result.months, num, Interval::MONTHS_PER_YEAR, error_message);
-				break;
-			case 'M':
-			case 'm':
-				if (in_time_section) {
-					part = DatePartSpecifier::MINUTE;
-					added = IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_MINUTE,
-					                                     error_message);
-				} else {
-					part = DatePartSpecifier::MONTH;
-					added = IntervalTryAddition<int32_t>(input, result.months, num, 1, error_message);
-				}
-				break;
-			case 'W':
-			case 'w':
-				part = DatePartSpecifier::WEEK;
-				added = !in_time_section &&
-				        IntervalTryAddition<int32_t>(input, result.days, num, Interval::DAYS_PER_WEEK, error_message);
-				break;
-			case 'D':
-			case 'd':
-				part = DatePartSpecifier::DAY;
-				added = !in_time_section && IntervalTryAddition<int32_t>(input, result.days, num, 1, error_message);
-				break;
-			case 'H':
-			case 'h':
-				part = DatePartSpecifier::HOUR;
-				added = in_time_section &&
-				        IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_HOUR, error_message);
-				break;
-			case 'S':
-			case 's':
-				part = DatePartSpecifier::SECOND;
-				added = in_time_section &&
-				        IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_SEC, error_message);
-				break;
-			default:
-				return false;
-			}
-			if (added && digit_count != 0) {
-				int64_t seconds_per_unit = 0;
-				switch (part) {
-				case DatePartSpecifier::DAY:
-					seconds_per_unit = Interval::SECS_PER_DAY;
-					break;
-				case DatePartSpecifier::HOUR:
-					seconds_per_unit = Interval::SECS_PER_HOUR;
-					break;
-				case DatePartSpecifier::MINUTE:
-					seconds_per_unit = Interval::SECS_PER_MINUTE;
-					break;
-				case DatePartSpecifier::SECOND:
-					seconds_per_unit = 1;
-					break;
-				default:
-					break;
-				}
-				if (seconds_per_unit != 0 && digit_count <= MICROSECOND_DIGITS) {
-					added = IntervalTryAddition<int64_t>(
-					    input, result.micros, digits * NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS - digit_count],
-					    seconds_per_unit, error_message);
-				} else {
-					double fraction;
-					if (digit_count <= MAX_EXACT_FRACTION_DIGITS) {
-						fraction = static_cast<double>(digits) / NumericHelper::DOUBLE_POWERS_OF_TEN[digit_count];
-					} else {
-						string_t frac_string(str + pos - digit_count - 2, UnsafeNumericCast<uint32_t>(digit_count + 1));
-						fraction = Cast::Operation<string_t, double>(frac_string);
-						if (neg) {
-							fraction = -fraction;
-						}
-					}
-					added = seconds_per_unit != 0
-					            ? IntervalTryAddition<int64_t>(input, result.micros, 0,
-					                                           seconds_per_unit * Interval::MICROS_PER_SEC, error_message,
-					                                           fraction)
-					            : AddIntervalPart(input, result, part, std::string_view(str + pos - 1, 1), 0, fraction,
-					                              error_message);
-				}
-			}
-			if (!added) {
-				return false;
-			}
-			parsed_any = true;
+			found = true;
 		}
-		return parsed_any;
+		return true;
 	}
+
+private:
+	char Next() const {
+		return rest.empty() ? '\0' : absl::ascii_toupper(rest[0]);
+	}
+
+	static std::optional<DatePartSpecifier> PartOf(char designator, bool in_time) {
+		switch (designator) {
+		case 'Y':
+			return in_time ? std::nullopt : std::optional(DatePartSpecifier::YEAR);
+		case 'M':
+			return in_time ? DatePartSpecifier::MINUTE : DatePartSpecifier::MONTH;
+		case 'W':
+			return in_time ? std::nullopt : std::optional(DatePartSpecifier::WEEK);
+		case 'D':
+			return in_time ? std::nullopt : std::optional(DatePartSpecifier::DAY);
+		case 'H':
+			return in_time ? std::optional(DatePartSpecifier::HOUR) : std::nullopt;
+		case 'S':
+			return in_time ? std::optional(DatePartSpecifier::SECOND) : std::nullopt;
+		default:
+			return std::nullopt;
+		}
+	}
+
+	static int64_t SecondsOf(DatePartSpecifier part) {
+		switch (part) {
+		case DatePartSpecifier::DAY:
+			return Interval::SECS_PER_DAY;
+		case DatePartSpecifier::HOUR:
+			return Interval::SECS_PER_HOUR;
+		case DatePartSpecifier::MINUTE:
+			return Interval::SECS_PER_MINUTE;
+		case DatePartSpecifier::SECOND:
+			return 1;
+		default:
+			return 0;
+		}
+	}
+
+	bool Take(IsoNumber &number) {
+		const auto text = rest;
+		const bool negative = TakeSign(rest);
+		const auto whole = TakeFirst(rest, CountDigits(rest));
+		const auto fraction =
+		    absl::ConsumePrefix(&rest, ".") ? TakeFirst(rest, CountDigits(rest)) : std::string_view();
+		if (whole.empty() && fraction.empty()) {
+			return false;
+		}
+		number.whole_digits = whole.size();
+		if (Next() == 'E') {
+			rest.remove_prefix(1);
+			TakeSign(rest);
+			TakeFirst(rest, CountDigits(rest));
+			return TakeScientific(text.substr(0, text.size() - rest.size()), number);
+		}
+		if (!ParseWhole(input, whole, number.whole, error_message)) {
+			return false;
+		}
+		if (!fraction.empty()) {
+			number.fraction = ParseFraction(fraction);
+			number.fraction_digits = fraction.size();
+			if (fraction.size() <= MICROSECOND_DIGITS && absl::SimpleAtoi(fraction, &number.exact_fraction)) {
+				number.exact_fraction *= NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS - fraction.size()];
+			}
+		}
+		if (negative) {
+			number.whole = -number.whole;
+			number.fraction = -number.fraction;
+			number.exact_fraction = -number.exact_fraction;
+		}
+		return true;
+	}
+
+	bool TakeScientific(std::string_view text, IsoNumber &number) {
+		double value;
+		if (!absl::SimpleAtod(text, &value)) {
+			return false;
+		}
+		if (!(std::fabs(value) <= MAX_SCIENTIFIC)) {
+			AssignFieldOverflowErrorOrThrow(input, error_message);
+			return false;
+		}
+		number.whole = static_cast<int64_t>(value);
+		number.fraction = value - static_cast<double>(number.whole);
+		number.fraction_digits = MICROSECOND_DIGITS + 1;
+		return true;
+	}
+
+	bool Add(DatePartSpecifier part, const IsoNumber &number) {
+		const auto seconds = number.fraction_digits <= MICROSECOND_DIGITS ? SecondsOf(part) : 0;
+		return AddIntervalPart(input, result, part, {}, number.whole, seconds == 0 ? number.fraction : 0,
+		                       error_message) &&
+		       IntervalTryAddition<int64_t>(input, result.micros, number.exact_fraction, seconds, error_message);
+	}
+
+	bool Add(DatePartSpecifier part, int64_t whole) {
+		return AddIntervalPart(input, result, part, {}, whole, 0, error_message);
+	}
+
+	bool AddParts(DatePartSpecifier first, DatePartSpecifier second, DatePartSpecifier third, const IsoNumber &number,
+	              std::string_view separator) {
+		if (!Add(first, number)) {
+			return false;
+		}
+		for (const auto part : {second, third}) {
+			IsoNumber next;
+			if (absl::ConsumePrefix(&rest, separator) && !(Take(next) && Add(part, next))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool AddDate(IsoNumber number) {
+		if (number.whole_digits == 8 && Next() != '-') {
+			const auto date = std::exchange(number.whole, number.whole % 100);
+			return Add(DatePartSpecifier::YEAR, date / 10000) && Add(DatePartSpecifier::MONTH, date / 100 % 100) &&
+			       Add(DatePartSpecifier::DAY, number);
+		}
+		return AddParts(DatePartSpecifier::YEAR, DatePartSpecifier::MONTH, DatePartSpecifier::DAY, number, "-") &&
+		       (rest.empty() || Next() == 'T');
+	}
+
+	bool AddTime(IsoNumber number) {
+		if (number.whole_digits == 6 && rest.empty()) {
+			const auto time = std::exchange(number.whole, number.whole % 100);
+			return Add(DatePartSpecifier::HOUR, time / 10000) && Add(DatePartSpecifier::MINUTE, time / 100 % 100) &&
+			       Add(DatePartSpecifier::SECOND, number);
+		}
+		return AddParts(DatePartSpecifier::HOUR, DatePartSpecifier::MINUTE, DatePartSpecifier::SECOND, number, ":") &&
+		       rest.empty();
+	}
+
+	static constexpr double MAX_SCIENTIFIC = 1e15;
+
+	const std::string_view input;
+	std::string_view rest;
+	interval_t &result;
+	std::string *error_message;
+};
+
+} // namespace
+
+bool Interval::FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict) {
+	const std::string_view input(str, len);
+	result.days = 0;
+	result.micros = 0;
+	result.months = 0;
+	if (input.starts_with('P') || input.starts_with('p')) {
+		return IsoIntervalReader(input, result, error_message).Read();
+	}
+	return ReadIntervalWords(input, result, error_message);
 }
 
 std::string Interval::ToString(const interval_t &interval) {

@@ -1,0 +1,90 @@
+# PostgreSQL's forms of an interval, words and numbers in any order.
+query
+SELECT text, text::interval::text AS value FROM (VALUES
+  ('.5 days'), ('- 1 day'), ('1 day; 2 hours'), ('1 day, 2 hours'), ('3 4 hours'), ('1 day 2'), ('1 day 2.5'), ('5 1:02'),
+  ('04:05:06 1 day'), ('1 day 04:05:06 ago'), ('04:05:06 ago'), ('1 mon -2 days +3:04'), ('@ 1 year 2 mons ago')
+) AS t(text) ORDER BY text COLLATE "C";
+----
+text	value
+- 1 day	-1 days
+.5 days	12:00:00
+04:05:06 1 day	1 day 04:05:06
+04:05:06 ago	-04:05:06
+1 day 04:05:06 ago	-1 days -04:05:06
+1 day 2	1 day 00:00:02
+1 day 2.5	1 day 00:00:02.5
+1 day, 2 hours	1 day 02:00:00
+1 day; 2 hours	1 day 02:00:00
+1 mon -2 days +3:04	1 mon -2 days +03:04:00
+3 4 hours	3 days 04:00:00
+5 1:02	5 days 01:02:00
+@ 1 year 2 mons ago	-1 years -2 mons
+
+
+# Years and months, days and a time.
+query
+SELECT text, text::interval::text AS value FROM (VALUES
+  ('1-2'), ('-1-2'), ('1 2:03:04'), ('-1-2 +3 -4:05:06'), ('2-3 days')
+) AS t(text) ORDER BY text COLLATE "C";
+----
+text	value
+-1-2	-1 years -2 mons
+-1-2 +3 -4:05:06	-1 years -2 mons +3 days -04:05:06
+1 2:03:04	1 day 02:03:04
+1-2	1 year 2 mons
+2-3 days	2 years 3 mons
+
+
+# ISO 8601 with designators, and its alternative format.
+query
+SELECT text, text::interval::text AS value FROM (VALUES
+  ('P.5D'), ('PT.5S'), ('P-.5D'), ('PT'), ('P1DT'), ('P1e1D'), ('PT1.5E-1S'), ('P.1Y0M3DT4H5M6S'), ('P1Y2M3W4DT5H6M7.000001S'),
+  ('P1'), ('P1-2'), ('P1-2-3'), ('PT1'), ('PT1:2'), ('PT1:2:3.5'), ('P1T2'), ('P0002-10-15T10:30:20'), ('P00021015T103020'), ('P00021015')
+) AS t(text) ORDER BY text COLLATE "C";
+----
+text	value
+P-.5D	-12:00:00
+P.1Y0M3DT4H5M6S	1 mon 3 days 04:05:06
+P.5D	12:00:00
+P0002-10-15T10:30:20	2 years 10 mons 15 days 10:30:20
+P00021015	2 years 10 mons 15 days
+P00021015T103020	2 years 10 mons 15 days 10:30:20
+P1	1 year
+P1-2	1 year 2 mons
+P1-2-3	1 year 2 mons 3 days
+P1DT	1 day
+P1T2	1 year 02:00:00
+P1Y2M3W4DT5H6M7.000001S	1 year 2 mons 25 days 05:06:07.000001
+P1e1D	10 days
+PT	00:00:00
+PT.5S	00:00:00.5
+PT1	01:00:00
+PT1.5E-1S	00:00:00.15
+PT1:2	01:02:00
+PT1:2:3.5	01:02:03.5
+
+
+# Fractions are rounded to a month or a microsecond, half to even for months and half down for microseconds.
+query
+SELECT text, text::interval::text AS value FROM (VALUES
+  ('0.375 years'), ('0.0000005 seconds'), ('0.0000006 seconds'), ('0.00000000005 days'), ('1.5 microseconds'), ('1.7 microseconds'), ('P0.00000000005D')
+) AS t(text) ORDER BY text COLLATE "C";
+----
+text	value
+0.00000000005 days	00:00:00.000004
+0.0000005 seconds	00:00:00
+0.0000006 seconds	00:00:00.000001
+0.375 years	4 mons
+1.5 microseconds	00:00:00.000001
+1.7 microseconds	00:00:00.000002
+P0.00000000005D	00:00:00.000004
+
+
+# What follows a time counts, and is no interval when it has no meaning.
+query
+SELECT text, pg_input_is_valid(text, 'interval') AS valid FROM (VALUES
+  ('04:05:06 xyz'), ('2:03:04 5'), ('1 2'), ('1 day day'), ('1 day ago 2 hours'), ('ago'), ('day'), ('@'), ('1-12'),
+  ('P'), ('P1Y2'), ('PT1H1'), ('P1-2-3-4'), ('PT1:2:3:4'), ('PT1Y'), ('P1H'), ('P.D'), ('P1eD')
+) AS t(text) WHERE pg_input_is_valid(text, 'interval');
+----
+text	valid

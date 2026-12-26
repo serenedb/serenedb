@@ -75,7 +75,7 @@ void OpenerFileSystem::VerifyNoOpener(optional_ptr<FileOpener> opener) {
 void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
                                                    FileType type,
                                                    RoleCapability sufficient) {
-  if (!ChecksAccess()) {
+  if (!ChecksAccess() || IsClientStream(path)) {
     return;
   }
   auto opener = GetOpener();

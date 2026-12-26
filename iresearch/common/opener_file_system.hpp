@@ -34,6 +34,12 @@ class OpenerFileSystem : public FileSystem {
   void VerifyCanAccessDirectory(const std::string& path,
                                 RoleCapability sufficient);
   void VerifyCanAccessFile(const std::string& path, RoleCapability sufficient);
+
+  //! Whether the path is the connection of the client that runs the statement,
+  //! not a file
+  static bool IsClientStream(const std::string& path) {
+    return path == "/dev/stdin" || path == "/dev/stdout";
+  }
   void Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
             idx_t location) override {
     GetFileSystem().Read(handle, buffer, nr_bytes, location);

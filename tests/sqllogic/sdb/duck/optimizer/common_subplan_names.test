@@ -18,4 +18,4 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT 1) FROM t WHERE b = 0)) FROM t WHERE b = 1)) FROM t WHERE b = 2)) FROM t WHERE b = 3)) FROM t WHERE b = 4)) FROM t WHERE b = 0)) FROM t WHERE b = 1)) FROM t WHERE b = 2)
 ----
-2 values hashing to 32aa3ccc23a5b1e50f952baeb30e87c6
+2 values hashing to a2874310458033d3150a67604c2fb4e3

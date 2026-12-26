@@ -113,6 +113,7 @@ add_library(
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
+    duckdb/geometry_vertices_tests.cpp
     duckdb/civil_date_tests.cpp
     duckdb/encoding_tests.cpp
     duckdb/file_buffer_handle_group_tests.cpp

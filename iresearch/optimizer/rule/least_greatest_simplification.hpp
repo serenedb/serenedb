@@ -15,14 +15,28 @@
 
 namespace duckdb {
 
-class LeastGreatestSimplificationRule : public Rule {
+class LeastGreatestSimplificationRule final : public Rule {
  public:
-  explicit LeastGreatestSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr LeastGreatestSimplificationRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"least", "greatest"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

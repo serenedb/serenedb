@@ -44,7 +44,6 @@ class Optimizer {
                                         OptimizerType type);
   static bool OptimizerDisabled(ClientContext& context, OptimizerType type);
 
-  static void AddExpressionRules(ExpressionRewriter& rewriter);
   static std::unique_ptr<Expression> OptimizeExpression(
     ClientContext& context, std::unique_ptr<Expression> expr);
   static void OptimizeExpressions(

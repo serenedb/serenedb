@@ -39,7 +39,6 @@
 #include "iresearch/common/enums/integer_overflow_mode.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/output_type.hpp"
-#include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/main/setting_info.hpp"

@@ -822,13 +822,6 @@
         "context": "user"
     },
     {
-        "name": "storage_block_prefetch",
-        "description": "Configures the scenario in which to use storage block prefetching.",
-        "type": "ENUM<StorageBlockPrefetch>",
-        "scope": "global",
-        "default_value": "REMOTE_ONLY"
-    },
-    {
         "name": "temp_directory",
         "description": "Set the directory to which temporary files are written.",
         "type": "VARCHAR",

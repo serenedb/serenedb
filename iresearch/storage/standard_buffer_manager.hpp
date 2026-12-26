@@ -86,11 +86,6 @@ class StandardBufferManager : public BufferManager {
   BufferHandle Pin(const QueryContext& context,
                    std::shared_ptr<BlockHandle>& handle) final;
 
-  void Prefetch(QueryContext context,
-                std::vector<std::shared_ptr<BlockHandle>>& handles) final;
-  std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(
-    QueryContext context,
-    std::vector<std::shared_ptr<BlockHandle>>& handles) final;
   void Unpin(BlockMemory& memory) final;
   std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
     idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
@@ -192,19 +187,6 @@ class StandardBufferManager : public BufferManager {
   //! this BlockHandle and overwrites the data within with garbage. Any readers
   //! that do not hold the pin will notice
   void VerifyZeroReaders(BlockLock& l, BlockMemory& memory);
-
-  //! A run of handles with adjacent block ids starting at first_block
-  struct PrefetchRun {
-    block_id_t first_block;
-    std::vector<std::shared_ptr<BlockHandle>> handles;
-  };
-  //! Computes the contiguous runs of blocks that still need to be loaded,
-  //! without performing any I/O
-  static std::vector<PrefetchRun> RegisterPrefetch(
-    std::vector<std::shared_ptr<BlockHandle>>& handles);
-  //! Synchronously executes every run in the plan through BatchRead
-  void ExecutePrefetch(QueryContext context, std::vector<PrefetchRun>& plan);
-  void BatchRead(QueryContext context, PrefetchRun& run);
 
  protected:
   // These are stored here because temp_directory creation is lazy

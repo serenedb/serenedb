@@ -18,13 +18,11 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/parallel/callback_async_task.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
@@ -342,147 +340,6 @@ BufferHandle StandardBufferManager::Allocate(QueryContext context,
     RegisterMemory(tag, block_manager->GetBlockSize(),
                    block_manager->GetBlockHeaderSize(), can_destroy, context);
   return PinNew(block);
-}
-
-void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
-  idx_t block_count = run.handles.size();
-
-  // Allocate a buffer to hold the data of all blocks.
-  auto block_alloc_size = run.handles[0]->GetBlockAllocSize();
-  auto total_block_size = block_count * block_alloc_size;
-  // prefetching is best effort, on memory pressure the run is left for the scan
-  // to pin its blocks on demand
-  std::unique_ptr<FileBuffer> staging_reuse;
-  auto staging_result =
-    buffer_pool.EvictBlocks(context, MemoryTag::BASE_TABLE,
-                            GetAllocSize(total_block_size), &staging_reuse);
-  if (!staging_result) {
-    return;
-  }
-  // the reservation is held for the staging buffer's lifetime, released when
-  // this function returns
-  auto intermediate_buffer =
-    ConstructManagedBuffer(total_block_size, 0, std::move(staging_reuse),
-                           FileBufferType::MANAGED_BUFFER);
-
-  // perform a batch read of the blocks into the buffer
-  auto& block_manager = run.handles[0]->GetBlockManager();
-  block_manager.ReadBlocks(context, *intermediate_buffer, run.first_block,
-                           block_count);
-
-  // the blocks are read, now assign them to the individual block handles
-  for (idx_t block_idx = 0; block_idx < block_count; block_idx++) {
-    auto& handle = run.handles[block_idx];
-    D_ASSERT(handle->BlockId() ==
-             run.first_block + NumericCast<block_id_t>(block_idx));
-
-    // reserve memory for the block
-    auto& block_memory = handle->GetMemory();
-    idx_t required_memory = block_memory.GetMemoryUsage();
-    std::unique_ptr<FileBuffer> reusable_buffer;
-    auto block_result = buffer_pool.EvictBlocks(
-      context, block_memory.GetMemoryTag(), required_memory, &reusable_buffer);
-    if (!block_result) {
-      // the remaining blocks do not fit next to what the pool holds, the scan
-      // pins them on demand
-      return;
-    }
-    // load the block, the handle is not kept, the scan pins it again before it
-    // can be evicted
-    BufferHandle buf;
-    {
-      auto lock = block_memory.GetLock();
-      if (block_memory.GetState() == BlockState::BLOCK_LOADED) {
-        continue;
-      }
-      auto block_ptr =
-        intermediate_buffer->InternalBuffer() + block_idx * block_alloc_size;
-      buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer),
-                                   std::move(block_result));
-    }
-  }
-}
-
-std::vector<StandardBufferManager::PrefetchRun>
-StandardBufferManager::RegisterPrefetch(
-  std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  // figure out which set of blocks we should load
-  std::map<block_id_t, std::shared_ptr<BlockHandle>> to_be_loaded;
-  for (auto& handle : handles) {
-    if (handle->GetMemory().GetState() != BlockState::BLOCK_LOADED) {
-      to_be_loaded.insert(std::make_pair(handle->BlockId(), handle));
-    }
-  }
-  std::vector<PrefetchRun> plan;
-  if (to_be_loaded.empty()) {
-    return plan;
-  }
-  // each run is read with a single pread into one staging buffer, cap the read
-  // size
-  static constexpr idx_t MAX_PREFETCH_RUN_SIZE = 32ULL * 1024 * 1024;
-  const idx_t block_size = to_be_loaded.begin()->second->GetBlockAllocSize();
-  for (auto it = to_be_loaded.begin(); it != to_be_loaded.end(); ++it) {
-    auto& entry = *it;
-    bool new_run =
-      plan.empty() || plan.back().first_block +
-                          NumericCast<block_id_t>(plan.back().handles.size()) !=
-                        entry.first;
-    if (!new_run) {
-      const auto run_size = plan.back().handles.size() * block_size;
-      auto next = std::next(it);
-      // a lone trailing block is not worth a run of its own, let a run within
-      // the cap grow by it instead
-      const bool last_of_region =
-        next == to_be_loaded.end() || next->first != entry.first + 1;
-      new_run = run_size + block_size > MAX_PREFETCH_RUN_SIZE &&
-                !(last_of_region && run_size <= MAX_PREFETCH_RUN_SIZE);
-    }
-    if (new_run) {
-      // the block is not adjacent to the previous block or the run is full,
-      // start a new run
-      plan.push_back(PrefetchRun{entry.first, {}});
-    }
-    plan.back().handles.push_back(std::move(entry.second));
-  }
-  return plan;
-}
-
-void StandardBufferManager::ExecutePrefetch(QueryContext context,
-                                            std::vector<PrefetchRun>& plan) {
-  for (auto& run : plan) {
-    if (run.handles.size() == 1 && Settings::Get<StorageBlockPrefetchSetting>(
-                                     irs::Runtime::Get().Config()) !=
-                                     StorageBlockPrefetch::DEBUG_FORCE_ALWAYS) {
-      // skip runs of a single block unless debug_force_always is set, a single
-      // read cannot be batched
-      continue;
-    }
-    BatchRead(context, run);
-  }
-}
-
-void StandardBufferManager::Prefetch(
-  QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  auto plan = RegisterPrefetch(handles);
-  ExecutePrefetch(context, plan);
-}
-
-std::vector<std::unique_ptr<AsyncTask>>
-StandardBufferManager::CreatePrefetchTasks(
-  QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  auto plan = RegisterPrefetch(handles);
-  std::vector<std::unique_ptr<AsyncTask>> tasks;
-  tasks.reserve(plan.size());
-  for (auto& run : plan) {
-    // the io size is the number of bytes this run will read
-    auto io_size = run.handles.size() * run.handles[0]->GetBlockAllocSize();
-    tasks.push_back(std::make_unique<CallbackAsyncTask>(
-      [this, context, run = std::move(run)]() mutable {
-        BatchRead(context, run);
-      },
-      io_size));
-  }
-  return tasks;
 }
 
 BufferHandle StandardBufferManager::Pin(std::shared_ptr<BlockHandle>& handle) {

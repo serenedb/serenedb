@@ -28,9 +28,6 @@ SET threads=4
 statement ok
 SET async_threads=4
 
-statement ok
-SET storage_block_prefetch='debug_force_always'
-
 # read-ahead jobs skip the leading segment the zonemap rejects, only the matching segment's block is loaded
 query
 SELECT count(*) FROM integers WHERE i BETWEEN 230000000000 AND 230010999999

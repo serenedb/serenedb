@@ -75,7 +75,6 @@ disabled_compression_methods	(empty)	Disable a specific, comma-separated set of 
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files.
@@ -86,7 +85,7 @@ enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	(empty)	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
-enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
+enable_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -263,7 +262,6 @@ session_replication_role	origin	Sets the session's behavior for triggers and rew
 standard_conforming_strings	on	Causes '...' strings to treat backslashes literally.
 standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
-storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
@@ -365,7 +363,6 @@ disabled_compression_methods	(empty)	Disable a specific, comma-separated set of 
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files.
@@ -376,7 +373,7 @@ enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	(empty)	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
-enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
+enable_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -553,7 +550,6 @@ session_replication_role	origin	Sets the session's behavior for triggers and rew
 standard_conforming_strings	on	Causes '...' strings to treat backslashes literally.
 standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
-storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.

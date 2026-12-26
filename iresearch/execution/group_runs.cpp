@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <span>
 #include <type_traits>
 
 #include "iresearch/common/numeric_utils.hpp"
@@ -63,13 +62,27 @@ validity_t AdjacentDifferences(const T* data) {
 }
 
 template<typename T>
-void MarkRunStarts(const T* data, idx_t count, validity_t starts[]) {
+void MarkRunStarts(const T* data, const ValidityMask& validity, idx_t count,
+                   validity_t starts[]) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto pairs = count - 1;
+  const bool nullable = validity.CanHaveNull();
+  const auto with_nulls = [&](validity_t differs, idx_t word) {
+    if (!nullable) {
+      return differs;
+    }
+    const auto current = validity.GetValidityEntry(word);
+    auto next = current >> 1;
+    if ((word + 1) * BITS < count) {
+      next |= validity.GetValidityEntry(word + 1) << (BITS - 1);
+    }
+    return (current ^ next) | (current & next & differs);
+  };
   validity_t carry = 0;
   idx_t word = 0;
   for (; word < pairs / BITS; word++) {
-    const auto differs = AdjacentDifferences(data + word * BITS);
+    const auto differs =
+      with_nulls(AdjacentDifferences(data + word * BITS), word);
     starts[word] |= differs << 1 | carry;
     carry = differs >> (BITS - 1);
   }
@@ -78,6 +91,8 @@ void MarkRunStarts(const T* data, idx_t count, validity_t starts[]) {
     differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
                << (pair - word * BITS);
   }
+  differs =
+    with_nulls(differs, word) & ((validity_t(1) << (pairs - word * BITS)) - 1);
   starts[word] |= differs << 1 | carry;
 }
 
@@ -86,8 +101,9 @@ void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
                    validity_t starts[]) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto data = UnifiedVectorFormat::GetData<T>(format);
-  if (!format.sel->IsSet() && format.validity.CannotHaveNull()) {
-    MarkRunStarts(data, count, starts);
+  if (!format.sel->IsSet() &&
+      (!std::is_same_v<T, string_t> || format.validity.CannotHaveNull())) {
+    MarkRunStarts(data, format.validity, count, starts);
     return;
   }
   auto previous = format.sel->get_index(0);
@@ -120,10 +136,13 @@ bool CanMarkRunStarts(const Vector& vector) {
 }
 
 void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
+  if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    return;
+  }
   UnifiedVectorFormat format;
   vector.ToUnifiedFormat(format);
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    MarkRunStarts(format.sel->data(), count, starts);
+    MarkRunStarts(format.sel->data(), {}, count, starts);
     return;
   }
   irs::Resolve<RunKeyAxis>(vector.GetType().InternalType(),
@@ -187,14 +206,6 @@ DataChunk& GroupRuns::Groups(DataChunk& groups, idx_t runs) {
   }
   _groups.Slice(groups, _starts, runs);
   return _groups;
-}
-
-void GroupRuns::ListRows(idx_t runs) {
-  const auto* starts = _starts.data();
-  for (idx_t run = 0; run < runs; run++) {
-    absl::c_fill(std::span(_rows + starts[run], _rows + starts[run + 1]),
-                 UnsafeNumericCast<sel_t>(run));
-  }
 }
 
 }  // namespace duckdb

@@ -363,8 +363,7 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
   clustered_state.BuildRuns(clustered, runs.Starts(), found,
                             FlatVector::GetData<data_ptr_t>(addresses), 0);
   if (!clustered_state.all_clustered) {
-    runs.ListRows(found);
-    runs.Expand<data_ptr_t>(addresses, count);
+    runs.Expand<data_ptr_t>(addresses, found);
   }
   RowOperations::UpdateStatesClustered(
     row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,

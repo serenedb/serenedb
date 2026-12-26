@@ -1000,9 +1000,8 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
     Verify();
     return new_group_count;
   }
-  state.runs.ListRows(runs);
-  state.runs.Expand<data_ptr_t>(state.addresses, groups.size());
-  state.runs.Expand<uint64_t>(state.ht_offsets, groups.size());
+  state.runs.Expand<data_ptr_t>(state.addresses, runs);
+  state.runs.Expand<uint64_t>(state.ht_offsets, runs);
   VectorOperations::AddInPlace(
     state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
   UpdateAggregates(payload, filter, groups.size());

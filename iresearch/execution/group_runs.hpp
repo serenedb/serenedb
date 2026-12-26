@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
@@ -33,22 +35,22 @@ class GroupRuns {
   idx_t Find(DataChunk& groups, idx_t most);
   const sel_t* Starts() const { return _starts.data(); }
   DataChunk& Groups(DataChunk& groups, idx_t runs);
-  void ListRows(idx_t runs);
 
   template<typename T>
-  void Expand(Vector& vector, idx_t count) const {
+  void Expand(Vector& vector, idx_t runs) const {
     auto* data = FlatVector::GetDataMutable<T>(vector);
-    for (idx_t row = count; row-- > 0;) {
-      data[row] = data[_rows[row]];
+    const auto* starts = Starts();
+    for (idx_t run = runs; run-- > 0;) {
+      const auto value = data[run];
+      std::fill(data + starts[run], data + starts[run + 1], value);
     }
-    FlatVector::SetSize(vector, count_t(count));
+    FlatVector::SetSize(vector, count_t(starts[runs]));
   }
 
  private:
   idx_t Select(DataChunk& groups, idx_t most);
 
   validity_t _bits[ValidityMask::STANDARD_ENTRY_COUNT];
-  sel_t _rows[STANDARD_VECTOR_SIZE];
   SelectionVector _starts{STANDARD_VECTOR_SIZE};
   DataChunk _groups;
   idx_t _skip = 0;

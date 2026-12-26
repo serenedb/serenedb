@@ -80,7 +80,10 @@ void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections
                             optional_ptr<const LogicalOperator> parent) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_BUILD_INDEX:
-		return;
+		if (!casts) {
+			return;
+		}
+		break;
 	case LogicalOperatorType::LOGICAL_GET: {
 		if (auto &get = op.Cast<LogicalGet>(); TakesPushdown(get, casts)) {
 			analyses.emplace(get.table_index, GetAnalysis {get, {}});

@@ -191,52 +191,19 @@ class ScanUnits {
 
   bool Claim(Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
-  template<typename KeysOf, typename Unknown, typename Pruned>
-  bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
-                    Unknown&& unknown, Pruned&& pruned) {
-    _order_mutex.Lock();
-    for (;;) {
-      if (!_heap.empty() && !unknown(_heap.front().key) &&
-          pruned(_heap.front().key)) {
-        std::erase_if(
-          _heap, [&](const OrderEntry& entry) { return !unknown(entry.key); });
-        absl::c_make_heap(_heap, std::greater{});
-      }
-      if (_heap.empty()) {
-        _order_mutex.Unlock();
-        return false;
-      }
-      absl::c_pop_heap(_heap, std::greater{});
-      const auto popped = _heap.back().run;
-      _heap.pop_back();
-      const auto& span = _runs[popped];
-      auto& order = _orders[popped];
-      auto& next = _run_next[popped];
-      if (next == kUnsorted) {
-        _order_mutex.Unlock();
-        std::vector<ScanUnit> units(span.count);
-        for (uint32_t i = 0; i != span.count; ++i) {
-          units[i] = Unit(span, i);
-        }
-        order.keys.resize(span.count);
-        keys_of(_run_keys[popped], std::span<const ScanUnit>{units},
-                std::span<duckdb::RowGroupOrderKey>{order.keys});
-        SortRun(units, order);
-        _order_mutex.Lock();
-        next = 0;
-        Push(popped, order.keys.front());
-        continue;
-      }
-      const auto unit = span.first + order.offsets[next];
-      range = {unit, unit + 1};
-      run = popped;
-      if (++next < span.count) {
-        Push(popped, order.keys[next]);
-      }
-      _order_mutex.Unlock();
-      return true;
-    }
-  }
+  struct OrderEntry {
+    duckdb::RowGroupOrderKey key;
+    uint32_t at = 0;
+
+    auto operator<=>(const OrderEntry&) const = default;
+  };
+  struct OrderCursor {
+    std::vector<OrderEntry> heap;
+    size_t next_run = 0;
+  };
+  bool ClaimOrdered(const ScanGlobalState& g,
+                    const duckdb::RowGroupOrderKey* bound, OrderCursor& cursor,
+                    Range& range, uint32_t& run);
   bool Finish(const ScanUnit& unit) noexcept {
     return unit.whole ||
            _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
@@ -263,17 +230,16 @@ class ScanUnits {
     const uint32_t* live = nullptr;
     const SegmentRowGroups* groups = nullptr;
   };
-  struct RunOrder {
-    std::vector<uint32_t> offsets;
-    std::vector<duckdb::RowGroupOrderKey> keys;
-  };
-  struct OrderEntry {
-    duckdb::RowGroupOrderKey key;
-    uint32_t run = 0;
+  struct ABSL_CACHELINE_ALIGNED RunOrder {
+    irs::BlockingOnce sorted;
+    std::atomic_uint32_t next{0};
+    std::vector<OrderEntry> units;
 
-    auto operator<=>(const OrderEntry&) const = default;
+    bool Done() const noexcept {
+      return sorted.Done() &&
+             next.load(std::memory_order_relaxed) >= units.size();
+    }
   };
-  static constexpr uint32_t kUnsorted = std::numeric_limits<uint32_t>::max();
 
   static ScanUnit Unit(const Run& run, uint32_t offset) noexcept {
     if (run.whole) {
@@ -296,12 +262,7 @@ class ScanUnits {
     };
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
-  static void SortRun(std::span<const ScanUnit> units, RunOrder& order);
-  void Push(uint32_t run, const duckdb::RowGroupOrderKey& key)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
-    _heap.push_back({key, run});
-    absl::c_push_heap(_heap, std::greater{});
-  }
+  void SortRun(const ScanGlobalState& g, const OrderEntry& entry) const;
 
   std::vector<Run> _runs;
   std::vector<uint64_t> _run_groups;
@@ -310,12 +271,9 @@ class ScanUnits {
   std::vector<uint32_t> _slices;
   std::vector<uint32_t> _slice_runs;
   std::unique_ptr<SlotCell[]> _slots;
-  std::vector<duckdb::RowGroupOrderKey> _run_keys;
+  std::vector<OrderEntry> _run_order;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
-  absl::Mutex _order_mutex;
-  std::vector<OrderEntry> _heap ABSL_GUARDED_BY(_order_mutex);
-  std::vector<uint32_t> _run_next ABSL_GUARDED_BY(_order_mutex);
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
@@ -629,6 +587,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::Slot private_slot{0};
   uint32_t finished = 0;
   ScanOrderBound order_bound;
+  ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
   ScanUnit unit;
   uint64_t batch = 0;

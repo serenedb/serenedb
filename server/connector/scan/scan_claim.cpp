@@ -35,9 +35,7 @@
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <numeric>
 #include <optional>
-#include <tuple>
 #include <vector>
 
 #include "connector/scan/scan_function.h"
@@ -97,30 +95,12 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
 
 void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
-  _run_keys = std::move(keys);
-  _orders = std::make_unique<RunOrder[]>(_runs.size());
-  absl::MutexLock lock{&_order_mutex};
-  _run_next.assign(_runs.size(), kUnsorted);
-  _heap.reserve(_runs.size());
-  for (uint32_t run = 0; run != _runs.size(); ++run) {
-    _heap.push_back({_run_keys[run], run});
+  _run_order.reserve(keys.size());
+  for (uint32_t run = 0; run != keys.size(); ++run) {
+    _run_order.push_back({keys[run], run});
   }
-  absl::c_make_heap(_heap, std::greater{});
-}
-
-void ScanUnits::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
-  order.offsets.resize(units.size());
-  std::iota(order.offsets.begin(), order.offsets.end(), 0);
-  absl::c_sort(order.offsets, [&](uint32_t l, uint32_t r) {
-    return std::tie(order.keys[l], units[l].rg_begin) <
-           std::tie(order.keys[r], units[r].rg_begin);
-  });
-  std::vector<duckdb::RowGroupOrderKey> keys;
-  keys.reserve(units.size());
-  for (const auto i : order.offsets) {
-    keys.push_back(order.keys[i]);
-  }
-  order.keys = std::move(keys);
+  absl::c_sort(_run_order);
+  _orders = std::make_unique<RunOrder[]>(keys.size());
 }
 
 void ScanUnits::Slice() {
@@ -355,22 +335,6 @@ void OrderUnits(ScanGlobalState& g,
   g.units.Order(std::move(keys));
 }
 
-void RunKeys(const ScanGlobalState& g,
-             const duckdb::RowGroupOrderKey& segment_key,
-             std::span<const ScanUnit> run,
-             std::span<duckdb::RowGroupOrderKey> keys) {
-  const auto seg = run.front().seg;
-  const auto* column = run.front().whole ? nullptr : OrderColumn(g, seg);
-  const auto& groups = g.segments[seg].groups;
-  irs::BlockWindow window;
-  for (size_t i = 0; i != run.size(); ++i) {
-    const auto rg = run[i].rg_begin;
-    keys[i] =
-      column ? RowGroupKey(g, *column, groups.Begin(rg), groups.End(rg), window)
-             : segment_key;
-  }
-}
-
 bool ConstantCount(const irs::Filter& filter) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
     return true;
@@ -441,6 +405,96 @@ bool EveryRowQualifies(const ScanGlobalState& g) {
 }
 
 }  // namespace
+
+void ScanUnits::SortRun(const ScanGlobalState& g,
+                        const OrderEntry& entry) const {
+  const auto& run = _runs[entry.at];
+  const auto* column = run.whole ? nullptr : OrderColumn(g, run.seg);
+  std::vector<OrderEntry> units;
+  units.reserve(run.count);
+  irs::BlockWindow window;
+  for (uint32_t i = 0; i != run.count; ++i) {
+    const auto rg = Unit(run, i).rg_begin;
+    units.push_back({
+      .key = column ? RowGroupKey(g, *column, run.groups->Begin(rg),
+                                  run.groups->End(rg), window)
+                    : entry.key,
+      .at = run.first + i,
+    });
+  }
+  absl::c_sort(units);
+  _orders[entry.at].units = std::move(units);
+}
+
+bool ScanUnits::ClaimOrdered(const ScanGlobalState& g,
+                             const duckdb::RowGroupOrderKey* bound,
+                             OrderCursor& cursor, Range& range, uint32_t& run) {
+  auto& [heap, next_run] = cursor;
+  const auto push = [&](const OrderEntry& entry) {
+    heap.push_back(entry);
+    absl::c_push_heap(heap, std::greater{});
+  };
+  const auto known = [&](const OrderEntry& entry) {
+    return !IsNullKey(g, entry.key);
+  };
+  std::vector<OrderEntry> busy;
+  for (;;) {
+    if (!heap.empty() && OrderPruned(g, bound, heap.front().key)) {
+      std::erase_if(heap, known);
+      absl::c_make_heap(heap, std::greater{});
+    }
+    while (next_run != _run_order.size() &&
+           (heap.empty() || _run_order[next_run] < heap.front())) {
+      const auto& entry = _run_order[next_run];
+      if (OrderPruned(g, bound, entry.key)) {
+        next_run = std::partition_point(_run_order.begin() + next_run,
+                                        _run_order.end(), known) -
+                   _run_order.begin();
+        continue;
+      }
+      if (!_orders[entry.at].Done()) {
+        push(entry);
+      }
+      ++next_run;
+    }
+    if (heap.empty()) {
+      if (busy.empty()) {
+        return false;
+      }
+      const auto& best = busy.front();
+      _orders[best.at].sorted.Call([&] { SortRun(g, best); });
+      heap.swap(busy);
+      continue;
+    }
+    absl::c_pop_heap(heap, std::greater{});
+    const auto entry = heap.back();
+    heap.pop_back();
+    auto& order = _orders[entry.at];
+    if (!order.sorted.TryCall([&] { SortRun(g, entry); })) {
+      busy.push_back(entry);
+      continue;
+    }
+    const std::span<const OrderEntry> units{order.units};
+    auto next = order.next.load(std::memory_order_relaxed);
+    if (next >= units.size()) {
+      continue;
+    }
+    if (units[next].key != entry.key) {
+      push({units[next].key, entry.at});
+      continue;
+    }
+    next = order.next.fetch_add(1, std::memory_order_relaxed);
+    if (next + 1 < units.size()) {
+      push({units[next + 1].key, entry.at});
+    }
+    if (next < units.size() && !OrderPruned(g, bound, units[next].key)) {
+      absl::c_for_each(busy, push);
+      run = entry.at;
+      range = {units[next].at, units[next].at + 1};
+      return true;
+    }
+  }
+}
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& bind = g.Bind();
@@ -606,18 +660,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
-      const auto* bound = OrderBound(g, l);
-      more = g.units.ClaimOrdered(
-        claimed, l.claimed_run,
-        [&](const duckdb::RowGroupOrderKey& segment_key,
-            std::span<const ScanUnit> run,
-            std::span<duckdb::RowGroupOrderKey> keys) {
-          RunKeys(g, segment_key, run, keys);
-        },
-        [&](const duckdb::RowGroupOrderKey& key) { return IsNullKey(g, key); },
-        [&](const duckdb::RowGroupOrderKey& key) {
-          return OrderPruned(g, bound, key);
-        });
+      more = g.units.ClaimOrdered(g, OrderBound(g, l), l.order_cursor, claimed,
+                                  l.claimed_run);
     } else {
       if (!l.slot) {
         l.slot = g.units.SlotOf(l.worker);

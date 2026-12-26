@@ -77,7 +77,8 @@ struct SummaryScope {
 
   std::vector<Answer> answers;
   std::vector<SummaryKey> keys;
-  std::vector<std::shared_ptr<const duckdb::Expression>> groups;
+  std::vector<std::shared_ptr<const duckdb::Expression>> expressions;
+  std::vector<size_t> groups;
 };
 
 const irs::ColumnReader* DirectExtractLeaf(

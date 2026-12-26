@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <cstdint>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <vector>
@@ -33,11 +32,6 @@
 
 namespace irs {
 
-struct SummaryCounts {
-  std::atomic_uint64_t blocks = 0;
-  std::atomic_uint64_t answered = 0;
-};
-
 class BlockSummary final : public BlockChoice {
  public:
   BlockSummary(const SegmentView& segment, const ColumnReader& column,
@@ -45,7 +39,7 @@ class BlockSummary final : public BlockChoice {
                SummaryCounts* counts);
 
   BlockSource Expect(size_t block) final {
-    return SourceOf(Decide(block, false));
+    return SourceOf(block, Decide(block, false));
   }
   BlockSource Enter(size_t block) final;
 
@@ -64,7 +58,7 @@ class BlockSummary final : public BlockChoice {
   BlockRead Allows(const ColumnBlockMeta& block) const;
   uint64_t FailsUntil(uint64_t begin, uint64_t end);
   duckdb::FileRange Needs(const ColumnBlockMeta& block) const;
-  BlockSource SourceOf(BlockRead read) const;
+  BlockSource SourceOf(size_t block, BlockRead read) const;
 
   const SegmentView& _segment;
   const ColumnReader& _column;

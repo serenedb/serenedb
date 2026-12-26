@@ -62,18 +62,25 @@ bool BoundsDiffer(const duckdb::BaseStatistics& stats) {
 
 }  // namespace
 
-struct GroupKeys::Rows {
+struct GroupKeys::KeyScan {
   std::vector<ColumnReader::ScanState> scans;
   duckdb::DataChunk keys;
   std::vector<duckdb::Value> last;
 };
 
 GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
-                     ReadContext& ctx, duckdb::ClientContext& context)
-  : _scope{scope}, _ctx{ctx}, _context{context}, _blocks(scope.keys.size()) {
+                     ReadContext& ctx, duckdb::ClientContext& context,
+                     SummaryCounts* counts)
+  : _scope{scope},
+    _ctx{ctx},
+    _context{context},
+    _counts{counts},
+    _blocks(scope.keys.size()) {
   for (const auto& key : scope.keys) {
+    const auto type = key.type.InternalType();
     _columns.push_back(segment.Column(key.field));
-    _row_bytes += duckdb::GetTypeIdSize(key.type.InternalType());
+    _row_bytes += duckdb::GetTypeIdSize(type);
+    _comparable &= duckdb::CanMarkRunStarts(type);
   }
 }
 
@@ -117,8 +124,8 @@ bool GroupKeys::ChangesInside(uint64_t begin, uint64_t end) const {
 
 GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
   std::vector<duckdb::BaseStatistics> stats;
-  stats.reserve(_columns.size());
-  bool small = true;
+  stats.reserve(_columns.size() + _scope.expressions.size());
+  bool small = _comparable;
   for (const auto* column : _columns) {
     const CoveringBlocks blocks{column, begin, end};
     small &= absl::c_all_of(blocks.Blocks(), [](const auto& block) {
@@ -126,13 +133,18 @@ GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
     });
     blocks.MergeOthers(stats.emplace_back(blocks.FirstStatistics().Copy()));
   }
-  if (absl::c_all_of(stats, OneValue) ||
-      absl::c_all_of(_scope.groups, [&](const auto& group) {
-        const auto derived =
-          duckdb::ExpressionFilter::TryGetExpressionStatistics(_context, *group,
-                                                               stats);
-        return derived && OneValue(*derived);
-      })) {
+  if (absl::c_all_of(stats, OneValue)) {
+    return Proof::Statistics;
+  }
+  for (const auto& expression : _scope.expressions) {
+    auto derived = duckdb::ExpressionFilter::TryGetExpressionStatistics(
+      _context, *expression, stats);
+    stats.push_back(derived ? std::move(*derived)
+                            : duckdb::BaseStatistics::CreateUnknown(
+                                expression->GetReturnType()));
+  }
+  if (absl::c_all_of(_scope.groups,
+                     [&](size_t group) { return OneValue(stats[group]); })) {
     return Proof::Statistics;
   }
   return small ? Proof::Rows : Proof::None;
@@ -210,7 +222,7 @@ GroupKeys::Run GroupKeys::Look(uint64_t begin, uint64_t end) {
         _windows.clear();
         i = 0;
       }
-      ReadRows(end);
+      ReadKeys(end);
     }
     const auto& window = _windows[i];
     if (const auto next = window.NextStart(begin); next != window.end) {
@@ -219,18 +231,18 @@ GroupKeys::Run GroupKeys::Look(uint64_t begin, uint64_t end) {
   }
 }
 
-void GroupKeys::ReadRows(uint64_t end) {
-  if (!_rows) {
-    _rows = std::make_unique<Rows>();
+void GroupKeys::ReadKeys(uint64_t end) {
+  if (!_scan) {
+    _scan = std::make_unique<KeyScan>();
     std::vector<duckdb::LogicalType> types;
     for (const auto* column : _columns) {
-      _rows->scans.push_back(column->InitScan(_ctx));
+      _scan->scans.push_back(column->InitScan(_ctx));
       types.push_back(column->Type());
     }
-    _rows->keys.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-    _rows->last.resize(types.size());
+    _scan->keys.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    _scan->last.resize(types.size());
   }
-  auto& [scans, keys, last] = *_rows;
+  auto& [scans, keys, last] = *_scan;
   auto limit = std::numeric_limits<uint64_t>::max();
   for (size_t i = 0; i != _columns.size(); ++i) {
     limit = std::min(limit, _columns[i]->Locate(end - 1, _blocks[i]).end);
@@ -261,6 +273,9 @@ void GroupKeys::ReadRows(uint64_t end) {
   }
   _read += count;
   _vain += count;
+  if (_counts) {
+    _counts->keys += count;
+  }
 }
 
 }  // namespace irs

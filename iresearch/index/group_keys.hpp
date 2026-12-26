@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <iresearch/common/types/validity_mask.hpp>
 #include <memory>
@@ -33,6 +34,12 @@
 
 namespace irs {
 
+struct SummaryCounts {
+  std::atomic_uint64_t blocks = 0;
+  std::atomic_uint64_t answered = 0;
+  std::atomic_uint64_t keys = 0;
+};
+
 class GroupKeys {
  public:
   enum class Proof : uint8_t {
@@ -42,7 +49,8 @@ class GroupKeys {
   };
 
   GroupKeys(const SegmentView& segment, const SummaryScope& scope,
-            ReadContext& ctx, duckdb::ClientContext& context);
+            ReadContext& ctx, duckdb::ClientContext& context,
+            SummaryCounts* counts);
   ~GroupKeys();
 
   Proof OneGroup(uint64_t begin, uint64_t end);
@@ -55,7 +63,7 @@ class GroupKeys {
  private:
   static constexpr size_t kKnownWindows = 32;
 
-  struct Rows;
+  struct KeyScan;
   struct Run {
     uint64_t end = 0;
     bool closed = false;
@@ -73,18 +81,20 @@ class GroupKeys {
   Proof Prove(uint64_t begin, uint64_t end) const;
   bool ChangesInside(uint64_t begin, uint64_t end) const;
   Run Look(uint64_t begin, uint64_t end);
-  void ReadRows(uint64_t end);
+  void ReadKeys(uint64_t end);
 
   const SummaryScope& _scope;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;
+  SummaryCounts* const _counts;
   std::vector<const ColumnReader*> _columns;
   std::vector<BlockWindow> _blocks;
   uint64_t _row_bytes = 0;
+  bool _comparable = true;
   uint64_t _proof_end = 0;
   containers::FlatHashMap<uint64_t, Proof> _proofs;
   containers::FlatHashMap<uint64_t, Run> _looks;
-  std::unique_ptr<Rows> _rows;
+  std::unique_ptr<KeyScan> _scan;
   std::vector<Window> _windows;
   uint64_t _first = 0;
   uint64_t _read = 0;

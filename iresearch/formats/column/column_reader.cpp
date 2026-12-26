@@ -349,7 +349,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
     .function =
       source.functions ? *source.functions : codec.Functions(output.Output()),
     .type = m.statistics.GetType(),
-    .stats = m.statistics,
+    .stats = source.stats ? *source.stats : m.statistics,
     .ctx = ctx,
     .column = output,
     .count = m.tuple_count,

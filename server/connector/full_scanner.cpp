@@ -80,7 +80,7 @@ FullScanner::FullScanner(
       absl::c_all_of(scope->keys, [&](const auto& key) {
         return holds_statistics(segment.Column(key.field), key.type);
       })) {
-    _keys.emplace(segment, *scope, *_ctx, *context);
+    _keys.emplace(segment, *scope, *_ctx, *context, counts);
     _summaries.reserve(projections.size());
   }
   _bound.reserve(projections.size());

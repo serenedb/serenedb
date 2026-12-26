@@ -17,6 +17,21 @@ static std::unique_ptr<Expression> CreateColumnReference(const Expression &expr,
 	return result;
 }
 
+static std::unique_ptr<Expression> ReplaceProjectionBindings(LogicalProjection &proj, std::unique_ptr<Expression> root_expr) {
+	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+	    root_expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &expr) {
+		    D_ASSERT(colref.Depth() == 0);
+		    // replace the binding with a copy to the expression at the referenced index
+		    auto &proj_expr = proj.GetExpression(colref.Binding());
+		    auto copy = proj_expr.Copy();
+		    if (!colref.GetAlias().empty()) {
+			    copy->SetAlias(colref.GetAlias());
+		    }
+		    expr = std::move(copy);
+	    });
+	return root_expr;
+}
+
 static void CollectReferencedProjections(LogicalProjection &proj, const Expression &expr,
                                          std::vector<bool> &referenced_projections) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expr, [&](const BoundColumnRefExpression &colref) {
@@ -153,7 +168,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 			bool composes_expression = projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
 			                           ReferencesComputedExpression(proj, *f.filter);
 			// rewrite the bindings within this subquery
-			auto composed = proj.ReplaceBindings(splits ? f.filter->Copy() : std::move(f.filter));
+			auto composed = ReplaceProjectionBindings(proj, splits ? f.filter->Copy() : std::move(f.filter));
 			// add the filter to the child pushdown
 			result = composes_expression ? child_pushdown.RewriteAndAddFilter(std::move(composed), splits)
 			                             : child_pushdown.AddFilter(std::move(composed));

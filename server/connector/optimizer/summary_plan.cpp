@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <iresearch/main/builtins.hpp>
+#include <iresearch/planner/column_binding_map.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -30,49 +31,55 @@
 #include <vector>
 
 #include "connector/optimizer/iresearch_plan_common.hpp"
+#include "connector/optimizer/plan_index.h"
 
 namespace sdb::optimizer {
 namespace {
 
 using ColumnRef = duckdb::BoundColumnRefExpression;
-using Projections = std::span<const duckdb::LogicalProjection* const>;
 
-constexpr auto kNoColumn = duckdb::DConstants::INVALID_INDEX;
+struct Input {
+  duckdb::ColumnBinding binding;
+  const duckdb::Expression* computed = nullptr;
+};
 
-const duckdb::Expression& Below(const duckdb::Expression& expr,
-                                Projections projections) {
-  const auto* result = &expr;
-  for (const auto* projection : projections) {
-    if (result->GetExpressionClass() != ColumnRef::TYPE) {
-      break;
-    }
-    result = &projection->GetExpression(result->Cast<ColumnRef>().Binding());
+class Inputs {
+ public:
+  explicit Inputs(const PlanIndex& plan) : _plan{plan} {}
+
+  void Add(const duckdb::Expression& expr) {
+    duckdb::ExpressionIterator::VisitExpression<ColumnRef>(
+      expr, [&](const ColumnRef& ref) {
+        const auto [binding, computed] = _plan.Walk(ref.Binding());
+        if (!_seen.try_emplace(binding).second) {
+          return;
+        }
+        if (computed) {
+          Add(*computed);
+        }
+        _all.push_back({binding, computed});
+      });
   }
-  return *result;
-}
+  std::span<const Input> All() const noexcept { return _all; }
 
-template<typename F>
-void VisitColumns(const duckdb::Expression& expr, Projections projections,
-                  F& visit) {
-  duckdb::ExpressionIterator::VisitExpression<ColumnRef>(
-    expr, [&](const ColumnRef& ref) {
-      if (projections.empty()) {
-        visit(ref);
-      } else {
-        VisitColumns(projections.front()->GetExpression(ref.Binding()),
-                     projections.subspan(1), visit);
-      }
-    });
+ private:
+  const PlanIndex& _plan;
+  duckdb::column_binding_map_t<bool> _seen;
+  std::vector<Input> _all;
+};
+
+bool AsksOneColumn(const duckdb::Expression& expr) {
+  const auto& aggregate = expr.Cast<duckdb::BoundAggregateExpression>();
+  return aggregate.GetChildren().size() == 1 &&
+         aggregate.GetChildren()[0]->GetExpressionClass() == ColumnRef::TYPE &&
+         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
+         !aggregate.GetOrderBys();
 }
 
 irs::Answer AnswerOf(const duckdb::BoundAggregateExpression& aggregate,
                      const irs::ScanColumn& output,
                      const duckdb::LogicalType& type) {
   using enum irs::ColumnOutput;
-  if (aggregate.IsDistinct() || aggregate.GetFilter() ||
-      aggregate.GetOrderBys()) {
-    return irs::Answer::None;
-  }
   const bool length =
     output.Output() == ByteLength || output.Output() == CharLength;
   if (!length &&
@@ -90,11 +97,13 @@ irs::Answer AnswerOf(const duckdb::BoundAggregateExpression& aggregate,
 }
 
 void PushSummary(const duckdb::LogicalAggregate& aggregate) {
-  std::vector<const duckdb::LogicalProjection*> projections;
+  if (absl::c_none_of(aggregate.expressions,
+                      [](const auto& expr) { return AsksOneColumn(*expr); })) {
+    return;
+  }
   auto* child = aggregate.children[0].get();
-  for (; child->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION;
-       child = child->children[0].get()) {
-    projections.push_back(&child->Cast<duckdb::LogicalProjection>());
+  while (child->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
+    child = child->children[0].get();
   }
   auto* bind = SearchBindOf(*child);
   if (!bind || !bind->ReadsEveryRow() || bind->IsViewBacked() ||
@@ -103,75 +112,99 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   }
   const auto& get = child->Cast<duckdb::LogicalGet>();
   const auto& columns = bind->columns;
-  const auto column_of = [&](const ColumnRef& ref) {
-    return StoredColumn(get, *bind, ref.Binding())
-             ? PrimaryColumn(ref.Binding(), get)
-             : kNoColumn;
+  const auto stores = [&](const duckdb::ColumnBinding& binding) {
+    return StoredColumn(get, *bind, binding);
   };
 
+  const PlanIndex plan{*aggregate.children[0]};
   irs::SummaryScope summary;
   summary.answers.resize(columns.ids.size());
-  std::vector<bool> read(columns.ids.size());
-  const auto mark_read = [&](const ColumnRef& ref) {
-    if (const auto column = column_of(ref); column != kNoColumn) {
-      read[column] = true;
-    }
-  };
+  Inputs read{plan};
   for (const auto& expr : aggregate.expressions) {
     const auto& function = expr->Cast<duckdb::BoundAggregateExpression>();
-    auto column = kNoColumn;
-    if (function.GetChildren().size() == 1) {
-      const auto& input = Below(*function.GetChildren()[0], projections);
-      if (input.GetExpressionClass() == ColumnRef::TYPE) {
-        column = column_of(input.Cast<ColumnRef>());
+    if (AsksOneColumn(function)) {
+      const auto [binding, computed] =
+        plan.Walk(function.GetChildren()[0]->Cast<ColumnRef>().Binding());
+      if (!computed && stores(binding)) {
+        const auto column = PrimaryColumn(binding, get);
+        const auto answer =
+          AnswerOf(function, columns.Output(column), columns.types[column]);
+        if (answer != irs::Answer::None) {
+          summary.answers[column] = std::max(summary.answers[column], answer);
+          continue;
+        }
       }
     }
-    const auto answer =
-      column == kNoColumn
-        ? irs::Answer::None
-        : AnswerOf(function, columns.Output(column), columns.types[column]);
-    if (answer == irs::Answer::None) {
-      VisitColumns(function, projections, mark_read);
-    } else {
-      summary.answers[column] = std::max(summary.answers[column], answer);
-    }
+    read.Add(function);
   }
+  const auto answered = [&] {
+    return absl::c_any_of(
+      summary.answers, [](auto answer) { return answer != irs::Answer::None; });
+  };
+  if (!answered()) {
+    return;
+  }
+
+  Inputs keys{plan};
   for (const auto& group : aggregate.groups) {
-    auto over_keys = group->Copy();
-    for (const auto* projection : projections) {
-      over_keys = projection->ReplaceBindings(std::move(over_keys));
+    keys.Add(*group);
+  }
+  duckdb::column_binding_map_t<size_t> slots;
+  for (const auto& [binding, computed] : keys.All()) {
+    if (computed) {
+      continue;
     }
-    bool stored = !over_keys->IsVolatile() && !over_keys->HasSubquery();
-    duckdb::ExpressionIterator::VisitExpressionMutable<ColumnRef>(
-      over_keys, [&](ColumnRef& ref, std::unique_ptr<duckdb::Expression>& key) {
-        const auto column = column_of(ref);
-        if (column == kNoColumn || columns.Output(column).Derived()) {
-          stored = false;
-          return;
-        }
-        read[column] = true;
-        const auto known = absl::c_find_if(summary.keys, [&](const auto& k) {
-          return k.field == columns.ids[column];
-        });
-        key = std::make_unique<duckdb::BoundReferenceExpression>(
-          ref.GetReturnType(), known - summary.keys.begin());
-        if (known == summary.keys.end()) {
-          summary.keys.push_back(
-            {.field = columns.ids[column], .type = columns.types[column]});
-        }
-      });
-    if (!stored) {
+    const auto column =
+      stores(binding) ? PrimaryColumn(binding, get) : columns.ids.size();
+    if (column == columns.ids.size() || columns.Output(column).Derived()) {
       return;
     }
-    summary.groups.push_back(std::move(over_keys));
-  }
-  for (size_t column = 0; column != read.size(); ++column) {
-    if (read[column]) {
-      summary.answers[column] = irs::Answer::None;
+    summary.answers[column] = irs::Answer::None;
+    const auto known = absl::c_find_if(summary.keys, [&](const auto& key) {
+      return key.field == columns.ids[column];
+    });
+    slots.emplace(binding, known - summary.keys.begin());
+    if (known == summary.keys.end()) {
+      summary.keys.push_back(
+        {.field = columns.ids[column], .type = columns.types[column]});
     }
   }
-  if (absl::c_any_of(summary.answers,
-                     [](auto answer) { return answer != irs::Answer::None; })) {
+  const auto slot_of = [&](const duckdb::Expression& ref) {
+    return slots.at(plan.Walk(ref.Cast<ColumnRef>().Binding()).binding);
+  };
+  const auto add = [&](const duckdb::Expression& expr) {
+    auto over_slots = expr.Copy();
+    duckdb::ExpressionIterator::VisitExpressionMutable<ColumnRef>(
+      over_slots, [&](ColumnRef& ref, std::unique_ptr<duckdb::Expression>& e) {
+        e = std::make_unique<duckdb::BoundReferenceExpression>(
+          ref.GetReturnType(), slot_of(ref));
+      });
+    summary.expressions.push_back(std::move(over_slots));
+    return summary.keys.size() + summary.expressions.size() - 1;
+  };
+  for (const auto& [binding, computed] : keys.All()) {
+    if (!computed) {
+      continue;
+    }
+    if (computed->IsVolatile() || computed->HasSubquery()) {
+      return;
+    }
+    slots.emplace(binding, add(*computed));
+  }
+  for (const auto& group : aggregate.groups) {
+    if (group->IsVolatile() || group->HasSubquery()) {
+      return;
+    }
+    summary.groups.push_back(group->GetExpressionClass() == ColumnRef::TYPE
+                               ? slot_of(*group)
+                               : add(*group));
+  }
+  for (const auto& [binding, computed] : read.All()) {
+    if (!computed && stores(binding)) {
+      summary.answers[PrimaryColumn(binding, get)] = irs::Answer::None;
+    }
+  }
+  if (answered()) {
     bind->summary = std::move(summary);
   }
 }

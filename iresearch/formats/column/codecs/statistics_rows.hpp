@@ -32,7 +32,8 @@ bool HoldRows(const duckdb::BaseStatistics& stats, const ScanColumn& output,
               bool bounds);
 
 const DecompressionFunction& StatisticsRows(const ScanColumn& output,
-                                            duckdb::PhysicalType physical);
+                                            duckdb::PhysicalType physical,
+                                            bool bounds);
 
 const DecompressionFunction& NonEmptyStatisticsRows();
 

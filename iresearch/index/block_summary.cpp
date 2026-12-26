@@ -20,8 +20,11 @@
 
 #include "iresearch/index/block_summary.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
 
 #include "iresearch/formats/column/codecs/statistics_rows.hpp"
@@ -67,7 +70,11 @@ BlockSummary::BlockSummary(const SegmentView& segment,
 
 void BlockSummary::FinishBind(const ColFilterChain& filters) {
   for (const auto& filter : filters.Cols()) {
-    if (filter.choice == this && KeepsNonEmpty(filter)) {
+    const bool own = filter.choice == this;
+    if (own && (_column.Patched() || filter.column_state->can_throw)) {
+      absl::c_fill(reads, BlockRead::Full);
+    }
+    if (own && KeepsNonEmpty(filter)) {
       _keeps_non_empty = true;
     } else {
       _others.push_back({.column = &filter});
@@ -82,10 +89,10 @@ void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
   }
   const CoveringBlocks blocks{&_column, begin, end};
   if (blocks.first.begin != begin) {
-    reads[blocks.first.block] = BlockRead::Rows;
+    reads[blocks.first.block] = BlockRead::Full;
   }
   if (blocks.last.end != end) {
-    reads[blocks.last.block] = BlockRead::Rows;
+    reads[blocks.last.block] = BlockRead::Full;
   }
   if (_counts) {
     _counts->blocks += blocks.Blocks().size();
@@ -96,24 +103,24 @@ BlockSource BlockSummary::Enter(size_t block) {
   const auto read = Decide(block, true);
   if (_counts && block >= _counted) {
     _counted = block + 1;
-    _counts->answered += read != BlockRead::Rows;
+    _counts->answered += read != BlockRead::Full;
   }
-  return SourceOf(read);
+  return SourceOf(block, read);
 }
 
 BlockRead BlockSummary::Decide(size_t block, bool entered) {
-  if (reads[block] != BlockRead::Unknown) {
+  if (reads[block] != BlockRead::Undecided) {
     return reads[block];
   }
   const auto blocks = _column.DataBlocks();
   const auto begin = _column.DataBlockFirstRow(block);
   const auto end = _column.DataBlockFirstRow(block + 1);
   const auto read = Allows(blocks[block]);
-  if (read == BlockRead::Rows) {
+  if (read == BlockRead::Full) {
     auto next = block + 1;
     while (next != blocks.size() &&
            _column.DataBlockFirstRow(next) < _unit_end &&
-           Allows(blocks[next]) == BlockRead::Rows) {
+           Allows(blocks[next]) == BlockRead::Full) {
       ++next;
     }
     return Reject(block, _column.DataBlockFirstRow(next));
@@ -131,7 +138,7 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
   }
   if (proof == GroupKeys::Proof::Rows) {
     if (!entered && !_keys.InMemory(begin, end)) {
-      return BlockRead::Rows;
+      return BlockRead::Full;
     }
     if (!_keys.Pays(begin, end, Needs(blocks[block]))) {
       return Reject(block, _keys.Resume());
@@ -146,11 +153,11 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
 BlockRead BlockSummary::Reject(size_t block, uint64_t until) {
   until = std::min(until, _unit_end);
   do {
-    if (reads[block] == BlockRead::Unknown) {
-      reads[block] = BlockRead::Rows;
+    if (reads[block] == BlockRead::Undecided) {
+      reads[block] = BlockRead::Full;
     }
   } while (++block != reads.size() && _column.DataBlockFirstRow(block) < until);
-  return BlockRead::Rows;
+  return BlockRead::Full;
 }
 
 BlockRead BlockSummary::Allows(const ColumnBlockMeta& block) const {
@@ -158,19 +165,18 @@ BlockRead BlockSummary::Allows(const ColumnBlockMeta& block) const {
   auto read = BlockRead::Nothing;
   if (_keeps_non_empty && !HoldsOnlyNonEmpty(stats)) {
     const auto& codec = *block.codec;
-    if (_bounds || _column.Patched() ||
-        !codec.Functions(ColumnOutput::NonZeroLength).prefix_bytes ||
+    if (_bounds || !codec.Functions(ColumnOutput::NonZeroLength).prefix_bytes ||
         codec.Functions(ColumnOutput::ByteLength).prefix_bytes) {
-      return BlockRead::Rows;
+      return BlockRead::Full;
     }
-    read = BlockRead::Survivors;
+    read = BlockRead::Emptiness;
   } else if (stats.CanHaveNull() ||
              (_bounds && _column.Patched() && !_output.Derived())) {
-    return BlockRead::Rows;
+    return BlockRead::Full;
   }
   return stats.CanHaveNoNull() && codecs::HoldRows(stats, _output, _bounds)
            ? read
-           : BlockRead::Rows;
+           : BlockRead::Full;
 }
 
 uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) {
@@ -201,19 +207,22 @@ duckdb::FileRange BlockSummary::Needs(const ColumnBlockMeta& block) const {
                     : block.byte_size};
 }
 
-BlockSource BlockSummary::SourceOf(BlockRead read) const {
+BlockSource BlockSummary::SourceOf(size_t block, BlockRead read) const {
+  const auto* stats = &_column.DataBlocks()[block].statistics;
   if (read == BlockRead::Nothing) {
     return {
       .column = _output,
-      .functions =
-        &codecs::StatisticsRows(_output, _column.Type().InternalType()),
+      .functions = &codecs::StatisticsRows(
+        _output, _column.Type().InternalType(), _bounds),
+      .stats = stats,
       .unread = true,
     };
   }
-  if (read == BlockRead::Survivors) {
+  if (read == BlockRead::Emptiness) {
     return {
       .column = ScanColumn{ColumnOutput::NonZeroLength},
       .functions = &codecs::NonEmptyStatisticsRows(),
+      .stats = stats,
     };
   }
   return {.column = _output};

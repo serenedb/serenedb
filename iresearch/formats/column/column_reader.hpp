@@ -123,13 +123,14 @@ struct ListScanState;
 struct BlockSource {
   ScanColumn column;
   const codecs::DecompressionFunction* functions = nullptr;
+  const duckdb::BaseStatistics* stats = nullptr;
   bool unread = false;
 };
 
 enum class BlockRead : uint8_t {
-  Unknown,
-  Rows,
-  Survivors,
+  Undecided,
+  Full,
+  Emptiness,
   Nothing,
 };
 
@@ -499,7 +500,7 @@ class ColumnReader {
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
   static bool Chooses(size_t block, const ScanState& s) noexcept {
-    return s.choice && s.choice->reads[block] != BlockRead::Rows;
+    return s.choice && s.choice->reads[block] != BlockRead::Full;
   }
   static BlockSource ExpectBlock(size_t block, const ScanState& s) {
     return Chooses(block, s) ? s.choice->Expect(block)

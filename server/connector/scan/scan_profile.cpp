@@ -214,6 +214,9 @@ Info ScanProfile::Render() const {
     info["Answered Blocks"] =
       absl::StrCat(Count(_summaries.answered), " of ", Count(blocks));
   }
+  if (const uint64_t keys = _summaries.keys; keys != 0) {
+    info["Compared Keys"] = Count(keys);
+  }
   if (const uint64_t rows = _lookup_rows; rows != 0) {
     info["Lookup"] = duckdb::ExplainValue::Section(LookedUp(rows));
   }

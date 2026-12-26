@@ -28,6 +28,7 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <tuple>
 #include <utility>
 
@@ -49,37 +50,49 @@ bool Same(const SearchPathPtr& used, const SearchPathPtr& now) noexcept {
 
 template<typename T, typename Key>
 void Deduplicate(std::vector<T>& values, Key&& key) {
-  absl::c_sort(values, [&](const T& a, const T& b) { return key(a) < key(b); });
-  const auto [first, last] = std::ranges::unique(
-    values, [&](const T& a, const T& b) { return key(a) == key(b); });
-  values.erase(first, last);
+  irs::containers::SortUnique(
+    values, [&](const T& a, const T& b) { return key(a) < key(b); },
+    [&](const T& a, const T& b) { return key(a) == key(b); });
 }
 
-template<typename T>
-void Deduplicate(std::vector<T>& values) {
-  Deduplicate(values, [](const T& value) -> const T& { return value; });
-}
-
-std::vector<Oid> OverloadsOf(const CatalogVersion& version, Oid schema,
-                             std::string_view name) {
-  std::vector<Oid> found;
+template<typename Each>
+void ForEachOverload(const CatalogVersion& version, Oid schema,
+                     std::string_view name, Each&& each) {
   version.ForEachFunction(schema, name, [&](const ObjectPtr& function) {
-    found.push_back(function->header.oid);
+    each(function->header.oid);
   });
-  return found;
 }
 
-std::vector<Oid> Referring(const CatalogView& view, Oid referenced, Kind kind) {
-  std::vector<Oid> found;
-  const auto add = [&](const ReferenceKey& key) {
-    if (found.empty() || found.back() != key.object) {
-      found.push_back(key.object);
+template<typename Each>
+void ForEachReferring(const CatalogView& view, Oid referenced, Kind kind,
+                      Each&& each) {
+  Oid last = 0;
+  const auto visit = [&](const ReferenceKey& key) {
+    if (key.object != last) {
+      last = key.object;
+      each(last);
     }
   };
-  view.Stored().ForEachReference(referenced, kind, add);
-  view.Session().ForEachReference(referenced, kind, add);
-  return found;
+  view.Stored().ForEachReference(referenced, kind, visit);
+  view.Session().ForEachReference(referenced, kind, visit);
 }
+
+class Comparison {
+ public:
+  explicit Comparison(std::span<const Oid> expected) : _expected{expected} {}
+
+  void operator()(Oid found) noexcept {
+    _same = _same && !_expected.empty() && _expected.front() == found;
+    if (_same) {
+      _expected = _expected.subspan(1);
+    }
+  }
+  bool Same() const noexcept { return _same && _expected.empty(); }
+
+ private:
+  std::span<const Oid> _expected;
+  bool _same = true;
+};
 
 }  // namespace
 
@@ -127,21 +140,21 @@ void PlanUses::NoteName(const CatalogVersion& version, const NameView& name,
 void PlanUses::NoteFunctions(const CatalogVersion& version, Oid schema,
                              std::string_view name) {
   if (&version == _stored || &version == _session) {
-    auto found = OverloadsOf(version, schema, name);
-    for (const auto oid : found) {
+    auto& used = _functions.emplace_back(schema, std::string{name});
+    ForEachOverload(version, schema, name, [&](Oid oid) {
+      used.found.push_back(oid);
       NoteObject(*version.Find(oid));
-    }
-    _functions.emplace_back(schema, std::string{name}, std::move(found));
+    });
   }
 }
 
 void PlanUses::NoteList(const CatalogView& view, Oid referenced, Kind kind) {
   if (!IsBuiltin(referenced)) {
-    auto found = Referring(view, referenced, kind);
-    for (const auto oid : found) {
+    auto& used = _lists.emplace_back(referenced, kind);
+    ForEachReferring(view, referenced, kind, [&](Oid oid) {
+      used.found.push_back(oid);
       NoteObject(view.Get(oid));
-    }
-    _lists.emplace_back(referenced, kind, std::move(found));
+    });
   }
 }
 
@@ -202,7 +215,7 @@ void PlanUses::NoteSetting(std::string_view name, const duckdb::Value& value) {
 
 void PlanUses::Finish(duckdb::ClientContext& context) {
   Deduplicate(_objects, [](const UsedObject& used) { return used.oid; });
-  Deduplicate(_owners);
+  irs::containers::SortUnique(_owners);
   Deduplicate(_names, [](const UsedName& used) {
     return std::pair{used.session, static_cast<NameView>(used.name)};
   });
@@ -212,8 +225,8 @@ void PlanUses::Finish(duckdb::ClientContext& context) {
   Deduplicate(_lists, [](const UsedList& used) {
     return std::pair{used.referenced, used.kind};
   });
-  Deduplicate(_rights);
-  Deduplicate(_remotes);
+  irs::containers::SortUnique(_rights);
+  irs::containers::SortUnique(_remotes);
   _definitions.reserve(_objects.size());
   for (const auto& used : _objects) {
     _definitions.push_back(context.View().Get(used.oid).definition);
@@ -259,12 +272,16 @@ bool PlanUses::SameNames(const CatalogView& view) const {
                         }) &&
          absl::c_all_of(_functions,
                         [&](const UsedFunctions& used) {
-                          return OverloadsOf(view.VersionOf(used.schema),
-                                             used.schema,
-                                             used.name) == used.found;
+                          Comparison found{used.found};
+                          ForEachOverload(view.VersionOf(used.schema),
+                                          used.schema, used.name,
+                                          std::ref(found));
+                          return found.Same();
                         }) &&
          absl::c_all_of(_lists, [&](const UsedList& used) {
-           return Referring(view, used.referenced, used.kind) == used.found;
+           Comparison found{used.found};
+           ForEachReferring(view, used.referenced, used.kind, std::ref(found));
+           return found.Same();
          });
 }
 

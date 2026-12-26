@@ -20,7 +20,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/btree_map.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -29,6 +28,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -288,15 +288,16 @@ void Transaction::Commitment::Encode() {
     return;
   }
   _encoded = committing;
-  absl::btree_map<Oid, const Object*> last;
+  std::vector<Oid> changed;
+  changed.reserve(_stored.operations.size());
   for (const auto& operation : _stored.operations) {
-    const auto oid = OidOf(operation);
-    last.try_emplace(oid, committing->Find(oid).get());
+    changed.push_back(OidOf(operation));
   }
+  irs::containers::SortUnique(changed);
   std::vector<const Object*> objects;
   std::vector<Oid> drops;
-  for (const auto& [oid, object] : last) {
-    if (object) {
+  for (const auto oid : changed) {
+    if (const auto* object = committing->Find(oid).get()) {
       objects.push_back(object);
     } else if (_installed->Find(oid)) {
       drops.push_back(oid);
@@ -358,10 +359,10 @@ Transaction::Commitment::ChangedStores Transaction::Commitment::Tables() const {
     add_changed(_temporary, *_installed_temporary,
                 *_transaction._committing_temporary);
   }
-  absl::c_sort(kept, [](const search::Store* a, const search::Store* b) {
-    return a->GetId() < b->GetId();
-  });
-  kept.erase(std::ranges::unique(kept).begin(), kept.end());
+  irs::containers::SortUnique(
+    kept, [](const search::Store* a, const search::Store* b) {
+      return a->GetId() < b->GetId();
+    });
   return stores;
 }
 

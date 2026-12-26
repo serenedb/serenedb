@@ -60,6 +60,7 @@ struct NameKey {
   NameSet set;
   std::string name;
 
+  bool operator==(const NameKey&) const = default;
   operator NameView() const noexcept { return {scope, set, name}; }
 };
 
@@ -126,6 +127,22 @@ class CatalogVersion final {
       const auto& object = Find(oid);
       each(std::string_view{object->header.name}, object);
     });
+  }
+
+  template<typename Each>
+  void ForEachNameIn(Oid scope, NameSet set, Each&& each) const {
+    _names.ForEachWhile(
+      NameView{scope, set, {}},
+      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
+      [&](const NameKey& key, Named named) {
+        if (named.kind != Kind::None) {
+          const std::string_view name{key.name};
+          each(set == NameSet::Functions
+                 ? name.substr(0, name.find(kEndOfFunctionName))
+                 : name,
+               named.oid);
+        }
+      });
   }
 
   template<typename Each>

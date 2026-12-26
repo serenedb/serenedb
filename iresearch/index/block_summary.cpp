@@ -87,15 +87,16 @@ void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
   if (begin == end) {
     return;
   }
-  const CoveringBlocks blocks{&_column, begin, end};
-  if (blocks.first.begin != begin) {
-    reads[blocks.first.block] = BlockRead::Full;
+  const auto first = _column.Locate(begin, _last);
+  _last = _column.Locate(end - 1, first);
+  if (first.begin != begin) {
+    reads[first.block] = BlockRead::Full;
   }
-  if (blocks.last.end != end) {
-    reads[blocks.last.block] = BlockRead::Full;
+  if (_last.end != end) {
+    reads[_last.block] = BlockRead::Full;
   }
   if (_counts) {
-    _counts->blocks += blocks.Blocks().size();
+    _counts->blocks += _last.block - first.block + 1;
   }
 }
 
@@ -115,6 +116,10 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
   const auto blocks = _column.DataBlocks();
   const auto begin = _column.DataBlockFirstRow(block);
   const auto end = _column.DataBlockFirstRow(block + 1);
+  auto groups = _keys.Compare(begin, end);
+  if (groups == GroupKeys::Groups::Several) {
+    return Reject(block, _keys.KnownEnd());
+  }
   const auto read = Allows(blocks[block]);
   if (read == BlockRead::Full) {
     auto next = block + 1;
@@ -128,26 +133,21 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
   if (const auto row = FailsUntil(begin, end); row != 0) {
     return Reject(block, row);
   }
-  const auto proof = _keys.OneGroup(begin, end);
-  if (proof == GroupKeys::Proof::None) {
-    return Reject(block, _keys.ProofEnd());
-  }
   const auto* deleted = _segment.Deleted();
   if (deleted && deleted->CountInRange(begin, end) != 0) {
     return Reject(block, end);
   }
-  if (proof == GroupKeys::Proof::Rows) {
-    if (!entered && !_keys.InMemory(begin, end)) {
-      return BlockRead::Full;
-    }
-    if (!_keys.Pays(begin, end, Needs(blocks[block]))) {
-      return Reject(block, _keys.Resume());
-    }
-    if (!_keys.OneRun(begin, end)) {
-      return Reject(block, end);
-    }
+  if (groups == GroupKeys::Groups::Unknown) {
+    groups = _keys.Look(begin, end, Needs(blocks[block]), entered);
   }
-  return reads[block] = read;
+  switch (groups) {
+    case GroupKeys::Groups::One:
+      return reads[block] = read;
+    case GroupKeys::Groups::Several:
+      return Reject(block, _keys.KnownEnd());
+    case GroupKeys::Groups::Unknown:
+      return BlockRead::Full;
+  }
 }
 
 BlockRead BlockSummary::Reject(size_t block, uint64_t until) {
@@ -226,6 +226,74 @@ BlockSource BlockSummary::SourceOf(size_t block, BlockRead read) const {
     };
   }
   return {.column = _output};
+}
+
+Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
+                     std::span<const ColFilterSpec> filters, ReadContext& ctx,
+                     duckdb::ClientContext& context, KeyAttempts& attempts,
+                     SummaryCounts* counts)
+  : _segment{segment},
+    _scope{scope},
+    _filters{filters},
+    _ctx{ctx},
+    _context{context},
+    _attempts{attempts},
+    _counts{counts},
+    _rows_before{attempts.rows} {
+  attempts.rows += segment.Docs();
+  if (!absl::c_all_of(scope.keys, [&](const auto& key) {
+        return HoldsStatistics(segment.Column(key.field), key.type);
+      })) {
+    return;
+  }
+  const auto groups = GroupKeys::In(segment, scope);
+  const bool one_group = groups == GroupKeys::Groups::One;
+  _parts = one_group || segment.Docs() > STANDARD_VECTOR_SIZE;
+  _whole = one_group || (groups == GroupKeys::Groups::Unknown &&
+                         attempts.proofs.next < attempts.rows);
+}
+
+BlockChoice* Summaries::Add(const ColumnReader& column,
+                            const ColumnstoreProjection& projection) {
+  if (!_parts || projection.answer == Answer::None ||
+      !HoldsStatistics(&column, projection.type)) {
+    return nullptr;
+  }
+  if (column.DataBlocks().size() == 1 &&
+      !(_whole && absl::c_all_of(_filters, [&](const auto& filter) {
+          return filter.field == projection.column_id;
+        }))) {
+    return nullptr;
+  }
+  if (!_keys) {
+    _keys.emplace(_segment, _scope, _ctx, _context, _attempts, _rows_before,
+                  _counts);
+    _columns.reserve(_scope.answers.size());
+  }
+  SDB_ASSERT(_columns.size() < _columns.capacity());
+  return &_columns.emplace_back(_segment, column, projection.output,
+                                projection.answer, *_keys, _counts);
+}
+
+void Summaries::FinishBind(const ColFilterChain& filters) {
+  for (auto& column : _columns) {
+    column.FinishBind(filters);
+  }
+}
+
+void Summaries::BeginUnit(uint64_t begin, uint64_t end) {
+  if (_keys) {
+    _keys->BeginUnit(begin);
+  }
+  for (auto& column : _columns) {
+    column.BeginUnit(begin, end);
+  }
+}
+
+bool Summaries::HoldsStatistics(const ColumnReader* column,
+                                const duckdb::LogicalType& type) const {
+  return column && !column->InMemory() &&
+         irs::HoldsStatistics(*column, type, _segment.Docs());
 }
 
 }  // namespace irs

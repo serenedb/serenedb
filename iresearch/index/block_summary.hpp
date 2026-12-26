@@ -22,6 +22,8 @@
 
 #include <cstdint>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
@@ -68,8 +70,39 @@ class BlockSummary final : public BlockChoice {
   SummaryCounts* const _counts;
   std::vector<Filter> _others;
   bool _keeps_non_empty = false;
+  BlockWindow _last;
   uint64_t _unit_end = 0;
   size_t _counted = 0;
+};
+
+class Summaries {
+ public:
+  Summaries(const SegmentView& segment, const SummaryScope& scope,
+            std::span<const ColFilterSpec> filters, ReadContext& ctx,
+            duckdb::ClientContext& context, KeyAttempts& attempts,
+            SummaryCounts* counts);
+
+  BlockChoice* Add(const ColumnReader& column,
+                   const ColumnstoreProjection& projection);
+  void FinishBind(const ColFilterChain& filters);
+  void BeginUnit(uint64_t begin, uint64_t end);
+
+ private:
+  bool HoldsStatistics(const ColumnReader* column,
+                       const duckdb::LogicalType& type) const;
+
+  const SegmentView& _segment;
+  const SummaryScope& _scope;
+  std::span<const ColFilterSpec> _filters;
+  ReadContext& _ctx;
+  duckdb::ClientContext& _context;
+  KeyAttempts& _attempts;
+  SummaryCounts* const _counts;
+  const uint64_t _rows_before;
+  bool _parts = false;
+  bool _whole = false;
+  std::optional<GroupKeys> _keys;
+  std::vector<BlockSummary> _columns;
 };
 
 }  // namespace irs

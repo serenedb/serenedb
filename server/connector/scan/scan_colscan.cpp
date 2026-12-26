@@ -43,7 +43,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads,
       l.scanner ? l.scanner->ReadShare() : 0, &g.Bind().summary,
-      g.profile ? &g.profile->Summaries() : nullptr);
+      &l.key_attempts, g.profile ? &g.profile->Summaries() : nullptr);
   }
   l.scanner = slot.get();
   l.scanner->BeginUnit(l.doc_cursor, l.doc_end);

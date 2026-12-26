@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -42,41 +43,59 @@ struct SummaryCounts {
   std::atomic_uint64_t keys = 0;
 };
 
-bool HoldsOneGroup(const SegmentView& segment, const SummaryScope& scope);
+struct KeyAttempts {
+  struct Wait {
+    void Fail(uint64_t begin, uint64_t end, uint64_t answered) noexcept {
+      next = end + begin - std::min(begin, answered);
+    }
+
+    uint64_t next = 0;
+  };
+
+  void Succeed(uint64_t end) noexcept {
+    answered = std::max(answered, end);
+    proofs.next = looks.next = 0;
+  }
+
+  uint64_t rows = 0;
+  uint64_t answered = 0;
+  Wait proofs;
+  Wait looks;
+};
 
 class GroupKeys {
  public:
+  enum class Groups : uint8_t {
+    Unknown,
+    One,
+    Several,
+  };
+
+  static Groups In(const SegmentView& segment, const SummaryScope& scope);
+
+  GroupKeys(const SegmentView& segment, const SummaryScope& scope,
+            ReadContext& ctx, duckdb::ClientContext& context,
+            KeyAttempts& attempts, uint64_t rows_before, SummaryCounts* counts);
+  ~GroupKeys();
+
+  void BeginUnit(uint64_t begin) {
+    _windows.erase(_windows.begin(), _windows.lower_bound(begin));
+  }
+  Groups Compare(uint64_t begin, uint64_t end);
+  Groups Look(uint64_t begin, uint64_t end, const duckdb::FileRange& block,
+              bool entered);
+  uint64_t KnownEnd() const noexcept { return _known_end; }
+
+ private:
   enum class Proof : uint8_t {
     None,
     Rows,
     Statistics,
   };
 
-  GroupKeys(const SegmentView& segment, const SummaryScope& scope,
-            ReadContext& ctx, duckdb::ClientContext& context,
-            SummaryCounts* counts);
-  ~GroupKeys();
-
-  void BeginUnit(uint64_t begin) {
-    _windows.erase(_windows.begin(), _windows.lower_bound(begin));
-  }
-  Proof OneGroup(uint64_t begin, uint64_t end);
-  uint64_t ProofEnd() const noexcept { return _proof_end; }
-  bool InMemory(uint64_t begin, uint64_t end) const;
-  bool Pays(uint64_t begin, uint64_t end, const duckdb::FileRange& block) const;
-  uint64_t Resume() const noexcept { return _read + _vain; }
-  bool OneRun(uint64_t begin, uint64_t end);
-
- private:
-  enum class Values : uint8_t {
-    Unknown,
-    One,
-    Several,
-  };
-
   struct KeyBlock {
     BlockWindow window;
-    Values values = Values::Unknown;
+    Groups groups = Groups::Unknown;
   };
   struct KeyScan;
   struct Window {
@@ -91,8 +110,11 @@ class GroupKeys {
     std::vector<duckdb::Value> last;
   };
 
-  static Values ValuesOf(const duckdb::BaseStatistics& stats);
+  bool Pays(const KeyAttempts::Wait& wait, uint64_t begin,
+            const duckdb::FileRange& block) const;
   Proof Prove(uint64_t begin, uint64_t end) const;
+  bool InMemory(uint64_t begin, uint64_t end) const;
+  bool OneRun(uint64_t begin, uint64_t end);
   const Window* Find(uint64_t row) const;
   const Window& ReadAround(uint64_t row);
   bool Knows(uint64_t begin, uint64_t end) const;
@@ -100,17 +122,17 @@ class GroupKeys {
   const SummaryScope& _scope;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;
+  KeyAttempts& _attempts;
+  const uint64_t _rows_before;
   SummaryCounts* const _counts;
   std::vector<const ColumnReader*> _columns;
   std::vector<KeyBlock> _blocks;
-  uint64_t _row_bytes = 0;
   bool _comparable = true;
-  uint64_t _proof_end = 0;
+  bool _changes = false;
+  uint64_t _known_end = 0;
   containers::FlatHashMap<uint64_t, Proof> _proofs;
   std::unique_ptr<KeyScan> _scan;
   std::map<uint64_t, Window> _windows;
-  uint64_t _read = 0;
-  uint64_t _vain = STANDARD_VECTOR_SIZE;
 };
 
 }  // namespace irs

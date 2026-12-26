@@ -1841,8 +1841,7 @@ void CurrentNames::Write(duckdb::ConstantExpression& constant) {
                                 : _printer.Name(*object);
       return;
     default: {
-      const auto rest =
-        std::string_view{text}.substr(duckdb::EndOfName(text));
+      const auto rest = std::string_view{text}.substr(duckdb::EndOfName(text));
       const auto own = OwnTypesOf(*object);
       const bool marks_array =
         oid == own.array && !absl::StripAsciiWhitespace(rest).empty();

@@ -443,8 +443,9 @@ void Transaction::Took(const Object& sequence, Lsn place) {
   };
   if ((_drawn.empty() || !is_same(_drawn.back())) &&
       absl::c_none_of(_drawn, is_same)) {
-    _drawn.emplace_back(std::static_pointer_cast<const Counter>(sequence.running),
-                        sequence.header.oid);
+    _drawn.emplace_back(
+      std::static_pointer_cast<const Counter>(sequence.running),
+      sequence.header.oid);
   }
   _sequences_place = std::max(_sequences_place, place);
 }

@@ -153,6 +153,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool Dropped() const noexcept {
     return _dropped.load(std::memory_order_acquire);
   }
+  bool OwnerDropped() const noexcept {
+    return Dropped() || _directory->Dropped();
+  }
 
   std::shared_ptr<const StoreVersion> BuildSnapshot();
   void PruneVersions(std::span<const Tick> running, Tick published);
@@ -302,7 +305,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   // once the store's definition is gone.
   std::shared_ptr<const irs::IndexFieldOptions> CompactionOptions();
 
-  bool Settle();
+  void Settle();
   void Pack();
   void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
@@ -385,9 +388,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
   absl::Status RemoveReleased();
-  bool OwnerDropped() const noexcept {
-    return Dropped() || _directory->Dropped();
-  }
   std::shared_ptr<const StoreVersion> CommitReplace(
     std::span<const uint64_t> replaced,
     std::span<const std::span<const irs::FieldPatch>> folded,

@@ -242,7 +242,8 @@ class Transactions final {
   absl::Status TruncateLog(duckdb::ClientContext* context = nullptr);
   absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
                            Pinned pinned);
-  void SettleLog();
+  bool SettleLog();
+  bool MaintainInBackground(bool snapshot);
 
   struct Checkpoint {
     Log::Position covered;
@@ -321,7 +322,6 @@ class Transactions final {
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
   void MaintainLog(const Log::Position& end);
-  void MaintainInBackground(bool snapshot_due);
 
   static constexpr int64_t kMinDeadSlots = 64;
 

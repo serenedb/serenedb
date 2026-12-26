@@ -581,6 +581,7 @@ void Transactions::Commit(SessionTransaction& transaction,
   Log::Range range;
   Log::Position end;
   duckdb::transaction_t commit = 0;
+  bool drops_tablespace = false;
   const auto layouts = !_replaying
                          ? transaction.LayoutClaims()
                          : std::span<const std::shared_ptr<search::Store>>{};
@@ -637,6 +638,8 @@ void Transactions::Commit(SessionTransaction& transaction,
           dropped.ParentCatalog().Cast<ClusterCatalog>().DropDatabaseStorage(
             dropped.oid);
         }
+        drops_tablespace |=
+          dropped.type == duckdb::CatalogType::TABLESPACE_ENTRY;
         dropped.OnDrop();
       }
       writes.Apply(context, commit, layouts);
@@ -670,6 +673,14 @@ void Transactions::Commit(SessionTransaction& transaction,
     GarbageQueued();
   }
   AfterCommit();
+  if (range.end.lsn != 0) {
+    if (record->FileBytes() != 0) {
+      search::RequestSettleLog();
+    }
+    if (drops_tablespace) {
+      search::RequestSnapshot();
+    }
+  }
   std::vector<BaseCatalog*> catalogs;
   for (const auto& change : transaction.Changes()) {
     auto* catalog = &change.Subject().ParentCatalog().Cast<BaseCatalog>();
@@ -705,12 +716,19 @@ void Transactions::CommitStorage(
     }
     PastTick(commit, [&] { apply(commit); });
   }
-  if (range.end.lsn != 0) {
-    _log->Write(range, *record);
-    _log->Sync(range.end.lsn);
+  const bool logged = range.end.lsn != 0;
+  if (logged) {
+    PastTick(commit, [&] {
+      _log->Write(range, *record);
+      _log->Sync(range.end.lsn);
+      MaintainLog(range.end);
+    });
   }
   Publish(commit, false, false);
   AfterCommit();
+  if (logged) {
+    search::RequestSettleLog();
+  }
 }
 
 void Transactions::MaintainLog(const Log::Position& end) {
@@ -745,21 +763,27 @@ void Transactions::MaintainLog(const Log::Position& end) {
                                 _log->SnapshotBytes()));
 }
 
-void Transactions::SettleLog() {
+bool Transactions::SettleLog() {
   if (!_log) {
-    return;
+    return true;
   }
-  const auto size = _log->PastSnapshot(_log->End());
-  MaintainInBackground(size != 0 && size >= _log->SnapshotBytes());
+  const auto end = _log->End();
+  if (CommitEnd(LastCommit()).value_or({}).file_bytes != end.file_bytes) {
+    return false;
+  }
+  const auto size = _log->PastSnapshot(end);
+  return MaintainInBackground(size != 0 && size >= _log->SnapshotBytes());
 }
 
-void Transactions::MaintainInBackground(bool snapshot_due) {
-  const bool snapshot = snapshot_due;
+bool Transactions::MaintainInBackground(bool snapshot) {
   auto tail_limit = std::max(Log::kTailBytes, _log->HistoryBytes());
   SDB_IF_FAILURE("fold_log_tail") { tail_limit = 0; }
-  if ((!snapshot && _log->TailBytes() <= tail_limit) ||
+  if (!snapshot && _log->TailBytes() <= tail_limit) {
+    return true;
+  }
+  if ((snapshot && _checkpoints.IsClosed()) ||
       _truncating.exchange(true, std::memory_order_acq_rel)) {
-    return;
+    return false;
   }
   irs::Runtime::Get()
     .Run([this, snapshot] {
@@ -796,6 +820,7 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
       SDB_PARK_ONCE_ON_FAILURE("pause_after_log_maintenance");
     })
     .Detach();
+  return true;
 }
 
 absl::Status Transactions::TruncateLog(duckdb::ClientContext* context) {

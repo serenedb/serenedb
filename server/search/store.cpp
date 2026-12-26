@@ -365,12 +365,10 @@ std::shared_ptr<const StoreVersion> Store::BuildSnapshot() {
   return ColdView();
 }
 
-bool Store::Settle() {
-  if (!_versions || !Unsettled()) {
-    return false;
+void Store::Settle() {
+  if (_versions && Unsettled()) {
+    WriteOut();
   }
-  WriteOut();
-  return true;
 }
 
 void Store::Pack() {

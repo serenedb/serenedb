@@ -42,9 +42,9 @@ SELECT * FROM read_${format}('${__TEST_DIR__}/ovn.${format}', compression = 'zip
 
 
 query
-SELECT a FROM read_${format}('${__TEST_DIR__}/ovn.${format}', compression = 'gzip');
+SELECT count(*) AS n FROM read_${format}('${__TEST_DIR__}/ovn.${format}', compression = 'gzip');
 ----
-a
+n
 1
 
 

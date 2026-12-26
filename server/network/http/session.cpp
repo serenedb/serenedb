@@ -237,8 +237,6 @@ yaclib::Task<> HttpSession::Serve() {
         writer.SetContentCoding(negotiated.coding, negotiated.level);
         if (_max_conn != 0 && _active &&
             _active->load(std::memory_order_relaxed) > _max_conn) {
-          std::exchange(_active, nullptr)
-            ->fetch_sub(1, std::memory_order_relaxed);
           writer.Fixed(http::HttpStatus::ServiceUnavailable,
                        http::kJsonContentType,
                        R"({"error":"too_many_connections"})", "");

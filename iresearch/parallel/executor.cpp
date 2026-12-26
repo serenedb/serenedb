@@ -757,7 +757,7 @@ void Executor::PushError(ErrorData exception) {
 	// push the exception onto the stack
 	error_manager.PushError(std::move(exception));
 	// interrupt execution of any other pipelines that belong to this executor
-	context.interrupt_state = ClientInterruptState::INTERRUPTED;
+	context.Interrupt();
 	for (auto &pipeline : pipelines) {
 		pipeline->FinishSourceAndPreventBlocking(context);
 		pipeline->PreventSinkBlocking();

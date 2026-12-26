@@ -2478,7 +2478,6 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
 
     if (_max_conn != 0 && _active &&
         _active->load(std::memory_order_relaxed) > _max_conn) {
-      std::exchange(_active, nullptr)->fetch_sub(1, std::memory_order_relaxed);
       WriteFatalResponse(this->_send,
                          SQL_ERROR_DATA(ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
                                         ERR_MSG("too many connections")));

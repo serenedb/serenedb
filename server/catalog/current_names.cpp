@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -1839,10 +1840,16 @@ void CurrentNames::Write(duckdb::ConstantExpression& constant) {
       text = text.contains('(') ? _printer.Signature(*object)
                                 : _printer.Name(*object);
       return;
-    default:
-      text =
-        absl::StrCat(_printer.NameOf(*object, oid).ToString(),
-                     std::string_view{text}.substr(duckdb::EndOfName(text)));
+    default: {
+      const auto rest =
+        std::string_view{text}.substr(duckdb::EndOfName(text));
+      const auto own = OwnTypesOf(*object);
+      const bool marks_array =
+        oid == own.array && !absl::StripAsciiWhitespace(rest).empty();
+      text = absl::StrCat(
+        _printer.NameOf(*object, marks_array ? own.type : oid).ToString(),
+        rest);
+    }
   }
 }
 

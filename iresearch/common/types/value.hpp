@@ -489,6 +489,8 @@ struct ArrayValue {
   static const std::vector<Value>& GetChildren(const Value& value);
 };
 
+const std::vector<Value>& ListOrArrayChildren(const Value& value);
+
 struct UnionValue {
   static const Value& GetValue(const Value& value);
   static uint8_t GetTag(const Value& value);

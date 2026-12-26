@@ -1,0 +1,67 @@
+statement ok
+CREATE TABLE asf AS SELECT i, i % 7 AS v, CASE WHEN i = 90 THEN NULL ELSE [1, 3, 5] END AS bins FROM range(100) t(i);
+
+
+statement error
+SELECT count(x) FROM (SELECT histogram(v, bins ORDER BY i DESC) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+statement error
+SELECT count(x) FROM (SELECT histogram(DISTINCT v, bins) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+statement error
+SELECT count(x) FROM (SELECT histogram(DISTINCT v, bins) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+statement error
+SELECT count(x) FROM (SELECT histogram(v, bins) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+statement error
+SELECT count(x) FROM (SELECT histogram(v, bins) OVER (ORDER BY i ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+query
+SELECT count(x) AS n, max(x::TEXT) AS m
+FROM (SELECT histogram(v, bins ORDER BY i DESC) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf WHERE i < 3) q;
+----
+n	m
+3	{1=2, 3=1, 5=0}
+
+
+query
+SELECT histogram(v, [1, 3]) AS h, mode(v) AS m, approx_quantile(v, 0.5) AS q FROM asf WHERE i > 1000 GROUP BY GROUPING SETS (());
+----
+h	m	q
+NULL	NULL	NULL
+
+
+query
+PIVOT (SELECT i % 2 AS g, i % 3 AS c, v FROM asf WHERE i < 4) ON c USING mode(v) AS m, histogram(v) AS h GROUP BY g ORDER BY g;
+----
+g	0_m	0_h	1_m	1_h	2_m	2_h
+0	0	{"(0,1)"}	NULL	NULL	2	{"(2,1)"}
+1	3	{"(3,1)"}	1	{"(1,1)"}	NULL	NULL
+
+
+query
+PIVOT (SELECT i % 2 AS g, i % 3 AS c, v FROM asf WHERE i < 4) ON c USING approx_top_k(v, 1) AS t GROUP BY g ORDER BY g;
+----
+g	0_t	1_t	2_t
+0	{0}	NULL	{2}
+1	{3}	{1}	NULL
+
+
+statement ok
+DROP TABLE asf;

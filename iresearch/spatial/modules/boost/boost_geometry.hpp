@@ -20,10 +20,15 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <boost/geometry.hpp>
 #include <boost/geometry/geometries/adapted/boost_variant2.hpp>
 #include <boost/geometry/geometries/geometries.hpp>
 #include <boost/variant2/variant.hpp>
+#include <cmath>
+#include <limits>
+#include <type_traits>
 #include <vector>
 
 namespace duckdb {
@@ -61,6 +66,24 @@ inline BoostDimension GetDimension(const BoostSingle& geom) {
   }
 }
 
+template<typename Part>
+BoostSingle EmptyPart() {
+  if constexpr (std::is_same_v<Part, BoostPoint>) {
+    constexpr auto kNone = std::numeric_limits<double>::quiet_NaN();
+    return BoostPoint{kNone, kNone};
+  } else {
+    return Part{};
+  }
+}
+
+inline bool IsEmpty(const BoostSingle& geom) {
+  if (const auto* point = boost::variant2::get_if<BoostPoint>(&geom)) {
+    return std::isnan(point->x()) && std::isnan(point->y());
+  }
+  return boost::variant2::visit(
+    [](const auto& part) { return bg::is_empty(part); }, geom);
+}
+
 class BoostGeometry {
  public:
   BoostGeometry() : parts_(1, BoostSingle{BoostPoint{}}), collection_(false) {}
@@ -70,6 +93,8 @@ class BoostGeometry {
     : parts_(std::move(parts)), collection_(true) {}
 
   bool IsCollection() const { return collection_; }
+
+  bool IsEmpty() const { return absl::c_all_of(parts_, duckdb::IsEmpty); }
 
   const BoostSingle& Single() const { return parts_.front(); }
 

@@ -897,6 +897,8 @@ bool LogicalType::IsComplete() const {
           DecimalType::GetScale(type) <= DecimalType::GetWidth(type);
         return !is_well_formed;
       }
+      case LogicalTypeInfoType::ARRAY_TYPE_INFO:
+        return ArrayType::IsAnySize(type);
       default:
         return false;  // Nested types are checked by TypeVisitor recursion
     }
@@ -2022,6 +2024,11 @@ const LogicalType& ArrayType::GetChildType(const LogicalType& type) {
   return downCast<ArrayTypeInfo>(info).child_type;
 }
 
+const LogicalType& ListOrArrayChildType(const LogicalType& type) {
+  return type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(type)
+                                           : ListType::GetChildType(type);
+}
+
 idx_t ArrayType::GetSize(const LogicalType& type) {
   D_ASSERT(type.id() == LogicalTypeId::ARRAY);
   auto& info = type.GetTypeInfo();
@@ -2054,17 +2061,10 @@ LogicalType ArrayType::ConvertDimensionsToList(const LogicalType& type) {
 }
 
 LogicalType LogicalType::ARRAY(const LogicalType& child, optional_idx size) {
-  if (!size.IsValid()) {
-    // Create an incomplete ARRAY type, used for binding
-    auto info = std::make_unique<ArrayTypeInfo>(child, 0);
-    return LogicalType(LogicalTypeId::ARRAY, std::move(info));
-  } else {
-    auto array_size = size.GetIndex();
-    D_ASSERT(array_size > 0);
-    D_ASSERT(array_size <= ArrayType::MAX_ARRAY_SIZE);
-    auto info = std::make_unique<ArrayTypeInfo>(child, array_size);
-    return LogicalType(LogicalTypeId::ARRAY, std::move(info));
-  }
+  const auto array_size = size.IsValid() ? size.GetIndex() : 0;
+  D_ASSERT(array_size <= ArrayType::MAX_ARRAY_SIZE);
+  return LogicalType(LogicalTypeId::ARRAY,
+                     std::make_unique<ArrayTypeInfo>(child, array_size));
 }
 
 //===--------------------------------------------------------------------===//

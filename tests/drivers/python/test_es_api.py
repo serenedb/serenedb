@@ -8256,6 +8256,34 @@ def test_text_subfields(conn, fresh_indices, parent):
     _assert_finds(conn, name, {"match": {"f.w": "cafe"}}, ["0", "1"])
 
 
+@pytest.mark.parametrize("together", [False, True])
+def test_subfields_that_differ_in_case(conn, fresh_indices, together):
+    name = fresh_indices("subfield_case")
+    lower = {"raw": {"type": "keyword"}, "word": {"type": "text", "analyzer": "whitespace"}}
+    upper = {"RAW": {"type": "keyword", "ignore_above": 4}, "WORD": {"type": "text"}}
+    both = {"f": {"type": "text", "fields": {**lower, **upper}}}
+    first = both if together else {"f": {"type": "text", "fields": lower}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": first}})[0] == 200
+    if not together:
+        for fields in (upper, lower, upper):
+            added = {"properties": {"f": {"type": "text", "fields": fields}}}
+            assert _request(conn, "PUT", f"/{name}/_mapping", added) == (200, {"acknowledged": True})
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == both
+    _write(conn, name, [{"f": "Red Fox"}, {"f": "Fox"}, {"f": None}])
+    for query, ids in (({"term": {"f.raw": "Red Fox"}}, ["0"]), ({"term": {"f.RAW": "Red Fox"}}, []),
+                       ({"term": {"f.RAW": "Fox"}}, ["1"]), ({"exists": {"field": "f.raw"}}, ["0", "1"]),
+                       ({"exists": {"field": "f.RAW"}}, ["1"]), ({"match": {"f.word": "fox"}}, []),
+                       ({"match": {"f.WORD": "fox"}}, ["0", "1"]), ({"match_phrase": {"f.word": "Red Fox"}}, ["0"]),
+                       ({"term": {"f.Raw": "Fox"}}, [])):
+        _assert_finds(conn, name, query, ids)
+    aggs = {key: {"terms": {"field": f"f.{key}"}} for key in ("raw", "RAW")}
+    found = _search(conn, name, {"size": 0, "aggs": aggs})[1]["aggregations"]
+    assert {key: sorted(b["key"] for b in found[key]["buckets"]) for key in aggs} == {
+        "raw": ["Fox", "Red Fox"], "RAW": ["Fox"]}
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "f": {"type": "text", "fields": {"RAW": {"type": "text"}}}}}), "mapper [f.RAW] cannot be changed")
+
+
 KEPT = {"index_phrases": True, "index_prefixes": {"min_chars": 2, "max_chars": 5}, "term_vector": "yes",
         "position_increment_gap": 0, "eager_global_ordinals": True, "synthetic_source_keep": "arrays"}
 

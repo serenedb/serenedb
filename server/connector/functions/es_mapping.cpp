@@ -524,14 +524,6 @@ void ParseSubfields(std::string_view name, simdjson::ondemand::value value,
                                    "] which is a multi field of [", name,
                                    "] cannot contain '.'"));
     }
-    if (absl::c_any_of(out.fields, [&](const auto& other) {
-          return other.first != sub_name &&
-                 absl::EqualsIgnoreCase(other.first, sub_name);
-        })) {
-      RefuseEsMapping(absl::StrCat("field [", path,
-                                   "] is not supported yet: another subfield "
-                                   "differs only in case"));
-    }
     auto field = ParseField(path, sub.value(), {}, sub_name);
     if (field.type != "keyword" && field.type != "text") {
       RefuseEsMapping(absl::StrCat("type [", field.type, "] on field [", path,

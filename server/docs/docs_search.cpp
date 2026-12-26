@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_search.h"
+#include "docs/docs_search.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -71,9 +71,9 @@
 #include <tuple>
 #include <utility>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/docs_index_data.h"
-#include "search/store_version.h"
+#include "connector/functions/markdown_render.hpp"
+#include "docs/docs_index_data.hpp"
+#include "search/store_version.hpp"
 
 namespace sdb::docs {
 namespace {

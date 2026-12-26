@@ -1,0 +1,121 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eicn_src_${__DATABASE__};
+
+
+statement ok
+USE eicn_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE parent (id int CONSTRAINT parent_id_key PRIMARY KEY, code text CONSTRAINT "Code" UNIQUE, low int CONSTRAINT has_low NOT NULL, high int NOT NULL, CONSTRAINT ordered CHECK (low < high), CHECK (low > 0), CHECK (low < 100), UNIQUE (low, high));
+
+
+statement ok
+CREATE TABLE child (parent int CONSTRAINT "has a parent" REFERENCES parent (id), other int REFERENCES parent (id), a int CONSTRAINT a_is_key NOT NULL, b int, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE TABLE draft (a int UNIQUE CHECK (a > 0));
+
+
+statement ok
+ALTER TABLE draft RENAME TO final;
+
+
+query
+SELECT table_name, sql FROM sdb_tables() WHERE database_name = current_database() AND NOT internal ORDER BY table_name;
+----
+table_name	sql
+child	CREATE TABLE public.child(parent INTEGER, other INTEGER, a INTEGER CONSTRAINT a_is_key NOT NULL, b INTEGER, PRIMARY KEY(a, b), CONSTRAINT "has a parent" FOREIGN KEY (parent) REFERENCES public.parent(id), FOREIGN KEY (other) REFERENCES public.parent(id));
+final	CREATE TABLE public.final(a INTEGER CONSTRAINT draft_a_key UNIQUE, CONSTRAINT draft_a_check CHECK((a > 0)));
+parent	CREATE TABLE public.parent(id INTEGER CONSTRAINT parent_id_key PRIMARY KEY, code VARCHAR CONSTRAINT "Code" UNIQUE, low INTEGER CONSTRAINT has_low NOT NULL, high INTEGER NOT NULL, UNIQUE(low, high), CONSTRAINT ordered CHECK((low < high)), CHECK((low > 0)), CONSTRAINT parent_low_check1 CHECK((low < 100)));
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eicn';
+
+
+statement ok
+CREATE DATABASE eicn_dst_${__DATABASE__};
+
+
+statement ok
+USE eicn_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eicn';
+
+
+foreach db eicn_src eicn_dst
+
+
+statement ok
+USE ${db}_${__DATABASE__};
+
+
+query
+SELECT conrelid::regclass AS source, conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid <> 0 ORDER BY conrelid::regclass::text, conname;
+----
+source	conname	definition
+child	a_is_key	NOT NULL a
+child	child_b_not_null	NOT NULL b
+child	child_other_fkey	FOREIGN KEY (other) REFERENCES parent(id)
+child	child_pkey	PRIMARY KEY (a, b)
+child	has a parent	FOREIGN KEY (parent) REFERENCES parent(id)
+final	draft_a_check	CHECK ((a > 0))
+final	draft_a_key	UNIQUE (a)
+parent	Code	UNIQUE (code)
+parent	has_low	NOT NULL low
+parent	ordered	CHECK ((low < high))
+parent	parent_high_not_null	NOT NULL high
+parent	parent_id_key	PRIMARY KEY (id)
+parent	parent_id_not_null	NOT NULL id
+parent	parent_low_check	CHECK ((low > 0))
+parent	parent_low_check1	CHECK ((low < 100))
+parent	parent_low_high_key	UNIQUE (low, high)
+
+
+endloop
+
+
+statement ok
+ALTER TABLE parent DROP CONSTRAINT ordered;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE JOB eicn_job AFTER 1 HOUR SUSPENDED AS CREATE TABLE eicn_made (w int CONSTRAINT w_pos CHECK (w > 0));
+
+
+statement ok
+EXECUTE JOB eicn_job;
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'eicn_made'::regclass;
+----
+conname
+w_pos
+
+
+statement ok
+DROP JOB eicn_job;
+
+
+statement ok
+DROP TABLE eicn_made;
+
+
+statement ok
+DROP DATABASE eicn_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eicn_src_${__DATABASE__};

@@ -97,7 +97,6 @@ class Walk {
     for (auto& entry : node.cte_map.map) {
       auto& cte = *entry.second;
       Query(cte.query_node);
-      Expressions(cte.key_targets);
       Expressions(cte.payload_aggregates);
     }
     Children(node);

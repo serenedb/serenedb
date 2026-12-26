@@ -3,6 +3,10 @@
 control substitution on
 
 
+system ok
+mkdir -p $__TEST_DIR__/taken $__TEST_DIR__/errors_only $__TEST_DIR__/silent $__TEST_DIR__/removed
+
+
 statement ok
 SET logging_storage = 'memory';
 

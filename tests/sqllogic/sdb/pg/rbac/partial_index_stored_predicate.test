@@ -1,0 +1,69 @@
+statement ok
+CREATE SCHEMA pisp_util;
+
+
+statement ok
+CREATE FUNCTION pisp_util.is_error(l text) RETURNS boolean IMMUTABLE LANGUAGE sql AS 'SELECT l = ''error''';
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pisp_words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE pisp_logs (id INT PRIMARY KEY, level TEXT, message TEXT);
+
+
+statement ok
+INSERT INTO pisp_logs VALUES (1, 'error', 'disk full'), (2, 'info', 'disk ok');
+
+
+statement ok
+CREATE INDEX pisp_errors ON pisp_logs USING inverted (id, message pisp_words) WHERE pisp_util.is_error(level);
+
+
+statement ok
+CREATE ROLE pisp_reader;
+
+
+statement ok
+GRANT SELECT ON pisp_logs TO pisp_reader;
+
+
+statement ok
+SET ROLE pisp_reader;
+
+
+query
+SELECT id FROM pisp_errors WHERE message @@ 'disk';
+----
+id
+1
+
+
+statement error
+SELECT pisp_util.is_error('error');
+----
+db error: ERROR: function "pisp_util.is_error" does not exist
+DETAIL: There is no schema, server or database "pisp_util" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE pisp_logs;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pisp_words;
+
+
+statement ok
+DROP SCHEMA pisp_util CASCADE;
+
+
+statement ok
+DROP ROLE pisp_reader;

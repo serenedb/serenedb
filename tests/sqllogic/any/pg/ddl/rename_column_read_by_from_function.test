@@ -1,0 +1,136 @@
+statement ok
+CREATE TABLE rcf (id INT, arr INT[], a INT);
+
+
+statement ok
+INSERT INTO rcf VALUES (1, '{5,6}', 2), (2, '{7}', 1);
+
+
+statement ok
+CREATE VIEW rcf_qualified AS SELECT id, x FROM rcf, unnest(rcf.arr) AS q (x);
+
+
+statement ok
+CREATE VIEW rcf_unqualified AS SELECT id, x FROM rcf, unnest(arr) AS q (x);
+
+
+statement ok
+CREATE VIEW rcf_lateral AS SELECT id, x FROM rcf, LATERAL unnest(arr) AS q (x);
+
+
+statement ok
+CREATE VIEW rcf_series AS SELECT id, n FROM rcf, generate_series(1, a) AS s (n);
+
+
+statement ok
+CREATE VIEW rcf_limit AS SELECT id FROM rcf ORDER BY id LIMIT (SELECT min(a) FROM rcf);
+
+
+statement error depend
+ALTER TABLE rcf DROP COLUMN arr;
+
+
+statement error depend
+ALTER TABLE rcf DROP COLUMN a;
+
+
+statement ok
+ALTER TABLE rcf RENAME COLUMN arr TO items;
+
+
+statement ok
+ALTER TABLE rcf RENAME COLUMN a TO amount;
+
+
+query
+SELECT * FROM rcf_qualified ORDER BY id, x;
+----
+id	x
+1	5
+1	6
+2	7
+
+
+query
+SELECT * FROM rcf_unqualified ORDER BY id, x;
+----
+id	x
+1	5
+1	6
+2	7
+
+
+query
+SELECT * FROM rcf_lateral ORDER BY id, x;
+----
+id	x
+1	5
+1	6
+2	7
+
+
+query
+SELECT * FROM rcf_series ORDER BY id, n;
+----
+id	n
+1	1
+1	2
+2	1
+
+
+query
+SELECT count(*) AS n FROM rcf_limit;
+----
+n
+1
+
+
+statement ok
+CREATE SCHEMA rcf_first;
+
+
+statement ok
+CREATE SCHEMA rcf_second;
+
+
+statement ok
+CREATE FUNCTION rcf_first.pick() RETURNS TABLE (y INT) LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+CREATE FUNCTION rcf_second.pick() RETURNS TABLE (y INT) LANGUAGE sql AS 'SELECT 100';
+
+
+statement ok
+SET search_path = rcf_first, rcf_second;
+
+
+statement ok
+CREATE VIEW rcf_second.picked AS SELECT * FROM pick();
+
+
+statement ok
+CREATE VIEW rcf_second.picked_in_subquery AS SELECT (SELECT y FROM pick()) AS y;
+
+
+statement ok
+RESET search_path;
+
+
+query
+SELECT (SELECT y FROM rcf_second.picked) AS picked, (SELECT y FROM rcf_second.picked_in_subquery) AS in_subquery;
+----
+picked	in_subquery
+1	1
+
+
+statement ok
+DROP SCHEMA rcf_second CASCADE;
+
+
+statement ok
+DROP SCHEMA rcf_first CASCADE;
+
+
+statement ok
+DROP TABLE rcf CASCADE;

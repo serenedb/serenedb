@@ -1,0 +1,90 @@
+show-column-names false
+
+statement ok
+CREATE TABLE man (i INT, j INT);
+
+statement ok
+INSERT INTO man VALUES (1, 10), (2, 20);
+
+statement ok
+CREATE MACRO man_max(col) AS (SELECT max(col) FROM man);
+
+query
+SELECT man_max(i), man_max(i + j), man_max(man.j);
+----
+2	22	20
+
+statement ok
+CREATE MACRO man_groups(col) AS TABLE SELECT col AS c, count(*) AS n FROM man GROUP BY col HAVING col > 0;
+
+query
+SELECT * FROM man_groups(i) ORDER BY 1;
+----
+1	1
+2	1
+
+query
+SELECT * FROM man_groups(i % 1 + 1) ORDER BY 1;
+----
+1	2
+
+statement ok
+CREATE MACRO man_rows(col) AS TABLE SELECT col AS c FROM man;
+
+onlyif duckdb
+query
+SELECT v.i, r.c FROM (VALUES (7), (8)) v(i), LATERAL man_rows(i) r ORDER BY ALL;
+----
+7	1
+7	2
+8	1
+8	2
+
+skipif duckdb
+query
+SELECT v.i, r.c FROM (VALUES (7), (8)) v(i), LATERAL man_rows(i) r ORDER BY ALL;
+----
+7	7
+7	7
+8	8
+8	8
+
+query
+SELECT v.i, r.c FROM (VALUES (7), (8)) v(i), LATERAL man_rows(v.i) r ORDER BY ALL;
+----
+7	7
+7	7
+8	8
+8	8
+
+statement ok
+CREATE TABLE man_other (k INT);
+
+statement ok
+INSERT INTO man_other VALUES (100);
+
+statement ok
+CREATE MACRO man_nested(x) AS (SELECT man_max(x + i * k) FROM man_other);
+
+query
+SELECT man_nested(1), man_nested(j), man_nested(k);
+----
+201	220	300
+
+statement ok
+DROP MACRO man_nested;
+
+statement ok
+DROP MACRO TABLE man_rows;
+
+statement ok
+DROP MACRO TABLE man_groups;
+
+statement ok
+DROP MACRO man_max;
+
+statement ok
+DROP TABLE man_other;
+
+statement ok
+DROP TABLE man;

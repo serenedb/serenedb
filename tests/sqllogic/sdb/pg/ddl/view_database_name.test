@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+CREATE TABLE vdn (a INT, g TEXT);
+
+
+statement ok
+CREATE TABLE vdn_other (a INT);
+
+
+statement ok
+CREATE VIEW vdn_table AS SELECT a FROM ${__DATABASE__}.public.vdn;
+
+
+statement ok
+CREATE VIEW vdn_pivot AS SELECT * FROM (FROM ${__DATABASE__}.public.vdn PIVOT (sum(a) FOR g IN ('x')));
+
+
+statement ok
+CREATE VIEW vdn_summarize AS SELECT column_name, max FROM (SUMMARIZE ${__DATABASE__}.public.vdn);
+
+
+statement ok
+CREATE VIEW vdn_match AS SELECT * FROM ${__DATABASE__}.public.vdn MATCH_RECOGNIZE (PARTITION BY g ORDER BY a MEASURES first(a) AS first_a PATTERN (r+) DEFINE r AS a > 0);
+
+
+statement ok
+CREATE VIEW vdn_nearest AS SELECT vdn.a, vdn_other.a AS b FROM ${__DATABASE__}.public.vdn INNER JOIN ${__DATABASE__}.public.vdn_other NEAREST 1 BY DISTANCE array_distance([${__DATABASE__}.public.vdn.a, 0]::FLOAT[2], [${__DATABASE__}.public.vdn_other.a, 0]::FLOAT[2]);
+
+
+query
+SELECT viewname, strpos(definition, current_database() || '.') > 0 AS names_database FROM pg_views WHERE viewname LIKE 'vdn%' ORDER BY viewname;
+----
+viewname	names_database
+vdn_match	f
+vdn_nearest	f
+vdn_pivot	f
+vdn_summarize	f
+vdn_table	f
+
+
+statement ok
+DROP TABLE vdn, vdn_other CASCADE;

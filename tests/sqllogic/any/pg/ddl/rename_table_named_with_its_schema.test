@@ -1,0 +1,156 @@
+statement ok
+CREATE SCHEMA rtns_a;
+
+
+statement ok
+CREATE SCHEMA rtns_b;
+
+
+statement ok
+CREATE TABLE rtns_a.t (id int, x int);
+
+
+statement ok
+CREATE TABLE rtns_b.t (id int, x int);
+
+
+statement ok
+INSERT INTO rtns_a.t VALUES (1, 10), (2, 20);
+
+
+statement ok
+INSERT INTO rtns_b.t VALUES (1, 100), (3, 300);
+
+
+statement ok
+CREATE VIEW rtns_column AS SELECT rtns_a.t.x FROM rtns_a.t WHERE rtns_a.t.id > 1;
+
+
+statement ok
+CREATE VIEW rtns_mixed AS SELECT t.id, rtns_a.t.x FROM rtns_a.t WHERE t.id < 2 ORDER BY t.x;
+
+
+statement ok
+CREATE VIEW rtns_star AS SELECT t.* FROM rtns_a.t WHERE rtns_a.t.id = 1;
+
+
+statement ok
+CREATE VIEW rtns_join AS SELECT rtns_a.t.x AS ax, rtns_b.t.x AS bx FROM rtns_a.t JOIN rtns_b.t ON rtns_a.t.id = rtns_b.t.id;
+
+
+statement ok
+CREATE VIEW rtns_correlated AS
+  SELECT t.x FROM rtns_a.t WHERE EXISTS (SELECT 1 FROM rtns_b.t WHERE rtns_a.t.id = t.id AND t.x = 100);
+
+
+statement ok
+CREATE VIEW rtns_cte AS
+  WITH t AS (SELECT rtns_a.t.x + 1 AS x FROM rtns_a.t) SELECT t.x FROM t;
+
+
+statement ok
+CREATE FUNCTION rtns_function() RETURNS bigint LANGUAGE sql RETURN (SELECT sum(rtns_a.t.x) FROM rtns_a.t);
+
+
+statement ok
+CREATE VIEW rtns_all AS
+  SELECT 'column' AS reader, x::text AS answer FROM rtns_column
+  UNION ALL SELECT 'mixed', id || ' ' || x FROM rtns_mixed
+  UNION ALL SELECT 'star', id || ' ' || x FROM rtns_star
+  UNION ALL SELECT 'join', ax || ' ' || bx FROM rtns_join
+  UNION ALL SELECT 'correlated', x::text FROM rtns_correlated
+  UNION ALL SELECT 'cte', sum(x)::text FROM rtns_cte
+  UNION ALL SELECT 'function', rtns_function()::text;
+
+
+query
+SELECT reader, answer FROM rtns_all ORDER BY reader;
+----
+reader	answer
+column	20
+correlated	10
+cte	32
+function	30
+join	10 100
+mixed	1 10
+star	1 10
+
+
+statement ok
+ALTER TABLE rtns_a.t RENAME TO t2;
+
+
+query
+SELECT reader, answer FROM rtns_all ORDER BY reader;
+----
+reader	answer
+column	20
+correlated	10
+cte	32
+function	30
+join	10 100
+mixed	1 10
+star	1 10
+
+
+statement ok
+ALTER SCHEMA rtns_a RENAME TO rtns_c;
+
+
+query
+SELECT reader, answer FROM rtns_all ORDER BY reader;
+----
+reader	answer
+column	20
+correlated	10
+cte	32
+function	30
+join	10 100
+mixed	1 10
+star	1 10
+
+
+statement ok
+ALTER TABLE rtns_c.t2 SET SCHEMA rtns_b;
+
+
+query
+SELECT reader, answer FROM rtns_all ORDER BY reader;
+----
+reader	answer
+column	20
+correlated	10
+cte	32
+function	30
+join	10 100
+mixed	1 10
+star	1 10
+
+
+statement ok
+ALTER TABLE rtns_b.t RENAME TO t3;
+
+
+statement ok
+ALTER TABLE rtns_b.t2 RENAME TO t;
+
+
+query
+SELECT reader, answer FROM rtns_all ORDER BY reader;
+----
+reader	answer
+column	20
+correlated	10
+cte	32
+function	30
+join	10 100
+mixed	1 10
+star	1 10
+
+
+statement ok
+DROP SCHEMA rtns_b CASCADE;
+
+
+statement ok
+DROP SCHEMA rtns_c;

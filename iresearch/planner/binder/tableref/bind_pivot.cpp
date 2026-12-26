@@ -9,9 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/type_constructor.hpp"
@@ -59,6 +62,24 @@ static std::string TextOf(ClientContext& context, const Value& value) {
   return value.IsNull()
            ? "NULL"
            : StringValue::Get(value.CastAs(context, LogicalType::VARCHAR));
+}
+
+static Identifier LabelOf(const ParsedExpression& aggregate) {
+  if (!aggregate.GetAlias().empty()) {
+    return aggregate.GetAlias();
+  }
+  std::vector<std::pair<std::string, std::string>> unquoted;
+  ParsedExpressionIterator::VisitExpressionClass(
+    aggregate, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
+      for (const std::string_view name :
+           child.Cast<ColumnRefExpression>().ColumnNames()) {
+        const auto lower = absl::AsciiStrToLower(name);
+        if (SQLIdentifier::ToString(lower) == lower) {
+          unquoted.emplace_back(SQLQuotedIdentifier::ToString(name), name);
+        }
+      }
+    });
+  return Identifier(absl::StrReplaceAll(aggregate.ToString(), unquoted));
 }
 
 static std::string NameOfPivot(ClientContext& context,
@@ -257,14 +278,11 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(
         std::move(aggregate_filter), aggregate == ref.aggregates.back()
                                        ? std::move(filter)
                                        : filter->Copy());
-      auto& aggr_name = aggregate->GetAlias();
       // if there are multiple aggregates specified we add the name of the
       // aggregate as well
-      auto name = ref.aggregates.size() > 1 || !aggr_name.empty()
+      auto name = ref.aggregates.size() > 1 || !aggregate->GetAlias().empty()
                     ? absl::StrCat(pivot_value.name, "_",
-                                   aggr_name.empty()
-                                     ? aggregate->GetName().GetIdentifierName()
-                                     : aggr_name.GetIdentifierName())
+                                   LabelOf(*aggregate).GetIdentifierName())
                     : pivot_value.name;
       copied_aggr->SetAlias(Identifier(std::move(name)));
       subquery->select_list.push_back(std::move(copied_aggr));
@@ -312,10 +330,8 @@ static std::unique_ptr<SelectNode> PivotInitialAggregate(
   for (auto& aggregate : ref.aggregates) {
     auto aggregate_alias =
       absl::StrCat("__internal_pivot_aggregate", ++aggregate_count);
-    auto aggr_name = aggregate->GetAlias();
-    if (aggr_name.empty() && ref.aggregates.size() > 1) {
-      aggr_name = Identifier(aggregate->ToString());
-    }
+    auto aggr_name =
+      ref.aggregates.size() > 1 ? LabelOf(*aggregate) : aggregate->GetAlias();
     if (!aggr_name.empty()) {
       aggr_name = Identifier(absl::StrCat("_", aggr_name.GetIdentifierName()));
     }
@@ -1054,7 +1070,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   if (absl::c_any_of(ref.pivots, takes_values)) {
     if (ref.aggregates.size() > 1) {
       for (auto& aggregate : ref.aggregates) {
-        aggregate->SetAlias(aggregate->GetName());
+        aggregate->SetAlias(LabelOf(*aggregate));
       }
     }
     for (FunctionExpression& aggregate : pivot_aggregates) {

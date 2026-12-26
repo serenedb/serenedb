@@ -702,8 +702,10 @@ Value OperatorMemoryLimitSetting::GetLocal(const ClientContext& context) {
 
 void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
+  const auto limit =
+    input.IsNull() ? DConstants::INVALID_INDEX : ParseSize(input);
   context.config.operator_memory_limit =
-    input.IsNull() ? optional_idx{} : optional_idx{ParseSize(input)};
+    limit == DConstants::INVALID_INDEX ? optional_idx{} : optional_idx{limit};
 }
 
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,

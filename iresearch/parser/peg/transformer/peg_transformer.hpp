@@ -45,6 +45,7 @@
 #include "iresearch/parser/peg/ast/trim_arguments.hpp"
 #include "iresearch/parser/peg/ast/unpivot_name_values.hpp"
 #include "iresearch/parser/peg/ast/window_frame.hpp"
+#include "iresearch/parser/peg/ast/with_statement.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
@@ -357,7 +358,7 @@ class PEGTransformerFactory {
   static std::unique_ptr<QueryNode> ToRecursiveCTE(
     std::unique_ptr<QueryNode> node, const Identifier& name,
     const std::vector<Identifier>& aliases,
-    std::span<const std::unique_ptr<ParsedExpression>> key_targets);
+    std::vector<std::unique_ptr<ParsedExpression>> key_targets);
   static void RemoveOrderQualificationRecursive(
     std::unique_ptr<ParsedExpression>& root_expr);
   static bool TransformPivotInList(std::unique_ptr<ParsedExpression>& expr,

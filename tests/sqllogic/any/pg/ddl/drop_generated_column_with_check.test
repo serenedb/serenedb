@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE dgcc_t (id INT, n INT GENERATED ALWAYS AS (id * 2) STORED, m INT, CHECK (n % 4 = 0), CHECK (m > 0));
+
+
+statement error
+INSERT INTO dgcc_t (id, m) VALUES (1, 1);
+----
+<REGEX>:.*dgcc_t.*
+
+
+statement ok
+INSERT INTO dgcc_t (id, m) VALUES (2, 1);
+
+
+statement ok
+ALTER TABLE dgcc_t DROP COLUMN n;
+
+
+statement ok
+INSERT INTO dgcc_t (id, m) VALUES (1, 1);
+
+
+statement error
+INSERT INTO dgcc_t (id, m) VALUES (3, 0);
+----
+<REGEX>:.*dgcc_t.*
+
+
+query
+SELECT id, m FROM dgcc_t ORDER BY id;
+----
+id	m
+1	1
+2	1
+
+
+statement ok
+DROP TABLE dgcc_t;

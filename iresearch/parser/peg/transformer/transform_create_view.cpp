@@ -54,7 +54,7 @@ std::unique_ptr<QueryNode> AsRecursiveQuery(
 std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(
   std::unique_ptr<QueryNode> node, const Identifier& name,
   const std::vector<Identifier>& aliases,
-  std::span<const std::unique_ptr<ParsedExpression>> key_targets) {
+  std::vector<std::unique_ptr<ParsedExpression>> key_targets) {
   if (node->type != QueryNodeType::SET_OPERATION_NODE ||
       node->Cast<SetOperationNode>().setop_type != SetOperationType::UNION) {
     return node;
@@ -77,9 +77,7 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(
   recursive->ctename = name;
   recursive->aliases = aliases;
   recursive->union_all = set->setop_all;
-  for (const auto& key : key_targets) {
-    recursive->key_targets.push_back(key->Copy());
-  }
+  recursive->key_targets = std::move(key_targets);
   recursive->right = std::move(set->children.back());
   set->children.pop_back();
   if (set->children.size() == 1) {

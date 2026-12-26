@@ -1040,44 +1040,36 @@ GroupByExpressionInfo PEGTransformerFactory::TransformGroupingSetsClause(
 
 CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
   PEGTransformer& transformer, const bool& has_result,
-  std::vector<std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>>
-    with_statement) {
+  std::vector<WithStatement> with_statement) {
   CommonTableExpressionMap result;
-  for (auto& with_entry : with_statement) {
+  for (auto& [cte_name, info, key_targets] : with_statement) {
     if (has_result) {
-      auto& query_node = with_entry.second->query_node;
+      auto& query_node = info->query_node;
       if (!query_node) {
         throw ParserException(
           "Recursive CTEs with DML statements are not supported");
       }
       ValidateRecursiveCTEQueryNode(*query_node);
-      query_node = ToRecursiveCTE(std::move(query_node), with_entry.first,
-                                  with_entry.second->aliases,
-                                  with_entry.second->key_targets);
+      query_node = ToRecursiveCTE(std::move(query_node), cte_name,
+                                  info->aliases, std::move(key_targets));
     }
-    auto& cte_name = with_entry.first;
     auto it = result.map.find(cte_name);
     if (it != result.map.end()) {
       throw ParserException("Duplicate CTE name %s", cte_name);
     }
-    result.map.insert(with_entry.first, std::move(with_entry.second));
+    result.map.insert(cte_name, std::move(info));
   }
   return result;
 }
 
-std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>
-PEGTransformerFactory::TransformWithStatement(
+WithStatement PEGTransformerFactory::TransformWithStatement(
   PEGTransformer& transformer, const Identifier& col_id_or_string,
   std::optional<std::vector<Identifier>> column_aliases,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> using_key,
   const std::optional<bool>& materialized, std::unique_ptr<TableRef> cte_body) {
   auto result = std::make_unique<CommonTableExpressionInfo>();
-  auto cte_name = col_id_or_string;
   if (column_aliases) {
     result->aliases = std::move(*column_aliases);
-  }
-  if (using_key) {
-    result->key_targets = std::move(*using_key);
   }
   if (materialized) {
     // If this has a result, we know it is either NEVER or ALWAYS
@@ -1090,7 +1082,8 @@ PEGTransformerFactory::TransformWithStatement(
   D_ASSERT(cte_body->type == TableReferenceType::SUBQUERY);
   auto subquery_ref = irs::utils::downCast<SubqueryRef>(std::move(cte_body));
   result->query_node = std::move(subquery_ref->subquery->node);
-  return std::make_pair(cte_name, std::move(result));
+  return {col_id_or_string, std::move(result),
+          std::move(using_key).value_or({})};
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTESelectBody(

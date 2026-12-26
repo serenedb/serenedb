@@ -916,12 +916,6 @@ IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
   }
 }
 
-const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayType::GetChildType(type)
-           : duckdb::ListType::GetChildType(type);
-}
-
 template<typename Core>
 void FlattenArray(SerializationContext& context, const RUVF& vdata,
                   duckdb::idx_t source_row, uint64_t& leaf_oid, bool& has_null,

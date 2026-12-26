@@ -567,7 +567,7 @@ query
 SELECT p, typeof(p) AS type FROM pairs;
 ----
 p	type
-(1,2)	TUPLE(INTEGER, BIGINT)
+(1,2)	pair
 
 # DOCS_TEST: tuple_example_004
 

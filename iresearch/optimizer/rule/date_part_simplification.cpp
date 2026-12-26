@@ -8,7 +8,7 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/function/function.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 
 namespace duckdb {
 
@@ -95,8 +95,7 @@ std::unique_ptr<Expression> DatePartSimplificationRule::Apply(ExpressionRewriter
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(date_part.GetChildrenMutable()[1]));
 
-	FunctionBinder binder(rewriter.context);
-	return binder.BindScalarFunction(Identifier::DefaultSchema(), new_function_name, std::move(children));
+	return BindBuiltinScalarExpression(rewriter.context, new_function_name, std::move(children));
 }
 
 } // namespace duckdb

@@ -21,6 +21,7 @@
 #include <pthread.h>
 
 #include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <yaclib/async/contract.hpp>
 
 namespace irs::network {
@@ -87,26 +88,25 @@ yaclib::Future<> IoThreadPool::Delay(
     std::make_shared<asio_ns::steady_timer>(worker.Context(), duration);
   timer->async_wait([this, timer, promise = std::move(promise)](
                       const asio_ns::error_code&) mutable {
-    {
-      absl::MutexLock lock{&_mutex};
-      _delays.erase(timer);
-    }
     std::move(promise).Set();
+    absl::MutexLock lock{&_mutex};
+    _delays.erase(timer);
   });
   _delays.insert(std::move(timer));
   return std::move(future);
 }
 
 void IoThreadPool::RequestStop() noexcept {
-  containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> delays;
-  {
-    absl::MutexLock lock{&_mutex};
-    _stopping.store(true, std::memory_order_release);
-    delays.swap(_delays);
-  }
-  for (const auto& timer : delays) {
+  SDB_ASSERT(!OnIoThread());
+  const auto delivered = [this]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+    return _delays.empty();
+  };
+  absl::MutexLock lock{&_mutex};
+  _stopping.store(true, std::memory_order_release);
+  for (const auto& timer : _delays) {
     asio_ns::post(timer->get_executor(), [timer] { timer->cancel(); });
   }
+  _mutex.Await(absl::Condition{&delivered});
 }
 
 void IoThreadPool::Stop() noexcept {

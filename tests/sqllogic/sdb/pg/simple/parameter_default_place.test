@@ -1,0 +1,103 @@
+# The default of a parameter belongs to its function: it runs in the database of
+# the function and with the role of the caller.
+
+control substitution on
+
+statement ok
+CREATE DATABASE pdp_other;
+
+
+statement ok
+CREATE FUNCTION pdp_other.public.two() RETURNS INT LANGUAGE sql AS 'SELECT 2';
+
+
+statement ok
+CREATE FUNCTION pdp_other.public.scalar(x TEXT DEFAULT current_database()) RETURNS TEXT LANGUAGE sql AS 'SELECT x || '' body '' || current_database()';
+
+
+statement ok
+CREATE FUNCTION pdp_other.public.definer(x TEXT DEFAULT current_user) RETURNS TEXT LANGUAGE sql SECURITY DEFINER AS 'SELECT x || '' body '' || current_user';
+
+
+statement ok
+CREATE FUNCTION pdp_other.public.rows(x TEXT DEFAULT current_database()) RETURNS TABLE (a TEXT, b TEXT) LANGUAGE sql AS 'SELECT x, current_database()';
+
+
+statement ok
+CREATE FUNCTION pdp_other.public.calls(x INT DEFAULT pdp_other.public.two() + 1) RETURNS INT LANGUAGE sql AS 'SELECT x * 10';
+
+
+statement ok
+CREATE FUNCTION pdp_other.public.limited(n INT DEFAULT 1 + 1) RETURNS TABLE (i BIGINT) LANGUAGE sql AS 'SELECT * FROM generate_series(1, 5) LIMIT n';
+
+
+statement ok
+CREATE MACRO pdp_other.public.macro_scalar(x := current_database()) AS x || ' body ' || current_database();
+
+
+statement ok
+CREATE MACRO pdp_other.public.macro_rows(x := current_database()) AS TABLE SELECT x AS a, current_database() AS b;
+
+
+query
+SELECT pdp_other.public.scalar() AS left_out, pdp_other.public.scalar(current_database()) = current_database() || ' body pdp_other' AS given;
+----
+left_out	given
+pdp_other body pdp_other	t
+
+
+query
+SELECT pdp_other.public.macro_scalar() AS left_out, pdp_other.public.macro_scalar(current_database()) = current_database() || ' body pdp_other' AS given;
+----
+left_out	given
+pdp_other body pdp_other	t
+
+
+query
+SELECT * FROM pdp_other.public.rows() UNION ALL SELECT * FROM pdp_other.public.macro_rows();
+----
+a	b
+pdp_other	pdp_other
+pdp_other	pdp_other
+
+
+query
+SELECT pdp_other.public.calls() AS calls, (SELECT count(*) FROM pdp_other.public.limited()) AS limited;
+----
+calls	limited
+30	2
+
+
+query
+SELECT i, pdp_other.public.scalar() AS each_row FROM range(2) t(i) ORDER BY i;
+----
+i	each_row
+0	pdp_other body pdp_other
+1	pdp_other body pdp_other
+
+
+statement ok
+CREATE ROLE pdp_reader;
+
+
+statement ok
+SET ROLE pdp_reader;
+
+
+query
+SELECT pdp_other.public.definer() AS definer;
+----
+definer
+pdp_reader body postgres
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP DATABASE pdp_other WITH (FORCE);
+
+
+statement ok
+DROP ROLE pdp_reader;

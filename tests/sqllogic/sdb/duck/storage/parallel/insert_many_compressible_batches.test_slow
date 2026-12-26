@@ -83,12 +83,13 @@ COMMIT
 # So even with nulls we reach a similar compression ratio
 
 # DuckDB's test skips these records as unstable: serened writes the rows out first, so its storage information
-# describes the written rows (https://github.com/serenedb/serenedb/issues/3745)
+# describes the written rows (https://github.com/serenedb/serenedb/issues/3745). DuckDB counts blocks of 256 KiB,
+# serened has none: the column's segments all start within the size of eight of them
 statement ok
 VACUUM (FLUSH_TABLE) integers_batched_load_nulls
 
 query
-SELECT COUNT(DISTINCT block_id) < 8 FROM pragma_storage_info('integers_batched_load_nulls');
+SELECT max(block_offset) < 8 * 262144 FROM pragma_storage_info('integers_batched_load_nulls');
 ----
 true
 

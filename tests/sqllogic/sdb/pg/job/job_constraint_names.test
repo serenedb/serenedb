@@ -18,7 +18,7 @@ query
 SELECT body FROM sdb_jobs() WHERE job_name = 'jcn_alter';
 ----
 body
-ALTER TABLE jcn_viajob ADD CONSTRAINT "jcn Viajob" CHECK((w > 0));
+ALTER TABLE jcn_viajob ADD CONSTRAINT "jcn Viajob" CHECK (w > 0)
 
 
 statement ok

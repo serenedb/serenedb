@@ -1,0 +1,114 @@
+control substitution on
+
+# A view over a table of another server has the names and the types that the table had
+# when the view was made, as in sdb/pg/simple/view_over_changed_file.
+
+statement ok
+CREATE SERVER voct_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_voct CASCADE');
+
+statement ok
+CREATE SCHEMA voct_${__DATABASE__}.s${__DATABASE__}_voct;
+
+statement ok
+CREATE TABLE voct_${__DATABASE__}.s${__DATABASE__}_voct.t (id INT, name TEXT, price NUMERIC(10, 2));
+
+statement ok
+INSERT INTO voct_${__DATABASE__}.s${__DATABASE__}_voct.t VALUES (1, 'one', 1.5);
+
+statement ok
+CREATE VIEW voct_star AS SELECT * FROM voct_${__DATABASE__}.s${__DATABASE__}_voct.t;
+
+statement ok
+CREATE VIEW voct_list AS SELECT t.name AS called, t.price * 2 AS twice FROM voct_${__DATABASE__}.s${__DATABASE__}_voct.t WHERE t.id > 0;
+
+statement ok
+CREATE VIEW voct_id AS SELECT id FROM voct_${__DATABASE__}.s${__DATABASE__}_voct.t;
+
+query
+SELECT * FROM voct_star;
+----
+id	name	price
+1	one	1.50
+
+
+# The columns in another order, one with another type, and a new one.
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'DROP TABLE s${__DATABASE__}_voct.t');
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_voct.t (extra BOOL, price NUMERIC(10, 2), name TEXT, id TEXT)');
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_voct.t VALUES (true, 2.5, ''two'', ''2'')');
+
+query
+SELECT *, pg_typeof(id) AS type FROM voct_star;
+----
+id	name	price	type
+2	two	2.50	integer
+
+query
+SELECT name FROM voct_star WHERE id = 2;
+----
+name
+two
+
+query
+SELECT * FROM voct_list;
+----
+called	twice
+two	5.00
+
+query
+SELECT pg_get_viewdef('voct_star'::regclass) LIKE 'SELECT * FROM (SELECT id, name, price FROM %.t) AS t;' AS is_listed;
+----
+is_listed
+t
+
+
+# A value that doesn't convert is an error, and so is a column that is gone.
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_voct.t VALUES (true, 3.5, ''three'', ''x'')');
+
+statement error
+SELECT id FROM voct_star ORDER BY id;
+----
+db error: ERROR: Could not convert string 'x' to INT32<slt:ignore>
+
+
+query
+SELECT name FROM voct_star ORDER BY name;
+----
+name
+three
+two
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'DELETE FROM s${__DATABASE__}_voct.t WHERE id = ''x''');
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_voct.t DROP COLUMN name');
+
+statement error
+SELECT id FROM voct_star;
+----
+db error: ERROR: column "name" of relation "t" does not exist
+
+
+query
+SELECT * FROM voct_id;
+----
+id
+2
+
+statement ok
+CALL postgres_execute('voct_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_voct CASCADE');
+
+statement ok
+DROP SERVER voct_${__DATABASE__} CASCADE;

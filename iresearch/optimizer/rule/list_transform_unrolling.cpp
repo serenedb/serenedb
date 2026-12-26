@@ -68,7 +68,7 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(ExpressionRewriter
 		arguments.push_back(std::move(elements[i]));
 		if (bind_data.has_index) {
 			arguments.push_back(
-			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + bind_data.index_offset))));
+			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + 1))));
 		}
 		auto invoke = BindBuiltinScalarFunction(rewriter.context, InvokeFun::Name, std::move(arguments));
 		for (idx_t extra = 2; extra < children.size(); extra++) {

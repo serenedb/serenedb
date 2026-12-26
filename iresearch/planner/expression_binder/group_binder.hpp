@@ -23,12 +23,16 @@ public:
 	GroupBinder(Binder &binder, ClientContext &context, BoundSelectNode &node, SelectBindState &bind_state);
 
 public:
-	static void ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex index,
+	static void ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindState &bind_state, ProjectionIndex index,
 	                             std::unique_ptr<ParsedExpression> &expr_ptr);
 
 protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
 	BindResult BindUnnest(FunctionExpression &function, idx_t depth, bool root_expression) override;
+	bool ExpandsSets() const override {
+		return unnest_level == 0 && function_arg_level == 0;
+	}
+	BindResult BindSet(FunctionExpression &call, idx_t depth) override;
 	void ThrowIfUnnestInLambda(const ColumnBinding &column_binding) override;
 
 	std::string UnsupportedAggregateMessage() override;

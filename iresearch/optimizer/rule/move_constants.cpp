@@ -3,7 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -216,8 +216,7 @@ static std::unique_ptr<Expression> CreateIsNanCall(ClientContext &context, const
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(expr.Copy());
 
-	FunctionBinder binder(context);
-	return binder.BindScalarFunction(Identifier::DefaultSchema(), "isnan", std::move(children));
+	return BindBuiltinScalarExpression(context, "isnan", std::move(children));
 }
 
 static std::unique_ptr<Expression> CreateNotIsNanGuard(ClientContext &context, const Expression &expr) {

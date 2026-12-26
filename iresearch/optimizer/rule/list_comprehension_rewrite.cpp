@@ -2,8 +2,7 @@
 
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "catalog/builtin.h"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
@@ -20,7 +19,7 @@ namespace duckdb {
 
 namespace {
 
-bool IsTargetListFunction(ClientContext &context, const BoundFunctionExpression &expr, const std::string &target_name) {
+bool IsTargetListFunction(const BoundFunctionExpression &expr, std::string_view target_name) {
 	if (expr.GetChildren().size() < 2 || expr.GetChildren()[1]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
 		return false;
 	}
@@ -30,16 +29,9 @@ bool IsTargetListFunction(ClientContext &context, const BoundFunctionExpression 
 		return true;
 	}
 
-	// Compare function name with catalog to recognize aliases
-	auto entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, expr.Function().GetName(),
-	                                                                  OnEntryNotFound::RETURN_NULL);
-	if (!entry) {
-		return false;
-	}
-	if (!entry->alias_of.empty()) {
-		return entry->alias_of == target_name;
-	}
-	return entry->name == target_name;
+	const auto *builtin =
+	    sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::ScalarFunction, expr.Function().GetName());
+	return builtin && builtin->As<sdb::catalog::ScalarFunctionDefinition>().alias_of == target_name;
 }
 
 bool IsStructPack(const BoundFunctionExpression &expr) {
@@ -160,10 +152,9 @@ std::vector<Identifier> GetLambdaParameterNames(const BoundFunctionExpression &e
 	return std::vector<Identifier>();
 }
 
-std::unique_ptr<ListComprehensionMatch> MatchListComprehensionRewrite(ClientContext &context,
-                                                                 BoundFunctionExpression &root) {
+std::unique_ptr<ListComprehensionMatch> MatchListComprehensionRewrite(BoundFunctionExpression &root) {
 	// Check if expression has a list_transform -> list_filter -> list_transform pattern from list comprehension
-	if (!IsTargetListFunction(context, root, "list_transform")) {
+	if (!IsTargetListFunction(root, "list_transform")) {
 		return nullptr;
 	}
 	if (root.GetChildren().empty()) {
@@ -173,7 +164,7 @@ std::unique_ptr<ListComprehensionMatch> MatchListComprehensionRewrite(ClientCont
 		return nullptr;
 	}
 	auto &list_filter_expr = root.GetChildren()[0]->Cast<BoundFunctionExpression>();
-	if (!IsTargetListFunction(context, list_filter_expr, "list_filter")) {
+	if (!IsTargetListFunction(list_filter_expr, "list_filter")) {
 		return nullptr;
 	}
 	if (!list_filter_expr.BindInfo() || !root.BindInfo()) {
@@ -195,7 +186,7 @@ std::unique_ptr<ListComprehensionMatch> MatchListComprehensionRewrite(ClientCont
 		return nullptr;
 	}
 	auto &inner_apply = list_filter_expr.GetChildren()[0]->Cast<BoundFunctionExpression>();
-	if (!IsTargetListFunction(context, inner_apply, "list_transform") || !inner_apply.BindInfo()) {
+	if (!IsTargetListFunction(inner_apply, "list_transform") || !inner_apply.BindInfo()) {
 		return nullptr;
 	}
 	auto &inner_bind = inner_apply.BindInfo()->Cast<ListLambdaBindData>();
@@ -263,7 +254,7 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(ClientContext &context
 		}
 	}
 	auto filter_bind_info = std::make_unique<ListLambdaBindData>(filter_return_type, std::move(filter_lambda),
-	                                                      inner_bind.has_index, false, inner_bind.index_offset);
+	                                                      inner_bind.has_index);
 
 	auto new_func = list_filter_expr.Function();
 	new_func.SetReturnType(filter_return_type);
@@ -303,7 +294,7 @@ std::unique_ptr<Expression>
 ListComprehensionRewriteRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &,
                                     std::vector<std::reference_wrapper<Expression>> &bindings, bool &, bool) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
-	auto match = MatchListComprehensionRewrite(rewriter.context, root);
+	auto match = MatchListComprehensionRewrite(root);
 	if (!match) {
 		return nullptr;
 	}

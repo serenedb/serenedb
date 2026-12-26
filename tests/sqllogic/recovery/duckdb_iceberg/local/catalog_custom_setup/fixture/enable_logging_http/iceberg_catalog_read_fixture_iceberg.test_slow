@@ -33,13 +33,13 @@ ATTACH '' AS my_datalake (
 statement error
 select * from table_unpartitioned
 ----
-<REGEX>:.*table_unpartitioned does not exist.*
+db error: ERROR: relation "table_unpartitioned" does not exist<slt:ignore>
 
 
 statement error
 select * from table_unpartitioned;
 ----
-<REGEX>:.*table_unpartitioned does not exist.*
+db error: ERROR: relation "table_unpartitioned" does not exist<slt:ignore>
 
 
 query

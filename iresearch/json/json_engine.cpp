@@ -1882,7 +1882,14 @@ void JsonScan::PrepareDirect(idx_t rows) {
 		clean_bytes->owned = Allocator::DefaultAllocator().Allocate(span + JSON_PADDING);
 	}
 	auto clean = char_ptr_cast(clean_bytes->owned.get());
-	if (!CopyWithoutJSONTrailingCommas(data + span_begin, span, clean, direct_commas)) {
+	bool found = false;
+	for (idx_t i = 0; i < rows; i++) {
+		const idx_t end = starts[i] + lengths[i];
+		const idx_t next = i + 1 < rows ? starts[i + 1] : end;
+		found |= CopyWithoutJSONTrailingCommas(data + starts[i], lengths[i], clean + starts[i] - span_begin, direct_commas);
+		memcpy(clean + end - span_begin, data + end, next - end);
+	}
+	if (!found) {
 		return;
 	}
 	memset(clean + span, 0, JSON_PADDING);

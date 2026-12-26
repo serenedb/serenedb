@@ -834,10 +834,11 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &type) {
 
 static void SubtractDates(DataChunk &args, ExpressionState &state, Vector &result) {
 	uint32_t infinite = 0;
-	BinaryExecutor::Execute<date_t, date_t, int64_t>(args.data[0], args.data[1], result, [&](date_t left, date_t right) {
-		infinite |= uint32_t(!left.IsFinite()) | uint32_t(!right.IsFinite());
-		return int64_t(left.days) - int64_t(right.days);
-	});
+	BinaryExecutor::Execute<date_t, date_t, int64_t>(
+	    args.data[0], args.data[1], result, [&](date_t left, date_t right) {
+		    infinite |= uint32_t(!left.IsFinite()) | uint32_t(!right.IsFinite());
+		    return int64_t(left.days) - int64_t(right.days);
+	    });
 	if (infinite) {
 		ScalarFunction::BinaryFunction<date_t, date_t, int64_t, SubtractOperator>(args, state, result);
 	}
@@ -889,8 +890,7 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &left_type, const
 	}
 	case LogicalTypeId::DATE:
 		if (right_type.id() == LogicalTypeId::DATE) {
-			ScalarFunction function("-", {left_type, right_type}, LogicalType::BIGINT,
-			                        SubtractDates);
+			ScalarFunction function("-", {left_type, right_type}, LogicalType::BIGINT, SubtractDates);
 			function.SetFallible();
 			function.SetArgProperties({ArgProperties().StrictlyIncreasing(), ArgProperties().StrictlyDecreasing()});
 			return function;

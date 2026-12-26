@@ -58,7 +58,8 @@ public:
 	static BinderException NoMatchingFunction(const Identifier &name, const std::vector<LogicalType> &arguments,
 	                                          const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
 	                                          const std::vector<std::string> &candidates, std::string_view hint);
-	static BinderException Unsupported(ParsedExpression &expr, const std::string &message);
+	static BinderException Unsupported(ParsedExpression &expr, const std::string &message,
+	                                   std::string_view subtype = "UNSUPPORTED");
 };
 
 } // namespace duckdb

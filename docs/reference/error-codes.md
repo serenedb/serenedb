@@ -98,10 +98,10 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `22000` | `data_exception` | A value has no valid result, such as a range with its bounds in the wrong order: `range lower bound must be less than or equal to range upper bound` |
-| `22003` | `numeric_value_out_of_range` | Arithmetic leaves the range of its type: `Overflow in addition of INT32 (2147483647 + 1)!` |
+| `22003` | `numeric_value_out_of_range` | Arithmetic leaves the range of its type: `Overflow in addition of INT32 (2147483647 + 1)!`. Also a cast of a number that the type cannot hold, such as `99999999999::INTEGER` |
 | `22004` | `null_value_not_allowed` | A function gets `NULL` where it needs a value: `null values cannot be formatted as an SQL identifier` |
-| `22007` | `invalid_datetime_format` | `to_date` or `to_timestamp` cannot read the text with its format: `invalid value "abc" for "YYYY"` |
-| `22008` | `datetime_field_overflow` | `to_date` or `to_timestamp` reads a field out of its range: `date/time field value out of range: "2024-02-30"` |
+| `22007` | `invalid_datetime_format` | `to_date` or `to_timestamp` cannot read the text with its format: `invalid value "abc" for "YYYY"`. Also a text that is not a date, a time, a timestamp or an interval, such as `'abc'::DATE` |
+| `22008` | `datetime_field_overflow` | `to_date`, `to_timestamp` or a cast reads a date that does not exist: `date/time field value out of range: "2024-02-30"` |
 | `22009` | `invalid_time_zone_displacement_value` | `to_timestamp` reads a time zone offset out of its range: `time zone displacement out of range` |
 | `2200C` | `invalid_use_of_escape_character` | A `SIMILAR` pattern of `substring` has more than two escaped double quotes: `SQL regular expression may not contain more than two escape-double-quote separators` |
 | `2200H` | `sequence_generator_limit_exceeded` | `nextval` passes the limit of a sequence: `nextval: reached maximum value of sequence "s" (2)` |
@@ -110,10 +110,15 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `2200S` | `invalid_xml_comment` | `xmlcomment` gets a text that holds `--`: `invalid XML comment` |
 | `22011` | `substring_error` | `substring` of a `BYTEA` gets a negative length: `negative substring length not allowed` |
 | `22012` | `division_by_zero` | A number is divided by zero: `Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.` |
+| `22013` | `invalid_preceding_or_following_size` | A window frame begins or ends at a negative distance: `Window ROWS PRECEDING expression cannot be negative` |
+| `22014` | `invalid_argument_for_ntile_function` | `ntile` gets a number below 1: `Argument for ntile must be greater than zero` |
 | `22015` | `interval_field_overflow` | A field of an interval is out of its range: `interval field value out of range: "2147483648 months"` |
 | `2201B` | `invalid_regular_expression` | A regular expression has a mistake: `invalid regular expression: missing ): (` |
-| `2201E` | `invalid_argument_for_logarithm` | `log(b, x)` gets zero or a negative number: `cannot take logarithm of zero` |
+| `2201E` | `invalid_argument_for_logarithm` | `ln`, `log`, `log10` or `log2` gets zero or a negative number: `cannot take logarithm of zero` |
+| `2201F` | `invalid_argument_for_power_function` | `sqrt` gets a negative number, or `power` raises zero to a negative power: `cannot take square root of a negative number` |
 | `2201G` | `invalid_argument_for_width_bucket_function` | `width_bucket` gets a count below 1 or bounds it cannot use: `count must be greater than zero` |
+| `2201W` | `invalid_row_count_in_limit_clause` | A `LIMIT` is negative: `LIMIT/OFFSET cannot be negative` |
+| `2201X` | `invalid_row_count_in_result_offset_clause` | An `OFFSET` is negative: `LIMIT/OFFSET cannot be negative` |
 | `22021` | `character_not_in_repertoire` | Bytes are not valid UTF-8: `invalid byte sequence for encoding "UTF8": 0xff` |
 | `22023` | `invalid_parameter_value` | An argument or a setting gets a value it does not take: `SETSEED accepts seed values between -1.0 and 1.0, inclusive` |
 | `22025` | `invalid_escape_sequence` | An `ESCAPE` has more than one character: `invalid escape string`. Also a `LIKE` pattern that ends in its escape character |
@@ -202,7 +207,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `42501` | `insufficient_privilege` | The role lacks a privilege: `permission denied for table t`. Also a file that the server is not allowed to open: `Cannot open file "/etc/x.csv": Permission denied` |
-| `42601` | `syntax_error` | A statement does not parse: `syntax error at or near "1"` |
+| `42601` | `syntax_error` | A statement does not parse: `syntax error at or near "1"`. Also a subquery or a side of `UNION` with another number of columns than its place takes: `Subquery returns 2 columns - expected 1` |
 | `42602` | `invalid_name` | A name has a form that its place does not take, as in a `regclass` cast: `invalid name syntax` |
 | `42701` | `duplicate_column` | `RENAME COLUMN` gives a column the name it has: `column "a" of relation "t" already exists` |
 | `42702` | `ambiguous_column` | A column name matches columns of several tables: `Ambiguous reference to column name "a" (use: 't.a' or 'u.a')` |
@@ -211,7 +216,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42710` | `duplicate_object` | An object such as a role or a secret exists already: `role "r" already exists` |
 | `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(integer) already exists in schema "s"` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
-| `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
+| `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.`. Also an aggregate function in a place without groups: `WHERE clause cannot contain aggregates!` |
 | `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
 | `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
 | `42883` | `undefined_function` | A function does not exist: `function "f" does not exist` |
@@ -299,15 +304,6 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 
 | Error | SereneDB | PostgreSQL |
 | --- | --- | --- |
-| A text that is not a date, such as `'abc'::DATE` | `22P02` | `22007` |
-| A date that does not exist, such as `'2024-02-30'::DATE` | `22P02` | `22008` |
-| A cast of a value out of the target type's range, such as `99999999999::INTEGER` | `22P02` | `22003` |
-| `ln(0)` and `log10(0)` | `22003` | `2201E` |
-| `ADD COLUMN` of a column that exists, or a column named twice in `CREATE TABLE` | `42P01` | `42701` |
-| `CREATE FUNCTION` or `CREATE MACRO` of a function that exists | `42P01` | `42723` |
-| A second primary key in `CREATE TABLE` | `42601` | `42P16` |
-| A second primary key added with `ALTER TABLE` | `42P01` | `42P16` |
-| A foreign key to columns without a unique constraint | `42703` | `42830` |
 | A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

@@ -10,6 +10,7 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
@@ -119,9 +120,15 @@ idx_t PhysicalLimit::GetLimitValue(const Value &val, idx_t null_value) {
 		return null_value;
 	}
 	auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
-	if (!bigint || bigint->GetValue<int64_t>() < 0) {
+	if (!bigint) {
 		auto value = val.GetValue<idx_t>();
 		throw BinderException("Max value %llu for LIMIT/OFFSET is %llu", value, MAX_LIMIT_VALUE);
+	}
+	if (bigint->GetValue<int64_t>() < 0) {
+		const bool is_offset = null_value == 0;
+		THROW_SQL_ERROR(ERR_CODE(is_offset ? ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE
+		                                   : ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+		                ERR_MSG("LIMIT/OFFSET cannot be negative"));
 	}
 	return std::min<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()), MAX_LIMIT_VALUE);
 }

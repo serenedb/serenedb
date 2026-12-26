@@ -343,7 +343,7 @@ dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<
 	dtime_t result;
 	idx_t pos;
 	if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-		throw ConversionException(ConversionError(std::string_view(buf, len)));
+		throw ConversionException(Exception::InitializeExtraInfo("INVALID_DATETIME_FORMAT", {}), ConversionError(std::string_view(buf, len)));
 	}
 	return result;
 }

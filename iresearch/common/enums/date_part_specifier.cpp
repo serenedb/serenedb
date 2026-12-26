@@ -2,6 +2,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -80,7 +81,8 @@ bool TryGetDatePartSpecifier(std::string_view specifier_p, DatePartSpecifier &re
 DatePartSpecifier GetDatePartSpecifier(std::string_view specifier) {
 	DatePartSpecifier result;
 	if (!TryGetDatePartSpecifier(specifier, result)) {
-		throw ConversionException("extract specifier \"%s\" not recognized", specifier);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("extract specifier \"", specifier, "\" not recognized"));
 	}
 	return result;
 }

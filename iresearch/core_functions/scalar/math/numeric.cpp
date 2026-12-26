@@ -1267,7 +1267,8 @@ struct PowOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA base, TB exponent) {
 		if (base == 0.0 && exponent < 0.0) {
-			throw OutOfRangeException("zero raised to a negative power is undefined");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+			                ERR_MSG("zero raised to a negative power is undefined"));
 		}
 		auto result = std::pow(base, exponent);
 		if (result != 0.0 && Value::IsFinite(result)) {
@@ -1367,7 +1368,8 @@ struct SqrtOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < 0) {
-			throw OutOfRangeException("cannot take square root of a negative number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+			                ERR_MSG("cannot take square root of a negative number"));
 		}
 		return std::sqrt(input);
 	}
@@ -1417,14 +1419,16 @@ ScalarFunction CbrtFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 namespace {
 
+[[noreturn]] IRS_NO_INLINE void ThrowLogError(double argument) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+	                ERR_MSG("cannot take logarithm of ", argument == 0 ? "zero" : "a negative number"));
+}
+
 struct LnOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
-		if (input < 0) {
-			throw OutOfRangeException("cannot take logarithm of a negative number");
-		}
-		if (input == 0) {
-			throw OutOfRangeException("cannot take logarithm of zero");
+		if (input <= 0) {
+			ThrowLogError(input);
 		}
 		return std::log(input);
 	}
@@ -1455,11 +1459,8 @@ namespace {
 struct Log10Operator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
-		if (input < 0) {
-			throw OutOfRangeException("cannot take logarithm of a negative number");
-		}
-		if (input == 0) {
-			throw OutOfRangeException("cannot take logarithm of zero");
+		if (input <= 0) {
+			ThrowLogError(input);
 		}
 		return std::log10(input);
 	}
@@ -1513,8 +1514,7 @@ struct IEEELogBaseOperator {
 	if (argument == 1) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO), ERR_MSG("division by zero"));
 	}
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
-	                ERR_MSG("cannot take logarithm of ", argument == 0 ? "zero" : "a negative number"));
+	ThrowLogError(argument);
 }
 
 struct LogBaseOperator {
@@ -1553,11 +1553,8 @@ namespace {
 struct Log2Operator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
-		if (input < 0) {
-			throw OutOfRangeException("cannot take logarithm of a negative number");
-		}
-		if (input == 0) {
-			throw OutOfRangeException("cannot take logarithm of zero");
+		if (input <= 0) {
+			ThrowLogError(input);
 		}
 		return std::log2(input);
 	}

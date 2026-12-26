@@ -945,11 +945,11 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 }
 
 BindResult ExpressionBinder::BindAggregate(FunctionExpression &expr, const Object &function, idx_t depth) {
-	return BindUnsupportedExpression(expr, depth, UnsupportedAggregateMessage());
+	return BindUnsupportedExpression(expr, depth, UnsupportedAggregateMessage(), "GROUPING_ERROR");
 }
 
 IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression &expr, const Object &function, idx_t depth) {
-	return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
+	return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage(), "WINDOWING_ERROR");
 }
 
 BindResult ExpressionBinder::BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression) {

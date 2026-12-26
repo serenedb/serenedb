@@ -17,6 +17,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -424,8 +425,9 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		auto result_columns = result.bound_children[0].types.size();
 		for (idx_t i = 1; i < result.bound_children.size(); ++i) {
 			if (result.bound_children[i].types.size() != result_columns) {
-				throw BinderException("Set operations can only apply to expressions with the "
-				                      "same number of result columns");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Set operations can only apply to expressions with the same number of "
+				                        "result columns"));
 			}
 		}
 

@@ -345,7 +345,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 
 	if (over_clause) {
 		if (transformer.in_window_definition) {
-			throw ParserException("window functions are not allowed in window definitions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+			                ERR_MSG("window functions are not allowed in window definitions"));
 		}
 		//	We map first/last OVER() to first_value/last_value.
 		//	Not sure the semantics match, but we are stuck with it.
@@ -589,8 +590,9 @@ PEGTransformerFactory::TransformArrayParensSelect(PEGTransformer &transformer,
 		// easy case - subquery is a SELECT
 		sub_select = subquery_expr->Subquery()->node->Cast<SelectNode>();
 		if (sub_select->select_list.size() != 1) {
-			throw BinderException(*subquery_expr, "Subquery returns %zu columns - expected 1",
-			                      sub_select->select_list.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Subquery returns ", sub_select->select_list.size(), " columns - expected 1"),
+			                CURSOR_POS(subquery_expr->GetQueryLocation().CursorPosition()));
 		}
 		array_agg_child = std::make_unique<PositionalReferenceExpression>(1ULL);
 	} else {
@@ -2256,7 +2258,8 @@ QualifiedColumnName PEGTransformerFactory::TransformExcludeColumnName(PEGTransfo
 std::unique_ptr<WindowExpression> PEGTransformerFactory::TransformOverClause(PEGTransformer &transformer,
                                                                              ParseResult &parse_result) {
 	if (transformer.in_window_definition) {
-		throw ParserException("window functions are not allowed in window definitions");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("window functions are not allowed in window definitions"));
 	}
 	transformer.in_window_definition = true;
 	auto result =

@@ -102,7 +102,7 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 		return BindStar(expr_ref.Cast<StarExpression>(), depth, root_expression);
 	case ExpressionClass::WINDOW:
 		// a binder that does not handle windows itself reports that they are unsupported here
-		return BindUnsupportedExpression(expr_ref, depth, UnsupportedWindowMessage());
+		return BindUnsupportedExpression(expr_ref, depth, UnsupportedWindowMessage(), "WINDOWING_ERROR");
 	default:
 		return BindResult(
 		    NotImplementedException("Unimplemented expression class in ExpressionBinder::BindExpression: %s",
@@ -266,7 +266,8 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindParameter(std::unique_ptr<ParsedE
 	return result;
 }
 
-BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message) {
+BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message,
+                                                       std::string_view subtype) {
 	// we always prefer to throw an error if it occurs in a child expression
 	// since that error might be more descriptive
 	// bind all children
@@ -278,7 +279,7 @@ BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, i
 	if (result.HasError()) {
 		return BindResult(std::move(result));
 	}
-	return BindResult(BinderException::Unsupported(expr, message));
+	return BindResult(BinderException::Unsupported(expr, message, subtype));
 }
 
 bool ExpressionBinder::IsUnnestFunction(const Identifier &function_name) {

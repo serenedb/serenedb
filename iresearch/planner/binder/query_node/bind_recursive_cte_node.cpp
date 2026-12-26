@@ -19,6 +19,7 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -267,8 +268,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 
 	// now both sides have been bound we can resolve types
 	if (left.types.size() != right.types.size()) {
-		throw BinderException("Set operations can only apply to expressions with the "
-		                      "same number of result columns");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		    ERR_MSG("Set operations can only apply to expressions with the same number of result columns"));
 	}
 
 	if (!statement.modifiers.empty()) {

@@ -53,8 +53,9 @@ BinderException BinderException::NoMatchingFunction(const Identifier &name, cons
 	                 hint.empty() ? "" : "\n", hint));
 }
 
-BinderException BinderException::Unsupported(ParsedExpression &expr, const std::string &message) {
-	auto extra_info = Exception::InitializeExtraInfo("UNSUPPORTED", expr.GetQueryLocation());
+BinderException BinderException::Unsupported(ParsedExpression &expr, const std::string &message,
+                                             std::string_view subtype) {
+	auto extra_info = Exception::InitializeExtraInfo(std::string {subtype}, expr.GetQueryLocation());
 	return BinderException(extra_info, message);
 }
 

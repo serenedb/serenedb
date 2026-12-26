@@ -10,6 +10,7 @@
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -184,8 +185,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(SubqueryExpression &ex
 			}
 		}
 		if (node.types.size() != expected_columns) {
-			throw BinderException(expr, "Subquery returns %zu columns - expected %d", node.types.size(),
-			                      expected_columns);
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			    ERR_MSG("Subquery returns ", node.types.size(), " columns - expected ", expected_columns),
+			    CURSOR_POS(expr.GetQueryLocation().CursorPosition()));
 		}
 	}
 	LogicalType return_type =

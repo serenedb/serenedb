@@ -109,6 +109,26 @@ struct Cast {
 struct HandleCastError {
 	static constexpr std::string_view NUMERIC_VALUE_OUT_OF_RANGE = "NUMERIC_VALUE_OUT_OF_RANGE";
 	static constexpr std::string_view FEATURE_NOT_SUPPORTED = "FEATURE_NOT_SUPPORTED";
+	static constexpr std::string_view CANNOT_COERCE = "CANNOT_COERCE";
+	static constexpr std::string_view INVALID_DATETIME_FORMAT = "INVALID_DATETIME_FORMAT";
+	static constexpr std::string_view DATETIME_FIELD_OVERFLOW = "DATETIME_FIELD_OVERFLOW";
+
+	//! Tells a number that doesn't fit from a text that isn't a number
+	static std::string_view NumberSubtype(string_t input);
+	template <class SRC, class DST>
+	static std::string_view Subtype(SRC input) {
+		if (std::is_same_v<SRC, string_t> && std::is_same_v<DST, interval_t>) {
+			return INVALID_DATETIME_FORMAT;
+		}
+		if (std::is_same_v<DST, bool> || !TypeIsNumber<DST>()) {
+			return {};
+		}
+		if constexpr (std::is_same_v<SRC, string_t>) {
+			return NumberSubtype(input);
+		} else {
+			return TypeIsNumber<SRC>() ? NUMERIC_VALUE_OUT_OF_RANGE : std::string_view();
+		}
+	}
 
 	static void AssignError(std::string_view error_message, CastParameters &parameters,
 	                        std::string_view error_subtype = std::string_view());

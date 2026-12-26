@@ -24,7 +24,8 @@ BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &exp
 	case ExpressionClass::DEFAULT:
 		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"),
+		                                 "WINDOWING_ERROR");
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}

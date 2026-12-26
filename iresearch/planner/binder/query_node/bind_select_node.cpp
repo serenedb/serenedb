@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression_binder/where_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <limits>
 
@@ -103,7 +104,10 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 				constant_val = val.GetValue<int64_t>();
 			}
 			if (constant_val < 0) {
-				throw BinderException(expr->GetQueryLocation(), "LIMIT/OFFSET cannot be negative");
+				THROW_SQL_ERROR(ERR_CODE(is_offset ? ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE
+				                                   : ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+				                ERR_MSG("LIMIT/OFFSET cannot be negative"),
+				                CURSOR_POS(expr->GetQueryLocation().CursorPosition()));
 			}
 			return BoundLimitNode::ConstantValue(constant_val);
 		}
@@ -249,7 +253,9 @@ static std::unique_ptr<Expression> CreateOrderExpression(std::unique_ptr<Express
                                                     const std::vector<LogicalType> &sql_types, TableIndex table_index,
                                                     ProjectionIndex index) {
 	if (index >= sql_types.size()) {
-		throw BinderException(*expr, "ORDER term out of range - should be between 1 and %lld", sql_types.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("ORDER term out of range - should be between 1 and ", sql_types.size()),
+		                CURSOR_POS(expr->GetQueryLocation().CursorPosition()));
 	}
 	Identifier alias;
 	if (index < names.size()) {

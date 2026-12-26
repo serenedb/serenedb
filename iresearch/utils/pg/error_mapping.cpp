@@ -134,6 +134,27 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   if (subtype == "CARDINALITY_VIOLATION") {
     return ERRCODE_CARDINALITY_VIOLATION;
   }
+  if (subtype == "INVALID_DATETIME_FORMAT") {
+    return ERRCODE_INVALID_DATETIME_FORMAT;
+  }
+  if (subtype == "DATETIME_FIELD_OVERFLOW") {
+    return ERRCODE_DATETIME_FIELD_OVERFLOW;
+  }
+  if (subtype == "CANNOT_COERCE") {
+    return ERRCODE_CANNOT_COERCE;
+  }
+  if (subtype == "UNDEFINED_TABLE") {
+    return ERRCODE_UNDEFINED_TABLE;
+  }
+  if (subtype == "SYNTAX_ERROR") {
+    return ERRCODE_SYNTAX_ERROR;
+  }
+  if (subtype == "GROUPING_ERROR") {
+    return ERRCODE_GROUPING_ERROR;
+  }
+  if (subtype == "WINDOWING_ERROR") {
+    return ERRCODE_WINDOWING_ERROR;
+  }
   if (error.Type() == duckdb::ExceptionType::BINDER) {
     if (subtype == "NO_MATCHING_FUNCTION") {
       return ERRCODE_UNDEFINED_FUNCTION;

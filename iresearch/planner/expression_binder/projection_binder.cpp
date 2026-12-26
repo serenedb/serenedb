@@ -39,7 +39,8 @@ BindResult ProjectionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 	case ExpressionClass::DEFAULT:
 		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
+		return BindUnsupportedExpression(expr, depth, absl::StrCat(clause, " cannot contain window functions!"),
+		                                 "WINDOWING_ERROR");
 	case ExpressionClass::COLUMN_REF:
 	case ExpressionClass::SUBQUERY:
 		return BindColumnRef(expr_ptr, depth, root_expression);

@@ -1,0 +1,203 @@
+# The SQLSTATE of errors that an application may want to tell apart.
+statement ok
+CREATE TABLE eco_t (a INT, b INT);
+
+
+statement ok
+INSERT INTO eco_t VALUES (1, 1), (2, 2);
+
+
+# A number that its type can't hold, and a text that is no number.
+foreach number 99999999999::INTEGER '99999999999'::INTEGER 70000::SMALLINT '70000'::SMALLINT 1e30::FLOAT8::INTEGER 1e10::NUMERIC::INTEGER '99999999999999999999'::BIGINT 123456::NUMERIC(4,2)
+
+
+statement error (22003)
+SELECT ${number};
+
+
+endloop
+
+
+foreach text 'abc'::INTEGER ''::INTEGER 'abc'::NUMERIC 'abc'::BOOLEAN 'abc'::FLOAT8
+
+
+statement error (22P02)
+SELECT ${text};
+
+
+endloop
+
+
+# A text that is no date, and a date that doesn't exist.
+foreach text 'abc'::DATE 'abc'::TIMESTAMP 'abc'::TIMESTAMPTZ 'abc'::TIME 'abc'::INTERVAL
+
+
+statement error (22007)
+SELECT ${text};
+
+
+endloop
+
+
+statement error (22008)
+SELECT '2024-02-30'::DATE;
+
+
+statement error (22008)
+SELECT '2024-02-30 10:00'::TIMESTAMP;
+
+
+# A cast that doesn't exist.
+foreach cast ROW(1,2)::INTEGER ARRAY[1]::INTEGER TRUE::DATE
+
+
+statement error (42846)
+SELECT ${cast};
+
+
+endloop
+
+
+foreach call ln(0) ln(-1) log(0) log10(-1) log(2,0)
+
+
+statement error (2201E)
+SELECT ${call};
+
+
+endloop
+
+
+statement error (2201F)
+SELECT sqrt(-1);
+
+
+statement error (2201F)
+SELECT power(0, -1);
+
+
+statement error (2201W)
+SELECT * FROM eco_t LIMIT -1;
+
+
+statement error (2201W)
+SELECT * FROM eco_t LIMIT (SELECT -1);
+
+
+statement error (2201X)
+SELECT * FROM eco_t OFFSET -1;
+
+
+statement error (2201X)
+SELECT * FROM eco_t OFFSET (SELECT -1);
+
+
+statement error (22013)
+SELECT sum(a) OVER (ROWS -1 PRECEDING) FROM eco_t;
+
+
+statement error (22014)
+SELECT ntile(0) OVER () FROM eco_t;
+
+
+statement error (22023)
+SELECT now() AT TIME ZONE 'nozone';
+
+
+statement error (22023)
+SELECT date_trunc('foo', now());
+
+
+statement error (22023)
+SELECT extract(foo FROM DATE '2024-01-01');
+
+
+statement error (54000)
+SELECT chr(1114112);
+
+
+# Aggregates and windows where they have no place.
+statement error (42803)
+SELECT count(count(a)) FROM eco_t;
+
+
+statement error (42803)
+SELECT a FROM eco_t WHERE count(a) > 1;
+
+
+statement error (42803)
+SELECT count(*) FROM eco_t GROUP BY count(*);
+
+
+statement error (42803)
+SELECT max(a) FILTER (WHERE count(a) > 1) FROM eco_t;
+
+
+statement error (42803)
+UPDATE eco_t SET a = count(b);
+
+
+statement error (42803)
+CREATE TABLE eco_d (a INT CHECK (count(a) > 1));
+
+
+statement error (42P20)
+SELECT a FROM eco_t WHERE row_number() OVER () = 1;
+
+
+statement error (42P20)
+SELECT a FROM eco_t GROUP BY row_number() OVER ();
+
+
+statement error (42P20)
+SELECT rank() OVER (ORDER BY row_number() OVER ()) FROM eco_t;
+
+
+# Lists of columns that don't fit.
+statement error (42601)
+SELECT 1 UNION SELECT 1, 2;
+
+
+statement error (42601)
+SELECT 1 IN (SELECT 1, 2);
+
+
+statement error (42601)
+SELECT (SELECT 1, 2);
+
+
+statement error (42601)
+SELECT ROW(1, 2) = ROW(1, 2, 3);
+
+
+statement error (42P10)
+SELECT a FROM eco_t ORDER BY 5;
+
+
+statement error (42P10)
+SELECT a FROM eco_t GROUP BY 5;
+
+
+statement error (42P10)
+SELECT string_agg(DISTINCT a::TEXT, ',' ORDER BY b) FROM eco_t;
+
+
+# Names.
+statement error (42P01)
+SELECT u.a FROM eco_t;
+
+
+statement error (42704)
+SELECT sum(a) OVER w FROM eco_t;
+
+
+statement error (42P20)
+SELECT sum(a) OVER w FROM eco_t WINDOW w AS (), w AS ();
+
+
+statement error (42712)
+WITH x AS (SELECT 1), x AS (SELECT 2) SELECT * FROM x;
+
+
+statement ok
+DROP TABLE eco_t;

@@ -7,6 +7,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <bit>
 
@@ -137,14 +138,16 @@ static idx_t FindTypedRangeBound(WindowCursor &range_lo, WindowCursor &range_hi,
 		//	Preceding but value past the current value
 		const auto cur_val = range_hi.GetCell<T>(0, order_end - 1);
 		if (OP::template Operation<T>(cur_val, val)) {
-			throw OutOfRangeException("Invalid RANGE PRECEDING value");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+			                ERR_MSG("Invalid RANGE PRECEDING value"));
 		}
 	} else {
 		//	Following but value before the current value
 		D_ASSERT(range == WindowBoundary::EXPR_FOLLOWING_RANGE);
 		const auto cur_val = range_lo.GetCell<T>(0, order_begin);
 		if (OP::template Operation<T>(val, cur_val)) {
-			throw OutOfRangeException("Invalid RANGE FOLLOWING value");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+			                ERR_MSG("Invalid RANGE FOLLOWING value"));
 		}
 	}
 
@@ -645,7 +648,8 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count, WindowI
 			}
 			const auto offset = boundary_begin.GetCell<int64_t>(chunk_idx);
 			if (offset < 0) {
-				throw InvalidInputException("Window ROWS PRECEDING expression cannot be negative");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+				                ERR_MSG("Window ROWS PRECEDING expression cannot be negative"));
 			}
 			if (!TrySubtractOperator::Operation(static_cast<int64_t>(row_idx), offset, computed_start)) {
 				window_start = partition_begin_data[chunk_idx];
@@ -663,7 +667,8 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count, WindowI
 			}
 			const auto offset = boundary_begin.GetCell<int64_t>(chunk_idx);
 			if (offset < 0) {
-				throw InvalidInputException("Window ROWS FOLLOWING expression cannot be negative");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+				                ERR_MSG("Window ROWS FOLLOWING expression cannot be negative"));
 			}
 			if (!TryAddOperator::Operation(static_cast<int64_t>(row_idx), offset, computed_start)) {
 				window_start = partition_end_data[chunk_idx];
@@ -781,7 +786,8 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count, WindowInp
 			}
 			const auto offset = boundary_end.GetCell<int64_t>(chunk_idx);
 			if (offset < 0) {
-				throw InvalidInputException("Window ROWS PRECEDING expression cannot be negative");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+				                ERR_MSG("Window ROWS PRECEDING expression cannot be negative"));
 			}
 			if (!TrySubtractOperator::Operation(int64_t(row_idx + 1), offset, computed_start)) {
 				window_end = partition_begin_data[chunk_idx];
@@ -800,7 +806,8 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count, WindowInp
 			}
 			const auto offset = boundary_end.GetCell<int64_t>(chunk_idx);
 			if (offset < 0) {
-				throw InvalidInputException("Window ROWS FOLLOWING expression cannot be negative");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+				                ERR_MSG("Window ROWS FOLLOWING expression cannot be negative"));
 			}
 			if (!TryAddOperator::Operation(int64_t(row_idx + 1), offset, computed_start)) {
 				window_end = partition_end_data[chunk_idx];

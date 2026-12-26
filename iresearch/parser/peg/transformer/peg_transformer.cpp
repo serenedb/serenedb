@@ -162,14 +162,14 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary e
 void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const WindowExpression &window) {
 	D_ASSERT(named_windows);
 	if (named_windows->contains(window_name)) {
-		throw ParserException("window %s is already defined", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " is already defined"));
 	}
 	(*named_windows)[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()), height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
 	if (!named_windows || !named_windows->contains(window_name)) {
-		throw ParserException("window %s does not exist", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " does not exist"));
 	}
 	auto &named_window = named_windows->at(window_name);
 	height = std::max(height, named_window.height);

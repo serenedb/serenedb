@@ -1868,10 +1868,10 @@ bool TryCastErrorMessage::Operation(string_t input, date_t &result, CastParamete
 		return true;
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
-		HandleCastError::AssignError(Date::RangeError(input), parameters);
+		HandleCastError::AssignError(Date::RangeError(input), parameters, HandleCastError::DATETIME_FIELD_OVERFLOW);
 		return false;
 	default:
-		HandleCastError::AssignError(Date::FormatError(input), parameters);
+		HandleCastError::AssignError(Date::FormatError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		return false;
 	}
 }
@@ -1889,9 +1889,9 @@ date_t Cast::Operation(string_t input) {
 		return result;
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
-		throw ConversionException(Date::RangeError(input));
+		throw ConversionException(Exception::InitializeExtraInfo("DATETIME_FIELD_OVERFLOW", {}), Date::RangeError(input));
 	default:
-		throw ConversionException(Date::FormatError(input));
+		throw ConversionException(Exception::InitializeExtraInfo("INVALID_DATETIME_FORMAT", {}), Date::FormatError(input));
 	}
 }
 
@@ -1901,7 +1901,7 @@ date_t Cast::Operation(string_t input) {
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_t &result, CastParameters &parameters) {
 	if (!TryCast::Operation<string_t, dtime_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters);
+		HandleCastError::AssignError(Time::ConversionError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		return false;
 	}
 	return true;
@@ -1925,7 +1925,7 @@ dtime_t Cast::Operation(string_t input) {
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_ns_t &result, CastParameters &parameters) {
 	if (!TryCast::Operation<string_t, dtime_ns_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters);
+		HandleCastError::AssignError(Time::ConversionError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		return false;
 	}
 	return true;
@@ -1942,7 +1942,7 @@ template <>
 dtime_ns_t Cast::Operation(string_t input) {
 	dtime_ns_t result;
 	if (!TryCast::Operation(input, result, false)) {
-		throw ConversionException(Time::ConversionError(input));
+		throw ConversionException(Exception::InitializeExtraInfo("INVALID_DATETIME_FORMAT", {}), Time::ConversionError(input));
 	}
 	return result;
 }
@@ -1953,7 +1953,7 @@ dtime_ns_t Cast::Operation(string_t input) {
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_tz_t &result, CastParameters &parameters) {
 	if (!TryCast::Operation<string_t, dtime_tz_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters);
+		HandleCastError::AssignError(Time::ConversionError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		return false;
 	}
 	return true;
@@ -1970,7 +1970,7 @@ template <>
 dtime_tz_t Cast::Operation(string_t input) {
 	dtime_tz_t result;
 	if (!TryCast::Operation(input, result, false)) {
-		throw ConversionException(Time::ConversionError(input));
+		throw ConversionException(Exception::InitializeExtraInfo("INVALID_DATETIME_FORMAT", {}), Time::ConversionError(input));
 	}
 	return result;
 }
@@ -1992,10 +1992,10 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_t &result, CastPar
 		return true;
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
-		HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, HandleCastError::DATETIME_FIELD_OVERFLOW);
 		return false;
 	default:
-		HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		return false;
 	}
 }
@@ -2009,13 +2009,13 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_t &result, Cast
 		return TryCastTimestampBase<timestamp_t, timestamp_tz_t>(us, result, true);
 		;
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
 		HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input), parameters);
 		break;
 	case TimestampCastResult::ERROR_RANGE:
-		HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, HandleCastError::DATETIME_FIELD_OVERFLOW);
 		break;
 	}
 	return false;
@@ -2029,13 +2029,13 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_ns_t &result, C
 	case TimestampCastResult::STRICT_UTC:
 		return TryCastTimestampBase<timestamp_ns_t, timestamp_tz_ns_t>(ns, result, true);
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
 		HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input), parameters);
 		break;
 	case TimestampCastResult::ERROR_RANGE:
-		HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, HandleCastError::DATETIME_FIELD_OVERFLOW);
 		break;
 	}
 	return false;
@@ -2088,7 +2088,7 @@ timestamp_tz_ns_t Cast::Operation(string_t input) {
 	const auto us = Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
 	timestamp_ns_t ns;
 	if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-		throw ConversionException(Timestamp::RangeError(input));
+		throw ConversionException(Exception::InitializeExtraInfo("DATETIME_FIELD_OVERFLOW", {}), Timestamp::RangeError(input));
 	}
 	return CastTimestampPrecisionOperation<timestamp_ns_t, timestamp_tz_ns_t>(ns);
 }
@@ -2099,7 +2099,7 @@ timestamp_ns_t Cast::Operation(string_t input) {
 	const auto ts = Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
 	timestamp_ns_t result;
 	if (!Timestamp::TryFromTimestampNanos(ts, nanos, result)) {
-		throw ConversionException(Timestamp::RangeError(input));
+		throw ConversionException(Exception::InitializeExtraInfo("DATETIME_FIELD_OVERFLOW", {}), Timestamp::RangeError(input));
 	}
 	return result;
 }
@@ -2682,7 +2682,7 @@ bool TryCastDecimalToNumeric(SRC input, DST &result, CastParameters &parameters,
 	if (!TryCast::Operation<SRC, DST>(UnsafeNumericCast<SRC>(scaled_value), result)) {
 		std::string error = absl::StrCat("Failed to cast decimal value ", scaled_value, " to type ",
 		                            magic_enum::enum_name(GetTypeId<DST>()));
-		HandleCastError::AssignError(error, parameters);
+		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	return true;
@@ -2696,7 +2696,7 @@ bool TryCastHugeDecimalToNumeric(hugeint_t input, DST &result, CastParameters &p
 	if (!TryCast::Operation<hugeint_t, DST>(scaled_value, result)) {
 		std::string error = absl::StrCat("Failed to cast decimal value ", ConvertToString::Operation(scaled_value),
 		                            " to type ", magic_enum::enum_name(GetTypeId<DST>()));
-		HandleCastError::AssignError(error, parameters);
+		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	return true;

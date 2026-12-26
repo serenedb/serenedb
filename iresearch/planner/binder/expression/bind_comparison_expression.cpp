@@ -199,7 +199,8 @@ std::unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, Expres
                                            std::vector<std::unique_ptr<Expression>> &left, std::vector<std::unique_ptr<Expression>> &right,
                                            ErrorData &error) {
 	if (left.size() != right.size()) {
-		error = ErrorData(ExceptionType::BINDER, "unequal number of entries in row expressions");
+		error = BinderException(Exception::InitializeExtraInfo("SYNTAX_ERROR", {}),
+		                        "unequal number of entries in row expressions");
 		return nullptr;
 	}
 	if (left.empty()) {

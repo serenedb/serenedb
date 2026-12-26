@@ -6,6 +6,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -271,7 +272,8 @@ void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chu
 		} else {
 			auto n_param = ntile_col.GetCell<int64_t>(i);
 			if (n_param < 1) {
-				throw InvalidInputException("Argument for ntile must be greater than zero");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_NTILE),
+				                ERR_MSG("Argument for ntile must be greater than zero"));
 			}
 			const auto begin = partition_begin[i];
 			const auto end = std::max(partition_end[i], begin);

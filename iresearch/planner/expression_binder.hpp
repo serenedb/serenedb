@@ -336,7 +336,8 @@ protected:
 	LogicalType ResolveCoalesceType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
 	LogicalType ResolveNotType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
 
-	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message);
+	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message,
+	                                     std::string_view subtype = "UNSUPPORTED");
 
 	FoundFunctions FindFunctions(FunctionExpression &function);
 	bool CallReturnsSet(const FunctionExpression &function, std::span<const sdb::catalog::Object *const> routines,

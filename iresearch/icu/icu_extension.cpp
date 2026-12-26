@@ -26,6 +26,7 @@
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/icu/datetime/timezone.hpp"
 #include "iresearch/main/builtins.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -333,7 +334,8 @@ std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(std::string &tz_str, std::stri
 		*error_message = absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
 		return nullptr;
 	}
-	throw NotImplementedException("Unknown TimeZone '%s'!\n%s", tz_str, candidate_str);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unknown TimeZone '", tz_str, "'!\n", candidate_str));
 }
 
 static std::unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {

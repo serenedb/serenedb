@@ -7,6 +7,7 @@
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -22,7 +23,7 @@ BindResult GroupBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_p
 	case ExpressionClass::DEFAULT:
 		return BindUnsupportedExpression(expr, depth, "GROUP BY clause cannot contain DEFAULT clause");
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, "GROUP BY clause cannot contain window functions!");
+		return BindUnsupportedExpression(expr, depth, "GROUP BY clause cannot contain window functions!", "WINDOWING_ERROR");
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
 	}
@@ -84,7 +85,9 @@ void GroupBinder::ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindS
 	// it will then instead refer to the group entry
 
 	if (select_list_idx >= node.select_list.size()) {
-		throw BinderException("GROUP BY term out of range - should be between 1 and %d", (int)node.select_list.size());
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		    ERR_MSG("GROUP BY term out of range - should be between 1 and ", node.select_list.size()));
 	}
 	// check if we already have a reference to this group
 	if (!bind_state.used_group_aliases.insert(select_list_idx).second) {

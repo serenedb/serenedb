@@ -15,6 +15,7 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -162,10 +163,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, const sdb::
 	// "aggregate function calls cannot be nested", not the FILTER-specific
 	// variant DuckDB introduced.
 	if (inside_aggregate) {
-		throw BinderException(aggr, "aggregate function calls cannot be nested");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregate function calls cannot be nested"),
+		                CURSOR_POS(aggr.GetQueryLocation().CursorPosition()));
 	}
 	if (inside_aggregate_filter) {
-		throw BinderException(aggr, "aggregate functions are not allowed in FILTER");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregate functions are not allowed in FILTER"),
+		                CURSOR_POS(aggr.GetQueryLocation().CursorPosition()));
 	}
 	// first bind the child of the aggregate expression (if any)
 	this->bound_aggregate = true;
@@ -295,7 +298,9 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, const sdb::
 		}
 
 		if (!in_args) {
-			throw BinderException("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			    ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"));
 		}
 	}
 

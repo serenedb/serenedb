@@ -106,13 +106,7 @@ void HandleCastError::AssignError(std::string_view error_message, std::string *e
 namespace {
 
 std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separator) {
-	std::string_view text(input.GetData(), input.GetSize());
-	while (!text.empty() && absl::ascii_isspace(text.front())) {
-		text.remove_prefix(1);
-	}
-	while (!text.empty() && absl::ascii_isspace(text.back())) {
-		text.remove_suffix(1);
-	}
+	auto text = absl::StripAsciiWhitespace(input.AsView());
 	if (absl::EqualsIgnoreCase(text, "nan")) {
 		return HandleCastError::FEATURE_NOT_SUPPORTED;
 	}
@@ -130,6 +124,10 @@ std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separa
 
 } // namespace
 
+std::string_view HandleCastError::NumberSubtype(string_t input) {
+	return TextParse::DecimalSyntax(input.GetData(), input.GetSize(), '.') ? NUMERIC_VALUE_OUT_OF_RANGE : std::string_view();
+}
+
 void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width, uint8_t scale, char decimal_separator,
                                                  CastParameters &parameters) {
 	const auto error = absl::StrCat("Could not convert string \"", input.AsView(), "\" to DECIMAL(", width, ",",
@@ -142,7 +140,8 @@ void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width, 
 bool DefaultCasts::TryVectorNullCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	bool success = true;
 	if (VectorOperations::HasNotNull(source)) {
-		HandleCastError::AssignError(TryCast::UnimplementedCastMessage(source.GetType(), result.GetType()), parameters);
+		HandleCastError::AssignError(TryCast::UnimplementedCastMessage(source.GetType(), result.GetType()), parameters,
+		                             HandleCastError::CANNOT_COERCE);
 		success = false;
 	}
 	ConstantVector::SetNull(result, count_t(count));

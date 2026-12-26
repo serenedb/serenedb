@@ -936,7 +936,7 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
 		auto &cte_name = with_entry.first;
 		auto it = result.map.find(cte_name);
 		if (it != result.map.end()) {
-			throw ParserException("Duplicate CTE name %s", cte_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_ALIAS), ERR_MSG("Duplicate CTE name ", SQLQuotedIdentifier::ToString(cte_name)));
 		}
 		result.map.insert(with_entry.first, std::move(with_entry.second));
 	}

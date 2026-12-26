@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/scalar/row_comparison.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,8 +16,9 @@
 namespace duckdb {
 
 struct RowComparison {
-	static std::unique_ptr<Expression> Create(ExpressionType type, std::vector<std::unique_ptr<Expression>> left,
-	                                     std::vector<std::unique_ptr<Expression>> right);
+  static std::unique_ptr<Expression> Create(
+    ExpressionType type, std::vector<std::unique_ptr<Expression>> left,
+    std::vector<std::unique_ptr<Expression>> right);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

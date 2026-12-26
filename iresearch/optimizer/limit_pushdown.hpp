@@ -1,25 +1,30 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/limit_pushdown.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/common/constants.hpp"
 
 namespace duckdb {
+
 class LogicalOperator;
 class Optimizer;
 
 class LimitPushdown {
-public:
-	//! Optimize PROJECTION + LIMIT to LIMIT + Projection
-	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
-	//! Whether we can perform the optimization on this operator
-	static bool CanOptimize(LogicalOperator &op);
+ public:
+  //! Optimize PROJECTION + LIMIT to LIMIT + Projection
+  std::unique_ptr<LogicalOperator> Optimize(
+    std::unique_ptr<LogicalOperator> op);
+  //! Whether we can perform the optimization on this operator
+  static bool CanOptimize(LogicalOperator& op);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "otel/protojson.h"
+#include "otel/protojson.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -37,7 +37,7 @@
 #include <string_view>
 #include <utility>
 
-#include "server/utils/simdjson_sink.h"
+#include "server/utils/simdjson_sink.hpp"
 
 // OTLP/JSON:  https://opentelemetry.io/docs/specs/otlp/#json-protobuf-encoding
 // Enum names: https://github.com/open-telemetry/opentelemetry-proto

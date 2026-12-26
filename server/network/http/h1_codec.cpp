@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/h1_codec.h"
+#include "network/http/h1_codec.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

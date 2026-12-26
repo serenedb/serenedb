@@ -27,9 +27,8 @@ namespace duckdb {
 
 std::vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
   return GenerateColumnBindings(
-    table_index, return_chunk
-                   ? RowTypes().size() + returning_virtual_columns.size()
-                   : 1);
+    table_index,
+    return_chunk ? RowTypes().size() + returning_virtual_columns.size() : 1);
 }
 
 void LogicalDelete::ResolveTypes() {

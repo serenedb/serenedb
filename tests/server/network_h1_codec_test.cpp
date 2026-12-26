@@ -28,8 +28,8 @@
 #include <string_view>
 #include <utility>
 
-#include "network/http/h1_codec.h"
-#include "server/utils/message_buffer.h"
+#include "network/http/h1_codec.hpp"
+#include "server/utils/message_buffer.hpp"
 
 using namespace sdb::network;
 

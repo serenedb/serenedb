@@ -151,6 +151,31 @@ class TestTestApi:
         assert response.status == 200
         assert response.read() == payload
 
+    def test_a_body_of_unknown_length_is_no_request(self, conn):
+        with socket.create_connection((HOST, PORT), timeout=30) as raw:
+            raw.sendall(b"POST /test/echo HTTP/1.1\r\nHost: h\r\n"
+                        b"Transfer-Encoding: gzip\r\n\r\n"
+                        b"GET /test/status?code=201 HTTP/1.1\r\nHost: h\r\n"
+                        b"Connection: close\r\n\r\n")
+            answer = b""
+            while data := raw.recv(65536):
+                answer += data
+        assert answer.startswith(b"HTTP/1.1 400 "), answer
+        assert answer.count(b"HTTP/1.1 ") == 1, answer
+
+    def test_whitespace_after_a_header_value(self, conn):
+        with socket.create_connection((HOST, PORT), timeout=30) as raw:
+            raw.sendall(b"POST /test/echo HTTP/1.1\r\nHost: h\r\n"
+                        b"Content-Length: 2\r\nExpect: 100-continue \t\r\n"
+                        b"Connection: close\r\n\r\n")
+            assert raw.recv(65536).startswith(b"HTTP/1.1 100 ")
+            raw.sendall(b"ok")
+            answer = b""
+            while data := raw.recv(65536):
+                answer += data
+        assert answer.startswith(b"HTTP/1.1 200 "), answer
+        assert answer.endswith(b"ok"), answer
+
     def test_status_passthrough(self, conn):
         for code in (200, 201, 404, 418, 503):
             conn.request("GET", f"/test/status?code={code}")

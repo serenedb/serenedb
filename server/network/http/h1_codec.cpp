@@ -20,6 +20,7 @@
 
 #include "network/http/h1_codec.h"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
 namespace sdb::network {
@@ -107,6 +108,9 @@ int H1Codec::OnHeadersComplete(llhttp_t* parser) {
   auto* self = static_cast<H1Codec*>(parser->data);
   self->_keep_alive = llhttp_should_keep_alive(parser) != 0;
   self->_chunked = (parser->flags & F_CHUNKED) != 0;
+  if (!self->_chunked && (parser->flags & F_TRANSFER_ENCODING) != 0) {
+    return self->Fail(http::HttpStatus::BadRequest);
+  }
   self->_content_length = self->_chunked ? 0 : parser->content_length;
   if (self->_content_length > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);
@@ -171,8 +175,9 @@ HttpRequest H1Codec::TakeHead(message::SequenceView head) {
   std::string_view expect;
   for (const auto& range : _ranges) {
     const auto raw = view(range.raw);
-    const auto& field =
-      _fields.emplace_back(InternHeader(raw), raw, view(range.value));
+    const auto& field = _fields.emplace_back(
+      InternHeader(raw), raw,
+      absl::StripTrailingAsciiWhitespace(view(range.value)));
     if (field.name == HttpHeader::Expect) {
       expect = field.value;
     }

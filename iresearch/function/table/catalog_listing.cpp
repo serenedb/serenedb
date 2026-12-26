@@ -25,12 +25,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "catalog/builtin.h"
-#include "catalog/lookup.h"
-#include "catalog/rights.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/builtin.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/sql_identifier.hpp"
@@ -90,20 +90,20 @@ void AddSchemas(const catalog::CatalogView& view, const catalog::Object* place,
                 ListedCatalog& listed) {
   catalog::Observer observer{view, *listed.role};
   const auto oid = place ? place->header.oid : 0;
-  view.ForEachIn(oid, catalog::NameSet::Schemas,
-                 [&](std::string_view name, const catalog::ObjectPtr& schema) {
-                   if (observer.Sees(*schema)) {
-                     listed.schemas.push_back({
-                       .database = place ? place->header.name
-                                         : std::string_view{},
-                       .name = std::string{name},
-                       .database_oid = oid,
-                       .oid = schema->header.oid,
-                       .view = &view,
-                       .temporary = catalog::IsSession(oid),
-                     });
-                   }
-                 });
+  view.ForEachIn(
+    oid, catalog::NameSet::Schemas,
+    [&](std::string_view name, const catalog::ObjectPtr& schema) {
+      if (observer.Sees(*schema)) {
+        listed.schemas.push_back({
+          .database = place ? place->header.name : std::string_view{},
+          .name = std::string{name},
+          .database_oid = oid,
+          .oid = schema->header.oid,
+          .view = &view,
+          .temporary = catalog::IsSession(oid),
+        });
+      }
+    });
 }
 
 void AddServer(ClientContext& context, const catalog::Object& server,
@@ -147,14 +147,13 @@ void AddRemoteObjects(ClientContext& context, const ListedSchema& schema,
 
 std::optional<std::string> CreateRemoteText(
   const ListedSchema& schema, const catalog::RemoteObject& object) {
-  const auto name =
-    absl::StrCat(SQLIdentifier::ToString(schema.name), ".",
-                 SQLIdentifier::ToString(object.path.back()));
+  const auto name = absl::StrCat(SQLIdentifier::ToString(schema.name), ".",
+                                 SQLIdentifier::ToString(object.path.back()));
   if (object.kind != catalog::RemoteKind::Table) {
     return object.kind != catalog::RemoteKind::View || object.text.empty()
              ? std::nullopt
-             : std::optional{absl::StrCat("CREATE VIEW ", name, " AS ",
-                                          object.text, ";")};
+             : std::optional{
+                 absl::StrCat("CREATE VIEW ", name, " AS ", object.text, ";")};
   }
   if (object.columns.empty()) {
     return std::nullopt;
@@ -177,8 +176,8 @@ std::optional<std::string> CreateRemoteText(
                     }),
       ")"));
   }
-  return absl::StrCat("CREATE TABLE ", name, "(",
-                      absl::StrJoin(elements, ", "), ");");
+  return absl::StrCat("CREATE TABLE ", name, "(", absl::StrJoin(elements, ", "),
+                      ");");
 }
 
 }  // namespace
@@ -217,8 +216,7 @@ void CatalogListingBindData::PushFilters(
   }
   auto& data = bind_data->Cast<CatalogListingBindData>();
   data.database_column = {
-    get.table_index,
-    ProjectionIndex{static_cast<idx_t>(it - columns.begin())}};
+    get.table_index, ProjectionIndex{static_cast<idx_t>(it - columns.begin())}};
   for (const auto& filter : filters) {
     if (IsDatabaseFilter(*filter, data.database_column)) {
       data.database_filters.push_back(filter->Copy());
@@ -252,7 +250,8 @@ ListedCatalog ListCatalog(ClientContext& context,
   ListedCatalog listed{.role = &catalog::RunRole(context, input.scope)};
 
   const auto current = context.Session().Place();
-  const auto* const current_place = current ? view.Find(current).get() : nullptr;
+  const auto* const current_place =
+    current ? view.Find(current).get() : nullptr;
   const std::string_view current_name =
     current_place ? current_place->header.name : std::string_view{};
   if (filter.Reads(context, current_name)) {

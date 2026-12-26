@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_options.h"
+#include "connector/index_options.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -43,8 +43,8 @@
 #include <string>
 #include <vector>
 
-#include "catalog/statement/table.h"
-#include "pg/connection_context.h"
+#include "catalog/statement/table.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

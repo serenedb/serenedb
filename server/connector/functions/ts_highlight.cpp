@@ -472,14 +472,7 @@ void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 std::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   duckdb::BindScalarFunctionInput& input) {
   auto bind = std::make_unique<TsHighlightBindData>();
-  auto& args = input.GetArguments();
-
-  if (args.size() == 3) {
-    if (!args[2]->IsFoldable()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ts_highlight: options must be a constant expression"));
-    }
+  if (input.GetArguments().size() == 3) {
     auto val = input.GetConstant(2);
     if (!val.IsNull()) {
       bind->options =

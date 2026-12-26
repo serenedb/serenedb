@@ -836,7 +836,6 @@ struct ST_AsMVT {
   };
 
   static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto& context = input.GetClientContext();
     auto& arguments = input.GetArguments();
 
     auto result = std::make_unique<BindData>();
@@ -851,74 +850,47 @@ struct ST_AsMVT {
     // Fold all the other parameters
 
     if (arguments.size() >= 2) {
-      auto& layer_expr = arguments[1];
-      if (layer_expr->IsFoldable()) {
-        auto layer_val =
-          ExpressionExecutor::EvaluateScalar(context, *layer_expr);
-        if (!layer_val.IsNull()) {
-          result->layer_name = StringValue::Get(layer_val);
-          if (result->layer_name.empty()) {
-            throw InvalidInputException("ST_AsMVT: layer name cannot be empty");
-          }
+      const auto layer_val = input.GetConstant(1);
+      if (!layer_val.IsNull()) {
+        result->layer_name = StringValue::Get(layer_val);
+        if (result->layer_name.empty()) {
+          throw InvalidInputException("ST_AsMVT: layer name cannot be empty");
         }
-      } else {
-        throw InvalidInputException(
-          "ST_AsMVT: layer name must be a constant string");
       }
     }
 
     if (arguments.size() >= 3) {
-      auto& extent_expr = arguments[2];
-      if (extent_expr->IsFoldable()) {
-        auto extent_val =
-          ExpressionExecutor::EvaluateScalar(context, *extent_expr);
-        if (extent_val.IsNull()) {
-          throw InvalidInputException("ST_AsMVT: extent cannot be NULL");
-        }
-        result->extent = IntegerValue::Get(extent_val);
-        if (result->extent == 0) {
-          throw InvalidInputException(
-            "ST_AsMVT: extent must be greater than zero");
-        }
-      } else {
+      const auto extent_val = input.GetConstant(2);
+      if (extent_val.IsNull()) {
+        throw InvalidInputException("ST_AsMVT: extent cannot be NULL");
+      }
+      result->extent = IntegerValue::Get(extent_val);
+      if (result->extent == 0) {
         throw InvalidInputException(
-          "ST_AsMVT: extent must be a constant integer");
+          "ST_AsMVT: extent must be greater than zero");
       }
     }
     std::string geom_name;
     if (arguments.size() >= 4) {
-      auto& geom_expr = arguments[3];
-      if (geom_expr->IsFoldable()) {
-        auto geom_val = ExpressionExecutor::EvaluateScalar(context, *geom_expr);
-        if (!geom_val.IsNull()) {
-          geom_name = StringValue::Get(geom_val);
-          if (geom_name.empty()) {
-            throw InvalidInputException(
-              "ST_AsMVT: geometry column name cannot be empty");
-          }
+      const auto geom_val = input.GetConstant(3);
+      if (!geom_val.IsNull()) {
+        geom_name = StringValue::Get(geom_val);
+        if (geom_name.empty()) {
+          throw InvalidInputException(
+            "ST_AsMVT: geometry column name cannot be empty");
         }
-      } else {
-        throw InvalidInputException(
-          "ST_AsMVT: geometry column name must be a constant string");
       }
     }
 
     std::string feature_id_name;
     if (arguments.size() >= 5) {
-      auto& feature_expr = arguments[4];
-      if (feature_expr->IsFoldable()) {
-        auto feature_val =
-          ExpressionExecutor::EvaluateScalar(context, *feature_expr);
-        if (!feature_val.IsNull()) {
-          feature_id_name = StringValue::Get(feature_val);
-          if (feature_id_name.empty()) {
-            throw InvalidInputException(
-              "ST_AsMVT: feature id column name cannot be empty");
-          }
+      const auto feature_val = input.GetConstant(4);
+      if (!feature_val.IsNull()) {
+        feature_id_name = StringValue::Get(feature_val);
+        if (feature_id_name.empty()) {
+          throw InvalidInputException(
+            "ST_AsMVT: feature id column name cannot be empty");
         }
-      } else {
-        throw InvalidInputException(
-          "ST_AsMVT: feature id column name must be a constant string");
       }
     }
 

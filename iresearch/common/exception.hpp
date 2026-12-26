@@ -146,6 +146,7 @@ class Exception : public std::runtime_error {
 
   //! Whether this exception type can occur during execution of a query
   static bool IsExecutionError(ExceptionType type);
+  static bool IsSystemError(ExceptionType type);
   static std::string ToJSON(ExceptionType type, std::string_view message);
 
   static std::string ToJSON(

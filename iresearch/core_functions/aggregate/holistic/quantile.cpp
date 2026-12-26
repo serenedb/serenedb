@@ -1122,14 +1122,15 @@ AggregateFunctionSet QuantileContFun::GetFunctions() {
     LogicalTypeId::DECIMAL, LogicalTypeId::DECIMAL, LogicalType::DOUBLE));
   quantile_cont.AddFunction(
     EmptyQuantileFunction<ContinuousQuantileListFunction>(
-      LogicalTypeId::DECIMAL, LogicalTypeId::DECIMAL,
+      LogicalTypeId::DECIMAL, LogicalType::LIST(LogicalTypeId::DECIMAL),
       LogicalType::LIST(LogicalType::DOUBLE)));
   for (const auto& type : GetContinuousQuantileTypes()) {
     quantile_cont.AddFunction(EmptyQuantileFunction<ContinuousQuantileFunction>(
-      type, type, LogicalType::DOUBLE));
+      type, GetContinuousQuantile(type).GetReturnType(), LogicalType::DOUBLE));
     quantile_cont.AddFunction(
       EmptyQuantileFunction<ContinuousQuantileListFunction>(
-        type, type, LogicalType::LIST(LogicalType::DOUBLE)));
+        type, GetContinuousQuantileList(type).GetReturnType(),
+        LogicalType::LIST(LogicalType::DOUBLE)));
   }
   return quantile_cont;
 }

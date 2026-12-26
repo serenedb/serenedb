@@ -401,16 +401,16 @@ struct SystemOneBindData final : public AIFunctionData {
 std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
-  const auto instructions = FoldString(input, 1, kFn, "instructions");
-  const auto noul = FoldArgument(input, 2, kFn, "noul");
-  const auto choice = FoldArgument(input, 3, kFn, "choice");
-  const auto score = FoldArgument(input, 4, kFn, "score");
-  const auto questions = FoldArgument(input, 5, kFn, "questions");
-  const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
+  const auto instructions = FoldString(input, 1);
+  const auto noul = FoldArgument(input, 2);
+  const auto choice = FoldArgument(input, 3);
+  const auto score = FoldArgument(input, 4);
+  const auto questions = FoldArgument(input, 5);
+  const auto batch_size = FoldArgument(input, 6);
 
   auto bind = std::make_unique<SystemOneBindData>();
   bind->endpoint = BindEndpoint(input, BinderOf(input), kFn, kSystemOneApi, 8,
-                                FoldString(input, 7, kFn, "model"));
+                                FoldString(input, 7));
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};
   if (questions) {
@@ -705,7 +705,7 @@ std::unique_ptr<ScalarWork> SystemOneBindData::Start(
 }  // namespace
 
 void RegisterSystemOneFunction(duckdb::BuiltinFunctions& loader) {
-  auto fn = MakeAIFunction(kFn, duckdb::LogicalType::DOUBLE, SystemOneBind);
+  auto fn = MakeAIFunction(kFn, duckdb::LogicalType::ANY, SystemOneBind);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"input"},
                          duckdb::LogicalType::VARCHAR);

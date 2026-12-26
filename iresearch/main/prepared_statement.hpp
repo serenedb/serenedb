@@ -60,6 +60,8 @@ class PreparedStatement final {
 
   bool IsCurrent() const;
   const PreparedStatementData* Plan() const { return _plan.get(); }
+  std::shared_ptr<const PreparedStatementData> Describe(
+    const std::vector<Value>& values) const;
 
   std::string_view GetName() const { return _name; }
   std::string_view GetQuery() const { return GetStatement().query; }

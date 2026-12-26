@@ -155,24 +155,27 @@ class Statement {
     }
   }
 
-  void MarkDescribed(const duckdb::PreparedStatement& plan) {
-    _described = true;
-    _described_rows = ReturnsRows(plan);
-    _described_types = plan.GetTypes();
-    _described_names = plan.GetNames();
+  void MarkDescribed(const duckdb::PreparedStatementData& shape) {
+    _described = {.types = shape.types,
+                  .names = shape.names,
+                  .returns_rows = ReturnsRows(shape)};
   }
-  bool DescribedShapeMatches(const duckdb::PreparedStatement& plan) const {
-    if (!_described || (!_described_rows && !ReturnsRows(plan))) {
+  const RowShape* Described() const {
+    return _described ? &*_described : nullptr;
+  }
+  bool DescribedShapeMatches(const duckdb::PreparedStatementData& plan) const {
+    if (!_described || (!_described->returns_rows && !ReturnsRows(plan))) {
       return true;
     }
-    return _described_rows == ReturnsRows(plan) &&
-           absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
-           plan.GetNames() == _described_names;
+    return _described->returns_rows == ReturnsRows(plan) &&
+           (!plan.properties.bound_all_parameters ||
+            (absl::c_equal(plan.types, _described->types, SameColumnType) &&
+             plan.names == _described->names));
   }
 
  private:
-  static bool ReturnsRows(const duckdb::PreparedStatement& plan) {
-    return plan.GetStatementProperties().return_type ==
+  static bool ReturnsRows(const duckdb::PreparedStatementData& plan) {
+    return plan.properties.return_type ==
            duckdb::StatementReturnType::QUERY_RESULT;
   }
   void DropResolution() {
@@ -181,8 +184,7 @@ class Statement {
   }
 
   Kind _kind = Kind::Unbound;
-  bool _described = false;
-  bool _described_rows = false;
+  std::optional<RowShape> _described;
   PlanPtr _prepared;
   PlanPtr _resolved;
   TypesByName _resolved_hints;
@@ -190,8 +192,6 @@ class Statement {
   TypesByName _type_hints;
   std::vector<uint64_t> _param_oids;
   std::shared_ptr<duckdb::PreparedStatementEntry> _entry;
-  std::vector<duckdb::LogicalType> _described_types;
-  std::vector<duckdb::Identifier> _described_names;
   std::string _error_text;
   sdb::pg::CommandTag _tag;
 };

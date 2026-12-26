@@ -1962,7 +1962,7 @@ void PgWireSession::DescribeStatement(Statement& stmt) {
     RequireNotAborted(nullptr);
     irs::pg::CheckColumnCount(prepared.ColumnCount());
   }
-  stmt.MarkDescribed(prepared);
+  stmt.MarkDescribed(*prepared.Plan());
   const auto param_count = prepared.GetNamedParameterMap().size();
   const auto& client_oids = stmt.ParamOids();
   std::vector<uint64_t> oids;
@@ -2002,11 +2002,12 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   RequireNotAborted(nullptr);
+  const auto shape = prepared.Describe(portal.bind_info.param_values);
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
-  portal.stmt->MarkDescribed(prepared);
-  WriteRowDescription(this->_send, prepared.GetTypes(), prepared.GetNames(),
-                      prepared.GetOrigins(), portal.bind_info.output_formats);
+  portal.stmt->MarkDescribed(*shape);
+  WriteRowDescription(this->_send, shape->types, shape->names, shape->origins,
+                      portal.bind_info.output_formats);
 }
 
 PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
@@ -2160,7 +2161,7 @@ void PgWireSession::PlanPortal(Portal& portal) {
   RevalidatePlan(*portal.stmt);
   portal.plan = ResolvePlan(*portal.stmt, portal.stmt->Plan(),
                             portal.bind_info.param_values);
-  if (!portal.stmt->DescribedShapeMatches(*portal.plan)) {
+  if (!portal.stmt->DescribedShapeMatches(*portal.plan->Plan())) {
     // PG's plancache guard (fixed_result): a re-plan changed the row type
     // away from the one the client was last told, and it has not asked
     // again -- it would decode these rows against a descriptor that no
@@ -2195,6 +2196,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
       co_return {};
     }
     auto wire = MakeWireContext(portal.bind_info.output_formats);
+    wire->described = portal.stmt->Described();
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the
       // portal completes within this Execute.

@@ -321,6 +321,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
   bind.chat.response_format =
     StrictJsonSchema("extraction", "result", R"({"type":["string","null"]})");
   system = absl::Substitute(kExtractPrompt, instruction);
+  fn.SetReturnType(duckdb::LogicalType::VARCHAR);
 }
 
 std::unique_ptr<duckdb::FunctionData> TextBind(
@@ -331,8 +332,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
 
   std::optional<duckdb::Value> second;
   if (spec.second_type != Second::None) {
-    second =
-      FoldArgument(input, spec.input_second ? 0 : 1, spec.name, spec.second);
+    second = FoldArgument(input, spec.input_second ? 0 : 1);
     if (!second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -341,7 +341,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
   }
   std::optional<std::string> option;
   if (!spec.option.empty()) {
-    option = FoldString(input, index++, spec.name, spec.option);
+    option = FoldString(input, index++);
   }
 
   auto bind = std::make_unique<TextBindData>();
@@ -661,10 +661,11 @@ duckdb::LogicalType ResultType(TextKind kind) {
   switch (kind) {
     case TextKind::Generate:
     case TextKind::Classify:
-    case TextKind::Extract:
     case TextKind::Translate:
     case TextKind::Redact:
       return duckdb::LogicalType::VARCHAR;
+    case TextKind::Extract:
+      return duckdb::LogicalType::ANY;
     case TextKind::ClassifyLabels:
       return duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
     case TextKind::Filter:

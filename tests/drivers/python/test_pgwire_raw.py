@@ -4905,6 +4905,55 @@ def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
     ]
 
 
+def test_rows_that_need_a_value_never_differ_from_the_description(conn):
+    query = "SELECT date_part($1, DATE '2000-02-29') AS p, strftime(DATE '2000-02-29', $2) AS t"
+    conn.parse("dv", query)
+    conn.describe("S", "dv")
+    conn.bind("dv1", "dv", params=[b"epoch", b"%Y"], result_format=1)
+    conn.execute("dv1")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [c[1] for c in row_description(m)] == [701, 25]
+    assert all_fields(m) == [struct.pack("!d", 951782400.0), b"2000"]
+    conn.bind("dv2", "dv", params=[b"year", b"%Y"], result_format=1)
+    conn.execute("dv2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert rows(m) == [], all_fields(m)
+    assert sqlstates(m) == ["0A000"], sqlstates(m)
+    conn.bind("dv3", "dv", params=[b"year", b"%Y"], result_format=1)
+    conn.describe("P", "dv3")
+    conn.execute("dv3")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [c[1] for c in row_description(m)] == [20, 25]
+    assert all_fields(m) == [struct.pack("!q", 2000), b"2000"]
+
+
+def test_statement_that_needs_a_value_reshaped_without_redescribe(conn):
+    _drop(conn, "ddl_fv")
+    conn.run_ok("CREATE TABLE ddl_fv(id int4)")
+    conn.run_ok("INSERT INTO ddl_fv VALUES (3)")
+    conn.parse("fv", "SELECT *, strftime(DATE '2000-02-29', $1) AS t FROM ddl_fv")
+    conn.describe("S", "fv")
+    conn.bind("fv1", "fv", params=[b"%Y"])
+    conn.execute("fv1")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"3", b"2000"]
+    conn.run_ok("ALTER TABLE ddl_fv ADD COLUMN extra int4")
+    conn.bind("fv2", "fv", params=[b"%Y"])
+    conn.execute("fv2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert rows(m) == [], all_fields(m)
+    assert sqlstates(m) == ["0A000"], sqlstates(m)
+    _drop(conn, "ddl_fv")
+
+
 def test_every_execution_of_a_statement_starts_anew(conn):
     probe = "SELECT query_start_us FROM sdb_progress WHERE pid = pg_backend_pid()"
 

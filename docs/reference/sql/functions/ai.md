@@ -142,7 +142,7 @@ The text functions and aggregates take the per-row text and their own arguments,
 | `temperature` | Sampling temperature, a finite number of at least 0. The default depends on the function: 0.7 for `ai_generate`, 0.3 for `ai_translate` and 0 for the others. |
 | `max_tokens` | Maximum number of tokens in the model's reply. Default 1024. |
 
-Every argument except the per-row text must be a constant. A `NULL` text returns `NULL` without a request. Except for `ai_generate`, rows with the same text share one request when they fall into the same batch (see [Performance](#performance)).
+Every argument except the per-row text must be a constant or a query parameter. A `NULL` text returns `NULL` without a request. Except for `ai_generate`, rows with the same text share one request when they fall into the same batch (see [Performance](#performance)).
 
 Each AI call looks up its secret and reads the settings when its query starts to run, so a prepared statement picks up a replaced secret and the current settings on every `EXECUTE`.
 
@@ -204,7 +204,7 @@ When the second argument is a JSON object, each key names a field and each value
 
 ## `ai_rerank` {#ai_rerank}
 
-`ai_rerank(query, document)` rates how relevant `document` is to the search `query` and returns a `DOUBLE` between 0, not relevant, and 1, answers the query exactly. `query` must be a constant. Use it to reorder the top candidates of a cheaper search, such as [vector search](../../../search/vector-search.md):
+`ai_rerank(query, document)` rates how relevant `document` is to the search `query` and returns a `DOUBLE` between 0, not relevant, and 1, answers the query exactly. `query` must be a constant or a query parameter. Use it to reorder the top candidates of a cheaper search, such as [vector search](../../../search/vector-search.md):
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/rerank" />
 
@@ -288,7 +288,7 @@ ai_system_one(input, instructions [, noul | choice | score] [, batch_size] [, mo
 ai_system_one(input, questions := ... [, model] [, secret_name])
 ```
 
-`input` is the per-row text; every other argument must be a constant. The question type is set by which of `noul`, `choice` and `score` you pass. They can't be combined, and passing none asks a `noul` question.
+`input` is the per-row text; every other argument must be a constant or a query parameter. The question type is set by which of `noul`, `choice` and `score` you pass. They can't be combined, and passing none asks a `noul` question.
 
 | Question | Criteria | Returns |
 | :--- | :--- | :--- |

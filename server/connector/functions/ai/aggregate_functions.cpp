@@ -168,7 +168,7 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
 
   std::optional<std::string> instruction;
   if (!summarize) {
-    instruction = FoldString(input, 1, name, "instruction");
+    instruction = FoldString(input, 1);
     if (!instruction || absl::StripAsciiWhitespace(*instruction).empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -179,8 +179,7 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
   auto bind = std::make_unique<AggBindData>(context);
   bind->chat = BindChat(input, input.GetBinder(), name, summarize ? 1 : 2, 0.0,
                         bind->endpoint);
-  const auto max_context =
-    FoldArgument(input, args.size() - 1, name, "max_context_chars");
+  const auto max_context = FoldArgument(input, args.size() - 1);
   const auto chars =
     max_context ? max_context->GetValue<int64_t>() : kDefaultContextChars;
   if (chars <= 0) {

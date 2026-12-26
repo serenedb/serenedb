@@ -92,6 +92,9 @@ std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
 
   const auto& path_expr = *arguments[1];
   const auto& return_type = path_expr.GetReturnType();
+  if (return_type.IsUnknown()) {
+    throw ParameterNotResolvedException();
+  }
   if (return_type.id() != LogicalTypeId::VARCHAR &&
       return_type.id() != LogicalTypeId::LIST) {
     throw BinderException(

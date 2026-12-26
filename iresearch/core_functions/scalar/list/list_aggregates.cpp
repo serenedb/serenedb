@@ -596,19 +596,16 @@ std::unique_ptr<FunctionData> ListAggregatesBind(
     return ListAggregatesBindFailure(bound_function);
   }
 
-  bool is_parameter =
-    arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN;
-  LogicalType child_type;
-  if (is_parameter) {
-    child_type = LogicalType::ANY;
-  } else if (arguments[0]->GetReturnType().id() == LogicalTypeId::LIST ||
-             arguments[0]->GetReturnType().id() == LogicalTypeId::MAP) {
-    child_type = ListType::GetChildType(arguments[0]->GetReturnType());
-  } else {
+  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+    throw ParameterNotResolvedException();
+  }
+  if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST &&
+      arguments[0]->GetReturnType().id() != LogicalTypeId::MAP) {
     // Unreachable
     throw InvalidInputException(
       "First argument of list aggregate must be a list, map or array");
   }
+  auto child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 
   const auto function_name =
     IS_AGGR ? absl::AsciiStrToLower(input.GetConstant(1).ToString())
@@ -621,12 +618,6 @@ std::unique_ptr<FunctionData> ListAggregatesBind(
   }
   const auto& functions =
     aggregate->As<sdb::catalog::AggregateDefinition>().functions;
-
-  if (is_parameter) {
-    bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
-    bound_function.SetReturnType(LogicalType::SQLNULL);
-    return nullptr;
-  }
 
   // find a matching aggregate function
   ErrorData error;

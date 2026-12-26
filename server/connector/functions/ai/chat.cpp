@@ -62,9 +62,9 @@ ChatConfig BindChat(const duckdb::BindFunctionInput& input,
                     std::string_view fn, duckdb::idx_t options,
                     double default_temperature, EndpointRef& endpoint) {
   endpoint = BindEndpoint(input, binder, fn, kChatApi, options + 1,
-                          FoldString(input, options, fn, "model"));
-  const auto temperature = FoldArgument(input, options + 2, fn, "temperature");
-  const auto max_tokens = FoldArgument(input, options + 3, fn, "max_tokens");
+                          FoldString(input, options));
+  const auto temperature = FoldArgument(input, options + 2);
+  const auto max_tokens = FoldArgument(input, options + 3);
   LoadEndpoint(input.GetClientContext(), endpoint);
   ChatConfig chat{
     .temperature =

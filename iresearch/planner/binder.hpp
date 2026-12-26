@@ -649,6 +649,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     return std::move(global_binder_state->reads);
   }
   BindingMode GetBindingMode() const { return global_binder_state->mode; }
+  bool IsRoot() const noexcept { return !parent; }
   void SetBindingMode(BindingMode mode) { global_binder_state->mode = mode; }
   optional_ptr<BoundParameterMap> GetParameters() const {
     return global_binder_state->parameters;

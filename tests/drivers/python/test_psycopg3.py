@@ -1958,3 +1958,120 @@ def test_jsonb_parameter(fmt):
         assert c.execute(
             f"SELECT {fmt}", ([Jsonb({"a": 1}), Jsonb([2])],)
         ).fetchone() == ([{"a": 1}, [2]],)
+
+
+@pytest.mark.parametrize("prepare", [False, True])
+@pytest.mark.parametrize(
+    "query, params, columns, rows",
+    [
+        (
+            "SELECT id, round(price, %s) AS price FROM value_columns ORDER BY id",
+            (1,),
+            ["id", "price"],
+            [(1, Decimal("1.3")), (2, None)],
+        ),
+        (
+            "SELECT id, strftime(at, %s) AS year FROM value_columns WHERE id = %s",
+            ("%Y", 1),
+            ["id", "year"],
+            [(1, "2024")],
+        ),
+        (
+            "SELECT list_aggregate([1, 2, 3], %s) AS total, id FROM value_columns "
+            "ORDER BY id LIMIT %s",
+            ("sum", 1),
+            ["total", "id"],
+            [(6, 1)],
+        ),
+        (
+            "SELECT count(*) AS n, quantile_cont(id, %s::float8) AS middle "
+            "FROM value_columns",
+            (0.5,),
+            ["n", "middle"],
+            [(2, 1.5)],
+        ),
+        (
+            "SELECT id FROM value_columns ORDER BY round(price, %s) LIMIT %s",
+            (1, 1),
+            ["id"],
+            [(1,)],
+        ),
+    ],
+)
+def test_a_statement_that_reads_a_parameter_keeps_its_columns(
+    query, params, columns, rows, prepare
+):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("DROP TABLE IF EXISTS value_columns")
+        c.execute(
+            "CREATE TABLE value_columns (id INT, price NUMERIC(10, 3), at TIMESTAMP)"
+        )
+        try:
+            c.execute(
+                "INSERT INTO value_columns VALUES "
+                "(1, 1.255, '2024-05-06 07:08:09'), (2, NULL, NULL)"
+            )
+            for _ in range(2):
+                cur = c.execute(query, params, prepare=prepare)
+                assert [d.name for d in cur.description] == columns
+                assert cur.fetchall() == rows
+        finally:
+            c.execute("DROP TABLE value_columns")
+
+
+def test_a_file_named_by_a_parameter_keeps_its_columns(tmp_path):
+    path = tmp_path / "goods.csv"
+    path.write_text("sku,amount\na1,3\nb2,5\n")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        cur = c.execute("SELECT * FROM read_csv(%s) ORDER BY sku", (str(path),))
+        assert [d.name for d in cur.description] == ["sku", "amount"]
+        assert cur.fetchall() == [("a1", 3), ("b2", 5)]
+
+
+def test_a_search_reads_the_table_of_another_serenedb():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        options = {
+            "host": c.info.host,
+            "port": c.info.port,
+            "dbname": c.info.dbname,
+            "user": c.info.user,
+            "password": c.info.password,
+        }
+        listed = ", ".join(f"{name} '{value}'" for name, value in options.items() if value)
+        c.execute("DROP SERVER IF EXISTS other_serenedb CASCADE")
+        c.execute("DROP TABLE IF EXISTS far_docs")
+        c.execute("CREATE TABLE far_docs (id BIGINT PRIMARY KEY, title TEXT)")
+        try:
+            c.execute("INSERT INTO far_docs VALUES (1, 'red fox'), (2, 'blue owl')")
+            c.execute(
+                f"CREATE SERVER other_serenedb FOREIGN DATA WRAPPER postgres_fdw OPTIONS ({listed})"
+            )
+            c.execute("CREATE VIEW near_docs AS SELECT id, title FROM other_serenedb.public.far_docs")
+            c.execute("CREATE INDEX near_docs_i ON near_docs USING inverted(id, title)")
+            found = c.execute("SELECT id, title FROM near_docs_i WHERE title @@ 'red fox'")
+            assert found.fetchall() == [(1, "red fox")]
+        finally:
+            c.execute("DROP SERVER IF EXISTS other_serenedb CASCADE")
+            c.execute("DROP TABLE far_docs")
+
+
+def test_a_statement_that_refuses_a_parameter_value_can_run_again():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT 1 AS one, list_aggregate([1, 2], %s) AS total"
+        with pytest.raises(psycopg.errors.UndefinedFunction):
+            c.execute(query, ("no_such_aggregate",), prepare=True)
+        assert c.execute(query, ("max",), prepare=True).fetchall() == [(1, 2)]
+
+
+def test_a_result_has_the_type_its_parameters_give_it():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT strptime(%s, %s) AS at"
+        for text, form, value in [
+            ("2024-01-02", "%Y-%m-%d", datetime(2024, 1, 2)),
+            (
+                "2024-01-02 +02",
+                "%Y-%m-%d %z",
+                datetime(2024, 1, 1, 22, tzinfo=timezone.utc),
+            ),
+        ]:
+            assert c.execute(query, (text, form), prepare=True).fetchone() == (value,)

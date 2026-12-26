@@ -261,6 +261,22 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
   return entry;
 }
 
+std::shared_ptr<const PreparedStatementData> ClientContext::BindStatement(
+  std::unique_ptr<SQLStatement> statement) {
+  auto bound = std::make_shared<PreparedStatementData>(statement->type);
+  RunFunctionInTransaction([&] {
+    Planner planner{*this};
+    planner.CreatePlan(std::move(statement));
+    if (planner.plan) {
+      OnBoundPlan(*planner.binder, *planner.plan, *bound);
+    }
+    bound->names = std::move(planner.names);
+    bound->types = std::move(planner.types);
+    bound->properties = planner.properties;
+  });
+  return bound;
+}
+
 std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
   ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
   ParameterTypes types, optional_ptr<const Identifier> name,

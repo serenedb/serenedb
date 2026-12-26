@@ -72,9 +72,7 @@ constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "#>>", .function = "pg_json_extract_path_text"},
   {.symbol = "LIKE", .function = "like_escape", .operands = 3},
   {.symbol = "ILIKE", .function = "ilike_escape", .operands = 3},
-  {.symbol = "FINAL",
-   .function = MATCH_RECOGNIZE_FINAL_MARKER,
-   .operands = 1},
+  {.symbol = "FINAL", .function = MATCH_RECOGNIZE_FINAL_MARKER, .operands = 1},
   {.symbol = "RUNNING",
    .function = MATCH_RECOGNIZE_RUNNING_MARKER,
    .operands = 1},
@@ -228,15 +226,15 @@ FunctionExpression::FunctionExpression(
   std::unique_ptr<ParsedExpression> filter,
   std::unique_ptr<OrderModifier> order_bys, bool distinct, bool is_operator,
   bool export_state)
-  : FunctionExpression{std::move(function_name),
-                       std::vector<FunctionArgument>{
-                         std::make_move_iterator(children.begin()),
-                         std::make_move_iterator(children.end())},
-                       std::move(filter),
-                       std::move(order_bys),
-                       distinct,
-                       is_operator,
-                       export_state} {}
+  : FunctionExpression{
+      std::move(function_name),
+      std::vector<FunctionArgument>{std::make_move_iterator(children.begin()),
+                                    std::make_move_iterator(children.end())},
+      std::move(filter),
+      std::move(order_bys),
+      distinct,
+      is_operator,
+      export_state} {}
 
 std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(
   Identifier name, std::vector<std::unique_ptr<ParsedExpression>> children,
@@ -258,10 +256,9 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(
 
 std::unique_ptr<FunctionExpression> FunctionExpression::OfKeyword(
   std::string_view word) {
-  const auto* entry =
-    absl::c_find_if(kFunctionWords, [&](const FunctionWord& function) {
-      return function.word == word;
-    });
+  const auto* entry = absl::c_find_if(
+    kFunctionWords,
+    [&](const FunctionWord& function) { return function.word == word; });
   if (entry == std::end(kFunctionWords)) {
     return nullptr;
   }
@@ -347,9 +344,9 @@ std::string FunctionExpression::ToString() const {
                   : qualified_name.ToString(),
     "(", distinct ? "DISTINCT " : "", counts_rows && !ordered ? "*" : "",
     absl::StrJoin(arguments, ", ", ToStringFormatter()),
-    ordered_set                       ? ") WITHIN GROUP ("
+    ordered_set                     ? ") WITHIN GROUP ("
     : ordered && !arguments.empty() ? " "
-                                      : "",
+                                    : "",
     ordered ? "ORDER BY " : "",
     ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter())
             : std::string{},

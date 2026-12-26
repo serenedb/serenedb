@@ -23,7 +23,7 @@
 #include <memory>
 #include <string_view>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/common/types.hpp"
 
 namespace duckdb {

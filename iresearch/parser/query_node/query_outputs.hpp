@@ -26,24 +26,25 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 template<typename Node>
 auto OutputsOf(Node& node)
-  -> decltype(&node.template Cast<SelectNode>().select_list) {
+  -> decltype(&downCast<SelectNode>(node).select_list) {
   switch (node.type) {
     using enum QueryNodeType;
     case SELECT_NODE:
-      return &node.template Cast<SelectNode>().select_list;
+      return &downCast<SelectNode>(node).select_list;
     case INSERT_QUERY_NODE:
-      return &node.template Cast<InsertQueryNode>().returning_list;
+      return &downCast<InsertQueryNode>(node).returning_list;
     case UPDATE_QUERY_NODE:
-      return &node.template Cast<UpdateQueryNode>().returning_list;
+      return &downCast<UpdateQueryNode>(node).returning_list;
     case DELETE_QUERY_NODE:
-      return &node.template Cast<DeleteQueryNode>().returning_list;
+      return &downCast<DeleteQueryNode>(node).returning_list;
     case MERGE_QUERY_NODE:
-      return &node.template Cast<MergeQueryNode>().returning_list;
+      return &downCast<MergeQueryNode>(node).returning_list;
     default:
       return nullptr;
   }

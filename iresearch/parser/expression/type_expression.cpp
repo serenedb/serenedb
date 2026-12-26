@@ -74,7 +74,7 @@ struct StackItem {
 static void PushChild(std::vector<StackItem>& stack,
                       const ParsedExpression& child) {
   if (child.GetExpressionClass() == ExpressionClass::TYPE) {
-    stack.push_back(StackItem{&child.Cast<TypeExpression>(), ""});
+    stack.push_back(StackItem{&downCast<TypeExpression>(child), ""});
   } else {
     stack.push_back(StackItem{nullptr, child.ToString()});
   }
@@ -87,7 +87,7 @@ static const ConstantExpression* CollationOf(
       children.back()->GetAlias() != "collation") {
     return nullptr;
   }
-  return &children.back()->Cast<ConstantExpression>();
+  return &downCast<ConstantExpression>(*children.back());
 }
 
 std::string TypeExpression::ToString() const {
@@ -311,7 +311,7 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
     if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
       throw InternalException("Unbound type does not wrap a type expression");
     }
-    return irs::utils::downCast<TypeExpression>(expr->Copy());
+    return downCast<TypeExpression>(expr->Copy());
   }
 
   std::vector<std::unique_ptr<ParsedExpression>> children;

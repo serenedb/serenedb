@@ -23,6 +23,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -134,8 +135,8 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
   auto& local_state = JSONFunctionLocalState::ResetAndGet(state);
   const auto& inputs = args.data[0];
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<JsonSerializePlanBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<JsonSerializePlanBindData>(*func_expr.BindInfo());
 
   if (!state.HasContext()) {
     throw InvalidInputException(

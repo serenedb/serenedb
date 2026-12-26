@@ -11,7 +11,12 @@
 
 #include "iresearch/optimizer/rule/regex_optimizations.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+
+#include <iterator>
+#include <span>
+#include <string_view>
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -39,137 +44,123 @@ RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter& rewriter)
   root = std::move(func);
 }
 
-struct LikeString {
-  bool exists = true;
-  bool escaped = false;
-  std::string like_string = "";
+namespace {
+
+using re2::Regexp;
+
+struct SimplifiedRegexp {
+  enum class Form : uint8_t {
+    REGEXP,
+    CONTAINS,
+    LIKE,
+  };
+
+  Form form = Form::REGEXP;
+  std::string text;
 };
 
-static void AddCharacter(char chr, LikeString& ret, bool contains) {
-  // if the character is a control character, then don't return a possible LIKE
-  // match
-  if (iscntrl(static_cast<unsigned char>(chr))) {
-    ret.exists = false;
-    return;
+bool AppendLiteral(Regexp& literal, bool escape, std::string& text) {
+  if (literal.parse_flags() & Regexp::FoldCase ||
+      !(literal.parse_flags() & Regexp::OneLine)) {
+    return false;
   }
-  if (!contains && (chr == '%' || chr == '_' || chr == '\\')) {
-    ret.like_string += '\\';
-  }
-  ret.like_string += chr;
+  const auto append = [&](int32_t rune) {
+    char encoded[4];
+    int size = 0;
+    if (!irs::utf8_utils::CodepointToUtf8(rune, size, encoded)) {
+      return false;
+    }
+    return absl::c_all_of(std::string_view(encoded, size), [&](char c) {
+      if (absl::ascii_iscntrl(static_cast<unsigned char>(c))) {
+        return false;
+      }
+      if (escape && (c == '%' || c == '_' || c == '\\')) {
+        text += '\\';
+      }
+      text += c;
+      return true;
+    });
+  };
+  return literal.op() == re2::kRegexpLiteral
+           ? append(literal.rune())
+           : absl::c_all_of(std::span(literal.runes(), literal.nrunes()),
+                            append);
 }
 
-static void AddCodepoint(int32_t codepoint, LikeString& ret, bool contains) {
-  int sz = 0;
-  char utf8_str[4];
-  if (!irs::utf8_utils::CodepointToUtf8(codepoint, sz, utf8_str)) {
-    // invalid codepoint
-    ret.exists = false;
-    return;
-  }
-  for (idx_t i = 0; i < idx_t(sz); i++) {
-    AddCharacter(utf8_str[i], ret, contains);
-  }
-}
-
-static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
-                                       bool contains = false) {
-  D_ASSERT(regexp->op() == re2::kRegexpLiteralString ||
-           regexp->op() == re2::kRegexpLiteral);
-  LikeString ret;
-
-  if (regexp->parse_flags() & re2::Regexp::FoldCase ||
-      !(regexp->parse_flags() & re2::Regexp::OneLine)) {
-    // parse flags can turn on and off within a regex match, return no
-    // optimization For now, we just don't optimize if these every turn on.
-    // TODO: logic to attempt the optimization, then if the parse flags change,
-    // then abort
-    ret.exists = false;
-    return ret;
-  }
-
-  // case insensitivity may be on now, but it can also turn off.
-  if (regexp->op() == re2::kRegexpLiteralString) {
-    auto nrunes = (idx_t)regexp->nrunes();
-    auto runes = regexp->runes();
-    for (idx_t i = 0; i < nrunes; i++) {
-      AddCodepoint(runes[i], ret, contains);
-      if (!ret.exists) {
-        return ret;
+bool AppendLikePattern(std::span<Regexp*> parts, std::string& text) {
+  const auto skip_edge = [](auto& it, auto end, re2::RegexpOp anchor) {
+    bool open = true;
+    for (; it != end; ++it) {
+      const auto op = (*it)->op();
+      if (op == anchor) {
+        open = false;
+      } else if (op != re2::kRegexpEmptyMatch &&
+                 (op != re2::kRegexpStar || !open)) {
+        break;
       }
     }
-  } else {
-    auto rune = regexp->rune();
-    AddCodepoint(rune, ret, contains);
+    return open;
+  };
+  auto begin = parts.begin();
+  const bool open_begin = skip_edge(begin, parts.end(), re2::kRegexpBeginText);
+  auto end = parts.rbegin();
+  const bool open_end =
+    skip_edge(end, std::make_reverse_iterator(begin), re2::kRegexpEndText);
+  if (open_begin) {
+    text += '%';
   }
-  D_ASSERT(ret.like_string.size() >= 1 || !ret.exists);
-  return ret;
-}
-
-static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
-  LikeString ret = LikeString();
-  auto num_subs = pattern.Regexp()->nsub();
-  auto subs = pattern.Regexp()->sub();
-  auto cur_sub_index = 0;
-  while (cur_sub_index < num_subs) {
-    switch (subs[cur_sub_index]->op()) {
+  for (auto* part : std::span(begin, end.base())) {
+    switch (part->op()) {
       case re2::kRegexpAnyChar:
-        absl::StrAppend(&ret.like_string, cur_sub_index == 0 ? "%" : "", "_",
-                        cur_sub_index + 1 == num_subs ? "%" : "");
+        text += '_';
         break;
       case re2::kRegexpStar:
-        // .* is a Star operator is a anyChar operator as a child.
-        // any other child operator would represent a pattern LIKE cannot match.
-        if (subs[cur_sub_index]->nsub() == 1 &&
-            subs[cur_sub_index]->sub()[0]->op() == re2::kRegexpAnyChar) {
-          ret.like_string += "%";
-          break;
+        if (part->sub()[0]->op() != re2::kRegexpAnyChar) {
+          return false;
         }
-        ret.exists = false;
-        return ret;
+        text += '%';
+        break;
+      case re2::kRegexpLiteral:
       case re2::kRegexpLiteralString:
-      case re2::kRegexpLiteral: {
-        // if this is the only matching op, we should have directly called
-        // GetEscapedLikeString
-        D_ASSERT(!(cur_sub_index == 0 && cur_sub_index + 1 == num_subs));
-        // if the kRegexpLiteral or kRegexpLiteralString is the only op to match
-        // the string can directly be converted into a contains
-        LikeString escaped_like_string =
-          GetLikeStringEscaped(subs[cur_sub_index], false);
-        if (!escaped_like_string.exists) {
-          return escaped_like_string;
-        }
-        absl::StrAppend(&ret.like_string, cur_sub_index == 0 ? "%" : "",
-                        escaped_like_string.like_string,
-                        cur_sub_index + 1 == num_subs ? "%" : "");
-        ret.escaped = escaped_like_string.escaped;
-        break;
-      }
-      case re2::kRegexpBeginText:
-        // anchors are represented by the absence of a leading / trailing '%',
-        // so they must be at the edges
-        if (cur_sub_index != 0) {
-          ret.exists = false;
-          return ret;
-        }
-        break;
-      case re2::kRegexpEndText:
-        if (cur_sub_index + 1 != num_subs) {
-          ret.exists = false;
-          return ret;
+        if (!AppendLiteral(*part, true, text)) {
+          return false;
         }
         break;
       case re2::kRegexpEmptyMatch:
         break;
       default:
-        // some other regexp op that doesn't have an equivalent to a like string
-        // return false;
-        ret.exists = false;
-        return ret;
+        return false;
     }
-    cur_sub_index += 1;
   }
-  return ret;
+  if (open_end) {
+    text += '%';
+  }
+  return true;
 }
+
+SimplifiedRegexp Simplify(Regexp& regexp) {
+  using Form = SimplifiedRegexp::Form;
+  SimplifiedRegexp result;
+  switch (regexp.op()) {
+    case re2::kRegexpLiteral:
+    case re2::kRegexpLiteralString:
+      if (AppendLiteral(regexp, false, result.text)) {
+        result.form = Form::CONTAINS;
+      }
+      break;
+    case re2::kRegexpConcat:
+      if (AppendLikePattern(std::span(regexp.sub(), regexp.nsub()),
+                            result.text)) {
+        result.form = Form::LIKE;
+      }
+      break;
+    default:
+      break;
+  }
+  return result;
+}
+
+}  // namespace
 
 std::unique_ptr<Expression> RegexOptimizationRule::Apply(
   LogicalOperator& op,
@@ -211,61 +202,19 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
     return nullptr;  // this should fail somewhere else
   }
 
-  LikeString like_string;
-  // check for a like string. If we can convert it to a like string, the like
-  // string optimizer will further optimize suffix and prefix things.
-  if (pattern.Regexp()->op() == re2::kRegexpLiteralString ||
-      pattern.Regexp()->op() == re2::kRegexpLiteral) {
-    // convert to contains.
-    LikeString escaped_like_string =
-      GetLikeStringEscaped(pattern.Regexp(), true);
-    if (!escaped_like_string.exists) {
-      return nullptr;
-    }
-
-    // if regexp had options, remove them so the new Contains Expression can be
-    // matched for other optimizers.
-    if (root.GetChildrenMutable().size() == 3) {
-      root.GetChildrenMutable().pop_back();
-      D_ASSERT(root.GetChildrenMutable().size() == 2);
-    }
-
-    auto parameter = std::make_unique<BoundConstantExpression>(
-      Value(std::move(escaped_like_string.like_string)));
-    auto contains = BindBuiltinScalarFunction(
-      GetContext(), "contains", std::move(root.GetChildrenMutable()));
-
-    contains->GetChildrenMutable()[1] = std::move(parameter);
-
-    return std::move(contains);
-  } else if (pattern.Regexp()->op() == re2::kRegexpConcat) {
-    like_string = LikeMatchFromRegex(pattern);
-  } else {
-    like_string.exists = false;
-  }
-
-  if (!like_string.exists) {
+  auto simplified = Simplify(*pattern.Regexp());
+  if (simplified.form == SimplifiedRegexp::Form::REGEXP) {
     return nullptr;
   }
-
-  // if regexp had options, remove them so the new Like Expression can be
-  // matched for other optimizers.
-  if (root.GetChildrenMutable().size() == 3) {
-    root.GetChildrenMutable().pop_back();
-    D_ASSERT(root.GetChildrenMutable().size() == 2);
-  }
-
-  auto like_expression = BindBuiltinScalarFunction(
-    GetContext(), LikeFun::Name, std::move(root.GetChildrenMutable()));
-
-  // Clear the bind info, as the LikeFun bind info is not valid for this new
-  // expression.
-  like_expression->BindInfoMutable().reset();
-
-  auto parameter = std::make_unique<BoundConstantExpression>(
-    Value(std::move(like_string.like_string)));
-  like_expression->GetChildrenMutable()[1] = std::move(parameter);
-  return std::move(like_expression);
+  auto& children = root.GetChildrenMutable();
+  children.resize(1);
+  children.push_back(std::make_unique<BoundConstantExpression>(
+    Value(std::move(simplified.text))));
+  return BindBuiltinScalarFunction(
+    GetContext(),
+    simplified.form == SimplifiedRegexp::Form::CONTAINS ? "contains"
+                                                        : LikeFun::Name,
+    std::move(children));
 }
 
 RegexpReplaceExtractRule::RegexpReplaceExtractRule(ExpressionRewriter& rewriter)

@@ -1,0 +1,185 @@
+# A constant pattern that holds an empty group answers as the same pattern read
+# from a column does: the group matches the empty string wherever it stands and
+# does not anchor the literal beside it.
+
+statement ok
+CREATE TABLE t (s VARCHAR);
+
+
+statement ok
+INSERT INTO t VALUES ('abc'), ('xabc'), ('abcx'), ('xabcx'), ('ab'), (NULL);
+
+
+statement ok
+CREATE TABLE p (pat VARCHAR);
+
+
+statement ok
+INSERT INTO p VALUES ('(?:)abc'), ('abc(?:)'), ('(?:)abc(?:)'), ('^abc(?:)'), ('(?:)abc$'), ('(?:)(?:)'), ('^(?:)'), ('(?:|)abc'), ('zzz');
+
+
+query
+SELECT pat, string_agg(s, ',' ORDER BY s) FILTER (WHERE regexp_matches(s, pat)) AS matched
+FROM t, p GROUP BY pat ORDER BY pat;
+----
+pat	matched
+(?:)(?:)	ab,abc,abcx,xabc,xabcx
+(?:)abc	abc,abcx,xabc,xabcx
+(?:)abc$	abc,xabc
+(?:)abc(?:)	abc,abcx,xabc,xabcx
+(?:|)abc	abc,abcx,xabc,xabcx
+^(?:)	ab,abc,abcx,xabc,xabcx
+^abc(?:)	abc,abcx
+abc(?:)	abc,abcx,xabc,xabcx
+zzz	NULL
+
+
+query
+SELECT s,
+       regexp_matches(s, '(?:)abc') AS first,
+       regexp_matches(s, 'abc(?:)') AS last,
+       regexp_matches(s, '(?:)abc(?:)') AS both,
+       regexp_matches(s, 'abc') AS none
+FROM t ORDER BY s;
+----
+s	first	last	both	none
+ab	f	f	f	f
+abc	t	t	t	t
+abcx	t	t	t	t
+xabc	t	t	t	t
+xabcx	t	t	t	t
+NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT s FROM t WHERE regexp_matches(s, '(?:)abc') ORDER BY s;
+----
+s
+abc
+abcx
+xabc
+xabcx
+
+
+query
+SELECT s FROM t WHERE NOT regexp_matches(s, 'abc(?:)') ORDER BY s;
+----
+s
+ab
+
+
+# An anchor on one side and an empty group on the other, or beside the anchor.
+query
+SELECT s,
+       regexp_matches(s, '^abc(?:)') AS begins,
+       regexp_matches(s, '(?:)abc$') AS ends,
+       regexp_matches(s, '^(?:)abc') AS begins_after,
+       regexp_matches(s, '(?:)^abc') AS begins_before,
+       regexp_matches(s, 'abc$(?:)') AS ends_before
+FROM t ORDER BY s;
+----
+s	begins	ends	begins_after	begins_before	ends_before
+ab	f	f	f	f	f
+abc	t	t	t	t	t
+abcx	t	f	t	t	f
+xabc	f	t	f	f	t
+xabcx	f	f	f	f	f
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+# A pattern of empty groups only matches every string.
+query
+SELECT s,
+       regexp_matches(s, '(?:)(?:)') AS groups,
+       regexp_matches(s, '^(?:)') AS anchored,
+       regexp_matches(s, '^(?:)$') AS empty
+FROM t ORDER BY s;
+----
+s	groups	anchored	empty
+ab	t	t	f
+abc	t	t	f
+abcx	t	t	f
+xabc	t	t	f
+xabcx	t	t	f
+NULL	NULL	NULL	NULL
+
+
+# Other ways to write an empty group, the operator and the options argument.
+query
+SELECT s,
+       regexp_matches(s, '(?i:)abc') AS flags,
+       regexp_matches(s, '\Qabc\E(?:)') AS quoted,
+       regexp_matches(s, '(?:(?:))abc') AS nested,
+       s ~ '(?:)abc' AS operator,
+       regexp_matches(s, '(?:)abc', 's') AS options
+FROM t ORDER BY s;
+----
+s	flags	quoted	nested	operator	options
+ab	f	f	f	f	f
+abc	t	t	t	t	t
+abcx	t	t	t	t	t
+xabc	t	t	t	t	t
+xabcx	t	t	t	t	t
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT s,
+       regexp_matches(s, '(?s)(?:).bc') AS any_character,
+       regexp_matches(s, '(?:|)abc') AS alternation,
+       regexp_matches(s, 'a(?:)bc') AS between
+FROM t ORDER BY s;
+----
+s	any_character	alternation	between
+ab	f	f	f
+abc	t	t	t
+abcx	t	t	t
+xabc	t	t	t
+xabcx	t	t	t
+NULL	NULL	NULL	NULL
+
+
+# Patterns without an empty group.
+query
+SELECT s,
+       regexp_matches(s, '^abc') AS begins,
+       regexp_matches(s, 'abc$') AS ends,
+       regexp_matches(s, '^abc$') AS equals,
+       regexp_matches(s, '(?s)a.*c') AS star,
+       regexp_matches(s, '(?s)^.bc') AS any_character
+FROM t ORDER BY s;
+----
+s	begins	ends	equals	star	any_character
+ab	f	f	f	f	f
+abc	t	t	t	t	t
+abcx	t	f	f	t	t
+xabc	f	t	f	t	f
+xabcx	f	f	f	t	f
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+EXPLAIN SELECT regexp_matches(s, '(?:)abc'), regexp_matches(s, '^(?:)abc'), regexp_matches(s, 'abc$(?:)'), regexp_matches(s, '^(?:)abc$'), regexp_matches(s, '(?s)a(?:).*c') FROM t;
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────╮
+│ Projections: contains(s, 'abc'), │
+│              prefix(s, 'abc'),   │
+│              suffix(s, 'abc'),   │
+│              s = 'abc',          │
+│              "~~"(s, '%a%c%')    │
+│ ~6 rows                          │
+╰─────────────────┬────────────────╯
+╭─ IRESEARCH_SCAN ┴────────────────╮
+│ Table: t                         │
+│ Projections: s                   │
+│ ~6 rows                          │
+╰──────────────────────────────────╯
+
+
+statement ok
+DROP TABLE t;
+
+
+statement ok
+DROP TABLE p;

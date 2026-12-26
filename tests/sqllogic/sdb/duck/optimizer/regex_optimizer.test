@@ -220,3 +220,70 @@ SELECT s FROM test WHERE regexp_matches(s, 'hello', 'm');
 ----
 hello again
 hello world
+
+# a leading or trailing star can match the empty string, so it is dropped even when '.' excludes newlines
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, '.*llo.*');
+----
+analyzed_plan	<REGEX>:.*contains\(s, 'llo'\).*
+
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, '.*?llo');
+----
+analyzed_plan	<REGEX>:.*contains\(s, 'llo'\).*
+
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, '[a-z]*llo');
+----
+analyzed_plan	<REGEX>:.*contains\(s, 'llo'\).*
+
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, 'hello[^l]*');
+----
+analyzed_plan	<REGEX>:.*contains\(s, 'hello'\).*
+
+query
+explain analyze SELECT regexp_matches(s, '^hello.*'), s FROM test;
+----
+analyzed_plan	<REGEX>:.*prefix\(s, 'hello'\).*
+
+query
+explain analyze SELECT regexp_matches(s, '.*world$'), s FROM test;
+----
+analyzed_plan	<REGEX>:.*suffix\(s, 'world'\).*
+
+# without 's', a star between other parts of the pattern (including an anchor) or a plus cannot cross a newline
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, 'hello.*world');
+----
+analyzed_plan	<REGEX>:.*regexp_matches\(s, 'hello.\*world'\).*
+
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, '^.*world');
+----
+analyzed_plan	<REGEX>:.*regexp_matches\(s, '\^.\*world'\).*
+
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, '.+world');
+----
+analyzed_plan	<REGEX>:.*regexp_matches\(s, '.\+world'\).*
+
+# a surrogate has no UTF-8 form, so no text can be searched for instead
+query
+explain analyze SELECT s FROM test WHERE regexp_matches(s, 'hello\x{D800}');
+----
+analyzed_plan	<REGEX>:.*regexp_matches\(s, 'hello.x\{D800\}'\).*
+
+statement ok
+INSERT INTO test VALUES (concat('hello', chr(10), 'world'));
+
+query
+SELECT regexp_matches(s, '.*llo.*'), regexp_matches(s, '^hello.*'), regexp_matches(s, '.*world$'),
+	regexp_matches(s, 'hello.*world'), regexp_matches(s, '^.*world'), regexp_matches(s, '.+world'),
+	regexp_matches(s, '.*o.w.*', 's')
+FROM test ORDER BY s
+----
+t	t	t	f	f	f	t
+t	t	f	f	f	f	f
+t	t	t	t	t	t	t
+f	f	f	f	f	f	f

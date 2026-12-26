@@ -25,9 +25,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/print.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
+#include "catalog/print.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
 
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;

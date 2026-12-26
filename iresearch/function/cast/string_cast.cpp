@@ -336,6 +336,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
   string_map_t<idx_t> child_names;
+  Vector key_strings(LogicalType::VARCHAR);
   std::vector<std::reference_wrapper<ValidityMask>> child_masks;
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
     if (!is_unnamed) {
@@ -359,7 +360,8 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
       continue;
     }
     if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i,
-                                           child_names, child_masks)) {
+                                           child_names, key_strings,
+                                           child_masks)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),

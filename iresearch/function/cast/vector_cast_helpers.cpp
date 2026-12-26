@@ -275,10 +275,9 @@ idx_t VectorStringToMap::CountPartsMap(const string_t& input,
 // ------- STRUCT SPLIT -------
 bool VectorStringToStruct::SplitStruct(
   const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-  string_map_t<idx_t>& child_names,
+  string_map_t<idx_t>& child_names, Vector& key_strings,
   std::vector<std::reference_wrapper<ValidityMask>>& child_masks) {
   const char* buf = input.GetData();
-  Vector temp_vec(LogicalType::VARCHAR);
   optional_idx named;
   idx_t next_child = 0;
   return SplitDuckDBStruct(
@@ -291,7 +290,7 @@ bool VectorStringToStruct::SplitStruct(
         return false;
       }
       auto it =
-        child_names.find(HandleString<false>(temp_vec, buf, start, end));
+        child_names.find(HandleString<false>(key_strings, buf, start, end));
       if (it == child_names.end()) {
         return false;
       }

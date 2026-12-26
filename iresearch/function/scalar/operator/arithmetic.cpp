@@ -929,7 +929,12 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &left_type, const
 		}
 		break;
 	case LogicalTypeId::TIME:
-		if (right_type.id() == LogicalTypeId::INTERVAL) {
+		if (right_type.id() == left_type.id()) {
+			ScalarFunction function("-", {left_type, right_type}, LogicalType::INTERVAL,
+			                        ScalarFunction::BinaryFunction<dtime_t, dtime_t, interval_t, SubtractOperator>);
+			function.SetArgProperties({ArgProperties().StrictlyIncreasing(), ArgProperties().StrictlyDecreasing()});
+			return function;
+		} else if (right_type.id() == LogicalTypeId::INTERVAL) {
 			ScalarFunction function("-", {left_type, right_type}, LogicalType::TIME,
 			                        ScalarFunction::BinaryFunction<dtime_t, interval_t, dtime_t, SubtractTimeOperator>);
 			function.SetFallible();
@@ -978,6 +983,7 @@ ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
 	// we can subtract intervals from dates/times/timestamps, but not the other way around
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::DATE, LogicalType::INTERVAL));
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIME, LogicalType::INTERVAL));
+	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIME, LogicalType::TIME));
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP, LogicalType::INTERVAL));
 	subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIME_TZ, LogicalType::INTERVAL));
 	// we can negate intervals

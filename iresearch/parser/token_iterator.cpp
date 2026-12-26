@@ -17,7 +17,7 @@
 
 namespace duckdb {
 
-TokenIterator::TokenIterator(std::vector<MatcherToken>& tokens_p,
+TokenIterator::TokenIterator(std::span<MatcherToken> tokens_p,
                              const GrammarLiteralTable& literals)
   : tokens(tokens_p), literal_table_id(literals.CacheId()) {}
 

@@ -24,7 +24,7 @@ namespace duckdb {
 static void WarnIfDecimalScaleIsReduced(
   ClientContext& context, const LogicalType& source_type,
   const LogicalType& target_type, idx_t column_idx,
-  std::vector<idx_t>& warned_about_scale_reduction) {
+  std::span<idx_t> warned_about_scale_reduction) {
   if (warned_about_scale_reduction[column_idx]) {
     return;
   }

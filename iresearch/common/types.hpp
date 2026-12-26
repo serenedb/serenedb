@@ -16,6 +16,7 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "catalog/oid.hpp"
@@ -685,7 +686,8 @@ struct StructType {
   static bool IsUnnamed(const LogicalType& type);
   //! Whether all (and at least one) of the children are unnamed -
   //! LogicalType::STRUCT turns these into a TUPLE
-  static bool AllUnnamed(const child_list_t<LogicalType>& children);
+  static bool AllUnnamed(
+    std::span<const std::pair<Identifier, LogicalType>> children);
   //! Whether the type is backed by StructTypeInfo and laid out as a struct
   //! (STRUCT or TUPLE)
   static bool IsStruct(const LogicalType& type);

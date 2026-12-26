@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <initializer_list>
+#include <span>
 #include <string_view>
 
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
@@ -47,6 +48,6 @@ std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(
   ClientContext& context, Expression& group);
 std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(
   ClientContext& context,
-  const std::vector<std::reference_wrapper<Expression>>& groups);
+  std::span<const std::reference_wrapper<Expression>> groups);
 
 }  // namespace duckdb

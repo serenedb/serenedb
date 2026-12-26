@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -53,7 +55,7 @@ class BaseSelectBinder : public ExpressionBinder {
 
   static bool IsFunctionallyDependent(
     const std::unique_ptr<Expression>& expr,
-    const std::vector<std::reference_wrapper<Expression>>& deps);
+    std::span<const std::reference_wrapper<Expression>> deps);
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,

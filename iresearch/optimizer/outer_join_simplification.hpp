@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -45,7 +47,7 @@ class OuterJoinSimplification : public LogicalOperatorVisitor {
                            column_binding_set_t& bindings);
   void AddRequiredColumns(const Expression& expr);
   void AddRequiredColumns(const JoinCondition& condition);
-  void AddRequiredColumns(const std::vector<JoinCondition>& conditions);
+  void AddRequiredColumns(std::span<const JoinCondition> conditions);
   bool GetColumnBinding(const Expression& expr, ColumnBinding& binding);
   bool GetNullPreservingColumnBinding(const Expression& expr,
                                       ColumnBinding& binding);
@@ -61,9 +63,9 @@ class OuterJoinSimplification : public LogicalOperatorVisitor {
   //! Rewrite joins based on the NULL constraints collected from operators above
   //! them
   bool TryConvertLeftToAntiJoin(LogicalComparisonJoin& join);
-  bool HasNullRequiredColumns(const std::vector<ColumnBinding>& bindings);
-  bool HasRequiredColumns(const std::vector<ColumnBinding>& bindings);
-  void MarkEliminatedNullColumns(const std::vector<ColumnBinding>& bindings);
+  bool HasNullRequiredColumns(std::span<const ColumnBinding> bindings);
+  bool HasRequiredColumns(std::span<const ColumnBinding> bindings);
+  void MarkEliminatedNullColumns(std::span<const ColumnBinding> bindings);
   void EraseNullRequiredColumns(LogicalOperator& child);
   std::vector<ColumnBinding> GetRightBindings(LogicalJoin& join);
   void SimplifyOuterJoinType(LogicalComparisonJoin& join);

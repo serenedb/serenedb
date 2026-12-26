@@ -68,8 +68,8 @@ static inline void ExtractConjunctedExpressions(
 
 std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   // Only applies to top-level expressions
   if (!is_root || !rewriter.DerivesFilters()) {
     return nullptr;

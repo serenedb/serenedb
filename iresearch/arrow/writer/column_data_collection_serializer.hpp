@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/arrow/arrow_batch_stats.hpp"
 #include "iresearch/arrow/ipc/codecs.hpp"
 #include "iresearch/common/arrow/arrow_converter.hpp"
@@ -45,7 +47,7 @@ class ColumnDataCollectionSerializer {
   void SerializeSchema(const ArrowSchema* schema, idx_t reserved_size = 0);
 
   void SerializeFooter(ArrowSchemaWrapper schema,
-                       const std::vector<ArrowIpcBlock>& blocks);
+                       std::span<const ArrowIpcBlock> blocks);
 
   std::unique_ptr<ArrowAppender> NewAppender(idx_t capacity) const;
 
@@ -95,8 +97,8 @@ class ColumnDataCollectionSerializer {
 };
 
 // The writer does not emit dictionary messages or support view layouts
-ArrowSchemaWrapper CreateArrowIpcSchema(const std::vector<LogicalType>& types,
-                                        const std::vector<Identifier>& names,
+ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
+                                        std::span<const Identifier> names,
                                         ClientProperties& options);
 
 }  // namespace ext_arrow

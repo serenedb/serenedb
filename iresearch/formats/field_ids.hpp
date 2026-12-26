@@ -21,7 +21,7 @@
 #pragma once
 
 #include <memory>
-#include <vector>
+#include <span>
 
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -54,8 +54,8 @@ struct FieldID {
 
  public:
   static ChildFieldIDs Parse(const Value& input,
-                             const std::vector<Identifier>& names,
-                             const std::vector<LogicalType>& types,
+                             std::span<const Identifier> names,
+                             std::span<const LogicalType> types,
                              const char* element = "element");
 };
 

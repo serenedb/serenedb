@@ -199,7 +199,7 @@ bool MonotoneDatePart(const Expression& part, bool gregorian) {
 }
 
 optional_idx ArithmeticInput(
-  const std::vector<std::unique_ptr<Expression>>& children,
+  std::span<const std::unique_ptr<Expression>> children,
   bool allow_constant_left, bool positive, bool integral_handled_elsewhere) {
   if (children.size() != 2) {
     return optional_idx();
@@ -261,7 +261,7 @@ bool CastAllowed(const LogicalType& from, const LogicalType& to) {
   }
 }
 
-bool OthersFoldable(const std::vector<std::unique_ptr<Expression>>& children,
+bool OthersFoldable(std::span<const std::unique_ptr<Expression>> children,
                     idx_t input_index) {
   for (idx_t i = 0; i < children.size(); i++) {
     if (i != input_index && !children[i]->IsFoldable()) {
@@ -374,13 +374,12 @@ class Evaluator {
     }
     slot.get() = std::make_unique<BoundReferenceExpression>(domain.type, 0);
     executor = std::make_unique<ExpressionExecutor>(context, *expression);
-    input.Initialize(Allocator::Get(context),
-                     std::vector<LogicalType>{domain.type});
+    input.Initialize(Allocator::Get(context), std::span(&domain.type, 1));
   }
 
   const LogicalType& ResultType() const { return expression->GetReturnType(); }
 
-  bool Evaluate(const std::vector<int64_t>& keys, std::vector<Value>& out) {
+  bool Evaluate(std::span<const int64_t> keys, std::vector<Value>& out) {
     out.clear();
     try {
       idx_t offset = 0;
@@ -1109,8 +1108,8 @@ MonotonePredicateRule::MonotonePredicateRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> MonotonePredicateRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& expr = bindings[0].get();
   const bool filter_context =
     is_root && op.type == LogicalOperatorType::LOGICAL_FILTER;

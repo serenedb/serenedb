@@ -124,8 +124,8 @@ static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(
 
 std::unique_ptr<Expression> EqualOrNullSimplification::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   if (!IsPredicateRoot(op, is_root)) {
     return nullptr;
   }

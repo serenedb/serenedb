@@ -32,7 +32,7 @@ class BufferedGroupBoundKeys final : public GroupBoundKeys {
   BufferedGroupBoundKeys(Allocator& allocator, const GroupLimitBound& bound)
     : buffer(allocator, bound.SortKeyWidth(), bound.Limit()) {}
 
-  bool Add(DataChunk& groups, const std::vector<OrderModifiers>& order) final {
+  bool Add(DataChunk& groups, std::span<const OrderModifiers> order) final {
     return buffer.Add(buffer.Encode(groups, order), groups.size());
   }
 
@@ -46,7 +46,7 @@ class BufferedGroupBoundKeys final : public GroupBoundKeys {
 
 }  // namespace
 
-GroupLimitBound::GroupLimitBound(const std::vector<LogicalType>& group_types,
+GroupLimitBound::GroupLimitBound(std::span<const LogicalType> group_types,
                                  const GroupLimit& group_limit,
                                  bool unique_keys)
   : columns(unique_keys ? group_limit.KeyColumns(group_types.size())
@@ -84,7 +84,7 @@ idx_t AdmittedGroups::Add(GroupedAggregateHashTable& table, DataChunk& groups,
 }
 
 std::unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(
-  const std::vector<LogicalType>& group_types, const GroupLimit& group_limit) {
+  std::span<const LogicalType> group_types, const GroupLimit& group_limit) {
   if (!group_limit.limit.IsValid() || group_limit.limit.GetIndex() == 0 ||
       group_types.empty() || group_limit.columns.empty()) {
     return nullptr;
@@ -140,9 +140,11 @@ GroupLimitBoundSink::GroupLimitBoundSink(Allocator& allocator,
   candidate_groups.InitializeEmpty(bound.Types());
 }
 
-void GroupLimitBoundSink::AddNewGroups(
-  GroupLimitBound& bound, GroupedAggregateHashTable& ht, idx_t new_groups,
-  const std::vector<LogicalType>& group_types, bool abandoned) {
+void GroupLimitBoundSink::AddNewGroups(GroupLimitBound& bound,
+                                       GroupedAggregateHashTable& ht,
+                                       idx_t new_groups,
+                                       std::span<const LogicalType> group_types,
+                                       bool abandoned) {
   if (created_groups >= bound.Limit()) {
     if (ht.Count() < table_groups + new_groups) {
       keys->MayRepeat();

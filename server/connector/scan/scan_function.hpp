@@ -155,7 +155,7 @@ duckdb::TableFunction IResearchGetLookupFunction(
 
 std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   duckdb::ClientContext& context, const duckdb::LogicalGet& get,
-  const std::vector<duckdb::ProjectionIndex>& columns,
+  std::span<const duckdb::ProjectionIndex> columns,
   duckdb::TableIndex table_index);
 
 }  // namespace sdb::connector

@@ -218,7 +218,7 @@ class RegexpAcceptor {
   int Size() const noexcept {
     return _bytes_prog ? _split + _bytes_prog->size() : _split;
   }
-  void AddStarts(std::vector<int>& queue, std::vector<uint32_t>& index,
+  void AddStarts(std::vector<int>& queue, std::span<uint32_t> index,
                  std::vector<int>& stack) const;
 
   const Row& Built(State state) const {
@@ -232,13 +232,13 @@ class RegexpAcceptor {
   ByteSet DeadBytesLocked() const;
   void Build(Row* row) const;
   void BuildLocked(Row* row) const;
-  State InternLocked(const std::vector<int>& queue, uint32_t context) const;
+  State InternLocked(std::span<const int> queue, uint32_t context) const;
   size_t RowBytes(size_t set_size) const noexcept;
   Row* AllocateLocked(size_t set_size) const;
-  void AddToQueue(std::vector<int>& queue, std::vector<uint32_t>& index,
+  void AddToQueue(std::vector<int>& queue, std::span<uint32_t> index,
                   std::vector<int>& stack, int id, uint32_t satisfied) const;
   void Resolve(const int* set, uint32_t size, uint32_t satisfied,
-               std::vector<int>& queue, std::vector<uint32_t>& index,
+               std::vector<int>& queue, std::span<uint32_t> index,
                std::vector<int>& stack) const;
   bool Simulate(State from, bytes_view rest) const;
 

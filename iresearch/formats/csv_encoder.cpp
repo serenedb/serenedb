@@ -170,8 +170,7 @@ void CsvWriteHeader(CsvQuoting quoting, char delimiter,
 }
 
 void CsvEncodeHeader(const CsvEncoding& encoding,
-                     const std::vector<Identifier>& names,
-                     message::Buffer& out) {
+                     std::span<const Identifier> names, message::Buffer& out) {
   message::Writer writer(out);
   CsvWriteHeader(QuotingOf(encoding, false), encoding.delimiter,
                  encoding.force_quote, names, writer);

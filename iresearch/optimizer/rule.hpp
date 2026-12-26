@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/optimizer/matcher/logical_operator_matcher.hpp"
 
@@ -31,7 +33,7 @@ class Rule {
   ClientContext& GetContext() const;
   virtual std::unique_ptr<Expression> Apply(
     LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     bool& fixed_point, bool is_root) = 0;
 };
 

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
@@ -56,9 +57,9 @@ struct IcebergColumnStats {
   std::unique_ptr<BaseStatistics> ToStats() const;
   void MergeStats(const IcebergColumnStats& new_stats);
   IcebergColumnStats Copy() const;
-  static IcebergColumnStats ParseColumnStats(
-    const LogicalType& type, const std::vector<Value>& col_stats,
-    ClientContext& context);
+  static IcebergColumnStats ParseColumnStats(const LogicalType& type,
+                                             std::span<const Value> col_stats,
+                                             ClientContext& context);
 
  private:
   std::unique_ptr<BaseStatistics> CreateNumericStats() const;

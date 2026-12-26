@@ -503,7 +503,7 @@ void CopyUUIDData(const UnifiedVariantVectorData& variant,
 static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
                                     idx_t row, uint32_t values_index,
                                     data_ptr_t& value_data,
-                                    const std::vector<uint32_t>& offsets,
+                                    std::span<const uint32_t> offsets,
                                     idx_t& offset_index) {
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
@@ -689,7 +689,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
 
 static void WriteValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  data_ptr_t& value_data, const std::vector<uint32_t>& offsets,
+  data_ptr_t& value_data, std::span<const uint32_t> offsets,
   idx_t& offset_index,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;

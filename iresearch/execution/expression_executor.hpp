@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/debug_vector_verification.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/bound_tokens.hpp"
@@ -37,9 +39,8 @@ class ExpressionExecutor {
   explicit ExpressionExecutor(ClientContext& context);
   ExpressionExecutor(ClientContext& context, const Expression* expression);
   ExpressionExecutor(ClientContext& context, const Expression& expression);
-  ExpressionExecutor(
-    ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& expressions);
+  ExpressionExecutor(ClientContext& context,
+                     std::span<const std::unique_ptr<Expression>> expressions);
   explicit ExpressionExecutor(ExpressionState& parent);
   ExpressionExecutor(ExpressionState& parent, const Expression& expression);
   ExpressionExecutor(ExpressionExecutor&&) = delete;
@@ -203,9 +204,6 @@ class ExpressionExecutor {
     DebugVectorVerification::NONE;
 
  private:
-  explicit ExpressionExecutor(
-    const std::vector<std::unique_ptr<Expression>>& exprs);
-
   ExpressionState* RootState(idx_t expr_idx);
 };
 

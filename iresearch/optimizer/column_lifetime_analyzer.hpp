@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/planner/column_binding_map.hpp"
@@ -56,14 +57,14 @@ class ColumnLifetimeAnalyzer : public LogicalOperatorVisitor {
  private:
   void VisitOperatorInternal(LogicalOperator& op);
   void StandardVisitOperator(LogicalOperator& op);
-  void ExtractUnusedColumnBindings(const std::vector<ColumnBinding>& bindings,
+  void ExtractUnusedColumnBindings(std::span<const ColumnBinding> bindings,
                                    column_binding_set_t& unused_bindings);
   static void GenerateProjectionMap(std::vector<ColumnBinding> bindings,
                                     column_binding_set_t& unused_bindings,
                                     std::vector<ProjectionIndex>& map);
   void Verify(LogicalOperator& op);
   void AddVerificationProjection(std::unique_ptr<LogicalOperator>& child,
-                                 std::vector<ProjectionIndex>& projection_map);
+                                 std::span<ProjectionIndex> projection_map);
 };
 
 }  // namespace duckdb

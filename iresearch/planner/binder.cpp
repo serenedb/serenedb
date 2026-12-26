@@ -366,7 +366,7 @@ std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(
 }
 
 void Binder::RestoreScopes(
-  const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes) {
+  std::span<const std::reference_wrapper<ExpressionBinder>> scopes) {
   absl::c_copy(scopes, std::back_inserter(active_binders));
 }
 

@@ -37,8 +37,8 @@ ListExtractListValueFoldingRule::ListExtractListValueFoldingRule(
 
 std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& extract = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& list = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& index_expr = bindings[2].get();

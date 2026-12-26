@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/planner/group_limit.hpp"
@@ -31,7 +33,7 @@ class GroupBoundKeys {
   virtual ~GroupBoundKeys() = default;
 
   virtual bool Add(DataChunk& groups,
-                   const std::vector<OrderModifiers>& order) = 0;
+                   std::span<const OrderModifiers> order) = 0;
   virtual string_t LimitKey() = 0;
   virtual void MayRepeat() = 0;
 };
@@ -49,11 +51,11 @@ class AdmittedGroups {
 
 class GroupLimitBound {
  public:
-  GroupLimitBound(const std::vector<LogicalType>& group_types,
+  GroupLimitBound(std::span<const LogicalType> group_types,
                   const GroupLimit& group_limit, bool unique_keys);
 
   static std::unique_ptr<GroupLimitBound> TryCreate(
-    const std::vector<LogicalType>& group_types, const GroupLimit& group_limit);
+    std::span<const LogicalType> group_types, const GroupLimit& group_limit);
 
   idx_t Limit() const { return limit; }
   idx_t SortKeyWidth() const { return key_width; }
@@ -99,8 +101,7 @@ class GroupLimitBoundSink {
     return admission.Admit(bound, groups, sel);
   }
   void AddNewGroups(GroupLimitBound& bound, GroupedAggregateHashTable& ht,
-                    idx_t new_groups,
-                    const std::vector<LogicalType>& group_types,
+                    idx_t new_groups, std::span<const LogicalType> group_types,
                     bool abandoned);
 
  private:

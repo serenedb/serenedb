@@ -102,7 +102,7 @@ IcebergManifestCounts IcebergManifestCounts::Zero() {
 }
 
 void IcebergManifestFile::SetCountsFromEntries(
-  const std::vector<IcebergManifestEntry>& entries) {
+  std::span<const IcebergManifestEntry> entries) {
   counts = IcebergManifestCounts::Zero();
   auto& manifest_counts = *counts;
   for (const auto& entry : entries) {
@@ -349,7 +349,7 @@ IcebergManifestListEntry IcebergPendingManifest::CreateScanEntry(
 void ManifestPartitions::Create(
   const IcebergTableMetadata& metadata, const IcebergTableSchema& target_schema,
   const IcebergPartitionSpec& partition_spec,
-  const std::vector<IcebergManifestEntry>& manifest_entries) {
+  std::span<const IcebergManifestEntry> manifest_entries) {
   if (manifest_entries.empty() || partition_spec.fields.empty()) {
     return;
   }

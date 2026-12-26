@@ -36,7 +36,7 @@ namespace duckdb {
 
 class RowSort {
  public:
-  RowSort(const std::vector<LogicalType>& types,
+  RowSort(std::span<const LogicalType> types,
           std::vector<OrderModifiers> modifiers, idx_t capacity);
 
   static idx_t Bytes(idx_t key_width, idx_t rows, idx_t key_bytes);

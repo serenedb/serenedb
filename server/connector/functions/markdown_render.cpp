@@ -42,6 +42,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -254,7 +255,7 @@ struct Line {
   size_t width = 0;
 };
 
-std::vector<Line> WrapLines(const std::vector<Run>& runs, int32_t width) {
+std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
   std::vector<Line> lines;
   if (runs.empty()) {
     return lines;
@@ -347,7 +348,7 @@ std::vector<Line> WrapLines(const std::vector<Run>& runs, int32_t width) {
   return lines;
 }
 
-void WrapRuns(std::string& out, const std::vector<Run>& runs, int32_t width) {
+void WrapRuns(std::string& out, std::span<const Run> runs, int32_t width) {
   for (const auto& line : WrapLines(runs, width)) {
     absl::StrAppend(&out, line.text, "\n");
   }
@@ -749,7 +750,7 @@ class Renderer {
     for (const auto column : widths) {
       total += column + 3;
     }
-    const auto shrink = [&](const std::vector<size_t>& limits) {
+    const auto shrink = [&](std::span<const size_t> limits) {
       while (total > budget) {
         auto widest = widths.size();
         for (size_t i = 0; i < widths.size(); ++i) {
@@ -767,7 +768,7 @@ class Renderer {
     };
     shrink(floors);
     shrink(std::vector<size_t>(columns, kMinTableColumn));
-    const auto row_lines = [&](const std::vector<Cell>& cells) {
+    const auto row_lines = [&](std::span<const Cell> cells) {
       std::vector<std::vector<Line>> wrapped(columns);
       size_t height = 1;
       for (size_t i = 0; i < cells.size(); ++i) {

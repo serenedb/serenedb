@@ -50,7 +50,7 @@ ExpressionExecutor::ExpressionExecutor(ClientContext& context,
 }
 
 ExpressionExecutor::ExpressionExecutor(
-  ClientContext& context, const std::vector<std::unique_ptr<Expression>>& exprs)
+  ClientContext& context, std::span<const std::unique_ptr<Expression>> exprs)
   : ExpressionExecutor(context) {
   D_ASSERT(exprs.size() > 0);
   for (auto& expr : exprs) {
@@ -66,15 +66,6 @@ ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
                                        const Expression& expression)
   : ExpressionExecutor(parent_p) {
   AddExpression(expression);
-}
-
-ExpressionExecutor::ExpressionExecutor(
-  const std::vector<std::unique_ptr<Expression>>& exprs)
-  : context(nullptr) {
-  D_ASSERT(exprs.size() > 0);
-  for (auto& expr : exprs) {
-    AddExpression(*expr);
-  }
 }
 
 bool ExpressionExecutor::HasContext() { return GetContextPtr(); }

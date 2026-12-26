@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/expression.hpp"
 
@@ -45,7 +47,7 @@ class PhysicalUnnest : public PhysicalOperator {
  public:
   static std::unique_ptr<OperatorState> GetState(
     ExecutionContext& context,
-    const std::vector<std::unique_ptr<Expression>>& select_list);
+    std::span<const std::unique_ptr<Expression>> select_list);
   //! Executes the UNNEST operator internally and emits a chunk of unnested
   //! data. If include_input is set, then the resulting chunk also contains
   //! vectors for all non-UNNEST columns in the projection. If include_input is
@@ -54,7 +56,7 @@ class PhysicalUnnest : public PhysicalOperator {
   static OperatorResultType ExecuteInternal(
     ExecutionContext& context, DataChunk& input, DataChunk& chunk,
     OperatorState& state,
-    const std::vector<std::unique_ptr<Expression>>& select_list,
+    std::span<const std::unique_ptr<Expression>> select_list,
     bool include_input = true);
 };
 

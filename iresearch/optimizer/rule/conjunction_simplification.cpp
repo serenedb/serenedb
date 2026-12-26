@@ -47,8 +47,8 @@ std::unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(
 
 std::unique_ptr<Expression> ConjunctionSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& conjunction = downCast<BoundConjunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   if (conjunction.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {

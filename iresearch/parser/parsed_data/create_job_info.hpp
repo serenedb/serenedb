@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string>
 
 #include "iresearch/common/enums/job_schedule_kind.hpp"

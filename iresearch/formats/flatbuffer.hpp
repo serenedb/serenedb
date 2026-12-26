@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -203,7 +204,7 @@ class FlatBufferBuilder {
     return PrependScalar<uint32_t>(UnsafeNumericCast<uint32_t>(count));
   }
 
-  Ref CreateOffsetVector(const std::vector<Ref>& refs) {
+  Ref CreateOffsetVector(std::span<const Ref> refs) {
     PreAlign(refs.size() * sizeof(uint32_t), sizeof(uint32_t));
     for (idx_t i = refs.size(); i-- > 0;) {
       PrependOffset(refs[i]);

@@ -229,7 +229,7 @@ void ColumnDataCollectionSegment::CollectBlocks(const LogicalType& type,
 
 void ColumnDataCollectionSegment::InitializeChunkState(
   idx_t chunk_index, ChunkManagementState& state,
-  const std::vector<column_t>& column_ids) {
+  std::span<const column_t> column_ids) {
   auto& chunk = chunk_data[chunk_index];
   if (column_ids.size() == types.size()) {
     allocator->InitializeChunkState(state, chunk);
@@ -404,7 +404,7 @@ idx_t ColumnDataCollectionSegment::ReadVector(ChunkManagementState& state,
 
 void ColumnDataCollectionSegment::ReadChunk(
   idx_t chunk_index, ChunkManagementState& state, DataChunk& chunk,
-  const std::vector<column_t>& column_ids) {
+  std::span<const column_t> column_ids) {
   D_ASSERT(chunk.ColumnCount() == column_ids.size());
   D_ASSERT(state.properties != ColumnDataScanProperties::INVALID);
   chunk.Reset();
@@ -453,7 +453,7 @@ void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx,
 }
 
 void ColumnDataCollectionSegment::FetchChunk(
-  idx_t chunk_idx, DataChunk& result, const std::vector<column_t>& column_ids) {
+  idx_t chunk_idx, DataChunk& result, std::span<const column_t> column_ids) {
   D_ASSERT(chunk_idx < chunk_data.size());
   ChunkManagementState state;
   state.properties = ColumnDataScanProperties::DISALLOW_ZERO_COPY;

@@ -470,7 +470,7 @@ static double NormalizeScore(idx_t score, idx_t max_score) {
 }
 
 std::vector<std::string> StringUtil::TopNStrings(
-  const std::vector<std::pair<std::string, idx_t>>& scores, idx_t n,
+  std::span<const std::pair<std::string, idx_t>> scores, idx_t n,
   idx_t threshold) {
   // obtain the max score to normalize
   idx_t max_score = threshold;
@@ -491,7 +491,7 @@ std::vector<std::string> StringUtil::TopNStrings(
 }
 
 std::vector<std::string> StringUtil::TopNLevenshtein(
-  const std::vector<std::string>& strings, std::string_view target, idx_t n,
+  std::span<const std::string> strings, std::string_view target, idx_t n,
   idx_t threshold) {
   std::vector<std::pair<std::string, idx_t>> scores;
   scores.reserve(strings.size());
@@ -510,7 +510,7 @@ std::vector<std::string> StringUtil::TopNLevenshtein(
 }
 
 std::vector<std::string> StringUtil::TopNJaroWinkler(
-  const std::vector<std::string>& strings, std::string_view target, idx_t n,
+  std::span<const std::string> strings, std::string_view target, idx_t n,
   double threshold) {
   const auto lower_target = absl::AsciiStrToLower(target);
   std::vector<std::pair<std::string, double>> scores;
@@ -530,7 +530,7 @@ std::vector<std::string> StringUtil::TopNJaroWinkler(
 }
 
 std::string StringUtil::CandidatesMessage(
-  const std::vector<std::string>& candidates, std::string_view candidate) {
+  std::span<const std::string> candidates, std::string_view candidate) {
   if (candidates.empty()) {
     return {};
   }
@@ -543,7 +543,7 @@ std::string StringUtil::CandidatesMessage(
 }
 
 std::string StringUtil::CandidatesErrorMessage(
-  const std::vector<std::string>& strings, std::string_view target,
+  std::span<const std::string> strings, std::string_view target,
   std::string_view message_prefix, idx_t n) {
   auto closest_strings = StringUtil::TopNLevenshtein(strings, target, n);
   return StringUtil::CandidatesMessage(closest_strings, message_prefix);

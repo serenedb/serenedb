@@ -303,7 +303,7 @@ struct MatchSpan {
   uint32_t rightmost_slot;
 };
 
-inline MatchSpan SpanOf(const std::vector<PosAttr::value_t>& snap) noexcept {
+inline MatchSpan SpanOf(std::span<const PosAttr::value_t> snap) noexcept {
   SDB_ASSERT(!snap.empty());
   MatchSpan span{snap[0], snap[0], 0, 0};
   for (size_t i = 1; i != snap.size(); ++i) {

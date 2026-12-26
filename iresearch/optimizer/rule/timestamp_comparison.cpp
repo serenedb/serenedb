@@ -84,8 +84,8 @@ static Value DateToTimestampValue(date_t date, dtime_t time) {
 
 std::unique_ptr<Expression> TimeStampComparison::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   D_ASSERT(comparison.GetChildren().size() == 2);
 

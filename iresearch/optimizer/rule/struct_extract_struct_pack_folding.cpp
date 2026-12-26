@@ -39,8 +39,8 @@ StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(
 
 std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& extract = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& packed = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& bind_info = extract.BindInfo();

@@ -11,6 +11,8 @@
 
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -72,9 +74,10 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
 
 void LogicalOperatorVisitor::RemapProjectionMap(
   std::vector<ProjectionIndex>& projection_map,
-  const std::vector<ColumnBinding>& child_bindings_before,
+  std::span<const ColumnBinding> child_bindings_before,
   const std::vector<ColumnBinding>& child_bindings_after) {
-  if (projection_map.empty() || child_bindings_before == child_bindings_after) {
+  if (projection_map.empty() ||
+      absl::c_equal(child_bindings_before, child_bindings_after)) {
     return;
   }
   const ColumnBindingLayout layout(child_bindings_after);

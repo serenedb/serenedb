@@ -51,7 +51,7 @@ AggregateObject::AggregateObject(const BoundWindowExpression& window)
       window.GetReturnType().InternalType(), window.Filter().get()) {}
 
 std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
-  const std::vector<BoundAggregateExpression*>& bindings) {
+  std::span<BoundAggregateExpression* const> bindings) {
   std::vector<AggregateObject> aggregates;
   aggregates.reserve(bindings.size());
   for (auto& binding : bindings) {
@@ -62,7 +62,7 @@ std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
 
 AggregateFilterData::AggregateFilterData(
   ClientContext& context, const Expression& filter_expr,
-  const std::vector<LogicalType>& payload_types)
+  std::span<const LogicalType> payload_types)
   : filter_executor(context, &filter_expr), true_sel(STANDARD_VECTOR_SIZE) {
   if (payload_types.empty()) {
     return;
@@ -81,8 +81,8 @@ idx_t AggregateFilterData::ApplyFilter(DataChunk& payload) {
 AggregateFilterDataSet::AggregateFilterDataSet() {}
 
 void AggregateFilterDataSet::Initialize(
-  ClientContext& context, const std::vector<AggregateObject>& aggregates,
-  const std::vector<LogicalType>& payload_types) {
+  ClientContext& context, std::span<const AggregateObject> aggregates,
+  std::span<const LogicalType> payload_types) {
   bool has_filters = false;
   for (auto& aggregate : aggregates) {
     if (aggregate.filter) {

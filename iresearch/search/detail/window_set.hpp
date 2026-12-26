@@ -198,7 +198,7 @@ template<typename Result, typename Leaf, typename Plain, typename Term,
          typename Scoring, typename Make>
 Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
                       const duckdb::InputFile* input,
-                      std::vector<FillNode::ptr>& rest, const Scoring& scoring,
+                      std::span<FillNode::ptr> rest, const Scoring& scoring,
                       Make&& make) {
   SDB_ASSERT(!terms.empty());
   if (rest.empty()) {

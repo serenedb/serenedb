@@ -305,7 +305,7 @@ class CsvScan {
   void LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
                      std::vector<RowEvent>::const_iterator& event,
                      bool unfinished, bool long_row,
-                     std::vector<CsvRowError>& values,
+                     std::span<CsvRowError> values,
                      std::vector<CsvRowError>& errors);
   idx_t LeanLinesAt(idx_t position);
   void LeanReport(idx_t first, idx_t count);

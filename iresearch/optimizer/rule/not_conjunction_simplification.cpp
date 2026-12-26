@@ -30,8 +30,8 @@ NotConjunctionSimplificationRule::NotConjunctionSimplificationRule(
 
 std::unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& not_expr = downCast<BoundOperatorExpression>(bindings[0].get());
   D_ASSERT(not_expr.GetExpressionType() == ExpressionType::OPERATOR_NOT);
   D_ASSERT(not_expr.GetChildren().size() == 1);

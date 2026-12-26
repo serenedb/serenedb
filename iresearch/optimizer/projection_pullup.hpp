@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -60,10 +62,10 @@ class ProjectionPullup : public LogicalOperatorVisitor {
     bool& can_pull_through);
   void PullUpColrefProjection(std::unique_ptr<LogicalOperator>& op,
                               LogicalProjection& proj,
-                              std::vector<ColumnBinding>& proj_bindings);
+                              std::span<ColumnBinding> proj_bindings);
   void PullUpNonColrefProjection(std::unique_ptr<LogicalOperator>& op,
                                  LogicalProjection& proj,
-                                 std::vector<ColumnBinding>& proj_bindings,
+                                 std::span<ColumnBinding> proj_bindings,
                                  idx_t pull_up_to_here);
 };
 

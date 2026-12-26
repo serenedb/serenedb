@@ -47,7 +47,7 @@ static bool IsSupportedUnnestTop(LogicalOperatorType type) {
          type == LogicalOperatorType::LOGICAL_UNNEST;
 }
 
-static optional_idx FindBindingIndex(const std::vector<ColumnBinding>& bindings,
+static optional_idx FindBindingIndex(std::span<const ColumnBinding> bindings,
                                      const ColumnBinding& binding) {
   auto entry = absl::c_find(bindings, binding);
   if (entry == bindings.end()) {
@@ -56,7 +56,7 @@ static optional_idx FindBindingIndex(const std::vector<ColumnBinding>& bindings,
   return NumericCast<idx_t>(entry - bindings.begin());
 }
 
-static idx_t CountUniqueBindings(const std::vector<ColumnBinding>& bindings) {
+static idx_t CountUniqueBindings(std::span<const ColumnBinding> bindings) {
   std::vector<ColumnBinding> unique_bindings;
   for (auto& binding : bindings) {
     if (!FindBindingIndex(unique_bindings, binding).IsValid()) {

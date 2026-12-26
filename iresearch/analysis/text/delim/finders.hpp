@@ -31,6 +31,7 @@
 #include <concepts>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -48,7 +49,7 @@ namespace irs::analysis::delim {
 
 inline constexpr size_t kLongNeedleThreshold = 8;
 
-inline ByteSet FirstBytes(const std::vector<bstring>& delimiters) {
+inline ByteSet FirstBytes(std::span<const bstring> delimiters) {
   ByteSet set;
   for (const auto& d : delimiters) {
     SDB_ASSERT(!d.empty());

@@ -1,0 +1,19 @@
+statement ok
+CREATE TABLE probe AS SELECT i::BIGINT AS i, {'f': i::INTEGER} AS s FROM range(200000) t(i);
+
+statement ok
+CREATE TABLE build AS SELECT * FROM (VALUES (7::BIGINT), (70000)) t(k);
+
+query
+SELECT count(*) AS n, sum(v::BIGINT) AS total
+FROM (SELECT i::VARIANT AS v FROM probe) p JOIN build ON v::BIGINT = k;
+----
+n	total
+2	70007
+
+query
+SELECT count(*) AS n, sum(v::BIGINT) AS total
+FROM (SELECT s.f::VARIANT AS v FROM probe) p JOIN build ON v::BIGINT = k;
+----
+n	total
+2	70007

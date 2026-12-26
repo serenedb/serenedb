@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include "iresearch/common/file_system.hpp"
@@ -97,7 +98,7 @@ class MemoryFileSystem : public FileSystem {
   std::unique_ptr<FileWriter> OpenFileWriter(
     const std::string& path,
     optional_ptr<FileOpener> opener = nullptr) override;
-  void Compact(const std::vector<std::string>& paths) override;
+  void Compact(std::span<const std::string> paths) override;
   void AddFile(const std::string& path, data_ptr_t data, idx_t size);
   //! Removes every file; the database calls it before its external file cache
   //! goes

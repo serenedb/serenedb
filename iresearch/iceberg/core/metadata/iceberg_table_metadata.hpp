@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
@@ -118,7 +120,7 @@ struct IcebergTableMetadata {
   static std::string GuessTableVersion(const std::string& meta_path,
                                        FileSystem& fs,
                                        const IcebergOptions& options);
-  static std::string PickTableVersion(std::vector<OpenFileInfo>& found_metadata,
+  static std::string PickTableVersion(std::span<OpenFileInfo> found_metadata,
                                       std::string& version_pattern,
                                       std::string& glob);
 

@@ -23,7 +23,7 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static void ReplaceSetOpBindings(std::vector<ColumnBinding>& bindings,
+static void ReplaceSetOpBindings(std::span<const ColumnBinding> bindings,
                                  Filter& filter,
                                  std::unique_ptr<Expression>& root_expr,
                                  LogicalSetOperation& setop) {

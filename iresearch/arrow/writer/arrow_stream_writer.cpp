@@ -36,7 +36,7 @@ constexpr char kTypeScaleKey[] = ":type_scale";
 //! Sets keys of an owned schema's metadata, replacing the values of keys it has
 void SetSchemaMetadata(
   ArrowSchema* schema,
-  const std::vector<std::pair<std::string, std::string>>& metadata) {
+  std::span<const std::pair<std::string, std::string>> metadata) {
   auto pairs = ArrowMetadataRead(schema->metadata);
   for (const auto& item : metadata) {
     bool replaced = false;
@@ -139,8 +139,8 @@ ArrowStreamWriter::ArrowStreamWriter(
   const ClientProperties& options_p, FileSystem& fs,
   const std::string& file_path, const std::vector<LogicalType>& logical_types,
   const ArrowSchema& schema_p,
-  const std::vector<std::pair<std::string, std::string>>& metadata,
-  const std::vector<ArrowFieldMetadata>& field_metadata,
+  std::span<const std::pair<std::string, std::string>> metadata,
+  std::span<const ArrowFieldMetadata> field_metadata,
   const ArrowIpcCompressionOptions& compression, bool file_format,
   bool size_metadata)
   : options(options_p),
@@ -155,8 +155,8 @@ ArrowStreamWriter::ArrowStreamWriter(
 
 void ArrowStreamWriter::InitSchema(
   const ArrowSchema& schema_p,
-  const std::vector<std::pair<std::string, std::string>>& metadata,
-  const std::vector<ArrowFieldMetadata>& field_metadata) {
+  std::span<const std::pair<std::string, std::string>> metadata,
+  std::span<const ArrowFieldMetadata> field_metadata) {
   // Copy into an owned schema so the metadata set below is freed with it
   ArrowSchemaCopy(*(&schema_p), *(schema.get()));
   if (!metadata.empty()) {
@@ -280,7 +280,7 @@ void ArrowStreamWriter::WriteFooter() {
 }
 
 void ArrowStreamWriter::SetTypeMetadata(
-  ArrowSchema& schema, const std::vector<LogicalType>& types,
+  ArrowSchema& schema, std::span<const LogicalType> types,
   const std::string& type_metadata_namespace) {
   if (static_cast<idx_t>(schema.n_children) != types.size()) {
     throw InternalException("Arrow schema does not match the written columns");

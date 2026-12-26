@@ -77,8 +77,8 @@ static bool EvaluatesEveryChild(const Expression& expr) {
 
 std::unique_ptr<Expression> ConstantFoldingRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = bindings[0].get();
   // the root is a scalar expression that we have to fold
   D_ASSERT(root.IsFoldable() &&

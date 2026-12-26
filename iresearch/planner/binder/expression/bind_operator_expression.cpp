@@ -52,7 +52,7 @@ bool ReadsAsLambda(const OperatorExpression& op) {
 }  // namespace
 
 LogicalType ExpressionBinder::ResolveNotType(
-  OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
+  OperatorExpression& op, std::span<std::unique_ptr<Expression>> children) {
   // NOT expression, cast child to BOOLEAN
   D_ASSERT(children.size() == 1);
   children[0] = BoundCastExpression::AddCastToType(
@@ -61,7 +61,7 @@ LogicalType ExpressionBinder::ResolveNotType(
 }
 
 LogicalType ExpressionBinder::ResolveCoalesceType(
-  OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
+  OperatorExpression& op, std::span<std::unique_ptr<Expression>> children) {
   if (children.empty()) {
     throw InternalException("IN requires at least a single child node");
   }
@@ -112,7 +112,7 @@ LogicalType ExpressionBinder::ResolveCoalesceType(
 }
 
 LogicalType ExpressionBinder::ResolveOperatorType(
-  OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
+  OperatorExpression& op, std::span<std::unique_ptr<Expression>> children) {
   switch (op.GetExpressionType()) {
     case ExpressionType::OPERATOR_IS_NULL:
     case ExpressionType::OPERATOR_IS_NOT_NULL:
@@ -165,7 +165,7 @@ BindResult ExpressionBinder::BindOperatorAsFunction(
 //! DispatchToScope would have done is therefore repeated here.
 BindResult ExpressionBinder::BindGroupingInEnclosingScope(
   OperatorExpression& op,
-  std::vector<std::reference_wrapper<ParsedExpression>>& children, idx_t owner,
+  std::span<std::reference_wrapper<ParsedExpression>> children, idx_t owner,
   idx_t depth) {
   ErrorData bind_error;
   for (optional_idx scope = owner; scope.IsValid();

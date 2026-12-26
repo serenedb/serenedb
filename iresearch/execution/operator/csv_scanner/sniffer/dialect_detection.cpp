@@ -56,8 +56,8 @@ std::vector<ErrorData> ForEachCandidate(
 
 std::vector<ErrorData> CountCandidates(
   ClientContext& context,
-  std::vector<std::unique_ptr<CsvColumnCounter>>& counters,
-  const std::vector<idx_t>& indices, CsvCandidateBytes& bytes) {
+  std::span<const std::unique_ptr<CsvColumnCounter>> counters,
+  std::span<const idx_t> indices, CsvCandidateBytes& bytes) {
   std::vector<idx_t> leaders;
   std::vector<idx_t> leader_of(indices.size());
   for (idx_t task = 0; task < indices.size(); task++) {

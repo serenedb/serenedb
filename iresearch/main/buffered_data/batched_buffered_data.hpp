@@ -14,6 +14,7 @@
 #include <absl/base/thread_annotations.h>
 
 #include <map>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -98,8 +99,7 @@ class BatchedBufferedData : public BufferedData {
   void DepositParked(absl::MutexLock& lock, idx_t batch, BlockedSink& sink)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
   //! Invoke the collected restartable sinks in to_unblock.
-  void InvokeUnblocks(
-    const std::vector<std::pair<idx_t, BlockedSink>>& to_unblock)
+  void InvokeUnblocks(std::span<const std::pair<idx_t, BlockedSink>> to_unblock)
     ABSL_LOCKS_EXCLUDED(glock);
 
  protected:

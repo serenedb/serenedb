@@ -7,6 +7,7 @@
 
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
+#include <span>
 #include <string>
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
@@ -176,7 +177,7 @@ std::vector<highlightToken> Highlighting::Tokenize(char *buf, size_t len, bool i
 }
 
 std::string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
-                                        const std::vector<highlightToken> &tokens) {
+                                        std::span<const highlightToken> tokens) {
 	std::string result;
 	size_t prev_pos = 0;
 	for (size_t i = 0; i < tokens.size(); i++) {

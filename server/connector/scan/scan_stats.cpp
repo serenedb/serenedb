@@ -332,7 +332,7 @@ struct RowGroupPartitions {
   std::vector<RowGroupPartition> parts;
 };
 
-bool Listed(const std::vector<duckdb::idx_t>& list, size_t& at,
+bool Listed(std::span<const duckdb::idx_t> list, size_t& at,
             duckdb::idx_t partition) {
   while (at != list.size() && list[at] < partition) {
     ++at;

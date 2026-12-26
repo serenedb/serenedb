@@ -12,6 +12,7 @@
 #pragma once
 
 #include <list>
+#include <span>
 
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -23,8 +24,8 @@ class ArrowTypeExtensionData;
 struct RuntimeConfig;
 struct ArrowConverter {
   static void ToArrowSchema(ArrowSchema* out_schema,
-                            const std::vector<LogicalType>& types,
-                            const std::vector<std::string>& names,
+                            std::span<const LogicalType> types,
+                            std::span<const std::string> names,
                             ClientProperties& options);
 };
 

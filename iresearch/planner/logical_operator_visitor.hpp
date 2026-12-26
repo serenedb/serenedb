@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
+#include <span>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -80,7 +81,7 @@ class LogicalOperatorVisitor {
   //! output layout
   static void RemapProjectionMap(
     std::vector<ProjectionIndex>& projection_map,
-    const std::vector<ColumnBinding>& child_bindings_before,
+    std::span<const ColumnBinding> child_bindings_before,
     const std::vector<ColumnBinding>& child_bindings_after);
   static void RewriteChild(
     LogicalOperator& op, idx_t child_index,

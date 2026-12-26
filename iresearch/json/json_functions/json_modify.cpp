@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <span>
+
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/json/json_common.hpp"
@@ -164,7 +166,7 @@ class JSONModifier {
 
  private:
   bool WriteAtElements(JSONStringWriter& writer, const JSONNode& root,
-                       const std::vector<JSONPathElement>& elements,
+                       std::span<const JSONPathElement> elements,
                        const JSONNode* new_val) {
     if (elements.empty()) {
       if (type == JSONModifyType::REMOVE) {
@@ -199,7 +201,7 @@ class JSONModifier {
     remove = false;
   }
 
-  bool ResolveElements(const std::vector<JSONPathElement>& elements) {
+  bool ResolveElements(std::span<const JSONPathElement> elements) {
     const auto create =
       type == JSONModifyType::SET || type == JSONModifyType::INSERT;
     for (idx_t i = 0; i + 1 < elements.size(); i++) {

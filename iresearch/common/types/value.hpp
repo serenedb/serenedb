@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
@@ -333,7 +334,7 @@ class Value {
  private:
   void SerializeInternal(Serializer& serializer, bool serialize_type) const;
   static void SerializeChildren(Serializer& serializer,
-                                const std::vector<Value>& children,
+                                std::span<const Value> children,
                                 const LogicalType& parent_type);
 
  private:

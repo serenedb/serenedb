@@ -95,7 +95,7 @@ std::vector<ColumnBinding> FlattenDependentJoins::CreateContiguousState(
 }
 
 column_binding_map_t<ColumnBinding> FlattenDependentJoins::GetCurrentBindings(
-  const std::vector<ColumnBinding>& state) const {
+  std::span<const ColumnBinding> state) const {
   D_ASSERT(state.size() == correlated_columns.size());
   column_binding_map_t<ColumnBinding> current_binding_map;
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
@@ -107,7 +107,7 @@ column_binding_map_t<ColumnBinding> FlattenDependentJoins::GetCurrentBindings(
 }
 
 void FlattenDependentJoins::RewriteCorrelatedBindings(
-  LogicalOperator& op, const std::vector<ColumnBinding>& state) {
+  LogicalOperator& op, std::span<const ColumnBinding> state) {
   if (!correlated_aliases.empty()) {
     RewriteCorrelatedExpressions::Rewrite(op, GetCurrentBindings(state),
                                           correlated_aliases);
@@ -121,8 +121,8 @@ static bool HasConditionOperands(const LogicalOperator& op) {
 }
 
 void FlattenDependentJoins::RewriteCorrelatedOperands(
-  LogicalOperator& join, const std::vector<ColumnBinding>& left_state,
-  const std::vector<ColumnBinding>& right_state) {
+  LogicalOperator& join, std::span<const ColumnBinding> left_state,
+  std::span<const ColumnBinding> right_state) {
   if (HasConditionOperands(join)) {
     RewriteCorrelatedExpressions::RewriteJoinOperands(
       downCast<LogicalComparisonJoin>(join), GetCurrentBindings(left_state),
@@ -306,7 +306,7 @@ void FlattenDependentJoins::PatchAccessingOperators(
 void FlattenDependentJoins::CreateDelimJoinConditions(
   std::vector<JoinCondition>& conditions,
   const CorrelatedColumns& correlated_columns,
-  const std::vector<ColumnBinding>& state, bool perform_delim) {
+  std::span<const ColumnBinding> state, bool perform_delim) {
   D_ASSERT(state.size() == correlated_columns.size());
   auto key_count = perform_delim ? correlated_columns.size() : 1;
   for (idx_t i = 0; i < key_count; i++) {
@@ -562,7 +562,7 @@ FlattenDependentJoins::PrepareDependentJoinLeft(
 }
 
 static bool ProjectionMapContains(
-  const std::vector<ProjectionIndex>& projection_map,
+  std::span<const ProjectionIndex> projection_map,
   ProjectionIndex projection_index) {
   for (idx_t i = 0; i < projection_map.size(); i++) {
     if (projection_map[i].IsValid() &&
@@ -575,7 +575,7 @@ static bool ProjectionMapContains(
 
 static void AppendStateToProjectionMap(
   std::vector<ProjectionIndex>& projection_map,
-  const ColumnBindingLayout& output, const std::vector<ColumnBinding>& state) {
+  const ColumnBindingLayout& output, std::span<const ColumnBinding> state) {
   if (projection_map.empty()) {
     return;
   }
@@ -653,8 +653,8 @@ std::vector<optional_idx> FlattenDependentJoins::GetCTERefCorrelatedPositions(
 
 void FlattenDependentJoins::AddCTERefJoinConditions(
   LogicalComparisonJoin& join, const LogicalCTERef& cteref,
-  const std::vector<optional_idx>& positions,
-  const std::vector<ColumnBinding>& state) const {
+  std::span<const optional_idx> positions,
+  std::span<const ColumnBinding> state) const {
   for (idx_t i = 0; i < positions.size(); i++) {
     if (!positions[i].IsValid()) {
       continue;
@@ -672,8 +672,8 @@ void FlattenDependentJoins::AddCTERefJoinConditions(
 }
 
 void FlattenDependentJoins::AddCorrelatedJoinConditions(
-  LogicalJoin& join, const std::vector<ColumnBinding>& left_state,
-  const std::vector<ColumnBinding>& right_state) const {
+  LogicalJoin& join, std::span<const ColumnBinding> left_state,
+  std::span<const ColumnBinding> right_state) const {
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
     auto left = std::make_unique<BoundColumnRefExpression>(
       correlated_columns[i].type, left_state[i]);
@@ -924,7 +924,7 @@ FlattenDependentJoins::PushDownCorrelatedNode(
 
 void FlattenDependentJoins::AppendCorrelatedColumns(
   std::vector<std::unique_ptr<Expression>>& expressions,
-  const std::vector<ColumnBinding>& state, bool include_names) const {
+  std::span<const ColumnBinding> state, bool include_names) const {
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
     auto& col = correlated_columns[i];
     if (include_names) {
@@ -938,7 +938,7 @@ void FlattenDependentJoins::AppendCorrelatedColumns(
 }
 
 void FlattenDependentJoins::AddDelimColumnsToGroup(
-  LogicalAggregate& aggr, const std::vector<ColumnBinding>& state) const {
+  LogicalAggregate& aggr, std::span<const ColumnBinding> state) const {
   auto key_count = perform_delim ? correlated_columns.size() : 1;
   for (idx_t i = 0; i < key_count; i++) {
     auto& col = correlated_columns[GetDelimKeyIndex(i)];
@@ -953,7 +953,7 @@ void FlattenDependentJoins::AddDelimColumnsToGroup(
 }
 
 void FlattenDependentJoins::AddCorrelatedFirstAggregates(
-  LogicalAggregate& aggr, const std::vector<ColumnBinding>& state) const {
+  LogicalAggregate& aggr, std::span<const ColumnBinding> state) const {
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
     auto& col = correlated_columns[i];
     auto colref =

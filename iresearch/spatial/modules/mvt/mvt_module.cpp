@@ -294,8 +294,7 @@ struct MVTLayer {
   }
 
   // Write the layer to the buffer
-  void Finalize(const uint32_t extent,
-                const std::vector<std::string>& tag_names,
+  void Finalize(const uint32_t extent, std::span<const std::string> tag_names,
                 const std::string& layer_name, std::vector<char>& buffer,
                 MVTValueSet& tag_dict) {
     ProtobufWriter<std::vector<char>> tile_writer{buffer};

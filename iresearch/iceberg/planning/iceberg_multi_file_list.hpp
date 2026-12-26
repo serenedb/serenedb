@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
@@ -52,7 +54,7 @@ struct IcebergMultiFileList : public MultiFileList {
     std::shared_ptr<IcebergDeleteExecutionState> delete_execution);
   std::unique_ptr<IcebergMultiFileList> PushdownInternal(
     TableFilterSet& new_filters,
-    const std::vector<ColumnIndex>& column_indexes) const;
+    std::span<const ColumnIndex> column_indexes) const;
 
  private:
   std::unique_ptr<IcebergScanPlanner> planner;

@@ -535,7 +535,7 @@ bool RowBins::MergeHeaviestFirst() {
   return true;
 }
 
-idx_t PackedBins::KeptLoad(const std::vector<Word>& words, const uint64_t low) {
+idx_t PackedBins::KeptLoad(std::span<const Word> words, const uint64_t low) {
   static constexpr uint64_t ONES = 0x5555555555555555;
   D_ASSERT(low == 2 || low == 3);
   idx_t twos = 0;

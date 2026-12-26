@@ -23,7 +23,9 @@
 #include <iresearch/common/tree_renderer/base_tree_renderer.hpp>
 #include <iresearch/common/tree_renderer/text_tree_renderer.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace sdb {
 namespace {
@@ -46,6 +48,42 @@ TEST(TextTreeRendererTest, OperatorTimesBelowTenMillisecondsKeepTheirValue) {
   EXPECT_EQ(RenderOperator(0.000042), R"(╭─ SLOW_OPERATOR ─╮
 │ 0 rows     42µs │
 ╰─────────────────╯
+)");
+}
+
+std::unique_ptr<duckdb::ProfilingNode> MakeOperator(
+  std::string name, double seconds, duckdb::idx_t rows,
+  std::unique_ptr<duckdb::ProfilingNode> child = nullptr) {
+  auto node = std::make_unique<duckdb::ProfilingNode>();
+  auto& metrics = node->GetOperatorMetrics();
+  metrics.name = std::move(name);
+  metrics.time = seconds;
+  metrics.elements_returned = rows;
+  if (child) {
+    node->AddChild(std::move(child));
+  }
+  return node;
+}
+
+TEST(TextTreeRendererTest, CheapOperatorsInARowShareOneBox) {
+  const auto plan = MakeOperator(
+    "HASH_GROUP_BY", 1, 3,
+    MakeOperator("FILTER", 0.001, 1000,
+                 MakeOperator("PROJECTION", 0.002, 1000,
+                              MakeOperator("TABLE_SCAN", 1, 1000))));
+  duckdb::StringTreeRenderer out;
+  duckdb::TextTreeRenderer{{.expand_all = false}}.Render(*plan, out);
+  EXPECT_TRUE(out.hidden_content);
+  EXPECT_EQ(out.str(), R"(╭─ HASH_GROUP_BY ─────────────────╮
+│ 3 rows                    1.00s │
+╰────────────────┒┎───────────────╯
+╭────────────────┚┖───────────────╮
+│ FILTER       1,000 rows · 1.0ms │
+│ PROJECTION   1,000 rows · 2.0ms │
+╰────────────────┒┎───────────────╯
+╭─ TABLE_SCAN ───┚┖───────────────╮
+│ 1,000 rows                1.00s │
+╰─────────────────────────────────╯
 )");
 }
 

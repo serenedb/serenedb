@@ -22,6 +22,8 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
+
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -70,7 +72,7 @@ class SortKeyBoundary {
 class SortKeyBoundaryFilter {
  public:
   SortKeyBoundaryFilter(Allocator& allocator,
-                        const std::vector<LogicalType>& types,
+                        std::span<const LogicalType> types,
                         std::vector<OrderModifiers> modifiers);
 
   bool Refresh(const SortKeyBoundary& boundary);

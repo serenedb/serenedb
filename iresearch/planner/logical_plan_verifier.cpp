@@ -58,7 +58,7 @@ struct LogicalPlanVerificationState {
   }
 
   void AddInvalidBinding(BoundColumnRefExpression& expr,
-                         const std::vector<ColumnBinding>& bindings) {
+                         std::span<const ColumnBinding> bindings) {
     LogicalPlanVerificationIssue issue;
     issue.code = LogicalPlanVerificationIssueCode::INVALID_BINDING;
     issue.path = GetPath(expr);

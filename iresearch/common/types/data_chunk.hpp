@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -135,8 +137,7 @@ class DataChunk {
 
   //! Makes this DataChunk reference the specified columns in the other
   //! DataChunk
-  void ReferenceColumns(DataChunk& other,
-                        const std::vector<column_t>& column_ids);
+  void ReferenceColumns(DataChunk& other, std::span<const column_t> column_ids);
 
   //! Turn all the vectors from the chunk into flat vectors
   void Flatten();

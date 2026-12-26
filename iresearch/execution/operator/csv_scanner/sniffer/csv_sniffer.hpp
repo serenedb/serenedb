@@ -12,6 +12,7 @@
 #pragma once
 
 #include <map>
+#include <span>
 #include <vector>
 
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
@@ -256,11 +257,12 @@ class CSVSniffer {
   //! ------------------ Header Detection ----------------- //
   //! ------------------------------------------------------//
   void DetectHeader();
-  static bool DetectHeaderWithSetColumn(
-    ClientContext& context, std::vector<HeaderValue>& best_header_row,
-    const SetColumns& set_columns, CSVReaderOptions& options);
+  static bool DetectHeaderWithSetColumn(ClientContext& context,
+                                        std::span<HeaderValue> best_header_row,
+                                        const SetColumns& set_columns,
+                                        CSVReaderOptions& options);
   static std::vector<Identifier> DetectHeaderInternal(
-    ClientContext& context, std::vector<HeaderValue>& best_header_row,
+    ClientContext& context, std::span<HeaderValue> best_header_row,
     CSVStateMachine& state_machine, const SetColumns& set_columns,
     irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>>&
       best_sql_types_candidates_per_column_idx,

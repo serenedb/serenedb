@@ -24,6 +24,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/atomic.hpp"
@@ -344,7 +345,7 @@ class RowWindow {
   void Prepare(idx_t keep_from, idx_t need);
   RowSourceCursor& Cursor();
   idx_t ReadSource(char* data, idx_t count, idx_t offset);
-  void AppendParts(std::vector<RowView>& views);
+  void AppendParts(std::span<RowView> views);
   bool Pull(idx_t want);
   idx_t PartIndex(idx_t position) const;
   void Present(idx_t index, idx_t from);

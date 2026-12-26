@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/physical_operator.hpp"
@@ -139,7 +141,7 @@ class PhysicalPlanGenerator {
   //! expressions.
   static bool HasSingleValuePartitions(
     ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& partitions,
+    std::span<const std::unique_ptr<Expression>> partitions,
     PhysicalOperator& child, std::vector<column_t>& partition_columns);
   //! Make a physical operator in the physical plan.
   template<typename T, typename... ARGS>
@@ -214,9 +216,8 @@ class PhysicalPlanGenerator {
                                                 PrunedJoinProjection info);
   PhysicalOperator& PlanDelimJoin(LogicalComparisonJoin& op);
   PhysicalOperator& ExtractAggregateExpressions(
-    PhysicalOperator& child,
-    std::vector<std::unique_ptr<Expression>>& expressions,
-    std::vector<std::unique_ptr<Expression>>& groups,
+    PhysicalOperator& child, std::span<std::unique_ptr<Expression>> expressions,
+    std::span<std::unique_ptr<Expression>> groups,
     optional_ptr<std::vector<GroupingSet>> grouping_sets);
 
  private:
@@ -233,7 +234,7 @@ class PhysicalPlanGenerator {
   bool UseBatchIndex(PhysicalOperator& plan);
   optional_ptr<PhysicalOperator> TryConsumeTopN(
     LogicalOperator& child, idx_t order_count,
-    const std::vector<ProjectionIndex>& projection_map,
+    std::span<const ProjectionIndex> projection_map,
     const BoundLimitNode& limit, const BoundLimitNode& offset);
   optional_ptr<PhysicalOperator> PlanAsOfLoopJoin(LogicalComparisonJoin& op,
                                                   PhysicalOperator& probe,

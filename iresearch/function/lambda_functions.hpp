@@ -130,7 +130,7 @@ class LambdaFunctions {
 
   //! Returns the parameter type for binary lambdas
   static LogicalType BindBinaryChildren(
-    const std::vector<LogicalType>& function_child_types,
+    std::span<const LogicalType> function_child_types,
     const idx_t parameter_idx);
 
   static void RequireLambda(const Expression& argument);
@@ -138,13 +138,13 @@ class LambdaFunctions {
   //! Checks for NULL list parameter and prepared statements and adds bound cast
   //! expression
   static std::unique_ptr<FunctionData> ListLambdaPrepareBind(
-    std::vector<std::unique_ptr<Expression>>& arguments, ClientContext& context,
+    std::span<std::unique_ptr<Expression>> arguments, ClientContext& context,
     BoundScalarFunction& bound_function);
 
   //! Returns the ListLambdaBindData containing the lambda expression
   static std::unique_ptr<FunctionData> ListLambdaBind(
     ClientContext&, BoundScalarFunction& bound_function,
-    std::vector<std::unique_ptr<Expression>>& arguments,
+    std::span<std::unique_ptr<Expression>> arguments,
     const bool has_index = false);
 
   //! Internally executes list_transform

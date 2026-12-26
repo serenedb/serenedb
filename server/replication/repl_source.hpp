@@ -102,8 +102,8 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape);
 
 std::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
   char op, const catalog::PublishedTable& table,
-  const std::vector<std::string>& key_names,
-  const std::vector<std::string>& col_names, bool full);
+  std::span<const std::string> key_names,
+  std::span<const std::string> col_names, bool full);
 
 std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
   const ReplBatch& batch, duckdb::ColumnDataCollection& rows);
@@ -113,7 +113,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
   const TruncateMessage& message);
 
 std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
-  const catalog::PublishedTable& table, const std::vector<std::string>& columns,
+  const catalog::PublishedTable& table, std::span<const std::string> columns,
   bool binary);
 
 void RegisterReplicationSourceFunction(duckdb::BuiltinFunctions& loader);

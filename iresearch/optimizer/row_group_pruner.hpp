@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -50,7 +52,7 @@ class RowGroupPruner {
   optional_ptr<LogicalOrder> FindLogicalOrder(
     const LogicalLimit& logical_limit) const;
   static optional_ptr<LogicalGet> FindOrderedScan(
-    const std::vector<PushdownFilterTarget>& scans, ColumnIndex& column_index);
+    std::span<const PushdownFilterTarget> scans, ColumnIndex& column_index);
   // row_limit, row_offset, primary_order, logical_get, logical_limit
   std::unique_ptr<RowGroupOrderOptions> CreateRowGroupReordererOptions(
     optional_idx row_limit, optional_idx row_offset,

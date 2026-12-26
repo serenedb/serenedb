@@ -181,7 +181,7 @@ static bool TryGetRecursiveKeyProbe(
 static std::vector<std::unique_ptr<Expression>>
 CreateRecursiveKeyProbeNormalizers(
   ClientContext& context, const PhysicalRecursiveCTEStateScan& state_scan,
-  const std::vector<idx_t>& state_key_indices) {
+  std::span<const idx_t> state_key_indices) {
   std::vector<std::unique_ptr<Expression>> normalizers;
   bool requires_normalization = false;
   for (idx_t join_key_idx = 0; join_key_idx < state_key_indices.size();
@@ -355,7 +355,7 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   return RestorePrunedJoinProjection(op, join, std::move(pruned));
 }
 
-static bool IsPruningMap(const std::vector<ProjectionIndex>& projection_map,
+static bool IsPruningMap(std::span<const ProjectionIndex> projection_map,
                          idx_t input_width) {
   if (projection_map.empty()) {
     return false;

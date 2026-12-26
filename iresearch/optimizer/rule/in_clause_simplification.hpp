@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/optimizer/rule.hpp"
 
 namespace duckdb {
@@ -23,7 +25,7 @@ class InClauseSimplificationRule : public Rule {
 
   std::unique_ptr<Expression> Apply(
     LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     bool& changes_made, bool is_root) override;
 };
 
@@ -35,7 +37,7 @@ class InEnumSimplificationRule : public Rule {
 
   std::unique_ptr<Expression> Apply(
     LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     bool& changes_made, bool is_root) override;
 };
 
@@ -47,7 +49,7 @@ class EnumCompareSimplificationRule : public Rule {
 
   std::unique_ptr<Expression> Apply(
     LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     bool& changes_made, bool is_root) override;
 };
 

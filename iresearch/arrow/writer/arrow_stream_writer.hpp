@@ -13,6 +13,8 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
+
 #include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -30,15 +32,14 @@ struct ArrowStreamWriter {
     const ClientProperties& options, FileSystem& fs,
     const std::string& file_path, const std::vector<LogicalType>& logical_types,
     const ArrowSchema& schema,
-    const std::vector<std::pair<std::string, std::string>>& metadata,
-    const std::vector<ArrowFieldMetadata>& field_metadata,
+    std::span<const std::pair<std::string, std::string>> metadata,
+    std::span<const ArrowFieldMetadata> field_metadata,
     const ArrowIpcCompressionOptions& compression, bool file_format,
     bool size_metadata);
 
-  void InitSchema(
-    const ArrowSchema& schema,
-    const std::vector<std::pair<std::string, std::string>>& metadata,
-    const std::vector<ArrowFieldMetadata>& field_metadata);
+  void InitSchema(const ArrowSchema& schema,
+                  std::span<const std::pair<std::string, std::string>> metadata,
+                  std::span<const ArrowFieldMetadata> field_metadata);
 
   void InitOutputFile(FileSystem& fs, const std::string& file_path);
 
@@ -57,7 +58,7 @@ struct ArrowStreamWriter {
   //! Describes the type of every field, nested children included, under the
   //! <type_metadata_namespace>:type keys
   static void SetTypeMetadata(ArrowSchema& schema,
-                              const std::vector<LogicalType>& types,
+                              std::span<const LogicalType> types,
                               const std::string& type_metadata_namespace);
   static bool IsTypeMetadataKey(const std::string& key,
                                 const std::string& type_metadata_namespace);

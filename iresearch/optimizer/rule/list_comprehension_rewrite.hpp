@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/optimizer/rule.hpp"
 
 namespace duckdb {
@@ -23,7 +25,7 @@ class ListComprehensionRewriteRule : public Rule {
 
   std::unique_ptr<Expression> Apply(
     LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     bool& fixed_point, bool is_root) override;
 };
 

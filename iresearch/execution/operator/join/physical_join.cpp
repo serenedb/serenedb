@@ -117,7 +117,7 @@ PhysicalJoin::GetSources() const {
 
 std::vector<idx_t> PhysicalJoin::FillProjectionMap(
   const PhysicalOperator& child,
-  const std::vector<ProjectionIndex>& projection_map) {
+  std::span<const ProjectionIndex> projection_map) {
   const auto child_count = child.GetTypes().size();
 
   std::vector<idx_t> result;

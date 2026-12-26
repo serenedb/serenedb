@@ -23,6 +23,7 @@
 #include <absl/numeric/bits.h>
 
 #include <limits>
+#include <span>
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/function/aggregate_state.hpp"
@@ -40,7 +41,7 @@ struct PerfectHashBudget {
   static idx_t RequiredBits(uint32_t n) { return absl::bit_width(n); }
 
   static idx_t StateBytes(
-    const std::vector<std::unique_ptr<Expression>>& aggregates) {
+    std::span<const std::unique_ptr<Expression>> aggregates) {
     idx_t total = 0;
     for (auto& expr : aggregates) {
       auto& aggregate = downCast<BoundAggregateExpression>(*expr);
@@ -56,7 +57,7 @@ struct PerfectHashBudget {
 
   static idx_t MaxBits(
     ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& aggregates) {
+    std::span<const std::unique_ptr<Expression>> aggregates) {
     idx_t bits = Settings::Get<PerfectHtThresholdSetting>(context);
     if (bits < DEFAULT_THRESHOLD_BITS) {
       return bits;

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/combine_types_rule.hpp"
 
@@ -83,7 +85,7 @@ class CastFunctionSet {
   void RegisterCombineTypesRule(CombineTypesRule rule);
   //! Run `rules` against (left, right); the first matching rule wins and writes
   //! its outcome to `success`. Returns false if no rule matched.
-  static bool TryCombineTypes(const std::vector<CombineTypesRule>& rules,
+  static bool TryCombineTypes(std::span<const CombineTypesRule> rules,
                               LogicalTypeResolver& resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result, bool& success);

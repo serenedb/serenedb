@@ -23,6 +23,7 @@
 #include <absl/container/btree_map.h>
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -79,7 +80,7 @@ inline idx_t WriteList(Vector& list, idx_t row, idx_t length) {
 }
 
 inline void WriteStringList(Vector& list, idx_t row,
-                            const std::vector<std::string>& values) {
+                            std::span<const std::string> values) {
   const auto offset = WriteList(list, row, values.size());
   auto& child = ListVector::GetChildMutable(list);
   for (idx_t i = 0; i < values.size(); i++) {

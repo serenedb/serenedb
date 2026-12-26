@@ -115,7 +115,7 @@ class ParquetMetadataFileProcessor {
   virtual void InitializeInternal(ClientContext& context,
                                   ParquetReader& reader) {};
   virtual idx_t TotalRowCount(ParquetReader& reader) = 0;
-  virtual void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  virtual void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                        idx_t row_idx, ParquetReader& reader) = 0;
   virtual bool ForceFlush() { return false; }
 };
@@ -260,7 +260,7 @@ class ParquetRowGroupMetadataProcessor : public ParquetMetadataFileProcessor {
   void InitializeInternal(ClientContext& context,
                           ParquetReader& reader) override;
   idx_t TotalRowCount(ParquetReader& reader) override;
-  void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                idx_t row_idx, ParquetReader& reader) override;
 
  private:
@@ -501,7 +501,7 @@ idx_t ParquetRowGroupMetadataProcessor::TotalRowCount(ParquetReader& reader) {
 }
 
 void ParquetRowGroupMetadataProcessor::ReadRow(
-  std::vector<std::reference_wrapper<Vector>>& output, idx_t row_idx,
+  std::span<const std::reference_wrapper<Vector>> output, idx_t row_idx,
   ParquetReader& reader) {
   auto meta_data = reader.GetFileMetadata();
   idx_t col_idx = row_idx % column_schemas.size();
@@ -623,7 +623,7 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
 class ParquetSchemaProcessor : public ParquetMetadataFileProcessor {
  public:
   idx_t TotalRowCount(ParquetReader& reader) override;
-  void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                idx_t row_idx, ParquetReader& reader) override;
 };
 
@@ -731,7 +731,7 @@ idx_t ParquetSchemaProcessor::TotalRowCount(ParquetReader& reader) {
 }
 
 void ParquetSchemaProcessor::ReadRow(
-  std::vector<std::reference_wrapper<Vector>>& output, idx_t row_idx,
+  std::span<const std::reference_wrapper<Vector>> output, idx_t row_idx,
   ParquetReader& reader) {
   auto meta_data = reader.GetFileMetadata();
   const auto& column = meta_data->schema[row_idx];
@@ -785,7 +785,7 @@ void ParquetSchemaProcessor::ReadRow(
 class ParquetKeyValueMetadataProcessor : public ParquetMetadataFileProcessor {
  public:
   idx_t TotalRowCount(ParquetReader& reader) override;
-  void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                idx_t row_idx, ParquetReader& reader) override;
 };
 
@@ -808,7 +808,7 @@ idx_t ParquetKeyValueMetadataProcessor::TotalRowCount(ParquetReader& reader) {
 }
 
 void ParquetKeyValueMetadataProcessor::ReadRow(
-  std::vector<std::reference_wrapper<Vector>>& output, idx_t row_idx,
+  std::span<const std::reference_wrapper<Vector>> output, idx_t row_idx,
   ParquetReader& reader) {
   auto meta_data = reader.GetFileMetadata();
   auto& entry = meta_data->key_value_metadata[row_idx];
@@ -825,7 +825,7 @@ void ParquetKeyValueMetadataProcessor::ReadRow(
 class ParquetFileMetadataProcessor : public ParquetMetadataFileProcessor {
  public:
   idx_t TotalRowCount(ParquetReader& reader) override;
-  void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                idx_t row_idx, ParquetReader& reader) override;
 };
 
@@ -869,7 +869,7 @@ idx_t ParquetFileMetadataProcessor::TotalRowCount(ParquetReader& reader) {
 }
 
 void ParquetFileMetadataProcessor::ReadRow(
-  std::vector<std::reference_wrapper<Vector>>& output, idx_t row_idx,
+  std::span<const std::reference_wrapper<Vector>> output, idx_t row_idx,
   ParquetReader& reader) {
   auto meta_data = reader.GetFileMetadata();
 
@@ -922,7 +922,7 @@ class ParquetBloomProbeProcessor : public ParquetMetadataFileProcessor {
   void InitializeInternal(ClientContext& context,
                           ParquetReader& reader) override;
   idx_t TotalRowCount(ParquetReader& reader) override;
-  void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                idx_t row_idx, ParquetReader& reader) override;
 
  private:
@@ -987,7 +987,7 @@ idx_t ParquetBloomProbeProcessor::TotalRowCount(ParquetReader& reader) {
 }
 
 void ParquetBloomProbeProcessor::ReadRow(
-  std::vector<std::reference_wrapper<Vector>>& output, idx_t row_idx,
+  std::span<const std::reference_wrapper<Vector>> output, idx_t row_idx,
   ParquetReader& reader) {
   auto meta_data = reader.GetFileMetadata();
   auto& row_group = meta_data->row_groups[row_idx];
@@ -1018,7 +1018,7 @@ class FullMetadataProcessor : public ParquetMetadataFileProcessor {
   void InitializeInternal(ClientContext& context,
                           ParquetReader& reader) override;
   idx_t TotalRowCount(ParquetReader& reader) override;
-  void ReadRow(std::vector<std::reference_wrapper<Vector>>& output,
+  void ReadRow(std::span<const std::reference_wrapper<Vector>> output,
                idx_t row_idx, ParquetReader& reader) override;
   bool ForceFlush() override { return true; }
 
@@ -1137,7 +1137,7 @@ void FullMetadataProcessor::InitializeInternal(ClientContext& context,
 idx_t FullMetadataProcessor::TotalRowCount(ParquetReader& reader) { return 1; }
 
 void FullMetadataProcessor::ReadRow(
-  std::vector<std::reference_wrapper<Vector>>& output, idx_t row_idx,
+  std::span<const std::reference_wrapper<Vector>> output, idx_t row_idx,
   ParquetReader& reader) {
   PopulateMetadata(file_processor, output[0].get(), reader);
   PopulateMetadata(row_group_processor, output[1].get(), reader);

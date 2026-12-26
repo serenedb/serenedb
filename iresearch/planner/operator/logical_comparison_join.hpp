@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/joinref_type.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
@@ -72,13 +74,13 @@ class LogicalComparisonJoin : public LogicalJoin {
     std::unique_ptr<LogicalOperator>& right_child,
     const irs::containers::NodeHashSet<TableIndex>& left_bindings,
     const irs::containers::NodeHashSet<TableIndex>& right_bindings,
-    std::vector<std::unique_ptr<Expression>>& expressions,
+    std::span<std::unique_ptr<Expression>> expressions,
     std::vector<JoinCondition>& conditions);
   static void ExtractJoinConditions(
     ClientContext& context, JoinType type, JoinRefType ref_type,
     std::unique_ptr<LogicalOperator>& left_child,
     std::unique_ptr<LogicalOperator>& right_child,
-    std::vector<std::unique_ptr<Expression>>& expressions,
+    std::span<std::unique_ptr<Expression>> expressions,
     std::vector<JoinCondition>& conditions);
   static void ExtractJoinConditions(
     ClientContext& context, JoinType type, JoinRefType ref_type,

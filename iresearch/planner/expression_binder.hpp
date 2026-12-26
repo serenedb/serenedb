@@ -145,11 +145,11 @@ class ExpressionBinder {
                                    idx_t depth);
   std::unique_ptr<SubqueryRef> BindTableMacroArguments(
     BodyScope& scope, QueryNode& body, DummyBinding& binding,
-    std::vector<std::unique_ptr<ParsedExpression>>& arguments,
+    std::span<std::unique_ptr<ParsedExpression>> arguments,
     const CallSite& site, bool takes_names, bool writes);
   void AddSqlFunctionParameters(
     std::unique_ptr<ParsedExpression>& expr, const Identifier& alias,
-    const std::vector<Identifier>& names,
+    std::span<const Identifier> names,
     std::vector<std::unique_ptr<ParsedExpression>> arguments,
     bool sql_function);
   bool BindsAnywhere(const ParsedExpression& argument);
@@ -262,7 +262,7 @@ class ExpressionBinder {
   //! The innermost scope at or beyond `start` whose groups all of the
   //! expressions match
   optional_idx ResolveOuterGroup(
-    std::vector<std::reference_wrapper<ParsedExpression>>& expressions,
+    std::span<std::reference_wrapper<ParsedExpression>> expressions,
     idx_t start);
   //! Merge the error of a newly probed scope into the error accumulated over
   //! the previous ones, preferring a missing column over any other error and
@@ -296,8 +296,8 @@ class ExpressionBinder {
   //! so it is passed over like any other.
   BindResult BindGroupingInEnclosingScope(
     OperatorExpression& op,
-    std::vector<std::reference_wrapper<ParsedExpression>>& children,
-    idx_t owner, idx_t depth);
+    std::span<std::reference_wrapper<ParsedExpression>> children, idx_t owner,
+    idx_t depth);
 
   //! Bind a child expression, returning it. A null child, or one that fails to
   //! bind, returns null; the first error encountered is recorded in the
@@ -356,7 +356,7 @@ class ExpressionBinder {
 
   BindResult BindExpression(
     LambdaExpression& expr, idx_t depth,
-    const std::vector<LogicalType>& function_child_types,
+    std::span<const LogicalType> function_child_types,
     optional_ptr<bind_lambda_function_t> bind_lambda_function,
     optional_ptr<BindLambdaContext> bind_lambda_context);
   BindResult BindExpression(OperatorExpression& expr, idx_t depth);
@@ -384,20 +384,20 @@ class ExpressionBinder {
     BoundLambdaExpression& bound_lambda_expr,
     const optional_ptr<bind_lambda_function_t> bind_lambda_function,
     const optional_ptr<BindLambdaContext> bind_lambda_context,
-    const std::vector<LogicalType>& function_child_types);
+    std::span<const LogicalType> function_child_types);
 
   std::unique_ptr<Expression> CaptureLambdaColumns(
     BoundLambdaExpression& bound_lambda_expr, Expression& expr,
     const optional_ptr<bind_lambda_function_t> bind_lambda_function,
     const optional_ptr<BindLambdaContext> bind_lambda_context,
-    const std::vector<LogicalType>& function_child_types);
+    std::span<const LogicalType> function_child_types);
 
   LogicalType ResolveOperatorType(
-    OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children);
+    OperatorExpression& op, std::span<std::unique_ptr<Expression>> children);
   LogicalType ResolveCoalesceType(
-    OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children);
-  LogicalType ResolveNotType(
-    OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children);
+    OperatorExpression& op, std::span<std::unique_ptr<Expression>> children);
+  LogicalType ResolveNotType(OperatorExpression& op,
+                             std::span<std::unique_ptr<Expression>> children);
 
   BindResult BindUnsupportedExpression(ParsedExpression& expr, idx_t depth,
                                        const std::string& message);
@@ -467,24 +467,24 @@ class ExpressionBinder {
   std::vector<bool> MacroArgumentsBindInPlace(
     FunctionExpression& function,
     std::span<const sdb::catalog::Object* const> overloads,
-    std::vector<std::optional<MacroArgumentScan>>& scans);
+    std::span<std::optional<MacroArgumentScan>> scans);
   bool IsSetReturningFunction(const FunctionExpression& function);
   bool ReturnsAtMostOneRow(SelectNode& node, bool from_parameters_only);
   bool MayAggregate(SelectNode& node);
   std::vector<bool> BindSubqueryBodyArguments(
     const MacroBodyUse& use, DummyBinding& binding,
-    std::vector<std::unique_ptr<ParsedExpression>>& arguments,
-    std::vector<std::optional<MacroArgumentScan>>& scans,
-    std::vector<std::unique_ptr<Expression>>& prebound, MacroCall& call,
+    std::span<std::unique_ptr<ParsedExpression>> arguments,
+    std::span<std::optional<MacroArgumentScan>> scans,
+    std::span<std::unique_ptr<Expression>> prebound, MacroCall& call,
     bool takes_names, idx_t depth);
   void ExpandSubqueryArguments(
     DummyBinding& binding,
-    std::vector<std::unique_ptr<ParsedExpression>>& arguments,
+    std::span<std::unique_ptr<ParsedExpression>> arguments,
     const std::vector<bool>& bound_once,
     std::unique_ptr<ParsedExpression>& expr, bool sql_function,
     MacroCall& call);
   bool BindAnywhere(
-    const std::vector<std::unique_ptr<ParsedExpression>>& arguments);
+    std::span<const std::unique_ptr<ParsedExpression>> arguments);
   std::unique_ptr<Expression> BindMacroArgument(
     const BoundMacroArgument& argument);
   idx_t MacroParameterReferenceFor(MacroCall& call,

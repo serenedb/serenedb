@@ -30,7 +30,7 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
   std::vector<LogicalType> types_p,
   std::vector<std::unique_ptr<Expression>> aggregates_p,
   std::vector<std::unique_ptr<Expression>> groups_p,
-  const std::vector<std::unique_ptr<BaseStatistics>>& group_stats,
+  std::span<const std::unique_ptr<BaseStatistics>> group_stats,
   std::vector<idx_t> required_bits_p, idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::PERFECT_HASH_GROUP_BY,
                      std::move(types_p), estimated_cardinality),

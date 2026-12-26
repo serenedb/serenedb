@@ -390,7 +390,7 @@ bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin& join,
 }
 
 bool JoinElimination::ContainDistinctGroup(
-  std::vector<ColumnBinding>& column_bindings) {
+  std::span<ColumnBinding> column_bindings) {
   D_ASSERT(!column_bindings.empty());
   auto& column_binding = column_bindings[0];
   auto it = pipe_info.distinct_groups.find(column_binding.table_index);

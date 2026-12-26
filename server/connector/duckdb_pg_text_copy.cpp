@@ -177,7 +177,7 @@ void SetCopyFormat(irs::pg::SerializationContext& context,
 
 std::vector<irs::pg::VarFormat> CopyFieldFormats(
   const duckdb::CopyFormatOptions& options,
-  const std::vector<duckdb::Identifier>& names) {
+  std::span<const duckdb::Identifier> names) {
   if (options.format == duckdb::CopyFormat::TEXT) {
     return std::vector<irs::pg::VarFormat>(names.size(),
                                            irs::pg::VarFormat::CopyText);

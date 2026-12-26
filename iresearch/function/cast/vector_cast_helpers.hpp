@@ -14,6 +14,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <span>
+
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -449,9 +451,9 @@ struct VectorStringToArray {
 
 struct VectorStringToStruct {
   static bool SplitStruct(
-    const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
+    const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
     string_map_t<idx_t>& child_names,
-    std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
+    std::span<const std::reference_wrapper<ValidityMask>> child_masks);
   static bool StringToNestedTypeCastLoop(const string_t* source_data,
                                          ValidityMask& source_mask,
                                          Vector& result,

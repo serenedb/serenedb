@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 
+#include <span>
 #include <vector>
 
 #include "iresearch/common/string_util.hpp"
@@ -128,7 +129,7 @@ class Path {
     return Join(first).Join(rest...);
   }
 
-  Path Join(const std::vector<std::string>& paths) const {
+  Path Join(std::span<const std::string> paths) const {
     Path result = *this;
     for (const auto& rhs : paths) {
       result = result.Join(rhs);

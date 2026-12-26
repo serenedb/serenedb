@@ -1,0 +1,131 @@
+control substitution on
+
+statement ok
+CREATE TABLE lhs AS
+SELECT
+    i AS id,
+    i % 4 AS k,
+    v % 2 = 0 AS c_boolean,
+    v::TINYINT AS c_tinyint,
+    v::SMALLINT AS c_smallint,
+    v::INTEGER AS c_integer,
+    v::BIGINT AS c_bigint,
+    v::HUGEINT AS c_hugeint,
+    v::UTINYINT AS c_utinyint,
+    v::USMALLINT AS c_usmallint,
+    v::UINTEGER AS c_uinteger,
+    v::UBIGINT AS c_ubigint,
+    v::UHUGEINT AS c_uhugeint,
+    v::FLOAT AS c_float,
+    v::DOUBLE AS c_double,
+    to_days(v::INTEGER) AS c_interval,
+    'a string longer than twelve bytes ' || v AS c_varchar
+FROM (SELECT i, CASE WHEN i % 7 <> 0 THEN (i * 5) % 9 END AS v FROM range(40) t(i)) numbers;
+
+statement ok
+CREATE TABLE rhs AS
+SELECT
+    i AS id,
+    i % 4 AS k,
+    v % 2 = 0 AS c_boolean,
+    v::TINYINT AS c_tinyint,
+    v::SMALLINT AS c_smallint,
+    v::INTEGER AS c_integer,
+    v::BIGINT AS c_bigint,
+    v::HUGEINT AS c_hugeint,
+    v::UTINYINT AS c_utinyint,
+    v::USMALLINT AS c_usmallint,
+    v::UINTEGER AS c_uinteger,
+    v::UBIGINT AS c_ubigint,
+    v::UHUGEINT AS c_uhugeint,
+    v::FLOAT AS c_float,
+    v::DOUBLE AS c_double,
+    to_days(v::INTEGER) AS c_interval,
+    'a string longer than twelve bytes ' || v AS c_varchar
+FROM (SELECT i, CASE WHEN i % 5 <> 0 THEN (i * 7) % 9 END AS v FROM range(24) t(i)) numbers;
+
+foreach column c_boolean c_tinyint c_smallint c_integer c_bigint c_hugeint c_utinyint c_usmallint c_uinteger c_ubigint c_uhugeint c_float c_double c_interval c_varchar
+
+foreach op = <> < <= > >=
+
+query
+SELECT count(*) AS differences FROM (
+    SELECT id, rid FROM (
+        SELECT l.id, r.id AS rid, 1 AS side
+        FROM lhs l JOIN rhs r ON l.k = r.k AND l.${column} ${op} r.${column}
+        UNION ALL
+        SELECT l.id, r.id, -1
+        FROM lhs l, rhs r WHERE CASE WHEN l.k = r.k THEN l.${column} ${op} r.${column} ELSE false END
+    ) pairs GROUP BY id, rid HAVING sum(side) <> 0
+) unmatched;
+----
+differences
+0
+
+query
+SELECT count(*) AS differences FROM (
+    SELECT id FROM (
+        SELECT l.id, 1 AS side
+        FROM lhs l SEMI JOIN rhs r ON l.k = r.k AND l.${column} ${op} r.${column}
+        UNION ALL
+        SELECT DISTINCT l.id, -1
+        FROM lhs l, rhs r WHERE CASE WHEN l.k = r.k THEN l.${column} ${op} r.${column} ELSE false END
+    ) rows GROUP BY id HAVING sum(side) <> 0
+) unmatched;
+----
+differences
+0
+
+endloop
+
+query
+SELECT count(*) AS differences FROM (
+    SELECT id, rid FROM (
+        SELECT l.id, r.id AS rid, 1 AS side
+        FROM lhs l JOIN rhs r ON l.k = r.k AND l.${column} IS DISTINCT FROM r.${column}
+        UNION ALL
+        SELECT l.id, r.id, -1
+        FROM lhs l, rhs r WHERE CASE WHEN l.k = r.k THEN l.${column} IS DISTINCT FROM r.${column} ELSE false END
+    ) pairs GROUP BY id, rid HAVING sum(side) <> 0
+) unmatched;
+----
+differences
+0
+
+query
+SELECT count(*) AS differences FROM (
+    SELECT id FROM (
+        SELECT l.id, 1 AS side
+        FROM lhs l SEMI JOIN rhs r ON l.k = r.k AND l.${column} IS DISTINCT FROM r.${column}
+        UNION ALL
+        SELECT DISTINCT l.id, -1
+        FROM lhs l, rhs r WHERE CASE WHEN l.k = r.k THEN l.${column} IS DISTINCT FROM r.${column} ELSE false END
+    ) rows GROUP BY id HAVING sum(side) <> 0
+) unmatched;
+----
+differences
+0
+
+query
+SELECT count(*) AS differences FROM (
+    SELECT id, rid FROM (
+        SELECT l.id, r.id AS rid, 1 AS side
+        FROM lhs l JOIN rhs r ON l.k = r.k AND l.${column} IS NOT DISTINCT FROM r.${column}
+        UNION ALL
+        SELECT l.id, r.id, -1
+        FROM lhs l, rhs r WHERE CASE WHEN l.k = r.k THEN l.${column} IS NOT DISTINCT FROM r.${column} ELSE false END
+    ) pairs GROUP BY id, rid HAVING sum(side) <> 0
+) unmatched;
+----
+differences
+0
+
+query
+SELECT count(*) AS differences
+FROM lhs l LEFT JOIN lhs r ON l.id = r.id AND r.k <> 3
+WHERE r.${column} IS DISTINCT FROM CASE WHEN l.k <> 3 THEN l.${column} END;
+----
+differences
+0
+
+endloop

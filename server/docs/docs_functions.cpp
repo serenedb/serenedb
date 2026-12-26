@@ -502,7 +502,7 @@ std::optional<std::string> PathPrefix(const duckdb::LogicalGet& get,
 
 template<typename Match>
 auto Find(Match match, const duckdb::LogicalGet& get,
-          const std::vector<std::unique_ptr<duckdb::Expression>>& filters)
+          std::span<const std::unique_ptr<duckdb::Expression>> filters)
   -> decltype(match(get, *filters.front())) {
   for (const auto& filter : filters) {
     if (auto value = match(get, *filter)) {

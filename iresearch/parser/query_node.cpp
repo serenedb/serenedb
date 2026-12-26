@@ -68,7 +68,7 @@ std::string CommonTableExpressionMap::ToString() const {
 }
 
 std::string QueryNode::SelectListToString(
-  const std::vector<std::unique_ptr<ParsedExpression>>& select_list) {
+  std::span<const std::unique_ptr<ParsedExpression>> select_list) {
   return absl::StrJoin(
     select_list, ", ",
     [](std::string* out, const std::unique_ptr<ParsedExpression>& expression) {

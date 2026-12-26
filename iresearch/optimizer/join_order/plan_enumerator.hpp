@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
@@ -46,8 +47,7 @@ class PlanEnumerator {
  private:
   std::unique_ptr<DPJoinNode> CreateJoinTree(
     JoinRelationSet& set,
-    const std::vector<std::reference_wrapper<NeighborInfo>>&
-      possible_connections,
+    std::span<const std::reference_wrapper<NeighborInfo>> possible_connections,
     DPJoinNode& left, DPJoinNode& right);
 
   //! Emit a pair as a potential join candidate. Returns the best plan found for
@@ -56,12 +56,11 @@ class PlanEnumerator {
   //! join's semantic input sides.
   optional_ptr<DPJoinNode> EmitPair(
     JoinRelationSet& left, JoinRelationSet& right,
-    const std::vector<std::reference_wrapper<NeighborInfo>>& info);
+    std::span<const std::reference_wrapper<NeighborInfo>> info);
   //! Tries to emit a potential join candidate pair. Returns false if too many
   //! pairs have already been emitted, cancelling the dynamic programming step.
-  bool TryEmitPair(
-    JoinRelationSet& left, JoinRelationSet& right,
-    const std::vector<std::reference_wrapper<NeighborInfo>>& info);
+  bool TryEmitPair(JoinRelationSet& left, JoinRelationSet& right,
+                   std::span<const std::reference_wrapper<NeighborInfo>> info);
   const std::vector<std::reference_wrapper<NeighborInfo>>& GetConnections(
     JoinRelationSet& left, JoinRelationSet& right);
   const std::vector<std::reference_wrapper<JoinRelationSet>>&

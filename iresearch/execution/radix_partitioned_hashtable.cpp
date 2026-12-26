@@ -638,7 +638,7 @@ idx_t RadixHTConfig::SinkCapacity() const {
 }
 
 struct GroupAdmission {
-  explicit GroupAdmission(const std::vector<LogicalType>& group_types) {
+  explicit GroupAdmission(std::span<const LogicalType> group_types) {
     missing_groups.InitializeEmpty(group_types);
   }
 

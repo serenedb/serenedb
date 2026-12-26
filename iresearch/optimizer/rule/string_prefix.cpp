@@ -92,8 +92,8 @@ InstrPrefixRule::InstrPrefixRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> StringPrefixRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   const auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
   const auto& constant = downCast<BoundConstantExpression>(bindings[4].get());
@@ -205,8 +205,8 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
 
 std::unique_ptr<Expression> InstrPrefixRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& func = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& needle = downCast<BoundConstantExpression>(bindings[3].get());
   auto& position = downCast<BoundConstantExpression>(bindings[4].get());

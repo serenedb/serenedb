@@ -50,8 +50,8 @@ std::unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(
 }
 
 std::vector<ProjectionIndex> LateMaterializationHelper::GetOrInsertRowIds(
-  LogicalGet& get, const std::vector<column_t>& row_id_column_ids,
-  const std::vector<TableColumn>& row_id_columns) {
+  LogicalGet& get, std::span<const column_t> row_id_column_ids,
+  std::span<const TableColumn> row_id_columns) {
   auto& column_ids = get.GetMutableColumnIds();
 
   std::vector<ProjectionIndex> result;

@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -22,13 +24,13 @@ namespace duckdb {
 
 // Optionally push a PROJECTION operator
 std::unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(
-  const std::vector<LogicalType>& source_types,
-  const std::vector<LogicalType>& target_types,
+  std::span<const LogicalType> source_types,
+  std::span<const LogicalType> target_types,
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op);
   D_ASSERT(source_types.size() == target_types.size());
   auto node = op.get();
-  if (source_types == target_types) {
+  if (absl::c_equal(source_types, target_types)) {
     bool has_cast = false;
     if (node->type == LogicalOperatorType::LOGICAL_PROJECTION) {
       for (auto& expression : node->expressions) {
@@ -56,9 +58,6 @@ std::unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(
     }
     return op;
   } else {
-    if (source_types == target_types) {
-      return op;
-    }
     // found a non-projection operator
     // push a new projection containing the casts
 

@@ -267,7 +267,7 @@ void TextListColumn::WriteLists(const TextColumn& column, idx_t begin,
   }
 }
 
-void TextRows::Measure(const std::vector<TextColumn>& columns, idx_t begin_p,
+void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
                        idx_t count_p, const TextRowShape& shape) {
   begin = begin_p;
   count = count_p;
@@ -369,7 +369,7 @@ void WriteFieldLengths(char** cursors, idx_t rows, const uint32_t* sizes,
 
 }  // namespace
 
-idx_t TextRows::Write(const std::vector<TextColumn>& columns,
+idx_t TextRows::Write(std::span<const TextColumn> columns,
                       const TextRowShape& shape, idx_t first, idx_t last,
                       char* base) {
   const idx_t rows = last - first;
@@ -383,7 +383,7 @@ idx_t TextRows::Write(const std::vector<TextColumn>& columns,
   return NumericCast<idx_t>(out - base);
 }
 
-void TextRows::WriteAt(const std::vector<TextColumn>& columns,
+void TextRows::WriteAt(std::span<const TextColumn> columns,
                        const TextRowShape& shape, idx_t first, idx_t last,
                        char** row_cursors) {
   const idx_t rows = last - first;
@@ -394,7 +394,7 @@ void TextRows::WriteAt(const std::vector<TextColumn>& columns,
   }
 }
 
-void TextRows::WriteRows(const std::vector<TextColumn>& columns,
+void TextRows::WriteRows(std::span<const TextColumn> columns,
                          const TextRowShape& shape, idx_t first, idx_t rows) {
   if (!null_rows.empty()) {
     for (idx_t i = 0; i < rows; i++) {

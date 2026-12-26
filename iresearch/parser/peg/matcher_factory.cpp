@@ -45,7 +45,7 @@ string_t MatcherFactory::MatcherConstructionState::TakeNext() {
 
 Matcher& MatcherFactory::CreateMatcher(
   const PEGExpression& expression, const string_map_t<idx_t>& parameter_map,
-  std::vector<std::reference_wrapper<Matcher>>& parameters) {
+  std::span<const std::reference_wrapper<Matcher>> parameters) {
   switch (expression.type) {
     case PEGExpression::Type::LITERAL:
       return Keyword(expression.text.AsView());
@@ -121,7 +121,7 @@ optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(
 
 Matcher& MatcherFactory::CreateMatcher(
   string_t rule_name,
-  std::vector<std::reference_wrapper<Matcher>>& parameters) {
+  std::span<const std::reference_wrapper<Matcher>> parameters) {
   bool is_function_call = !parameters.empty();
   auto matcher_entry = matchers.find(rule_name);
   if (!is_function_call) {

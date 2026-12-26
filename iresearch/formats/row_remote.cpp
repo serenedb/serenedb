@@ -57,8 +57,7 @@ void ReadFileAt(FileHandle& handle, const FileRead& read,
 }
 
 void ScheduleFileReads(TaskExecutor& executor, FileHandle& handle,
-                       const std::vector<FileRead>& reads,
-                       QueryContext context) {
+                       std::span<const FileRead> reads, QueryContext context) {
   for (const auto& read : reads) {
     executor.ScheduleTask(
       std::make_unique<FileReadTask>(executor, handle, read, context));
@@ -66,8 +65,7 @@ void ScheduleFileReads(TaskExecutor& executor, FileHandle& handle,
 }
 
 void ReadConcurrently(TaskScheduler& scheduler, FileHandle& handle,
-                      const std::vector<FileRead>& reads,
-                      QueryContext context) {
+                      std::span<const FileRead> reads, QueryContext context) {
   TaskExecutor executor(scheduler, TaskScheduler::CurrentAccount(),
                         TaskSchedulerType::ASYNC);
   ScheduleFileReads(executor, handle, reads, context);

@@ -47,7 +47,7 @@ std::string RoleSpec::ToString() const {
            : SQLIdentifier::ToString(text);
 }
 
-std::string RoleSpec::ToString(const std::vector<RoleSpec>& roles) {
+std::string RoleSpec::ToString(std::span<const RoleSpec> roles) {
   return absl::StrJoin(roles, ", ", [](std::string* out, const RoleSpec& role) {
     out->append(role.ToString());
   });

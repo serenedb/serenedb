@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/base_expression.hpp"
@@ -96,8 +98,8 @@ class Expression : public BaseExpression {
   }
   static bool Equals(const std::unique_ptr<Expression>& left,
                      const std::unique_ptr<Expression>& right);
-  static bool ListEquals(const std::vector<std::unique_ptr<Expression>>& left,
-                         const std::vector<std::unique_ptr<Expression>>& right);
+  static bool ListEquals(std::span<const std::unique_ptr<Expression>> left,
+                         std::span<const std::unique_ptr<Expression>> right);
   //! Create a copy of this expression
   virtual std::unique_ptr<Expression> Copy() const = 0;
 

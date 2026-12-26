@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/sorting/sort_projection_column.hpp"
 #include "iresearch/execution/physical_operator_states.hpp"
@@ -51,9 +53,8 @@ class Sort {
   friend class SortedRunMergerGlobalState;
 
  public:
-  Sort(ClientContext& client_context,
-       const std::vector<BoundOrderByNode>& orders,
-       const std::vector<LogicalType>& input_types,
+  Sort(ClientContext& client_context, std::span<const BoundOrderByNode> orders,
+       std::span<const LogicalType> input_types,
        std::vector<idx_t> projection_map, bool is_index_sort = false);
 
  public:

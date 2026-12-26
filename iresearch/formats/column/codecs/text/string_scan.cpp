@@ -98,7 +98,8 @@ EntryRanges Normalize(EntryRanges ranges) {
   return ranges;
 }
 
-EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
+EntryRanges Intersect(std::span<const EntryRange> a,
+                      std::span<const EntryRange> b) {
   EntryRanges out;
   size_t i = 0;
   size_t j = 0;

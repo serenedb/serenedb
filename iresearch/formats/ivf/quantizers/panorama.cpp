@@ -224,9 +224,9 @@ template<VectorMetric M>
 size_t PanoramaFilter(const PanoramaLayout& p, const uint8_t* codes,
                       const float* cums, const float* query,
                       const float* query_cums, size_t len,
-                      std::vector<uint32_t>& active,
-                      std::vector<uint8_t>& byteset, std::vector<float>& exact,
-                      std::vector<float>& dots, float threshold) {
+                      std::span<uint32_t> active, std::span<uint8_t> byteset,
+                      std::span<float> exact, std::span<float> dots,
+                      float threshold) {
   const size_t count = std::min(len, p.batch_size);
   const float* level_cums = cums + p.batch_size;
   const float q_norm = query_cums[0] * query_cums[0];

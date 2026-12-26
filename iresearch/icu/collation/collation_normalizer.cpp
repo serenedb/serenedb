@@ -123,7 +123,7 @@ static const uint32_t* GetDecomposition(uint32_t codepoint, uint32_t& length) {
   return nullptr;
 }
 
-bool Normalizer::IsFCD(const std::vector<uint32_t>& text) {
+bool Normalizer::IsFCD(std::span<const uint32_t> text) {
   uint8_t previous_trailing = 0;
   for (auto codepoint : text) {
     auto fcd = GetFCD(codepoint);

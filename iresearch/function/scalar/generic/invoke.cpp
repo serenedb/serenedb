@@ -276,7 +276,7 @@ struct LambdaInvokeState final : public FunctionLocalState {
   InvokeArguments arguments;
 
   LambdaInvokeState(std::unique_ptr<ExpressionExecutor> executor_p,
-                    const std::vector<LogicalType>& input_types,
+                    std::span<const LogicalType> input_types,
                     const idx_t parameter_count, ExpressionState& state,
                     const BoundFunctionExpression& expr)
     : executor(std::move(executor_p)), arguments(state, expr, parameter_count) {
@@ -348,7 +348,7 @@ std::unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput& input) {
 }
 
 LogicalType LambdaInvokeBindParameters(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   // The first parameter is always the lambda

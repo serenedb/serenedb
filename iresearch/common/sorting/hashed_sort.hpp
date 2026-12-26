@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort_strategy.hpp"
 
 namespace duckdb {
@@ -24,17 +26,17 @@ class HashedSort : public SortStrategy {
 
   static void GenerateOrderings(
     Orders& partitions, Orders& orders,
-    const std::vector<std::unique_ptr<Expression>>& partition_bys,
-    const Orders& order_bys,
-    const std::vector<std::unique_ptr<BaseStatistics>>& partitions_stats);
+    std::span<const std::unique_ptr<Expression>> partition_bys,
+    std::span<const BoundOrderByNode> order_bys,
+    std::span<const std::unique_ptr<BaseStatistics>> partitions_stats);
 
-  HashedSort(
-    ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& partition_bys,
-    const std::vector<BoundOrderByNode>& order_bys, const Types& payload_types,
-    const std::vector<std::unique_ptr<BaseStatistics>>& partitions_stats,
-    idx_t estimated_cardinality, bool require_payload = false,
-    bool group_partitions = false);
+  HashedSort(ClientContext& context,
+             std::span<const std::unique_ptr<Expression>> partition_bys,
+             std::span<const BoundOrderByNode> order_bys,
+             const Types& payload_types,
+             std::span<const std::unique_ptr<BaseStatistics>> partitions_stats,
+             idx_t estimated_cardinality, bool require_payload = false,
+             bool group_partitions = false);
 
  public:
   //===--------------------------------------------------------------------===//

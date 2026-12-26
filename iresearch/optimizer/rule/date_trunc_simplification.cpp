@@ -54,8 +54,8 @@ DateTruncSimplificationRule::DateTruncSimplificationRule(
 
 std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto comparison_type = expr.GetExpressionType();
   auto& left = BoundComparisonExpression::LeftMutable(expr);

@@ -135,8 +135,8 @@ void BindingReplacementGraph::AddTo(ColumnBindingReplacer& replacer) const {
 ColumnBindingReplacer::ColumnBindingReplacer() {}
 
 void ColumnBindingReplacer::AddReplacements(
-  const std::vector<ColumnBinding>& old_bindings,
-  const std::vector<ColumnBinding>& new_bindings) {
+  std::span<const ColumnBinding> old_bindings,
+  std::span<const ColumnBinding> new_bindings) {
   if (old_bindings.size() != new_bindings.size()) {
     throw InternalException(
       "Column binding replacement lists must have the same size");
@@ -305,8 +305,8 @@ std::unique_ptr<Expression> CorrelatedColumnBindingReplacer::VisitReplace(
 
 void ColumnBindingRewrite::RemapProjectionMapStrict(
   std::vector<ProjectionIndex>& projection_map,
-  const std::vector<ColumnBinding>& original_child_bindings,
-  const std::vector<ColumnBinding>& child_bindings_before,
+  std::span<const ColumnBinding> original_child_bindings,
+  std::span<const ColumnBinding> child_bindings_before,
   const std::vector<ColumnBinding>& child_bindings_after) {
   std::vector<ColumnBinding> selected_bindings;
   column_binding_map_t<ColumnBinding> selected_origins;
@@ -466,8 +466,8 @@ static std::vector<ReplacementBinding> ScopeToOutput(
 }
 
 void ColumnBindingRewrite::ValidateOutput(
-  const std::vector<ColumnBinding>& old_output,
-  const std::vector<ColumnBinding>& new_output,
+  std::span<const ColumnBinding> old_output,
+  std::span<const ColumnBinding> new_output,
   const BindingReplacementGraph& replacements) {
   column_binding_set_t new_bindings(new_output.begin(), new_output.end());
   OutputBindingResolver resolver(new_bindings, replacements);
@@ -585,7 +585,7 @@ namespace {
 
 class ReplacedBindingVerifier : public LogicalOperatorVisitor {
  public:
-  ReplacedBindingVerifier(const std::vector<ReplacementBinding>& replacements,
+  ReplacedBindingVerifier(std::span<const ReplacementBinding> replacements,
                           LogicalOperator& replaced_subtree_p)
     : replaced_subtree(replaced_subtree_p) {
     for (auto& replacement : replacements) {

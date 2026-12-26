@@ -75,7 +75,7 @@ static idx_t TemplatedMatch(Vector&, const TupleDataVectorFormat& lhs_format,
                             SelectionVector& sel, const idx_t count,
                             const TupleDataLayout& rhs_layout,
                             Vector& rhs_row_locations, const idx_t col_idx,
-                            const std::vector<MatchFunction>&,
+                            std::span<const MatchFunction>,
                             SelectionVector* no_match_sel,
                             idx_t& no_match_count) {
   if (lhs_format.unified.validity.CannotHaveNull()) {
@@ -102,12 +102,14 @@ static idx_t TemplatedMatch(Vector&, const TupleDataVectorFormat& lhs_format,
 }
 
 template<bool NO_MATCH_SEL, typename OP>
-static idx_t StructMatchEquality(
-  Vector& lhs_vector, const TupleDataVectorFormat& lhs_format,
-  SelectionVector& sel, const idx_t count, const TupleDataLayout& rhs_layout,
-  Vector& rhs_row_locations, const idx_t col_idx,
-  const std::vector<MatchFunction>& child_functions,
-  SelectionVector* no_match_sel, idx_t& no_match_count) {
+static idx_t StructMatchEquality(Vector& lhs_vector,
+                                 const TupleDataVectorFormat& lhs_format,
+                                 SelectionVector& sel, const idx_t count,
+                                 const TupleDataLayout& rhs_layout,
+                                 Vector& rhs_row_locations, const idx_t col_idx,
+                                 std::span<const MatchFunction> child_functions,
+                                 SelectionVector* no_match_sel,
+                                 idx_t& no_match_count) {
   using COMPARISON_OP = ComparisonOperationWrapper<OP>;
 
   // LHS
@@ -263,7 +265,7 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
                                 SelectionVector& sel, const idx_t count,
                                 const TupleDataLayout& rhs_layout,
                                 Vector& rhs_row_locations, const idx_t col_idx,
-                                const std::vector<MatchFunction>&,
+                                std::span<const MatchFunction>,
                                 SelectionVector* no_match_sel,
                                 idx_t& no_match_count) {
   const auto& type = rhs_layout.GetTypes()[col_idx];
@@ -293,7 +295,7 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
 
 void RowMatcher::Initialize(const bool no_match_sel,
                             const TupleDataLayout& layout,
-                            const Predicates& predicates,
+                            std::span<const ExpressionType> predicates,
                             std::vector<column_t> columns_p) {
   if (columns_p.empty()) {
     // Assume all columns
@@ -324,7 +326,7 @@ void RowMatcher::Initialize(const bool no_match_sel,
 }
 
 idx_t RowMatcher::Match(DataChunk& lhs,
-                        const std::vector<TupleDataVectorFormat>& lhs_formats,
+                        std::span<const TupleDataVectorFormat> lhs_formats,
                         SelectionVector& sel, idx_t count,
                         Vector& rhs_row_locations,
                         SelectionVector* no_match_sel, idx_t& no_match_count) {

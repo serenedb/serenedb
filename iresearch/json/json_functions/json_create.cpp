@@ -892,7 +892,7 @@ static void WriteMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
 
 struct JSONMemberColumns {
   JSONMemberColumns(const JSONEncodeContext& ctx,
-                    const std::vector<JSONMember>& members, idx_t count)
+                    std::span<const JSONMember> members, idx_t count)
     : data(members.size()),
       values(members.size()),
       child_data(members.size()),
@@ -963,7 +963,7 @@ struct JSONMemberColumns {
 };
 
 static JSONTexts AssembleMembers(JSONEncodeContext& ctx,
-                                 const std::vector<JSONMember>& members,
+                                 std::span<const JSONMember> members,
                                  idx_t count, char open, char close,
                                  optional_ptr<const UnifiedVectorFormat> parent,
                                  ArenaAllocator& text_arena) {
@@ -1556,8 +1556,8 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
 
 //! Look up a column that the user named in a COPY option
 static optional_idx FindGeoJSONColumn(
-  const child_list_t<LogicalType>& child_types, const std::string& name,
-  const char* option_name) {
+  std::span<const std::pair<Identifier, LogicalType>> child_types,
+  const std::string& name, const char* option_name) {
   const auto found = FindListed(
     child_types, name,
     [](const auto& child) -> std::string_view { return child.first; });

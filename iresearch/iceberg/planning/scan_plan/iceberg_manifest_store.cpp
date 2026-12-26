@@ -280,7 +280,7 @@ void IcebergManifestStore::StartDataManifestScan(
 }
 
 void IcebergManifestStore::ReadDeleteManifests(
-  const std::vector<idx_t>& manifest_indexes, idx_t filter_count) {
+  std::span<const idx_t> manifest_indexes, idx_t filter_count) {
   std::shared_ptr<IcebergDeleteManifestLoadState> new_load;
   std::vector<std::shared_ptr<IcebergDeleteManifestLoadState>> required_loads;
   idx_t committed_manifest_count;
@@ -397,7 +397,7 @@ void IcebergManifestStore::ReadDeleteManifests(
 }
 
 std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(
-  const std::vector<idx_t>& manifest_indexes) {
+  std::span<const idx_t> manifest_indexes) {
   std::vector<IcebergDeleteFileReference> result;
   auto committed_manifest_count = committed_delete_manifests.size();
   auto total_manifest_count =

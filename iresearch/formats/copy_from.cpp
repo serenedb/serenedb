@@ -31,7 +31,7 @@ namespace {
 
 std::vector<std::unique_ptr<Expression>> BindDefaults(
   ClientContext& context, const CopyFromFunctionBindInput& input,
-  const std::vector<Identifier>& names) {
+  std::span<const Identifier> names) {
   const auto columns = sdb::connector::ColumnsOf(context, input.relation);
   irs::containers::FlatHashMap<std::string_view, uint32_t> positions;
   positions.reserve(columns.size());

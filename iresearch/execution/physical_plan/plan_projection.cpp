@@ -20,7 +20,7 @@
 namespace duckdb {
 
 static bool TryProjectColumns(PhysicalOperator& plan,
-                              const std::vector<idx_t>& columns) {
+                              std::span<const idx_t> columns) {
   switch (plan.type) {
     case PhysicalOperatorType::TABLE_SCAN: {
       auto& scan = downCast<PhysicalTableScan>(plan);

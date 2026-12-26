@@ -484,7 +484,7 @@ bool TypeIsNumeric(PhysicalType type) {
 }
 
 static std::string TypeModifierListToString(
-  const std::vector<LogicalTypeModifier>& mod_list) {
+  std::span<const LogicalTypeModifier> mod_list) {
   if (mod_list.empty()) {
     return {};
   }
@@ -1767,7 +1767,8 @@ bool StructType::IsUnnamed(const LogicalType& type) {
   return type.id() == LogicalTypeId::TUPLE;
 }
 
-bool StructType::AllUnnamed(const child_list_t<LogicalType>& children) {
+bool StructType::AllUnnamed(
+  std::span<const std::pair<Identifier, LogicalType>> children) {
   if (children.empty()) {
     return false;
   }

@@ -305,8 +305,8 @@ static bool SameSourceFilter(const TableFilter& left,
 
 static bool IsDomainCorrelationFilter(
   const TableFilter& filter, const TableColumnOrigin& subject,
-  LogicalOperator& producer, const std::vector<TableColumnOrigin>& core_keys,
-  const std::vector<TableColumnOrigin>& domain_keys) {
+  LogicalOperator& producer, std::span<const TableColumnOrigin> core_keys,
+  std::span<const TableColumnOrigin> domain_keys) {
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
     return false;
   }
@@ -353,10 +353,11 @@ static bool IsDomainCorrelationFilter(
   return false;
 }
 
-static bool SourceFiltersMatch(
-  const RelationGraph& core, const RelationGraph& producer,
-  LogicalOperator& producer_op, const std::vector<TableColumnOrigin>& core_keys,
-  const std::vector<TableColumnOrigin>& domain_keys) {
+static bool SourceFiltersMatch(const RelationGraph& core,
+                               const RelationGraph& producer,
+                               LogicalOperator& producer_op,
+                               std::span<const TableColumnOrigin> core_keys,
+                               std::span<const TableColumnOrigin> domain_keys) {
   for (auto& core_source_ref : core.sources) {
     auto& core_source = core_source_ref.get();
     auto table = core_source.GetTable();
@@ -408,7 +409,7 @@ static optional_idx FindProducerOutput(LogicalOperator& producer,
 static std::unique_ptr<Expression> RewriteToCTE(
   const Expression& expression, LogicalOperator& scope,
   LogicalOperator& producer, LogicalCTERef& cte_ref,
-  const std::vector<std::pair<TableColumnOrigin, TableColumnOrigin>>& key_map,
+  std::span<const std::pair<TableColumnOrigin, TableColumnOrigin>> key_map,
   bool& success) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF ||
       expression.GetExpressionClass() == ExpressionClass::BOUND_REF) {

@@ -441,8 +441,7 @@ idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
 idx_t PartitionedTupleData::PartitionCount() const { return partitions.size(); }
 
 void PartitionedTupleData::GetSizesAndCounts(
-  std::vector<idx_t>& partition_sizes,
-  std::vector<idx_t>& partition_counts) const {
+  std::span<idx_t> partition_sizes, std::span<idx_t> partition_counts) const {
   D_ASSERT(partition_sizes.size() == PartitionCount());
   D_ASSERT(partition_sizes.size() == partition_counts.size());
   for (idx_t i = 0; i < PartitionCount(); i++) {

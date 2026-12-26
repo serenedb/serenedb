@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/tree_delete.hpp"
@@ -102,8 +103,8 @@ class ParsedExpression : public BaseExpression {
   static bool Equals(const std::unique_ptr<ParsedExpression>& left,
                      const std::unique_ptr<ParsedExpression>& right);
   static bool ListEquals(
-    const std::vector<std::unique_ptr<ParsedExpression>>& left,
-    const std::vector<std::unique_ptr<ParsedExpression>>& right);
+    std::span<const std::unique_ptr<ParsedExpression>> left,
+    std::span<const std::unique_ptr<ParsedExpression>> right);
   static bool NamedListEquals(
     const std::vector<std::unique_ptr<ParsedExpression>>& left,
     const std::vector<std::unique_ptr<ParsedExpression>>& right);

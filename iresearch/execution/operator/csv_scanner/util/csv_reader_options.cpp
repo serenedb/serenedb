@@ -29,8 +29,8 @@
 namespace duckdb {
 namespace {
 
-void VerifyTypeListsMatch(const std::vector<LogicalType>& columns_types,
-                          const std::vector<LogicalType>& override_types) {
+void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
+                          std::span<const LogicalType> override_types) {
   if (columns_types.size() != override_types.size()) {
     throw BinderException(
       "read_csv: the 'columns' option specifies %d column(s), but "
@@ -113,14 +113,16 @@ void CSVReaderOptions::SetDateFormat(LogicalTypeId type,
 
 void CSVReaderOptions::SetReadOption(
   const Identifier& loption, const Value& value,
-  const std::vector<Identifier>& expected_names) {
-  ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(true), loption, {value}),
+  std::span<const Identifier> expected_names) {
+  ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(true), loption,
+                              std::span(&value, 1)),
               loption, expected_names, false);
 }
 
-void CSVReaderOptions::ApplyOption(
-  const CsvOptionValue& option, const Identifier& key,
-  const std::vector<Identifier>& expected_names, bool write) {
+void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
+                                   const Identifier& key,
+                                   std::span<const Identifier> expected_names,
+                                   bool write) {
   auto& state = dialect_options.state_machine_options;
   switch (option.id) {
     case CopyOptionId::DELIMITER:

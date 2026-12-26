@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <span>
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/common.hpp"
@@ -67,15 +68,15 @@ class LogicalOperator {
   virtual std::vector<ColumnBinding> GetColumnBindings();
   virtual TableIndex GetRootIndex();
   static std::string ColumnBindingsToString(
-    const std::vector<ColumnBinding>& bindings);
+    std::span<const ColumnBinding> bindings);
   static std::vector<ColumnBinding> GenerateColumnBindings(TableIndex table_idx,
                                                            idx_t column_count);
   static std::vector<LogicalType> MapTypes(
     const std::vector<LogicalType>& types,
-    const std::vector<ProjectionIndex>& projection_map);
+    std::span<const ProjectionIndex> projection_map);
   static std::vector<ColumnBinding> MapBindings(
     const std::vector<ColumnBinding>& types,
-    const std::vector<ProjectionIndex>& projection_map);
+    std::span<const ProjectionIndex> projection_map);
 
   //! Resolve the types of the logical operator and its children
   void ResolveOperatorTypes();

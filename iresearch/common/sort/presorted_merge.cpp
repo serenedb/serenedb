@@ -81,8 +81,8 @@ void Append(std::vector<PresortedRun>& runs, idx_t input, idx_t begin,
 }  // namespace
 
 PresortedKeyEncoder::PresortedKeyEncoder(
-  const std::vector<LogicalType>& types,
-  const std::vector<OrderModifiers>& modifiers_p)
+  std::span<const LogicalType> types,
+  std::span<const OrderModifiers> modifiers_p)
   : modifiers(modifiers_p) {
   chunk.Initialize(Allocator::DefaultAllocator(), types);
   InitializeKeys(row_key, 1);
@@ -104,8 +104,7 @@ string_t PresortedKeyEncoder::Encode(PresortedMergeReader& reader, idx_t row) {
 PresortedMergeState::PresortedMergeState(
   std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
   std::span<const idx_t> begins, std::span<const idx_t> ends,
-  const std::vector<LogicalType>& types,
-  const std::vector<OrderModifiers>& modifiers)
+  std::span<const LogicalType> types, std::span<const OrderModifiers> modifiers)
   : cursors(NonEmptyInputs(begins, ends)),
     encoder(types, modifiers),
     done(cursors.empty()) {

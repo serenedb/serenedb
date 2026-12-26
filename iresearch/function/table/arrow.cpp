@@ -95,8 +95,8 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
 }
 
 std::unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(
-  const ArrowScanFunctionData& function,
-  const std::vector<column_t>& column_ids, TableFilterSet* filters) {
+  const ArrowScanFunctionData& function, std::span<const column_t> column_ids,
+  TableFilterSet* filters) {
   //! Generate Projection Pushdown Vector
   ArrowStreamParameters parameters;
   D_ASSERT(!column_ids.empty());

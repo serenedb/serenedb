@@ -34,8 +34,8 @@
 namespace duckdb {
 
 Sort::Sort(ClientContext& client_context_p,
-           const std::vector<BoundOrderByNode>& orders,
-           const std::vector<LogicalType>& input_types,
+           std::span<const BoundOrderByNode> orders,
+           std::span<const LogicalType> input_types,
            std::vector<idx_t> projection_map, bool is_index_sort_p)
   : client_context(client_context_p),
     key_layout(std::make_shared<TupleDataLayout>()),

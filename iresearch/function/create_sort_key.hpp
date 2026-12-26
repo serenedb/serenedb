@@ -15,6 +15,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_replace.h>
 
+#include <span>
+
 #include "iresearch/function/function_set.hpp"
 
 namespace duckdb {
@@ -57,10 +59,10 @@ struct OrderModifiers {
 
 struct CreateSortKeyHelpers {
   static void CreateSortKey(DataChunk& input,
-                            const std::vector<OrderModifiers>& modifiers,
+                            std::span<const OrderModifiers> modifiers,
                             Vector& result);
   static void CreateSortKey(DataChunk& input,
-                            const std::vector<OrderModifiers>& modifiers,
+                            std::span<const OrderModifiers> modifiers,
                             data_ptr_t* targets, std::vector<idx_t>& offsets);
   static idx_t CreateSortKey(const LogicalType& type, const_data_ptr_t value,
                              OrderModifiers modifiers, data_ptr_t result);
@@ -74,7 +76,7 @@ struct CreateSortKeyHelpers {
                              idx_t result_idx, OrderModifiers modifiers);
   static void DecodeSortKey(string_t sort_key, DataChunk& result,
                             idx_t result_idx,
-                            const std::vector<OrderModifiers>& modifiers);
+                            std::span<const OrderModifiers> modifiers);
   static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
                                         const OrderModifiers& modifiers);
   static void CreateSortKeyWithValidity(const Vector& input, Vector& result,

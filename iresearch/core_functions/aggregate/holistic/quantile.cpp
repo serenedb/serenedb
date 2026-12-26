@@ -98,7 +98,7 @@ QuantileBindData::QuantileBindData(const Value& quantile_p)
     order(1, 0),
     desc(QuantileDescending(quantile_p)) {}
 
-QuantileBindData::QuantileBindData(const std::vector<Value>& quantiles_p) {
+QuantileBindData::QuantileBindData(std::span<const Value> quantiles_p) {
   std::vector<Value> normalised;
   size_t pos = 0;
   size_t neg = 0;
@@ -278,18 +278,17 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[],
                                           idx_t input_count, Vector& states,
                                           idx_t count) {
   D_ASSERT(input_count >= 2);
-  static const std::vector<OrderModifiers> modifiers(
-    2, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+  const OrderModifiers modifier(OrderType::ASCENDING,
+                                OrderByNullType::NULLS_LAST);
   auto& value = inputs[0];
   auto& key = inputs[input_count - 1];
   DataChunk pair;
-  pair.InitializeEmpty(
-    std::vector<LogicalType>{key.GetType(), value.GetType()});
+  pair.InitializeEmpty({key.GetType(), value.GetType()});
   pair.data[0].Reference(key);
   pair.data[1].Reference(value);
   pair.SetChildCardinality(count);
   Vector sort_keys(LogicalType::BLOB);
-  CreateSortKeyHelpers::CreateSortKey(pair, modifiers, sort_keys);
+  CreateSortKeyHelpers::CreateSortKey(pair, {modifier, modifier}, sort_keys);
   UnifiedVectorFormat format;
   value.ToUnifiedFormat(format);
   auto& validity = FlatVector::ValidityMutable(sort_keys);
@@ -303,8 +302,7 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[],
 
 struct CollatedQuantileValues : FlattenedQuantileValues<string_t> {
   explicit CollatedQuantileValues(const LogicalType& key_type) {
-    key.Initialize(Allocator::DefaultAllocator(),
-                   std::vector<LogicalType>{key_type}, 1);
+    key.Initialize(Allocator::DefaultAllocator(), std::span(&key_type, 1), 1);
   }
 
   static std::unique_ptr<FunctionLocalState> Init(

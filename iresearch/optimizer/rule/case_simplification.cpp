@@ -26,8 +26,8 @@ CaseSimplificationRule::CaseSimplificationRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> CaseSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundCaseExpression>(bindings[0].get());
   for (idx_t i = 0; i < root.CaseChecksMutable().size(); i++) {
     auto& case_check = root.CaseChecksMutable()[i];

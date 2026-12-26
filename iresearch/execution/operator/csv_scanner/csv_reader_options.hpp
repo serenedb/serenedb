@@ -13,6 +13,7 @@
 
 #include <map>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -192,13 +193,13 @@ struct CSVReaderOptions {
   void SetRFC4180(bool rfc4180);
 
   void ApplyOption(const CsvOptionValue& option, const Identifier& key,
-                   const std::vector<Identifier>& expected_names, bool write);
+                   std::span<const Identifier> expected_names, bool write);
 
   //! loption - lowercase string
   //! set - argument(s) to the option
   //! expected_names - names expected if the option is "columns"
   void SetReadOption(const Identifier& loption, const Value& value,
-                     const std::vector<Identifier>& expected_names);
+                     std::span<const Identifier> expected_names);
   void SetWriteOption(const Identifier& loption, const Value& value);
   void SetDateFormat(LogicalTypeId type, const std::string& format,
                      bool read_format);

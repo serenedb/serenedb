@@ -53,8 +53,8 @@ ArrowIpcBytes CopyBytes(Allocator& allocator, const std::string& bytes) {
 
 }  // namespace
 
-ArrowSchemaWrapper CreateArrowIpcSchema(const std::vector<LogicalType>& types,
-                                        const std::vector<Identifier>& names,
+ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
+                                        std::span<const Identifier> names,
                                         ClientProperties& options) {
   ArrowSchemaWrapper schema;
   ArrowConverter::ToArrowSchema(schema.get(), types,
@@ -118,7 +118,7 @@ void ColumnDataCollectionSerializer::SerializeSchema(const ArrowSchema* schema,
 }
 
 void ColumnDataCollectionSerializer::SerializeFooter(
-  ArrowSchemaWrapper schema, const std::vector<ArrowIpcBlock>& blocks) {
+  ArrowSchemaWrapper schema, std::span<const ArrowIpcBlock> blocks) {
   ClearBody();
   SetHeader(ArrowIpcEncoder::EncodeFooter(
     *schema.get(), blocks, compression.type != ArrowIpcCodec::NONE));

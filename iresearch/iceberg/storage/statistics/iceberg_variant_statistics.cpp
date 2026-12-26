@@ -37,7 +37,7 @@ namespace duckdb {
 //! person, typed_value, age, typed_value} starting at variant_field_start ->
 //! {"person", "age"}. An empty result denotes the root.
 static std::vector<std::string> ExtractVariantFieldNames(
-  const std::vector<std::string>& path, idx_t variant_field_start) {
+  std::span<const std::string> path, idx_t variant_field_start) {
   std::vector<std::string> field_names;
   if (variant_field_start < path.size()) {
     field_names.reserve((path.size() - variant_field_start) / 2);
@@ -56,9 +56,9 @@ static std::vector<std::string> ExtractVariantFieldNames(
 //! Walk the variant shredding type to resolve the leaf type of a shredded
 //! field. The shredding type nests a "typed_value" field at every layer; struct
 //! fields recurse by name and lists by "element".
-static LogicalType ExtractVariantType(
-  const LogicalType& variant_type, const std::vector<std::string>& field_names,
-  idx_t field_idx = 0) {
+static LogicalType ExtractVariantType(const LogicalType& variant_type,
+                                      std::span<const std::string> field_names,
+                                      idx_t field_idx = 0) {
   if (variant_type.id() != LogicalTypeId::STRUCT) {
     throw InvalidInputException(
       "Expected variant shredding type to be a struct, found %s",
@@ -108,7 +108,7 @@ static LogicalType ExtractVariantType(
 //! "$['person']['age']". Array "element" segments are omitted - per spec the
 //! path identifies the array field itself (e.g. "$['tags']") and bounds cover
 //! all values within the array.
-static std::string BuildJsonPath(const std::vector<std::string>& field_names) {
+static std::string BuildJsonPath(std::span<const std::string> field_names) {
   std::string result = "$";
   for (auto& field_name : field_names) {
     if (field_name == "element") {
@@ -160,9 +160,9 @@ static std::optional<std::string> SerializeBoundsVariant(ClientContext& context,
 // IcebergVariantBounds
 //===--------------------------------------------------------------------===//
 
-void IcebergVariantBounds::AddStatsEntry(
-  const std::vector<std::string>& full_path, idx_t variant_field_start,
-  const std::vector<Value>& col_stats) {
+void IcebergVariantBounds::AddStatsEntry(std::span<const std::string> full_path,
+                                         idx_t variant_field_start,
+                                         std::span<const Value> col_stats) {
   D_ASSERT(variant_field_start < full_path.size());
   auto& leaf = full_path.back();
 
@@ -389,7 +389,7 @@ struct BoundNode {
   }
 };
 
-void InsertPath(BoundNode& root, const std::vector<std::string>& segments,
+void InsertPath(BoundNode& root, std::span<const std::string> segments,
                 const Value& value) {
   BoundNode* node = &root;
   for (auto& segment : segments) {

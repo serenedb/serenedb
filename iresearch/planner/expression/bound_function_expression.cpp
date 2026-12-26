@@ -53,7 +53,7 @@ BoundFunctionExpression::BoundFunctionExpression(
 
 ExpressionType BoundFunctionExpression::GetFunctionExpressionType(
   const BoundScalarFunction& bound_function,
-  const std::vector<std::unique_ptr<Expression>>& arguments,
+  std::span<const std::unique_ptr<Expression>> arguments,
   optional_ptr<FunctionData> bind_info_p) {
   FunctionToStringInput input(bound_function, bind_info_p.get(), arguments);
   return bound_function.GetExpressionType(input);

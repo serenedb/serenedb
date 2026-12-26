@@ -85,8 +85,8 @@ EmptyNeedleRemovalRule::EmptyNeedleRemovalRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (root.Function().GetName() == "||") {
     if (!ConcatFlatteningRule::IsConcatOperator(root)) {
@@ -144,8 +144,8 @@ NoopReplaceRemovalRule::NoopReplaceRemovalRule(ExpressionRewriter& rewriter)
 
 std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   D_ASSERT(root.GetChildren().size() == 3);
   auto& needle_expr = bindings[2].get();

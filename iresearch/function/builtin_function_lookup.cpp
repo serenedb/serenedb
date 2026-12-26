@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
 #include <utility>
 
 #include "catalog/builtin.hpp"
@@ -72,21 +73,21 @@ const sdb::catalog::Object* BuiltinOf(const BoundTableFunction& function) {
 
 std::shared_ptr<const ScalarFunction> GetBuiltinScalarFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments) {
+  std::span<const LogicalType> arguments) {
   return Overloads<sdb::catalog::ScalarFunctionDefinition>(name)
     .GetFunctionByArguments(context, arguments);
 }
 
 std::shared_ptr<const AggregateFunction> GetBuiltinAggregateFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments) {
+  std::span<const LogicalType> arguments) {
   return Overloads<sdb::catalog::AggregateDefinition>(name)
     .GetFunctionByArguments(context, arguments);
 }
 
 std::shared_ptr<const AggregateFunction> TryGetBuiltinAggregateFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments) {
+  std::span<const LogicalType> arguments) {
   const auto& functions = Overloads<sdb::catalog::AggregateDefinition>(name);
   const auto cheapest = ChooseOverloads(functions, ArgumentTypesOf(arguments));
   return cheapest.size() == 1 ? functions.functions[cheapest.front()] : nullptr;
@@ -94,7 +95,7 @@ std::shared_ptr<const AggregateFunction> TryGetBuiltinAggregateFunction(
 
 std::shared_ptr<const WindowFunction> GetBuiltinWindowFunction(
   ClientContext& context, std::string_view name,
-  const std::vector<LogicalType>& arguments) {
+  std::span<const LogicalType> arguments) {
   return Overloads<sdb::catalog::WindowFunctionDefinition>(name)
     .GetFunctionByArguments(context, arguments);
 }

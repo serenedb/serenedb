@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
@@ -42,7 +43,7 @@ class AggregateStateSpilling {
   static void ExportStates(
     ClientContext& context, const TupleDataLayout& layout,
     const AggregateStateSpillPlan& plan, TupleDataCollection& source,
-    std::vector<std::unique_ptr<ColumnDataCollection>>& exported,
+    std::span<std::unique_ptr<ColumnDataCollection>> exported,
     idx_t exported_radix_bits, ArenaAllocator& allocator);
   //! Imports and combines one chunk of exported states at a time
   static void ImportStates(

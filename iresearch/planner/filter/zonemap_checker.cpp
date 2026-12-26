@@ -190,7 +190,7 @@ struct RangeCover<true> {
 template<typename T, bool COVER_RANGE>
 class InZonemapChecker final : public ZonemapChecker {
  public:
-  explicit InZonemapChecker(const std::vector<const Value*>& values) {
+  explicit InZonemapChecker(std::span<const Value* const> values) {
     constants.reserve(values.size());
     for (auto* value : values) {
       constants.push_back(value->GetValueUnsafe<T>());
@@ -292,7 +292,7 @@ class StringBetweenZonemapChecker final : public ZonemapChecker {
 
 class StringInZonemapChecker final : public ZonemapChecker {
  public:
-  explicit StringInZonemapChecker(const std::vector<const Value*>& values) {
+  explicit StringInZonemapChecker(std::span<const Value* const> values) {
     constants.reserve(values.size());
     for (auto* value : values) {
       constants.emplace_back(StringValue::Get(*value));
@@ -696,7 +696,7 @@ template<bool COVER_RANGE>
 struct MakeInChecker {
   template<typename T>
   static std::unique_ptr<ZonemapChecker> Make(
-    const std::vector<const Value*>& values) {
+    std::span<const Value* const> values) {
     return std::make_unique<InZonemapChecker<T, COVER_RANGE>>(values);
   }
 };

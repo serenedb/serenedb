@@ -25,7 +25,7 @@
 namespace duckdb {
 
 static bool HasVolatile(
-  const std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<const std::unique_ptr<Expression>> expressions) {
   return absl::c_any_of(expressions, [](const auto& expression) {
     return expression && expression->IsVolatile();
   });

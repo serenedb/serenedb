@@ -1,0 +1,74 @@
+control substitution on
+
+statement ok
+CREATE TABLE key_types AS
+SELECT
+    i AS id,
+    v % 2 = 0 AS c_boolean,
+    v::TINYINT AS c_tinyint,
+    v::SMALLINT AS c_smallint,
+    v::INTEGER AS c_integer,
+    v::BIGINT AS c_bigint,
+    v::HUGEINT AS c_hugeint,
+    v::UTINYINT AS c_utinyint,
+    v::USMALLINT AS c_usmallint,
+    v::UINTEGER AS c_uinteger,
+    v::UBIGINT AS c_ubigint,
+    v::UHUGEINT AS c_uhugeint,
+    v::FLOAT AS c_float,
+    v::DOUBLE AS c_double,
+    to_days(v::INTEGER) AS c_interval,
+    'a string longer than twelve bytes ' || v AS c_varchar
+FROM (SELECT i, CASE WHEN i % 7 <> 0 THEN i % 4 END AS v FROM range(20) t(i)) numbers;
+
+foreach column c_boolean c_tinyint c_smallint c_integer c_bigint c_hugeint c_utinyint c_usmallint c_uinteger c_ubigint c_uhugeint c_float c_double c_interval c_varchar
+
+query
+WITH RECURSIVE r(id, part, twin, v, n) USING KEY (id, part, twin) AS (
+    SELECT id, ${column}, ${column}, id, 0 FROM key_types
+    UNION
+    SELECT r.id, r.part, r.twin, max(c.v), max(r.n) + 1
+    FROM r JOIN recurring.r AS c ON c.part = r.part AND c.twin = r.twin
+    WHERE r.n < 2
+    GROUP BY r.id, r.part, r.twin
+)
+SELECT count(*) AS differences
+FROM r JOIN (SELECT id, max(id) OVER (PARTITION BY ${column}) AS last_id FROM key_types) parts USING (id)
+WHERE v <> CASE WHEN part IS NULL THEN id ELSE last_id END;
+----
+differences
+0
+
+query
+WITH RECURSIVE r(id, part, v, n) USING KEY (id, part) AS (
+    SELECT id, ${column}, id, 0 FROM key_types
+    UNION
+    SELECT r.id, r.part, max(c.v), max(r.n) + 1
+    FROM r JOIN recurring.r AS c ON c.part IS NOT DISTINCT FROM r.part
+    WHERE r.n < 2
+    GROUP BY r.id, r.part
+)
+SELECT count(*) AS differences
+FROM r JOIN (SELECT id, max(id) OVER (PARTITION BY ${column}) AS last_id FROM key_types) parts USING (id)
+WHERE v <> last_id;
+----
+differences
+0
+
+endloop
+
+query
+WITH RECURSIVE r(id, part, twin, v, n) USING KEY (id, part, twin) AS (
+    SELECT id, c_boolean, c_integer, id, 0 FROM key_types
+    UNION
+    SELECT r.id, r.part, r.twin, max(c.v), max(r.n) + 1
+    FROM r JOIN recurring.r AS c ON c.part = r.part AND c.twin = r.twin
+    WHERE r.n < 2
+    GROUP BY r.id, r.part, r.twin
+)
+SELECT count(*) AS differences
+FROM r JOIN (SELECT id, max(id) OVER (PARTITION BY c_integer) AS last_id FROM key_types) parts USING (id)
+WHERE v <> CASE WHEN part IS NULL THEN id ELSE last_id END;
+----
+differences
+0

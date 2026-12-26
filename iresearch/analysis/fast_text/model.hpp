@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -178,7 +179,7 @@ class Model final : public duckdb::ObjectCacheEntry {
   void AddWordNgrams(Scratch& scratch) const;
   void Average(const int32_t* ids, size_t count, float* out) const noexcept;
   float Sigmoid(float x) const noexcept;
-  void FindKBest(int32_t k, float threshold, const std::vector<float>& output,
+  void FindKBest(int32_t k, float threshold, std::span<const float> output,
                  std::vector<std::pair<float, int32_t>>& heap) const;
   void Dfs(int32_t k, float threshold, int32_t node, float score,
            const float* hidden,

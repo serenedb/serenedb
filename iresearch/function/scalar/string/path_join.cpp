@@ -36,7 +36,7 @@ struct PathJoinBindData : public FunctionData {
 
 // Process one output row; returns false if any input is NULL.
 static bool ProcessRow(idx_t row_idx,
-                       const std::vector<VectorIterator<string_t>>& inputs,
+                       std::span<const VectorIterator<string_t>> inputs,
                        idx_t col_count, std::string& out_result) {
   Path out_path;
   for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {

@@ -58,13 +58,13 @@ struct RemapStructBindData : public FunctionData {
 
 void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
-                 const std::vector<RemapColumnInfo>& remap_info);
+                 std::span<const RemapColumnInfo> remap_info);
 
 void RemapChildVectors(
   const Vector& result,
-  const std::vector<std::reference_wrapper<Vector>>& input_vectors,
-  const std::vector<std::reference_wrapper<Vector>>& result_vectors,
-  const std::vector<RemapColumnInfo>& remap_info, Vector& default_vector,
+  std::span<const std::reference_wrapper<Vector>> input_vectors,
+  std::span<const std::reference_wrapper<Vector>> result_vectors,
+  std::span<const RemapColumnInfo> remap_info, Vector& default_vector,
   const bool has_top_level_null, idx_t count) {
   // set up the correct vector references
   for (idx_t i = 0; i < remap_info.size(); i++) {
@@ -135,8 +135,7 @@ bool CopyListEntries(Vector& input, Vector& result, idx_t result_size) {
 }
 
 void RemapMap(Vector& input, Vector& default_vector, Vector& result,
-              idx_t result_size,
-              const std::vector<RemapColumnInfo>& remap_info) {
+              idx_t result_size, std::span<const RemapColumnInfo> remap_info) {
   auto& input_key_vector = MapVector::GetKeys(input);
   auto& input_value_vector = MapVector::GetValues(input);
 
@@ -155,21 +154,17 @@ void RemapMap(Vector& input, Vector& default_vector, Vector& result,
   D_ASSERT(remap_info.size() == 2);
 
   //! Build up the inputs for remapping the children of the map
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  input_vectors.emplace_back(input_key_vector);
-  input_vectors.emplace_back(input_value_vector);
-
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  result_vectors.emplace_back(result_key_vector);
-  result_vectors.emplace_back(result_value_vector);
+  std::reference_wrapper<Vector> input_vectors[] = {input_key_vector,
+                                                    input_value_vector};
+  std::reference_wrapper<Vector> result_vectors[] = {result_key_vector,
+                                                     result_value_vector};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, false, list_size);
 }
 
 void RemapList(Vector& input, Vector& default_vector, Vector& result,
-               idx_t result_size,
-               const std::vector<RemapColumnInfo>& remap_info) {
+               idx_t result_size, std::span<const RemapColumnInfo> remap_info) {
   auto& input_vector = ListVector::GetChildMutable(input);
   auto& result_vector = ListVector::GetChildMutable(result);
   auto list_size = ListVector::GetListSize(input);
@@ -183,11 +178,8 @@ void RemapList(Vector& input, Vector& default_vector, Vector& result,
   }
 
   //! Build up the input for remapping the child of the list
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  input_vectors.emplace_back(input_vector);
-
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  result_vectors.emplace_back(result_vector);
+  std::reference_wrapper<Vector> input_vectors[] = {input_vector};
+  std::reference_wrapper<Vector> result_vectors[] = {result_vector};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, false, list_size);
@@ -195,7 +187,7 @@ void RemapList(Vector& input, Vector& default_vector, Vector& result,
 
 void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
-                 const std::vector<RemapColumnInfo>& remap_info) {
+                 std::span<const RemapColumnInfo> remap_info) {
   auto& input_child_vectors = StructVector::GetEntries(input);
   auto& result_child_vectors = StructVector::GetEntries(result);
   if (result_child_vectors.size() != remap_info.size()) {
@@ -238,7 +230,7 @@ void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
 
 void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
-                 const std::vector<RemapColumnInfo>& remap_info) {
+                 std::span<const RemapColumnInfo> remap_info) {
   auto& source_type = input.GetType();
   D_ASSERT(IsRemappable(source_type));
   switch (source_type.id()) {
@@ -475,7 +467,7 @@ struct RemapEntry {
   }
 
   static std::vector<RemapColumnInfo> ConstructMapFromChildren(
-    const child_list_t<LogicalType>& target_children,
+    std::span<const std::pair<Identifier, LogicalType>> target_children,
     const identifier_map_t<RemapEntry>& remap_map) {
     std::vector<RemapColumnInfo> result;
     for (idx_t target_idx = 0; target_idx < target_children.size();
@@ -528,7 +520,7 @@ struct RemapEntry {
   }
 
   static child_list_t<LogicalType> RemapCastChildren(
-    const child_list_t<LogicalType>& source_children,
+    std::span<const std::pair<Identifier, LogicalType>> source_children,
     const identifier_map_t<RemapEntry>& remap_map,
     const irs::containers::NodeHashMap<idx_t, std::string>& source_name_map) {
     child_list_t<LogicalType> new_source_children;

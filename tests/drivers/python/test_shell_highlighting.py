@@ -10,20 +10,32 @@ from shell_harness import ShellTest, shell  # noqa: F401
 lineitem_ddl = 'CREATE TABLE lineitem(l_orderkey BIGINT NOT NULL, l_partkey BIGINT NOT NULL, l_suppkey BIGINT NOT NULL, l_linenumber BIGINT NOT NULL, l_quantity DECIMAL(15,2) NOT NULL, l_extendedprice DECIMAL(15,2) NOT NULL, l_discount DECIMAL(15,2) NOT NULL, l_tax DECIMAL(15,2) NOT NULL, l_returnflag VARCHAR NOT NULL, l_linestatus VARCHAR NOT NULL, l_shipdate DATE NOT NULL, l_commitdate DATE NOT NULL, l_receiptdate DATE NOT NULL, l_shipinstruct VARCHAR NOT NULL, l_shipmode VARCHAR NOT NULL, l_comment VARCHAR NOT NULL);'
 
 @pytest.mark.skipif(os.name == 'nt', reason="Windows highlighting does not use shell escapes")
-@pytest.mark.skip(reason="checks the colours of DuckDB's highlighting; the shell tests run with NO_COLOR")
 def test_highlight_column_header(shell):
     test = (
         ShellTest(shell)
+        .env_var("NO_COLOR", "")
         .statement(".highlight_results on")
         .statement('select NULL AS r;')
     )
     result = test.run()
     result.check_stdout('\x1b[90mNULL\x1b[00m')
+
+def test_highlight_results_off(shell):
+    test = (
+        ShellTest(shell)
+        .env_var("NO_COLOR", "")
+        .statement(".highlight_results on")
+        .statement(".highlight_results off")
+        .statement('select NULL AS r;')
+    )
+    result = test.run()
+    result.check_not_exist('\x1b')
+
 @pytest.mark.skipif(os.name == 'nt', reason="Windows highlighting does not use shell escapes")
-@pytest.mark.skip(reason="checks the colours of DuckDB's highlighting; the shell tests run with NO_COLOR")
 def test_custom_highlight(shell):
     test = (
         ShellTest(shell)
+        .env_var("NO_COLOR", "")
         .statement(".highlight_results on")
         .statement(".highlight_colors column_name red bold")
         .statement(".highlight_colors column_type yellow")

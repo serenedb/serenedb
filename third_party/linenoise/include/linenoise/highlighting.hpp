@@ -10,6 +10,8 @@
 
 #include "iresearch/common/common.hpp"
 
+#include <span>
+
 namespace duckdb {
 struct searchMatch;
 
@@ -55,7 +57,7 @@ public:
 	static void AddExtraHighlighting(size_t len, std::vector<highlightToken> &tokens,
 	                                 ExtraHighlighting extra_highlighting);
 	static std::string HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
-	                                 const std::vector<highlightToken> &tokens);
+	                                 std::span<const highlightToken> tokens);
 };
 
 } // namespace duckdb

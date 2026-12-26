@@ -76,7 +76,7 @@ enum class ParserRewriteCallForm : uint8_t {
 //! the paths disagree. Returns nullptr when the name is an ordinary function.
 static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
   std::string_view lowercase_name,
-  std::vector<FunctionArgument>& function_children,
+  std::span<FunctionArgument> function_children,
   ParserRewriteCallForm call_form) {
   auto reject_named_arguments = [&function_children](const char* context) {
     for (auto& arg : function_children) {

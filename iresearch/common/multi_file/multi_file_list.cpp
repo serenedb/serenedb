@@ -25,7 +25,7 @@
 namespace duckdb {
 
 MultiFilePushdownInfo::MultiFilePushdownInfo(
-  TableIndex table_index, const std::vector<Identifier>& column_names,
+  TableIndex table_index, std::span<const Identifier> column_names,
   const std::vector<ColumnIndex>& column_indexes, ExtraOperatorInfo& extra_info)
   : table_index(table_index),
     column_names(column_names),
@@ -64,8 +64,8 @@ bool PushdownInternal(ClientContext& context, const MultiFileOptions& options,
 }
 
 bool PushdownInternal(ClientContext& context, const MultiFileOptions& options,
-                      const std::vector<Identifier>& names,
-                      const std::vector<LogicalType>& types,
+                      std::span<const Identifier> names,
+                      std::span<const LogicalType> types,
                       const std::vector<ColumnIndex>& column_indexes,
                       const TableFilterSet& filters,
                       std::vector<OpenFileInfo>& expanded_files) {

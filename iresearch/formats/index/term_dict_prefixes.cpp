@@ -75,7 +75,7 @@ IRS_FORCE_INLINE size_t Mismatch(bytes_view lhs, bytes_view rhs) noexcept {
   return at;
 }
 
-void SetBit(std::vector<uint64_t>& bits, uint32_t at) noexcept {
+void SetBit(std::span<uint64_t> bits, uint32_t at) noexcept {
   bits[at / 64] |= uint64_t{1} << (at % 64);
 }
 
@@ -358,14 +358,14 @@ void PrefixTrie::Pack(const Bitmaps& bits) {
 
 bool PrefixTrie::Sized(const Bitmaps& bits) const noexcept {
   const auto words = [](size_t count) { return (count + 63) / 64; };
-  const auto count_bits = [](const std::vector<uint64_t>& v) {
+  const auto count_bits = [](std::span<const uint64_t> v) {
     size_t n = 0;
     for (const auto w : v) {
       n += static_cast<size_t>(std::popcount(w));
     }
     return n;
   };
-  const auto tail_clear = [](const std::vector<uint64_t>& v, size_t count) {
+  const auto tail_clear = [](std::span<const uint64_t> v, size_t count) {
     return count % 64 == 0 || v.empty() || (v.back() >> (count % 64)) == 0;
   };
   if (_nodes == 0 || _dense > _nodes ||
@@ -401,7 +401,7 @@ bool PrefixTrie::Sized(const Bitmaps& bits) const noexcept {
 }
 
 bool PrefixTrie::Valid(const Bitmaps& bits) const noexcept {
-  const auto bit = [](const std::vector<uint64_t>& v, size_t at) {
+  const auto bit = [](std::span<const uint64_t> v, size_t at) {
     return (v[at / 64] >> (at % 64) & 1) != 0;
   };
   if (!Sized(bits)) {

@@ -55,7 +55,7 @@ struct ArrowWriteGlobalState final : public CopyFileGlobalState {
 
 // Reads a STRUCT of column name to STRUCT of key/value pairs
 std::vector<ArrowFieldMetadata> ReadFieldMetadata(
-  const Value& columns, const std::vector<Identifier>& names) {
+  const Value& columns, std::span<const Identifier> names) {
   if (columns.IsNull() || columns.type().id() != LogicalTypeId::STRUCT) {
     throw BinderException("Expected field_metadata argument to be a STRUCT");
   }

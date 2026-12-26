@@ -13,6 +13,8 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/debug_progress_verification.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -67,7 +69,7 @@ class ProgressVerifier {
   //! Takes a final sample of the given (completed) pipelines and verifies all
   //! traces Returns an error message if any violation that fails the query was
   //! found
-  std::string Finalize(const std::vector<std::shared_ptr<Pipeline>>& pipelines);
+  std::string Finalize(std::span<const std::shared_ptr<Pipeline>> pipelines);
 
   //! The name that is used to attribute a violation to an operator
   static std::string OperatorName(const PhysicalOperator& op);

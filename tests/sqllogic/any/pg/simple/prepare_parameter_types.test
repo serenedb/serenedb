@@ -135,3 +135,26 @@ second
 
 statement ok
 DEALLOCATE ppt_gap_declared;
+
+
+statement ok
+PREPARE ppt_percentile AS
+SELECT percentile_disc($1) WITHIN GROUP (ORDER BY v) AS value FROM generate_series(1, 9) t(v);
+
+
+query
+EXECUTE ppt_percentile(0.5);
+----
+value
+5
+
+
+query
+EXECUTE ppt_percentile(0.9);
+----
+value
+9
+
+
+statement ok
+DEALLOCATE ppt_percentile;

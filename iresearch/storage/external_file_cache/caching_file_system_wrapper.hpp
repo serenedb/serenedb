@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -99,7 +100,7 @@ class CachingFileSystemWrapper
   void FileSync(FileHandle& handle) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(const std::vector<std::string>& paths,
+  void SyncFiles(std::span<const std::string> paths,
                  optional_ptr<FileOpener> opener = nullptr) override;
 
   FileExistence TryDirectoryExists(

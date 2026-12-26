@@ -482,10 +482,7 @@ ClickHouseResult::ClickHouseResult(
   _types.assign(types.begin(), types.end());
   _cast = !std::equal(_types.begin(), _types.end(), wire.begin());
   if (_cast) {
-    _wire.Initialize(
-      _context,
-      std::vector<duckdb::LogicalType>(
-        wire.begin(), wire.begin() + static_cast<ptrdiff_t>(_types.size())));
+    _wire.Initialize(_context, std::span(wire).first(_types.size()));
   }
 }
 

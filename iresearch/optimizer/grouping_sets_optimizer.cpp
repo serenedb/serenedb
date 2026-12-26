@@ -95,7 +95,7 @@ static bool CanRewriteAggregate(const BoundAggregateExpression& aggregate) {
 
 static int64_t GetGroupingValue(
   const GroupingSet& grouping_set,
-  const std::vector<ProjectionIndex>& grouping_function) {
+  std::span<const ProjectionIndex> grouping_function) {
   int64_t grouping_value = 0;
   for (idx_t i = 0; i < grouping_function.size(); i++) {
     if (grouping_set.find(grouping_function[i]) == grouping_set.end()) {
@@ -108,7 +108,7 @@ static int64_t GetGroupingValue(
 
 //! Order the grouping sets so that each set can be computed by re-aggregating
 //! an already-computed superset
-static bool FindCascade(const std::vector<GroupingSet>& grouping_sets,
+static bool FindCascade(std::span<const GroupingSet> grouping_sets,
                         std::vector<GroupingSetLevel>& levels) {
   // order the grouping sets by size (descending) - supersets must be computed
   // before their subsets

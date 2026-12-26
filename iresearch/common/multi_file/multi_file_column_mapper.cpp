@@ -42,8 +42,8 @@ namespace duckdb {
 MultiFileColumnMapper::MultiFileColumnMapper(
   ClientContext& context, MultiFileReader& multi_file_reader,
   MultiFileReaderData& reader_data,
-  const std::vector<MultiFileColumnDefinition>& global_columns,
-  const std::vector<ColumnIndex>& global_column_ids,
+  std::span<const MultiFileColumnDefinition> global_columns,
+  std::span<const ColumnIndex> global_column_ids,
   optional_ptr<TableFilterSet> filters, MultiFileList& multi_file_list,
   const virtual_column_map_t& virtual_columns)
   : context(context),
@@ -118,8 +118,8 @@ struct ColumnMapResult {
 struct ColumnMapper {
   virtual ~ColumnMapper() = default;
   virtual std::unique_ptr<ColumnMapper> Create(
-    const std::vector<MultiFileColumnDefinition>& local_columns,
-    const std::vector<MultiFileColumnDefinition>& global_columns) const = 0;
+    std::span<const MultiFileColumnDefinition> local_columns,
+    std::span<const MultiFileColumnDefinition> global_columns) const = 0;
   virtual MultiFileLocalIndex Find(
     const MultiFileColumnDefinition& column) const = 0;
   virtual std::unique_ptr<Expression> GetDefaultExpression(
@@ -128,8 +128,7 @@ struct ColumnMapper {
 };
 
 struct FieldIdMapper : public ColumnMapper {
-  explicit FieldIdMapper(
-    const std::vector<MultiFileColumnDefinition>& columns) {
+  explicit FieldIdMapper(std::span<const MultiFileColumnDefinition> columns) {
     for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
       auto& column = columns[col_idx];
       if (column.identifier.IsNull()) {
@@ -142,8 +141,8 @@ struct FieldIdMapper : public ColumnMapper {
   }
 
   std::unique_ptr<ColumnMapper> Create(
-    const std::vector<MultiFileColumnDefinition>& local_columns,
-    const std::vector<MultiFileColumnDefinition>&) const override {
+    std::span<const MultiFileColumnDefinition> local_columns,
+    std::span<const MultiFileColumnDefinition>) const override {
     return std::make_unique<FieldIdMapper>(local_columns);
   }
   MultiFileLocalIndex Find(
@@ -193,14 +192,13 @@ struct FieldIdMapper : public ColumnMapper {
 
 struct NameMapper : public ColumnMapper {
   NameMapper(MultiFileColumnMapper& mapper,
-             const std::vector<MultiFileColumnDefinition>& local_columns,
-             const std::vector<MultiFileColumnDefinition>& global_columns)
+             std::span<const MultiFileColumnDefinition> local_columns,
+             std::span<const MultiFileColumnDefinition> global_columns)
     : mapper(mapper), columns(local_columns, global_columns) {}
 
   std::unique_ptr<ColumnMapper> Create(
-    const std::vector<MultiFileColumnDefinition>& local_columns,
-    const std::vector<MultiFileColumnDefinition>& global_columns)
-    const override {
+    std::span<const MultiFileColumnDefinition> local_columns,
+    std::span<const MultiFileColumnDefinition> global_columns) const override {
     return std::make_unique<NameMapper>(mapper, local_columns, global_columns);
   }
   MultiFileLocalIndex Find(
@@ -254,7 +252,7 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(
 //! identical to the global column)
 static bool IsTriviallyMappable(
   const MultiFileColumnDefinition& global_column,
-  const std::vector<MultiFileColumnDefinition>& local_columns,
+  std::span<const MultiFileColumnDefinition> local_columns,
   const ColumnMapper& mapper, optional_idx expected_idx = optional_idx()) {
   auto entry = mapper.Find(global_column);
   if (!entry.IsValid()) {
@@ -288,7 +286,7 @@ static bool IsTriviallyMappable(
 static ColumnMapResult MapColumn(
   ClientContext& context, const MultiFileColumnDefinition& global_column,
   const ColumnIndex& global_index,
-  const std::vector<MultiFileColumnDefinition>& local_columns,
+  std::span<const MultiFileColumnDefinition> local_columns,
   const ColumnMapper& mapper,
   MultiFileLocalIndex top_level_index = MultiFileLocalIndex());
 
@@ -648,7 +646,7 @@ static ColumnMapResult MapColumnStruct(
 static ColumnMapResult MapColumn(
   ClientContext& context, const MultiFileColumnDefinition& global_column,
   const ColumnIndex& global_index,
-  const std::vector<MultiFileColumnDefinition>& local_columns,
+  std::span<const MultiFileColumnDefinition> local_columns,
   const ColumnMapper& mapper, MultiFileLocalIndex top_level_index) {
   bool is_root = top_level_index.IsValid();
   ColumnMapResult result;

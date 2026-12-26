@@ -62,8 +62,8 @@ static bool AreMatchesPossible(const LogicalType& left,
 }
 std::unique_ptr<Expression> EnumComparisonRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& left_child = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& right_child = downCast<BoundFunctionExpression>(bindings[3].get());

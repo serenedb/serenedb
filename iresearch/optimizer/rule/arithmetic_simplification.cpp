@@ -40,8 +40,8 @@ ArithmeticSimplificationRule::ArithmeticSimplificationRule(
 
 std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  std::span<const std::reference_wrapper<Expression>> bindings,
+  bool& changes_made, bool is_root) {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;

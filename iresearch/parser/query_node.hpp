@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"
@@ -74,7 +76,7 @@ class QueryNode {
 
   std::string WithResultModifiers(std::string text) const;
   static std::string SelectListToString(
-    const std::vector<std::unique_ptr<ParsedExpression>>& select_list);
+    std::span<const std::unique_ptr<ParsedExpression>> select_list);
 
   virtual void Serialize(Serializer& serializer) const;
   static std::unique_ptr<QueryNode> Deserialize(Deserializer& deserializer);

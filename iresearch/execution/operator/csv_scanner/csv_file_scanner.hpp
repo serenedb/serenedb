@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
@@ -30,14 +32,14 @@ class CSVFileScan {
   //! the state machine Path to this file
   CSVFileScan(ClientContext& context, const OpenFileInfo& file,
               CSVReaderOptions options, const MultiFileOptions& file_options,
-              const std::vector<Identifier>& names,
+              std::span<const Identifier> names,
               const std::vector<LogicalType>& types, CSVSchema& file_schema,
               bool per_file_single_threaded,
               std::shared_ptr<CSVBufferManager> buffer_manager = nullptr,
               bool fixed_schema = false);
 
  public:
-  void SetNamesAndTypes(const std::vector<Identifier>& names,
+  void SetNamesAndTypes(std::span<const Identifier> names,
                         const std::vector<LogicalType>& types);
 
  public:

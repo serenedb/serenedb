@@ -25,7 +25,7 @@ VariantPathBindData::VariantPathBindData(const std::string& input_path)
   }
 }
 VariantPathBindData::VariantPathBindData(
-  const std::vector<std::string>& input_paths)
+  std::span<const std::string> input_paths)
   : FunctionData() {
   for (const auto& path : input_paths) {
     if (path.empty()) {

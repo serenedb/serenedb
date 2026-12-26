@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import fcntl
 import pty
@@ -1344,12 +1345,14 @@ class _Terminal:
 
     def close(self) -> None:
         try:
-            os.write(self._fd, b"\x03.quit\r")
+            os.write(self._fd, b"\x03\x03.quit\r")
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 if os.waitpid(self._pid, os.WNOHANG) != (0, 0):
                     return
-                time.sleep(0.1)
+                if select.select([self._fd], [], [], 0.1)[0]:
+                    with contextlib.suppress(OSError):
+                        os.read(self._fd, 65536)
             os.kill(self._pid, 9)
             os.waitpid(self._pid, 0)
         finally:
@@ -1586,6 +1589,12 @@ def test_terminal_psql_output_expands_and_pages(terminal) -> None:
     assert "PAGER_USED" in out
     out = terminal.send("COPY (SELECT 'copied' || 'out' AS v) TO STDOUT;\r", until="copiedout")
     assert "PAGER_USED" in out
+
+
+def test_terminal_last_prints_the_whole_plan_again(terminal) -> None:
+    terminal.send("EXPLAIN ANALYZE SELECT 42 AS answer;\r", until="in a browser")
+    out = terminal.send(".last\r", until="DUMMY_SCAN")
+    assert "Projections: answer" in out
 
 
 def test_terminal_copy_from_stdin_prompts_for_its_rows(terminal) -> None:

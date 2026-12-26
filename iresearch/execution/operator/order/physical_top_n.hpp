@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
@@ -96,7 +98,7 @@ class PhysicalTopN : public PhysicalOperator {
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   static void TopNParamsToString(
     InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
-    const std::vector<OrderParam>& order_params);
+    std::span<const OrderParam> order_params);
 };
 
 }  // namespace duckdb

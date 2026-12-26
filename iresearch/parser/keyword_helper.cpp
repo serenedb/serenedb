@@ -103,7 +103,7 @@ std::string SQLString::ToString(std::string_view literal) {
   return KeywordHelper::WriteQuotedAndEscaped(literal, '\'');
 }
 
-std::string IdentifierPathToSQL(const std::vector<Identifier>& path) {
+std::string IdentifierPathToSQL(std::span<const Identifier> path) {
   return absl::StrJoin(path, ".", SQLIdentifierFormatter{});
 }
 

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/planner/bound_statement.hpp"
@@ -165,9 +167,9 @@ class BoundOrderModifier : public BoundResultModifier {
   //! Remove unneeded/duplicate order elements.
   //! Returns true of orders is not empty.
   static bool Simplify(std::vector<BoundOrderByNode>& orders,
-                       const std::vector<std::unique_ptr<Expression>>& groups,
+                       std::span<const std::unique_ptr<Expression>> groups,
                        optional_ptr<std::vector<GroupingSet>> grouping_sets);
-  bool Simplify(const std::vector<std::unique_ptr<Expression>>& groups,
+  bool Simplify(std::span<const std::unique_ptr<Expression>> groups,
                 optional_ptr<std::vector<GroupingSet>> grouping_sets);
 };
 

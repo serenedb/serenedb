@@ -63,7 +63,7 @@ static bool TryLimitGroups(PhysicalOperator& plan, const LogicalTopN& op) {
 }
 
 static std::vector<idx_t> RebaseColumns(
-  const std::vector<ProjectionIndex>& columns, LogicalOperator& from,
+  std::span<const ProjectionIndex> columns, LogicalOperator& from,
   const LogicalOperator& to) {
   std::vector<idx_t> result;
   if (columns.empty()) {
@@ -87,8 +87,8 @@ static std::vector<idx_t> RebaseColumns(
 
 optional_ptr<PhysicalOperator> PhysicalPlanGenerator::TryConsumeTopN(
   LogicalOperator& child, idx_t order_count,
-  const std::vector<ProjectionIndex>& projection_map,
-  const BoundLimitNode& limit, const BoundLimitNode& offset) {
+  std::span<const ProjectionIndex> projection_map, const BoundLimitNode& limit,
+  const BoundLimitNode& offset) {
   auto consumer = LogicalGet::TopNConsumer(child, order_count, limit, offset);
   if (!consumer || !consumer->function.consume_top_n(
                      context, *consumer->bind_data, limit, offset)) {

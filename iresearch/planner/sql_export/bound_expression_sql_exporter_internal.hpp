@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/function/function.hpp"
 #include "iresearch/planner/bound_expression_sql_exporter.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -170,12 +172,12 @@ class BoundExpressionSQLExportState {
   BoundExpressionSQLExportResult ExportChild(
     const Expression& expression, const LogicalPlanVerificationPath& path,
     idx_t child_index);
-  void ExportChildren(const std::vector<std::unique_ptr<Expression>>& source,
+  void ExportChildren(std::span<const std::unique_ptr<Expression>> source,
                       const LogicalPlanVerificationPath& path,
                       std::vector<std::unique_ptr<ParsedExpression>>& result,
                       std::vector<LogicalPlanVerificationIssue>& issues,
                       const std::optional<LogicalType>& expected_type = {});
-  void ExportChildren(const std::vector<ChildExpression>& source,
+  void ExportChildren(std::span<const ChildExpression> source,
                       const LogicalPlanVerificationPath& path,
                       std::vector<std::unique_ptr<ParsedExpression>>& result,
                       std::vector<LogicalPlanVerificationIssue>& issues);

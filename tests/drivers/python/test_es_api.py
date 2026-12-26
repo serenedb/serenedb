@@ -1676,6 +1676,29 @@ def test_es9_concurrent_bulks_add_fields(client, fresh_indices, precreated):
     assert len(_fields(client, name)) == 14
 
 
+def test_two_writers_add_one_field(conn, client, fresh_indices):
+    """The field that a transaction adds has its type for the writes that wait for it."""
+    name = fresh_indices("two_types")
+    client.indices.create(index=name)
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg, ThreadPoolExecutor(2) as pool:
+        def write(key, document):
+            other = _connect()
+            answer = _request(other, "PUT", f"/{name}/_doc/{key}", document)
+            other.close()
+            return answer
+
+        pg.execute("BEGIN")
+        pg.execute(f"""SELECT * FROM sdb_es_apply_bulk('{name}', '{{"index":{{"_id":"1"}}}}\n{{"f":1}}\n')""")
+        text = pool.submit(write, "2", {"f": "word", "g": 1})
+        number = pool.submit(write, "3", {"f": "7", "h": 1})
+        pg.execute("COMMIT")
+        status, body = text.result(timeout=60)
+        assert (status, body["error"]["type"]) == (400, "document_parsing_exception"), body
+        assert number.result(timeout=60)[0] == 201
+    assert _types(client, name) == {"f": "long", "h": "long"}
+    assert _rows(name, "_id, f") == [("1", 1), ("3", 7)]
+
+
 def test_dynamic_mapping_privileges(conn, client, fresh_indices):
     name, missing = fresh_indices("owned"), fresh_indices("missing")
     client.index(index=name, id="0", document={"n": 1})

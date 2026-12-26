@@ -25,7 +25,7 @@
 namespace duckdb {
 
 struct AsciiTranslate {
-	static bool TryExecute(DataChunk &args, Vector &result);
+  static bool TryExecute(DataChunk& args, Vector& result);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

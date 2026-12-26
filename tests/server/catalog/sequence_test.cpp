@@ -29,8 +29,8 @@
 #include <thread>
 #include <vector>
 
-#include "catalog/sequence.h"
-#include "objects.h"
+#include "catalog/sequence.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

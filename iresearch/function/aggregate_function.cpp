@@ -128,9 +128,8 @@ AggregateFunction::AggregateFunction(
   aggregate_destructor_t destructor, aggregate_statistics_t statistics,
   aggregate_window_batch_t window_batch, aggregate_serialize_t serialize,
   aggregate_deserialize_t deserialize)
-  : SimpleFunction{
-      std::move(name),
-      FunctionSignature{std::move(arguments), std::move(return_type)}} {
+  : SimpleFunction{std::move(name), FunctionSignature{std::move(arguments),
+                                                      std::move(return_type)}} {
   properties.null_handling = null_handling;
   this->state_size = state_size;
   this->initialize = initialize;

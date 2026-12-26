@@ -1069,7 +1069,8 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
   }
 
   const bool negated = ctx.negated != not_equal;
-  const auto exact = ExactColumnValue(column_info->logical_type, *const_val);
+  const auto exact =
+    ExactColumnValue(ctx.client_context, column_info->logical_type, *const_val);
   if (!exact) {
     AddFilter<irs::Empty>(negated ? NegateScoped(filter, *column_info)
                                   : filter);
@@ -1357,7 +1358,8 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
   terms.reserve(values.size());
   irs::TermClause clause;
   for (const auto* value : values) {
-    const auto exact = ExactColumnValue(column_info->logical_type, *value);
+    const auto exact =
+      ExactColumnValue(ctx.client_context, column_info->logical_type, *value);
     if (!exact) {
       continue;
     }
@@ -2886,13 +2888,14 @@ struct ColumnCast {
   int outside = 0;
 };
 
-ColumnCast CastToColumn(const duckdb::Value& value,
+ColumnCast CastToColumn(duckdb::ClientContext& context,
+                        const duckdb::Value& value,
                         const duckdb::LogicalType& type) {
   if (value.type() == type) {
     return {.value = value};
   }
   std::string error;
-  if (auto cast = value.DefaultTryCastAs(type, &error)) {
+  if (auto cast = value.TryCastAs(context, type, &error)) {
     return {.value = std::move(*cast)};
   }
   if (!IsTextConstant(value)) {
@@ -2906,12 +2909,12 @@ ColumnCast CastToColumn(const duckdb::Value& value,
       return {.value = duckdb::Value{}, .outside = above ? 1 : -1};
     }
     if (const auto max =
-          duckdb::Value::MaximumValue(type).DefaultTryCastAs(value.type());
+          duckdb::Value::MaximumValue(type).TryCastAs(context, value.type());
         max && duckdb::ValueOperations::GreaterThan(value, *max)) {
       return {.value = duckdb::Value{}, .outside = 1};
     }
     if (const auto min =
-          duckdb::Value::MinimumValue(type).DefaultTryCastAs(value.type());
+          duckdb::Value::MinimumValue(type).TryCastAs(context, value.type());
         min && duckdb::ValueOperations::GreaterThanEquals(*min, value)) {
       return {.value = duckdb::Value{}, .outside = -1};
     }
@@ -2920,7 +2923,8 @@ ColumnCast CastToColumn(const duckdb::Value& value,
                   ERR_MSG(error));
 }
 
-int CastOrder(const duckdb::Value& cast, const duckdb::Value& value) {
+int CastOrder(duckdb::ClientContext& context, const duckdb::Value& cast,
+              const duckdb::Value& value) {
   if (cast.type() == value.type() || IsTextConstant(value) ||
       (IntegerKindOf(value.type().id()) && IsExactNumber(cast.type()))) {
     return 0;
@@ -2928,10 +2932,17 @@ int CastOrder(const duckdb::Value& cast, const duckdb::Value& value) {
   if (IsExactNumber(cast.type()) && IsExactNumber(value.type())) {
     return CompareDecimalText(cast.ToString(), value.ToString());
   }
-  if (duckdb::ValueOperations::GreaterThan(cast, value)) {
+  const auto type = duckdb::LogicalType::ForceMaxLogicalType(
+    context, cast.type(), value.type());
+  const auto left = cast.TryCastAs(context, type);
+  const auto right = value.TryCastAs(context, type);
+  if (!left || !right) {
+    return 0;
+  }
+  if (duckdb::ValueOperations::GreaterThan(*left, *right)) {
     return 1;
   }
-  return duckdb::ValueOperations::GreaterThan(value, cast) ? -1 : 0;
+  return duckdb::ValueOperations::GreaterThan(*right, *left) ? -1 : 0;
 }
 
 template<typename F>
@@ -2958,20 +2969,23 @@ struct NumericBound {
   bool strict = false;
 };
 
-NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
+NumericBound ResolveNumericBound(duckdb::ClientContext& context,
+                                 const duckdb::LogicalType& type,
                                  const duckdb::Value& value, bool upper,
                                  bool strict) {
-  auto cast = CastToColumn(value, type);
+  auto cast = CastToColumn(context, value, type);
   if (cast.outside != 0) {
     const bool above = cast.outside > 0;
     strict = above != upper;
     if (strict && !type.IsTemporal()) {
       return {.kind = NumericBound::Kind::Empty};
     }
-    cast = CastToColumn(above ? duckdb::Value::MaximumValue(type)
+    cast = CastToColumn(context,
+                        above ? duckdb::Value::MaximumValue(type)
                               : duckdb::Value::MinimumValue(type),
                         type);
-  } else if (const int order = CastOrder(cast.value, value); order != 0) {
+  } else if (const int order = CastOrder(context, cast.value, value);
+             order != 0) {
     strict = upper ? order > 0 : order < 0;
   }
   NumericBound bound{.kind = NumericBound::Kind::Term, .strict = strict};
@@ -3020,13 +3034,14 @@ bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
 
 }  // namespace
 
-std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
+std::optional<duckdb::Value> ExactColumnValue(duckdb::ClientContext& context,
+                                              const duckdb::LogicalType& type,
                                               const duckdb::Value& value) {
   if (!term_dict::IsNumeric(type.id())) {
     return value;
   }
-  auto cast = CastToColumn(value, type);
-  if (cast.outside != 0 || CastOrder(cast.value, value) != 0) {
+  auto cast = CastToColumn(context, value, type);
+  if (cast.outside != 0 || CastOrder(context, cast.value, value) != 0) {
     return std::nullopt;
   }
   return std::move(cast.value);
@@ -3040,10 +3055,12 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
   NumericBound lower;
   NumericBound upper;
   if (min) {
-    lower = ResolveNumericBound(type, *min, false, min_strict);
+    lower =
+      ResolveNumericBound(ctx.client_context, type, *min, false, min_strict);
   }
   if (max) {
-    upper = ResolveNumericBound(type, *max, true, max_strict);
+    upper =
+      ResolveNumericBound(ctx.client_context, type, *max, true, max_strict);
   }
   if (lower.kind == NumericBound::Kind::Empty ||
       upper.kind == NumericBound::Kind::Empty) {

@@ -313,7 +313,8 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                ForEachChunkKey(chunk, spec.key.columns, encoder,
                                static_cast<irs::doc_id_t>(next),
                                [&](std::string_view key, irs::doc_id_t at) {
-                                 auto& reference = references[order[at].reference];
+                                 auto& reference =
+                                   references[order[at].reference];
                                  reference.kept = reference.key == key;
                                });
                next += chunk.size();

@@ -64,9 +64,8 @@ bool ContainsIn(const DeadRows* rows, int64_t row) {
 }
 
 auto RowAtOrAfter(std::span<const FileRow> rows, int64_t row) {
-  return absl::c_lower_bound(rows, row, [](const FileRow& eq, int64_t value) {
-    return eq.row < value;
-  });
+  return absl::c_lower_bound(
+    rows, row, [](const FileRow& eq, int64_t value) { return eq.row < value; });
 }
 
 bool AnyIn(std::span<const FileRow> rows, int64_t first, int64_t last) {
@@ -303,8 +302,7 @@ class SegmentRemoves {
 
 irs::DocRemovalBuilder ResolveRemoves(
   const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
-  std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<FileRow> eq_rows) {
+  std::vector<IcebergObserve::DeleteMask> masks, std::vector<FileRow> eq_rows) {
   // Delete kind 1 -- deleted files: every row of the file.
   absl::c_sort(deleted_files);
   // Delete kind 2 -- changed bitmasks (iceberg): the dead rows of kept files.

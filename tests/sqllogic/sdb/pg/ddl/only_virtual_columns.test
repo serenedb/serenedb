@@ -38,4 +38,3 @@ SELECT count(*) AS n, sum(g) AS g FROM ovc_t;
 ----
 n	g
 2	2
-

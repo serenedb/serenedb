@@ -40,7 +40,6 @@ struct FileRow {
 
 irs::DocRemovalBuilder ResolveRemoves(
   const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
-  std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<FileRow> rows);
+  std::vector<IcebergObserve::DeleteMask> masks, std::vector<FileRow> rows);
 
 }  // namespace sdb::connector

@@ -56,4 +56,3 @@ read uncommitted
 
 statement ok
 RESET default_transaction_isolation;
-

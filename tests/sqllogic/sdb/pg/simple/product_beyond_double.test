@@ -52,7 +52,7 @@ NULL	0
 
 
 query
-SELECT k, product(v) AS p FROM (VALUES (1, 1e200), (1, 1e200), (2, 1e-200), (2, 1e-200)) t(k, v) GROUP BY ROLLUP (k) ORDER BY k NULLS LAST;
+SELECT k, product(v) AS p FROM (VALUES (1, 2.0 ^ 700), (1, 2.0 ^ 700), (2, 2.0 ^ -700), (2, 2.0 ^ -700)) t(k, v) GROUP BY ROLLUP (k) ORDER BY k NULLS LAST;
 ----
 k	p
 1	Infinity

@@ -49,8 +49,8 @@ bool Same(const SearchPathPtr& used, const SearchPathPtr& now) noexcept {
 
 template<typename T, typename Key>
 void Deduplicate(std::vector<T>& values, Key&& key) {
-  absl::c_stable_sort(
-    values, [&](const T& a, const T& b) { return key(a) < key(b); });
+  absl::c_stable_sort(values,
+                      [&](const T& a, const T& b) { return key(a) < key(b); });
   const auto [first, last] = std::ranges::unique(
     values, [&](const T& a, const T& b) { return key(a) == key(b); });
   values.erase(first, last);
@@ -128,8 +128,7 @@ void PlanUses::NoteName(const CatalogVersion& version, const NameView& name,
 void PlanUses::NoteFunctions(const CatalogVersion& version, Oid schema,
                              std::string_view name, bool sees) {
   if (&version == _stored || &version == _session) {
-    auto found =
-      sees ? OverloadsOf(version, schema, name) : std::vector<Oid>{};
+    auto found = sees ? OverloadsOf(version, schema, name) : std::vector<Oid>{};
     for (const auto oid : found) {
       NoteObject(*version.Find(oid));
     }

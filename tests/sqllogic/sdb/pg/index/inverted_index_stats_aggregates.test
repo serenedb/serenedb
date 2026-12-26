@@ -38,13 +38,26 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(d), max(d), min(cat), max(cat), min(s), max(s) FROM sag_idx
 ----
 QUERY PLAN
-COLUMN_DATA_SCAN (est=1)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0), min(#1), max(#1), min(#2), max(#2), min(#3), max(#3)
+  IRESEARCH_SCAN (est=150) Index: sag_idx; Lookup: search; Projections: n, d, cat, s
 
 query
 SELECT count(*), min(n), max(n), min(d), max(d), min(cat), max(cat), min(s), max(s) FROM sag_idx
 ----
 count	min	max	min	max	min	max	min	max
 150	-47	400	2024-01-02	2024-05-30	category-shared-prefix-0	category-shared-prefix-6	v1	v99
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(d), max(d), min(s), max(s) FROM sag_idx
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), min(n), max(n), min(d), max(d), min(s), max(s) FROM sag_idx
+----
+count	min	max	min	max	min	max
+150	-47	400	2024-01-02	2024-05-30	v1	v99
 
 query
 SELECT count(*), min(n), max(n), min(d), max(d), min(cat), max(cat), min(s), max(s) FROM sag
@@ -151,7 +164,8 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*), max(cat), max(s), max(d) FROM sag_idx
 ----
 QUERY PLAN
-COLUMN_DATA_SCAN (est=1)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), max(#0), max(#1), max(#2)
+  IRESEARCH_SCAN (est=151) Index: sag_idx; Lookup: search; Projections: cat, s, d
 
 query
 SELECT count(*), max(cat), max(s), max(d) FROM sag_idx
@@ -341,7 +355,8 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(cat), max(cat) FROM sag_v_idx
 ----
 QUERY PLAN
-COLUMN_DATA_SCAN (est=1)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0), min(#1), max(#1)
+  IRESEARCH_SCAN (est=70) Index: sag_v_idx; Lookup: glob parquet; Projections: n (i), cat (l)
 
 query
 SELECT count(*), min(n), max(n), min(cat), max(cat) FROM sag_v_idx

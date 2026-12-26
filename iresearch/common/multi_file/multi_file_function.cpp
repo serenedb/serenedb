@@ -350,11 +350,15 @@ class MultiFileFunction : public TableFunction {
   }
 
   static void ReplaceEmptyFile(MultiFileGlobalState& gstate) {
-    absl::MutexLock guard(gstate.lock);
-    gstate.files_wanted.fetch_add(1, std::memory_order_relaxed);
-    if (gstate.read_ahead) {
-      gstate.read_ahead->Resume();
+    SDB_PARK_ONCE_ON_FAILURE("pause_before_replacing_empty_file");
+    {
+      absl::MutexLock guard(gstate.lock);
+      gstate.files_wanted.fetch_add(1, std::memory_order_relaxed);
+      if (gstate.read_ahead) {
+        gstate.read_ahead->Resume();
+      }
     }
+    SDB_PARK_ONCE_ON_FAILURE("pause_after_replacing_empty_file");
   }
 
   static ReaderInitializeType InitializeReader(

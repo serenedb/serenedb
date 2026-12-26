@@ -7,7 +7,7 @@ trap 'echo "the VM is done, exit code $?"; sleep 5; shutdown -h now' EXIT
 
 name="@NAME@"
 user=ubuntu
-idle_minutes=5
+idle_minutes=2
 
 imds() {
 	curl -fsS --retry 5 --retry-connrefused -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"

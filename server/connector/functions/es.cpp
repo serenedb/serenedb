@@ -21,7 +21,10 @@
 #include "connector/functions/es.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 #include <simdutf.h>
 
@@ -30,7 +33,12 @@
 #include <atomic>
 #include <cstring>
 #include <exception>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/common/json_parser_buffers.hpp>
+#include <iresearch/common/json_raw_reader.hpp>
 #include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -684,8 +692,79 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
-// false = the value reduces to NULL (ES treats an empty string as null for
-// every non-string field type).
+constexpr std::string_view kDateShape = "0000-00-00T00:00:00";
+constexpr std::string_view kDateStart = "0000-01-01T00:00:00";
+constexpr int64_t kFirstDateYear = 1000;
+constexpr int64_t kLastDateYear = 9999;
+
+size_t DateShapeSize(std::string_view text) {
+  const auto size = std::min(text.size(), kDateShape.size());
+  size_t given = 0;
+  while (given < size &&
+         (kDateShape[given] == '0' ? absl::ascii_isdigit(text[given])
+                                   : text[given] == kDateShape[given])) {
+    ++given;
+  }
+  return given;
+}
+
+duckdb::interval_t DateStep(size_t given, std::string_view rest) {
+  using duckdb::Interval;
+  constexpr std::string_view kMs = ".000";
+  switch (given) {
+    case std::string_view{"0000"}.size():
+    case std::string_view{"0000-00"}.size():
+      return {.days = rest.empty() ? 1 : 0};
+    case std::string_view{"0000-00-00"}.size():
+      return {.days = rest.starts_with(' ') ? 0 : 1};
+    case std::string_view{"0000-00-00T"}.size():
+      return {.days = 1};
+    case std::string_view{"0000-00-00T00"}.size():
+      return {.micros = Interval::MICROS_PER_HOUR};
+    case std::string_view{"0000-00-00T00:00"}.size():
+      return {.micros = Interval::MICROS_PER_MINUTE};
+    case kDateShape.size():
+      if (!rest.starts_with('.')) {
+        return {.micros = Interval::MICROS_PER_SEC};
+      }
+      return {.micros = rest.size() <= kMs.size() ||
+                            !absl::ascii_isdigit(rest[kMs.size()])
+                          ? Interval::MICROS_PER_MSEC
+                          : 1};
+    default:
+      return {};
+  }
+}
+
+duckdb::timestamp_t LastOfStep(duckdb::timestamp_t first,
+                               duckdb::interval_t step) {
+  return first.IsFinite()
+           ? duckdb::timestamp_t{duckdb::Interval::Add(first, step).value - 1}
+           : first;
+}
+
+bool ReadInstant(std::string_view text, duckdb::timestamp_t& out) {
+  bool has_offset = false;
+  duckdb::string_t zone{nullptr, 0};
+  return duckdb::Timestamp::TryConvertTimestampTZ(
+           text.data(), text.size(), out, /*use_offset=*/true, has_offset,
+           zone) == duckdb::TimestampCastResult::SUCCESS &&
+         zone.GetSize() == 0;
+}
+
+bool ReadDocDate(std::string_view text, duckdb::timestamp_t& out) {
+  if (ReadInstant(text, out)) [[likely]] {
+    return true;
+  }
+  const auto date = EsDateFromText(text);
+  if (!date) {
+    return false;
+  }
+  out = date->first;
+  return true;
+}
+
+// false = the value reduces to NULL.
 bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
                    simdjson::ondemand::value value, std::string_view index,
                    std::string_view field) {
@@ -693,8 +772,8 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   const auto read = ReadFieldValue(value, index, field);
   const auto id = vec.GetType().id();
 
-  // ES treats an empty string as null for every non-string field type.
-  if (id != duckdb::LogicalTypeId::VARCHAR && read.type == JsonType::string &&
+  if (id != duckdb::LogicalTypeId::VARCHAR &&
+      id != duckdb::LogicalTypeId::BOOLEAN && read.type == JsonType::string &&
       read.text.empty()) {
     return false;
   }
@@ -745,7 +824,7 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
         return true;
       }
       if (read.type == JsonType::string &&
-          (read.text == "true" || read.text == "false")) {
+          (read.text == "true" || read.text == "false" || read.text.empty())) {
         duckdb::FlatVector::GetDataMutable<bool>(vec)[row] =
           read.text == "true";
         return true;
@@ -761,18 +840,14 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
         if (value.get_int64().get(ms) != simdjson::SUCCESS) {
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
-        ts = duckdb::Timestamp::FromEpochMsPossiblyInfinite(ms);
-      } else {
-        bool has_offset = false;
-        duckdb::string_t tz{nullptr, 0};
-        if (read.type != JsonType::string ||
-            duckdb::Timestamp::TryConvertTimestampTZ(
-              read.text.data(), read.text.size(), ts, /*use_offset=*/true,
-              has_offset, tz) != duckdb::TimestampCastResult::SUCCESS ||
-            tz.GetSize() != 0) {
-          ThrowFieldParseError(index, field,
-                               "an ISO-8601 date or epoch milliseconds");
-        }
+        ts = ms >= kFirstDateYear && ms <= kLastDateYear
+               ? duckdb::Timestamp::FromDatetime(
+                   duckdb::Date::FromDate(static_cast<int32_t>(ms), 1, 1),
+                   duckdb::dtime_t{0})
+               : duckdb::Timestamp::FromEpochMsPossiblyInfinite(ms);
+      } else if (read.type != JsonType::string || !ReadDocDate(read.text, ts)) {
+        ThrowFieldParseError(index, field,
+                             "an ISO-8601 date or epoch milliseconds");
       }
       duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(vec)[row] = ts;
       return true;
@@ -782,7 +857,21 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   }
 }
 
+bool IsJson(duckdb::JSONTreeParser& raw_numbers,
+            simdjson::ondemand::value value, const char* limit) {
+  duckdb::JSONCheckVisitor checker;
+  if (value.visit(checker) == simdjson::SUCCESS) {
+    return true;
+  }
+  std::string_view text;
+  duckdb::JSONParseError error;
+  return value.raw_json().get(text) == simdjson::SUCCESS &&
+         raw_numbers.Validate(text.data(), text.size(),
+                              static_cast<size_t>(limit - text.data()), error);
+}
+
 void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
+                 duckdb::JSONTreeParser& raw_numbers, const char* limit,
                  std::string_view id, std::string_view source,
                  duckdb::DataChunk& output, duckdb::idx_t row) {
   auto& id_vec = output.data[bind.id_column];
@@ -811,14 +900,16 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
     const auto it = bind.field_columns.find(key);
-    if (it == bind.field_columns.end()) {
-      continue;  // unmapped field: lives only in _source
-    }
+    const bool mapped = it != bind.field_columns.end();
     simdjson::ondemand::value value;
-    if (field.value().get(value) != simdjson::SUCCESS) {
+    if (field.value().get(value) != simdjson::SUCCESS ||
+        (!mapped && !IsJson(raw_numbers, value, limit))) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
+    }
+    if (!mapped) {
+      continue;
     }
     if (bool is_null = false;
         value.is_null().get(is_null) == simdjson::SUCCESS && is_null) {
@@ -889,7 +980,9 @@ void EsDocExecute(duckdb::ClientContext& context,
                     ERR_MSG("failed to parse document for index [", data.index,
                             "]: ", simdjson::error_message(ec)));
   }
-  WriteDocRow(data, json.Document(), data.id,
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  WriteDocRow(data, json.Document(), raw_numbers,
+              data.body.data() + data.body.size(), data.id,
               {data.body.data(), data.body_size}, output, 0);
   output.SetChildCardinality(1);
 }
@@ -1091,6 +1184,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
   std::array<char, kEsDocIdSize> generated_id{};
   bool active = false;
   bool joined = false;
@@ -1195,14 +1289,18 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       }
       if (param_key == "_id") {
         simdjson::ondemand::value value;
-        if (param.value().get(value) != simdjson::SUCCESS) {
+        simdjson::ondemand::json_type type{};
+        if (param.value().get(value) != simdjson::SUCCESS ||
+            value.type().get(type) != simdjson::SUCCESS) {
           malformed("_id must be a string");
         }
-        id_token = value.raw_json_token();
-        if (value.get_string().get(id) != simdjson::SUCCESS) {
+        id_token = duckdb::TrimJSONToken(value.raw_json_token());
+        if (type == simdjson::ondemand::json_type::number &&
+            IsJson(local.raw_numbers, value, state.limit)) {
+          id = id_token;
+        } else if (value.get_string().get(id) != simdjson::SUCCESS) {
           malformed("_id must be a string");
         }
-        id_token = id_token.substr(0, id_token.rfind('"') + 1);
         ValidateDocId(id);
       } else if (param_key == "_index") {
         std::string_view explicit_index;
@@ -1235,7 +1333,8 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (id.empty()) {
     id = GenerateEsDocId(local.generated_id);
   }
-  WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+  WriteDocRow(data, local.doc_json.Document(), local.raw_numbers, state.limit,
+              id, doc_line, output, row);
 
   if (auto* items = local.items) {
     auto& item = items->emplace_back();
@@ -1362,6 +1461,44 @@ std::string GenerateEsDocId() {
 
 bool EsBulkIsParallel(size_t body_size) noexcept {
   return body_size / kInsertBytesPerWorker >= 2;
+}
+
+std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
+  using duckdb::Interval;
+  int64_t micros = 0;
+  if (!duckdb::Timestamp::TryFromEpochUnits(ms, Interval::MICROS_PER_MSEC,
+                                            micros)) {
+    return std::nullopt;
+  }
+  const duckdb::timestamp_t first{micros};
+  return EsDate{first,
+                LastOfStep(first, {.micros = Interval::MICROS_PER_MSEC})};
+}
+
+std::optional<EsDate> EsDateFromText(std::string_view text) {
+  constexpr std::string_view kYear = "0000";
+  const auto* const end = text.data() + text.size();
+  int64_t ms = 0;
+  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, ms);
+  if (ec == std::errc{} && ptr == end && text.size() != kYear.size()) {
+    return EsDateFromEpochMs(ms);
+  }
+  const auto given = DateShapeSize(text);
+  const auto rest = text.substr(given);
+  const auto step = DateStep(given, rest);
+  EsDate out;
+  if (step != duckdb::interval_t{} &&
+      ReadInstant(
+        absl::StrCat(text.substr(0, given), kDateStart.substr(given), rest),
+        out.first)) {
+    out.last = LastOfStep(out.first, step);
+    return out;
+  }
+  if (!ReadInstant(text, out.first)) {
+    return std::nullopt;
+  }
+  out.last = out.first;
+  return out;
 }
 
 void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {

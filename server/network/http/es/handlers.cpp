@@ -31,6 +31,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/pg/types/float.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -66,6 +67,17 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSql(
     co_return nullptr;
   }
   co_return std::move(result);
+}
+
+std::optional<std::string> ReadTextBody(const HttpRequest& request,
+                                        http::HttpResponseWriter& writer) {
+  auto body = FlattenBody(request.body);
+  if (!irs::utf8_utils::IsValid(body.data(), body.size())) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               "request body must be valid UTF-8");
+    return std::nullopt;
+  }
+  return body;
 }
 
 int64_t TookMs(std::chrono::steady_clock::time_point start) {
@@ -129,9 +141,15 @@ std::string_view BulkOp(const connector::EsBulkItem& item) {
   return item.create ? "create" : "index";
 }
 
+std::string_view BulkId(const connector::EsBulkItem& item) {
+  return item.id.empty()
+           ? std::string_view{item.generated.data(), item.generated.size()}
+           : item.id;
+}
+
 size_t BulkItemSize(const connector::EsBulkItem& item, std::string_view index) {
-  const size_t id =
-    item.id.empty() ? item.generated.size() + 2 : item.id.size();
+  const auto written = BulkId(item);
+  const size_t id = written.size() + (written.starts_with('"') ? 0 : 2);
   return kBulkItemHead.size() + BulkOp(item).size() + kBulkItemIndex.size() +
          index.size() + kBulkItemId.size() + id + kBulkItemTail.size();
 }
@@ -140,12 +158,11 @@ void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
                     std::string_view index) {
   absl::StrAppend(&out, kBulkItemHead, BulkOp(item), kBulkItemIndex, index,
                   kBulkItemId);
-  if (item.id.empty()) {
-    absl::StrAppend(
-      &out, "\"",
-      std::string_view{item.generated.data(), item.generated.size()}, "\"");
+  const auto id = BulkId(item);
+  if (id.starts_with('"')) {
+    out.append(id);
   } else {
-    out.append(item.id);
+    absl::StrAppend(&out, "\"", id, "\"");
   }
   out.append(kBulkItemTail);
 }
@@ -244,10 +261,13 @@ class DocHandler final : public HttpHandler {
     if (id.empty()) {
       id = connector::GenerateEsDocId();
     }
-    const auto sql = absl::StrCat("INSERT INTO \"es\".", SqlIdentifier(index),
-                                  " SELECT * FROM es_doc(", SqlLiteral(index),
-                                  ", ", SqlLiteral(id), ", ",
-                                  SqlLiteral(FlattenBody(request.body)), ")");
+    const auto body = ReadTextBody(request, writer);
+    if (!body) {
+      co_return {};
+    }
+    const auto sql = absl::StrCat(
+      "INSERT INTO \"es\".", SqlIdentifier(index), " SELECT * FROM es_doc(",
+      SqlLiteral(index), ", ", SqlLiteral(id), ", ", SqlLiteral(*body), ")");
     if (!co_await RunSql(ctx, sql, writer, index, /*writes=*/true)) {
       co_return {};
     }
@@ -1168,9 +1188,12 @@ class CreateIndexHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
-    const auto sql =
-      absl::StrCat("CALL es_create_index(", SqlLiteral(index), ", ",
-                   SqlLiteral(FlattenBody(request.body)), ")");
+    const auto body = ReadTextBody(request, writer);
+    if (!body) {
+      co_return {};
+    }
+    const auto sql = absl::StrCat("CALL es_create_index(", SqlLiteral(index),
+                                  ", ", SqlLiteral(*body), ")");
     if (co_await RunSql(ctx, sql, writer)) {
       WriteJson(
         writer, HttpStatus::Ok,

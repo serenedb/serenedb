@@ -464,8 +464,12 @@ struct TextParse {
 
   static bool DecimalSyntax(const char* value, idx_t size, char separator) {
     DecimalSyntaxState syntax;
+    hugeint_t integer;
     return ScanNumberText<DecimalSyntaxDigits>(value, size, separator, true,
-                                               syntax);
+                                               syntax) ||
+           IntegerSlow<TextForm::Postgres, hugeint_t, false>(value, size,
+                                                             integer)
+               .failure != TextFailure::SYNTAX;
   }
 
   template<typename FORM>
@@ -795,148 +799,93 @@ struct TextParse {
     uint8_t width;
     uint8_t scale;
     uint8_t digit_count = 0;
-    uint8_t decimal_count = 0;
-    bool round_set = false;
-    bool should_round = false;
-    uint8_t excessive_decimals = 0;
-    ExponentType exponent_type = ExponentType::NONE;
-    StoreType limit;
+    bool cut = false;
+    bool cut_rounds = false;
+    int64_t decimal_count = 0;
   };
 
   struct DecimalDigits {
     template<typename S, bool NEGATIVE>
     static bool HandleDigit(S& state, uint8_t digit) {
-      if (state.result == 0 && digit == 0) {
-        return true;
-      }
-      if (state.digit_count == state.width - state.scale) {
-        return false;
-      }
-      state.digit_count++;
-      if (NEGATIVE) {
-        if (state.result <
-            (NumericLimits<typename S::StoreType>::Minimum() / 10)) {
-          return false;
-        }
-        state.result = state.result * 10 - digit;
-      } else {
-        if (state.result >
-            (NumericLimits<typename S::StoreType>::Maximum() / 10)) {
-          return false;
-        }
-        state.result = state.result * 10 + digit;
-      }
-      return true;
-    }
-
-    template<typename S, bool NEGATIVE>
-    static void RoundUpResult(S& state) {
-      if (NEGATIVE) {
-        state.result -= 1;
-      } else {
-        state.result += 1;
-      }
-    }
-
-    template<typename S, bool NEGATIVE>
-    static bool HandleExponent(S& state, int32_t exponent) {
-      auto decimal_excess = (state.decimal_count > state.scale)
-                              ? state.decimal_count - state.scale
-                              : 0;
-      if (exponent > 0) {
-        state.exponent_type = ExponentType::POSITIVE;
-        if (decimal_excess > exponent) {
-          state.excessive_decimals =
-            UnsafeNumericCast<uint8_t>(decimal_excess - exponent);
-          exponent = 0;
-        } else {
-          exponent -= decimal_excess;
-        }
-        D_ASSERT(exponent >= 0);
-      } else if (exponent < 0) {
-        state.exponent_type = ExponentType::NEGATIVE;
-      }
-      if (!Finalize<S, NEGATIVE>(state)) {
-        return false;
-      }
-      if (exponent < 0) {
-        bool round_up = false;
-        for (idx_t i = 0; i < idx_t(-int64_t(exponent)); i++) {
-          auto mod = state.result % 10;
-          round_up = NEGATIVE ? mod <= -5 : mod >= 5;
-          state.result /= 10;
-          if (state.result == 0 && mod == 0) {
-            break;
-          }
-        }
-        if (round_up) {
-          RoundUpResult<S, NEGATIVE>(state);
-        }
-        return true;
-      }
-      for (idx_t i = 0; i < idx_t(exponent); i++) {
-        if (!HandleDigit<S, NEGATIVE>(state, 0)) {
-          return false;
-        }
-      }
+      state.decimal_count -= !KeepDigit<S, NEGATIVE>(state, digit);
       return true;
     }
 
     template<typename S, bool NEGATIVE>
     static bool HandleDecimal(S& state, uint8_t digit) {
-      if (state.decimal_count == state.scale && !state.round_set) {
-        state.round_set = true;
-        state.should_round = digit >= 5;
-      }
-      if (state.digit_count + state.decimal_count >=
-          DecimalWidth<decltype(state.result)>::max) {
+      state.decimal_count += KeepDigit<S, NEGATIVE>(state, digit);
+      return true;
+    }
+
+    template<typename S, bool NEGATIVE>
+    static bool HandleExponent(S& state, int64_t exponent) {
+      const auto shift = state.scale - state.decimal_count + exponent;
+      if (shift > 0) {
+        if (state.result == 0) {
+          return true;
+        }
+        if (shift >= state.width ||
+            !FitsDigits<S, NEGATIVE>(state, state.width - shift)) {
+          return false;
+        }
+        state.result *= PowerOfTen<S>(shift);
         return true;
       }
-      state.decimal_count++;
+      if (shift == 0 ? state.cut_rounds
+                     : DropDigits<S, NEGATIVE>(state, -shift)) {
+        state.result += NEGATIVE ? -1 : 1;
+      }
+      return FitsDigits<S, NEGATIVE>(state, state.width);
+    }
+
+    template<typename S, bool NEGATIVE>
+    static bool Finalize(S& state) {
+      return HandleExponent<S, NEGATIVE>(state, 0);
+    }
+
+   private:
+    template<typename S>
+    static typename S::StoreType PowerOfTen(int64_t exponent) {
+      using StoreType = typename S::StoreType;
+      return UnsafeNumericCast<StoreType>(
+        DecimalCastTraits<
+          StoreType>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[exponent]);
+    }
+
+    template<typename S, bool NEGATIVE>
+    static bool FitsDigits(const S& state, int64_t count) {
+      const auto limit = PowerOfTen<S>(count);
+      return NEGATIVE ? state.result > -limit : state.result < limit;
+    }
+
+    template<typename S, bool NEGATIVE>
+    static bool KeepDigit(S& state, uint8_t digit) {
+      if (state.digit_count == state.width) {
+        if (!state.cut) {
+          state.cut = true;
+          state.cut_rounds = digit >= 5;
+        }
+        return false;
+      }
       if (NEGATIVE) {
         state.result = state.result * 10 - digit;
       } else {
         state.result = state.result * 10 + digit;
       }
+      state.digit_count += state.result != 0;
       return true;
     }
 
     template<typename S, bool NEGATIVE>
-    static void TruncateExcessiveDecimals(S& state) {
-      D_ASSERT(state.excessive_decimals);
-      bool round_up = false;
-      for (idx_t i = 0; i < state.excessive_decimals; i++) {
-        auto mod = state.result % 10;
-        round_up = NEGATIVE ? mod <= -5 : mod >= 5;
-        state.result /= static_cast<typename S::StoreType>(10.0);
+    static bool DropDigits(S& state, int64_t count) {
+      if (count > state.width) {
+        state.result = 0;
+        return false;
       }
-      if (state.exponent_type == ExponentType::POSITIVE && round_up) {
-        RoundUpResult<S, NEGATIVE>(state);
-      }
-      D_ASSERT(state.decimal_count > state.scale);
-      state.decimal_count = state.scale;
-    }
-
-    template<typename S, bool NEGATIVE>
-    static bool Finalize(S& state) {
-      if (state.exponent_type != ExponentType::POSITIVE &&
-          state.decimal_count > state.scale) {
-        state.excessive_decimals = state.decimal_count - state.scale;
-      }
-      if (state.excessive_decimals) {
-        TruncateExcessiveDecimals<S, NEGATIVE>(state);
-      }
-      if (state.exponent_type == ExponentType::NONE && state.round_set &&
-          state.should_round) {
-        RoundUpResult<S, NEGATIVE>(state);
-      }
-      for (uint8_t i = state.decimal_count; i < state.scale; i++) {
-        state.result *= 10;
-      }
-      if (NEGATIVE) {
-        return state.result > -state.limit;
-      }
-      return state.result < state.limit;
+      const auto power = PowerOfTen<S>(count);
+      const typename S::StoreType dropped = state.result % power;
+      state.result /= power;
+      return NEGATIVE ? dropped <= -(power / 2) : dropped >= power / 2;
     }
   };
 
@@ -1415,10 +1364,16 @@ struct TextParse {
     DecimalState<T> state;
     state.width = width;
     state.scale = scale;
-    state.limit = UnsafeNumericCast<T>(
-      DecimalCastTraits<T>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[width]);
     if (ScanNumberText<DecimalDigits>(value, size, separator, true, state)) {
       out = state.result;
+      return Parsed(size);
+    }
+    hugeint_t integer;
+    const auto limit = Hugeint::POWERS_OF_TEN[width - scale];
+    if (IntegerSlow<TextForm::Postgres, hugeint_t, false>(value, size, integer)
+          .Ok() &&
+        integer < limit && integer > -limit) {
+      out = Hugeint::Cast<T>(integer * Hugeint::POWERS_OF_TEN[scale]);
       return Parsed(size);
     }
     return Failed(DecimalSyntax(value, size, separator) ? TextFailure::RANGE

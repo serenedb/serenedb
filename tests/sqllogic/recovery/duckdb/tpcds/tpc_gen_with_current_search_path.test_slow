@@ -20,7 +20,7 @@ statement ok
 CREATE SCHEMA s1;
 
 statement ok
-USE s1;
+SET search_path = s1;
 
 statement ok
 CALL dbgen(sf = 0.000001);
@@ -29,7 +29,7 @@ statement ok
 CREATE SCHEMA s2;
 
 statement ok
-USE s2;
+SET search_path = s2;
 
 statement ok
 CALL dsdgen(sf = 0.000001);
@@ -46,7 +46,7 @@ statement ok
 CREATE SCHEMA s1;
 
 statement ok
-USE s1;
+SET search_path = s1;
 
 statement ok
 CALL dsdgen(sf = 0.000001);

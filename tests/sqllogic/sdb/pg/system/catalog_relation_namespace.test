@@ -1,11 +1,5 @@
-# One relation namespace per schema.
-#
-# Tables and views, indexes and sequences each live in their own CatalogSet,
-# and a POSTGRES catalog links the three sets of a schema so that a name held
-# in one of them is refused in the others. The refusal is the same check
-# duckdb runs inside one set: the newest version of the name is read under the
-# catalog write lock, an uncommitted holder from another transaction is a
-# write-write conflict, a committed holder is an already-exists error.
+# Tables, views, indexes and sequences of a schema share one set of names. When two
+# transactions take the same name, the first commit wins.
 
 
 statement ok
@@ -59,7 +53,7 @@ CREATE SEQUENCE IF NOT EXISTS crn_t
 statement error
 CREATE OR REPLACE VIEW crn_i AS SELECT 1 AS x
 ----
-db error: ERROR: Existing object "crn_i" is of type Index, trying to replace with type View
+db error: ERROR: "crn_i" is not a view
 
 
 statement error
@@ -83,8 +77,7 @@ crn_s	S
 crn_t	r
 
 
-# An uncommitted table in one transaction holds the name against an index
-# from another transaction until it ends.
+# A table and an index take one name.
 connection s1
 statement ok
 BEGIN
@@ -96,19 +89,13 @@ CREATE TABLE crn_x(a INTEGER)
 
 
 connection s2
-statement error
-CREATE INDEX crn_x ON crn_t(a)
-----
-db error: ERROR: could not serialize access due to concurrent update of "crn_x"
+statement ok
+BEGIN
 
 
-# The refusal ended the statement, not the connection.
 connection s2
-query
-SELECT 1 AS ok
-----
-ok
-1
+statement ok
+CREATE INDEX crn_x ON crn_t(a)
 
 
 connection s1
@@ -118,12 +105,28 @@ COMMIT
 
 connection s2
 statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "crn_x"
+
+
+# The refusal ended the transaction, not the connection.
+connection s2
+query
+SELECT 1 AS ok
+----
+ok
+1
+
+
+connection s2
+statement error
 CREATE INDEX crn_x ON crn_t(a)
 ----
 db error: ERROR: relation "crn_x" already exists
 
 
-# A rolled back holder frees the name.
+# A transaction that rolls back never stands in the way.
 connection s1
 statement ok
 BEGIN
@@ -135,10 +138,8 @@ CREATE SEQUENCE crn_y
 
 
 connection s2
-statement error
+statement ok
 CREATE TABLE crn_y(a INTEGER)
-----
-db error: ERROR: could not serialize access due to concurrent update of "crn_y"
 
 
 connection s1
@@ -146,12 +147,7 @@ statement ok
 ROLLBACK
 
 
-connection s2
-statement ok
-CREATE TABLE crn_y(a INTEGER)
-
-
-# A rename runs into the same holder.
+# A rename runs into a name that was taken meanwhile.
 connection s1
 statement ok
 BEGIN
@@ -163,15 +159,25 @@ CREATE SEQUENCE crn_z
 
 
 connection s2
-statement error
+statement ok
+BEGIN
+
+
+connection s2
+statement ok
 ALTER TABLE crn_y RENAME TO crn_z
-----
-db error: ERROR: could not serialize access due to concurrent update of "crn_z"
 
 
 connection s1
 statement ok
 COMMIT
+
+
+connection s2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "crn_z"
 
 
 connection s2

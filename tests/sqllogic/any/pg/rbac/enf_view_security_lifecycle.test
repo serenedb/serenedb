@@ -262,7 +262,7 @@ connection c_bys1 user=evl_babsky password=evl_babsky_pw
 statement error
 SELECT id, av FROM evl_owner_view ORDER BY id;
 ----
-db error: ERROR: Table with name evl_owner_view does not exist!<slt:ignore>
+db error: ERROR: relation "evl_owner_view" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -278,7 +278,7 @@ connection c_bys2 user=evl_babsky password=evl_babsky_pw
 statement error
 SELECT id, av FROM evl_flip ORDER BY id;
 ----
-db error: ERROR: Table with name evl_flip does not exist!<slt:ignore>
+db error: ERROR: relation "evl_flip" does not exist<slt:ignore>
 
 
 # === Part 6: invoker view, caller has BASE but NOT the view. ===
@@ -338,7 +338,7 @@ connection c_inv_nogrant user=evl_vedernikoff password=evl_vedernikoff_pw
 statement error
 SELECT id, av FROM evl_inv ORDER BY id;
 ----
-db error: ERROR: Table with name evl_inv does not exist!<slt:ignore>
+db error: ERROR: relation "evl_inv" does not exist<slt:ignore>
 
 
 statement ok

@@ -25,7 +25,7 @@ SET force_compression='dict_fsst';
 
 
 statement ok
-CREATE TABLE dfsw.smallw AS
+CREATE TABLE dfsw.public.smallw AS
   SELECT ord, CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0')
                    ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END AS s
   FROM range(300000) t(ord) ORDER BY ord;
@@ -41,7 +41,7 @@ SELECT count(*) AS n,
        count(DISTINCT s) AS dn,
        bool_and(s = CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0')
                          ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END) AS rows_match
-  FROM dfsw.smallw;
+  FROM dfsw.public.smallw;
 ----
 n	dn	rows_match
 300000	128	t
@@ -49,9 +49,9 @@ n	dn	rows_match
 
 # the column landed in dict_fsst, and the width bump did not cut its segment
 query
-SELECT (SELECT count(*) > 0 FROM pragma_storage_info('dfsw.smallw', include_segment_info=true)
+SELECT (SELECT count(*) > 0 FROM pragma_storage_info('dfsw.public.smallw', include_segment_info=true)
          WHERE column_name='s' AND compression='DICT_FSST') AS has_dict_fsst,
-       (SELECT count(*) FROM pragma_storage_info('dfsw.smallw', include_segment_info=true)
+       (SELECT count(*) FROM pragma_storage_info('dfsw.public.smallw', include_segment_info=true)
          WHERE column_name='s' AND segment_type='VARCHAR') AS segments;
 ----
 has_dict_fsst	segments

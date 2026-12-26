@@ -52,7 +52,7 @@ db error: ERROR: subscription "rcin_fail" could not connect to the publisher: co
 statement error
 CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=master' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
-db error: ERROR: invalid connection string syntax: invalid target_session_attrs value: "master"
+db error: ERROR: subscription "rcin_fail" could not connect to the publisher: invalid target_session_attrs value: "master"
 
 
 statement ok

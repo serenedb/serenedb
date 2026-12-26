@@ -8,15 +8,15 @@ CREATE DATABASE source;
 concurrentloop i 0 10
 
 statement maybe .*
-CREATE TABLE IF NOT EXISTS source.tbl (i INT);
+CREATE TABLE IF NOT EXISTS source.public.tbl (i INT);
 
 # Create an index on the table.
 statement maybe .*
-CREATE INDEX index${i} ON source.tbl (i);
+CREATE INDEX index${i} ON source.public.tbl (i);
 
 # Drop the table and its indexes.
 statement maybe .*
-DROP TABLE source.tbl;
+DROP TABLE source.public.tbl;
 
 endloop
 

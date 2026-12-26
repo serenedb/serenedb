@@ -1,0 +1,120 @@
+# A name that means a column of a star keeps its column in a view, also when the
+# column is renamed. LIMIT 1 makes the order visible.
+
+statement ok
+CREATE TABLE vso_t (i INT, j INT);
+
+
+statement ok
+INSERT INTO vso_t VALUES (2, 1), (1, 2);
+
+
+statement ok
+CREATE VIEW vso_name AS SELECT * FROM vso_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_table AS SELECT * FROM vso_t ORDER BY vso_t.i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_position AS SELECT * FROM vso_t ORDER BY 2 LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_expression AS SELECT * FROM vso_t ORDER BY i + 0 LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_beside AS SELECT *, j * 10 AS k FROM vso_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_distinct AS SELECT DISTINCT ON (i) * FROM vso_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_group AS SELECT * FROM vso_t GROUP BY i, j HAVING i > 0 ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_subquery AS SELECT * FROM (SELECT * FROM vso_t) s ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_with AS WITH c AS (SELECT * FROM vso_t ORDER BY i LIMIT 1) SELECT * FROM c;
+
+
+statement ok
+CREATE VIEW vso_union AS SELECT * FROM vso_t UNION ALL SELECT 0, 3 ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_using AS
+SELECT * FROM vso_t JOIN (SELECT i, j AS k FROM vso_t) s USING (i) ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vso_all AS
+SELECT 'name' AS v, i, j FROM vso_name
+UNION ALL SELECT 'table', i, j FROM vso_table
+UNION ALL SELECT 'position', i, j FROM vso_position
+UNION ALL SELECT 'expression', i, j FROM vso_expression
+UNION ALL SELECT 'beside', i, k FROM vso_beside
+UNION ALL SELECT 'distinct', i, j FROM vso_distinct
+UNION ALL SELECT 'group', i, j FROM vso_group
+UNION ALL SELECT 'subquery', i, j FROM vso_subquery
+UNION ALL SELECT 'with', i, j FROM vso_with
+UNION ALL SELECT 'union', i, j FROM vso_union
+UNION ALL SELECT 'using', i, k FROM vso_using;
+
+
+query
+SELECT * FROM vso_all ORDER BY v;
+----
+v	i	j
+beside	1	20
+distinct	1	2
+expression	1	2
+group	1	2
+name	1	2
+position	2	1
+subquery	1	2
+table	1	2
+union	0	3
+using	1	2
+with	1	2
+
+
+# The query reads only the other column.
+query
+SELECT (SELECT j FROM vso_name) AS name, (SELECT j FROM vso_table) AS table, (SELECT i FROM vso_position) AS position,
+  (SELECT j FROM vso_distinct) AS distinct, (SELECT j FROM vso_union) AS union;
+----
+name	table	position	distinct	union
+2	2	2	2	3
+
+
+statement ok
+ALTER TABLE vso_t RENAME COLUMN i TO before;
+
+
+query
+SELECT * FROM vso_all ORDER BY v;
+----
+v	i	j
+beside	1	20
+distinct	1	2
+expression	1	2
+group	1	2
+name	1	2
+position	2	1
+subquery	1	2
+table	1	2
+union	0	3
+using	1	2
+with	1	2
+
+
+statement ok
+DROP TABLE vso_t CASCADE;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -31,6 +31,7 @@ constexpr auto kAm = Shape<kPgAmSql, const SystemAccessMethod>(
 
 }  // namespace
 
-SystemTable gPgAm = SystemTableOf<StaticTable<kAm, kSystemAccessMethods>>();
+constinit const SystemTable gPgAm =
+  SystemTableOf<StaticTable<kAm, kSystemAccessMethods>>();
 
 }  // namespace sdb::pg

@@ -29,9 +29,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -44,10 +42,6 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -60,53 +54,22 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/column_id.h"
+#include "../../search_test_utils.hpp"
+#include "connector/column_id.hpp"
 #include "connector/search_sink_writer.hpp"
 #include "gtest/gtest.h"
 #include "hook_file_system.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 
 namespace {
 
 using namespace sdb;
 using namespace sdb::connector;
 
-duckdb::DatabaseInstance& TestDb() { return ::irs::Runtime::Get().Db(); }
-
 tests::IndexDir MemoryDir() {
-  static constinit std::atomic<uint64_t> gDirs{0};
-  return {TestDb(),
-          absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge_executor/",
-                       gDirs.fetch_add(1, std::memory_order_relaxed))};
-}
-
-duckdb::ClientContext& TestContext() {
-  static auto* conn = new duckdb::Connection{TestDb()};
-  return *conn->context;
-}
-
-[[nodiscard]] auto PinWorkers(duckdb::idx_t total, duckdb::idx_t external) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(TestDb());
-  scheduler.SetThreads(total, external);
-  scheduler.RelaunchThreads();
-  return absl::Cleanup{[&scheduler] {
-    const auto& config = duckdb::DBConfig::GetConfig(TestDb());
-    scheduler.SetThreads(
-      config.options.maximum_threads,
-      duckdb::Settings::Get<duckdb::ExternalThreadsSetting>(config));
-    scheduler.RelaunchThreads();
-  }};
-}
-
-catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
-  static auto gTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{}, irs::analysis::TokenizerOptions{
-                          .config = irs::KeywordTokenizer::Options{}});
-  return {.analyzer = irs::analysis::TokenizerPool::Acquire(
-            gTokenizer->Bind(TestContext(), duckdb::LogicalType::VARCHAR),
-            TestContext()),
-          .features = irs::IndexFeatures::None};
+  return tests::IndexDir{test::MemoryRoot("merge_executor")};
 }
 
 constexpr ColumnId kValueColumn{1};
@@ -179,8 +142,8 @@ class EngineMergeExecutorTest : public ::testing::Test {
     auto trx = _dir.Session(_options);
     {
       DuckDBSearchSinkInsertWriter sink{
-        trx, KeywordTokenizer, std::array<ColumnId, 1>{kValueColumn},
-        NoEntryInfoProvider(), catalog::PkColumnKind::Has};
+        trx, test::KeywordTokenizer, std::array<ColumnId, 1>{kValueColumn},
+        NoEntryInfoProvider(), search::PkColumnKind::Has};
       for (size_t first = 0; first < rowids.size();
            first += STANDARD_VECTOR_SIZE) {
         const auto n =
@@ -346,7 +309,7 @@ TEST_F(EngineMergeExecutorTest, MergedPostingsKeepEveryRowsTerms) {
 
 TEST_F(EngineMergeExecutorTest, MergesNeedNoSchedulerWorker) {
   const auto before = Rows();
-  const auto restore = PinWorkers(1, 1);
+  const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(1)};
   const auto merged = Compact();
   ASSERT_TRUE(merged && merged->segment);
   const auto view = merged->View();
@@ -507,7 +470,7 @@ TEST_F(EngineMergeExecutorTest, UnitErrorReachesTheCaller) {
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   NoIndexFileSystem failing_fs{out.Fs()};
-  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
+  const tests::IndexDir failing{failing_fs, out.Root()};
   const auto planned = PlanOutput(failing);
   const irs::SegmentWriterOptions options{};
   irs::MergePlan plan{
@@ -545,7 +508,7 @@ TEST_F(EngineMergeExecutorTest,
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   NoIndexFileSystem failing_fs{out.Fs()};
-  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
+  const tests::IndexDir failing{failing_fs, out.Root()};
   const tests::merge::MergeSession session{4};
   Finished finished;
   absl::Notification installed;

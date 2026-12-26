@@ -25,21 +25,29 @@
 namespace duckdb {
 
 class FastStrftime {
-public:
-	bool Compile(const std::string &format_string);
-	void Execute(const Vector &input, Vector &result) const;
+ public:
+  bool Compile(const std::string& format_string);
+  void Execute(const Vector& input, Vector& result) const;
 
-private:
-	enum class Field { LITERAL, YEAR, MONTH, DAY, HOUR, MINUTE, SECOND };
-	struct Op {
-		Field field;
-		uint32_t offset;
-		uint32_t size;
-	};
+ private:
+  enum class Field {
+    LITERAL,
+    YEAR,
+    MONTH,
+    DAY,
+    HOUR,
+    MINUTE,
+    SECOND,
+  };
+  struct Op {
+    Field field;
+    uint32_t offset;
+    uint32_t size;
+  };
 
-	std::vector<Op> ops;
-	std::string literals;
-	int64_t granularity = 0;
+  std::vector<Op> ops;
+  std::string literals;
+  int64_t granularity = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

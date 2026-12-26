@@ -13,20 +13,20 @@ CREATE SEQUENCE seq;
 
 # serened's own databases count as one for writes, and a table may take its default from a sequence of another database, as the docs of ATTACH and DROP say
 statement ok
-CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('seq'))
+CREATE TABLE db1.public.integers(i INTEGER DEFAULT nextval('seq'))
 
 statement ok
-CREATE SEQUENCE db1.seq
+CREATE SEQUENCE db1.public.seq
 
 # the first CREATE TABLE above made db1.integers
 statement error
-CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('db1.seq'))
+CREATE TABLE db1.public.integers(i INTEGER DEFAULT nextval('db1.public.seq'))
 ----
 db error: ERROR: relation "integers" already exists
 
 
 query
-SELECT nextval('db1.seq')
+SELECT nextval('db1.public.seq')
 ----
 1
 
@@ -37,7 +37,7 @@ SELECT nextval('seq')
 
 # as above, from this database to a sequence of db1
 statement ok
-CREATE TABLE integers(i INTEGER DEFAULT nextval('db1.seq'))
+CREATE TABLE integers(i INTEGER DEFAULT nextval('db1.public.seq'))
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

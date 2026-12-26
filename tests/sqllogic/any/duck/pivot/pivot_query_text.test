@@ -12,6 +12,7 @@ statement ok
 CREATE TABLE captured AS
 PIVOT (SELECT c, v, current_query() AS q FROM t) ON c USING ANY_VALUE(q) ORDER BY v;
 
+onlyif duckdb
 query
 SELECT v,
        regexp_replace(a, '__pivot_enum_[0-9a-f\-]+', '__pivot_enum_X') AS a,
@@ -20,3 +21,11 @@ FROM captured ORDER BY v;
 ----
 1	CREATE TABLE captured AS SELECT * FROM (SELECT c, v, current_query() AS q FROM t) PIVOT (any_value(q) FOR (c) IN "__pivot_enum_X") ORDER BY v	NULL
 2	NULL	CREATE TABLE captured AS SELECT * FROM (SELECT c, v, current_query() AS q FROM t) PIVOT (any_value(q) FOR (c) IN "__pivot_enum_X") ORDER BY v
+
+# SereneDB's current_query() is the text that the client sent, as PostgreSQL's is
+skipif duckdb
+query
+SELECT v, a, b FROM captured ORDER BY v;
+----
+1	CREATE TABLE captured AS\nPIVOT (SELECT c, v, current_query() AS q FROM t) ON c USING ANY_VALUE(q) ORDER BY v;	NULL
+2	NULL	CREATE TABLE captured AS\nPIVOT (SELECT c, v, current_query() AS q FROM t) ON c USING ANY_VALUE(q) ORDER BY v;

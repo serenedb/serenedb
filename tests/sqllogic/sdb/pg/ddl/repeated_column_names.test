@@ -1,0 +1,266 @@
+# When a query gives several columns one name, a table and a view made from it name them alike:
+# the first keeps the name, the others get the lowest number that is free.
+
+control substitution on
+
+statement ok
+CREATE TABLE rcn_a (id INT, x TEXT);
+
+
+statement ok
+CREATE TABLE rcn_b (id INT, y TEXT);
+
+
+statement ok
+INSERT INTO rcn_a VALUES (1, 'ax');
+
+
+statement ok
+INSERT INTO rcn_b VALUES (1, 'by');
+
+
+statement ok
+CREATE TABLE rcn_t AS SELECT * FROM rcn_a JOIN rcn_b ON rcn_a.id = rcn_b.id;
+
+
+statement ok
+CREATE VIEW rcn_v AS SELECT * FROM rcn_a JOIN rcn_b ON rcn_a.id = rcn_b.id;
+
+
+query
+SELECT table_name, string_agg(column_name, ', ' ORDER BY ordinal_position) AS names FROM information_schema.columns WHERE table_name IN ('rcn_t', 'rcn_v') GROUP BY table_name ORDER BY table_name;
+----
+table_name	names
+rcn_t	id, x, id_1, y
+rcn_v	id, x, id_1, y
+
+
+query
+SELECT * FROM rcn_v;
+----
+id	x	id_1	y
+1	ax	1	by
+
+
+query
+SELECT id_1, y FROM rcn_v WHERE id_1 = 1;
+----
+id_1	y
+1	by
+
+
+query
+SELECT pg_get_viewdef('rcn_v'::regclass) AS def;
+----
+def
+SELECT * FROM (SELECT * FROM (rcn_a INNER JOIN rcn_b ON ((rcn_a.id = rcn_b.id)))) AS rcn_v(id, x, id_1, y);
+
+
+# A star has the columns of the day when the view was made, and so have the names and the text.
+statement ok
+ALTER TABLE rcn_a ADD COLUMN y TEXT DEFAULT 'ay';
+
+
+query
+SELECT * FROM rcn_v;
+----
+id	x	id_1	y
+1	ax	1	by
+
+
+query
+SELECT pg_get_viewdef('rcn_v'::regclass) AS def;
+----
+def
+SELECT * FROM (SELECT * FROM ((SELECT id, x FROM rcn_a) AS rcn_a INNER JOIN rcn_b ON ((rcn_a.id = rcn_b.id)))) AS rcn_v(id, x, id_1, y);
+
+
+query
+SELECT sql FROM sdb_views() WHERE database_name = current_database() AND view_name = 'rcn_v';
+----
+sql
+CREATE VIEW public.rcn_v (id, x, id_1, y) AS SELECT * FROM ((SELECT id, x FROM public.rcn_a) AS rcn_a INNER JOIN public.rcn_b ON ((rcn_a.id = rcn_b.id)));
+
+
+# Names that the query gives itself stay, a number that is taken is skipped.
+statement ok
+CREATE TABLE rcn_taken AS SELECT 1 AS id, 2 AS id_1, 3 AS id;
+
+
+query
+SELECT * FROM rcn_taken;
+----
+id	id_1	id_2
+1	2	3
+
+
+statement ok
+CREATE VIEW rcn_taken_v AS SELECT 1 AS id, 2 AS id, 3 AS id_1;
+
+
+query
+SELECT * FROM rcn_taken_v;
+----
+id	id_2	id_1
+1	2	3
+
+
+query
+SELECT pg_get_viewdef('rcn_taken_v'::regclass) AS def, sql FROM sdb_views() WHERE database_name = current_database() AND view_name = 'rcn_taken_v';
+----
+def	sql
+SELECT 1 AS id, 2 AS id_2, 3 AS id_1;	CREATE VIEW public.rcn_taken_v AS SELECT 1 AS id, 2 AS id_2, 3 AS id_1;
+
+
+# Outputs without a name.
+statement ok
+CREATE VIEW rcn_unnamed AS SELECT count(*), count(*), 1, 2 FROM rcn_a;
+
+
+query
+SELECT * FROM rcn_unnamed;
+----
+count	count_1	?column?	?column?_1
+1	1	1	2
+
+
+# In a view the names belong to the columns, whatever happens to their source.
+statement ok
+CREATE VIEW rcn_kept AS SELECT rcn_a.id, rcn_b.id FROM rcn_a, rcn_b;
+
+
+statement ok
+ALTER TABLE rcn_b RENAME COLUMN id TO number;
+
+
+query
+SELECT id, id_1 FROM rcn_kept;
+----
+id	id_1
+1	1
+
+
+query
+SELECT pg_get_viewdef('rcn_kept'::regclass) AS def;
+----
+def
+SELECT rcn_a.id, rcn_b.number AS id_1 FROM rcn_a , rcn_b;
+
+
+query
+SELECT * FROM rcn_v;
+----
+id	x	id_1	y
+1	ax	1	by
+
+
+# What the statement lists itself has to be distinct. A name of the query gives way to it.
+statement error
+CREATE TABLE rcn_twice (n, n) AS SELECT 1, 2;
+----
+db error: ERROR: column "n" specified more than once
+
+
+statement error
+CREATE VIEW rcn_twice (n, n) AS SELECT 1, 2;
+----
+db error: ERROR: column "n" specified more than once
+
+
+statement ok
+CREATE TABLE rcn_listed (n) AS SELECT 1 AS m, 2 AS n;
+
+
+statement ok
+CREATE VIEW rcn_listed_v (n) AS SELECT 1 AS m, 2 AS n;
+
+
+query
+SELECT t.*, v.* FROM rcn_listed t, rcn_listed_v v;
+----
+n	n_1	n	n_1
+1	2	1	2
+
+
+# A list over a star names the columns that the star has, whatever the table gets later.
+statement ok
+CREATE TABLE rcn_g (a INT);
+
+
+statement ok
+INSERT INTO rcn_g VALUES (1);
+
+
+statement ok
+CREATE TABLE rcn_h (b INT);
+
+
+statement ok
+INSERT INTO rcn_h VALUES (2);
+
+
+statement ok
+CREATE VIEW rcn_grown (p, q) AS SELECT * FROM rcn_g, rcn_h;
+
+
+statement ok
+ALTER TABLE rcn_g ADD COLUMN c INT DEFAULT 3;
+
+
+query
+SELECT * FROM rcn_grown;
+----
+p	q
+1	2
+
+
+query
+SELECT pg_get_viewdef('rcn_grown'::regclass) AS def, sql FROM sdb_views() WHERE database_name = current_database() AND view_name = 'rcn_grown';
+----
+def	sql
+SELECT * FROM (SELECT * FROM (SELECT a FROM rcn_g) AS rcn_g , rcn_h) AS rcn_grown(p, q);	CREATE VIEW public.rcn_grown (p, q) AS SELECT * FROM (SELECT a FROM public.rcn_g) AS rcn_g , public.rcn_h;
+
+
+statement ok
+CREATE DATABASE rcn_copy_${__DATABASE__};
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/repeated_column_names';
+
+
+statement ok
+USE rcn_copy_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/repeated_column_names';
+
+
+query
+SELECT * FROM rcn_grown;
+----
+p	q
+1	2
+
+
+query
+SELECT * FROM rcn_v;
+----
+id	x	id_1	y
+1	ax	1	by
+
+
+query
+SELECT * FROM rcn_kept;
+----
+id	id_1
+1	1
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE rcn_copy_${__DATABASE__};

@@ -23,13 +23,14 @@
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/cast.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -117,7 +118,7 @@ struct ByteaOutCastData final : public duckdb::BoundCastData {
 bool ByteaToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto use_escape =
-    parameters.cast_data->Cast<ByteaOutCastData>().use_escape;
+    irs::utils::downCast<ByteaOutCastData>(*parameters.cast_data).use_escape;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t input) -> duckdb::string_t {
       auto value = input.AsView();
@@ -140,8 +141,8 @@ bool ByteaToText(duckdb::Vector& source, duckdb::Vector& result,
 duckdb::BoundCastInfo BindByteaToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
                                       const duckdb::LogicalType&) {
-  const auto output = magic_enum::enum_value<ByteaOutput>(irs::GetEnumSetting(
-    *input.context, "bytea_output", magic_enum::enum_names<ByteaOutput>()));
+  const auto output =
+    duckdb::Settings::Get<"bytea_output", ByteaOutput>(*input.context);
   return duckdb::BoundCastInfo(ByteaToText, std::make_unique<ByteaOutCastData>(
                                               output == ByteaOutput::Escape));
 }

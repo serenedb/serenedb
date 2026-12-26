@@ -18,24 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <ranges>
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
 constexpr SystemIndex kIndexes[] = {
-  {kPgAttrdefSql["oid"], SystemLookup::Object},
   {kPgAttrdefSql["adrelid"], SystemLookup::Object},
 };
 
 struct AttrdefRow {
-  const duckdb::TableCatalogEntry& table;
-  const duckdb::ColumnDefinition& column;
+  const Object& table;
+  const catalog::Column& column;
+  int16_t attnum = 0;
 };
 
 class PgAttrdef final : public SystemTableScan<kPgAttrdefSql> {
@@ -44,24 +42,26 @@ class PgAttrdef final : public SystemTableScan<kPgAttrdefSql> {
 
   static constexpr duckdb::idx_t kRows = 10000;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kTableTypes, SystemSchemas::Skip, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kTables,
+    .indexes = kIndexes,
+  }};
 
   static constexpr auto kAttrdef = Shape<kSql, const AttrdefRow>(
-    Col<"oid">([](const auto& row) { return row.column.CatalogOid(); }),
-    Col<"adrelid">([](const auto& row) { return row.table.oid; }),
-    Col<"adnum">([](const auto& row) { return Attnum(row.column); }),
-    Col<"adbin">([](const auto& row) {
-      return DefaultExpression(row.column).ToString();
+    Col<"oid">([](const auto& row) { return row.column.oid; }),
+    Col<"adrelid">([](const auto& row) { return row.table.header.oid; }),
+    Col<"adnum">(&AttrdefRow::attnum),
+    Col<"adbin">([](const auto& row, SystemScan& scan) {
+      return DefaultText(scan.PrinterForReader(), row.column);
     }));
 
-  void Row(const duckdb::TableCatalogEntry& table) {
-    if (!Allows<"adrelid">(table.oid)) {
-      return;
-    }
-    for (const auto& column : table.GetColumns().Logical()) {
+  void Row(const Object& object, const catalog::TableDefinition& table) {
+    int16_t attnum = 0;
+    for (const auto& column : table.columns) {
+      ++attnum;
       if (HasAttrdef(column)) {
-        Emit<kAttrdef>({table, column});
+        Emit<kAttrdef>({object, column, attnum});
       }
     }
   }
@@ -69,6 +69,6 @@ class PgAttrdef final : public SystemTableScan<kPgAttrdefSql> {
 
 }  // namespace
 
-SystemTable gPgAttrdef = SystemTableOf<PgAttrdef>();
+constinit const SystemTable gPgAttrdef = SystemTableOf<PgAttrdef>();
 
 }  // namespace sdb::pg

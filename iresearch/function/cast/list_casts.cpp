@@ -241,18 +241,13 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     }
 
     auto& source_cc = ListVector::GetChildMutable(source);
-    auto& result_cc = ArrayVector::GetChildMutable(result);
-
-    CastParameters child_parameters(parameters,
-                                    cast_data.child_cast_info.GetCastData(),
-                                    parameters.local_state);
 
     if (ldata.offset == 0) {
       // Fast path: offset is zero, we can just cast `array_size` elements of
       // the child vectors directly Since the list was constant, there can only
       // be one sequence of data in the child vector
-      return cast_data.child_cast_info.Cast(source_cc, result_cc, array_size,
-                                            child_parameters);
+      return ArrayBoundCastData::CastElements(
+        cast_data.child_cast_info, source_cc, result, array_size, parameters);
     }
 
     // Else, we need to copy the range we want to cast to a new vector and cast
@@ -264,8 +259,9 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     Vector payload_vector(source_cc.GetType(), array_size);
     VectorOperations::Copy(source_cc, payload_vector, ldata.offset + array_size,
                            ldata.offset, 0);
-    return cast_data.child_cast_info.Cast(payload_vector, result_cc, array_size,
-                                          child_parameters);
+    return ArrayBoundCastData::CastElements(cast_data.child_cast_info,
+                                            payload_vector, result, array_size,
+                                            parameters);
 
   } else {
     source.Flatten();

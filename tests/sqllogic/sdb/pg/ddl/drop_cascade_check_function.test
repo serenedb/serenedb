@@ -13,7 +13,8 @@ INSERT INTO iceberg_snapshots VALUES (1);
 statement error
 INSERT INTO iceberg_snapshots VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "iceberg_snapshots" with expression CHECK(iceberg_is_valid_snapshot_id(id))
+db error: ERROR: new row for relation "iceberg_snapshots" violates check constraint "iceberg_snapshots_id_check"
+DETAIL: Failing row contains (-1).
 
 
 statement error
@@ -73,13 +74,15 @@ INSERT INTO clickclack_query_logs VALUES (5);
 statement error
 INSERT INTO clickclack_query_logs VALUES (0);
 ----
-db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_nonzero_qps(id))
+db error: ERROR: new row for relation "clickclack_query_logs" violates check constraint "clickclack_query_logs_id_check"
+DETAIL: Failing row contains (0).
 
 
 statement error
 INSERT INTO clickclack_query_logs VALUES (200);
 ----
-db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_small_qps(id))
+db error: ERROR: new row for relation "clickclack_query_logs" violates check constraint "clickclack_query_logs_id_check1"
+DETAIL: Failing row contains (200).
 
 
 statement error
@@ -102,7 +105,8 @@ INSERT INTO clickclack_query_logs VALUES (0);
 statement error
 INSERT INTO clickclack_query_logs VALUES (200);
 ----
-db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_small_qps(id))
+db error: ERROR: new row for relation "clickclack_query_logs" violates check constraint "clickclack_query_logs_id_check1"
+DETAIL: Failing row contains (200).
 
 
 statement ok

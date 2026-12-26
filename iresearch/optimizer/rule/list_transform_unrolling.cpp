@@ -31,9 +31,9 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 
 ListTransformUnrollingRule::ListTransformUnrollingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"list_transform", "array_transform", "list_apply",
-	                                                    "array_apply", "apply"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"list_transform", "array_transform", "list_apply", "array_apply",
+	                                                "apply"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	func->policy = SetMatcher::Policy::SOME;
 	root = std::move(func);
 }
@@ -68,7 +68,7 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &o
 		arguments.push_back(std::move(elements[i]));
 		if (bind_data.has_index) {
 			arguments.push_back(
-			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + bind_data.index_offset))));
+			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + 1))));
 		}
 		auto invoke = BindBuiltinScalarFunction(GetContext(), InvokeFun::Name, std::move(arguments));
 		for (idx_t extra = 2; extra < children.size(); extra++) {

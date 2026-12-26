@@ -2,7 +2,6 @@
 
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 
 namespace duckdb {
 
@@ -81,14 +80,14 @@ struct IcebergSnapshotMetrics {
 public:
 	IcebergSnapshotMetrics();
 	IcebergSnapshotMetrics(const IcebergSnapshot &parent_snapshot);
-	IcebergSnapshotMetrics(const case_insensitive_map_t<std::string> &summary);
+	IcebergSnapshotMetrics(const irs::containers::NodeHashMap<std::string, std::string> &summary);
 
 public:
 	void AddManifestListEntry(const IcebergManifestListEntry &manifest_list_entry);
 	void RemoveManifestEntry(const IcebergManifestEntry &manifest_entry);
 	bool HasTotalFilesSize() const;
 	void SetTotalFilesSize(int64_t total_files_size);
-	case_insensitive_map_t<std::string> ToString() const;
+	irs::containers::NodeHashMap<std::string, std::string> ToString() const;
 
 private:
 	void AddSizeMetric(IcebergSnapshotMetricType type, int64_t value);

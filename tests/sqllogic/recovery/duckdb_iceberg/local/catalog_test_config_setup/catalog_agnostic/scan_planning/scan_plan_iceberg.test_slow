@@ -28,8 +28,11 @@ select * from iceberg_scan_plan('not_qualified');
 statement ok
 create table scan_plan_local(i integer);
 
-statement error not an Iceberg REST catalog table
+statement error
 select * from iceberg_scan_plan('${__DATABASE__}.public.scan_plan_local');
+----
+db error: ERROR: Table <slt:ignore>.public.scan_plan_local is not an Iceberg table
+
 
 statement ok
 drop table scan_plan_local;

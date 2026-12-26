@@ -4,15 +4,15 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/dynamic_annotations.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
 namespace {
 
 //! What a copy starts with; the buffer's allocation follows, and the checksum covers it
@@ -26,15 +26,15 @@ struct CopyHeader {
 
 } // namespace
 
-BlockCopyStore::BlockCopyStore(DatabaseInstance &db_p, const std::string &temp_directory_p, TemporaryFileManager &files_p,
+BlockCopyStore::BlockCopyStore(const std::string &temp_directory_p, TemporaryFileManager &files_p,
                                std::string staging_prefix_p)
-    : db(db_p), files(files_p), temp_directory(temp_directory_p),
-      directory(FileSystem::GetFileSystem(db_p).JoinPath(temp_directory_p, DIRECTORY)),
+    : files(files_p), temp_directory(temp_directory_p),
+      directory(irs::Runtime::Get().Files().JoinPath(temp_directory_p, DIRECTORY)),
       staging_prefix(std::move(staging_prefix_p)) {
 }
 
 std::string BlockCopyStore::PathOf(const BlockCopyName &name) const {
-	return FileSystem::GetFileSystem(db).JoinPath(directory, name.ToString());
+	return irs::Runtime::Get().Files().JoinPath(directory, name.ToString());
 }
 
 BlockCopyStore::~BlockCopyStore() {
@@ -42,7 +42,7 @@ BlockCopyStore::~BlockCopyStore() {
 }
 
 void BlockCopyStore::Load(idx_t limit) {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	if (!fs.DirectoryExists(directory)) {
 		return;
 	}
@@ -121,7 +121,7 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 
 template <class FITS>
 void BlockCopyStore::MakeRoomLocked(FITS &&fits) {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	while (!fits() && !unheld.empty()) {
 		const auto name = unheld.front();
 		EraseLocked(entries.find(name));
@@ -130,7 +130,7 @@ void BlockCopyStore::MakeRoomLocked(FITS &&fits) {
 }
 
 void BlockCopyStore::MakeRoom(idx_t needed) {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	absl::MutexLock guard(lock);
 	const auto max_swap = files.GetMaxSwapSpace().GetIndex();
 	const auto fits = [&] {
@@ -169,14 +169,14 @@ void BlockCopyStore::Release(const BlockCopyName &name) {
 	}
 	if (name.OfRun()) {
 		EraseLocked(entry);
-		FileSystem::GetFileSystem(db).TryRemoveFile(PathOf(name));
+		irs::Runtime::Get().Files().TryRemoveFile(PathOf(name));
 		return;
 	}
 	entry->second.unheld = unheld.insert(unheld.end(), name);
 }
 
 bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, FileBuffer &buffer, idx_t limit) {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	const auto size = sizeof(CopyHeader) + buffer.AllocSize();
 	const auto max_swap = files.GetMaxSwapSpace().GetIndex();
 	idx_t write;
@@ -223,6 +223,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 			fs.TryRemoveFile(path);
 		}
 	};
+	ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(), buffer.AllocSize());
 	try {
 		const CopyHeader header {CopyHeader::MAGIC, buffer.AllocSize(), buffer.GetHeaderSize(),
 		                         Checksum(buffer.InternalBuffer(), buffer.AllocSize())};
@@ -243,7 +244,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 
 std::unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const BlockCopyName &name, FileBufferType type,
                                             idx_t alloc_size, std::unique_ptr<FileBuffer> reusable_buffer) {
-	auto &fs = FileSystem::GetFileSystem(db);
+	auto &fs = irs::Runtime::Get().Files();
 	std::unique_ptr<FileBuffer> result;
 	try {
 		auto handle = fs.OpenFile(PathOf(name), FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS |
@@ -253,7 +254,7 @@ std::unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const Blo
 			handle->Read(context, &header, sizeof(header), 0);
 			if (header.magic == CopyHeader::MAGIC && header.alloc_size == alloc_size &&
 			    header.header_size <= alloc_size) {
-				auto buffer = BufferManager::GetBufferManager(db).ConstructManagedBuffer(
+				auto buffer = irs::Runtime::Get().Buffers().ConstructManagedBuffer(
 				    alloc_size - header.header_size, header.header_size, std::move(reusable_buffer), type);
 				if (buffer->AllocSize() == alloc_size) {
 					buffer->Read(context, *handle, sizeof(header));
@@ -277,7 +278,7 @@ void BlockCopyStore::Remove(const BlockCopyName &name) {
 	if (entry != entries.end()) {
 		EraseLocked(entry);
 	}
-	FileSystem::GetFileSystem(db).TryRemoveFile(PathOf(name));
+	irs::Runtime::Get().Files().TryRemoveFile(PathOf(name));
 }
 
 idx_t BlockCopyStore::Bytes() const {

@@ -45,6 +45,7 @@ constexpr auto kRange = Shape<kPgRangeSql, const Range>(
 
 }  // namespace
 
-SystemTable gPgRange = SystemTableOf<StaticTable<kRange, kRanges>>();
+constinit const SystemTable gPgRange =
+  SystemTableOf<StaticTable<kRange, kRanges>>();
 
 }  // namespace sdb::pg

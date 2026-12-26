@@ -118,7 +118,7 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
   std::filesystem::remove_all(out_dir);
   std::filesystem::create_directories(out_dir);
 
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), out_dir};
+  ::tests::IndexDir dir{out_dir};
   auto writer = dir.Session();
   constexpr field_id kText = 1;
   constexpr field_id kKeyword = 2;

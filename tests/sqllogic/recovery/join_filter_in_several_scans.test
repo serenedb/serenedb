@@ -1,0 +1,54 @@
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE jf_a AS SELECT i AS k, i * 1000000007 AS wide, i AS v FROM range(1000) t(i);
+
+statement ok
+CREATE TABLE jf_b AS FROM jf_a;
+
+statement ok
+CREATE TABLE jf_c AS FROM jf_a;
+
+statement ok
+CREATE TABLE jf_d AS FROM jf_a;
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+statement ok
+BEGIN;
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*) AS matches, sum(a.v + b.v + c.v + d.v) AS total
+FROM jf_a a JOIN jf_b b ON b.k = a.k JOIN jf_c c ON c.k = a.k JOIN jf_d d ON d.k = a.k;
+----
+matches	total
+1000	1998000
+
+query
+SELECT count(*) AS matches, sum(a.v + b.v + c.v + d.v) AS total
+FROM jf_a a JOIN jf_b b ON b.wide = a.wide JOIN jf_c c ON c.wide = a.wide JOIN jf_d d ON d.wide = a.wide;
+----
+matches	total
+1000	1998000
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT info.kind AS kind, count(*) AS published
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalHashJoin' AND event = 'PublishRuntimeFilter'
+GROUP BY ALL
+ORDER BY kind;
+----
+kind	published
+BLOOM_FILTER	6
+PREFIX_RANGE	6
+
+statement ok
+COMMIT;

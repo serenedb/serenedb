@@ -42,10 +42,11 @@ void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding &column_binding) {
 	}
 }
 
-void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex group_index,
-                                   std::unique_ptr<ParsedExpression> &expr_ptr) {
+void GroupBinder::ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindState &bind_state,
+                                   ProjectionIndex group_index, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	auto &expr = *expr_ptr;
 	idx_t select_list_idx;
+	Identifier written_alias;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		// root is a column - check if it refers to an alias in the select list
@@ -53,14 +54,12 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 		if (!IsPotentialAlias(colref)) {
 			return;
 		}
-		auto &alias_name = colref.GetColumnName();
-		auto entry = bind_state.alias_map.find(alias_name);
-		if (entry == bind_state.alias_map.end()) {
-			// no matching alias found
+		const auto output = bind_state.FindOutput(binder, colref);
+		if (!output) {
 			return;
 		}
-		select_list_idx = entry->second;
-		bind_state.group_alias_map[alias_name] = group_index;
+		select_list_idx = output.position;
+		written_alias = Identifier(output.name);
 		break;
 	}
 	case ExpressionClass::CONSTANT: {
@@ -72,7 +71,7 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 			return;
 		}
 		// INTEGER constant: we use the integer as an index into the select list (e.g. GROUP BY 1)
-		select_list_idx = (idx_t)index - 1;
+		select_list_idx = bind_state.ItemAt(binder, static_cast<idx_t>(index) - 1);
 		break;
 	}
 	case ExpressionClass::PARAMETER:
@@ -97,11 +96,14 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 		expr_ptr = ConstantExpression::Integer(42);
 		return;
 	}
+	if (!written_alias.empty()) {
+		bind_state.group_alias_map.Set(written_alias, group_index);
+	}
 	// move the expression that this refers to into the group expression
 	expr_ptr = std::move(node.select_list[select_list_idx]);
 	// now replace the original expression in the select list with a reference to this group
 	Identifier alias(absl::StrCat(select_list_idx));
-	bind_state.group_alias_map[alias] = group_index;
+	bind_state.group_alias_map.Set(alias, group_index);
 	node.select_list[select_list_idx] = std::make_unique<ColumnRefExpression>(std::move(alias));
 }
 
@@ -111,15 +113,13 @@ bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t de
 	// failed to bind the column and the node is the root expression with depth = 0
 	// check if refers to an alias in the select clause
 
-	auto &alias_name = colref.GetColumnName();
-	auto entry = bind_state.alias_map.find(alias_name);
-	if (entry == bind_state.alias_map.end()) {
+	if (!bind_state.HasAlias(colref)) {
 		// no matching alias found
 		return false;
 	}
 	result = BindResult(BinderException(
 	    colref, "Alias with name %s exists, but aliases cannot be used as part of an expression in the GROUP BY",
-	    alias_name));
+	    colref.GetColumnName()));
 	return true;
 }
 

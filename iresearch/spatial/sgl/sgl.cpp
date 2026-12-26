@@ -269,7 +269,10 @@ void linestring::interpolate_points(allocator &alloc, const geometry &geom, doub
 
 	result.set_type(geometry_type::MULTI_POINT);
 	line_walker walker(line);
-	for (auto target = frac * length; walker.advance_to(target); target += frac * length) {
+	auto target = 0.0;
+	for (auto count = std::floor(1 / frac); count > 0; count--) {
+		target += frac * length;
+		walker.advance_to(target);
 		append_point(alloc, walker.get_vertex(), result);
 	}
 }

@@ -828,11 +828,10 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(Pipeline &pipeline, Event &event,
 
 			if (has_const_distance) {
 				// If this is a ST_DWithin join, we need to expand the bounding box by the constant distance
-				const auto f_dist = MathUtil::DoubleToFloatUp(const_distance);
-				bbox.min.x -= f_dist;
-				bbox.min.y -= f_dist;
-				bbox.max.x += f_dist;
-				bbox.max.y += f_dist;
+				bbox.min.x = MathUtil::DoubleToFloatDown(bbox.min.x - const_distance);
+				bbox.min.y = MathUtil::DoubleToFloatDown(bbox.min.y - const_distance);
+				bbox.max.x = MathUtil::DoubleToFloatUp(bbox.max.x + const_distance);
+				bbox.max.y = MathUtil::DoubleToFloatUp(bbox.max.y + const_distance);
 			}
 
 			// Push the bounding box into the R-Tree

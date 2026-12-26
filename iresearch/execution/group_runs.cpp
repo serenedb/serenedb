@@ -188,6 +188,9 @@ idx_t GroupRuns::Select(DataChunk& groups, idx_t most) {
       return count;
     }
   }
+  if (!_starts.IsSet()) {
+    _starts.Initialize(STANDARD_VECTOR_SIZE);
+  }
   const auto out = _starts.data();
   idx_t run = 0;
   for (idx_t word = 0; word < words; word++) {

@@ -51,7 +51,7 @@ class GroupRuns {
   idx_t Select(DataChunk& groups, idx_t most);
 
   validity_t _bits[ValidityMask::STANDARD_ENTRY_COUNT];
-  SelectionVector _starts{STANDARD_VECTOR_SIZE};
+  SelectionVector _starts;
   DataChunk _groups;
   idx_t _skip = 0;
   idx_t _backoff = 1;

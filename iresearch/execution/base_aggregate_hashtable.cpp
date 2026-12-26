@@ -27,10 +27,8 @@ BaseAggregateHashTable::BaseAggregateHashTable(
   : allocator(allocator),
     buffer_manager(BufferManager::GetBufferManager(context)),
     layout_ptr(std::make_shared<TupleDataLayout>()),
-    payload_types(std::move(payload_types_p)),
-    group_address(LogicalType::POINTER, 1) {
+    payload_types(std::move(payload_types_p)) {
   filter_set.Initialize(context, aggregates, payload_types);
-  group_address.SetVectorType(VectorType::CONSTANT_VECTOR);
 }
 
 bool BaseAggregateHashTable::AllAggregatesClustered(
@@ -64,12 +62,16 @@ void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState& row_state,
                                             DataChunk& payload,
                                             const std::vector<idx_t>* filter,
                                             bool all_clustered) {
-  *ConstantVector::GetData<uintptr_t>(group_address) = address;
-  FlatVector::SetSize(group_address, count);
+  if (!group_address) {
+    group_address.emplace(LogicalType::POINTER, 1);
+    group_address->SetVectorType(VectorType::CONSTANT_VECTOR);
+  }
+  *ConstantVector::GetData<uintptr_t>(*group_address) = address;
+  FlatVector::SetSize(*group_address, count);
   ClusteredAggr clustered;
   clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address), count);
   RowOperations::UpdateStatesClustered(row_state, layout_ptr->GetAggregates(),
-                                       &filter_set, filter, group_address,
+                                       &filter_set, filter, *group_address,
                                        payload, clustered, all_clustered);
 }
 

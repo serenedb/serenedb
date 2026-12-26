@@ -98,6 +98,8 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
     return state;
   }
   void InitializeNewStates(idx_t new_count);
+  template<typename Visit>
+  idx_t VisitGroups(idx_t from, Visit visit) const;
   //! Destroy the perfect aggregate HT (called automatically by the destructor)
   void Destroy();
 };

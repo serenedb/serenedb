@@ -460,3 +460,47 @@ RESET disabled_optimizers;
 
 statement ok
 RESET threads;
+
+
+# the groups of a small range of integers are visited 64 at a time: first and last ones of 64, fewer than 64, more than a chunk holds,
+# and an aggregate whose states have to be destroyed
+statement ok
+CREATE TABLE gbl_sparse AS SELECT unnest(ARRAY[0, 1, 62, 63, 64, 126, 127, 128, 2047, 2048, 4000]) AS n;
+
+
+query
+SELECT n, count(*) AS c, sum(n) AS s FROM gbl_sparse GROUP BY n ORDER BY n;
+----
+n	c	s
+0	1	0
+1	1	1
+62	1	62
+63	1	63
+64	1	64
+126	1	126
+127	1	127
+128	1	128
+2047	1	2047
+2048	1	2048
+4000	1	4000
+
+
+statement ok
+CREATE TABLE gbl_groups AS SELECT (i % 3)::INT AS few, (i * 7919 % 5003)::INT AS many, i AS m FROM range(300000) t(i);
+
+
+query
+SELECT few, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY few ORDER BY few;
+----
+few	c	s
+0	100000	14999850000
+1	100000	14999950000
+2	100000	15000050000
+
+
+query
+SELECT count(*) AS groups, sum(many) AS keys, sum(c) AS rows, sum(s) AS total, sum(common) AS common
+FROM (SELECT many, count(*) AS c, sum(m) AS s, mode(many) AS common FROM gbl_groups GROUP BY many);
+----
+groups	keys	rows	total	common
+5003	12512503	300000	44999850000	12512503

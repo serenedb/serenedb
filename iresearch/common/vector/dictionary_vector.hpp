@@ -12,6 +12,17 @@
 
 namespace duckdb {
 
+class DictionaryEntry;
+
+struct CachedTexts {
+	const DictionaryEntry *dictionary;
+	std::weak_ptr<const DictionaryEntry> owner;
+	idx_t size;
+	idx_t rows;
+	idx_t text_length;
+	idx_t bytes_per_vector;
+};
+
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
 class DictionaryEntry {
 public:
@@ -28,6 +39,7 @@ public:
 	//! For caching the hashes of a child buffer (mutable: cache is logically const)
 	mutable absl::Mutex cached_hashes_lock;
 	mutable std::unique_ptr<Vector> cached_hashes;
+	std::shared_ptr<const CachedTexts> cached_texts;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a DictionaryEntry

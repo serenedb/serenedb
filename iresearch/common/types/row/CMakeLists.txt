@@ -2,6 +2,7 @@ add_library_unity(
   duckdb_common_types_row
   OBJECT
   partitioned_tuple_data.cpp
+  string_references.cpp
   tuple_data_allocator.cpp
   tuple_data_collection.cpp
   tuple_data_iterator.cpp

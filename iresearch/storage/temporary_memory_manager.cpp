@@ -63,6 +63,13 @@ idx_t TemporaryMemoryState::GetReservation() const {
 	return reservation;
 }
 
+idx_t TemporaryMemoryState::GetFairShare(ClientContext &context, const idx_t competitors) {
+	const absl::MutexLock guard(temporary_memory_manager.lock);
+	temporary_memory_manager.UpdateConfiguration(context);
+	return temporary_memory_manager.MaximumReservation(*this) /
+	       std::max(competitors, temporary_memory_manager.active_states.size());
+}
+
 void TemporaryMemoryState::SetMaterializationPenalty(idx_t new_materialization_penalty) {
 	const absl::MutexLock guard(temporary_memory_manager.lock);
 	materialization_penalty = new_materialization_penalty;
@@ -118,6 +125,13 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientCon
 	return result;
 }
 
+idx_t TemporaryMemoryManager::MaximumReservation(const TemporaryMemoryState &temporary_memory_state) const {
+	const auto others = reservation - temporary_memory_state.GetReservation();
+	const auto free_memory = memory_limit > others ? memory_limit - others : 0;
+	return std::min({query_max_memory, free_memory,
+	                 LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(free_memory))});
+}
+
 void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) {
 	UpdateConfiguration(context);
 
@@ -142,11 +156,8 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 		// 1. Remaining size of the state
 		// 2. The max memory per query
 		// 3. MAXIMUM_FREE_MEMORY_RATIO * free memory
-		auto upper_bound = std::min(temporary_memory_state.GetRemainingSize(), query_max_memory);
-		const auto free_memory = memory_limit - (reservation - temporary_memory_state.GetReservation());
-		upper_bound = std::min(upper_bound,
-		                       LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(free_memory)));
-		upper_bound = std::min(upper_bound, free_memory);
+		const auto upper_bound =
+		    std::min(temporary_memory_state.GetRemainingSize(), MaximumReservation(temporary_memory_state));
 
 		idx_t new_reservation;
 		if (lower_bound >= upper_bound) {

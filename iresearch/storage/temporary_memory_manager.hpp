@@ -47,6 +47,7 @@ public:
 	void UpdateReservation(ClientContext &context);
 	//! Get the reservation of this state
 	idx_t GetReservation() const;
+	idx_t GetFairShare(ClientContext &context, idx_t competitors);
 	//! Set the materialization penalty for this state
 	void SetMaterializationPenalty(idx_t new_materialization_penalty);
 	//! Get the materialization penalty for this state
@@ -113,6 +114,7 @@ private:
 	void SetRemainingSize(TemporaryMemoryState &temporary_memory_state, idx_t new_remaining_size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the reservation of a TemporaryMemoryState (must hold the lock)
 	void SetReservation(TemporaryMemoryState &temporary_memory_state, idx_t new_reservation) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	idx_t MaximumReservation(const TemporaryMemoryState &temporary_memory_state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Computes optimal reservation of a TemporaryMemoryState based on a cost function
 	idx_t ComputeReservation(const TemporaryMemoryState &temporary_memory_state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Verify internal counts (must hold the lock)

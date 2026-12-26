@@ -13,6 +13,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
+#include "iresearch/common/types/row/string_references.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 
 namespace duckdb {
@@ -133,6 +134,9 @@ struct TupleDataChunkState {
 	Vector heap_sizes = Vector(LogicalType::UBIGINT);
 
 	optional_ptr<absl::Mutex> chunk_lock;
+
+	optional_ptr<StringReferences> string_references;
+	bool refers_to_strings = false;
 
 	SelectionVector utility = SelectionVector(STANDARD_VECTOR_SIZE);
 

@@ -442,7 +442,7 @@ struct DictionaryScan final : SegmentScanState {
         segment.cache_slot.cache, DictionaryBytes(entries.header))},
       code_frames{entries.base, entries.header} {
     if (cached) {
-      AdoptDictionary(*cached);
+      AdoptDictionary(cached);
       return;
     }
     entries.values[kNullEntry] = string_t{};
@@ -453,8 +453,8 @@ struct DictionaryScan final : SegmentScanState {
     full = entries.frames.empty();
   }
 
-  void AdoptDictionary(const DecodedDictionary& cached) {
-    const auto& owner = cached.Dictionary();
+  void AdoptDictionary(const std::shared_ptr<DecodedDictionary>& cached) {
+    const auto& owner = cached->Dictionary();
     const auto count = entries.header.entry_count;
     duckdb::Vector view{entries.type,
                         duckdb::FlatVector::GetDataMutable(owner->data), count};
@@ -471,6 +471,18 @@ struct DictionaryScan final : SegmentScanState {
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
+    entries.dictionary->cached_texts =
+      std::make_shared<duckdb::CachedTexts>(duckdb::CachedTexts{
+        .dictionary = owner.get(),
+        .owner =
+          std::shared_ptr<const duckdb::DictionaryEntry>{cached, owner.get()},
+        .size = cached->GetEstimatedCacheMemory(),
+        .rows = entries.header.row_count,
+        .text_length = entries.header.raw_bytes / count,
+        .bytes_per_vector =
+          entries.header.raw_bytes * STANDARD_VECTOR_SIZE /
+          std::max<idx_t>(entries.header.row_count, STANDARD_VECTOR_SIZE),
+      });
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     full = true;
@@ -481,7 +493,7 @@ struct DictionaryScan final : SegmentScanState {
       return;
     }
     if (const auto cached = CachedDictionary(cache_slot)) {
-      AdoptDictionary(*cached);
+      AdoptDictionary(cached);
       return;
     }
     entries.DecodeAll();
@@ -502,6 +514,9 @@ struct DictionaryScan final : SegmentScanState {
       cache.Put(cache_slot.cache,
                 SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
                 std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
+      if (const auto cached = CachedDictionary(cache_slot)) {
+        AdoptDictionary(cached);
+      }
     }
   }
 

@@ -70,7 +70,8 @@ public:
 	void Reset();
 	//! Repartition this PartitionedTupleData into the new PartitionedTupleData
 	void Repartition(ClientContext &context, PartitionedTupleData &new_partitioned_data,
-	                 optional_ptr<PartitionedTupleDataRepartitionKeyTracker> key_tracker = nullptr);
+	                 optional_ptr<PartitionedTupleDataRepartitionKeyTracker> key_tracker = nullptr,
+	                 bool own_strings = false);
 	//! Unpins the data
 	void Unpin();
 	//! Get the partitions in this PartitionedTupleData
@@ -102,7 +103,7 @@ private:
 
 	//! Appends rows to this PartitionedTupleData
 	void Append(PartitionedTupleDataAppendState &state, TupleDataChunkState &input, const idx_t count,
-	            const idx_t fanout_bits);
+	            const idx_t fanout_bits, bool own_strings = false);
 	void FinishAppend(PartitionedTupleDataAppendState &state, idx_t partition_index);
 	void AdvanceCursor(PartitionedTupleDataAppendState &state, idx_t partition_index, idx_t heap_size);
 	idx_t TakeHashedRows(PartitionedTupleDataAppendState &state, const hash_t *hashes, const SelectionVector &hash_sel,

@@ -28,6 +28,7 @@
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
 #include "catalog/references.hpp"
@@ -102,11 +103,11 @@ bool HasDefault(const catalog::Column& column) {
   }
   const auto* expression = column.value.get();
   while (expression->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-    expression = &expression->Cast<duckdb::CastExpression>().Child();
+    expression = &irs::utils::downCast<duckdb::CastExpression>(*expression).Child();
   }
   return expression->GetExpressionClass() !=
            duckdb::ExpressionClass::CONSTANT ||
-         !expression->Cast<duckdb::ConstantExpression>().GetLiteral().IsNull();
+         !irs::utils::downCast<duckdb::ConstantExpression>(*expression).GetLiteral().IsNull();
 }
 
 std::string DefaultText(const catalog::Printer& printer,
@@ -117,7 +118,7 @@ std::string DefaultText(const catalog::Printer& printer,
     return text;
   }
   if (value.GetExpressionClass() == duckdb::ExpressionClass::CONSTANT) {
-    return value.Cast<duckdb::ConstantExpression>().GetLiteral().kind ==
+    return irs::utils::downCast<duckdb::ConstantExpression>(value).GetLiteral().kind ==
                duckdb::LiteralKind::STRING
              ? absl::StrCat(text, "::", printer.SqlType(column.type))
              : text;
@@ -125,7 +126,7 @@ std::string DefaultText(const catalog::Printer& printer,
   if (value.GetExpressionClass() != duckdb::ExpressionClass::FUNCTION) {
     return text;
   }
-  const auto& call = value.Cast<duckdb::FunctionExpression>();
+  const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(value);
   const auto& arguments = call.GetArguments();
   if (call.FunctionName() != std::string_view{"nextval"} ||
       arguments.size() != 1 ||

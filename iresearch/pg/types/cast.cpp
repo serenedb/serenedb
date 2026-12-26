@@ -28,6 +28,7 @@
 #include <iresearch/pg/types/geometric.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/range.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -101,7 +102,7 @@ struct StorageCastState final : duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<StorageCastState>();
-  const auto& convert = parameters.cast_data->Cast<StorageCastData>().convert;
+  const auto& convert = irs::utils::downCast<StorageCastData>(*parameters.cast_data).convert;
   if (convert.HasInitLocalState()) {
     duckdb::CastLocalStateParameters child{parameters, convert.GetCastData()};
     state->convert = convert.InitLocalState(child);
@@ -111,11 +112,11 @@ std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
 
 bool StorageCast(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& data = parameters.cast_data->Cast<StorageCastData>();
+  const auto& data = irs::utils::downCast<StorageCastData>(*parameters.cast_data);
   duckdb::Vector storage{data.storage, count};
   duckdb::CastParameters convert{
     parameters, data.convert.GetCastData(),
-    parameters.local_state->Cast<StorageCastState>().convert.get()};
+    irs::utils::downCast<StorageCastState>(*parameters.local_state).convert.get()};
   const bool converted = data.convert.Cast(source, storage, count, convert);
   duckdb::CastParameters check{parameters, nullptr, nullptr};
   return data.check(storage, result, count, check) && converted;
@@ -142,7 +143,7 @@ bool TextInput::Cast(duckdb::string_t text, std::string* message) {
   _result.ResetFromCache(_cache);
   duckdb::FlatVector::GetDataMutable<duckdb::string_t>(_source)[0] = text;
   if (_reports) {
-    _state->Cast<InputState>().error.reset();
+    irs::utils::downCast<InputState>(*_state).error.reset();
   }
   duckdb::CastParameters parameters{_cast.GetCastData(), false, message,
                                     _state.get()};
@@ -171,7 +172,7 @@ std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
   if (Cast(text, &message)) {
     return std::nullopt;
   }
-  if (auto& error = _state->Cast<InputState>().error) {
+  if (auto& error = irs::utils::downCast<InputState>(*_state).error) {
     return std::move(*error);
   }
   return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -192,7 +193,7 @@ void InputError(irs::pg::SqlErrorData&& error,
   if (!parameters.local_state) {
     return;
   }
-  if (auto& state = parameters.local_state->Cast<InputState>(); !state.error) {
+  if (auto& state = irs::utils::downCast<InputState>(*parameters.local_state); !state.error) {
     state.error = std::move(error);
   }
 }

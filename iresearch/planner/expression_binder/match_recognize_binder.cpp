@@ -33,6 +33,7 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -205,7 +206,7 @@ idx_t MatchRecognizeNavigationOffset(const std::string& function_name,
                           function_name);
   }
   auto offset_value =
-    offset_expr.Cast<ConstantExpression>().GetLiteral().ToValue();
+    downCast<ConstantExpression>(offset_expr).GetLiteral().ToValue();
   if (offset_value.IsNull()) {
     throw BinderException(
       "The offset of %s() must be a non-negative integer, not NULL",
@@ -231,7 +232,7 @@ idx_t MatchRecognizeNavigationOffset(const std::string& function_name,
 std::unique_ptr<ParsedExpression> MatchRecognizeWithoutQualifier(
   const ColumnRefExpression& colref) {
   auto copy = colref.Copy();
-  copy->Cast<ColumnRefExpression>().DropParts(1);
+  downCast<ColumnRefExpression>(*copy).DropParts(1);
   return copy;
 }
 
@@ -276,16 +277,16 @@ struct ScopedScope {
 //! variable in front of it
 static bool IsClassifier(const ParsedExpression& expr) {
   return expr.GetExpressionType() == ExpressionType::FUNCTION &&
-         MatchRecognizeCall(expr.Cast<FunctionExpression>()) == "CLASSIFIER" &&
-         expr.Cast<FunctionExpression>().GetArguments().size() <= 1;
+         MatchRecognizeCall(downCast<FunctionExpression>(expr)) == "CLASSIFIER" &&
+         downCast<FunctionExpression>(expr).GetArguments().size() <= 1;
 }
 
 //! What CLASSIFIER(X) has become once its variable has scoped it: the
 //! classifier of the row reached
 static bool IsClassifierField(const ParsedExpression& expr) {
   return expr.GetExpressionType() == ExpressionType::COLUMN_REF &&
-         expr.Cast<ColumnRefExpression>().ColumnNames().size() == 1 &&
-         expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName() ==
+         downCast<ColumnRefExpression>(expr).ColumnNames().size() == 1 &&
+         downCast<ColumnRefExpression>(expr).GetColumnName().GetIdentifierName() ==
            MATCH_RECOGNIZE_CLASSIFIER_FIELD;
 }
 
@@ -295,7 +296,7 @@ static bool IsClassifierField(const ParsedExpression& expr) {
 static bool IsClassifierRead(const ParsedExpression& expr) {
   return IsClassifierField(expr) ||
          (IsClassifier(expr) &&
-          expr.Cast<FunctionExpression>().GetArguments().empty());
+          downCast<FunctionExpression>(expr).GetArguments().empty());
 }
 
 bool MatchRecognizeContainsClassifier(const ParsedExpression& expr) {
@@ -320,14 +321,14 @@ static void ScopeToVariable(std::unique_ptr<ParsedExpression>& expr,
     }
   };
   if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-    auto& lambda = expr->Cast<LambdaExpression>();
+    auto& lambda = downCast<LambdaExpression>(*expr);
     lambda_parameters.push_back(lambda.ParameterNames());
     ScopeToVariable(lambda.RightMutable(), symbols, scope, lambda_parameters);
     lambda_parameters.pop_back();
     return;
   }
   if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    auto& colref = expr->Cast<ColumnRefExpression>();
+    auto& colref = downCast<ColumnRefExpression>(*expr);
     auto& names = colref.ColumnNames();
     if (names.size() >= 2 &&
         !LambdaExpression::IsLambdaParameter(lambda_parameters, names[0]) &&
@@ -338,21 +339,21 @@ static void ScopeToVariable(std::unique_ptr<ParsedExpression>& expr,
     return;
   }
   if (IsClassifier(*expr) &&
-      !expr->Cast<FunctionExpression>().GetArguments().empty()) {
+      !downCast<FunctionExpression>(*expr).GetArguments().empty()) {
     // CLASSIFIER(X) reads the rows of X the way X.c does (5.9): the variable
     // scopes it and what is left is the classifier read off the row reached
     auto& argument =
-      expr->Cast<FunctionExpression>().GetArguments()[0].GetExpression();
+      downCast<FunctionExpression>(*expr).GetArguments()[0].GetExpression();
     if (argument.GetExpressionType() != ExpressionType::COLUMN_REF ||
-        argument.Cast<ColumnRefExpression>().ColumnNames().size() != 1 ||
-        !symbols(argument.Cast<ColumnRefExpression>()
+        downCast<ColumnRefExpression>(argument).ColumnNames().size() != 1 ||
+        !symbols(downCast<ColumnRefExpression>(argument)
                    .GetColumnName()
                    .GetIdentifierName())) {
       throw BinderException(
         "CLASSIFIER() takes a pattern variable, or nothing for the match as a "
         "whole");
     }
-    add(argument.Cast<ColumnRefExpression>().GetColumnName());
+    add(downCast<ColumnRefExpression>(argument).GetColumnName());
     expr = std::make_unique<ColumnRefExpression>(
       Identifier(MATCH_RECOGNIZE_CLASSIFIER_FIELD));
     return;
@@ -380,7 +381,7 @@ static bool FindUniversalReference(
   const irs::containers::FlatHashMap<std::string, std::string>& universal,
   std::string& spelled) {
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    auto& names = expr.Cast<ColumnRefExpression>().ColumnNames();
+    auto& names = downCast<ColumnRefExpression>(expr).ColumnNames();
     auto entry = names.size() == 1
                    ? universal.find(names[0].GetIdentifierName())
                    : universal.end();
@@ -391,7 +392,7 @@ static bool FindUniversalReference(
     return true;
   }
   if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& function = expr.Cast<FunctionExpression>();
+    auto& function = downCast<FunctionExpression>(expr);
     if (function.GetArguments().empty() &&
         MatchRecognizeCall(function) == "CLASSIFIER") {
       spelled = "CLASSIFIER()";
@@ -433,7 +434,7 @@ std::unique_ptr<ParsedExpression> MatchRecognizeSteppedNavigation::Rebuild(
     FunctionExpression::Builtin(last ? "last" : "first", std::move(children),
                                 sdb::catalog::Kind::Aggregate);
   if (marker) {
-    marker->Cast<FunctionExpression>()
+    downCast<FunctionExpression>(*marker)
       .GetArgumentsMutable()[0]
       .GetExpressionMutable() = std::move(result);
     result = std::move(marker);
@@ -467,7 +468,7 @@ std::string_view MatchRecognizeCall(const FunctionExpression& function) {
 void NoteMatchRecognizeCalls(DefinitionRecorder& recorder,
                              const ParsedExpression& expr) {
   if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-    const auto& function = expr.Cast<FunctionExpression>();
+    const auto& function = downCast<FunctionExpression>(expr);
     const auto& name = function.FunctionName();
     if (!MatchRecognizeCall(function).empty() ||
         name == MATCH_RECOGNIZE_RUNNING_MARKER ||
@@ -483,7 +484,7 @@ void NoteMatchRecognizeCalls(DefinitionRecorder& recorder,
 
 static bool ContainsStep(const ParsedExpression& expr) {
   if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-    const auto name = MatchRecognizeCall(expr.Cast<FunctionExpression>());
+    const auto name = MatchRecognizeCall(downCast<FunctionExpression>(expr));
     if (name == "PREV" || name == "NEXT") {
       return true;
     }
@@ -498,7 +499,7 @@ static bool ContainsStep(const ParsedExpression& expr) {
 
 static bool ContainsNavigation(const ParsedExpression& expr) {
   if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-    const auto name = MatchRecognizeCall(expr.Cast<FunctionExpression>());
+    const auto name = MatchRecognizeCall(downCast<FunctionExpression>(expr));
     if (name == "PREV" || name == "NEXT" || name == "FIRST" || name == "LAST") {
       return true;
     }
@@ -539,7 +540,7 @@ MatchRecognizeSteppedNavigation MatchRecognizePeelStep(
   std::unique_ptr<ParsedExpression>& inner) {
   MatchRecognizeSteppedNavigation result;
   if (inner->GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& marker = inner->Cast<FunctionExpression>();
+    auto& marker = downCast<FunctionExpression>(*inner);
     const auto is_final = marker.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER;
     if (is_final || marker.FunctionName() == MATCH_RECOGNIZE_RUNNING_MARKER) {
       auto unwrapped =
@@ -550,7 +551,7 @@ MatchRecognizeSteppedNavigation MatchRecognizePeelStep(
     }
   }
   if (inner->GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& navigation = inner->Cast<FunctionExpression>();
+    auto& navigation = downCast<FunctionExpression>(*inner);
     const std::string name{MatchRecognizeCall(navigation)};
     if ((name == "FIRST" || name == "LAST") &&
         !navigation.GetArguments().empty() &&
@@ -654,7 +655,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& function = expr.Cast<FunctionExpression>();
+    auto& function = downCast<FunctionExpression>(expr);
     const std::string function_name{MatchRecognizeCall(function)};
     // A condition is decided while the match is still being assembled, so
     // running is the only semantics it has: RUNNING may be written for clarity,
@@ -723,7 +724,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(
       "the match");
   }
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    auto& colref = expr.Cast<ColumnRefExpression>();
+    auto& colref = downCast<ColumnRefExpression>(expr);
     auto& names = colref.ColumnNames();
     const auto qualifier = names.size() >= 2 && !IsLambdaParameter(names[0])
                              ? names[0].GetIdentifierName()
@@ -833,7 +834,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(
 
   // read back as a field the matcher supplies, which is where the match number
   // already lives
-  auto& supplied = match_number->Cast<BoundColumnRefExpression>();
+  auto& supplied = downCast<BoundColumnRefExpression>(*match_number);
   return BindResult(std::make_unique<BoundColumnRefExpression>(
     Identifier("__mr_agg"), return_type,
     ColumnBinding(supplied.Binding().table_index, ProjectionIndex(slot))));
@@ -910,7 +911,7 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(
                          function_name == "PREV" ? -distance : distance);
   }
   auto neighbour = window_template.Copy();
-  auto& window = neighbour->Cast<WindowExpression>();
+  auto& window = downCast<WindowExpression>(*neighbour);
   window.SetQualifiedName(Identifier{function_name == "PREV" ? "lag" : "lead"});
   window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
   window.GetArgumentsMutable().push_back(std::move(inner));
@@ -977,7 +978,7 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
     navigation.slot = slot;
     navigation.step = step;
     inputs.navigations.push_back(std::move(navigation));
-    auto& supplied = match_number->Cast<BoundColumnRefExpression>();
+    auto& supplied = downCast<BoundColumnRefExpression>(*match_number);
     return BindResult(std::make_unique<BoundColumnRefExpression>(
       Identifier("__mr_classifier"), LogicalType::VARCHAR,
       ColumnBinding(supplied.Binding().table_index, ProjectionIndex(slot))));
@@ -1023,7 +1024,7 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& function = expr.Cast<FunctionExpression>();
+    auto& function = downCast<FunctionExpression>(expr);
     const std::string function_name{MatchRecognizeCall(function)};
     // RUNNING and FINAL choose how much of the match the measure sees, which
     // ONE ROW PER MATCH makes the same thing: its current row is the last one
@@ -1096,8 +1097,8 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(
     return BindGenerated(expr_ptr, depth, root_expression);
   }
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF && !scoped &&
-      !IsLambdaParameter(expr.Cast<ColumnRefExpression>().ColumnNames()[0])) {
-    auto& colref = expr.Cast<ColumnRefExpression>();
+      !IsLambdaParameter(downCast<ColumnRefExpression>(expr).ColumnNames()[0])) {
+    auto& colref = downCast<ColumnRefExpression>(expr);
     auto& names = colref.ColumnNames();
     auto entry = names.size() >= 2 ? symbols.find(names[0].GetIdentifierName())
                                    : symbols.end();

@@ -34,6 +34,7 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -763,7 +764,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
                                                      GlobalSinkState& gstate_p,
                                                      idx_t thread_count) const {
   D_ASSERT(thread_count > 0);
-  auto& gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
+  auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   gstate.Destroy();
   gstate.number_of_threads = thread_count;
   gstate.config.Reset();
@@ -809,8 +810,8 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
 void RadixPartitionedHashTable::ResetLocalSinkState(
   ExecutionContext& context, GlobalSinkState& gstate_p,
   LocalSinkState& lstate_p) const {
-  auto& gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
-  auto& lstate = lstate_p.Cast<RadixHTLocalSinkState>();
+  auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   lstate.ResetForReuse(*this, gstate);
 }
 
@@ -1258,8 +1259,8 @@ void RadixPartitionedHashTable::Sink(ExecutionContext& context,
                                      DataChunk& chunk, OperatorSinkInput& input,
                                      DataChunk& payload_input,
                                      const std::vector<idx_t>& filter) const {
-  auto& gstate = input.global_state.Cast<RadixHTGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<RadixHTLocalSinkState>();
+  auto& gstate = downCast<RadixHTGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<RadixHTLocalSinkState>(input.local_state);
   if (!lstate.ht) {
     lstate.local_sink_capacity = gstate.config.sink_capacity;
     lstate.ht = CreateHT(context.client, lstate.local_sink_capacity,
@@ -1418,8 +1419,8 @@ void RadixPartitionedHashTable::Sink(ExecutionContext& context,
 void RadixPartitionedHashTable::Combine(ExecutionContext& context,
                                         GlobalSinkState& gstate_p,
                                         LocalSinkState& lstate_p) const {
-  auto& gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
-  auto& lstate = lstate_p.Cast<RadixHTLocalSinkState>();
+  auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   if (!lstate.ht) {
     return;
   }
@@ -1529,7 +1530,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
 
 void RadixPartitionedHashTable::Finalize(ClientContext& context,
                                          GlobalSinkState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
+  auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   const absl::MutexLock guard{gstate.lock};
   D_ASSERT(!gstate.finalized);
 
@@ -1632,7 +1633,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
 // Source
 //===--------------------------------------------------------------------===//
 idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState& sink_p) const {
-  auto& sink = sink_p.Cast<RadixHTGlobalSinkState>();
+  auto& sink = downCast<RadixHTGlobalSinkState>(sink_p);
   if (sink.partitions.empty()) {
     return 0;
   }
@@ -1667,7 +1668,7 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState& sink_p) const {
 }
 
 void RadixPartitionedHashTable::SetMultiScan(GlobalSinkState& sink_p) {
-  auto& sink = sink_p.Cast<RadixHTGlobalSinkState>();
+  auto& sink = downCast<RadixHTGlobalSinkState>(sink_p);
   sink.scan_pin_properties = TupleDataPinProperties::UNPIN_AFTER_DONE;
 }
 
@@ -1885,7 +1886,7 @@ RadixPartitionedHashTable::GetLocalSourceState(
 
 void RadixPartitionedHashTable::ResetGlobalSourceState(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<RadixHTGlobalSourceState>();
+  auto& gstate = downCast<RadixHTGlobalSourceState>(gstate_p);
   gstate.finished = false;
   gstate.task_idx = 0;
   gstate.task_done = 0;
@@ -1971,7 +1972,7 @@ void RadixHTLocalSourceState::ResetForReuse() {
 
 void RadixPartitionedHashTable::ResetLocalSourceState(
   ExecutionContext& context, LocalSourceState& lstate_p) const {
-  auto& lstate = lstate_p.Cast<RadixHTLocalSourceState>();
+  auto& lstate = downCast<RadixHTLocalSourceState>(lstate_p);
   lstate.ResetForReuse();
 }
 
@@ -2611,11 +2612,11 @@ bool RadixHTLocalSourceState::TaskFinished() {
 SourceResultType RadixPartitionedHashTable::GetData(
   ExecutionContext& context, DataChunk& chunk, GlobalSinkState& sink_p,
   OperatorSourceInput& input) const {
-  auto& sink = sink_p.Cast<RadixHTGlobalSinkState>();
+  auto& sink = downCast<RadixHTGlobalSinkState>(sink_p);
   D_ASSERT(sink.finalized);
 
-  auto& gstate = input.global_state.Cast<RadixHTGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<RadixHTLocalSourceState>();
+  auto& gstate = downCast<RadixHTGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<RadixHTLocalSourceState>(input.local_state);
   D_ASSERT(
     sink.scan_pin_properties == TupleDataPinProperties::UNPIN_AFTER_DONE ||
     sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE);
@@ -2640,7 +2641,7 @@ SourceResultType RadixPartitionedHashTable::GetData(
       for (idx_t i = 0; i < op.aggregates.size(); i++) {
         D_ASSERT(op.aggregates[i]->GetExpressionClass() ==
                  ExpressionClass::BOUND_AGGREGATE);
-        auto& aggr = op.aggregates[i]->Cast<BoundAggregateExpression>();
+        auto& aggr = downCast<BoundAggregateExpression>(*op.aggregates[i]);
         const auto state_size =
           aggr.Function().GetStateSize(aggr.BindInfo().get());
         auto aggr_state = std::make_unique_for_overwrite<data_t[]>(state_size);
@@ -2687,8 +2688,8 @@ SourceResultType RadixPartitionedHashTable::GetData(
 
 ProgressData RadixPartitionedHashTable::GetProgress(
   ClientContext&, GlobalSinkState& sink_p, GlobalSourceState& gstate_p) const {
-  auto& sink = sink_p.Cast<RadixHTGlobalSinkState>();
-  auto& gstate = gstate_p.Cast<RadixHTGlobalSourceState>();
+  auto& sink = downCast<RadixHTGlobalSinkState>(sink_p);
+  auto& gstate = downCast<RadixHTGlobalSourceState>(gstate_p);
 
   // Get partition combine progress, weigh it 2x
   ProgressData progress;

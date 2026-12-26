@@ -63,6 +63,7 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -301,7 +302,7 @@ duckdb::RoleSpec RoleOf(const CatalogView& view, Oid role) {
 
 void WriteValueAsKeyword(std::unique_ptr<duckdb::ParsedExpression>& node) {
   if (node->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    const auto& names = node->Cast<duckdb::ColumnRefExpression>().ColumnNames();
+    const auto& names = irs::utils::downCast<duckdb::ColumnRefExpression>(*node).ColumnNames();
     if (names.size() == 1 && names.front() == "value") {
       node = duckdb::ConstantExpression::FromLiteral(
         {duckdb::LiteralKind::NUMERIC, "VALUE"});

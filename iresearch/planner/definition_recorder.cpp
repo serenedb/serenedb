@@ -57,6 +57,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/static_strings.hpp"
@@ -102,7 +103,7 @@ void NumberTree(DefinitionRecorder& recorder, Tree& tree) {
   };
   const auto query = [&](QueryNode& node) {
     if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-      node.Cast<InsertQueryNode>().node = recorder.NextNode();
+      downCast<InsertQueryNode>(node).node = recorder.NextNode();
     }
   };
   VisitTree(tree, TreeVisitor{expression, relation, query});
@@ -120,7 +121,7 @@ void Forget(Tree& tree) {
   };
   const auto query = [](QueryNode& node) {
     if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-      node.Cast<InsertQueryNode>().node = 0;
+      downCast<InsertQueryNode>(node).node = 0;
     }
   };
   VisitTree(tree, TreeVisitor{expression, relation, query});
@@ -136,7 +137,7 @@ std::vector<uint32_t> NodesOf(const ParsedExpression& tree) {
   };
   const auto query = [&](const QueryNode& node) {
     if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-      nodes.push_back(node.Cast<InsertQueryNode>().node);
+      nodes.push_back(downCast<InsertQueryNode>(node).node);
     }
   };
   VisitTree(tree, TreeReader{expression, relation, query});
@@ -487,14 +488,14 @@ void DefinitionRecorder::TakeColumnsOfRow(
       tree->GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
     return;
   }
-  const auto& children = tree->Cast<OperatorExpression>().GetChildren();
+  const auto& children = downCast<OperatorExpression>(*tree).GetChildren();
   const auto& field = *children[1];
   if (_answers[children[0]->node].column != _rows_of ||
       _answers[field.node].column == 0) {
     return;
   }
   auto column = std::make_unique<ColumnRefExpression>(
-    Identifier{field.Cast<ConstantExpression>().GetLiteral().text});
+    Identifier{downCast<ConstantExpression>(field).GetLiteral().text});
   column->node = field.node;
   column->SetAlias(tree->GetAlias());
   tree = std::move(column);
@@ -516,7 +517,7 @@ void DefinitionRecorder::WriteFields(
       node->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
     return;
   }
-  auto& column = node->Cast<ColumnRefExpression>();
+  auto& column = downCast<ColumnRefExpression>(*node);
   auto& parts = column.ColumnNamesMutable();
   uint32_t count = 0;
   for (const auto& field : known) {
@@ -543,11 +544,11 @@ void DefinitionRecorder::WriteStar(
   const ParsedExpression& output,
   std::vector<std::unique_ptr<ParsedExpression>>& written) const {
   const auto* star = output.GetExpressionClass() == ExpressionClass::STAR
-                       ? &output.Cast<StarExpression>()
+                       ? &downCast<StarExpression>(output)
                        : nullptr;
   const auto value = [&] -> std::unique_ptr<ParsedExpression> {
     if (!star) {
-      const auto& call = output.Cast<FunctionExpression>();
+      const auto& call = downCast<FunctionExpression>(output);
       return call.GetArguments().front().GetExpression().Copy();
     }
     return star->Expression()
@@ -616,7 +617,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
   auto& answer = _answers[node.node];
   switch (node.GetExpressionClass()) {
     case ExpressionClass::FUNCTION: {
-      auto& function = node.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(node);
       if (answer.dot_call != 0) {
         auto column = QualifierOf(function, answer.dot_call);
         WriteNode(*column);
@@ -636,7 +637,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       break;
     }
     case ExpressionClass::WINDOW: {
-      auto& window = node.Cast<WindowExpression>();
+      auto& window = downCast<WindowExpression>(node);
       if (answer.reference) {
         TakeReference(window, answer);
       } else if (!window.reference) {
@@ -647,7 +648,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       break;
     }
     case ExpressionClass::TYPE: {
-      auto& type = node.Cast<TypeExpression>();
+      auto& type = downCast<TypeExpression>(node);
       if (answer.reference) {
         TakeReference(type, answer);
       } else if (!type.reference &&
@@ -657,7 +658,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       break;
     }
     case ExpressionClass::CONSTANT: {
-      auto& literal = node.Cast<ConstantExpression>().GetLiteralMutable();
+      auto& literal = downCast<ConstantExpression>(node).GetLiteralMutable();
       for (const auto& [_, name] : answer.names) {
         literal.text = name.GetIdentifierName();
       }
@@ -675,7 +676,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       break;
     }
     case ExpressionClass::COLUMN_REF: {
-      auto& column = node.Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(node);
       if (answer.column != 0 || !IsKeyword(column)) {
         column.column = answer.column;
       }
@@ -692,7 +693,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       break;
     }
     case ExpressionClass::STAR: {
-      auto& star = node.Cast<StarExpression>();
+      auto& star = downCast<StarExpression>(node);
       for (const auto& [_, name] : answer.names) {
         star.RelationNameMutable() = name;
       }
@@ -715,14 +716,14 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
   if (auto relation = std::move(_answers[number].relation)) {
     node = std::move(relation);
     if (node->type == TableReferenceType::SUBQUERY) {
-      WriteInto(*node->Cast<SubqueryRef>().subquery->node);
+      WriteInto(*downCast<SubqueryRef>(*node).subquery->node);
       return;
     }
   }
   auto& answer = _answers[number];
   switch (node->type) {
     case TableReferenceType::BASE_TABLE: {
-      auto& table = node->Cast<BaseTableRef>();
+      auto& table = downCast<BaseTableRef>(*node);
       if (!answer.reference && !answer.in_tree) {
         ThrowUnknown(table.Table());
       }
@@ -734,15 +735,15 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       break;
     }
     case TableReferenceType::TABLE_FUNCTION:
-      node->Cast<TableFunctionRef>().seen = SeenOf(number);
+      downCast<TableFunctionRef>(*node).seen = SeenOf(number);
       break;
     case TableReferenceType::FILE:
-      ThrowUnknown(node->Cast<FileRef>().path);
+      ThrowUnknown(downCast<FileRef>(*node).path);
     case TableReferenceType::JOIN: {
       if (!answer.join_columns) {
         break;
       }
-      auto& join = node->Cast<JoinRef>();
+      auto& join = downCast<JoinRef>(*node);
       join.using_columns = std::move(*answer.join_columns);
       if (join.ref_type != JoinRefType::NATURAL) {
         break;
@@ -758,7 +759,7 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       break;
     }
     case TableReferenceType::PIVOT: {
-      auto& ref = node->Cast<PivotRef>();
+      auto& ref = downCast<PivotRef>(*node);
       WriteNames(number, ref.groups);
       for (auto& [pivot, entries] : answer.enum_values) {
         auto& column = ref.pivots[pivot];
@@ -768,7 +769,7 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       break;
     }
     case TableReferenceType::MATCH_RECOGNIZE:
-      WriteOrders(node->Cast<MatchRecognizeRef>().config->order_by_expressions);
+      WriteOrders(downCast<MatchRecognizeRef>(*node).config->order_by_expressions);
       break;
     default:
       break;
@@ -781,12 +782,12 @@ void DefinitionRecorder::WriteNode(QueryNode& node) {
   }
   for (auto& modifier : node.modifiers) {
     if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
-      WriteOrders(modifier->Cast<OrderModifier>().orders);
+      WriteOrders(downCast<OrderModifier>(*modifier).orders);
     }
   }
   switch (node.type) {
     case QueryNodeType::INSERT_QUERY_NODE: {
-      auto& insert = node.Cast<InsertQueryNode>();
+      auto& insert = downCast<InsertQueryNode>(node);
       if (insert.node == 0) {
         return;
       }
@@ -809,12 +810,12 @@ void DefinitionRecorder::WriteNode(QueryNode& node) {
       break;
     }
     case QueryNodeType::UPDATE_QUERY_NODE: {
-      auto& update = node.Cast<UpdateQueryNode>();
+      auto& update = downCast<UpdateQueryNode>(node);
       WriteNames(update.table->node, update.set_info->columns);
       break;
     }
     case QueryNodeType::MERGE_QUERY_NODE: {
-      auto& merge = node.Cast<MergeQueryNode>();
+      auto& merge = downCast<MergeQueryNode>(node);
       const auto& answer = _answers[merge.target->node];
       for (auto& [_, actions] : merge.actions) {
         for (auto& action : actions) {

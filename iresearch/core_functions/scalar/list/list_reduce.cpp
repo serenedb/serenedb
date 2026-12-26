@@ -14,6 +14,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -357,14 +358,14 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
   LogicalType accumulator_type;
   if (has_initial) {
     const auto& initial_value_type = arguments[2]->GetReturnType();
-    auto& bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
+    auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
     auto& lambda_return_type = bound_lambda_expr.LambdaExpr()->GetReturnType();
     accumulator_type = ResolveReduceAccumulatorType(context, initial_value_type,
                                                     lambda_return_type);
     arguments[2] = BoundCastExpression::AddCastToType(
       context, std::move(arguments[2]), accumulator_type);
   } else {
-    auto& bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
+    auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
     auto list_child_type =
       LambdaFunctions::DetermineListChildType(arguments[0]->GetReturnType());
     auto& lambda_return_type = bound_lambda_expr.LambdaExpr()->GetReturnType();
@@ -377,7 +378,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
     }
   }
 
-  auto& bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
+  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
   if (bound_lambda_expr.ParameterCount() < 2 ||
       bound_lambda_expr.ParameterCount() > 3) {
     throw BinderException(
@@ -448,7 +449,7 @@ std::unique_ptr<FunctionLocalState> ListReduceInitLocalState(
     return nullptr;
   }
   return std::make_unique<ListReduceLocalState>(
-    state, bind_data->Cast<ListLambdaBindData>(), expr);
+    state, downCast<ListLambdaBindData>(*bind_data), expr);
 }
 
 }  // namespace
@@ -458,9 +459,9 @@ void LambdaFunctions::ListReduceFunction(DataChunk& args,
                                          Vector& result) {
   const bool lazy = state.root.executor->lazy_columns;
   if (lazy) {
-    auto& bind_info = state.expr.Cast<BoundFunctionExpression>().BindInfo();
+    auto& bind_info = downCast<BoundFunctionExpression>(state.expr).BindInfo();
     ExecuteArguments(args, state,
-                     bind_info->Cast<ListLambdaBindData>().has_initial ? 3 : 2);
+                     downCast<ListLambdaBindData>(*bind_info).has_initial ? 3 : 2);
   }
   // Initializes the left slice from the list entries, active rows, the
   // expression executor and the input types
@@ -471,7 +472,7 @@ void LambdaFunctions::ListReduceFunction(DataChunk& args,
   }
 
   auto& local_state =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<ListReduceLocalState>();
+    downCast<ListReduceLocalState>(*ExecuteFunctionState::GetFunctionState(state));
   ReduceExecuteInfo execute_info(info, state.GetContext(),
                                  local_state.expr_executor);
   local_state.expr_executor.lazy_columns =

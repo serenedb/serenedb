@@ -15,6 +15,7 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/execution/reservoir_sample.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -58,7 +59,7 @@ std::unique_ptr<GlobalSinkState> PhysicalReservoirSample::GetGlobalSinkState(
 SinkResultType PhysicalReservoirSample::Sink(ExecutionContext& context,
                                              DataChunk& chunk,
                                              OperatorSinkInput& input) const {
-  auto& global_state = input.global_state.Cast<SampleGlobalSinkState>();
+  auto& global_state = downCast<SampleGlobalSinkState>(input.global_state);
   // Percentage only has a global sample.
   absl::MutexLock glock(global_state.lock);
   if (!global_state.sample) {
@@ -112,7 +113,7 @@ PhysicalReservoirSample::GetGlobalSourceState(ClientContext& context) const {
 
 ProgressData PhysicalReservoirSample::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<SampleGlobalSourceState>();
+  auto& state = downCast<SampleGlobalSourceState>(gstate);
   if (state.finished.load(std::memory_order_relaxed)) {
     return ProgressData{1.0, 1.0, false};
   }
@@ -127,14 +128,14 @@ ProgressData PhysicalReservoirSample::GetProgress(
 
 void PhysicalReservoirSample::SourceFinished(ClientContext& context,
                                              GlobalSourceState& gstate) const {
-  gstate.Cast<SampleGlobalSourceState>().finished = true;
+  downCast<SampleGlobalSourceState>(gstate).finished = true;
 }
 
 SourceResultType PhysicalReservoirSample::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& sink = this->sink_state->Cast<SampleGlobalSinkState>();
-  auto& state = input.global_state.Cast<SampleGlobalSourceState>();
+  auto& sink = downCast<SampleGlobalSinkState>(*this->sink_state);
+  auto& state = downCast<SampleGlobalSourceState>(input.global_state);
   absl::MutexLock glock(sink.lock);
   if (!sink.sample) {
     state.finished = true;
@@ -149,8 +150,8 @@ SourceResultType PhysicalReservoirSample::GetDataInternal(
   if (state.total_rows == 0) {
     auto remaining =
       options->is_percentage
-        ? sink.sample->Cast<ReservoirSamplePercentage>().GetActiveSampleCount()
-        : sink.sample->Cast<ReservoirSample>().GetActiveSampleCount();
+        ? downCast<ReservoirSamplePercentage>(*sink.sample).GetActiveSampleCount()
+        : downCast<ReservoirSample>(*sink.sample).GetActiveSampleCount();
     state.total_rows = sample_chunk->size() + remaining;
   }
   chunk.Move(*sample_chunk);

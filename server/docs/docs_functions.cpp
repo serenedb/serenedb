@@ -38,6 +38,7 @@
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -257,7 +258,7 @@ struct BindData final : duckdb::TableFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& rhs = other.Cast<BindData>();
+    const auto& rhs = irs::utils::downCast<BindData>(other);
     return table == rhs.table && args == rhs.args && claim == rhs.claim;
   }
 };
@@ -356,7 +357,7 @@ std::unique_ptr<duckdb::FunctionData> Bind(
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   auto bind = std::make_unique<BindData>();
-  bind->table = &input.info->Cast<TableInfo>().table;
+  bind->table = &irs::utils::downCast<TableInfo>(*input.info).table;
   const auto& table = *bind->table;
   irs::containers::ReserveMore(names, table.columns.size());
   irs::containers::ReserveMore(return_types, table.columns.size());
@@ -386,7 +387,7 @@ std::unique_ptr<duckdb::FunctionData> Bind(
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& bind = input.bind_data->Cast<BindData>();
+  const auto& bind = irs::utils::downCast<BindData>(*input.bind_data);
   const auto& table = *bind.table;
   auto state = std::make_unique<State>();
   irs::containers::ReserveMore(state->columns, input.column_ids.size());
@@ -403,7 +404,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
 
 void Execute(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
              duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<State>();
+  auto& state = irs::utils::downCast<State>(*input.global_state);
   const auto n = std::min(state.batch, state.rows.size() - state.offset);
   output.SetChildCardinality(n);
   for (size_t column = 0; column < state.columns.size(); ++column) {
@@ -419,7 +420,7 @@ std::optional<std::string> TextConstant(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return std::nullopt;
   }
-  const auto& value = expr.Cast<duckdb::BoundConstantExpression>().GetValue();
+  const auto& value = irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
   if (value.IsNull() || value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
     return std::nullopt;
   }
@@ -430,7 +431,7 @@ bool IsPath(const duckdb::LogicalGet& get, const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  const auto& binding = expr.Cast<duckdb::BoundColumnRefExpression>().Binding();
+  const auto& binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr).Binding();
   const auto& ids = get.GetColumnIds();
   if (binding.table_index != get.table_index ||
       binding.column_index >= ids.size()) {
@@ -446,7 +447,7 @@ std::optional<std::vector<std::string>> EqualPaths(
       expr.GetExpressionType() != duckdb::ExpressionType::COMPARE_EQUAL) {
     return std::nullopt;
   }
-  const auto& comparison = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& comparison = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
   const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
   const auto value = IsPath(get, left)    ? TextConstant(right)
@@ -465,7 +466,7 @@ std::optional<std::vector<std::string>> AnyPath(
     return std::nullopt;
   }
   const auto& children =
-    expr.Cast<duckdb::BoundOperatorExpression>().GetChildren();
+    irs::utils::downCast<duckdb::BoundOperatorExpression>(expr).GetChildren();
   if (children.size() < 2 || !IsPath(get, *children[0])) {
     return std::nullopt;
   }
@@ -485,7 +486,7 @@ std::optional<std::string> PathPrefix(const duckdb::LogicalGet& get,
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return std::nullopt;
   }
-  const auto& function = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& function = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& name = function.Function().GetName().GetIdentifierName();
   const auto& children = function.GetChildren();
   if ((name != "prefix" && name != "starts_with") || children.size() != 2 ||
@@ -510,7 +511,7 @@ auto Find(Match match, const duckdb::LogicalGet& get,
 void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
               duckdb::FunctionData* bind_data,
               std::vector<std::unique_ptr<duckdb::Expression>>& filters) {
-  auto& claim = bind_data->Cast<BindData>().claim;
+  auto& claim = irs::utils::downCast<BindData>(*bind_data).claim;
   if (!claim.paths.empty() || claim.prefix) {
     return;
   }

@@ -20,6 +20,7 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "t_digest.hpp"
 
 namespace duckdb {
@@ -92,7 +93,7 @@ struct ApproximateQuantileBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ApproximateQuantileBindData>();
+    auto& other = downCast<ApproximateQuantileBindData>(other_p);
     //   return quantiles == other.quantiles;
     if (quantiles != other.quantiles) {
       return false;
@@ -103,7 +104,7 @@ struct ApproximateQuantileBindData : public FunctionData {
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction& function) {
-    auto& bind_data = bind_data_p->Cast<ApproximateQuantileBindData>();
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*bind_data_p);
     serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
   }
 
@@ -179,8 +180,7 @@ struct ApproxQuantileScalarOperation : public ApproxQuantileOperation {
     D_ASSERT(state.h);
     D_ASSERT(finalize_data.input.bind_data);
     state.h->compress();
-    auto& bind_data = finalize_data.input.bind_data
-                        ->template Cast<ApproximateQuantileBindData>();
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto source = state.h->quantile(bind_data.quantiles[0]);
     ApproxQuantileCoding::Decode(source, target);
@@ -234,7 +234,7 @@ AggregateStateLayout ApproxQuantileGetStateType(AggregateLayoutInput& input) {
     // (BindApproxQuantile folds it into the bind data) - record its value so
     // that re-binding the exported state can supply it and reconstruct the bind
     // data
-    auto& bind_data = input.bind_data->Cast<ApproximateQuantileBindData>();
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*input.bind_data);
     layout.constant_parameters.emplace(
       1, ApproxQuantileParameterValue(bind_data, function.GetArguments()[1]));
   }
@@ -491,8 +491,7 @@ struct ApproxQuantileListOperation : public ApproxQuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = finalize_data.input.bind_data
-                        ->template Cast<ApproximateQuantileBindData>();
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);

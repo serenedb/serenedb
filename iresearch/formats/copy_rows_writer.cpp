@@ -26,6 +26,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/formats/copy_encoding.hpp"
 #include "iresearch/formats/copy_file_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -187,7 +188,7 @@ void Flush(CopyRowsGlobal& g, CopyRowsLocal& l) {
 std::unique_ptr<GlobalFunctionData> InitGlobal(ClientContext& context,
                                                FunctionData& bind_data,
                                                const std::string& file_path) {
-  auto& bind = bind_data.Cast<CopyRowsBindData>();
+  auto& bind = downCast<CopyRowsBindData>(bind_data);
   auto g = std::make_unique<CopyRowsGlobal>();
   g->encoding = bind.Encoding();
   const auto separator = bind.RowSeparator();
@@ -211,14 +212,14 @@ std::unique_ptr<GlobalFunctionData> InitGlobal(ClientContext& context,
 std::unique_ptr<LocalFunctionData> InitLocal(ExecutionContext& context,
                                              FunctionData& bind_data) {
   auto l = std::make_unique<CopyRowsLocal>();
-  l->encoder = bind_data.Cast<CopyRowsBindData>().MakeEncoder(context.client);
+  l->encoder = downCast<CopyRowsBindData>(bind_data).MakeEncoder(context.client);
   return std::move(l);
 }
 
 void Sink(ExecutionContext&, FunctionData&, GlobalFunctionData& gstate,
           LocalFunctionData& lstate, DataChunk& input) {
-  auto& l = lstate.Cast<CopyRowsLocal>();
-  auto& g = gstate.Cast<CopyRowsGlobal>();
+  auto& l = downCast<CopyRowsLocal>(lstate);
+  auto& g = downCast<CopyRowsGlobal>(gstate);
   l.encoder->Encode(input, l.buffer);
   l.rows += input.size();
   g.file->AddRows(input.size());
@@ -229,20 +230,20 @@ void Sink(ExecutionContext&, FunctionData&, GlobalFunctionData& gstate,
 
 void Combine(ExecutionContext&, FunctionData&, GlobalFunctionData& gstate,
              LocalFunctionData& lstate) {
-  auto& l = lstate.Cast<CopyRowsLocal>();
+  auto& l = downCast<CopyRowsLocal>(lstate);
   l.encoder->Finish(l.buffer);
-  Flush(gstate.Cast<CopyRowsGlobal>(), l);
+  Flush(downCast<CopyRowsGlobal>(gstate), l);
 }
 
 void Finalize(ClientContext&, FunctionData& bind_data,
               GlobalFunctionData& gstate) {
-  auto& g = gstate.Cast<CopyRowsGlobal>();
+  auto& g = downCast<CopyRowsGlobal>(gstate);
   if (g.document) {
     g.document->encoder->Finish(g.document->buffer);
     Flush(g, *g.document);
   }
   message::Buffer trailer{BUFFER_CHUNK_MIN, BUFFER_CHUNK_MAX};
-  bind_data.Cast<CopyRowsBindData>().WriteTrailer(
+  downCast<CopyRowsBindData>(bind_data).WriteTrailer(
     g.rows.load(std::memory_order_relaxed), trailer);
   WriteFrame(g, trailer);
   g.file->Close();
@@ -267,8 +268,8 @@ std::unique_ptr<CopyRowsLocal> TakeBatchLocal(ClientContext& context,
 std::unique_ptr<PreparedBatchData> PrepareBatch(
   ClientContext& context, FunctionData& bind_data, GlobalFunctionData& gstate,
   std::unique_ptr<ColumnDataCollection> collection) {
-  auto& g = gstate.Cast<CopyRowsGlobal>();
-  auto& bind = bind_data.Cast<CopyRowsBindData>();
+  auto& g = downCast<CopyRowsGlobal>(gstate);
+  auto& bind = downCast<CopyRowsBindData>(bind_data);
   if (bind.WholeDocument()) {
     auto batch = std::make_unique<CopyRowsBatch>();
     batch->document = std::move(collection);
@@ -290,8 +291,8 @@ std::unique_ptr<PreparedBatchData> PrepareBatch(
 
 void FlushBatch(ClientContext& context, FunctionData& bind_data,
                 GlobalFunctionData& gstate, PreparedBatchData& batch_p) {
-  auto& g = gstate.Cast<CopyRowsGlobal>();
-  auto& batch = batch_p.Cast<CopyRowsBatch>();
+  auto& g = downCast<CopyRowsGlobal>(gstate);
+  auto& batch = downCast<CopyRowsBatch>(batch_p);
   if (!batch.document) {
     g.file->AddRows(batch.row_count);
     Write(g, batch);
@@ -300,7 +301,7 @@ void FlushBatch(ClientContext& context, FunctionData& bind_data,
   if (!g.document) {
     g.document = std::make_unique<CopyRowsLocal>();
     g.document->encoder =
-      bind_data.Cast<CopyRowsBindData>().MakeEncoder(context);
+      downCast<CopyRowsBindData>(bind_data).MakeEncoder(context);
   }
   for (auto& chunk : batch.document->Chunks()) {
     g.document->encoder->Encode(chunk, g.document->buffer);
@@ -310,7 +311,7 @@ void FlushBatch(ClientContext& context, FunctionData& bind_data,
 }
 
 optional_idx DesiredBatchSize(ClientContext&, FunctionData& bind_data) {
-  return bind_data.Cast<CopyRowsBindData>().DesiredBatchSize();
+  return downCast<CopyRowsBindData>(bind_data).DesiredBatchSize();
 }
 
 }  // namespace

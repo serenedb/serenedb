@@ -39,6 +39,7 @@
 #include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/parser/token_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -136,10 +137,10 @@ static void VerifyCreateDepth(const CreateInfo& info,
   };
   switch (info.kind) {
     case sdb::catalog::Kind::View:
-      verify(info.Cast<CreateViewInfo>().query);
+      verify(downCast<CreateViewInfo>(info).query);
       break;
     case sdb::catalog::Kind::Index: {
-      const auto& index = info.Cast<CreateIndexInfo>();
+      const auto& index = downCast<CreateIndexInfo>(info);
       for (const auto* keys : {&index.keys, &index.included}) {
         for (const auto& key : *keys) {
           verify(key.expression);
@@ -149,7 +150,7 @@ static void VerifyCreateDepth(const CreateInfo& info,
       break;
     }
     case sdb::catalog::Kind::Function:
-      for (const auto& overload : info.Cast<CreateFunctionInfo>().overloads) {
+      for (const auto& overload : downCast<CreateFunctionInfo>(info).overloads) {
         std::visit(
           absl::Overload{
             [](std::string_view) {},
@@ -165,7 +166,7 @@ static void VerifyCreateDepth(const CreateInfo& info,
       }
       break;
     case sdb::catalog::Kind::Table: {
-      const auto& table = info.Cast<CreateTableInfo>();
+      const auto& table = downCast<CreateTableInfo>(info);
       verify(table.query);
       for (const auto& column : table.columns) {
         verify(column.value);
@@ -190,14 +191,14 @@ static void VerifyStatementDepth(SQLStatement& statement,
   VisitQuery(statement, verify);
   switch (statement.type) {
     case StatementType::EXPLAIN_STATEMENT:
-      VerifyStatementDepth(*statement.Cast<ExplainStatement>().stmt, check);
+      VerifyStatementDepth(*downCast<ExplainStatement>(statement).stmt, check);
       break;
     case StatementType::PREPARE_STATEMENT:
-      VerifyStatementDepth(*statement.Cast<PrepareStatement>().statement,
+      VerifyStatementDepth(*downCast<PrepareStatement>(statement).statement,
                            check);
       break;
     case StatementType::COPY_STATEMENT: {
-      auto& info = *statement.Cast<CopyStatement>().info;
+      auto& info = *downCast<CopyStatement>(statement).info;
       verify(info.select_statement);
       verify(info.file_path_expression);
       for (auto& option : info.parsed_options) {
@@ -206,22 +207,22 @@ static void VerifyStatementDepth(SQLStatement& statement,
       break;
     }
     case StatementType::SET_STATEMENT: {
-      auto& set = statement.Cast<SetStatement>();
+      auto& set = downCast<SetStatement>(statement);
       if (set.set_type == SetType::SET) {
-        verify(set.Cast<SetVariableStatement>().value);
+        verify(downCast<SetVariableStatement>(set).value);
       }
       break;
     }
     case StatementType::CALL_STATEMENT:
-      verify(statement.Cast<CallStatement>().function);
+      verify(downCast<CallStatement>(statement).function);
       break;
     case StatementType::EXECUTE_STATEMENT:
-      for (auto& value : statement.Cast<ExecuteStatement>().named_values) {
+      for (auto& value : downCast<ExecuteStatement>(statement).named_values) {
         verify(value.second);
       }
       break;
     case StatementType::CREATE_STATEMENT:
-      VerifyCreateDepth(*statement.Cast<CreateStatement>().info, check);
+      VerifyCreateDepth(*downCast<CreateStatement>(statement).info, check);
       break;
     default:
       break;
@@ -265,7 +266,7 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
     // TopLevelStatement <- Statement? (';'+ / EndOfInput)
     //   child 0: Optional<Statement>
     auto& stmt_opt =
-      match_result->Cast<ListParseResult>().Child<OptionalParseResult>(0);
+      downCast<ListParseResult>(*match_result).Child<OptionalParseResult>(0);
     if (!stmt_opt.HasResult()) {
       continue;
     }
@@ -542,7 +543,7 @@ std::unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
       parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
     ThrowSyntaxError("Expected a single SELECT statement");
   }
-  return std::move(parser.statements[0]->Cast<SelectStatement>().node);
+  return std::move(downCast<SelectStatement>(*parser.statements[0]).node);
 }
 
 std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(
@@ -551,7 +552,7 @@ std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(
   if (query->type != QueryNodeType::SELECT_NODE) {
     ThrowSyntaxError("Expected a single SELECT node");
   }
-  auto& select = query->Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(*query);
   if (!select.modifiers.empty()) {
     ThrowSyntaxError("Cannot have any modifiers in the expression list");
   }
@@ -590,7 +591,7 @@ std::vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
       modifiers[0]->type != ResultModifierType::ORDER_MODIFIER) {
     ThrowSyntaxError("Expected a single ORDER clause");
   }
-  return std::move(modifiers[0]->Cast<OrderModifier>().orders);
+  return std::move(downCast<OrderModifier>(*modifiers[0]).orders);
 }
 
 LogicalType Parser::ParseType(std::string_view type) {
@@ -601,7 +602,7 @@ LogicalType Parser::ParseType(std::string_view type) {
     ThrowSyntaxError("Expected a single type");
   }
   return LogicalType::UNBOUND(
-    expressions[0]->Cast<CastExpression>().TargetType().Copy());
+    downCast<CastExpression>(*expressions[0]).TargetType().Copy());
 }
 
 }  // namespace duckdb

@@ -27,6 +27,7 @@
 #include <iresearch/execution/operator/order/physical_order.hpp>
 #include <iresearch/execution/operator/projection/physical_projection.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
 namespace sdb::catalog {
@@ -51,7 +52,7 @@ bool IsWhole(const std::vector<std::unique_ptr<duckdb::Expression>>& columns,
   duckdb::idx_t next = 0;
   return absl::c_all_of(columns, [&](const auto& column) {
     return column->GetExpressionType() == duckdb::ExpressionType::BOUND_REF &&
-           column->template Cast<duckdb::BoundReferenceExpression>().Index() ==
+           irs::utils::downCast<duckdb::BoundReferenceExpression>(*column).Index() ==
              next++;
   });
 }
@@ -132,7 +133,7 @@ std::unique_ptr<duckdb::LocalSinkState> WriteSink::GetLocalSinkState(
 duckdb::SinkResultType WriteSink::Sink(duckdb::ExecutionContext& context,
                                        duckdb::DataChunk& chunk,
                                        duckdb::OperatorSinkInput& input) const {
-  auto& state = input.global_state.Cast<SinkState>();
+  auto& state = irs::utils::downCast<SinkState>(input.global_state);
   if (takes_files) {
     if (!state.sink) {
       state.sink = &Open(context.client, state.own);
@@ -140,7 +141,7 @@ duckdb::SinkResultType WriteSink::Sink(duckdb::ExecutionContext& context,
     state.sink->Written(chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  auto& local = input.local_state.Cast<ThreadSinkState>();
+  auto& local = irs::utils::downCast<ThreadSinkState>(input.local_state);
   if (parallel && !local.sink) {
     local.sink = state.sink->Another();
   }
@@ -156,7 +157,7 @@ duckdb::SinkResultType WriteSink::Sink(duckdb::ExecutionContext& context,
 
 duckdb::SinkCombineResultType WriteSink::Combine(
   duckdb::ExecutionContext&, duckdb::OperatorSinkCombineInput& input) const {
-  if (auto& sink = input.local_state.Cast<ThreadSinkState>().sink) {
+  if (auto& sink = irs::utils::downCast<ThreadSinkState>(input.local_state).sink) {
     sink->Finish();
   }
   return duckdb::SinkCombineResultType::FINISHED;
@@ -165,7 +166,7 @@ duckdb::SinkCombineResultType WriteSink::Combine(
 duckdb::SinkFinalizeType WriteSink::Finalize(
   duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
   duckdb::OperatorSinkFinalizeInput& input) const {
-  auto& state = input.global_state.Cast<SinkState>();
+  auto& state = irs::utils::downCast<SinkState>(input.global_state);
   if (!state.sink) {
     state.sink = &Open(context, state.own);
   }
@@ -176,7 +177,7 @@ duckdb::SinkFinalizeType WriteSink::Finalize(
 duckdb::SourceResultType WriteSink::GetDataInternal(
   duckdb::ExecutionContext&, duckdb::DataChunk& chunk,
   duckdb::OperatorSourceInput&) const {
-  Answer(chunk, sink_state ? sink_state->Cast<SinkState>().done : 0);
+  Answer(chunk, sink_state ? irs::utils::downCast<SinkState>(*sink_state).done : 0);
   chunk.SetChildCardinality(1);
   return duckdb::SourceResultType::FINISHED;
 }

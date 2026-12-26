@@ -35,6 +35,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -425,7 +426,7 @@ static bool IsInvalidMapKeyDefault(const ColumnMapResult& mapping) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& constant_expr = expr.Cast<BoundConstantExpression>();
+  auto& constant_expr = downCast<BoundConstantExpression>(expr);
   return constant_expr.GetValue().IsNull();
 }
 
@@ -994,7 +995,7 @@ Value MultiFileColumnMapper::GetConstantValue(
   auto global_column_id = global_column_ids[global_index].GetPrimaryIndex();
   auto& expr = reader_data.expressions[global_index];
   if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    return expr->Cast<BoundConstantExpression>().GetValue();
+    return downCast<BoundConstantExpression>(*expr).GetValue();
   }
   for (idx_t i = 0; i < reader_data.constant_map.size(); i++) {
     auto& constant_map_entry =
@@ -1083,7 +1084,7 @@ static RewrittenMappedExpression RewriteMappedValueExpression(
       result.type = &target_type;
       return result;
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& func = expr.Cast<BoundFunctionExpression>();
+      auto& func = downCast<BoundFunctionExpression>(expr);
       idx_t child_idx;
       if (!TryGetStructExtractChildIndex(func, child_idx)) {
         return result;
@@ -1134,7 +1135,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
   const LogicalType& target_type) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& func = expr.Cast<BoundFunctionExpression>();
+      auto& func = downCast<BoundFunctionExpression>(expr);
       const auto& children = func.GetChildren();
       const bool is_applied_to_column =
         children.size() == 1 &&
@@ -1160,7 +1161,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
             std::move(child_expr), target_type, 0.5f, idx_t(6));
         }
         auto& data =
-          func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>();
+          downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
         return CreateSelectivityOptionalFilterExpression(
           std::move(child_expr), target_type, data.selectivity_threshold,
           data.n_vectors_to_check);
@@ -1169,13 +1170,13 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
         if (!func.BindInfo() || !is_applied_to_column) {
           return nullptr;
         }
-        auto& data = func.BindInfo()->Cast<DynamicFilterFunctionData>();
+        auto& data = downCast<DynamicFilterFunctionData>(*func.BindInfo());
         return RewriteDynamicFilterExpression(data.filter_data, target_type);
       }
       if (!BoundComparisonExpression::IsComparison(expr)) {
         return nullptr;
       }
-      auto& comparison = expr.Cast<BoundFunctionExpression>();
+      auto& comparison = downCast<BoundFunctionExpression>(expr);
       auto& left = BoundComparisonExpression::Left(comparison);
       auto& right = BoundComparisonExpression::Right(comparison);
       if (right.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
@@ -1185,7 +1186,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
       if (!lhs.expr || !lhs.type) {
         return nullptr;
       }
-      auto constant = right.Cast<BoundConstantExpression>().GetValue();
+      auto constant = downCast<BoundConstantExpression>(right).GetValue();
       if (!TryCastConstant(constant, *lhs.type)) {
         return nullptr;
       }
@@ -1194,7 +1195,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
         std::make_unique<BoundConstantExpression>(std::move(constant)));
     }
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conjunction = expr.Cast<BoundConjunctionExpression>();
+      auto& conjunction = downCast<BoundConjunctionExpression>(expr);
       auto result = std::make_unique<BoundConjunctionExpression>(
         conjunction.GetExpressionType());
       for (auto& child : conjunction.GetChildren()) {
@@ -1208,7 +1209,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
       return std::move(result);
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = expr.Cast<BoundOperatorExpression>();
+      auto& op = downCast<BoundOperatorExpression>(expr);
       switch (op.GetExpressionType()) {
         case ExpressionType::OPERATOR_IS_NULL:
         case ExpressionType::OPERATOR_IS_NOT_NULL: {
@@ -1243,7 +1244,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
               return nullptr;
             }
             auto constant =
-              op.GetChildren()[i]->Cast<BoundConstantExpression>().GetValue();
+              downCast<BoundConstantExpression>(*op.GetChildren()[i]).GetValue();
             if (!TryCastConstant(constant, *lhs.type)) {
               return nullptr;
             }
@@ -1309,7 +1310,7 @@ std::unique_ptr<TableFilterSet> MultiFileColumnMapper::CreateFilters(
 
   for (auto& it : filters) {
     auto& global_index = it.first;
-    auto& global_filter = it.second.get().Cast<ExpressionFilter>();
+    auto& global_filter = downCast<ExpressionFilter>(it.second.get());
 
     auto local_it = global_to_local.find(global_index);
     if (local_it == global_to_local.end()) {

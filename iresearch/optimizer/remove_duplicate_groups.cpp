@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,7 +40,7 @@ struct GroupRemoval {
 bool CollectColumnRefBindings(const Expression& expr,
                               column_binding_set_t& result) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    result.insert(expr.Cast<BoundColumnRefExpression>().Binding());
+    result.insert(downCast<BoundColumnRefExpression>(expr).Binding());
     return result.size() <= 1;
   }
   bool ok = true;
@@ -82,7 +83,7 @@ void CollectGroupRemovals(const LogicalAggregate& aggr,
     if (group->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    const auto& binding = group->Cast<BoundColumnRefExpression>().Binding();
+    const auto& binding = downCast<BoundColumnRefExpression>(*group).Binding();
     auto it = first_occurrence.find(binding);
     if (it == first_occurrence.end()) {
       first_occurrence.emplace(binding, group_idx);
@@ -240,8 +241,7 @@ std::unique_ptr<LogicalProjection> BuildDerivedProjection(
     }
     auto base_post =
       group_binding_map.at(ColumnBinding(original_group_index, r.target_idx));
-    const auto& base_source = aggr.groups[base_post.column_index]
-                                ->Cast<BoundColumnRefExpression>()
+    const auto& base_source = downCast<BoundColumnRefExpression>(*aggr.groups[base_post.column_index])
                                 .Binding();
     rebinder.replacement_bindings.clear();
     rebinder.replacement_bindings.emplace_back(base_source, base_post);
@@ -258,7 +258,7 @@ std::unique_ptr<LogicalProjection> BuildDerivedProjection(
 void RemoveDuplicateGroups::VisitOperator(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      VisitAggregate(op.Cast<LogicalAggregate>());
+      VisitAggregate(downCast<LogicalAggregate>(op));
       break;
     default:
       break;
@@ -273,7 +273,7 @@ void RemoveDuplicateGroups::VisitOperator(LogicalOperator& op) {
         LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
       continue;
     }
-    auto pp = pending_projections.find(child_slot->Cast<LogicalAggregate>());
+    auto pp = pending_projections.find(downCast<LogicalAggregate>(*child_slot));
     if (pp == pending_projections.end()) {
       continue;
     }

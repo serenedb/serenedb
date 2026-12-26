@@ -22,6 +22,7 @@
 
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/scan/col_filter_share.hpp"
@@ -97,7 +98,7 @@ double ColFilterVerify::Share() const {
   for (const auto& spec : _active) {
     if (spec.stats) {
       share *= EstimateShare(
-        *spec.filter->Cast<duckdb::ExpressionFilter>().expr, *spec.stats);
+        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr, *spec.stats);
     }
   }
   return share;
@@ -160,7 +161,7 @@ void ClassifySegmentColFilters(
     }
     const auto& stats = reader->MergedStatistics();
     const auto verdict =
-      spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
+      irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).CheckStatistics(
         stats, states.State(*g.client_context, *spec.filter));
     switch (verdict) {
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:

@@ -27,6 +27,7 @@
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/routine_body.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -60,11 +61,11 @@ void ExpectBuiltinTree(const auto& tree, std::span<const Oid> path) {
                         switch (node.GetExpressionClass()) {
                           case duckdb::ExpressionClass::FUNCTION:
                             ExpectBuiltinCall(
-                              node.Cast<duckdb::FunctionExpression>(), path);
+                              irs::utils::downCast<duckdb::FunctionExpression>(node), path);
                             break;
                           case duckdb::ExpressionClass::WINDOW:
                             ExpectBuiltinCall(
-                              node.Cast<duckdb::WindowExpression>(), path);
+                              irs::utils::downCast<duckdb::WindowExpression>(node), path);
                             break;
                           default:
                             break;

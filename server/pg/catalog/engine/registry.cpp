@@ -27,6 +27,7 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <ranges>
 #include <span>
 #include <string>
@@ -94,7 +95,7 @@ void AddTable(const SystemTable& table) {
   definition->scan = MakeTableScan(table);
   definition->superuser_only = table.SuperuserOnly();
   const auto& types =
-    definition->scan.function_info->Cast<SystemTableInfo>().types;
+    irs::utils::downCast<SystemTableInfo>(*definition->scan.function_info).types;
   catalog::Header header{
     .oid = static_cast<Oid>(sql.oid),
     .parent = SchemaNamed(sql.schema),

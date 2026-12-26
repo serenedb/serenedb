@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -176,7 +177,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
                                            idx_t depth) {
   auto count_star = binder.TryRewriteQualifiedCountStar(aggr, nullptr);
   if (count_star) {
-    return BindAggregate(count_star->Cast<FunctionExpression>(), func, depth);
+    return BindAggregate(downCast<FunctionExpression>(*count_star), func, depth);
   }
   if (inside_try) {
     throw BinderException(
@@ -246,7 +247,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     for (auto& order : aggr.OrderByMutable()->orders) {
       if (order.expression->GetExpressionType() ==
           ExpressionType::VALUE_CONSTANT) {
-        auto& const_expr = order.expression->Cast<ConstantExpression>();
+        auto& const_expr = downCast<ConstantExpression>(*order.expression);
         if (const_expr.GetLiteral().kind != LiteralKind::INTEGER) {
           auto order_by_non_integer_literal =
             Settings::Get<OrderByNonIntegerLiteralSetting>(context);

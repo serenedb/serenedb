@@ -32,6 +32,7 @@
 #include "iresearch/iceberg/catalog/iceberg_session.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -75,7 +76,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext&,
 
 ListedRows<Rollback> RollBack(ClientContext& context,
                               TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<RollbackData>();
+  const auto& data = downCast<RollbackData>(*input.bind_data);
   sdb::remote::IcebergCall iceberg{context, data.server};
   Rollback done{.to = data.snapshot};
   iceberg.session.ChangeTable(

@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -105,7 +106,7 @@ void FilterPushdown::PushdownBarrierFilters(
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_GET);
-  auto& get = op->Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(*op);
 
   for (auto& filter : filters) {
     NormalizeColumnRefAliases(filter->filter, get);
@@ -238,7 +239,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       continue;
     }
     if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_OR &&
-        expr.Cast<BoundConjunctionExpression>().GetChildren().size() == 2 &&
+        downCast<BoundConjunctionExpression>(expr).GetChildren().size() == 2 &&
         combiner.TryPushdownOrClause(get.table_filters, column_ids, expr) !=
           FilterPushdownResult::NO_PUSHDOWN) {
       continue;

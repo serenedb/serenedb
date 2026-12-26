@@ -43,6 +43,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/error_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -320,7 +321,7 @@ struct Listing {
   static void Scan(ClientContext& context, TableFunctionInput& input,
                    DataChunk& output) {
     static constexpr auto WRITERS = MakeWriters(Indexes{});
-    auto& state = input.global_state->template Cast<State>();
+    auto& state = downCast<State>(*input.global_state);
     idx_t count = 0;
     while (count < STANDARD_VECTOR_SIZE) {
       auto* row = state.rows.Next(context);
@@ -338,7 +339,7 @@ struct Listing {
 
   static double Progress(ClientContext&, const FunctionData*,
                          const GlobalTableFunctionState* global_state) {
-    return global_state->template Cast<State>().progress.load(
+    return downCast<State>(*global_state).progress.load(
       std::memory_order_relaxed);
   }
 };

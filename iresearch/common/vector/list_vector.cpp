@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
@@ -243,7 +244,7 @@ std::shared_ptr<VectorBuffer> VectorListBuffer::FlattenSliceInternal(
   // flatten the list offsets
   auto result = StandardVectorBuffer::FlattenSliceInternal(type, sel, count);
   // now flatten the child
-  auto& list_result = result->Cast<VectorListBuffer>();
+  auto& list_result = downCast<VectorListBuffer>(*result);
   auto& list_child = list_result.GetChild();
   list_child.Flatten();
   return result;
@@ -303,7 +304,7 @@ T& ListVector::GetEntryInternal(T& vector) {
            vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::LIST_BUFFER);
-  return vector.GetBufferRef()->template Cast<VectorListBuffer>().GetChild();
+  return downCast<VectorListBuffer>(*vector.GetBufferRef()).GetChild();
 }
 
 const Vector& ListVector::GetChild(const Vector& vector) {
@@ -321,7 +322,7 @@ void ListVector::Reserve(Vector& vector, idx_t required_capacity) {
            vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::LIST_BUFFER);
-  auto& child_buffer = vector.BufferMutable().Cast<VectorListBuffer>();
+  auto& child_buffer = downCast<VectorListBuffer>(vector.BufferMutable());
   child_buffer.Reserve(required_capacity);
 }
 
@@ -331,7 +332,7 @@ idx_t ListVector::GetListSize(const Vector& vec) {
     return ListVector::GetListSize(child);
   }
   D_ASSERT(vec.GetBufferRef());
-  return vec.Buffer().Cast<VectorListBuffer>().GetChildSize();
+  return downCast<VectorListBuffer>(vec.Buffer()).GetChildSize();
 }
 
 idx_t ListVector::GetListCapacity(const Vector& vec) {
@@ -340,7 +341,7 @@ idx_t ListVector::GetListCapacity(const Vector& vec) {
       "ListVector::GetListCapacity called on dictionary vector");
   }
   D_ASSERT(vec.GetBufferRef());
-  return vec.Buffer().Cast<VectorListBuffer>().GetChildCapacity();
+  return downCast<VectorListBuffer>(vec.Buffer()).GetChildCapacity();
 }
 
 void ListVector::SetListSize(Vector& vec, idx_t size) {
@@ -348,7 +349,7 @@ void ListVector::SetListSize(Vector& vec, idx_t size) {
     throw InternalException(
       "ListVector::SetListSize called on dictionary vector");
   }
-  auto& list_buffer = vec.BufferMutable().Cast<VectorListBuffer>();
+  auto& list_buffer = downCast<VectorListBuffer>(vec.BufferMutable());
   // ensure the child has enough capacity before setting its size (if the child
   // is a flat/constant buffer)
   auto& child_buffer = list_buffer.GetChild().GetBufferRef();
@@ -369,7 +370,7 @@ void ListVector::Append(Vector& target, const Vector& source,
     //! Nothing to add
     return;
   }
-  auto& target_buffer = target.BufferMutable().Cast<VectorListBuffer>();
+  auto& target_buffer = downCast<VectorListBuffer>(target.BufferMutable());
   target_buffer.AppendToChild(source, source_size);
 }
 
@@ -379,7 +380,7 @@ void ListVector::Append(Vector& target, const Vector& source,
     //! Nothing to add
     return;
   }
-  auto& target_buffer = target.BufferMutable().Cast<VectorListBuffer>();
+  auto& target_buffer = downCast<VectorListBuffer>(target.BufferMutable());
   target_buffer.AppendToChild(source, sel, source_size);
 }
 

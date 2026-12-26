@@ -19,6 +19,7 @@
 #include "iresearch/execution/operator/join/outer_join_marker.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/operator/join/physical_cross_product.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -83,7 +84,7 @@ std::unique_ptr<LocalSinkState> PhysicalBlockwiseNLJoin::GetLocalSinkState(
 SinkResultType PhysicalBlockwiseNLJoin::Sink(ExecutionContext& context,
                                              DataChunk& chunk,
                                              OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<BlockwiseNLJoinGlobalState>();
+  auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
   absl::MutexLock nl_lock(gstate.lock);
   gstate.right_chunks.Append(chunk);
   return SinkResultType::NEED_MORE_INPUT;
@@ -95,7 +96,7 @@ SinkResultType PhysicalBlockwiseNLJoin::Sink(ExecutionContext& context,
 SinkFinalizeType PhysicalBlockwiseNLJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<BlockwiseNLJoinGlobalState>();
+  auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
   gstate.right_outer.Initialize(gstate.right_chunks.Count());
 
   if (gstate.right_chunks.Count() == 0 && EmptyResultIfRHSIsEmpty()) {
@@ -151,7 +152,7 @@ class BlockwiseNLJoinState : public CachingOperatorState {
 
 std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(
   ExecutionContext& context) const {
-  auto& gstate = sink_state->Cast<BlockwiseNLJoinGlobalState>();
+  auto& gstate = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
   auto result =
     std::make_unique<BlockwiseNLJoinState>(context, gstate.right_chunks, *this);
   if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
@@ -176,8 +177,8 @@ OperatorResultType PhysicalBlockwiseNLJoin::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate_p, OperatorState& state_p) const {
   D_ASSERT(input.size() > 0);
-  auto& state = state_p.Cast<BlockwiseNLJoinState>();
-  auto& gstate = sink_state->Cast<BlockwiseNLJoinGlobalState>();
+  auto& state = downCast<BlockwiseNLJoinState>(state_p);
+  auto& gstate = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
 
   if (gstate.right_chunks.Count() == 0) {
     // empty RHS
@@ -285,7 +286,7 @@ class BlockwiseNLJoinGlobalScanState : public GlobalSourceState {
   explicit BlockwiseNLJoinGlobalScanState(const PhysicalBlockwiseNLJoin& op)
     : op(op) {
     D_ASSERT(op.sink_state);
-    auto& sink = op.sink_state->Cast<BlockwiseNLJoinGlobalState>();
+    auto& sink = downCast<BlockwiseNLJoinGlobalState>(*op.sink_state);
     sink.right_outer.InitializeScan(sink.right_chunks, scan_state);
   }
 
@@ -294,7 +295,7 @@ class BlockwiseNLJoinGlobalScanState : public GlobalSourceState {
 
  public:
   idx_t MaxThreads() override {
-    auto& sink = op.sink_state->Cast<BlockwiseNLJoinGlobalState>();
+    auto& sink = downCast<BlockwiseNLJoinGlobalState>(*op.sink_state);
     return sink.right_outer.MaxThreads();
   }
 };
@@ -304,7 +305,7 @@ class BlockwiseNLJoinLocalScanState : public LocalSourceState {
   explicit BlockwiseNLJoinLocalScanState(
     const PhysicalBlockwiseNLJoin& op, BlockwiseNLJoinGlobalScanState& gstate) {
     D_ASSERT(op.sink_state);
-    auto& sink = op.sink_state->Cast<BlockwiseNLJoinGlobalState>();
+    auto& sink = downCast<BlockwiseNLJoinGlobalState>(*op.sink_state);
     sink.right_outer.InitializeScan(gstate.scan_state, scan_state);
   }
 
@@ -313,7 +314,7 @@ class BlockwiseNLJoinLocalScanState : public LocalSourceState {
 
 ProgressData PhysicalBlockwiseNLJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return gstate.Cast<BlockwiseNLJoinGlobalScanState>().scan_state.GetProgress();
+  return downCast<BlockwiseNLJoinGlobalScanState>(gstate).scan_state.GetProgress();
 }
 
 std::unique_ptr<GlobalSourceState>
@@ -324,7 +325,7 @@ PhysicalBlockwiseNLJoin::GetGlobalSourceState(ClientContext& context) const {
 std::unique_ptr<LocalSourceState> PhysicalBlockwiseNLJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<BlockwiseNLJoinLocalScanState>(
-    *this, gstate.Cast<BlockwiseNLJoinGlobalScanState>());
+    *this, downCast<BlockwiseNLJoinGlobalScanState>(gstate));
 }
 
 SourceResultType PhysicalBlockwiseNLJoin::GetDataInternal(
@@ -333,9 +334,9 @@ SourceResultType PhysicalBlockwiseNLJoin::GetDataInternal(
   D_ASSERT(PropagatesBuildSide(join_type));
   // check if we need to scan any unmatched tuples from the RHS for the
   // full/right outer join
-  auto& sink = sink_state->Cast<BlockwiseNLJoinGlobalState>();
-  auto& gstate = input.global_state.Cast<BlockwiseNLJoinGlobalScanState>();
-  auto& lstate = input.local_state.Cast<BlockwiseNLJoinLocalScanState>();
+  auto& sink = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
+  auto& gstate = downCast<BlockwiseNLJoinGlobalScanState>(input.global_state);
+  auto& lstate = downCast<BlockwiseNLJoinLocalScanState>(input.local_state);
 
   // if the LHS is exhausted in a FULL/RIGHT OUTER JOIN, we scan chunks we still
   // need to output

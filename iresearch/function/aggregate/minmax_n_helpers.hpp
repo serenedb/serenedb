@@ -28,6 +28,7 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -318,7 +319,7 @@ struct ArgMinMaxFunctionData : FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ArgMinMaxFunctionData>();
+    auto& other = downCast<ArgMinMaxFunctionData>(other_p);
     return other.null_handling == null_handling &&
            other.nulls_last == nulls_last;
   }
@@ -571,7 +572,7 @@ struct MinMaxNOperation {
     // default
     const bool nulls_last =
       input_data.bind_data
-        ? input_data.bind_data->Cast<ArgMinMaxFunctionData>().nulls_last
+        ? downCast<ArgMinMaxFunctionData>(*input_data.bind_data).nulls_last
         : true;
 
     UnifiedVectorFormat state_format;

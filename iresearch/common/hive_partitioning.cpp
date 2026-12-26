@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -76,7 +77,7 @@ static void ConvertKnownColRefToConstants(
     known_column_values,
   TableIndex table_index) {
   if (expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = expr->Cast<BoundColumnRefExpression>();
+    auto& bound_colref = downCast<BoundColumnRefExpression>(*expr);
 
     // This bound column ref is for another table
     if (table_index != bound_colref.Binding().table_index) {

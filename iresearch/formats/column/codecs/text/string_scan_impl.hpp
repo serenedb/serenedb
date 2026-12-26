@@ -33,6 +33,7 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -385,7 +386,7 @@ template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
-  auto& scan = state.scan_state->Cast<Scan>();
+  auto& scan = utils::downCast<Scan>(*state.scan_state);
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
     scan.ScanVector(result, state.GetPositionInSegment(), scan_count);
     return;
@@ -399,7 +400,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, idx_t result_offset,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
-  state.scan_state->Cast<Scan>().Select(
+  utils::downCast<Scan>(*state.scan_state).Select(
     result, result_offset, state.GetPositionInSegment(), vector_count, sel,
     sel_count, scan_type);
 }
@@ -409,7 +410,7 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
-  state.scan_state->Cast<Scan>().Filter(result, state.GetPositionInSegment(),
+  utils::downCast<Scan>(*state.scan_state).Filter(result, state.GetPositionInSegment(),
                                         vector_count, sel, sel_count, filter,
                                         filter_state);
 }

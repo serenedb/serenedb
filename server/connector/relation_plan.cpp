@@ -34,6 +34,7 @@
 #include <iresearch/planner/operator/logical_insert.hpp>
 #include <iresearch/planner/operator/logical_update.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <map>
@@ -339,13 +340,13 @@ duckdb::PhysicalOperator& PlanTableWrite(duckdb::ClientContext& context,
   switch (write.type) {
     case duckdb::LogicalOperatorType::LOGICAL_INSERT:
       return PlanInsert(context, planner, table,
-                        write.Cast<duckdb::LogicalInsert>(), child);
+                        irs::utils::downCast<duckdb::LogicalInsert>(write), child);
     case duckdb::LogicalOperatorType::LOGICAL_UPDATE:
       return PlanUpdate(context, planner, table,
-                        write.Cast<duckdb::LogicalUpdate>(), child);
+                        irs::utils::downCast<duckdb::LogicalUpdate>(write), child);
     case duckdb::LogicalOperatorType::LOGICAL_DELETE:
       return planner.Make<SereneDBSearchDelete>(
-        table, write.Cast<duckdb::LogicalDelete>(), child);
+        table, irs::utils::downCast<duckdb::LogicalDelete>(write), child);
     default:
       SDB_UNREACHABLE();
   }
@@ -446,7 +447,7 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       insert.return_chunk = merge.return_chunk;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
-        result->op->Cast<SereneDBSearchInsert>().MarkMergeInsert(
+        irs::utils::downCast<SereneDBSearchInsert>(*result->op).MarkMergeInsert(
           action.on_conflict_update ? search::KeyConflict::UpsertUpdate
                                     : search::KeyConflict::Upsert);
       }

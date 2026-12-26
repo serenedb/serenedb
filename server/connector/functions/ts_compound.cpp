@@ -21,6 +21,7 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -56,7 +57,7 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
       // expressions. Mirrors FromAnyAllOf's extraction.
       if (arg.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
         const auto& val =
-          arg.Cast<duckdb::BoundConstantExpression>().GetValue();
+          irs::utils::downCast<duckdb::BoundConstantExpression>(arg).GetValue();
         if (val.IsNull()) {
           return;
         }
@@ -71,7 +72,7 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
         return;
       }
       if (arg.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-        const auto& fn = arg.Cast<duckdb::BoundFunctionExpression>();
+        const auto& fn = irs::utils::downCast<duckdb::BoundFunctionExpression>(arg);
         const auto& fn_name = fn.Function().GetName().GetIdentifierName();
         if (fn_name != "list_value" && fn_name != "array_value") {
           THROW_SQL_ERROR(

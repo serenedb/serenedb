@@ -29,6 +29,7 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -86,7 +87,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(
   std::shared_ptr<AvroSource> source;
   if (file_input.file_bind_data) {
     source =
-      file_input.file_bind_data->Cast<ReadSingleAvroFileData>().TakeSource();
+      downCast<ReadSingleAvroFileData>(*file_input.file_bind_data).TakeSource();
   }
   if (!source) {
     source = std::make_shared<AvroSource>(context, result->file);
@@ -127,7 +128,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(
 
 std::unique_ptr<GlobalTableFunctionState> ReadSingleAvroFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& data = input.bind_data->Cast<ReadSingleAvroFileData>();
+  auto& data = downCast<ReadSingleAvroFileData>(*input.bind_data);
   auto& file_input = TableFunctionFileInitInput::Get(input);
   auto result = std::make_unique<ReadSingleAvroFileGlobalState>();
   AvroReaderColumns columns;
@@ -157,24 +158,24 @@ std::unique_ptr<LocalTableFunctionState> ReadSingleAvroFileInitLocal(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
   return std::make_unique<ReadSingleAvroFileLocalState>(
-    *global_state->Cast<ReadSingleAvroFileGlobalState>().global);
+    *downCast<ReadSingleAvroFileGlobalState>(*global_state).global);
 }
 
 bool ReadSingleAvroFileClaimBatch(ClientContext& context,
                                   TableFunctionInput& input) {
-  auto& local = input.local_state->Cast<ReadSingleAvroFileLocalState>();
+  auto& local = downCast<ReadSingleAvroFileLocalState>(*input.local_state);
   local.claimed_externally = true;
   return local.scan.Claim();
 }
 
 void ReadSingleAvroFileFinishBatch(ClientContext& context,
                                    TableFunctionInput& input) {
-  input.local_state->Cast<ReadSingleAvroFileLocalState>().scan.Release();
+  downCast<ReadSingleAvroFileLocalState>(*input.local_state).scan.Release();
 }
 
 void ReadSingleAvroFileFunction(ClientContext& context,
                                 TableFunctionInput& input, DataChunk& output) {
-  auto& local = input.local_state->Cast<ReadSingleAvroFileLocalState>();
+  auto& local = downCast<ReadSingleAvroFileLocalState>(*input.local_state);
   auto& scan = local.scan;
   while (true) {
     if (!local.claimed_externally && !scan.Claimed() && !scan.Claim()) {
@@ -198,19 +199,19 @@ double ReadSingleAvroFileProgress(
     return 0;
   }
   return 100.0 *
-         global_state->Cast<ReadSingleAvroFileGlobalState>().global->Progress();
+         downCast<ReadSingleAvroFileGlobalState>(*global_state).global->Progress();
 }
 
 void ReadSingleAvroFileLookup(ClientContext& context, TableFunctionInput& input,
                               DataChunk& output) {
-  auto& lstate = input.local_state->Cast<ReadSingleAvroFileLocalState>();
+  auto& lstate = downCast<ReadSingleAvroFileLocalState>(*input.local_state);
   lstate.scan.UseFilterOrder(input.filter_order);
   lstate.scan.Lookup(input.pk_lookups, input.pk_survivors, output);
 }
 
 bool ReadSingleAvroFileSupportsLookup(
   optional_ptr<const FunctionData> bind_data) {
-  return bind_data && bind_data->Cast<ReadSingleAvroFileData>().seekable;
+  return bind_data && downCast<ReadSingleAvroFileData>(*bind_data).seekable;
 }
 
 std::unique_ptr<FunctionData> ReadAvroMultiFileBind(
@@ -234,7 +235,7 @@ TableFunction ReadAvro::GetSingleFileFunction() {
   });
   function.table_scan_progress = ReadSingleAvroFileProgress;
   function.cardinality = [](ClientContext&, const FunctionData* bind_data) {
-    auto& data = bind_data->Cast<ReadSingleAvroFileData>();
+    auto& data = downCast<ReadSingleAvroFileData>(*bind_data);
     return EstimateRows(data.file_size,
                         std::max<idx_t>(data.schema_columns, 1) * 5);
   };

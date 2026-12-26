@@ -35,6 +35,7 @@
 #include <iresearch/pg/types/function.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/money.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -264,7 +265,7 @@ struct DecimalCastData final : duckdb::BoundCastData {
 
 bool DecimalToMoney(duckdb::Vector& source, duckdb::Vector& result,
                     duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& decimal = parameters.cast_data->Cast<DecimalCastData>().decimal;
+  const auto& decimal = irs::utils::downCast<DecimalCastData>(*parameters.cast_data).decimal;
   duckdb::Vector cents{CentsType(), count};
   duckdb::CastParameters decimal_parameters{parameters, decimal.GetCastData(),
                                             parameters.local_state};

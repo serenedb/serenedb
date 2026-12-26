@@ -13,6 +13,7 @@
 
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -59,7 +60,7 @@ PhysicalTableInOutFunction::PhysicalTableInOutFunction(
 
 std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(
   ExecutionContext& context) const {
-  auto& gstate = op_state->Cast<TableInOutGlobalState>();
+  auto& gstate = downCast<TableInOutGlobalState>(*op_state);
   auto result = std::make_unique<TableInOutLocalState>();
   if (function.init_local) {
     TableFunctionInitInput input(bind_data.get(), column_ids, projection_ids,
@@ -110,8 +111,8 @@ void PhysicalTableInOutFunction::SetOrdinality(
 OperatorResultType PhysicalTableInOutFunction::Execute(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate_p, OperatorState& state_p) const {
-  auto& gstate = gstate_p.Cast<TableInOutGlobalState>();
-  auto& state = state_p.Cast<TableInOutLocalState>();
+  auto& gstate = downCast<TableInOutGlobalState>(gstate_p);
+  auto& state = downCast<TableInOutLocalState>(state_p);
   TableFunctionInput data(bind_data.get(), state.local_state.get(),
                           gstate.global_state.get());
   if (projected_input.empty()) {
@@ -197,8 +198,8 @@ PhysicalTableInOutFunction::ParamsToString() const {
 OperatorFinalizeResultType PhysicalTableInOutFunction::FinalExecute(
   ExecutionContext& context, DataChunk& chunk, GlobalOperatorState& gstate_p,
   OperatorState& state_p) const {
-  auto& gstate = gstate_p.Cast<TableInOutGlobalState>();
-  auto& state = state_p.Cast<TableInOutLocalState>();
+  auto& gstate = downCast<TableInOutGlobalState>(gstate_p);
+  auto& state = downCast<TableInOutLocalState>(state_p);
   if (!projected_input.empty()) {
     throw InternalException("FinalExecute not supported for project_input");
   }

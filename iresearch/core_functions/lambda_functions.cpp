@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -267,7 +268,7 @@ std::unique_ptr<FunctionLocalState> LambdaFunctions::ListLambdaInitLocalState(
     return nullptr;
   }
   return std::make_unique<LambdaExecuteInfo>(
-    state, bind_data->Cast<ListLambdaBindData>(), expr);
+    state, downCast<ListLambdaBindData>(*bind_data), expr);
 }
 
 static void SliceBatchInput(Vector& target, Vector& source,
@@ -335,7 +336,7 @@ static void ExecuteExpression(const LambdaBatch& batch, Vector& child_vector,
 void ListLambdaBindData::Serialize(Serializer& serializer,
                                    const optional_ptr<FunctionData> bind_data_p,
                                    const BoundScalarFunction&) {
-  auto& bind_data = bind_data_p->Cast<ListLambdaBindData>();
+  auto& bind_data = downCast<ListLambdaBindData>(*bind_data_p);
   serializer.WriteProperty(100, "return_type", bind_data.return_type);
   serializer.WriteProperty(102, "has_index", bind_data.has_index);
   serializer.WritePropertyWithDefault<bool>(103, "has_initial",
@@ -354,7 +355,7 @@ std::unique_ptr<FunctionData> ListLambdaBindData::Deserialize(
                                         ExpressionClass::BOUND_LAMBDA,
              "a function over a list was written without its lambda");
   return std::make_unique<ListLambdaBindData>(
-    return_type, arguments[1]->Cast<BoundLambdaExpression>().SharedLambdaExpr(),
+    return_type, downCast<BoundLambdaExpression>(*arguments[1]).SharedLambdaExpr(),
     has_index, has_initial);
 }
 
@@ -559,7 +560,7 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
 
   auto result_entries = FlatVector::GetDataMutable<list_entry_t>(result);
   auto& execute_info =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<LambdaExecuteInfo>();
+    downCast<LambdaExecuteInfo>(*ExecuteFunctionState::GetFunctionState(state));
   execute_info.expr_executor->lazy_columns =
     lazy ? &execute_info.captures : nullptr;
   execute_info.captures.Reset(info.row_count);
@@ -679,7 +680,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
     bound_function.SetReturnType(LogicalType::SQLNULL);
     return std::make_unique<ListLambdaBindData>(
       bound_function.GetReturnType(),
-      arguments[1]->Cast<BoundLambdaExpression>().SharedLambdaExpr());
+      downCast<BoundLambdaExpression>(*arguments[1]).SharedLambdaExpr());
   }
   // prepared statements
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
@@ -701,7 +702,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(
     return bind_data;
   }
 
-  auto& bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
+  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
   auto lambda_bind_data = std::make_unique<ListLambdaBindData>(
     bound_function.GetReturnType(), bound_lambda_expr.SharedLambdaExpr(),
     has_index);

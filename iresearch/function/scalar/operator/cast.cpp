@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -92,7 +93,7 @@ struct CastFunctionData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<CastFunctionData>();
+    auto& other = downCast<CastFunctionData>(other_p);
     return source_type == other.source_type &&
            target_type == other.target_type && try_cast == other.try_cast &&
            is_default_cast == other.is_default_cast &&
@@ -101,8 +102,8 @@ struct CastFunctionData : public FunctionData {
 };
 
 void CastFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& cast_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& cast_data = cast_expr.BindInfo()->Cast<CastFunctionData>();
+  auto& cast_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& cast_data = downCast<CastFunctionData>(*cast_expr.BindInfo());
   auto lstate = ExecuteFunctionState::GetFunctionState(state);
 
   auto& source = args.data[0];
@@ -127,7 +128,7 @@ void CastFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 static std::unique_ptr<FunctionLocalState> CastInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& cast_data = bind_data->Cast<CastFunctionData>();
+  auto& cast_data = downCast<CastFunctionData>(*bind_data);
   if (!cast_data.bound_cast.HasInitLocalState()) {
     return nullptr;
   }
@@ -153,7 +154,7 @@ static std::unique_ptr<BaseStatistics> CastPropagateStatistics(
 }
 
 static std::string CastToString(FunctionToStringInput& input) {
-  auto& cast_data = input.bind_data->Cast<CastFunctionData>();
+  auto& cast_data = downCast<CastFunctionData>(*input.bind_data);
   return absl::StrCat(cast_data.try_cast ? "TRY_CAST(" : "CAST(",
                       input.GetChild(0).GetName().GetIdentifierName(), " AS ",
                       cast_data.target_type.ToString(), ")");
@@ -166,7 +167,7 @@ static ExpressionType CastGetExpressionType(FunctionToStringInput& input) {
 static void CastFunctionSerialize(Serializer& serializer,
                                   const optional_ptr<FunctionData> bind_data_p,
                                   const BoundScalarFunction& function) {
-  auto& bind_data = bind_data_p->Cast<CastFunctionData>();
+  auto& bind_data = downCast<CastFunctionData>(*bind_data_p);
   serializer.WriteProperty(100, "try_cast", bind_data.try_cast);
   serializer.WriteProperty(101, "is_default_cast", bind_data.is_default_cast);
 }
@@ -258,7 +259,7 @@ bool BoundCastExpression::IsCast(const Expression& expr) {
       expr.GetExpressionType() != ExpressionType::OPERATOR_CAST) {
     return false;
   }
-  auto& cast = expr.Cast<BoundFunctionExpression>();
+  auto& cast = downCast<BoundFunctionExpression>(expr);
   return !cast.GetReturnType().IsDomain() || !cast.BindInfo() ||
          IsDefaultCast(cast);
 }
@@ -284,7 +285,7 @@ LogicalType BoundCastExpression::SourceType(
 }
 
 bool BoundCastExpression::IsTryCast(const BoundFunctionExpression& cast_expr) {
-  return cast_expr.BindInfo()->Cast<CastFunctionData>().try_cast;
+  return downCast<CastFunctionData>(*cast_expr.BindInfo()).try_cast;
 }
 
 bool BoundCastExpression::HasValidBindData(
@@ -293,24 +294,24 @@ bool BoundCastExpression::HasValidBindData(
       !cast_expr.BindInfo()) {
     return false;
   }
-  auto& data = cast_expr.BindInfo()->Cast<CastFunctionData>();
+  auto& data = downCast<CastFunctionData>(*cast_expr.BindInfo());
   return data.source_type == cast_expr.GetChildren()[0]->GetReturnType() &&
          data.target_type == cast_expr.GetReturnType();
 }
 
 bool BoundCastExpression::IsDefaultCast(
   const BoundFunctionExpression& cast_expr) {
-  return cast_expr.BindInfo()->Cast<CastFunctionData>().is_default_cast;
+  return downCast<CastFunctionData>(*cast_expr.BindInfo()).is_default_cast;
 }
 
 const BoundCastInfo& BoundCastExpression::GetBoundCast(
   const BoundFunctionExpression& cast_expr) {
-  return cast_expr.BindInfo()->Cast<CastFunctionData>().bound_cast;
+  return downCast<CastFunctionData>(*cast_expr.BindInfo()).bound_cast;
 }
 
 BoundCastInfo& BoundCastExpression::GetBoundCastMutable(
   BoundFunctionExpression& cast_expr) {
-  return cast_expr.BindInfoMutable()->Cast<CastFunctionData>().bound_cast;
+  return downCast<CastFunctionData>(*cast_expr.BindInfoMutable()).bound_cast;
 }
 
 std::unique_ptr<BaseStatistics> BoundCastExpression::PropagateStatistics(
@@ -322,7 +323,7 @@ std::unique_ptr<BaseStatistics> BoundCastExpression::PropagateStatistics(
     return BaseStatistics::FromConstant(Value(cast_expr.GetReturnType()))
       .ToUnique();
   }
-  auto& cast_data = cast_expr.BindInfoMutable()->Cast<CastFunctionData>();
+  auto& cast_data = downCast<CastFunctionData>(*cast_expr.BindInfoMutable());
   auto result = cast_data.bound_cast.PropagateStatistics(
     cast_data.source_type, cast_data.target_type, child_stats, context);
   if (cast_data.try_cast && result) {

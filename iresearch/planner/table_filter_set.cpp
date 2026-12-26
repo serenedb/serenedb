@@ -16,6 +16,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -123,7 +124,7 @@ void TableFilterSet::ClearFilters() {
 std::unique_ptr<TableFilterSet> TableFilterSet::Copy() const {
   auto copy = std::make_unique<TableFilterSet>();
   for (auto& it : filters) {
-    copy->filters.emplace(it.first, it.second->Cast<ExpressionFilter>().Copy());
+    copy->filters.emplace(it.first, downCast<ExpressionFilter>(*it.second).Copy());
   }
   for (const auto& filter : multi_column_filters) {
     copy->multi_column_filters.push_back(
@@ -160,9 +161,9 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx,
     *entry->second, "TableFilterSet::PushFilter");
   if (IsConjunctionAnd(*existing.expr)) {
     auto& children =
-      existing.expr->Cast<BoundConjunctionExpression>().GetChildrenMutable();
+      downCast<BoundConjunctionExpression>(*existing.expr).GetChildrenMutable();
     if (IsConjunctionAnd(*new_filter.expr)) {
-      children.append_range(new_filter.expr->Cast<BoundConjunctionExpression>()
+      children.append_range(downCast<BoundConjunctionExpression>(*new_filter.expr)
                               .GetChildrenMutable() |
                             std::views::as_rvalue);
     } else {
@@ -171,7 +172,7 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx,
     return;
   }
   if (IsConjunctionAnd(*new_filter.expr)) {
-    new_filter.expr->Cast<BoundConjunctionExpression>()
+    downCast<BoundConjunctionExpression>(*new_filter.expr)
       .GetChildrenMutable()
       .push_back(std::move(existing.expr));
     entry->second = std::move(filter);
@@ -246,7 +247,7 @@ std::unique_ptr<Expression> DynamicTableFilterSet::CopyColumnFilter(
     auto filter = entry.second->TryGetFilterByColumnIndex(column);
     if (filter) {
       conjunction->GetChildrenMutable().push_back(
-        filter->Cast<ExpressionFilter>().expr->Copy());
+        downCast<ExpressionFilter>(*filter).expr->Copy());
     }
   }
   if (conjunction->GetChildren().empty()) {
@@ -304,7 +305,7 @@ std::unique_ptr<TableFilterSet> DynamicTableFilterSet::GetFinalTableFilters(
   if (existing_filters) {
     for (auto& filter_entry : *existing_filters) {
       result->PushFilter(filter_entry.GetIndex(),
-                         filter_entry.Filter().Cast<ExpressionFilter>().Copy());
+                         downCast<ExpressionFilter>(filter_entry.Filter()).Copy());
     }
     for (const auto& filter : existing_filters->GetMultiColumnFilters()) {
       result->PushMultiColumnFilter(
@@ -316,7 +317,7 @@ std::unique_ptr<TableFilterSet> DynamicTableFilterSet::GetFinalTableFilters(
   for (auto& entry : filters) {
     for (auto& filter_entry : *entry.second) {
       result->PushFilter(filter_entry.GetIndex(),
-                         filter_entry.Filter().Cast<ExpressionFilter>().Copy());
+                         downCast<ExpressionFilter>(filter_entry.Filter()).Copy());
     }
   }
   for (auto& group : disjunctions) {

@@ -100,7 +100,7 @@ void AddDeferredChecks(ScanGlobalState& state,
   const auto first_throwing = std::find_if(
     filters.begin(), added, [](const ScanGlobalState::ColFilter& cf) {
       return !cf.is_score &&
-             cf.filter->Cast<duckdb::ExpressionFilter>().expr->CanThrow();
+             irs::utils::downCast<duckdb::ExpressionFilter>(*cf.filter).expr->CanThrow();
     });
   std::rotate(first_throwing, added, filters.end());
 }

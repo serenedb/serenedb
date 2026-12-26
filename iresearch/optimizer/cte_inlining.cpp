@@ -22,6 +22,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,7 +51,7 @@ bool CTEInlining::RegisterScans(std::unique_ptr<LogicalOperator>& op) {
     auto scan_id = scans.size();
     scans.push_back(CTEScan{op.get(), op});
     scan_index.emplace(op.get(), scan_id);
-    cte_scans[op->Cast<LogicalCTERef>().cte_index].push_back(scan_id);
+    cte_scans[downCast<LogicalCTERef>(*op).cte_index].push_back(scan_id);
   }
   for (auto& child : op->children) {
     has_cte |= RegisterScans(child);
@@ -94,7 +95,7 @@ static idx_t CountBaseTableReferences(const LogicalOperator& op) {
 static idx_t CountCTEReferences(const LogicalOperator& op,
                                 TableIndex cte_index) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte = op.Cast<LogicalCTERef>();
+    auto& cte = downCast<LogicalCTERef>(op);
     if (cte.cte_index == cte_index) {
       return 1;
     }
@@ -176,7 +177,7 @@ static bool HasCTEReferenceBelowDelimJoin(const LogicalOperator& op,
                                           TableIndex cte_index,
                                           bool below_delim_join = false) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cteref = op.Cast<LogicalCTERef>();
+    auto& cteref = downCast<LogicalCTERef>(op);
     if (cteref.cte_index == cte_index) {
       return below_delim_join;
     }
@@ -202,7 +203,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(
   std::unique_ptr<LogicalOperator>& op, bool collect_volatility) {
   // traverse children first, so we can inline the deepest CTEs first
   if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto entry = cte_scans.find(op->Cast<LogicalMaterializedCTE>().table_index);
+    auto entry = cte_scans.find(downCast<LogicalMaterializedCTE>(*op).table_index);
     auto collect_definition_volatility =
       collect_volatility ||
       (entry != cte_scans.end() && entry->second.size() > 1);
@@ -234,7 +235,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(
 CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
   std::unique_ptr<LogicalOperator>& op, const SubtreeInfo& definition,
   const SubtreeInfo& body, bool knows_volatility) {
-  auto& cte = op->Cast<LogicalMaterializedCTE>();
+  auto& cte = downCast<LogicalMaterializedCTE>(*op);
   std::vector<idx_t> scan_ids;
   auto entry = cte_scans.find(cte.table_index);
   if (entry != cte_scans.end()) {
@@ -363,7 +364,7 @@ idx_t CTEInlining::Inline(LogicalOperator& materialized_cte,
     }
     auto& slot = scans[scan_id].slot.get();
     D_ASSERT(slot.get() == scans[scan_id].op.get());
-    auto& cteref = slot->Cast<LogicalCTERef>();
+    auto& cteref = downCast<LogicalCTERef>(*slot);
     std::unique_ptr<LogicalProjection> projection;
     if (requires_copy) {
       // there are multiple references to the CTE, we need to copy it
@@ -404,7 +405,7 @@ void PreventInlining::VisitExpression(std::unique_ptr<Expression>* expression) {
   auto& expr = *expression;
 
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& bound_function = expr->Cast<BoundFunctionExpression>();
+    auto& bound_function = downCast<BoundFunctionExpression>(*expr);
     // if we encounter the ErrorFun function, we still want to inline
     if (bound_function.Function().GetName() != "error" && expr->IsVolatile()) {
       prevent_inlining = true;

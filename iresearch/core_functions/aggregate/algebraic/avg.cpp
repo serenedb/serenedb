@@ -16,6 +16,7 @@
 #include "iresearch/core_functions/aggregate/sum_helpers.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -73,7 +74,7 @@ struct AverageDecimalBindData : public FunctionData {
   };
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<AverageDecimalBindData>();
+    auto& other = downCast<AverageDecimalBindData>(other_p);
     return scale == other.scale;
   }
 };
@@ -94,7 +95,7 @@ static T GetAverageDivident(uint64_t count,
                             optional_ptr<FunctionData> bind_data) {
   T divident = T(count);
   if (bind_data) {
-    auto& avg_bind_data = bind_data->Cast<AverageDecimalBindData>();
+    auto& avg_bind_data = downCast<AverageDecimalBindData>(*bind_data);
     divident *= avg_bind_data.scale;
   }
   return divident;

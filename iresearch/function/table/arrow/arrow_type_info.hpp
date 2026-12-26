@@ -41,25 +41,9 @@ struct ArrowTypeInfo {
   ArrowTypeInfoType type;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    D_ASSERT(dynamic_cast<TARGET*>(this));
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast ArrowTypeInfo, type mismatch (expected: %s, got: %s)",
-        magic_enum::enum_name(TARGET::TYPE), magic_enum::enum_name(type));
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    D_ASSERT(dynamic_cast<const TARGET*>(this));
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast ArrowTypeInfo, type mismatch (expected: %s, got: %s)",
-        magic_enum::enum_name(TARGET::TYPE), magic_enum::enum_name(type));
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template <typename T>
+  bool AllowsDownCast() const {
+    return type == T::TYPE;
   }
 };
 

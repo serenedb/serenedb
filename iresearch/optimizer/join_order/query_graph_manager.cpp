@@ -28,6 +28,7 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -72,7 +73,7 @@ void QueryGraphManager::BuildPredicateModel() {
     ColumnBinding left_equality_binding;
     ColumnBinding right_equality_binding;
     if (BoundComparisonExpression::IsComparison(*filter->filter)) {
-      auto& comparison = filter->filter->Cast<BoundFunctionExpression>();
+      auto& comparison = downCast<BoundFunctionExpression>(*filter->filter);
       GetEquivalenceBinding(BoundComparisonExpression::Left(comparison),
                             left_equality_binding);
       GetEquivalenceBinding(BoundComparisonExpression::Right(comparison),
@@ -268,7 +269,7 @@ void QueryGraphManager::GetEquivalenceBinding(const Expression& expression,
                                               ColumnBinding& binding) {
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_COLUMN_REF: {
-      auto& colref = expression.Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(expression);
       D_ASSERT(colref.Depth() == 0);
       if (!colref.Binding().table_index.IsValid()) {
         return;
@@ -285,7 +286,7 @@ void QueryGraphManager::GetEquivalenceBinding(const Expression& expression,
       if (!BoundCastExpression::IsCast(expression)) {
         return;
       }
-      auto& cast = expression.Cast<BoundFunctionExpression>();
+      auto& cast = downCast<BoundFunctionExpression>(expression);
       if (BoundCastExpression::IsTryCast(cast) ||
           !BoundCastExpression::CastIsInvertible(
             BoundCastExpression::SourceType(cast), cast.GetReturnType())) {
@@ -311,7 +312,7 @@ static std::unique_ptr<LogicalOperator> PushFilter(
   }
   // push the filter into the LogicalFilter
   D_ASSERT(node->type == LogicalOperatorType::LOGICAL_FILTER);
-  auto& filter = node->Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(*node);
   filter.expressions.push_back(std::move(expr));
   return node;
 }
@@ -332,7 +333,7 @@ void QueryGraphManager::BindFilterEndpoints() {
     auto& filter = filter_info->filter;
     // now check if it can be used as a join predicate
     if (BoundComparisonExpression::IsComparison(*filter)) {
-      auto& comparison = filter->Cast<BoundFunctionExpression>();
+      auto& comparison = downCast<BoundFunctionExpression>(*filter);
       auto& left = BoundComparisonExpression::Left(comparison);
       auto& right = BoundComparisonExpression::Right(comparison);
       // extract the bindings that are required for the left and right side of
@@ -361,7 +362,7 @@ void QueryGraphManager::BindFilterEndpoints() {
       }
     } else if (filter->GetExpressionClass() ==
                ExpressionClass::BOUND_CONJUNCTION) {
-      auto& conjunction = filter->Cast<BoundConjunctionExpression>();
+      auto& conjunction = downCast<BoundConjunctionExpression>(*filter);
       if (conjunction.GetExpressionType() == ExpressionType::CONJUNCTION_OR) {
         continue;
       }
@@ -378,7 +379,7 @@ void QueryGraphManager::BindFilterEndpoints() {
         if (!BoundComparisonExpression::IsComparison(*child_comp)) {
           continue;
         }
-        auto& comparison = child_comp->Cast<BoundFunctionExpression>();
+        auto& comparison = downCast<BoundFunctionExpression>(*child_comp);
         auto& left = BoundComparisonExpression::Left(comparison);
         auto& right = BoundComparisonExpression::Right(comparison);
         // extract the bindings that are required for the left and right side of
@@ -500,7 +501,7 @@ void QueryGraphManager::ClearExtractedExpressions() {
     auto& op = operator_ref.get();
     if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
         op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-      op.Cast<LogicalComparisonJoin>().conditions.clear();
+      downCast<LogicalComparisonJoin>(op).conditions.clear();
       continue;
     }
     std::vector<std::unique_ptr<Expression>> remaining_expressions;
@@ -575,7 +576,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
 
 static JoinCondition MaybeInvertConditions(
   std::unique_ptr<Expression> condition, bool invert) {
-  auto& comparison = condition->Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(*condition);
   auto& left_ref = BoundComparisonExpression::LeftMutable(comparison);
   auto& right_ref = BoundComparisonExpression::RightMutable(comparison);
   std::unique_ptr<Expression> left, right;
@@ -787,7 +788,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
           join->conditions.push_back(std::move(cond));
         } else if (condition->GetExpressionClass() ==
                    ExpressionClass::BOUND_CONJUNCTION) {
-          auto& conjunction = condition->Cast<BoundConjunctionExpression>();
+          auto& conjunction = downCast<BoundConjunctionExpression>(*condition);
           for (auto& child : conjunction.GetChildrenMutable()) {
             D_ASSERT(BoundComparisonExpression::IsComparison(*child));
             auto cond =
@@ -836,9 +837,9 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
     auto combined = BoundConjunctionExpression::Create(
       ExpressionType::CONJUNCTION_AND, std::move(unused_residual_predicates));
     if (result_operator->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-        result_operator->Cast<LogicalComparisonJoin>().join_type ==
+        downCast<LogicalComparisonJoin>(*result_operator).join_type ==
           JoinType::INNER) {
-      result_operator->Cast<LogicalComparisonJoin>().conditions.emplace_back(
+      downCast<LogicalComparisonJoin>(*result_operator).conditions.emplace_back(
         std::move(combined));
     } else {
       result_operator =
@@ -912,7 +913,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         }
         if (join_node->type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
             (join_node->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-             join_node->Cast<LogicalComparisonJoin>().join_type !=
+             downCast<LogicalComparisonJoin>(*join_node).join_type !=
                JoinType::INNER)) {
           result_operator =
             PushFilter(std::move(result_operator), std::move(filter));
@@ -920,7 +921,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         }
         // create the join condition
         D_ASSERT(BoundComparisonExpression::IsComparison(*filter));
-        auto& comparison = filter->Cast<BoundFunctionExpression>();
+        auto& comparison = downCast<BoundFunctionExpression>(*filter);
         auto& left_ref = BoundComparisonExpression::LeftMutable(comparison);
         auto& right_ref = BoundComparisonExpression::RightMutable(comparison);
         // we need to figure out which side is which by looking at the relations
@@ -958,7 +959,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         } else {
           D_ASSERT(join_node->type ==
                    LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-          auto& comp_join = join_node->Cast<LogicalComparisonJoin>();
+          auto& comp_join = downCast<LogicalComparisonJoin>(*join_node);
           comp_join.conditions.push_back(std::move(cond));
         }
       }

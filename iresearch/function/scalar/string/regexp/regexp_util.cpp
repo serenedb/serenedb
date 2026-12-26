@@ -17,6 +17,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/re2.h"
 #include "re2/regexp.h"
@@ -257,15 +258,14 @@ bool RegexLiteral::MatchAt(const re2::StringPiece& input, idx_t found,
 
 RegexRowPattern::RegexRowPattern(ExpressionState& state) {
   auto& local = *ExecuteFunctionState::GetFunctionState(state);
-  if (state.expr.Cast<BoundFunctionExpression>()
-        .BindInfo()
-        ->Cast<RegexpBaseBindData>()
+  if (downCast<RegexpBaseBindData>(*downCast<BoundFunctionExpression>(state.expr)
+        .BindInfo())
         .constant_pattern) {
-    auto& regex = local.Cast<RegexLocalState>();
+    auto& regex = downCast<RegexLocalState>(local);
     constant = &regex.constant_pattern;
     literal = regex.literal ? &*regex.literal : nullptr;
   } else {
-    cache = &local.Cast<RegexPatternCacheState>().cache;
+    cache = &downCast<RegexPatternCacheState>(local).cache;
   }
 }
 

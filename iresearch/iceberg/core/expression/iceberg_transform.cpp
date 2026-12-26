@@ -25,6 +25,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -70,7 +71,7 @@ IcebergTransform IcebergTransform::FromExpression(
   auto expr_type = expr.GetExpressionType();
   switch (expr_type) {
     case ExpressionType::COLUMN_REF: {
-      const auto path = PathInSchema(schema, expr.Cast<ColumnRefExpression>());
+      const auto path = PathInSchema(schema, downCast<ColumnRefExpression>(expr));
       auto column_lookup = schema.GetFromPath(path, nullptr);
       if (!column_lookup) {
         auto column_name = absl::StrJoin(path, ".", IdentifierNameFormatter());
@@ -82,7 +83,7 @@ IcebergTransform IcebergTransform::FromExpression(
       return IcebergTransform("identity");
     }
     case ExpressionType::STRUCT_EXTRACT: {
-      auto& struct_extract = expr.Cast<OperatorExpression>();
+      auto& struct_extract = downCast<OperatorExpression>(expr);
       auto& children = struct_extract.GetChildren();
       if (children.size() != 2) {
         break;
@@ -95,17 +96,17 @@ IcebergTransform IcebergTransform::FromExpression(
       if (field->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
         break;
       }
-      auto& field_literal = field->Cast<ConstantExpression>().GetLiteral();
+      auto& field_literal = downCast<ConstantExpression>(*field).GetLiteral();
       if (field_literal.kind != LiteralKind::STRING) {
         break;
       }
-      auto fields = base->Cast<ColumnRefExpression>().ColumnNames();
+      auto fields = downCast<ColumnRefExpression>(*base).ColumnNames();
       fields.emplace_back(field_literal.text);
       return FromExpression(ColumnRefExpression(std::move(fields)), schema,
                             source_columns);
     }
     case ExpressionType::FUNCTION: {
-      auto& funcexpr = expr.Cast<FunctionExpression>();
+      auto& funcexpr = downCast<FunctionExpression>(expr);
       auto transform = funcexpr.FunctionName().GetIdentifierName();
       if (funcexpr.GetArguments().empty()) {
         throw NotImplementedException("Unrecognized transform ('%s')",
@@ -131,7 +132,7 @@ IcebergTransform IcebergTransform::FromExpression(
             "%s first argument must be a constant integer", transform);
         }
         auto& const_literal =
-          param_expr.Cast<ConstantExpression>().GetLiteral();
+          downCast<ConstantExpression>(param_expr).GetLiteral();
         int64_t raw_val;
         if (!const_literal.TryGetInt64(raw_val)) {
           throw InvalidInputException(

@@ -31,6 +31,7 @@
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string_view>
 #include <vector>
 
@@ -56,7 +57,7 @@ const duckdb::Expression& PeelCidrCast(const duckdb::Expression& expr) {
     return expr;
   }
   const auto& child = duckdb::BoundCastExpression::Child(
-    expr.Cast<duckdb::BoundFunctionExpression>());
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   return irs::pg::IsCidr(child.GetReturnType()) ? child : expr;
 }
 
@@ -64,7 +65,7 @@ const duckdb::Expression& PeelSortKey(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return expr;
   }
-  const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& func = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (func.Function().GetName().GetIdentifierName() != kSortKeyFunction ||
       func.GetChildren().size() != 1) {
     return PeelCidrCast(expr);

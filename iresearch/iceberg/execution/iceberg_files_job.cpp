@@ -28,6 +28,7 @@
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_extension_operator.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
 namespace sdb::remote {
@@ -102,17 +103,16 @@ class LogicalJob final : public duckdb::LogicalExtensionOperator {
   duckdb::PhysicalOperator& CreatePlan(
     duckdb::ClientContext& context,
     duckdb::PhysicalPlanGenerator& planner) final {
-    auto& sink = planner.Make<JobSink>(_job).Cast<JobSink>();
+    auto& sink = irs::utils::downCast<JobSink>(planner.Make<JobSink>(_job));
     if (children.empty()) {
       return sink;
     }
     auto& rows = catalog::Project(
       planner, planner.CreatePlan(*children.front()), std::move(expressions));
     const auto layout = _job->Layout(context);
-    auto& files = planner
+    auto& files = irs::utils::downCast<JobFiles>(planner
                     .Make<JobFiles>(_job, std::move(layout->function),
-                                    rows.estimated_cardinality)
-                    .Cast<JobFiles>();
+                                    rows.estimated_cardinality));
     catalog::PlanFiles(context, planner, sink, files, *layout, rows);
     return sink;
   }

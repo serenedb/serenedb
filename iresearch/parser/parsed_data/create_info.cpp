@@ -51,6 +51,7 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -70,7 +71,7 @@ std::string TypeWithCollation(const LogicalType& type, bool serial) {
   auto sql = type.ToString();
   const auto& info = type.GetTypeInfo();
   if (info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
-    if (const auto& collation = info.Cast<StringTypeInfo>().collation;
+    if (const auto& collation = downCast<StringTypeInfo>(info).collation;
         !collation.empty()) {
       absl::StrAppend(&sql, " COLLATE ", SQLIdentifier::ToString(collation));
     }
@@ -104,7 +105,7 @@ std::string Stages(const ParsedExpression& stages) {
   std::vector<std::string> chain;
   const auto* first = &stages;
   while (first->GetExpressionClass() == ExpressionClass::FUNCTION) {
-    const auto& pipe = first->Cast<FunctionExpression>();
+    const auto& pipe = downCast<FunctionExpression>(*first);
     const auto& sides = pipe.GetArguments();
     if (!pipe.IsOperator() || pipe.FunctionName() != "|" || sides.size() != 2) {
       break;
@@ -299,10 +300,10 @@ std::string ParsedIndexKey::ToString() const {
   const bool stands_alone = [&] {
     switch (expression->GetExpressionClass()) {
       case ExpressionClass::COLUMN_REF:
-        return expression->Cast<ColumnRefExpression>().ColumnNames().size() ==
+        return downCast<ColumnRefExpression>(*expression).ColumnNames().size() ==
                1;
       case ExpressionClass::FUNCTION:
-        return !expression->Cast<FunctionExpression>().IsOperator();
+        return !downCast<FunctionExpression>(*expression).IsOperator();
       default:
         return expression->GetExpressionType() ==
                ExpressionType::OPERATOR_COALESCE;

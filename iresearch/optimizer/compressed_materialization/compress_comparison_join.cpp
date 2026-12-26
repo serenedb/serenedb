@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -142,7 +143,7 @@ bool CompressedMaterialization::TryCompressVariantComparisonJoinKey(
 
 void CompressedMaterialization::CompressComparisonJoin(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*op);
   if (join.join_type == JoinType::MARK) {
     // Tricky to get bindings right. RHS binding stays the same even though it
     // changes type. Skip for now
@@ -215,8 +216,8 @@ void CompressedMaterialization::CompressComparisonJoin(
         // condition. Else it gets messy with the stats if one column shows up
         // in multiple conditions. check if either side is referenced in
         // residual predicate
-        auto& lhs_colref = condition.GetLHS().Cast<BoundColumnRefExpression>();
-        auto& rhs_colref = condition.GetRHS().Cast<BoundColumnRefExpression>();
+        auto& lhs_colref = downCast<BoundColumnRefExpression>(condition.GetLHS());
+        auto& rhs_colref = downCast<BoundColumnRefExpression>(condition.GetRHS());
         bool lhs_referenced =
           referenced_bindings.count(lhs_colref.Binding()) > 0;
         bool rhs_referenced =
@@ -290,7 +291,7 @@ void CompressedMaterialization::CompressComparisonJoin(
 
 void CompressedMaterialization::UpdateComparisonJoinStats(
   LogicalOperator& join) {
-  auto& compressed_join = join.Cast<LogicalComparisonJoin>();
+  auto& compressed_join = downCast<LogicalComparisonJoin>(join);
   for (idx_t condition_idx = 0;
        condition_idx < compressed_join.conditions.size(); condition_idx++) {
     auto& condition = compressed_join.conditions[condition_idx];
@@ -302,8 +303,8 @@ void CompressedMaterialization::UpdateComparisonJoinStats(
       continue;  // We definitely didn't compress these, nothing changed
     }
 
-    auto& lhs_colref = condition.GetLHS().Cast<BoundColumnRefExpression>();
-    auto& rhs_colref = condition.GetRHS().Cast<BoundColumnRefExpression>();
+    auto& lhs_colref = downCast<BoundColumnRefExpression>(condition.GetLHS());
+    auto& rhs_colref = downCast<BoundColumnRefExpression>(condition.GetRHS());
     auto lhs_it = statistics_map.find(lhs_colref.Binding());
     auto rhs_it = statistics_map.find(rhs_colref.Binding());
     if (lhs_it != statistics_map.end() && lhs_it->second) {

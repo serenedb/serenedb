@@ -34,6 +34,7 @@
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -691,7 +692,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     : _session{context, expr.Scope().get()},
       _view{_session.View()},
       _kind{
-        expr.Function().GetExtraFunctionInfo().Cast<PrivilegeKindInfo>().kind} {
+        irs::utils::downCast<PrivilegeKindInfo>(expr.Function().GetExtraFunctionInfo()).kind} {
   }
 
   void Execute(duckdb::DataChunk& args, duckdb::Vector& result) {
@@ -902,8 +903,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
 void ExecutePrivilegeCheck(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<PrivilegeCheck>()
+  irs::utils::downCast<PrivilegeCheck>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
     .Execute(args, result);
 }
 

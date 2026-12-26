@@ -25,6 +25,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -57,7 +58,7 @@ static std::unique_ptr<GlobalTableFunctionState> ICUTimeZoneInit(
 
 static void ICUTimeZoneFunction(ClientContext& context,
                                 TableFunctionInput& data_p, DataChunk& output) {
-  auto& data = data_p.global_state->Cast<ICUTimeZoneData>();
+  auto& data = downCast<ICUTimeZoneData>(*data_p.global_state);
   const auto& names = TimeZone::GetAvailableIds();
   idx_t index = 0;
 
@@ -235,8 +236,8 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastFromNaive(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = parameters.cast_data->Cast<CastData>();
-    auto& info = cast_data.info->Cast<BindData>();
+    auto& cast_data = downCast<CastData>(*parameters.cast_data);
+    auto& info = downCast<BindData>(*cast_data.info);
     CalendarPtr calendar;
 
     bool all_converted = true;
@@ -428,8 +429,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastToNaive(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-    auto& cast_data = parameters.cast_data->Cast<CastData>();
-    auto& info = cast_data.info->Cast<BindData>();
+    auto& cast_data = downCast<CastData>(*parameters.cast_data);
+    auto& info = downCast<BindData>(*cast_data.info);
     CalendarPtr calendar;
 
     bool all_converted = true;
@@ -470,7 +471,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   template<typename SRC, typename DST>
   static bool CastToNaiveFixed(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-    auto& info = parameters.cast_data->Cast<CastData>().info->Cast<BindData>();
+    auto& info = downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info);
     ICUZoneCasts::FixedShiftCast<SRC, DST>(*info.lut, source, result, count);
     return true;
   }
@@ -479,7 +480,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
   static std::unique_ptr<BaseStatistics> CastToNaiveStatistics(
     CastStatisticsInput& input) {
     input.SetFunction(CastToNaive<SRC, DST>);
-    auto& info = input.CastData()->Cast<CastData>().info->Cast<BindData>();
+    auto& info = downCast<BindData>(*downCast<CastData>(*input.CastData()).info);
     if (!info.lut ||
         !ICUZoneCasts::FixedShiftFits<SRC, DST>(*info.lut, input.child_stats)) {
       return nullptr;
@@ -592,8 +593,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 
 struct ICULocalTimestampFunc : public ICUDateFunc {
   static timestamp_t GetLocalTimestamp(ExpressionState& state) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar_ptr(info.calendar->Copy());
     return ICUToNaiveTimestamp::Operation(
       calendar_ptr.get(), state.GetContext().Transaction().Start());
@@ -683,8 +684,8 @@ bool ICUToTimeTZ::ToTimeTZ(Calendar* calendar, timestamp_tz_t instant,
 
 bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar(info.calendar->Copy());
 
   bool all_converted = true;
@@ -710,8 +711,8 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
 
 bool ICUToTimeTZ::CastToTimeTZNs(Vector& source, Vector& result, idx_t count,
                                  CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar(info.calendar->Copy());
 
   bool all_converted = true;
@@ -760,8 +761,8 @@ BoundCastInfo ICUToTimeTZ::BindCastToTimeTZ(BindCastInput& input,
 
 bool ICUToTimeTZ::CastFromTime(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar_ptr(info.calendar->Copy());
   auto calendar = calendar_ptr.get();
 
@@ -820,7 +821,7 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
   static void Execute(DataChunk& input, ExpressionState& state,
                       Vector& result) {
     auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+      downCast<CalendarCacheState>(*ExecuteFunctionState::GetFunctionState(state));
 
     // Two cases: constant TZ, variable TZ
     D_ASSERT(input.ColumnCount() == 2);

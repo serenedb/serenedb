@@ -27,6 +27,7 @@
 #include <iresearch/parser/peg/transformer/peg_transformer.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/parser/token_iterator.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -409,7 +410,7 @@ TEST(PegGrammarTest, SkippedLevelsReturnTheirOnlyChild) {
     duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
     return transformer
       .Transform<std::unique_ptr<duckdb::SQLStatement>>(
-        match.result->Cast<ListParseResult>()
+        irs::utils::downCast<ListParseResult>(*match.result)
           .Child<duckdb::OptionalParseResult>(0)
           .GetResult())
       ->ToString();
@@ -465,7 +466,7 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
     duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
     return ErrorOf([&] {
       transformer.Transform<T>(
-        match.result->Cast<ListParseResult>().GetChild(0));
+        irs::utils::downCast<ListParseResult>(*match.result).GetChild(0));
     });
   };
 
@@ -476,7 +477,7 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
   duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
   EXPECT_EQ(ErrorOf([&] {
               transformer.Transform<bool>(
-                match.result->Cast<ListParseResult>().GetChild(1));
+                irs::utils::downCast<ListParseResult>(*match.result).GetChild(1));
             }),
             "No transform is registered for rule ''");
 
@@ -497,7 +498,7 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
 
 TEST(PegGrammarTest, ResultsAndTokensAreCheckedForTheirBounds) {
   Match match{CompiledGrammar::Base(), "SELECT 1"};
-  auto& statement = match.result->Cast<ListParseResult>();
+  auto& statement = irs::utils::downCast<ListParseResult>(*match.result);
   EXPECT_EQ(ErrorOf([&] { statement.GetChild(2); }),
             "Child index out of bounds");
   EXPECT_EQ(ErrorOf([&] { statement.Child<ListParseResult>(0); }),

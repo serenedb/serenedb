@@ -15,6 +15,7 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -124,7 +125,7 @@ static void ListHasAnyFunction(DataChunk& args, ExpressionState& state,
 
 static void ListHasAllFunction(DataChunk& args, ExpressionState& state,
                                Vector& result) {
-  const auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
+  const auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto swap = func_expr.Function().GetName() == "<@";
 
   auto& l_vec = args.data[swap ? 1 : 0];

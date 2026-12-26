@@ -27,6 +27,7 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/tableref/list.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -65,7 +66,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
   for (auto& modifier : node.modifiers) {
     switch (modifier->type) {
       case ResultModifierType::LIMIT_MODIFIER: {
-        auto& limit_modifier = modifier->Cast<LimitModifier>();
+        auto& limit_modifier = downCast<LimitModifier>(*modifier);
         if (limit_modifier.limit) {
           callback(limit_modifier.limit);
         }
@@ -74,14 +75,14 @@ void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
         }
       } break;
       case ResultModifierType::ORDER_MODIFIER: {
-        auto& order_modifier = modifier->Cast<OrderModifier>();
+        auto& order_modifier = downCast<OrderModifier>(*modifier);
         for (auto& order : order_modifier.orders) {
           callback(order.expression);
         }
       } break;
 
       case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& distinct_modifier = modifier->Cast<DistinctModifier>();
+        auto& distinct_modifier = downCast<DistinctModifier>(*modifier);
         for (auto& target : distinct_modifier.distinct_on_targets) {
           callback(target);
         }
@@ -102,7 +103,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
   StackDepth::Check();
   switch (ref.type) {
     case TableReferenceType::EXPRESSION_LIST: {
-      auto& el_ref = ref.Cast<ExpressionListRef>();
+      auto& el_ref = downCast<ExpressionListRef>(ref);
       for (idx_t i = 0; i < el_ref.values.size(); i++) {
         for (idx_t j = 0; j < el_ref.values[i].size(); j++) {
           expr_callback(el_ref.values[i][j]);
@@ -111,7 +112,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
       break;
     }
     case TableReferenceType::JOIN: {
-      auto& j_ref = ref.Cast<JoinRef>();
+      auto& j_ref = downCast<JoinRef>(ref);
       EnumerateTableRefChildren(*j_ref.left, expr_callback, ref_callback);
       EnumerateTableRefChildren(*j_ref.right, expr_callback, ref_callback);
       if (j_ref.condition) {
@@ -123,7 +124,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
       break;
     }
     case TableReferenceType::PIVOT: {
-      auto& p_ref = ref.Cast<PivotRef>();
+      auto& p_ref = downCast<PivotRef>(ref);
       EnumerateTableRefChildren(*p_ref.source, expr_callback, ref_callback);
       for (auto& aggr : p_ref.aggregates) {
         expr_callback(aggr);
@@ -145,18 +146,18 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
       break;
     }
     case TableReferenceType::SUBQUERY: {
-      auto& sq_ref = ref.Cast<SubqueryRef>();
+      auto& sq_ref = downCast<SubqueryRef>(ref);
       EnumerateQueryNodeChildren(*sq_ref.subquery->node, expr_callback,
                                  ref_callback);
       break;
     }
     case TableReferenceType::TABLE_FUNCTION: {
-      auto& tf_ref = ref.Cast<TableFunctionRef>();
+      auto& tf_ref = downCast<TableFunctionRef>(ref);
       expr_callback(tf_ref.function);
       break;
     }
     case TableReferenceType::MATCH_RECOGNIZE: {
-      auto& mr_ref = ref.Cast<MatchRecognizeRef>();
+      auto& mr_ref = downCast<MatchRecognizeRef>(ref);
       for (auto& expr : mr_ref.config->partition_expressions) {
         expr_callback(expr);
       }
@@ -178,12 +179,12 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
       break;
     }
     case TableReferenceType::BASE_TABLE:
-      if (auto& at_clause = ref.Cast<BaseTableRef>().at_clause) {
+      if (auto& at_clause = downCast<BaseTableRef>(ref).at_clause) {
         expr_callback(at_clause->GetExpression());
       }
       break;
     case TableReferenceType::SHOW_REF:
-      if (auto& query = ref.Cast<ShowRef>().query) {
+      if (auto& query = downCast<ShowRef>(ref).query) {
         EnumerateQueryNodeChildren(*query, expr_callback, ref_callback);
       }
       break;
@@ -209,7 +210,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
   StackDepth::Check();
   switch (node.type) {
     case QueryNodeType::RECURSIVE_CTE_NODE: {
-      auto& rcte_node = node.Cast<RecursiveCTENode>();
+      auto& rcte_node = downCast<RecursiveCTENode>(node);
       EnumerateQueryNodeChildren(*rcte_node.left, expr_callback, ref_callback);
       EnumerateQueryNodeChildren(*rcte_node.right, expr_callback, ref_callback);
       for (auto& target : rcte_node.key_targets) {
@@ -218,7 +219,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     case QueryNodeType::SELECT_NODE: {
-      auto& sel_node = node.Cast<SelectNode>();
+      auto& sel_node = downCast<SelectNode>(node);
       for (idx_t i = 0; i < sel_node.select_list.size(); i++) {
         expr_callback(sel_node.select_list[i]);
       }
@@ -242,14 +243,14 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     case QueryNodeType::SET_OPERATION_NODE: {
-      auto& setop_node = node.Cast<SetOperationNode>();
+      auto& setop_node = downCast<SetOperationNode>(node);
       for (auto& child : setop_node.children) {
         EnumerateQueryNodeChildren(*child, expr_callback, ref_callback);
       }
       break;
     }
     case QueryNodeType::UPDATE_QUERY_NODE: {
-      auto& upd_node = node.Cast<UpdateQueryNode>();
+      auto& upd_node = downCast<UpdateQueryNode>(node);
       if (upd_node.table) {
         EnumerateTableRefChildren(*upd_node.table, expr_callback, ref_callback);
       }
@@ -271,7 +272,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     case QueryNodeType::DELETE_QUERY_NODE: {
-      auto& del_node = node.Cast<DeleteQueryNode>();
+      auto& del_node = downCast<DeleteQueryNode>(node);
       if (del_node.table) {
         EnumerateTableRefChildren(*del_node.table, expr_callback, ref_callback);
       }
@@ -287,7 +288,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     case QueryNodeType::INSERT_QUERY_NODE: {
-      auto& ins_node = node.Cast<InsertQueryNode>();
+      auto& ins_node = downCast<InsertQueryNode>(node);
       if (ins_node.select_statement) {
         EnumerateQueryNodeChildren(*ins_node.select_statement->node,
                                    expr_callback, ref_callback);
@@ -314,7 +315,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     case QueryNodeType::MERGE_QUERY_NODE: {
-      auto& merge_node = node.Cast<MergeQueryNode>();
+      auto& merge_node = downCast<MergeQueryNode>(node);
       if (merge_node.target) {
         EnumerateTableRefChildren(*merge_node.target, expr_callback,
                                   ref_callback);
@@ -350,7 +351,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     case QueryNodeType::COPY_QUERY_NODE: {
-      auto& copy_node = node.Cast<CopyQueryNode>();
+      auto& copy_node = downCast<CopyQueryNode>(node);
       auto& copy_info = *copy_node.info;
       if (copy_info.select_statement) {
         EnumerateQueryNodeChildren(*copy_info.select_statement, expr_callback,

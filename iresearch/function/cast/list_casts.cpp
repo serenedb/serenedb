@@ -21,6 +21,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ static std::unique_ptr<BoundCastData> BindListToArrayCast(
 
 std::unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
   if (!cast_data.child_cast_info.HasInitLocalState()) {
     return nullptr;
   }
@@ -55,7 +56,7 @@ std::unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(
 
 bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
 
   auto source_data = source.Values<list_entry_t>();
   auto& source_cc = ListVector::GetChildMutable(source);
@@ -153,7 +154,7 @@ static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
 
   // now construct the actual varchar vector
   const auto& child_text =
-    parameters.cast_data->Cast<ListBoundCastData>().child_texts[0];
+    downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0];
   auto string_length_func = child_text.length;
   auto write_string_func = child_text.write;
 
@@ -219,7 +220,7 @@ static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
 
 static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
   auto array_size = ArrayType::GetSize(result.GetType());
 
   // only handle constant and flat vectors here for now
@@ -387,7 +388,7 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
     case LogicalTypeId::VARCHAR: {
       auto data = ListBoundCastData::BindListToListCast(
         input, source, LogicalType::LIST(LogicalType::VARCHAR));
-      data->Cast<ListBoundCastData>().child_texts = {
+      downCast<ListBoundCastData>(*data).child_texts = {
         VectorCastHelpers::BindChildText(input,
                                          ListType::GetChildType(source))};
       return BoundCastInfo(ListToVarcharCast, std::move(data),

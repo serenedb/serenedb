@@ -63,6 +63,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -1254,7 +1255,7 @@ static void GetStatsUnifier(const ColumnWriter& column_writer,
     if (IsVariantMetadataField(column_writer)) {
       //! Stamp the 'metadata' field of the VARIANT with the internal layout of
       //! the VARIANT
-      auto& variant_writer = column_writer.parent->Cast<VariantColumnWriter>();
+      auto& variant_writer = downCast<VariantColumnWriter>(*column_writer.parent);
       unifier->variant_type = variant_writer.TransformedType().ToString();
     }
     accumulator.stats_unifiers.push_back(std::move(unifier));

@@ -309,24 +309,9 @@ class PhysicalOperator {
   virtual void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline);
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != PhysicalOperatorType::INVALID && type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast physical operator to type - physical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (TARGET::TYPE != PhysicalOperatorType::INVALID && type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast physical operator to type - physical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template <typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == PhysicalOperatorType::INVALID || type == T::TYPE;
   }
 
  private:

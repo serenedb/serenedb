@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -36,7 +37,7 @@ static void StructUpdateFunction(DataChunk& args, ExpressionState& state,
 
   auto& starting_types = StructType::GetChildTypes(starting_vec.GetType());
 
-  auto& func_args = state.expr.Cast<BoundFunctionExpression>().GetChildren();
+  auto& func_args = downCast<BoundFunctionExpression>(state.expr).GetChildren();
   auto new_entries = identifier_tree_t<idx_t>();
   auto is_new_field = std::vector<bool>(args.ColumnCount(), true);
 

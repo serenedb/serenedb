@@ -13,6 +13,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -28,7 +29,7 @@ struct PathJoinBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    auto& o = other.Cast<PathJoinBindData>();
+    auto& o = downCast<PathJoinBindData>(other);
     return path_count == o.path_count;
   }
 };

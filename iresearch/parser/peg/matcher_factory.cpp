@@ -14,6 +14,7 @@
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/matcher/list.hpp"
 #include "iresearch/parser/peg/peg_parser.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -139,7 +140,7 @@ Matcher& MatcherFactory::CreateMatcher(
   // Named matchers are registered before any bodies are constructed so
   // recursive references can resolve immediately.
   auto& matcher =
-    is_function_call ? List() : matcher_entry->second.get().Cast<ListMatcher>();
+    is_function_call ? List() : downCast<ListMatcher>(matcher_entry->second.get());
 
   // fill the matcher from the given set of rules
   // look up the rule
@@ -163,7 +164,7 @@ Matcher& MatcherFactory::CreateMatcher(
     CreateMatcher(rule.expression, rule.parameters, parameters);
   if (rule.expression.type == PEGExpression::Type::SEQUENCE) {
     matcher.matchers =
-      std::move(expression_matcher.Cast<ListMatcher>().matchers);
+      std::move(downCast<ListMatcher>(expression_matcher).matchers);
   } else {
     matcher.matchers.push_back(expression_matcher);
   }
@@ -292,35 +293,30 @@ KeywordMatcher& MatcherFactory::Keyword(std::string_view keyword) const {
   const auto info =
     entry == keyword_overrides.end() ? KeywordInfo(0, ' ') : entry->second;
   auto& result =
-    allocator
+    downCast<KeywordMatcher>(allocator
       .Allocate(std::make_unique<KeywordMatcher>(
-        std::string(keyword), info, TokenSymbol::FromLiteral(literal_id)))
-      .Cast<KeywordMatcher>();
+        std::string(keyword), info, TokenSymbol::FromLiteral(literal_id))));
   keywords.emplace(keyword, result);
   return result;
 }
 
 ListMatcher& MatcherFactory::List(
   std::vector<std::reference_wrapper<Matcher>> matchers) const {
-  return allocator.Allocate(std::make_unique<ListMatcher>(std::move(matchers)))
-    .Cast<ListMatcher>();
+  return downCast<ListMatcher>(allocator.Allocate(std::make_unique<ListMatcher>(std::move(matchers))));
 }
 
 ChoiceMatcher& MatcherFactory::Choice(
   std::vector<std::reference_wrapper<Matcher>>&& matchers) const {
-  return allocator
-    .Allocate(std::make_unique<ChoiceMatcher>(std::move(matchers)))
-    .Cast<ChoiceMatcher>();
+  return downCast<ChoiceMatcher>(allocator
+    .Allocate(std::make_unique<ChoiceMatcher>(std::move(matchers))));
 }
 
 OptionalMatcher& MatcherFactory::Optional(Matcher& matcher) const {
-  return allocator.Allocate(std::make_unique<OptionalMatcher>(matcher))
-    .Cast<OptionalMatcher>();
+  return downCast<OptionalMatcher>(allocator.Allocate(std::make_unique<OptionalMatcher>(matcher)));
 }
 
 RepeatMatcher& MatcherFactory::Repeat(Matcher& matcher) const {
-  return allocator.Allocate(std::make_unique<RepeatMatcher>(matcher))
-    .Cast<RepeatMatcher>();
+  return downCast<RepeatMatcher>(allocator.Allocate(std::make_unique<RepeatMatcher>(matcher)));
 }
 
 Matcher& MatcherFactory::CreateMatcher(string_t rule_name) {

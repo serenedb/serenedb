@@ -12,6 +12,7 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -84,7 +85,7 @@ static std::optional<RelationStats> ExtractGetWithChildStats(
 
 static std::optional<RelationStats> ExtractUnnestStats(
   LogicalOperator& op, const RelationStats& child_stats) {
-  auto& unnest = op.Cast<LogicalUnnest>();
+  auto& unnest = downCast<LogicalUnnest>(op);
   RelationStats result;
   result.cardinality = child_stats.cardinality;
   result.stats_initialized = true;
@@ -191,32 +192,32 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET:
       if (child_stats.empty()) {
-        return ExtractGetStats(op.Cast<LogicalGet>(), context);
+        return ExtractGetStats(downCast<LogicalGet>(op), context);
       }
       return child_stats.size() == 1
-               ? ExtractGetWithChildStats(op.Cast<LogicalGet>(), context,
+               ? ExtractGetWithChildStats(downCast<LogicalGet>(op), context,
                                           child_stats[0].get())
                : std::optional<RelationStats>();
     case LogicalOperatorType::LOGICAL_DELIM_GET:
-      return ExtractDelimGetStats(op.Cast<LogicalDelimGet>(), context);
+      return ExtractDelimGetStats(downCast<LogicalDelimGet>(op), context);
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return ExtractDummyScanStats(op.Cast<LogicalDummyScan>(), context);
+      return ExtractDummyScanStats(downCast<LogicalDummyScan>(op), context);
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-      return ExtractExpressionGetStats(op.Cast<LogicalExpressionGet>(),
+      return ExtractExpressionGetStats(downCast<LogicalExpressionGet>(op),
                                        context);
     case LogicalOperatorType::LOGICAL_CHUNK_GET:
-      return ExtractColumnDataGetStats(op.Cast<LogicalColumnDataGet>(),
+      return ExtractColumnDataGetStats(downCast<LogicalColumnDataGet>(op),
                                        context);
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      return ExtractProjectionStats(op.Cast<LogicalProjection>(),
+      return ExtractProjectionStats(downCast<LogicalProjection>(op),
                                     child_stats[0].get());
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      return ExtractAggregationStats(op.Cast<LogicalAggregate>(),
+      return ExtractAggregationStats(downCast<LogicalAggregate>(op),
                                      child_stats[0].get());
     case LogicalOperatorType::LOGICAL_WINDOW:
-      return ExtractWindowStats(op.Cast<LogicalWindow>(), child_stats[0].get());
+      return ExtractWindowStats(downCast<LogicalWindow>(op), child_stats[0].get());
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      return ExtractDistinctStats(op.Cast<LogicalDistinct>(),
+      return ExtractDistinctStats(downCast<LogicalDistinct>(op),
                                   child_stats[0].get());
     case LogicalOperatorType::LOGICAL_FILTER: {
       if (child_stats.size() != 1) {
@@ -237,19 +238,19 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
         return {};
       }
       auto cardinality = child_stats[0].get().cardinality;
-      auto& limit = op.Cast<LogicalLimit>();
+      auto& limit = downCast<LogicalLimit>(op);
       if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
         cardinality = std::min(cardinality, limit.limit_val.GetConstantValue());
       }
       return ProjectChildStats(op, child_stats, cardinality);
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      return ExtractComparisonJoinStats(op.Cast<LogicalComparisonJoin>(),
+      return ExtractComparisonJoinStats(downCast<LogicalComparisonJoin>(op),
                                         child_stats);
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
       return ExtractCrossProductStats(op, child_stats);
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
-      return ExtractEmptyResultStats(op.Cast<LogicalEmptyResult>());
+      return ExtractEmptyResultStats(downCast<LogicalEmptyResult>(op));
     case LogicalOperatorType::LOGICAL_EXPLAIN:
       return ExtractExplainStats(op);
     default:

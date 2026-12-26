@@ -27,6 +27,7 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -195,7 +196,7 @@ static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   auto& name = function.Function().GetName();
   const bool is_constructor = name == "list_value" || name == "struct_pack";
   if (!is_constructor && name != "list_extract" && name != "array_extract" &&
@@ -207,7 +208,7 @@ static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
   values.reserve(children.size());
   for (auto& child : children) {
     if (child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      values.push_back(child->Cast<BoundConstantExpression>().GetValue());
+      values.push_back(downCast<BoundConstantExpression>(*child).GetValue());
       continue;
     }
     Value value;
@@ -271,7 +272,7 @@ static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
   }
   if (input.type().id() == LogicalTypeId::STRUCT && name != "list_extract" &&
       function.BindInfo()) {
-    auto index = function.BindInfo()->Cast<StructExtractBindData>().index;
+    auto index = downCast<StructExtractBindData>(*function.BindInfo()).index;
     auto& child_types = StructType::GetChildTypes(input.type());
     if (index >= child_types.size() ||
         child_types[index].second != return_type) {
@@ -290,7 +291,7 @@ static bool TryTakeConstant(const Expression& expr, Value& result) {
       expr.GetReturnType().IsNested()) {
     return false;
   }
-  auto& value = expr.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(expr).GetValue();
   D_ASSERT(value.type().InternalType() == expr.GetReturnType().InternalType());
   result = value.WithType(expr.GetReturnType());
   return true;
@@ -462,21 +463,21 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   StackDepth::Check();
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
-      return InitializeState(expr.Cast<BoundReferenceExpression>(), state);
+      return InitializeState(downCast<BoundReferenceExpression>(expr), state);
     case ExpressionClass::BOUND_CASE:
-      return InitializeState(expr.Cast<BoundCaseExpression>(), state);
+      return InitializeState(downCast<BoundCaseExpression>(expr), state);
     case ExpressionClass::BOUND_CONJUNCTION:
-      return InitializeState(expr.Cast<BoundConjunctionExpression>(), state);
+      return InitializeState(downCast<BoundConjunctionExpression>(expr), state);
     case ExpressionClass::BOUND_CONSTANT:
-      return InitializeState(expr.Cast<BoundConstantExpression>(), state);
+      return InitializeState(downCast<BoundConstantExpression>(expr), state);
     case ExpressionClass::BOUND_FUNCTION:
-      return InitializeState(expr.Cast<BoundFunctionExpression>(), state);
+      return InitializeState(downCast<BoundFunctionExpression>(expr), state);
     case ExpressionClass::BOUND_LAMBDA:
-      return InitializeState(expr.Cast<BoundLambdaExpression>(), state);
+      return InitializeState(downCast<BoundLambdaExpression>(expr), state);
     case ExpressionClass::BOUND_OPERATOR:
-      return InitializeState(expr.Cast<BoundOperatorExpression>(), state);
+      return InitializeState(downCast<BoundOperatorExpression>(expr), state);
     case ExpressionClass::BOUND_PARAMETER:
-      return InitializeState(expr.Cast<BoundParameterExpression>(), state);
+      return InitializeState(downCast<BoundParameterExpression>(expr), state);
     default:
       throw InternalException(
         "Attempting to initialize state of expression of unknown type!");
@@ -510,29 +511,29 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
   }
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
-      Execute(expr.Cast<BoundReferenceExpression>(), state, sel, count, result);
+      Execute(downCast<BoundReferenceExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_CASE:
-      Execute(expr.Cast<BoundCaseExpression>(), state, sel, count, result);
+      Execute(downCast<BoundCaseExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_CONJUNCTION:
-      Execute(expr.Cast<BoundConjunctionExpression>(), state, sel, count,
+      Execute(downCast<BoundConjunctionExpression>(expr), state, sel, count,
               result);
       break;
     case ExpressionClass::BOUND_CONSTANT:
-      Execute(expr.Cast<BoundConstantExpression>(), state, sel, count, result);
+      Execute(downCast<BoundConstantExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_FUNCTION:
-      Execute(expr.Cast<BoundFunctionExpression>(), state, sel, count, result);
+      Execute(downCast<BoundFunctionExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_LAMBDA:
-      Execute(expr.Cast<BoundLambdaExpression>(), state, sel, count, result);
+      Execute(downCast<BoundLambdaExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_OPERATOR:
-      Execute(expr.Cast<BoundOperatorExpression>(), state, sel, count, result);
+      Execute(downCast<BoundOperatorExpression>(expr), state, sel, count, result);
       break;
     case ExpressionClass::BOUND_PARAMETER:
-      Execute(expr.Cast<BoundParameterExpression>(), state, sel, count, result);
+      Execute(downCast<BoundParameterExpression>(expr), state, sel, count, result);
       break;
     default:
       throw InternalException(
@@ -558,10 +559,10 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
   D_ASSERT(expr.GetReturnType().id() == LogicalTypeId::BOOLEAN);
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION:
-      return Select(expr.Cast<BoundConjunctionExpression>(), state, sel, count,
+      return Select(downCast<BoundConjunctionExpression>(expr), state, sel, count,
                     true_sel, false_sel);
     case ExpressionClass::BOUND_FUNCTION:
-      return Select(expr.Cast<BoundFunctionExpression>(), state, sel, count,
+      return Select(downCast<BoundFunctionExpression>(expr), state, sel, count,
                     true_sel,
                     false_sel);  // NOLINT: c-style cast
     default:

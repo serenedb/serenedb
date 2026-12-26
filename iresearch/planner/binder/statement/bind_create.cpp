@@ -34,6 +34,7 @@
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "pg/connection_context.hpp"
@@ -295,37 +296,37 @@ BoundStatement Binder::Bind(CreateStatement& statement) {
   switch (info.kind) {
     using enum Kind;
     case Database:
-      return BindCreateDatabase(*this, info.Cast<CreateDatabaseInfo>());
+      return BindCreateDatabase(*this, downCast<CreateDatabaseInfo>(info));
     case Dictionary:
-      return BindCreateDictionary(*this, info.Cast<CreateDictionaryInfo>());
+      return BindCreateDictionary(*this, downCast<CreateDictionaryInfo>(info));
     case Function:
-      return BindCreateFunction(*this, info.Cast<CreateFunctionInfo>());
+      return BindCreateFunction(*this, downCast<CreateFunctionInfo>(info));
     case Index:
-      return BindCreateIndex(*this, info.Cast<CreateIndexInfo>());
+      return BindCreateIndex(*this, downCast<CreateIndexInfo>(info));
     case Job:
-      return BindCreateJob(*this, info.Cast<CreateJobInfo>());
+      return BindCreateJob(*this, downCast<CreateJobInfo>(info));
     case Role:
-      return BindCreateRole(*this, info.Cast<CreateRoleInfo>());
+      return BindCreateRole(*this, downCast<CreateRoleInfo>(info));
     case Schema:
-      return BindCreateSchema(*this, info.Cast<CreateSchemaInfo>());
+      return BindCreateSchema(*this, downCast<CreateSchemaInfo>(info));
     case Secret:
-      return BindCreateSecret(*this, info.Cast<CreateSecretInfo>());
+      return BindCreateSecret(*this, downCast<CreateSecretInfo>(info));
     case Sequence:
-      return BindCreateSequence(*this, info.Cast<CreateSequenceInfo>());
+      return BindCreateSequence(*this, downCast<CreateSequenceInfo>(info));
     case Server:
-      return BindCreateServer(*this, info.Cast<CreateServerInfo>());
+      return BindCreateServer(*this, downCast<CreateServerInfo>(info));
     case Subscription:
-      return BindCreateSubscription(*this, info.Cast<CreateSubscriptionInfo>());
+      return BindCreateSubscription(*this, downCast<CreateSubscriptionInfo>(info));
     case Table:
-      return BindCreateTable(*this, info.Cast<CreateTableInfo>());
+      return BindCreateTable(*this, downCast<CreateTableInfo>(info));
     case Tablespace:
-      return BindCreateTablespace(*this, info.Cast<CreateTablespaceInfo>());
+      return BindCreateTablespace(*this, downCast<CreateTablespaceInfo>(info));
     case Trigger:
-      return BindCreateTrigger(*this, info.Cast<CreateTriggerInfo>());
+      return BindCreateTrigger(*this, downCast<CreateTriggerInfo>(info));
     case Type:
-      return BindCreateType(*this, info.Cast<CreateTypeInfo>());
+      return BindCreateType(*this, downCast<CreateTypeInfo>(info));
     case View:
-      return BindCreateView(*this, info.Cast<CreateViewInfo>());
+      return BindCreateView(*this, downCast<CreateViewInfo>(info));
     default:
       SDB_ASSERT(false);
       return {};

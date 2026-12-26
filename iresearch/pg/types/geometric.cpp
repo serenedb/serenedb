@@ -43,6 +43,7 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -2444,7 +2445,7 @@ struct TextCastData final : duckdb::BoundCastData {
 
 bool GeometricToText(duckdb::Vector& source, duckdb::Vector& result,
                      duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& text_of = parameters.cast_data->Cast<TextCastData>().text;
+  const auto& text_of = irs::utils::downCast<TextCastData>(*parameters.cast_data).text;
   duckdb::RecursiveUnifiedVectorFormat values;
   duckdb::Vector::RecursiveToUnifiedFormat(source, values);
   auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);

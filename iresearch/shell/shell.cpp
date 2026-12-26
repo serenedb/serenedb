@@ -94,6 +94,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "linenoise/highlighting.hpp"
 
@@ -1169,10 +1170,10 @@ bool AltersInstance(const duckdb::AlterInfo& info) {
       return true;
     case Rename:
       return IsOfInstance(
-        duckdb::KindOf(info.Cast<duckdb::RenameInfo>().target.type));
+        duckdb::KindOf(irs::utils::downCast<duckdb::RenameInfo>(info).target.type));
     case Comment:
       return IsOfInstance(
-        duckdb::KindOf(info.Cast<duckdb::CommentInfo>().target.type));
+        duckdb::KindOf(irs::utils::downCast<duckdb::CommentInfo>(info).target.type));
     default:
       return false;
   }
@@ -1181,12 +1182,12 @@ bool AltersInstance(const duckdb::AlterInfo& info) {
 bool IsOfInstance(const duckdb::SQLStatement& statement) {
   switch (statement.type) {
     case duckdb::StatementType::CREATE_STATEMENT:
-      return IsOfInstance(statement.Cast<duckdb::CreateStatement>().info->kind);
+      return IsOfInstance(irs::utils::downCast<duckdb::CreateStatement>(statement).info->kind);
     case duckdb::StatementType::ALTER_STATEMENT:
-      return AltersInstance(*statement.Cast<duckdb::AlterStatement>().info);
+      return AltersInstance(*irs::utils::downCast<duckdb::AlterStatement>(statement).info);
     case duckdb::StatementType::DROP_STATEMENT:
       return IsOfInstance(
-        duckdb::KindOf(statement.Cast<duckdb::DropStatement>().info.type));
+        duckdb::KindOf(irs::utils::downCast<duckdb::DropStatement>(statement).info.type));
     default:
       return false;
   }
@@ -1211,7 +1212,7 @@ std::optional<SuccessState> ShellState::ForwardInstanceDdl(
 ** set via the supplied callback.
 */
 void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
-  auto& explain = statement.Cast<duckdb::ExplainStatement>();
+  auto& explain = irs::utils::downCast<duckdb::ExplainStatement>(statement);
   last_explain_analyze =
     explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
   if (explain.format != duckdb::ProfilerPrintFormat::Default()) {
@@ -1257,7 +1258,7 @@ class CopyStreamScope {
     if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
       return;
     }
-    auto& info = *statement.Cast<duckdb::CopyStatement>().info;
+    auto& info = *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
     if (info.is_from && info.file_path == "/dev/stdin") {
       state.OpenCopyInput(info.format == "binary");
       input = true;
@@ -3805,7 +3806,7 @@ static void CollectScanEstimates(duckdb::ClientContext& context,
                                  duckdb::LogicalOperator& op,
                                  std::vector<ScanEstimate>& scans) {
   if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<duckdb::LogicalGet>();
+    auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
     scans.push_back({
       .name =
         std::string(get.relation ? sdb::connector::NameOf(*get.relation)

@@ -77,7 +77,7 @@ std::unique_ptr<FunctionData> MultiFileBindData::Copy() const {
   auto result = std::make_unique<MultiFileBindData>();
   if (bind_data) {
     result->bind_data =
-      irs::utils::downCast<TableFunctionData>(bind_data->Copy());
+      downCast<TableFunctionData>(bind_data->Copy());
   }
   result->file_list = file_list;
   result->multi_file_reader = multi_file_reader->Copy();
@@ -854,13 +854,13 @@ static std::string GetExtendedMultiFileError(const MultiFileBindData& bind_data,
     // not a cast
     return std::string();
   }
-  auto& cast_expr = expr.Cast<BoundFunctionExpression>();
+  auto& cast_expr = downCast<BoundFunctionExpression>(expr);
   if (BoundCastExpression::Child(cast_expr).GetExpressionType() !=
       ExpressionType::BOUND_REF) {
     return std::string();
   }
   auto& ref =
-    BoundCastExpression::Child(cast_expr).Cast<BoundReferenceExpression>();
+    downCast<BoundReferenceExpression>(BoundCastExpression::Child(cast_expr));
   auto& source_type = ref.GetReturnType();
   auto& target_type = cast_expr.GetReturnType();
   auto& columns = reader.GetColumns();

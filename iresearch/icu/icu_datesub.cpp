@@ -19,6 +19,7 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -168,7 +169,7 @@ struct ICUDateCount : public ICUDateFunc {
                        Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
     const auto& info =
-      state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>();
+      downCast<BindData>(*downCast<BoundFunctionExpression>(state.expr).BindInfo());
     const auto* zone = info.zone.get();
     CalendarPtr calendar(info.calendar->Copy());
     DatePartReader parts;

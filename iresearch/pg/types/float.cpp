@@ -23,6 +23,7 @@
 #include <iresearch/formats/value_text.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/float.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace irs::pg {
 namespace {
@@ -40,7 +41,7 @@ struct FloatTextCastData final : duckdb::BoundCastData {
 template<typename T, bool kShortest>
 bool FloatToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto digits = parameters.cast_data->Cast<FloatTextCastData>().digits;
+  const auto digits = irs::utils::downCast<FloatTextCastData>(*parameters.cast_data).digits;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     source, result, count, [&](T value) {

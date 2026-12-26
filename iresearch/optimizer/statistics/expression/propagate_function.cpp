@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -114,7 +115,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
     auto& stats = child_stats[idx];
     Value value;
     if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      value = child.Cast<BoundConstantExpression>().GetValue();
+      value = downCast<BoundConstantExpression>(child).GetValue();
     } else if (!TryInferConstantBounds(stats, value)) {
       return nullptr;
     }
@@ -158,7 +159,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
     const auto props = func.Function().GetArgProperties(i);
 
     if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      auto& v = child.Cast<BoundConstantExpression>().GetValue();
+      auto& v = downCast<BoundConstantExpression>(child).GetValue();
       if (v.IsNull()) {
         return nullptr;
       }
@@ -280,7 +281,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(
   BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats) {
   auto& children = invoke.GetChildrenMutable();
-  auto& lambda = children[0]->Cast<BoundLambdaExpression>();
+  auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
   const auto parameter_count = lambda.ParameterCount();
   std::vector<BaseStatistics> columns;
   columns.reserve(children.size() - 1);
@@ -296,7 +297,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(
   lambda_columns = outer_columns;
   std::shared_ptr<Expression> shared_body = std::move(body);
   lambda.SetLambdaExpr(shared_body);
-  invoke.BindInfoMutable()->Cast<LambdaFunctionData>().SetLambdaExpression(
+  downCast<LambdaFunctionData>(*invoke.BindInfoMutable()).SetLambdaExpression(
     std::move(shared_body));
   return result;
 }

@@ -17,6 +17,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ bool LogicalPlanSQLExportHelpers::HasSimpleGroups(
     if (semantic.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& column = semantic.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(semantic);
     if (column.Depth() || !bindings.insert(column.Binding()).second) {
       return false;
     }
@@ -64,14 +65,14 @@ static bool IsLeaf(const ParsedExpression& expression) {
   // Bare integers would become positional references in GROUP BY and ORDER BY.
   return expression.GetExpressionClass() == ExpressionClass::COLUMN_REF ||
          (expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
-          expression.Cast<ConstantExpression>().GetLiteral().IsNull());
+          downCast<ConstantExpression>(expression).GetLiteral().IsNull());
 }
 
 static optional_ptr<SelectNode> CompositionScope(QueryNode& query) {
   if (query.type != QueryNodeType::SELECT_NODE || !query.cte_map.map.empty()) {
     return nullptr;
   }
-  auto& select = query.Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(query);
   if (!select.from_table || select.sample || select.from_table->sample ||
       select.having || select.qualify ||
       select.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
@@ -105,7 +106,7 @@ static bool SafeExpression(const Expression& expression,
                            LogicalOperator& input) {
   auto& semantic = *SemanticInput(expression);
   if (semantic.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = semantic.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(semantic);
     return !column.Depth() && OutputProperties(input, column.Binding()).safe;
   }
   if (semantic.IsVolatile() || semantic.CanThrow() ||
@@ -134,13 +135,13 @@ static CompositionProperties OutputProperties(LogicalOperator& op,
           ExpressionClass::BOUND_COLUMN_REF) {
         return OutputProperties(
           *op.children[0],
-          expression.Cast<BoundColumnRefExpression>().Binding());
+          downCast<BoundColumnRefExpression>(expression).Binding());
       }
       return {SafeExpression(expression, *op.children[0]), false,
               expression.IsVolatile()};
     }
     if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-      auto& aggregate = op.Cast<LogicalAggregate>();
+      auto& aggregate = downCast<LogicalAggregate>(op);
       if (i < aggregate.groups.size()) {
         return {SafeExpression(*aggregate.groups[i], *op.children[0]), false,
                 aggregate.groups[i]->IsVolatile()};
@@ -236,7 +237,7 @@ optional_ptr<const SelectNode> LogicalPlanSQLExportHelpers::ComposeInput(
   }
   if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     // Group keys occur in both the SELECT list and GROUP BY.
-    for (auto& group : op.Cast<LogicalAggregate>().groups) {
+    for (auto& group : downCast<LogicalAggregate>(op).groups) {
       ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
         *group,
         [&](const BoundColumnRefExpression& ref) { uses[ref.Binding()]++; });
@@ -293,7 +294,7 @@ bool LogicalPlanSQLExportHelpers::ComposeProjection(
     }
     auto& semantic = *SemanticInput(*expression);
     if (semantic.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      forwarded.insert(semantic.Cast<BoundColumnRefExpression>().Binding());
+      forwarded.insert(downCast<BoundColumnRefExpression>(semantic).Binding());
     }
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
       semantic,
@@ -378,14 +379,14 @@ bool LogicalPlanSQLExportHelpers::ComposeOrder(
   BoundExpressionSQLExportState state(context);
   AddSubstitutions(state, child, *source);
   auto expressions = CollectExpressions(op);
-  auto& modifier = select.modifiers[0]->Cast<OrderModifier>();
+  auto& modifier = downCast<OrderModifier>(*select.modifiers[0]);
   std::vector<std::unique_ptr<ParsedExpression>> orders;
   for (idx_t i = 0; i < expressions.size(); i++) {
     auto& expression = *SemanticInput(expressions[i].get());
     if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& column = expression.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(expression);
     auto replacement = state.substitutions.find(column.Binding());
     // Literal order keys are positional or require
     // order_by_non_integer_literal.

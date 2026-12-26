@@ -44,6 +44,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
@@ -83,7 +84,7 @@ struct SimpleIntBindData : public duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return ndims == other.Cast<SimpleIntBindData>().ndims;
+    return ndims == irs::utils::downCast<SimpleIntBindData>(other).ndims;
   }
 };
 
@@ -141,9 +142,8 @@ struct ArrayLevels {
 
 void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  auto& bind_data = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                      .BindInfo()
-                      ->Cast<SimpleIntBindData>();
+  auto& bind_data = irs::utils::downCast<SimpleIntBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+                      .BindInfo());
   if (bind_data.ndims > 1) {
     const auto ndims = bind_data.ndims;
     const auto count = args.size();
@@ -173,9 +173,8 @@ void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void ArrayDimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  auto& bind_data = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                      .BindInfo()
-                      ->Cast<SimpleIntBindData>();
+  auto& bind_data = irs::utils::downCast<SimpleIntBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+                      .BindInfo());
   auto ndims = bind_data.ndims;
   auto count = args.size();
 
@@ -222,10 +221,10 @@ size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
   }
   while (duckdb::BoundCastExpression::IsCast(*dims)) {
     dims = &duckdb::BoundCastExpression::Child(
-      dims->Cast<duckdb::BoundFunctionExpression>());
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims));
   }
   if (dims->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& function = dims->Cast<duckdb::BoundFunctionExpression>();
+    const auto& function = irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims);
     if (function.Function().GetName().GetIdentifierName() == "list_value") {
       return std::max<size_t>(function.GetChildren().size(), 1);
     }
@@ -336,9 +335,8 @@ void FillEntries(duckdb::Vector& list, duckdb::list_entry_t* entries,
 void ArrayFillFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   const auto ndims =
-    static_cast<size_t>(state.expr.Cast<duckdb::BoundFunctionExpression>()
-                          .BindInfo()
-                          ->Cast<SimpleIntBindData>()
+    static_cast<size_t>(irs::utils::downCast<SimpleIntBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+                          .BindInfo())
                           .ndims);
   const auto count = args.size();
   const IntegerList dims_list{args.data[1], count};
@@ -439,8 +437,7 @@ constexpr duckdb::idx_t kNoWindow = duckdb::idx_t{1} << 63;
 
 void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& random = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<RandomState>()
+  auto& random = irs::utils::downCast<RandomState>(*duckdb::ExecuteFunctionState::GetFunctionState(state))
                    .random;
   auto max_selectable = kMaxSelectable;
   SDB_IF_FAILURE("array_shuffle_limit_4") { max_selectable = 4; }

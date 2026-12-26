@@ -31,6 +31,7 @@
 #include "iresearch/parser/peg/matcher_token.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -52,7 +53,7 @@ const std::string* TextOf(const ParsedFunction& function) {
       (*expression)->GetExpressionClass() != ExpressionClass::CONSTANT) {
     return nullptr;
   }
-  const auto& literal = (*expression)->Cast<ConstantExpression>().GetLiteral();
+  const auto& literal = downCast<ConstantExpression>(**expression).GetLiteral();
   return literal.kind == LiteralKind::STRING ? &literal.text : nullptr;
 }
 

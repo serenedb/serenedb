@@ -15,6 +15,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -24,8 +25,8 @@ std::unique_ptr<LogicalOperator> SamplingPushdown::Optimize(
       !op->children.empty() &&
       op->children[0]->type == LogicalOperatorType::LOGICAL_GET &&
       op->children[0]->children.empty()) {
-    auto& sample_op = op->Cast<LogicalSample>();
-    auto& get = op->children[0]->Cast<LogicalGet>();
+    auto& sample_op = downCast<LogicalSample>(*op);
+    auto& get = downCast<LogicalGet>(*op->children[0]);
     const auto& sample_options = *sample_op.sample_options;
     const bool has_filters =
       get.table_filters.HasFilters() || get.dynamic_filters;

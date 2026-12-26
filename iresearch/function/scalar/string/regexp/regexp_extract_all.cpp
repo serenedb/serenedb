@@ -18,6 +18,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
 
@@ -32,7 +33,7 @@ using regexp_util::TryParseConstantPattern;
 std::unique_ptr<FunctionLocalState> RegexpExtractAll::InitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& info = bind_data->Cast<RegexpBaseBindData>();
+  auto& info = downCast<RegexpBaseBindData>(*bind_data);
   if (info.constant_pattern) {
     return std::make_unique<RegexLocalState>(info, true);
   }
@@ -42,7 +43,7 @@ std::unique_ptr<FunctionLocalState> RegexpExtractAll::InitLocalState(
 std::unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& info = bind_data->Cast<RegexpExtractAllStructBindData>();
+  auto& info = downCast<RegexpExtractAllStructBindData>(*bind_data);
   if (info.constant_pattern) {
     return std::make_unique<RegexLocalState>(info, true);
   }
@@ -101,7 +102,7 @@ re2::RE2& GetPattern(const RegexpBaseBindData& info, ExpressionState& state,
                      optional_ptr<re2::RE2> pattern_p) {
   if (info.constant_pattern) {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     return lstate.constant_pattern;
   }
   return *pattern_p;
@@ -109,8 +110,8 @@ re2::RE2& GetPattern(const RegexpBaseBindData& info, ExpressionState& state,
 
 void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
                                Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<RegexpBaseBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<RegexpBaseBindData>(*func_expr.BindInfo());
 
   const auto& strings = args.data[0];
   const auto& patterns = args.data[1];
@@ -128,8 +129,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
   optional_ptr<re2::RE2> stored_re;
   if (!info.constant_pattern) {
     non_const_args = std::make_unique<RegexStringPieceArgs>();
-    cache = &ExecuteFunctionState::GetFunctionState(state)
-               ->Cast<RegexPatternCacheState>()
+    cache = &downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
                .cache;
   }
 
@@ -156,8 +156,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
     }
     auto& re = GetPattern(info, state, stored_re);
     auto& groups = info.constant_pattern
-                     ? ExecuteFunctionState::GetFunctionState(state)
-                         ->Cast<RegexLocalState>()
+                     ? downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state))
                          .group_buffer
                      : *non_const_args;
     auto& string_val = string_entry.GetValue();
@@ -243,9 +242,9 @@ static list_entry_t ExtractStructAllSingleTuple(
 void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
                                      Vector& result) {
 #ifdef D_ASSERT_IS_ENABLED
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info =
-    func_expr.BindInfo()->Cast<RegexpExtractAllStructBindData>();
+    downCast<RegexpExtractAllStructBindData>(*func_expr.BindInfo());
   // Struct multi-match variant only supports constant pattern (enforced in
   // Bind)
   D_ASSERT(info.constant_pattern);
@@ -270,7 +269,7 @@ void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
   ListVector::Reserve(result, STANDARD_VECTOR_SIZE);
 
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+    downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   std::vector<re2::StringPiece> group_spans(group_count + 1);
 

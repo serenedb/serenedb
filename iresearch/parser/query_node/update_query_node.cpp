@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -37,7 +38,7 @@ bool UpdateQueryNode::Equals(const QueryNode* other_p) const {
   if (!QueryNode::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p->Cast<UpdateQueryNode>();
+  auto& other = downCast<UpdateQueryNode>(*other_p);
   if (!TableRef::Equals(table, other.table)) {
     return false;
   }

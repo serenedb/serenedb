@@ -77,6 +77,7 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -376,7 +377,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
 }
 
 static void ParquetCopyToPropagateStatistics(CopyToPropagateStatsInput& input) {
-  auto& parquet_bind = input.bind_data.Cast<ParquetWriteBindData>();
+  auto& parquet_bind = downCast<ParquetWriteBindData>(input.bind_data);
   auto count = parquet_bind.sql_types.size();
   if (input.column_stats.size() != count) {
     return;
@@ -393,7 +394,7 @@ static std::unique_ptr<GlobalFunctionData> ParquetWriteInitializeGlobal(
   ClientContext& context, FunctionData& bind_data,
   const std::string& file_path) {
   auto global_state = std::make_unique<ParquetWriteGlobalState>();
-  auto& parquet_bind = bind_data.Cast<ParquetWriteBindData>();
+  auto& parquet_bind = downCast<ParquetWriteBindData>(bind_data);
 
   auto& fs = FileSystem::GetFileSystem(context);
 
@@ -429,9 +430,9 @@ static void ParquetWriteSink(ExecutionContext& context,
                              FunctionData& bind_data_p,
                              GlobalFunctionData& gstate,
                              LocalFunctionData& lstate, DataChunk& input) {
-  auto& bind_data = bind_data_p.Cast<ParquetWriteBindData>();
-  auto& global_state = gstate.Cast<ParquetWriteGlobalState>();
-  auto& local_state = lstate.Cast<ParquetWriteLocalState>();
+  auto& bind_data = downCast<ParquetWriteBindData>(bind_data_p);
+  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
+  auto& local_state = downCast<ParquetWriteLocalState>(lstate);
 
   // append data to the local (buffered) chunk collection
   local_state.buffer.Append(local_state.append_state, input);
@@ -450,9 +451,9 @@ static void ParquetWriteCombine(ExecutionContext& context,
                                 FunctionData& bind_data_p,
                                 GlobalFunctionData& gstate,
                                 LocalFunctionData& lstate) {
-  auto& bind_data = bind_data_p.Cast<ParquetWriteBindData>();
-  auto& global_state = gstate.Cast<ParquetWriteGlobalState>();
-  auto& local_state = lstate.Cast<ParquetWriteLocalState>();
+  auto& bind_data = downCast<ParquetWriteBindData>(bind_data_p);
+  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
+  auto& local_state = downCast<ParquetWriteLocalState>(lstate);
 
   if (local_state.buffer.Count() >= bind_data.row_group_size / 2 ||
       local_state.buffer.SizeInBytes() >= bind_data.row_group_size_bytes / 2) {
@@ -488,7 +489,7 @@ static void ParquetWriteCombine(ExecutionContext& context,
 static void ParquetWriteFinalize(ClientContext& context,
                                  FunctionData& bind_data,
                                  GlobalFunctionData& gstate) {
-  auto& global_state = gstate.Cast<ParquetWriteGlobalState>();
+  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
   // flush the combine buffer (if it's there)
   if (global_state.combine_buffer) {
     global_state.writer->Flush(*global_state.combine_buffer,
@@ -501,7 +502,7 @@ static void ParquetWriteFinalize(ClientContext& context,
 
 static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(
   ExecutionContext& context, FunctionData& bind_data_p) {
-  auto& bind_data = bind_data_p.Cast<ParquetWriteBindData>();
+  auto& bind_data = downCast<ParquetWriteBindData>(bind_data_p);
   return std::make_unique<ParquetWriteLocalState>(context.client,
                                                   bind_data.sql_types);
 }
@@ -511,7 +512,7 @@ static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(
 //===--------------------------------------------------------------------===//
 static void ParquetWriteInitializeOperator(GlobalFunctionData& gstate,
                                            const PhysicalOperator& op) {
-  auto& global_state = gstate.Cast<ParquetWriteGlobalState>();
+  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
   global_state.op = &op;
 }
 //===--------------------------------------------------------------------===//
@@ -524,7 +525,7 @@ struct ParquetWriteBatchData : public PreparedBatchData {
 static std::unique_ptr<PreparedBatchData> ParquetWritePrepareBatch(
   ClientContext& context, FunctionData& bind_data, GlobalFunctionData& gstate,
   std::unique_ptr<ColumnDataCollection> collection) {
-  auto& global_state = gstate.Cast<ParquetWriteGlobalState>();
+  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
   auto result = std::make_unique<ParquetWriteBatchData>();
   std::unique_ptr<ParquetWriteTransformData> transform_data;
   global_state.writer->PrepareRowGroup(*collection, result->prepared_row_group,
@@ -539,8 +540,8 @@ static void ParquetWriteFlushBatch(ClientContext& context,
                                    FunctionData& bind_data,
                                    GlobalFunctionData& gstate,
                                    PreparedBatchData& batch_p) {
-  auto& global_state = gstate.Cast<ParquetWriteGlobalState>();
-  auto& batch = batch_p.Cast<ParquetWriteBatchData>();
+  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
+  auto& batch = downCast<ParquetWriteBatchData>(batch_p);
   global_state.writer->FlushRowGroup(batch.prepared_row_group);
 }
 
@@ -549,7 +550,7 @@ static void ParquetWriteFlushBatch(ClientContext& context,
 //===--------------------------------------------------------------------===//
 static optional_idx ParquetWriteDesiredBatchSize(ClientContext& context,
                                                  FunctionData& bind_data_p) {
-  auto& bind_data = bind_data_p.Cast<ParquetWriteBindData>();
+  auto& bind_data = downCast<ParquetWriteBindData>(bind_data_p);
   return bind_data.row_group_size;
 }
 

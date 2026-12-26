@@ -62,7 +62,7 @@ const std::unique_ptr<ParsedExpression>* NavigationOffset(
   if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return nullptr;
   }
-  auto& function = expression.Cast<FunctionExpression>();
+  auto& function = downCast<FunctionExpression>(expression);
   auto& arguments = function.GetArgumentsMutable();
   if (arguments.size() != 2 || !function.GetQualifiedName().schema.empty() ||
       !absl::c_linear_search(kNavigation, function.FunctionName())) {
@@ -111,11 +111,11 @@ template<typename Statement, typename Node>
 std::unique_ptr<SQLStatement> RoundTrip(SQLStatement& statement) {
   Allocator allocator;
   MemoryStream stream{allocator};
-  const QueryNode& node = *statement.Cast<Statement>().node;
+  const QueryNode& node = *downCast<Statement>(statement).node;
   BinarySerializer::Serialize(node, stream);
   stream.Rewind();
   auto result = std::make_unique<Statement>();
-  result->node = irs::utils::downCast<Node>(
+  result->node = downCast<Node>(
     BinaryDeserializer::Deserialize<QueryNode>(stream));
   return result;
 }
@@ -147,7 +147,7 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
   ClientContextLock& lock, SQLStatement& statement) {
   Constants constants;
   auto select = std::make_unique<SelectStatement>(
-    statement.Cast<SelectStatement>().node->Copy());
+    downCast<SelectStatement>(statement).node->Copy());
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     *select->node, [&](std::unique_ptr<ParsedExpression>& child) {
       TakeConstants(child, constants);

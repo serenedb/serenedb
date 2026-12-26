@@ -306,22 +306,9 @@ class Matcher {
   bool IsCollapsible() const { return collapsible; }
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast matcher to type - matcher type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast matcher to type - matcher type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template <typename T>
+  bool AllowsDownCast() const {
+    return type == T::TYPE;
   }
 
  protected:

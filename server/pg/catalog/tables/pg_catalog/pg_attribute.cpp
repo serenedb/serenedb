@@ -20,6 +20,7 @@
 
 #include <array>
 #include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <optional>
 #include <string>
@@ -207,7 +208,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
 
   void Row(const Object& object,
            const catalog::SystemTableDefinition& definition) {
-    const auto& info = definition.scan.function_info->Cast<SystemTableInfo>();
+    const auto& info = irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
     const auto& sql = info.table.Sql();
     for (size_t i = 0; i < sql.columns.size(); ++i) {
       const auto& column = sql.columns[i];

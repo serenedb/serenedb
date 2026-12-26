@@ -25,6 +25,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -84,11 +85,11 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   const bool scan_bound = file_input.expected_bind_data;
   D_ASSERT(!scan_bound || file_input.HasExpectedSchema());
   if (scan_bound) {
-    options = file_input.expected_bind_data->Cast<ReadSingleJSONFileData>()
+    options = downCast<ReadSingleJSONFileData>(*file_input.expected_bind_data)
                 .parsed_options;
   } else {
     if (input.info) {
-      auto& scan_info = input.info->Cast<JSONScanInfo>();
+      auto& scan_info = downCast<JSONScanInfo>(*input.info);
       options.type = scan_info.type;
       options.format = scan_info.format;
       options.record_type = scan_info.record_type;
@@ -118,7 +119,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     // the way it was determined, so that every file of the scan produces the
     // same columns from the same JSON keys
     auto& source =
-      file_input.expected_bind_data->Cast<ReadSingleJSONFileData>();
+      downCast<ReadSingleJSONFileData>(*file_input.expected_bind_data);
     result->file = TableFunctionFileBindInput::GetFile(context, input);
     result->options.record_type = source.options.record_type;
     result->options.geojson = source.options.geojson;
@@ -165,7 +166,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
 
 static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& json_data = input.bind_data->Cast<ReadSingleJSONFileData>();
+  auto& json_data = downCast<ReadSingleJSONFileData>(*input.bind_data);
   auto result = std::make_unique<ReadSingleJSONFileGlobalState>();
   JsonScanColumns gstate;
   gstate.transform_options = json_data.transform_options;
@@ -235,29 +236,29 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
 static std::unique_ptr<LocalTableFunctionState> ReadSingleJSONFileInitLocal(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
-  auto& gstate = global_state->Cast<ReadSingleJSONFileGlobalState>();
+  auto& gstate = downCast<ReadSingleJSONFileGlobalState>(*global_state);
   return std::make_unique<ReadSingleJSONFileLocalState>(
     context.client, *gstate.global, gstate.scanned_types);
 }
 
 static bool ReadSingleJSONFileClaimBatch(ClientContext& context,
                                          TableFunctionInput& input) {
-  auto& lstate = input.local_state->Cast<ReadSingleJSONFileLocalState>();
+  auto& lstate = downCast<ReadSingleJSONFileLocalState>(*input.local_state);
   lstate.claimed_externally = true;
   return lstate.scan.Claim();
 }
 
 static void ReadSingleJSONFileFinishBatch(ClientContext& context,
                                           TableFunctionInput& input) {
-  auto& lstate = input.local_state->Cast<ReadSingleJSONFileLocalState>();
+  auto& lstate = downCast<ReadSingleJSONFileLocalState>(*input.local_state);
   lstate.scan.Release();
 }
 
 static void ReadSingleJSONFileFunction(ClientContext& context,
                                        TableFunctionInput& input,
                                        DataChunk& output) {
-  auto& gstate = input.global_state->Cast<ReadSingleJSONFileGlobalState>();
-  auto& lstate = input.local_state->Cast<ReadSingleJSONFileLocalState>();
+  auto& gstate = downCast<ReadSingleJSONFileGlobalState>(*input.global_state);
+  auto& lstate = downCast<ReadSingleJSONFileLocalState>(*input.local_state);
   const bool projected = !gstate.projection_ids.empty();
   auto& target = projected ? lstate.all_columns : output;
   while (true) {
@@ -292,7 +293,7 @@ static void ReadSingleJSONFileFunction(ClientContext& context,
 static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   ClientContext& context, TableFunctionCombineSchemaInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  auto& first = input.bind_data[0].get().Cast<ReadSingleJSONFileData>();
+  auto& first = downCast<ReadSingleJSONFileData>(input.bind_data[0].get());
   if (!first.structure) {
     D_ASSERT(!first.parsed_options.name_list.empty());
     auto result = std::make_unique<ReadSingleJSONFileData>();
@@ -309,7 +310,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   JSONStructureNode merged;
   optional_ptr<const ReadSingleJSONFileData> first_file;
   for (auto& bind_data : input.bind_data) {
-    auto& json_data = bind_data.get().Cast<ReadSingleJSONFileData>();
+    auto& json_data = downCast<ReadSingleJSONFileData>(bind_data.get());
     if (!json_data.structure) {
       // the schema of this file was not auto-detected - fall back to combining
       // the types
@@ -360,12 +361,12 @@ static double ReadSingleJSONFileProgress(
     return 0;
   }
   return 100.0 *
-         global_state->Cast<ReadSingleJSONFileGlobalState>().global->Progress();
+         downCast<ReadSingleJSONFileGlobalState>(*global_state).global->Progress();
 }
 
 static std::unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(
   ClientContext& context, const FunctionData* bind_data) {
-  auto& json_data = bind_data->Cast<ReadSingleJSONFileData>();
+  auto& json_data = downCast<ReadSingleJSONFileData>(*bind_data);
   if (json_data.estimated_cardinality_per_file.IsValid()) {
     return std::make_unique<NodeStatistics>(
       json_data.estimated_cardinality_per_file.GetIndex());
@@ -386,7 +387,7 @@ bool ReadSingleJSONFilePushdownExpression(ClientContext&, const LogicalGet&,
 
 void ReadSingleJSONFileLookup(ClientContext& context, TableFunctionInput& input,
                               DataChunk& output) {
-  auto& lstate = input.local_state->Cast<ReadSingleJSONFileLocalState>();
+  auto& lstate = downCast<ReadSingleJSONFileLocalState>(*input.local_state);
   D_ASSERT(input.pk_lookups.size() <= STANDARD_VECTOR_SIZE);
   lstate.scan.UseFilterOrder(input.filter_order);
   lstate.scan.Lookup(input.pk_lookups, input.pk_survivors, output);
@@ -397,7 +398,7 @@ bool ReadSingleJSONFileSupportsLookup(
   if (!bind_data) {
     return false;
   }
-  auto& json_data = bind_data->Cast<ReadSingleJSONFileData>();
+  auto& json_data = downCast<ReadSingleJSONFileData>(*bind_data);
   auto& compression = json_data.options.compression;
   const auto path = absl::AsciiStrToLower(json_data.file.path);
   const bool compressed = compression.IsCompressed() ||

@@ -249,6 +249,28 @@ ORDER BY c.relname;
 relname
 mrg_held
 
+# turned on again, it waits from then on, not from before it was turned off
+connection default
+statement ok
+CREATE TEMP TABLE mrg_resumed AS SELECT now() AS at;
+
+connection default
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 10);
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT m.waiting_since >= (SELECT at FROM mrg_resumed) AS since_resumed
+FROM sdb_merges m
+WHERE m.relation_id = 'mrg_waits'::regclass;
+----
+since_resumed
+t
+
+connection default
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 0);
+
 connection default
 statement ok
 SET sdb_faults = 'pause_merge_unit:release';

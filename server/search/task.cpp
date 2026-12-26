@@ -267,7 +267,6 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   uint32_t quiet_claims = 0;
   {
     absl::MutexLock lock{&GetTargets().mutex};
-    target->held_since = Clock::time_point::max();
     NoteWrite(*target, *store, Clock::now());
     quiet_claims = target->quiet_claims;
   }
@@ -413,6 +412,7 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
       if (compaction_interval != target->compaction_interval) {
         target->compaction_interval = compaction_interval;
         target->backoff = {};
+        target->held_since = Clock::time_point::max();
         if (target->state == TargetState::Cascade) {
           target->state = TargetState::Idle;
         }
@@ -461,8 +461,11 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
       }
       break;
     }
-    const auto& target = due[i].target;
-    const auto& store = due[i].store;
+    const auto& [target, store, held_since] = due[i];
+    if (held_since != Clock::time_point::max()) {
+      absl::MutexLock lock{&targets.mutex};
+      target->held_since = Clock::time_point::max();
+    }
     try {
       ClaimMerge(target, store);
     } catch (const std::exception& e) {

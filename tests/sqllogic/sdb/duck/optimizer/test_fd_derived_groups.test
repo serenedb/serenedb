@@ -51,6 +51,17 @@ EXPLAIN (FORMAT JSON) SELECT x, (x-1)*2, CAST((x+5)*7 AS BIGINT), count(*)
 ----
 logical_opt	<REGEX>:.*"Groups":\s*"([A-Za-z_]+\()?x( AS [A-Z]+)?\)?".*
 
+statement ok
+CREATE TABLE days(day VARCHAR);
+
+statement ok
+INSERT INTO days SELECT (DATE '2024-01-01' + range::INTEGER)::VARCHAR FROM range(0, 100);
+
+query
+EXPLAIN (FORMAT JSON) SELECT day, to_date(day, 'YYYY-MM-DD'), day::TIMESTAMPTZ, count(*) FROM days GROUP BY day, to_date(day, 'YYYY-MM-DD'), day::TIMESTAMPTZ;
+----
+logical_opt	<REGEX>:.*"Groups":\s*"([A-Za-z_]+\()?day( AS [A-Z]+)?\)?".*
+
 # ----- Negatives (Groups array must keep two entries) ---------------------
 
 statement ok
@@ -65,7 +76,7 @@ EXPLAIN (FORMAT JSON) SELECT a, a+b, count(*) FROM u GROUP BY a, a+b;
 ----
 logical_opt	<REGEX>:.*"Groups":\s*\[\s*"[^"]*"\s*,\s*".*
 
-# Volatile (random() at any depth must reject via IsConsistent).
+# Volatile (random() at any depth must reject).
 query
 EXPLAIN (FORMAT JSON) SELECT x, (x - random()) * 2, count(*) FROM t GROUP BY x, (x - random()) * 2;
 ----

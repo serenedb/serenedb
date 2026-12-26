@@ -19,12 +19,12 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # Both case-variant tables from upstream fixture are reachable case-sensitively
 query
-SELECT * FROM s."SameCaseName"
+SELECT * FROM s.public."SameCaseName"
 ----
 42
 
 query
-SELECT * FROM s.samecasename
+SELECT * FROM s.public.samecasename
 ----
 hello world
 

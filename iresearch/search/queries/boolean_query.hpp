@@ -32,7 +32,6 @@
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -41,17 +40,14 @@ struct TermReader;
 
 class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
  public:
-  using Filters = ManagedVector<QueryBuilder::ptr>;
+  using Filters = std::vector<QueryBuilder::ptr>;
 
   struct PreparedBucket {
-    ManagedVector<detail::PostingClause> postings;
-    ManagedVector<detail::AllDocsClause> all_docs;
+    std::vector<detail::PostingClause> postings;
+    std::vector<detail::AllDocsClause> all_docs;
     Filters filters;
     detail::Terms uniformity = detail::Terms::Mixed;
     bool disjoint = false;
-
-    explicit PreparedBucket(IResourceManager& memory)
-      : postings{{memory}}, all_docs{{memory}}, filters{{memory}} {}
 
     size_t size() const noexcept {
       return postings.size() + all_docs.size() + filters.size();
@@ -143,16 +139,11 @@ extern template class QueryBuilderImpl<BooleanQuery>;
 
 class BooleanBuilder {
  public:
-  BooleanBuilder(const SegmentView& segment, IResourceManager& memory,
-                 uint32_t min_should_match, score_t boost,
-                 ScoreMergeType merge_type,
+  BooleanBuilder(const SegmentView& segment, uint32_t min_should_match,
+                 score_t boost, ScoreMergeType merge_type,
                  PrepareCollector* collector = nullptr,
                  bool needs_terms = false)
-    : _clauses{BooleanQuery::PreparedBucket{memory},
-               BooleanQuery::PreparedBucket{memory},
-               BooleanQuery::PreparedBucket{memory}},
-      _segment{segment},
-      _memory{memory},
+    : _segment{segment},
       _collector{collector},
       _msm{min_should_match},
       _boost{boost},
@@ -162,7 +153,8 @@ class BooleanBuilder {
   void Add(QueryBuilder::ptr query, Occur occur);
 
   void AddTerm(const TermReader* reader, const PostingMeta& meta, score_t boost,
-               Occur occur, detail::StatsRecord stats);
+               Occur occur, detail::StatsRecord stats,
+               const PostingPositions& positions = {});
 
   void Inherit(const BooleanQuery& nested);
 
@@ -171,7 +163,7 @@ class BooleanBuilder {
  private:
   void Push(BooleanQuery::PreparedBucket& bucket, const TermReader* reader,
             const PostingMeta& meta, score_t boost, detail::StatsRecord stats,
-            uint32_t group);
+            uint32_t group, const PostingPositions& positions);
 
   bool Absorb(QueryKind kind, Occur occur);
 
@@ -207,7 +199,6 @@ class BooleanBuilder {
 
   BooleanQuery::Clauses _clauses;
   const SegmentView& _segment;
-  IResourceManager& _memory;
   PrepareCollector* _collector;
   uint32_t _msm;
   score_t _boost;

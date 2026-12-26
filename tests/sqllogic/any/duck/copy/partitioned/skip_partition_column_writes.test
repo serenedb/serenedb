@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -154,8 +153,9 @@ COPY test TO '${__TEST_DIR__}/no-part-cols9' (FORMAT PARQUET, PARTITION_BY '*', 
 # CSV
 
 # Skip write of the first partition column
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY test TO '${__TEST_DIR__}/csv-no-part-cols' (FORMAT CSV, PARTITION_BY (part_col));
+COPY test TO '${__TEST_DIR__}/csv-no-part-cols' (FORMAT CSV, HEADER, PARTITION_BY (part_col));
 
 # SELECT query returns all columns, but written files do not have partition columns
 query
@@ -168,8 +168,9 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols/pa
 0	4	8
 
 # Skip write of the first partition column with explicit option
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY test TO '${__TEST_DIR__}/csv-no-part-cols-explicit' (FORMAT CSV, PARTITION_BY (part_col), WRITE_PARTITION_COLUMNS false);
+COPY test TO '${__TEST_DIR__}/csv-no-part-cols-explicit' (FORMAT CSV, HEADER, PARTITION_BY (part_col), WRITE_PARTITION_COLUMNS false);
 
 # SELECT query returns all columns, but written files do not have partition columns
 query
@@ -182,8 +183,9 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols-ex
 0	4	8
 
 # Skip writes of 2 partition columns
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY test TO '${__TEST_DIR__}/csv-no-part-cols2' (FORMAT CSV, PARTITION_BY (part_col, value_col));
+COPY test TO '${__TEST_DIR__}/csv-no-part-cols2' (FORMAT CSV, HEADER, PARTITION_BY (part_col, value_col));
 
 query
 SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols2/part_col=0/value_col=*/*.csv' ORDER BY value2_col;
@@ -195,8 +197,9 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols2/p
 0	4	8
 
 # Modified version of the partition_col
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY (SELECT * EXCLUDE (part_col), 'prefix-'::VARCHAR || part_col::VARCHAR as part_col FROM test) TO '${__TEST_DIR__}/csv-no-part-cols3' (FORMAT CSV, PARTITION_BY (part_col));
+COPY (SELECT * EXCLUDE (part_col), 'prefix-'::VARCHAR || part_col::VARCHAR as part_col FROM test) TO '${__TEST_DIR__}/csv-no-part-cols3' (FORMAT CSV, HEADER, PARTITION_BY (part_col));
 
 query
 SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/csv-no-part-cols3/part_col=prefix-0/*.csv' ORDER BY value2_col;
@@ -208,8 +211,9 @@ prefix-0	2	6
 prefix-0	4	8
 
 # Partitions of more than 8 columns
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols4' (FORMAT CSV, PARTITION_BY (part_col));
+COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols4' (FORMAT CSV, HEADER, PARTITION_BY (part_col));
 
 query
 SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, value6_col, value7_col, value8_col, value9_col FROM '${__TEST_DIR__}/csv-no-part-cols4/part_col=1/*.csv' ORDER BY 1;
@@ -217,8 +221,9 @@ SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, valu
 1	2	3	4	5	6	7	8	9	10
 
 # Partition by last column out of 10 columns
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols5' (FORMAT CSV, PARTITION_BY (value9_col));
+COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols5' (FORMAT CSV, HEADER, PARTITION_BY (value9_col));
 
 query
 SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, value6_col, value7_col, value8_col, value9_col FROM '${__TEST_DIR__}/csv-no-part-cols5/value9_col=*/*.csv' ORDER BY 1;
@@ -226,8 +231,9 @@ SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, valu
 1	2	3	4	5	6	7	8	9	10
 
 # Partition by last 2 columns out of 10 columns
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols6' (FORMAT CSV, PARTITION_BY (value8_col, value9_col));
+COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols6' (FORMAT CSV, HEADER, PARTITION_BY (value8_col, value9_col));
 
 query
 SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, value6_col, value7_col, value8_col, value9_col FROM '${__TEST_DIR__}/csv-no-part-cols6/value8_col=*/value9_col=*/*.csv' ORDER BY 1;
@@ -235,8 +241,9 @@ SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, valu
 1	2	3	4	5	6	7	8	9	10
 
 # Partition by last 3 columns out of 10 columns in a reverse order
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols7' (FORMAT CSV, PARTITION_BY (value9_col, value8_col, value7_col));
+COPY (SELECT 1 AS part_col, 2 AS value_col, 3 AS value2_col, 4 AS value3_col, 5 AS value4_col, 6 AS value5_col, 7 AS value6_col, 8 AS value7_col, 9 AS value8_col, 10 AS value9_col) TO '${__TEST_DIR__}/csv-no-part-cols7' (FORMAT CSV, HEADER, PARTITION_BY (value9_col, value8_col, value7_col));
 
 query
 SELECT part_col, value_col, value2_col, value3_col, value4_col, value5_col, value6_col, value7_col, value8_col, value9_col FROM '${__TEST_DIR__}/csv-no-part-cols7/value9_col=*/value8_col=*/value7_col=*/*.csv' ORDER BY 1;

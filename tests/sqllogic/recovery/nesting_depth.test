@@ -57,6 +57,26 @@ db error: ERROR: stack depth limit exceeded
 
 
 statement error
+SELECT json_contains(repeat('[', 100000) || '1' || repeat(']', 100000), '1')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_contains(repeat('{"a":', 100000) || '1' || repeat(',"b":2}', 100000),
+                     repeat('{"a":', 100000) || '1' || repeat('}', 100000))
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_merge_patch_diff('{"a":' || repeat('[', 100000) || '1' || repeat(']', 100000) || '}',
+                             '{"a":' || repeat('[', 100000) || '1' || repeat(']', 100000) || '}')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
 SELECT ts_explain_json(doc::VARIANT) FROM explain_doc
 ----
 db error: ERROR: stack depth limit exceeded
@@ -94,6 +114,18 @@ db error: ERROR: stack depth limit exceeded
 
 statement error
 SELECT ST_Intersects(ST_GeomFromWKB(from_hex(repeat('010700000001000000', 100000) || '0101000000000000000000F03F0000000000000040')), 'POINT(1 2)'::GEOMETRY)
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT i, TRY_CAST(j AS GEOMETRY) IS NULL AS missing FROM (VALUES (1, '{"type":"Point","coordinates":[1,2]}'::JSON), (2, (('"' || repeat('GEOMETRYCOLLECTION(', 100000) || 'POINT(1 2)' || repeat(')', 100000) || '"')::JSON))) t(i, j)
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT i, CAST(j AS GEOMETRY) IS NULL AS missing FROM (VALUES (1, '{"type":"Point","coordinates":[1,2]}'::JSON), (2, (('"' || repeat('GEOMETRYCOLLECTION(', 100000) || 'POINT(1 2)' || repeat(')', 100000) || '"')::JSON))) t(i, j)
 ----
 db error: ERROR: stack depth limit exceeded
 

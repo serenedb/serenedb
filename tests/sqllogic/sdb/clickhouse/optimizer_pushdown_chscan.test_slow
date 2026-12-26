@@ -1,16 +1,15 @@
 control substitution on
 
-# LIMIT/OFFSET pushdown into the remote ClickHouse scan (ClickHouseOptimizer),
-# verified BOTH ways for each case: EXPLAIN proves the plan shape, and the paired
-# query proves the result is correct.
+# LIMIT/OFFSET pushdown into the remote ClickHouse scan, verified BOTH ways for
+# each case: EXPLAIN proves the plan shape, and the paired query proves the result
+# is correct.
 #
 #   FOLDED   (LIMIT/OFFSET pushed into the remote SQL): NO limit operator remains
-#            above the CLICKHOUSE_SCAN_PUSHDOWN box; the scan box shows the clause
-#            as `Pushed Limit:`.
-#   REFUSED  (an ORDER BY or a pushed WHERE sits between the LIMIT and the scan):
-#            a TOP_N or STREAMING_LIMIT operator is left above the scan. The
-#            filter-free TOP_N shape is folded entirely (see
-#            topn_pushdown_chscan) -- node removed, order+limit pushed.
+#            above the CLICKHOUSE_SCAN box; the scan box shows the clause as
+#            `Pushed Limit:`. An order and a filter that ClickHouse answers
+#            exactly go along.
+#   REFUSED  (a filter stays here): a STREAMING_LIMIT operator is left above the
+#            scan.
 #
 # Fixture chtest.vedernikoff has 6 rows.
 
@@ -25,7 +24,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chl.chtest.vedernikoff LIMIT 3;
 ----
 QUERY PLAN
-CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 3; Projections: id
+CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Pushed Limit: LIMIT 3; Projections: id
 
 query ?
 SELECT count(*) AS n FROM (SELECT id FROM chl.chtest.vedernikoff LIMIT 3);
@@ -38,7 +37,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chl.chtest.vedernikoff LIMIT 100;
 ----
 QUERY PLAN
-CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 100; Projections: id
+CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Pushed Limit: LIMIT 100; Projections: id
 
 query ?
 SELECT count(*) AS n FROM (SELECT id FROM chl.chtest.vedernikoff LIMIT 100);
@@ -51,7 +50,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chl.chtest.vedernikoff LIMIT 10 OFFSET 4;
 ----
 QUERY PLAN
-CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 10 OFFSET 4; Projections: id
+CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Pushed Limit: LIMIT 10 OFFSET 4; Projections: id
 
 query ?
 SELECT count(*) AS n FROM (SELECT id FROM chl.chtest.vedernikoff LIMIT 10 OFFSET 4);
@@ -64,7 +63,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, val FROM chl.chtest.vedernikoff LIMIT 2;
 ----
 QUERY PLAN
-CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 2; Projections: id, val
+CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Pushed Limit: LIMIT 2; Projections: id, val
 
 query ?
 SELECT count(*) AS n FROM (SELECT id, val FROM chl.chtest.vedernikoff LIMIT 2);
@@ -74,15 +73,15 @@ n
 
 
 
-####################  REFUSED -- a limit operator remains above the scan  ####################
+####################  With an order and with filters  ####################
 
-# ORDER BY + LIMIT: folded by the shared optimizer -> no TOP_N
-# remains, and the result is the three smallest ids.
+# ORDER BY + LIMIT: folded -> no TOP_N remains, and the result is the three
+# smallest ids.
 query
 EXPLAIN (FORMAT compact) SELECT id FROM chl.chtest.vedernikoff ORDER BY id LIMIT 3;
 ----
 QUERY PLAN
-CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Order: ORDER BY `id` IS NULL, `id` ASC; Pushed Limit: LIMIT 3; Projections: id; Column Filter: optional: Dynamic Filter (id < ?)
+CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Pushed Order: ORDER BY `id` ASC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id; Column Filter: optional: Dynamic Filter (id < ?)
 
 query ?
 SELECT id FROM chl.chtest.vedernikoff ORDER BY id LIMIT 3;
@@ -92,17 +91,23 @@ id
 2
 3
 
-# WHERE + LIMIT: the filter is pushed into the scan, so the scan carries a pushed
-# filter and the LIMIT is refused -> a limit operator remains above the scan.
+# WHERE + LIMIT: ClickHouse answers the filter exactly, so the LIMIT is folded too.
 query
 EXPLAIN (FORMAT compact) SELECT id FROM chl.chtest.vedernikoff WHERE id > 3 LIMIT 2;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 2
-  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Projections: id; Column Filter: (id > 3)
+CLICKHOUSE_SCAN (est=1) Table: chtest.vedernikoff; Pushed Limit: LIMIT 2; Projections: id; Column Filter: (id > 3)
 
 query ?
 SELECT count(*) AS n FROM (SELECT id FROM chl.chtest.vedernikoff WHERE id > 3 LIMIT 2);
+----
+n
+2
+
+# A filter that stays here keeps the LIMIT here: a remote LIMIT would cut the rows
+# before the filter sees them.
+query ?
+SELECT count(*) AS n FROM (SELECT id FROM chl.chtest.vedernikoff WHERE id % 3 = 0 LIMIT 2);
 ----
 n
 2

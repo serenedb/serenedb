@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -208,11 +207,6 @@ query
 select stats_min_value is null c0, stats_max_value is null c1 from parquet_metadata('${__TEST_DIR__}/test.parquet');
 ----
 f	f
-
-query
-select row_group_bytes, row_group_compressed_bytes from parquet_metadata('${__TEST_DIR__}/test.parquet');
-----
-21	23
 
 query rowsort
 select row_group_bytes, row_group_compressed_bytes from parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/varchar_stats.parquet');

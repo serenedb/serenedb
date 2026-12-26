@@ -20,6 +20,8 @@
 
 #include "iresearch/search/explain/names.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace irs::explain {
 
 PostingKey::PostingKey(const TermReader& reader,
@@ -27,28 +29,47 @@ PostingKey::PostingKey(const TermReader& reader,
   : reader{&reader}, meta{meta} {}
 
 void TermNames::Add(const TermReader& reader, const PostingMeta& meta,
-                    bytes_view term) {
-  auto [it, added] = _names.try_emplace(PostingKey{reader, meta});
-  if (added) {
-    it->second.term = term;
-  } else if (it->second.term != term) {
-    it->second.ambiguous = true;
+                    const PostingPositions& positions, bytes_view term) {
+  auto& names = _names[PostingKey{reader, meta}];
+  if (absl::c_none_of(names, [&](const Name& name) {
+        return name.positions == positions && name.term == term;
+      })) {
+    names.push_back({.positions = positions, .term = bstring{term}});
   }
 }
 
 void TermNames::AddAll(const TermReader& reader, TermIterator& terms) {
   while (terms.next()) {
-    Add(reader, terms.cookie(), terms.value());
+    Add(reader, terms.cookie(), terms.positions(), terms.value());
   }
 }
 
 const bstring* TermNames::Find(const TermReader& reader,
-                               const PostingMeta& meta) const {
+                               const PostingMeta& meta,
+                               const PostingPositions& positions) const {
   const auto it = _names.find(PostingKey{reader, meta});
-  if (it == _names.end() || it->second.ambiguous) {
+  if (it == _names.end()) {
     return nullptr;
   }
-  return &it->second.term;
+  struct Match {
+    const bstring* name = nullptr;
+    bool ambiguous = false;
+  };
+  const auto match = [&](bool exact) -> Match {
+    const bstring* found = nullptr;
+    for (const auto& name : it->second) {
+      if (exact && name.positions != positions) {
+        continue;
+      }
+      if (found && *found != name.term) {
+        return {.ambiguous = true};
+      }
+      found = &name.term;
+    }
+    return {.name = found};
+  };
+  const auto exact = match(true);
+  return exact.name || exact.ambiguous ? exact.name : match(false).name;
 }
 
 }  // namespace irs::explain

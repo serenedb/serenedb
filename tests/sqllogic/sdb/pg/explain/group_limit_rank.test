@@ -1,0 +1,110 @@
+statement ok
+CREATE TABLE group_limit_rank_t (k BIGINT, v BIGINT, ts TIMESTAMP, s TEXT);
+
+
+statement ok
+INSERT INTO group_limit_rank_t SELECT (i % 5000)::BIGINT * 1000003, (i::BIGINT * 7919) % 1000003, TIMESTAMP '2020-01-01' + ((i::BIGINT * 7919) % 1000003) * INTERVAL '1 second', 'key_' || (i % 5000)::TEXT FROM generate_series(0, 99999) g(i);
+
+
+statement ok
+INSERT INTO group_limit_rank_t VALUES (-1, NULL, NULL, 'all_null'), (-1, NULL, NULL, 'all_null'), (-2, 999997, TIMESTAMP '2020-01-12 13:46:37', 'tie'), (-3, -5, TIMESTAMP '2019-12-31 23:59:55', 'low');
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS m FROM group_limit_rank_t GROUP BY k ORDER BY m DESC, k LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: m DESC, k ASC
+  HASH_GROUP_BY (est=63214) Groups: #0; Aggregates: max(#1); Group Limit: 3
+    IRESEARCH_SCAN (est=100004) Table: group_limit_rank_t; Projections: k, v
+
+
+query
+SELECT k, max(v) AS m FROM group_limit_rank_t GROUP BY k ORDER BY m DESC, k LIMIT 3;
+----
+k	m
+3993011979	1000000
+-2	999997
+2986008958	999997
+
+
+query
+SELECT k, max(v) AS m FROM group_limit_rank_t GROUP BY k ORDER BY m DESC, k LIMIT 2;
+----
+k	m
+3993011979	1000000
+-2	999997
+
+
+query
+SELECT k, max(v) AS m FROM group_limit_rank_t GROUP BY k ORDER BY m DESC NULLS FIRST, k LIMIT 2;
+----
+k	m
+-1	NULL
+3993011979	1000000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s, min(ts) AS t FROM group_limit_rank_t GROUP BY s ORDER BY t, s LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: t ASC, s ASC
+  PROJECTION (est=63214) Projections: __internal_decompress_string(#0), #1
+    HASH_GROUP_BY (est=63214) Groups: #0; Aggregates: min(#1); Group Limit: 3
+      PROJECTION (est=100004) Projections: __internal_compress_string_uhugeint(s), ts
+        IRESEARCH_SCAN (est=100004) Table: group_limit_rank_t; Projections: s, ts
+
+
+query
+SELECT s, min(ts) AS t FROM group_limit_rank_t GROUP BY s ORDER BY t, s LIMIT 3;
+----
+s	t
+low	2019-12-31 23:59:55
+key_0	2020-01-01 00:00:00
+key_2409	2020-01-01 00:00:32
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s, max(ts) AS t, count(*) AS c, round(avg(v), 2) AS av FROM group_limit_rank_t GROUP BY s ORDER BY t DESC, s LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=63214) Projections: s, t, c, av
+  TOP_N (est=3) Top: 3; Order By: t DESC, s ASC
+    PROJECTION (est=63214) Projections: __internal_decompress_string(#0), #1, #2, #3, #4
+      HASH_GROUP_BY (est=63214) Groups: #0; Aggregates: max(#1), count_star(), sum_no_overflow(#2), count(#2); Group Limit: 3
+        PROJECTION (est=100004) Projections: __internal_compress_string_uhugeint(s), ts, v
+          IRESEARCH_SCAN (est=100004) Table: group_limit_rank_t; Projections: s, ts, v
+
+
+query
+SELECT s, max(ts) AS t, count(*) AS c, round(avg(v), 2) AS av FROM group_limit_rank_t GROUP BY s ORDER BY t DESC, s LIMIT 3;
+----
+s	t	c	av
+key_3993	2020-01-12 13:46:40	20	571845.4
+key_2986	2020-01-12 13:46:37	20	547436.25
+tie	2020-01-12 13:46:37	1	999997
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s, count(*) AS c, sum(v) AS sv, round(avg(v), 2) AS av FROM group_limit_rank_t GROUP BY s ORDER BY c DESC, s LIMIT 3;
+----
+QUERY PLAN
+PROJECTION (est=63214) Projections: s, c, sv, av
+  TOP_N (est=3) Top: 3; Order By: c DESC, s ASC
+    PROJECTION (est=63214) Projections: __internal_decompress_string(#0), #1, #2, #2, #3
+      HASH_GROUP_BY (est=63214) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), count(#1); Group Limit: 3
+        PROJECTION (est=100004) Projections: __internal_compress_string_uhugeint(s), v
+          IRESEARCH_SCAN (est=100004) Table: group_limit_rank_t; Projections: s, v
+
+
+query
+SELECT s, count(*) AS c, sum(v) AS sv, round(avg(v), 2) AS av FROM group_limit_rank_t GROUP BY s ORDER BY c DESC, s LIMIT 3;
+----
+s	c	sv	av
+key_0	20	10027461	501373.05
+key_1	20	10185841	509292.05
+key_10	20	8611252	430562.6
+
+
+statement ok
+DROP TABLE group_limit_rank_t;

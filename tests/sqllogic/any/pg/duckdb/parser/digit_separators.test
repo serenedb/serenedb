@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 # Simple parse test
 query
 SELECT 1_2
@@ -14,18 +13,12 @@ SELECT 1_2.1_2E1_0
 121200000000
 
 # Cant start with an underscore
-statement error
+statement error (invalid input syntax for type integer: "_1_2"|Could not convert string '_1_2' to INT32)
 SELECT '_1_2'::INT
-----
-db error: ERROR: invalid input syntax for type integer: "_1_2"
-
 
 # Cant end with an underscore
-statement error
+statement error (invalid input syntax for type integer: "1_2_"|Could not convert string '1_2_' to INT32)
 SELECT '1_2_'::INT
-----
-db error: ERROR: invalid input syntax for type integer: "1_2_"
-
 
 # Decimals
 query
@@ -47,68 +40,38 @@ SELECT 1_2.12
 12.12
 
 # Cant start with an underscore
-statement error
+statement error (invalid input syntax for type numeric: "_12\.12"|Could not convert string "_12\.12" to DECIMAL\(4,2\))
 SELECT '_12.12'::DECIMAL(4,2)
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "_12.12"<slt:ignore>
 
-
-statement error
+statement error (invalid input syntax for type numeric: "12\._12"|Could not convert string "12\._12" to DECIMAL\(4,2\))
 SELECT '12._12'::DECIMAL(4,2)
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "12._12"<slt:ignore>
-
 
 # Cant end with an underscore
-statement error
+statement error (invalid input syntax for type numeric: "12_\.12"|Could not convert string "12_\.12" to DECIMAL\(4,2\))
 SELECT '12_.12'::DECIMAL(4,2)
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "12_.12"<slt:ignore>
 
-
-statement error
+statement error (invalid input syntax for type numeric: "12\.12_"|Could not convert string "12\.12_" to DECIMAL\(4,2\))
 SELECT '12.12_'::DECIMAL(4,2)
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "12.12_"<slt:ignore>
-
 
 # Cant start with an underscore
-statement error
+statement error (invalid input syntax for type double precision: "_12\.12"|Could not convert string '_12\.12' to FLOAT)
 SELECT '_12.12'::FLOAT == 12.12
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "_12.12"<slt:ignore>
 
-
-statement error
+statement error (invalid input syntax for type double precision: "12\._12"|Could not convert string '12\._12' to FLOAT)
 SELECT '12._12'::FLOAT == 12.12
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12._12"<slt:ignore>
 
-
-statement error
+statement error (invalid input syntax for type double precision: "12\._12e2"|Could not convert string '12\._12e2' to FLOAT)
 SELECT '12._12e2'::FLOAT == 12.12e2
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12._12e2"<slt:ignore>
-
 
 # Cant end with an underscore
-statement error
+statement error (invalid input syntax for type double precision: "12_\.12"|Could not convert string '12_\.12' to FLOAT)
 SELECT '12_.12'::FLOAT == 12.12
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12_.12"<slt:ignore>
 
-
-statement error
+statement error (invalid input syntax for type double precision: "12\.12_"|Could not convert string '12\.12_' to FLOAT)
 SELECT '12.12_'::FLOAT == 12.12
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12.12_"<slt:ignore>
 
-
-statement error
+statement error (invalid input syntax for type double precision: "12\.12_e2"|Could not convert string '12\.12_e2' to FLOAT)
 SELECT '12.12_e2'::FLOAT == 12.12e2
-----
-<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12.12_e2"<slt:ignore>
-
 
 # Binary notation (trailing, leading and duplicate underscores)
 
@@ -124,11 +87,8 @@ SELECT '0b0_1_0_1'::INT
 int4
 5
 
-statement error
+statement error (invalid input syntax for type integer: "0b0_1_0_1_"|Could not convert string '0b0_1_0_1_' to INT32)
 SELECT '0b0_1_0_1_'::INT
-----
-db error: ERROR: invalid input syntax for type integer: "0b0_1_0_1_"
-
 
 query
 SELECT '0b_0_1_0_1'::INT
@@ -136,11 +96,8 @@ SELECT '0b_0_1_0_1'::INT
 int4
 5
 
-statement error
+statement error (invalid input syntax for type integer: "0b0__1_0_1"|Could not convert string '0b0__1_0_1' to INT32)
 SELECT '0b0__1_0_1'::INT
-----
-db error: ERROR: invalid input syntax for type integer: "0b0__1_0_1"
-
 
 # Hex notation (trailing, leading and duplicate underscores)
 
@@ -156,11 +113,8 @@ SELECT '0xF_F_F_F'::INT;
 int4
 65535
 
-statement error
+statement error (invalid input syntax for type integer: "0x0_F_F_F_"|Could not convert string '0x0_F_F_F_' to INT32)
 SELECT '0x0_F_F_F_'::INT
-----
-db error: ERROR: invalid input syntax for type integer: "0x0_F_F_F_"
-
 
 query
 SELECT '0x_F_F_F'::INT
@@ -168,7 +122,5 @@ SELECT '0x_F_F_F'::INT
 int4
 4095
 
-statement error
+statement error (invalid input syntax for type integer: "0x0__F_F_F"|Could not convert string '0x0__F_F_F' to INT32)
 SELECT '0x0__F_F_F'::INT
-----
-db error: ERROR: invalid input syntax for type integer: "0x0__F_F_F"

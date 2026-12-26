@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3037
 show-column-names false
 
 # description: Test Row IDs used in different types of operations
@@ -101,6 +100,12 @@ SELECT * FROM a ORDER BY 1
 ----
 0
 42
+
+# serened numbers rows by storage segment, and the INSERT put its row in a new one (rowid 4294967296), which
+# background compaction merges at some point: compacted, the rows are numbered 0 and 1 as in DuckDB
+skipif duckdb
+statement ok
+VACUUM (COMPACT_TABLE) a
 
 # update value
 statement ok

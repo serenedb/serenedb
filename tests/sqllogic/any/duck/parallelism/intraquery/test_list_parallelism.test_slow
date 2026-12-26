@@ -5,17 +5,7 @@ control substitution on
 # description: Test list aggregates on a small-ish tables in parallel(few thousand rows)
 
 statement ok
-PRAGMA threads=4
-
-statement ok
-PRAGMA enable_profiling
-
-statement ok
-PRAGMA profiling_output='${__TEST_DIR__}/test.txt'
-
-onlyif duckdb
-statement ok
-PRAGMA profiling_mode = detailed
+SET threads=4
 
 statement ok
 create  table t (a integer, b integer);
@@ -29,6 +19,17 @@ statement ok
 insert into t values (NULL,NULL);
 
 endloop
+
+# the profile is written to its file after every statement, so it covers the queries and not the 4000 inserts
+statement ok
+PRAGMA enable_profiling
+
+statement ok
+SET profiling_output='${__TEST_DIR__}/test.txt'
+
+onlyif duckdb
+statement ok
+SET profiling_mode = detailed
 
 query
 select count(*) from (SELECT UNNEST(l1) as un FROM (SELECT LIST(a) l1 FROM t) t1) t2 where un is not null

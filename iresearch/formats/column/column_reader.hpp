@@ -71,9 +71,7 @@ inline size_t ConsecutiveRunLength(const Rows& rows, size_t i) noexcept {
     return rows.size() - i;
   }
   size_t run = 1;
-  while (i + run < rows.size() &&
-         static_cast<uint64_t>(rows[i + run]) ==
-           static_cast<uint64_t>(rows[i + run - 1]) + 1) {
+  while (i + run < rows.size() && rows[i + run] == rows[i + run - 1] + 1) {
     ++run;
   }
   return run;
@@ -87,6 +85,12 @@ struct ColumnBlockMeta {
   const codecs::Codec* codec = nullptr;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
+};
+
+struct ListPart {
+  uint64_t row = 0;
+  uint64_t code = 0;
+  uint64_t elem = 0;
 };
 
 struct ColumnMeta;
@@ -104,7 +108,8 @@ struct ColumnMeta {
   std::vector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
   std::vector<VariantRgMeta> variant_rgs;
-  duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
+  std::vector<ListPart> list_parts;
+  std::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };
 
@@ -135,8 +140,8 @@ class ColumnReader {
 
   struct ScanState {
     ScanState();
-    ScanState(ScanState&&);
-    ScanState& operator=(ScanState&&);
+    ScanState(ScanState&&) noexcept;
+    ScanState& operator=(ScanState&&) noexcept;
     ~ScanState();
 
     std::shared_ptr<ReadContext> ctx;
@@ -301,17 +306,21 @@ class ColumnReader {
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
 
+    void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
+      _ctx.SetCache(std::move(cache));
+    }
+
     bool FetchRow(uint64_t row, duckdb::Vector& out, duckdb::idx_t out_offset) {
       return _stored ? FetchStored(row, out, out_offset)
                      : _reader->FetchPoint(*this, row, out, out_offset);
     }
 
-    void FetchRows(std::span<const uint32_t> ids, uint32_t first_id,
-                   duckdb::Vector& out, duckdb::idx_t out_offset) {
+    void FetchRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
+                   duckdb::idx_t out_offset) {
       if (_stored) [[likely]] {
-        FetchStoredRows(ids, first_id, out, out_offset);
+        FetchStoredRows(docs, out, out_offset);
       } else {
-        FetchPoints(ids, first_id, out, out_offset);
+        FetchPoints(docs, out, out_offset);
       }
     }
 
@@ -347,13 +356,12 @@ class ColumnReader {
                   duckdb::idx_t out_offset);
     void FetchBlock(OpenBlock& block, duckdb::Vector& out,
                     const duckdb::SelectionVector& sel, duckdb::idx_t offset);
-    void FetchBlocks(Blocks& blocks, std::span<const uint32_t> ids,
-                     uint32_t first_id, duckdb::Vector& out,
-                     duckdb::idx_t out_offset);
-    void FetchStoredRows(std::span<const uint32_t> ids, uint32_t first_id,
-                         duckdb::Vector& out, duckdb::idx_t out_offset);
-    void FetchPoints(std::span<const uint32_t> ids, uint32_t first_id,
+    void FetchBlocks(Blocks& blocks, std::span<const doc_id_t> docs,
                      duckdb::Vector& out, duckdb::idx_t out_offset);
+    void FetchStoredRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
+                         duckdb::idx_t out_offset);
+    void FetchPoints(std::span<const doc_id_t> docs, duckdb::Vector& out,
+                     duckdb::idx_t out_offset);
     void Evict(uint64_t incoming);
 
     ReadContext _ctx;
@@ -381,13 +389,13 @@ class ColumnReader {
       return Bytes(buf, 0);
     }
     bytes_view FetchDoc(doc_id_t doc) {
-      return FetchRow(static_cast<uint64_t>(doc) - doc_limits::min());
+      return FetchRow(static_cast<uint32_t>(doc));
     }
     bool IsNullRow(uint64_t row) {
       return !PointReader::FetchRow(row, _buf.Reset(), 0);
     }
     bool IsNullDoc(doc_id_t doc) {
-      return IsNullRow(static_cast<uint64_t>(doc) - doc_limits::min());
+      return IsNullRow(static_cast<uint32_t>(doc));
     }
 
     void FetchDocs(std::span<const doc_id_t> docs) {
@@ -395,7 +403,7 @@ class ColumnReader {
       if (!_batch) {
         _batch = std::make_unique<VectorScratch>(duckdb::LogicalType::BLOB);
       }
-      PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
+      PointReader::FetchRows(docs, _batch->Reset(), 0);
     }
     bytes_view Fetched(size_t i) const {
       if (!duckdb::FlatVector::Validity(_batch->vector).RowIsValid(i)) {
@@ -440,7 +448,7 @@ class ColumnReader {
   std::vector<SubColumn> _row_group_columns;
   uint64_t _array_size = 0;
   const duckdb::DistinctStatistics* _distinct = nullptr;
-  duckdb::unique_ptr<duckdb::BaseStatistics> _stats;
+  std::unique_ptr<duckdb::BaseStatistics> _stats;
   bool _in_memory = false;
   const ColumnReader* _patch_base = nullptr;
 
@@ -517,5 +525,11 @@ inline duckdb::Vector& ResetScratch(
   }
   return slot->Reset();
 }
+
+uint64_t BlockBytes(std::span<const ColumnBlockMeta> blocks) noexcept;
+
+uint64_t StoredBytes(const ColumnReader& column);
+
+uint64_t LargestBlock(const ColumnReader& column);
 
 }  // namespace irs

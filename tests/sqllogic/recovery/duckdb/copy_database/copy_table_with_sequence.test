@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3068
 show-column-names false
 control comparemode duckdb
 
@@ -23,25 +22,42 @@ insert into tbl values (DEFAULT);
 statement ok
 insert into tbl values (DEFAULT);
 
+# DuckDB's database memory is the test's own database here
 statement ok
-copy from database memory to backup;
+copy from database ${__DATABASE__} to backup;
 
 statement ok
 drop sequence seq cascade;
 
+# serened's CASCADE drops only the column default, as PostgreSQL does, where DuckDB's drops the table
+statement ok
+drop table tbl;
+
 query rowsort
-select * from backup.tbl;
+select * from backup.public.tbl;
 ----
 1
 2
 
-query
+# serened's currval needs a nextval of the sequence in the session first, as PostgreSQL's does
+query error
 select currval('backup.public.seq');
 ----
-2
+db error: ERROR: currval of sequence "seq" is not yet defined in this session
+
+
+# the copied sequence went on from 2
+query
+select nextval('backup.public.seq');
+----
+3
 
 statement ok
 drop sequence backup.public.seq cascade;
+
+# serened's CASCADE drops only the column default, as PostgreSQL does, where DuckDB's drops the table
+statement ok
+drop table backup.public.tbl;
 
 ## Explicitly specifying the schema
 
@@ -56,14 +72,23 @@ create table tbl (
 	id int default nextval('my_schema.seq')
 );
 
+# DuckDB's database memory is the test's own database here
 statement ok
-copy from database memory to backup;
+copy from database ${__DATABASE__} to backup;
 
 statement ok
 drop sequence my_schema.seq cascade;
 
+# serened's CASCADE drops only the column default, as PostgreSQL does, where DuckDB's drops the table
+statement ok
+drop table tbl;
+
 statement ok
 drop sequence backup.my_schema.seq cascade;
+
+# serened's CASCADE drops only the column default, as PostgreSQL does, where DuckDB's drops the table
+statement ok
+drop table backup.public.tbl;
 
 ## Explicitly specifying the schema, with the same name as the catalog
 
@@ -73,13 +98,18 @@ create schema backup;
 statement ok
 create sequence ${__DATABASE__}.backup.seq start 1;
 
-statement error Ambiguous reference to catalog or schema "backup"
+# serened reads backup.seq as schema backup of the current database, as PostgreSQL does, so nothing is ambiguous
+statement ok
 create table tbl (
 	id int default nextval('backup.seq')
 );
 
 statement ok
 drop schema backup cascade;
+
+# serened created tbl above, and the CASCADE drops only its column default, as PostgreSQL does
+statement ok
+drop table tbl;
 
 ## Explicitly specifying the catalog + schema
 
@@ -97,8 +127,9 @@ create table tbl (
 statement ok
 insert into tbl values (DEFAULT);
 
+# DuckDB's database memory is the test's own database here
 statement ok
-copy from database memory to backup;
+copy from database ${__DATABASE__} to backup;
 
 statement ok
 drop sequence ${__DATABASE__}.backup.seq cascade;

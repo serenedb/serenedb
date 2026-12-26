@@ -1,4 +1,3 @@
-
 set(JSON_EXTENSION_FILES
     json_direct.cpp
     json_engine.cpp
@@ -8,7 +7,6 @@ set(JSON_EXTENSION_FILES
     json_scan.cpp
     json_serializer.cpp
     json_deserializer.cpp
-    ${SDB_GENERATED}/json/serialize_json.cpp
     json_functions/copy_json.cpp
     json_functions/json_array_length.cpp
     json_functions/json_contains.cpp
@@ -33,6 +31,7 @@ set(JSON_EXTENSION_FILES
     json_functions/json_modify.cpp
     json_functions/json_strip_nulls.cpp
     json_functions/read_json.cpp
-    json_functions/read_single_json_file.cpp)
+    json_functions/read_single_json_file.cpp
+)
 
 build_extension_library(json ${JSON_EXTENSION_FILES})

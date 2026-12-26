@@ -1,0 +1,255 @@
+# A right is on the column, function or role itself: not on its name in another
+# case, not on its place among the columns, and nothing asks for it again when
+# only something else of the object changes.
+
+statement ok
+DROP TABLE IF EXISTS rfo_child, rfo_parent, rfo_case, rfo_upsert, rfo_items;
+
+
+statement ok
+DROP FUNCTION IF EXISTS rfo_double(INT);
+
+
+statement ok
+DROP ROLE IF EXISTS rfo_reader;
+
+
+statement ok
+DROP ROLE IF EXISTS rfo_maker;
+
+
+statement ok
+CREATE ROLE rfo_reader;
+
+
+statement ok
+CREATE ROLE rfo_maker;
+
+
+# A grant on a column says nothing about the column that differs in case.
+statement ok
+CREATE TABLE rfo_case ("A" INT, a INT);
+
+
+statement ok
+INSERT INTO rfo_case VALUES (1, 2);
+
+
+statement ok
+GRANT SELECT (a) ON rfo_case TO rfo_reader;
+
+
+statement ok
+SET ROLE rfo_reader;
+
+
+query
+SELECT a FROM rfo_case;
+----
+a
+2
+
+
+statement error
+SELECT "A" FROM rfo_case;
+----
+db error: ERROR: permission denied for table rfo_case<slt:ignore>
+
+
+statement ok
+RESET ROLE;
+
+
+# What an upsert reads as excluded.c needs SELECT on c.
+statement ok
+CREATE TABLE rfo_upsert (one INT, two INT UNIQUE, three INT);
+
+
+statement ok
+GRANT SELECT (one, two), INSERT (two), UPDATE (three) ON rfo_upsert TO rfo_reader;
+
+
+statement ok
+SET ROLE rfo_reader;
+
+
+statement error
+INSERT INTO rfo_upsert (two) VALUES (2) ON CONFLICT (two) DO UPDATE SET three = excluded.three;
+----
+db error: ERROR: permission denied for table rfo_upsert<slt:ignore>
+
+
+statement ok
+INSERT INTO rfo_upsert (two) VALUES (2) ON CONFLICT (two) DO UPDATE SET three = excluded.two;
+
+
+statement ok
+INSERT INTO rfo_upsert (two) VALUES (2) ON CONFLICT (two) DO UPDATE SET three = excluded.two;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT one, two, three FROM rfo_upsert;
+----
+one	two	three
+NULL	2	2
+
+
+# The function of an index is asked for when its column is written, also after
+# a column in front of it is gone.
+statement ok
+CREATE FUNCTION rfo_double(x INT) RETURNS INT LANGUAGE sql IMMUTABLE SECURITY DEFINER AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TABLE rfo_items (x INT, a INT, b INT);
+
+
+statement ok
+CREATE INDEX rfo_items_double ON rfo_items (rfo_double(a));
+
+
+statement ok
+INSERT INTO rfo_items VALUES (1, 1, 1);
+
+
+statement ok
+GRANT SELECT, UPDATE ON rfo_items TO rfo_reader;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION rfo_double(INT) FROM PUBLIC;
+
+
+statement ok
+ALTER TABLE rfo_items DROP COLUMN x;
+
+
+statement ok
+SET ROLE rfo_reader;
+
+
+statement ok
+UPDATE rfo_items SET b = 3;
+
+
+statement error
+UPDATE rfo_items SET a = 3;
+----
+db error: ERROR: permission denied for function rfo_double
+
+
+statement ok
+RESET ROLE;
+
+
+# REFERENCES is asked for when the key is made. Without it later, the table that
+# has the key can still be changed.
+statement ok
+GRANT CREATE ON SCHEMA public TO rfo_maker;
+
+
+statement ok
+CREATE TABLE rfo_parent (id INT PRIMARY KEY);
+
+
+statement ok
+GRANT REFERENCES ON rfo_parent TO rfo_maker;
+
+
+statement ok
+SET ROLE rfo_maker;
+
+
+statement ok
+CREATE TABLE rfo_child (id INT REFERENCES rfo_parent, note TEXT);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE REFERENCES ON rfo_parent FROM rfo_maker;
+
+
+statement ok
+SET ROLE rfo_maker;
+
+
+statement ok
+COMMENT ON COLUMN rfo_child.note IS 'x';
+
+
+statement ok
+ALTER TABLE rfo_child ADD COLUMN extra INT;
+
+
+statement ok
+GRANT SELECT ON rfo_child TO PUBLIC;
+
+
+statement error (permission denied for table rfo_parent|relation "rfo_parent" does not exist)
+CREATE TABLE rfo_child_two (id INT REFERENCES rfo_parent);
+
+
+statement ok
+RESET ROLE;
+
+
+# DROP OWNED takes a function and the index over it as one set.
+statement ok
+SET ROLE rfo_maker;
+
+
+statement ok
+CREATE FUNCTION rfo_maker_double(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TABLE rfo_maker_t (a INT);
+
+
+statement ok
+CREATE INDEX rfo_maker_i ON rfo_maker_t (rfo_maker_double(a));
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP OWNED BY rfo_maker;
+
+
+query
+SELECT count(*) AS n FROM pg_class WHERE relname LIKE 'rfo\_maker%';
+----
+n
+0
+
+
+query
+SELECT 'postgres'::regrole::oid AS bootstrap, pg_get_userbyid(nspowner) AS owner_of_public FROM pg_namespace WHERE nspname = 'public';
+----
+bootstrap	owner_of_public
+10	pg_database_owner
+
+
+statement ok
+DROP TABLE rfo_parent, rfo_case, rfo_upsert, rfo_items;
+
+
+statement ok
+DROP FUNCTION rfo_double(INT);
+
+
+statement ok
+DROP ROLE rfo_reader;
+
+
+statement ok
+DROP ROLE rfo_maker;

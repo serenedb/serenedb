@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/hot_keys.h"
+#include "search/hot_keys.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
@@ -31,7 +31,7 @@ void HotKeys::Add(irs::field_id field, std::string_view key,
   absl::MutexLock lock{&_mutex};
   auto& entry = _fields[field];
   const auto [it, inserted] =
-    entry.newest.try_emplace(MakeHashedKey(key), irs::doc_limits::invalid());
+    entry.newest.try_emplace(MakeHashedKey(key), irs::doc_limits::kInvalid);
   if (!inserted) {
     entry.previous.emplace(doc, it->second);
     it->second = doc;

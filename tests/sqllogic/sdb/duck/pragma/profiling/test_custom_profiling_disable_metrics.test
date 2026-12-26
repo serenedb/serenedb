@@ -6,10 +6,10 @@ control substitution on
 # description: Change CPU_TIME and other metrics.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.extra_info', 'operator.intermediate_rows', 'operator.timing', 'query.total_time'];
@@ -56,10 +56,10 @@ query.total_rows_scanned
 # Re-enabled profiling.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SELECT unnest(['Maia', 'Thijs', 'Mark', 'Hannes', 'Tom', 'Max', 'Carlo', 'Sam', 'Tania']) AS names ORDER BY random();
@@ -122,10 +122,10 @@ statement ok
 SET tracked_metrics = [];
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output_no_query.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output_no_query.json';
 
 statement ok
 SELECT unnest(['Maia', 'Thijs', 'Mark', 'Hannes', 'Tom', 'Max', 'Carlo', 'Sam', 'Tania']) AS names ORDER BY random();

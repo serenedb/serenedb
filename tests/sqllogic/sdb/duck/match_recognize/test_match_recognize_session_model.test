@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -19,7 +18,7 @@ control comparemode duckdb
 # aggregate, and a lambda. Those two are covered by the queries at the end.
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 CREATE TABLE events(
@@ -93,9 +92,9 @@ FROM events MATCH_RECOGNIZE(
             AND action_type NOT IN ('staged_item', 'suppressed_item', 'escalated_item')
 ) ORDER BY opened_at;
 ----
-c1	i1	search	STAGE	2	commit	defer	t	2	1	1	12
+c1	i1	search	STAGE	2	commit	defer	true	2	1	1	12
 c1	i2	email	ESCALATE_AND_SUPPRESS	0	-	-	-	0	0	0	-
-c2	i2	browse	STAGE	1	expedite	expedite	f	0	0	0	2
+c2	i2	browse	STAGE	1	expedite	expedite	false	0	0	0	2
 c2	i2	deeplink	NO_ACTION	0	-	-	-	0	0	0	-
 
 # the payload read through the navigation is the one on the row navigated to: the last staged row
@@ -160,7 +159,7 @@ FROM events MATCH_RECOGNIZE(
             AND action_type NOT IN ('staged_item', 'suppressed_item', 'escalated_item')
 ) ORDER BY opened_at;
 ----
-c1	{commit,defer}	{"(d1,v1)"}
+c1	[commit, defer]	[{'id': d1, 'variant': v1}]
 c1	-	-
-c2	{expedite}	-
+c2	[expedite]	-
 c2	-	-

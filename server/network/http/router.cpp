@@ -18,13 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/router.h"
+#include "network/http/router.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -119,6 +120,7 @@ RouteTarget HttpRouter::Match(HttpRequest& request,
   }
   SDB_ASSERT(!match.regexp_route && !match.captures_truncated);
   const auto& names = routes.list.group_names(match.route_index);
+  irs::containers::ReserveMore(scratch.params, match.capture_count);
   for (uint32_t i = 0; i != match.capture_count; ++i) {
     const auto& capture = match.captures[i];
     scratch.params.push_back(

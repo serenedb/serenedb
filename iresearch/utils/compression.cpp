@@ -34,6 +34,7 @@
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::compression {
@@ -99,13 +100,10 @@ class StripWriter {
 
  private:
   void Flush() noexcept {
-    std::array<uint32_t, kStripBlock> words{};
-    duckdb::BitpackingPrimitives::PackBlock<uint32_t>(
-      reinterpret_cast<duckdb::data_ptr_t>(words.data()), _values.data(),
+    duckdb::BitpackingPrimitives::PackBuffer<uint32_t, true>(
+      _at, _values.data(), kStripBlock,
       static_cast<duckdb::bitpacking_width_t>(_width));
-    const auto bytes = size_t{_width} * sizeof(uint32_t);
-    std::memcpy(_at, words.data(), bytes);
-    _at += bytes;
+    _at += size_t{_width} * sizeof(uint32_t);
     _size = 0;
   }
 
@@ -142,13 +140,10 @@ class StripReader {
     if (_in.size() - _at < bytes) {
       return false;
     }
-    std::array<uint32_t, kStripBlock> words{};
-    std::memcpy(words.data(), _in.data() + _at, bytes);
-    _at += bytes;
     duckdb::BitpackingPrimitives::UnPackBlock<uint32_t>(
-      reinterpret_cast<duckdb::data_ptr_t>(_values.data()),
-      reinterpret_cast<duckdb::const_data_ptr_t>(words.data()),
+      reinterpret_cast<duckdb::data_ptr_t>(_values.data()), _in.data() + _at,
       static_cast<duckdb::bitpacking_width_t>(_width));
+    _at += bytes;
     _used = 0;
     return true;
   }
@@ -413,6 +408,7 @@ Plan PlanFrames(Method method, uint32_t frame_bytes,
   };
   plan.frames.sizes.resize(plan.raws.size());
   if (!full) {
+    irs::containers::ReserveMore(plan.frames.raw_sizes, plan.raws.size());
     for (const auto raw : plan.raws) {
       plan.frames.raw_sizes.push_back(static_cast<uint32_t>(raw.size()));
     }
@@ -440,6 +436,7 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
   }
   std::vector<FrameRef> refs;
   for (size_t p = 0; p != plans.size(); ++p) {
+    irs::containers::ReserveMore(refs, plans[p].raws.size());
     for (size_t frame = 0; frame != plans[p].raws.size(); ++frame) {
       refs.push_back({.plan = p, .frame = frame});
     }

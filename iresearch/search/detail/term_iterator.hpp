@@ -46,9 +46,7 @@ class WrappedTermIterator : public TermIterator {
  public:
   bytes_view value() const noexcept final { return _impl->value(); }
   const PostingMeta& cookie() const final { return _impl->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
+  PostingPositions positions() const final { return _impl->positions(); }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept override {
     return _impl->GetMutable(id);
   }
@@ -155,9 +153,7 @@ class BoundedTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
+  PostingPositions positions() const final { return _impl->positions(); }
 
   bool next() final {
     if (_done) {
@@ -244,16 +240,13 @@ class ByTermIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _meta; }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    if (_meta.docs_count == 0) {
-      return TermPostings::empty();
-    }
+  PostingPositions positions() const final {
+    SDB_ASSERT(_meta.docs_count != 0);
     auto it = _reader->iterator();
     SDB_ASSERT(it);
-    if (!it->seek(_term.value)) {
-      return TermPostings::empty();
-    }
-    return it->postings(features);
+    [[maybe_unused]] const bool found = it->seek(_term.value);
+    SDB_ASSERT(found);
+    return it->positions();
   }
 
   bool next() final { return std::exchange(_found, false); }
@@ -314,9 +307,7 @@ class FilteredTermIterator : public TermIterator {
   }
   bytes_view value() const noexcept final { return _inner->value(); }
   const PostingMeta& cookie() const final { return _inner->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _inner->postings(features);
-  }
+  PostingPositions positions() const final { return _inner->positions(); }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
     return _inner->GetMutable(id);
   }

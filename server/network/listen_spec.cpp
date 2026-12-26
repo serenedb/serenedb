@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/listen_spec.h"
+#include "network/listen_spec.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -31,9 +31,10 @@
 #include <charconv>
 #include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 
-#include "network/listen_protocol.h"
+#include "network/listen_protocol.hpp"
 
 namespace sdb::network {
 namespace {
@@ -237,6 +238,7 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
                           : ParsePort(port_str, url);
   bool v6_only = false;
   const auto eps = ResolveTcp(host, port, url, resolve_ctx, v6_only, wildcard);
+  irs::containers::ReserveMore(out, eps.size());
   for (const auto& ep : eps) {
     ListenSpec spec = base;
     spec.endpoint = ep;

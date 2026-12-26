@@ -9,10 +9,10 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.tbl AS SELECT CASE WHEN i%2=0 THEN NULL ELSE i END i FROM range(10000) t(i);
+CREATE TABLE db1.public.tbl AS SELECT CASE WHEN i%2=0 THEN NULL ELSE i END i FROM range(10000) t(i);
 
 statement ok
-CREATE TABLE db1.str_tbl AS SELECT STRING_AGG('long_string_' || i, '-') FROM range(1000) t(i);
+CREATE TABLE db1.public.str_tbl AS SELECT STRING_AGG('long_string_' || i, '-') FROM range(1000) t(i);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -24,13 +24,13 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-CREATE TABLE db1.tbl2 AS FROM db1.tbl
+CREATE TABLE db1.public.tbl2 AS FROM db1.public.tbl
 
 statement ok
 CHECKPOINT db1
 
 statement ok
-CREATE TABLE db1.str_tbl2 AS FROM db1.str_tbl
+CREATE TABLE db1.public.str_tbl2 AS FROM db1.public.str_tbl
 
 statement ok
 CHECKPOINT db1

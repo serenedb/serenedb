@@ -8,7 +8,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-PostgreSQL full-text search uses a `tsvector` column and a GIN index. In SereneDB, one [inverted index](../../sql/indexes/inverted/index.md) on the text columns replaces both. Queries keep the `@@` operator and functions such as `websearch_to_tsquery`, and BM25 ranks the results. Your application keeps its [PostgreSQL driver](../../integrations/index.md).
+PostgreSQL full-text search uses a `tsvector` column and a GIN index. In SereneDB, one [inverted index](../../search/index.md) on the text columns replaces both. Queries keep the `@@` operator and functions such as `websearch_to_tsquery`, and BM25 ranks the results. Your application keeps its [PostgreSQL driver](../../integrations/index.md).
 
 This guide moves one table, which looks like this in PostgreSQL:
 
@@ -21,17 +21,17 @@ This guide moves one table, which looks like this in PostgreSQL:
 | PostgreSQL | SereneDB |
 |---|---|
 | `tsvector` column, `to_tsvector` | A text column in an inverted index |
-| GIN or GiST index | [`CREATE INDEX ... USING inverted`](../../sql/statements/create_index/inverted.md) |
-| Text search configuration | [Text search dictionary](../../sql/statements/create_text_search_dictionary/index.md) |
-| `websearch_to_tsquery('english', q)` | [`websearch_to_tsquery(q)`](../../sql/functions/search/full-text.md#websearch_to_tsquery) |
-| `plainto_tsquery('english', q)` | [`plainto_tsquery(q)`](../../sql/functions/search/full-text.md#plainto_tsquery) |
-| `phraseto_tsquery('english', q)` | [`phraseto_tsquery(q)`](../../sql/functions/search/full-text.md#phraseto_tsquery) |
-| `to_tsquery('english', 'a & b')` | [`to_tsquery('a AND b')`](../../sql/functions/search/full-text.md#to_tsquery) |
-| `ts_rank`, `ts_rank_cd` | [`BM25`](../../sql/functions/search/scoring.md#bm25) |
-| `setweight` | A [boost](../../sql/functions/search/full-text.md#a--factor-boost) in the query |
-| `ts_headline` | [`ts_highlight`](../../sql/functions/search/highlighting.md#ts_highlight) |
-| `ts_stat` | [`ts_dict_agg`](../../sql/functions/search/term-dictionary.md#ts_dict_agg) and related functions |
-| `ts_debug`, `ts_lexize` | [`ts_lexize`](../../sql/functions/search/full-text.md#ts_lexize) with a dictionary and a text |
+| GIN or GiST index | [`CREATE INDEX ... USING inverted`](../../reference/sql/statements/create-index.md) |
+| Text search configuration | [Text search dictionary](../../reference/sql/statements/create-text-search-dictionary/index.md) |
+| `websearch_to_tsquery('english', q)` | [`websearch_to_tsquery(q)`](../../reference/sql/functions/search/full-text.md#websearch_to_tsquery) |
+| `plainto_tsquery('english', q)` | [`plainto_tsquery(q)`](../../reference/sql/functions/search/full-text.md#plainto_tsquery) |
+| `phraseto_tsquery('english', q)` | [`phraseto_tsquery(q)`](../../reference/sql/functions/search/full-text.md#phraseto_tsquery) |
+| `to_tsquery('english', 'a & b')` | [`to_tsquery('a AND b')`](../../reference/sql/functions/search/full-text.md#to_tsquery) |
+| `ts_rank`, `ts_rank_cd` | [`BM25`](../../reference/sql/functions/search/scoring.md#bm25) |
+| `setweight` | A [boost](../../reference/sql/functions/search/full-text.md#a--factor-boost) in the query |
+| `ts_headline` | [`ts_highlight`](../../reference/sql/functions/search/highlighting.md#ts_highlight) |
+| `ts_stat` | [`ts_dict_agg`](../../reference/sql/functions/search/term-dictionary.md#ts_dict_agg) and related functions |
+| `ts_debug`, `ts_lexize` | [`ts_lexize`](../../reference/sql/functions/search/full-text.md#ts_lexize) with a dictionary and a text |
 | `pg_trgm` extension | [An n-gram dictionary](#replace-pg_trgm) |
 
 ## Find the columns and indexes to move
@@ -61,7 +61,7 @@ The queries on this page use these five rows:
 Two other ways fit a PostgreSQL database that stays in use:
 
 - **Keep both tables in sync:** [subscribe to a publication](../../integrations/databases/postgresql.md#subscribe-to-a-postgresql-publication). Publish the text columns without the `tsvector` column: `CREATE PUBLICATION articles_pub FOR TABLE articles (id, title, body)`.
-- **Leave the rows in PostgreSQL:** [index a view over the attached table](../../sql/indexes/inverted/external-data.md#external-databases).
+- **Leave the rows in PostgreSQL:** [index a view over the attached table](../../search/files-and-data-lakes.md#external-databases).
 
 ## Recreate the `english` configuration
 
@@ -69,7 +69,7 @@ A dictionary turns a text into the words to index, as a text search configuratio
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/dictionary" />
 
-`WITH` lists what the index stores for ranking and phrases, see [feature flags](../../sql/indexes/inverted/text-analysis.md#token-positions-and-feature-flags). To see the words a dictionary produces, call `ts_lexize`:
+`WITH` lists what the index stores for ranking and phrases, see [feature flags](../../search/text-analysis.md#token-positions-and-feature-flags). To see the words a dictionary produces, call `ts_lexize`:
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/lexize" />
 
@@ -78,10 +78,10 @@ Other configurations map to these dictionaries:
 | PostgreSQL | SereneDB |
 |---|---|
 | `simple` | `split_text(case := 'lower')` |
-| Another language, such as `german` | The dictionary above with [`stem_words('de')`](../../sql/functions/search/tokenizers/stem_words.md) and that language's stop words |
-| A stop word file | [`remove_stopwords(stopwords_path := '...')`](../../sql/functions/search/tokenizers/remove_stopwords.md) |
-| `unaccent` | [`normalize_tokens('en', accent := false)`](../../sql/functions/search/tokenizers/normalize_tokens.md) |
-| A `synonym` dictionary | [`expand_solr_synonyms`](../../sql/functions/search/tokenizers/expand_solr_synonyms.md) |
+| Another language, such as `german` | The dictionary above with [`stem_words('de')`](../../reference/sql/functions/search/tokenizers/stem-words.md) and that language's stop words |
+| A stop word file | [`remove_stopwords(stopwords_path := '...')`](../../reference/sql/functions/search/tokenizers/remove-stopwords.md) |
+| `unaccent` | [`normalize_tokens('en', accent := false)`](../../reference/sql/functions/search/tokenizers/normalize-tokens.md) |
+| A `synonym` dictionary | [`expand_solr_synonyms`](../../reference/sql/functions/search/tokenizers/expand-solr-synonyms.md) |
 
 ## Create the inverted index
 
@@ -115,7 +115,7 @@ For text that users type, `plainto_tsquery` is the safer choice. `websearch_to_t
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/to_tsquery" />
 
-For a longer distance, such as `backup <2> night`, use [`##`](../../sql/functions/search/full-text.md#a--b-phrase) with the number of words in between: `search @@ ('backup' ## 1 ## 'night')`.
+For a longer distance, such as `backup <2> night`, use [`##`](../../reference/sql/functions/search/full-text.md#a--b-phrase) with the number of words in between: `search @@ ('backup' ## 1 ## 'night')`.
 
 ### Replace `setweight` with boosts
 
@@ -123,7 +123,7 @@ In PostgreSQL, `ts_rank` multiplies a match by the weight of its label: 1.0 for 
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/boost" />
 
-[Relevance Tuning](../../cookbook/search/boosting.md) has more examples.
+[Relevance Tuning](../../search/recipes/ranking/relevance-tuning.md) has more examples.
 
 ### Replace `ts_headline` with `ts_highlight`
 
@@ -145,11 +145,11 @@ An n-gram dictionary does the work of a trigram index. For `LIKE`, `ILIKE` and r
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/substring" />
 
-For `similarity()` and the `%` operator, use `generate_ngrams` with [`ts_ngram`](../../sql/functions/search/full-text.md#ts_ngram). Its second argument is the share of the searched text's n-grams that a value must contain:
+For `similarity()` and the `%` operator, use `generate_ngrams` with [`ts_ngram`](../../reference/sql/functions/search/full-text.md#ts_ngram). Its second argument is the share of the searched text's n-grams that a value must contain:
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/similarity" />
 
-`pg_trgm` computes similarity in another way, so choose the threshold again. [Fuzzy Search](../../cookbook/search/fuzzy-search.md) also covers typos in single words with `ts_levenshtein`.
+`pg_trgm` computes similarity in another way, so choose the threshold again. [Fuzzy Search](../../search/recipes/matching/fuzzy-search.md) also covers typos in single words with `ts_levenshtein`.
 
 A column can have several indexes. A query on the table uses the index created first, so name the index in `FROM` to choose another one.
 
@@ -166,11 +166,11 @@ Swap the two queries around `EXCEPT` to see the rows that only SereneDB finds.
 - **Order of the results:** BM25 gives a rare word more weight than a common one, and `ts_rank` doesn't. The same rows can come back in another order.
 - **Stop words in phrases:** a removed stop word leaves no gap in SereneDB. The phrase `"test the restore"` also finds the text `test restore`, which PostgreSQL doesn't return.
 - **Email addresses and URLs:** PostgreSQL keeps `bob@example.com` as one word. `split_text` splits it into `bob` and `example.com`, so a search for either part finds it too.
-- **Functions on `tsvector` and `tsquery` values:** `ts_rewrite`, `numnode`, `strip` and others don't exist. [Text Search](../../compatibility/core-sql-compatibility.md#text-search) in the compatibility tables lists them all.
+- **Functions on `tsvector` and `tsquery` values:** `ts_rewrite`, `numnode`, `strip` and others don't exist. [Text Search](../../reference/postgresql-compatibility/sql.md#text-search) in the compatibility tables lists them all.
 
 ## See also
 
-- [Full-Text Search](../../sql/indexes/inverted/full-text-search.md)
-- [Ranking](../../sql/indexes/inverted/ranking.md)
-- [One Search Box](../../cookbook/search/one-search-box.md)
+- [Full-Text Search](../../search/full-text-search.md)
+- [Ranking](../../search/relevance.md)
+- [One Search Box](../../search/recipes/matching/one-search-box.md)
 - [PostgreSQL integration](../../integrations/databases/postgresql.md)

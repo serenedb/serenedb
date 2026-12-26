@@ -140,10 +140,13 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
     mean += delta / static_cast<double>(i + 1);
     m2 += delta * (x - mean);
   }
+  if (lo > hi) {
+    lo = hi = 0.0;
+  }
   const double sd = d != 0 ? std::sqrt(m2 / d) : 0.0;
   const double grid = kOsqGrid[bits - 1];
-  double a = d != 0 ? std::clamp(mean - grid * sd, lo, hi) : 0.0;
-  double b = d != 0 ? std::clamp(mean + grid * sd, lo, hi) : 0.0;
+  double a = std::clamp(mean - grid * sd, lo, hi);
+  double b = std::clamp(mean + grid * sd, lo, hi);
   const double points = static_cast<double>(1U << bits);
   if (b > a && norm2 > 0.0) {
     double loss = OsqLoss(v, d, a, b, points, norm2);
@@ -226,22 +229,12 @@ IRS_FORCE_INLINE int32_t OsqNibbleDotOf(const uint8_t* code, uint32_t half,
 
 template<typename Dots>
 IRS_FORCE_INLINE int32_t OsqByteDotOf(const uint8_t* code, uint32_t d,
-                                      const int8_t* q, bool wide) noexcept {
+                                      const int8_t* q) noexcept {
   simd::I32x8 acc{};
   uint32_t i = 0;
-  if (wide) {
-    for (; i + 16 <= d; i += 16) {
-      acc = simd::DotI16<16>(
-        acc,
-        __builtin_convertvector(simd::Load<simd::U8x16>(code + i),
-                                simd::I16x16),
-        __builtin_convertvector(simd::Load<simd::I8x16>(q + i), simd::I16x16));
-    }
-  } else {
-    for (; i + 32 <= d; i += 32) {
-      acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
-        {}, simd::Load<simd::U8x32>(code + i), simd::Load<simd::I8x32>(q + i)));
-    }
+  for (; i + 32 <= d; i += 32) {
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      {}, simd::Load<simd::U8x32>(code + i), simd::Load<simd::I8x32>(q + i)));
   }
   int32_t sum = simd::ReduceAdd(acc);
   for (; i < d; ++i) {
@@ -258,9 +251,8 @@ IRS_TARGET_DOTPROD int32_t OsqNibbleDotDotprod(const uint8_t* code,
 }
 
 IRS_TARGET_DOTPROD int32_t OsqByteDotDotprod(const uint8_t* code, uint32_t d,
-                                             const int8_t* q,
-                                             bool wide) noexcept {
-  return OsqByteDotOf<simd::QuadDots>(code, d, q, wide);
+                                             const int8_t* q) noexcept {
+  return OsqByteDotOf<simd::QuadDots>(code, d, q);
 }
 #endif
 
@@ -276,12 +268,15 @@ int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
 
 int32_t OsqByteDot(const uint8_t* code, uint32_t d, const int8_t* q,
                    bool wide) noexcept {
+  if (wide) {
+    return ByteDot(code, q, d);
+  }
 #ifdef IRS_DOTPROD_DISPATCH
-  if (!wide && HasDotprod()) {
-    return OsqByteDotDotprod(code, d, q, wide);
+  if (HasDotprod()) {
+    return OsqByteDotDotprod(code, d, q);
   }
 #endif
-  return OsqByteDotOf<simd::Dots>(code, d, q, wide);
+  return OsqByteDotOf<simd::Dots>(code, d, q);
 }
 
 uint32_t OsqAndPopcount(const uint8_t* a, const uint8_t* b,
@@ -325,21 +320,12 @@ IRS_FORCE_INLINE int32_t OsqNibblePairOf(const uint8_t* a, const uint8_t* b,
 
 template<typename Dots>
 IRS_FORCE_INLINE int32_t OsqBytePairOf(const uint8_t* a, const uint8_t* b,
-                                       uint32_t d, bool wide) noexcept {
+                                       uint32_t d) noexcept {
   simd::I32x8 acc{};
   uint32_t i = 0;
-  if (wide) {
-    for (; i + 16 <= d; i += 16) {
-      acc = simd::DotI16<16>(
-        acc,
-        __builtin_convertvector(simd::Load<simd::U8x16>(a + i), simd::I16x16),
-        __builtin_convertvector(simd::Load<simd::U8x16>(b + i), simd::I16x16));
-    }
-  } else {
-    for (; i + 32 <= d; i += 32) {
-      acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
-        {}, simd::Load<simd::U8x32>(a + i), simd::Load<simd::I8x32>(b + i)));
-    }
+  for (; i + 32 <= d; i += 32) {
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      {}, simd::Load<simd::U8x32>(a + i), simd::Load<simd::I8x32>(b + i)));
   }
   int32_t sum = simd::ReduceAdd(acc);
   for (; i < d; ++i) {
@@ -356,9 +342,9 @@ IRS_TARGET_DOTPROD int32_t OsqNibblePairDotprod(const uint8_t* a,
 }
 
 IRS_TARGET_DOTPROD int32_t OsqBytePairDotprod(const uint8_t* a,
-                                              const uint8_t* b, uint32_t d,
-                                              bool wide) noexcept {
-  return OsqBytePairOf<simd::QuadDots>(a, b, d, wide);
+                                              const uint8_t* b,
+                                              uint32_t d) noexcept {
+  return OsqBytePairOf<simd::QuadDots>(a, b, d);
 }
 #endif
 
@@ -374,12 +360,15 @@ int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
 
 int32_t OsqBytePair(const uint8_t* a, const uint8_t* b, uint32_t d,
                     bool wide) noexcept {
+  if (wide) {
+    return ByteDot(a, b, d);
+  }
 #ifdef IRS_DOTPROD_DISPATCH
-  if (!wide && HasDotprod()) {
-    return OsqBytePairDotprod(a, b, d, wide);
+  if (HasDotprod()) {
+    return OsqBytePairDotprod(a, b, d);
   }
 #endif
-  return OsqBytePairOf<simd::Dots>(a, b, d, wide);
+  return OsqBytePairOf<simd::Dots>(a, b, d);
 }
 
 int32_t OsqPairDot(const OsqLayout& lay, const uint8_t* a,

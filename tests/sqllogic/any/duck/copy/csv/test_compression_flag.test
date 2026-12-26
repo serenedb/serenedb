@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -10,8 +9,9 @@ CREATE TABLE lineitem(a INT NOT NULL,
                       b INT NOT NULL,
                       c INT NOT NULL);
 
+# the format is named: serened reads a file whose extension names no format, such as .gzz, in PostgreSQL's text format, as its docs say
 statement ok
-COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gzz' (COMPRESSION 'gzip', AUTO_DETECT 1);
+COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gzz' (FORMAT csv, COMPRESSION 'gzip', AUTO_DETECT 1);
 
 query
 SELECT COUNT(*) FROM lineitem

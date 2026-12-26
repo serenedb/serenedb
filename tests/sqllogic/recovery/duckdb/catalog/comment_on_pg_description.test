@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -53,83 +52,92 @@ statement ok
 COMMENT ON MACRO test_function IS 'comment-8'
 
 # Confirm that pg_description matches
+# serened's pg_description.classoid is the system catalog that holds the object, as in PostgreSQL
 query
 SELECT ddb.comment, pg.description
 FROM sdb_tables AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.table_oid
+    ON pg.classoid='pg_class'::regclass AND pg.objoid=ddb.table_oid
 WHERE pg.objsubid=0 AND ddb.table_name='test'
 ----
 comment-1	comment-1
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_columns AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.table_oid
+    ON pg.classoid='pg_class'::regclass AND pg.objoid=ddb.table_oid
 WHERE pg.objsubid=1 AND ddb.table_name='test'
 ----
 comment-2	comment-2
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_columns AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.table_oid
+    ON pg.classoid='pg_class'::regclass AND pg.objoid=ddb.table_oid
 WHERE pg.objsubid=1 AND ddb.table_name='test_view'
 ----
 comment-2.5	comment-2.5
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_views AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.view_oid
+    ON pg.classoid='pg_class'::regclass AND pg.objoid=ddb.view_oid
 WHERE pg.objsubid=0 AND ddb.view_name='test_view'
 ----
 comment-3	comment-3
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_indexes AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.index_oid
+    ON pg.classoid='pg_class'::regclass AND pg.objoid=ddb.index_oid
 WHERE ddb.index_name='test_index'
 ----
 comment-4	comment-4
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_sequences() AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.sequence_oid
+    ON pg.classoid='pg_class'::regclass AND pg.objoid=ddb.sequence_oid
 WHERE ddb.sequence_name='seq'
 ----
 comment-5	comment-5
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_types() AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.type_oid
+    ON pg.classoid='pg_type'::regclass AND pg.objoid=ddb.type_oid
 WHERE ddb.type_name='test_type'
 ----
 comment-6	comment-6
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_functions() AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.function_oid
+    ON pg.classoid='pg_proc'::regclass AND pg.objoid=ddb.function_oid
 WHERE ddb.function_name='test_table_macro'
 ----
 comment-7	comment-7
 
+# as above
 query
 SELECT ddb.comment, pg.description
 FROM sdb_functions() AS ddb
 LEFT JOIN pg_description AS pg
-    ON pg.classoid=ddb.database_oid AND pg.objoid=ddb.function_oid
+    ON pg.classoid='pg_proc'::regclass AND pg.objoid=ddb.function_oid
 WHERE ddb.function_name='test_function'
 ----
 comment-8	comment-8

@@ -47,6 +47,7 @@ on:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
   SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
   SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
   SDB_PR: ${{ inputs.PR_NUMBER }}
@@ -57,13 +58,22 @@ jobs:
     name: test ${{ inputs.CONFIG }} ${{ matrix.shard }} (${{ inputs.LOCATION }})
     runs-on:
       - ${{ inputs.LOCATION }}
-      - test
+      - ${{ inputs.LOCATION == 'linux-amd64' && 'test-s3' || 'test' }}
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(inputs.SHARDS) }}
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
@@ -80,14 +90,26 @@ jobs:
         with:
           ref: ${{ inputs.PR_SHA || github.sha }}
           fetch-depth: 1
-          submodules: true
+          submodules: false
           clean: false
 
       - name: Clean the checkout
         run: |
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-          git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
+          git fetch -q --no-tags --no-recurse-submodules --depth=1000 origin main "$(git rev-parse HEAD)"
+
+      - name: Check out the submodules the suites read
+        env:
+          SUITE_ARGS: ${{ inputs.TEST_ARGS }} ${{ inputs.BIGLAKE_TEST_ARGS }}
+          ALL_SUITES: ${{ !contains(inputs.TEST_ARGS, '--suite ') }}
+        run: |
+          paths=()
+          [[ "$ALL_SUITES" == true || " $SUITE_ARGS " == *" --suite croaring "* ]] && paths+=(third_party/croaring)
+          [[ "$ALL_SUITES" == true || " $SUITE_ARGS " == *" --suite re2 "* ]] && paths+=(third_party/re2)
+          if ((${#paths[@]})); then
+            git submodule update --init --depth=1 -- "${paths[@]}"
+          fi
 
       - name: Run the shard
         env:
@@ -95,8 +117,6 @@ jobs:
           SPEC: ${{ fromJSON(inputs.RUNS)[matrix.shard].spec }}
           PLAN: ${{ fromJSON(inputs.RUNS)[matrix.shard].plan }}
           BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
           BIGLAKE_PROJECT: ${{ secrets.BIGLAKE_PROJECT }}
           BIGLAKE_CATALOG: ${{ secrets.BIGLAKE_CATALOG }}
           BIGLAKE_CLIENT_EMAIL: ${{ secrets.BIGLAKE_CLIENT_EMAIL }}
@@ -127,6 +147,7 @@ jobs:
             out/test-*/summary.txt
             out/test-*/meta.json
             out/test-*/pg-regress/
+            out/test-*/es-regress/
           if-no-files-found: ignore
           retention-days: 14
 

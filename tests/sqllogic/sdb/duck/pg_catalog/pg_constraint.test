@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3034
 show-column-names false
 control comparemode duckdb
 
@@ -20,9 +19,10 @@ insert into a (id) values (0);
 statement ok
 insert into b (id, foreign_a) VALUES (0, 0);
 
+# serened lists PostgreSQL 18's columns and constraint names, NOT NULL constraints too; the index and table OIDs change from run to run
 query rowsort
 SELECT * EXCLUDE (OID, CONRELID, connamespace) FROM pg_catalog.pg_constraint
 ----
-FOREIGN KEY (foreign_a) REFERENCES a(id)	f	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL
-NOT NULL									x	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
-PRIMARY KEY(id)								p	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
+a_id_not_null	n	f	f	t	t	0	0	0	0	 	 	 	t	0	f	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+a_pkey	p	f	f	t	t	0	<slt:ignore>	0	0	 	 	 	t	0	t	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+b_foreign_a_fkey	f	f	f	t	t	0	<slt:ignore>	0	<slt:ignore>	a	a	s	t	0	t	f	{2}	{1}	{96}	{96}	{96}	NULL	NULL	NULL

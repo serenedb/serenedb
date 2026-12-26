@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: A string without a fractional second casts to the nanosecond timestamp types with zero nanoseconds
@@ -9,7 +8,8 @@ SELECT epoch_ns('1992-01-01'::TIMESTAMP_NS), epoch_ns('1992-01-01 12:34:56'::TIM
 ----
 694224000000000000	694269296000000000	694269296500000000
 
+# read as text: over the extended protocol the runner reads a TIME_NS in microseconds
 query
-SELECT '12:34:56'::TIME_NS, '12:34:56.000000001'::TIME_NS
+SELECT '12:34:56'::TIME_NS::VARCHAR, '12:34:56.000000001'::TIME_NS::VARCHAR
 ----
 12:34:56	12:34:56.000000001

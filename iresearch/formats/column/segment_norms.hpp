@@ -41,7 +41,7 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
 class SegmentNorms final {
  public:
   SegmentNorms() = default;
-  SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+  SegmentNorms(std::shared_ptr<duckdb::InputFile> file,
                std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
@@ -55,7 +55,7 @@ class SegmentNorms final {
     Lazy<NormColumnReader> reader;
   };
 
-  duckdb::shared_ptr<duckdb::InputFile> _file;
+  std::shared_ptr<duckdb::InputFile> _file;
   containers::FlatHashMap<field_id, std::unique_ptr<LazyColumn>> _columns;
 };
 

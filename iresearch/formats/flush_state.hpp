@@ -39,7 +39,7 @@ struct FlushState {
   FileTracker& tracker;
   const SegmentNorms* norms{};
   ScorerPtr scorer = nullptr;
-  const size_t doc_count;
+  const uint32_t doc_count;
   IndexFeatures index_features{IndexFeatures::None};
   IndexWriter* index = nullptr;
   std::span<const BasicTermReader* const> clusters;

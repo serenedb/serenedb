@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3018
 show-column-names false
 control comparemode duckdb
 
@@ -113,8 +112,10 @@ statement error
 SELECT 'a\xZZ'::BLOB
 
 
+# serened's binary format sends microseconds, so a cast to VARCHAR shows all nine digits on both protocols:
+# https://github.com/serenedb/serenedb/issues/3289
 query
-SELECT '10:11:12.123456789'::TIME_NS, '2024-02-29 23:59:59.987654321'::TIMESTAMP_NS, '2024-02-29 23:59:59.987'::TIMESTAMP_MS
+SELECT '10:11:12.123456789'::TIME_NS::VARCHAR, '2024-02-29 23:59:59.987654321'::TIMESTAMP_NS::VARCHAR, '2024-02-29 23:59:59.987'::TIMESTAMP_MS
 ----
 10:11:12.123456789	2024-02-29 23:59:59.987654321	2024-02-29 23:59:59.987
 

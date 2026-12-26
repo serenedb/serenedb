@@ -38,7 +38,9 @@ using Handles = detail::PhraseHandles;
 
 bool HandlesOf(const TermReader* field, Handles& out);
 
-Root::ptr MakePosting(const PostingMeta& meta, const Handles& handles);
+Root::ptr MakePosting(const PostingMeta& meta,
+                      const PostingPositions& positions,
+                      const Handles& handles);
 
 Root::ptr Make(const FixedPhraseQuery& query);
 Root::ptr Make(const VariadicPhraseQuery& query);

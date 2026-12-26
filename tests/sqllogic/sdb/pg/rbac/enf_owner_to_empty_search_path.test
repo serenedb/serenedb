@@ -136,7 +136,7 @@ RESET search_path;
 statement error
 SELECT id FROM repro_owner_ie_secret;
 ----
-db error: ERROR: Table with name repro_owner_ie_secret does not exist!<slt:ignore>
+db error: ERROR: relation "repro_owner_ie_secret" does not exist<slt:ignore>
 
 
 statement ok
@@ -146,7 +146,7 @@ SET search_path = '';
 statement error
 DROP TABLE repro_owner_ie_secret;
 ----
-db error: ERROR: Table with name repro_owner_ie_secret does not exist!<slt:ignore>
+db error: ERROR: table "repro_owner_ie_secret" does not exist
 
 
 statement ok

@@ -44,10 +44,6 @@ CREATE TRIGGER trgrc_upd AFTER UPDATE ON trgrc_t FOR EACH STATEMENT
   INSERT INTO trgrc_audit VALUES ('update');
 
 
-statement ok
-DROP SECRET trgrc_${__DATABASE__};
-
-
 query
 SELECT trigger_name FROM sdb_triggers() WHERE database_name = current_database() ORDER BY 1;
 ----
@@ -57,6 +53,10 @@ trgrc_upd
 
 statement ok
 DETACH DATABASE trgrc_${__DATABASE__};
+
+
+statement ok
+DROP SECRET trgrc_${__DATABASE__};
 
 
 statement ok

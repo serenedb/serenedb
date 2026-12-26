@@ -1,5 +1,25 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 # description: Test update behavior with multiple updaters
+
+# each connection runs at READ COMMITTED, PostgreSQL's default: serened's default isolation is REPEATABLE READ
+connection con1
+statement ok
+SET default_transaction_isolation = 'read committed'
+
+connection con2
+statement ok
+SET default_transaction_isolation = 'read committed'
+
+connection con3
+statement ok
+SET default_transaction_isolation = 'read committed'
+
+connection con4
+statement ok
+SET default_transaction_isolation = 'read committed'
+
+connection updater
+statement ok
+SET default_transaction_isolation = 'read committed'
 
 # this test contains four query connections (con1, con2, con3, con4)
 # and one updating connection (updater)

@@ -36,7 +36,9 @@
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/document_mask.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
@@ -51,6 +53,7 @@ struct SegmentWriterOptions {
   ScorerPtr scorer;
   const IndexFieldOptions* field_options = nullptr;
   const Workers* workers = nullptr;
+  const std::vector<SortKey>* sort = nullptr;
 };
 
 struct SegmentLimits {
@@ -65,11 +68,12 @@ struct WrittenSegment {
 
   std::shared_ptr<const Segment> segment;
   std::shared_ptr<const DocumentMask> deleted;
+  std::vector<doc_id_t> fed_docs;
 };
 
 void SyncSegments(std::span<const WrittenSegment> segments);
 
-WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
+WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, uint32_t docs,
                          std::shared_ptr<SegmentReader>&& reader,
                          SegmentNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted);
@@ -121,9 +125,9 @@ class SegmentWriter {
   void Start(uint64_t id);
   void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
-  doc_id_t Docs() const noexcept { return _docs; }
+  uint32_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
-    return limits.memory <= MemoryActive() || limits.docs < _docs + batch;
+    return limits.memory <= MemoryActive() || limits.docs - _docs < batch;
   }
 
   template<typename Func>
@@ -221,13 +225,14 @@ class SegmentWriter {
   doc_id_t Begin(doc_id_t size);
   void Finish() noexcept;
   void Rollback() noexcept;
-  doc_id_t LastDoc() const noexcept { return doc_limits::min() + _docs - 1; }
+  doc_id_t LastDoc() const noexcept { return _docs - 1; }
   bool KeepsColumns() const noexcept {
     return _kept.from && _kept.part == SegmentPart::Columns;
   }
   bool KeepsIndex() const noexcept {
     return _kept.from && _kept.part == SegmentPart::Index;
   }
+  bool Sorts() const noexcept { return _options.sort && !_kept.from; }
 
   FieldInverter* Field(field_id id, DictRef dict,
                        IndexFeatures index_features) {
@@ -279,8 +284,9 @@ class SegmentWriter {
   }
 
   void CopyColumns();
+  void SetDeferral() noexcept;
   void ResetState() noexcept;
-  std::shared_ptr<const DocumentMask> TakeRemoved();
+  std::shared_ptr<const DocumentMask> TakeRemoved(const DocOrder& order);
 
   std::shared_ptr<const SegmentDirectory> _directory;
   SegmentWriterOptions _options;
@@ -298,7 +304,7 @@ class SegmentWriter {
   std::string _error;
   uint64_t _id = 0;
   doc_id_t _docs = 0;
-  doc_id_t _batch_first = doc_limits::eof();
+  doc_id_t _batch_first = doc_limits::kEOF;
   bool _valid = true;
   bool _deferred = false;
 };

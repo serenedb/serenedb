@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test Python-style macro parameters
@@ -75,6 +74,10 @@ select m('c', b := 'd')
 cd
 
 # replicate tests above but with a table macro
+# serened, as PostgreSQL, refuses a table macro with the name and parameters of a scalar macro: drop the scalar macro first
+statement ok
+drop macro m
+
 statement ok
 create or replace macro m(a := 'a', b := 'b') as table (select a || b)
 

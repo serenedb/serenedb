@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -14,8 +13,9 @@ select typeof(340282366920938463463374607431768211455)
 ----
 UHUGEINT
 
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
-select 340282366920938463463374607431768211456
+select 340282366920938463463374607431768211456::TEXT
 ----
 340282366920938463463374607431768211456
 

@@ -1,67 +1,51 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/pragma_function.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <string>
+#include <utility>
+
 #include "iresearch/function/function.hpp"
-#include "iresearch/parser/parsed_data/pragma_info.hpp"
-#include "iresearch/common/unordered_map.hpp"
 
 namespace duckdb {
-class ClientContext;
 
-//! Return a substitute query to execute instead of this pragma statement
-typedef string (*pragma_query_t)(ClientContext &context, const FunctionParameters &parameters);
-//! Execute the main pragma function
-typedef void (*pragma_function_t)(ClientContext &context, const FunctionParameters &parameters);
+using pragma_query_t = std::string (*)(ClientContext& context,
+                                       const FunctionParameters& parameters);
+using pragma_function_t = void (*)(ClientContext& context,
+                                   const FunctionParameters& parameters);
 
-//! Pragma functions are invoked by calling PRAGMA x
-//! Pragma functions come in three types:
-//! * Call: function call, e.g. PRAGMA table_info('tbl')
-//!   -> call statements can take multiple parameters
-//! * Statement: statement without parameters, e.g. PRAGMA show_tables
-//!   -> this is similar to a call pragma but without parameters
-//! Pragma functions can either return a new query to execute (pragma_query_t)
-//! or they can
-class PragmaFunction : public SimpleFunction { // NOLINT: work-around bug in clang-tidy
-public:
-	DUCKDB_API static PragmaFunction PragmaCall(const Identifier &name, pragma_function_t function,
-	                                            vector<LogicalType> arguments,
-	                                            LogicalType varargs = LogicalType::INVALID);
-	//! Overloads taking a braced list, so that "{}" does not also match FunctionSignature
-	static PragmaFunction PragmaCall(const Identifier &name, pragma_function_t function,
-	                                 std::initializer_list<LogicalType> arguments,
-	                                 LogicalType varargs = LogicalType::INVALID) {
-		return PragmaCall(name, function, vector<LogicalType>(arguments), std::move(varargs));
-	}
-	//! The same, declaring the parameters in full - so that they carry their own names and defaults instead of the
-	//! synthetic "colN" the type-only overloads give them
-	DUCKDB_API static PragmaFunction PragmaCall(const Identifier &name, pragma_query_t query,
-	                                            FunctionSignature signature);
-	DUCKDB_API static PragmaFunction PragmaCall(const Identifier &name, pragma_function_t function,
-	                                            FunctionSignature signature);
-	// Statement
-	DUCKDB_API static PragmaFunction PragmaStatement(const Identifier &name, pragma_query_t query);
-	DUCKDB_API static PragmaFunction PragmaStatement(const Identifier &name, pragma_function_t function);
+class PragmaFunction : public SimpleFunction {
+ public:
+  PragmaFunction(Identifier name, pragma_query_t query,
+                 FunctionSignature signature = {})
+    : SimpleFunction{std::move(name), std::move(signature)}, query{query} {}
+  PragmaFunction(Identifier name, pragma_function_t function,
+                 FunctionSignature signature = {})
+    : SimpleFunction{std::move(name), std::move(signature)},
+      function{function} {}
 
-	DUCKDB_API string ToString() const;
+  std::string ToString() const;
 
-public:
-	PragmaType type;
-
-	pragma_query_t query;
-	pragma_function_t function;
-
-private:
-	PragmaFunction(Identifier name, PragmaType pragma_type, pragma_query_t query, pragma_function_t function,
-	               vector<LogicalType> arguments, LogicalType varargs);
-	PragmaFunction(Identifier name, PragmaType pragma_type, pragma_query_t query, pragma_function_t function,
-	               FunctionSignature signature);
+  pragma_query_t query = nullptr;
+  pragma_function_t function = nullptr;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

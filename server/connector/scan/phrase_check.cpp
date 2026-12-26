@@ -29,7 +29,7 @@
 #include <memory>
 #include <utility>
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -64,8 +64,8 @@ struct PhraseCheckState final : duckdb::FunctionLocalState {
 
 void CheckPhrase(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                  duckdb::Vector& result) {
-  auto& check = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                  ->Cast<PhraseCheckState>()
+  auto& check = irs::utils::downCast<PhraseCheckState>(
+                  *duckdb::ExecuteFunctionState::GetFunctionState(state))
                   .check;
   check.Bind(args.data[0], args.size());
   auto* out = duckdb::FlatVector::GetDataMutable<bool>(result);
@@ -83,7 +83,7 @@ DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
     std::make_shared<const PhraseCheckData>(std::move(source), reader);
   const auto& phrase = PhraseOf(*data->source);
   return Split(phrase, column, type, "sdb_phrase_check", CheckPhrase,
-               duckdb::make_uniq<PhraseCheckBind>(std::move(data)),
+               std::make_unique<PhraseCheckBind>(std::move(data)),
                InitCheck<PhraseCheckState, PhraseCheckData>);
 }
 

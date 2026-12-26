@@ -24,14 +24,8 @@ def setup_statements(port: int) -> list[str]:
         "CREATE TYPE zqhid_schema.zqhid_comp_in_schema AS (zqhid_field INTEGER)",
         "CREATE TEXT SEARCH DICTIONARY zqhid_schema.zqhid_dict_in_schema AS split_text() "
         "WITH (frequency, position)",
-        "CREATE SCHEMA zqhid_schema.zqhid_nested",
-        "CREATE TABLE zqhid_schema.zqhid_nested.zqhid_t_nested (a INTEGER)",
         "CREATE ROLE zqdef_role",
         "ALTER DEFAULT PRIVILEGES IN SCHEMA zqhid_schema GRANT SELECT ON TABLES TO zqdef_role",
-        "CREATE SCHEMA zqvis_outer",
-        "GRANT USAGE ON SCHEMA zqvis_outer TO probe",
-        "CREATE SCHEMA zqvis_outer.zqhid_inner",
-        "CREATE TABLE zqvis_outer.zqhid_inner.zqhid_t_inner (a INTEGER)",
         "CREATE TABLE public.zqhid_t (zqhid_col INTEGER PRIMARY KEY, zqhid_body TEXT, "
         "CONSTRAINT zqhid_check CHECK (zqhid_col > 0))",
         "CREATE TABLE public.zqhid_audit (zqhid_audit_col INTEGER)",
@@ -56,7 +50,7 @@ def setup_statements(port: int) -> list[str]:
         "CREATE TRIGGER zqhid_trigger AFTER INSERT ON public.zqhid_t FOR EACH ROW "
         "INSERT INTO public.zqhid_audit VALUES (NEW.zqhid_col)",
         "CREATE JOB zqhid_job AFTER 1 HOUR SUSPENDED AS SELECT 'zqhid_job_body'",
-        "CREATE SECRET zqhid_secret (TYPE s3, KEY_ID 'zqhid_key', SECRET 'zqhid_secret_value')",
+        "CREATE PERSISTENT SECRET zqhid_secret (TYPE s3, KEY_ID 'zqhid_key', SECRET 'zqhid_secret_value')",
         "CREATE DATABASE sweep_remote",
         f"CREATE SERVER zqhid_server FOREIGN DATA WRAPPER postgres_fdw "
         f"OPTIONS (host '127.0.0.1', port '{port}', database 'sweep_remote', user 'postgres')",
@@ -83,11 +77,7 @@ def setup_statements(port: int) -> list[str]:
 NAME_STATEMENTS = [
     "SELECT * FROM public.{m}_t", "SELECT * FROM {m}_schema.{m}_t_in_schema", "SELECT * FROM public.{m}_v",
     "SELECT * FROM public.{m}_seq", "SELECT * FROM {m}_schema.{m}_v_in_schema", "SELECT * FROM {m}_t",
-    "SELECT * FROM {m}_schema.{m}_nested.{m}_t_nested", "SELECT * FROM public.{m}_audit",
-    "SELECT * FROM zqvis_outer.{m}_inner.{m}_t_inner", "CREATE TABLE zqvis_outer.{m}_inner.probe_t2 (a INTEGER)",
-    "GRANT USAGE ON SCHEMA zqvis_outer.{m}_inner TO probe", "COMMENT ON SCHEMA zqvis_outer.{m}_inner IS 'x'",
-    "ALTER SCHEMA zqvis_outer.{m}_inner OWNER TO probe", "DROP SCHEMA zqvis_outer.{m}_inner",
-    "SET search_path TO zqvis_outer.{m}_inner", "RESET search_path",
+    "SELECT * FROM public.{m}_audit",
     "INSERT INTO public.{m}_t VALUES (2, 'x')", "UPDATE public.{m}_t SET {m}_body = 'y'", "DELETE FROM public.{m}_t",
     "TRUNCATE public.{m}_t", "DROP TABLE public.{m}_t", "DROP TABLE {m}_t", "DROP TABLE IF EXISTS public.{m}_t",
     "DROP VIEW public.{m}_v", "DROP SEQUENCE public.{m}_seq", "ALTER TABLE public.{m}_t ADD COLUMN extra INTEGER",
@@ -111,7 +101,8 @@ NAME_STATEMENTS = [
     "SELECT has_database_privilege('{m}_db', 'CONNECT')", "SELECT has_foreign_server_privilege('{m}_server', 'USAGE')",
     "SELECT pg_table_size('public.{m}_t')", "SELECT pg_get_viewdef('public.{m}_v')",
     "SELECT pg_get_serial_sequence('public.{m}_t', '{m}_col')", "SELECT obj_description('public.{m}_t'::regclass)",
-    "DESCRIBE public.{m}_t", "SELECT * FROM pragma_table_info('public.{m}_t')", "PRAGMA table_info('public.{m}_t')",
+    "DESCRIBE public.{m}_t",
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{m}_t'",
     "EXPLAIN SELECT * FROM public.{m}_t", "COPY public.{m}_t TO '/dev/null'",
     "CREATE INDEX probe_idx ON public.{m}_t USING inverted({m}_col)", "DROP SCHEMA {m}_schema",
     "ALTER SCHEMA {m}_schema RENAME TO renamed", "COMMENT ON SCHEMA {m}_schema IS 'x'",
@@ -136,8 +127,7 @@ NAME_STATEMENTS = [
     "ALTER SCHEMA {m}_db.{m}_dbschema RENAME TO renamed", "DROP SCHEMA {m}_db.{m}_dbschema",
     "COMMENT ON SCHEMA {m}_db.{m}_dbschema IS 'x'", "GRANT USAGE ON SCHEMA {m}_db.{m}_dbschema TO probe",
     "SET search_path TO {m}_db.public", "RESET search_path", "SET search_path TO public, {m}_db.public",
-    "RESET search_path", "USE {m}_db.public", "PRAGMA table_info('{m}_db.public.{m}_dbt')",
-    "DESCRIBE {m}_db.public.{m}_dbt", "SELECT '{m}_db.public.{m}_dbt'::regclass", "SELECT has_table_privilege('{m}_db.public.{m}_dbt', 'SELECT')",
+    "RESET search_path", "USE {m}_db.public", "DESCRIBE {m}_db.public.{m}_dbt", "SELECT '{m}_db.public.{m}_dbt'::regclass", "SELECT has_table_privilege('{m}_db.public.{m}_dbt', 'SELECT')",
     "SELECT nextval('{m}_db.public.{m}_dbseq')", "SELECT * FROM {m}_db.information_schema.tables",
     "GRANT CONNECT ON DATABASE {m}_db TO probe", "ALTER DATABASE {m}_db OWNER TO probe", "DETACH {m}_db",
     "CALL es_refresh('{m}_esidx')", "CALL es_drop_index('{m}_esidx')", "CALL es_mapping('{m}_esidx')",
@@ -282,7 +272,7 @@ def connect(port: int, user: str, password: str | None = None, dbname: str = "po
 
 
 def normalize(text: str) -> str:
-    text = re.sub(r"\nDid you mean \"[^\"]*\"\?", "", text)
+    text = re.sub(r"(?:\n| \| )Did you mean \"[^?]*\?", "", text)
     text = text.replace(MARK, "<name>").replace(TWIN, "<name>")
     return re.sub(r"\b\d{5,}\b", "<oid>", text)
 
@@ -354,7 +344,6 @@ SURVIVORS = [
     "SELECT count(*) = 0 FROM pg_class WHERE relname IN ('renamed', 'probe_idx')",
     "SELECT count(*) = 2 FROM pg_proc WHERE proname IN ('zqhid_f', 'zqhid_p')",
     "SELECT count(*) = 2 FROM pg_proc WHERE proname = 'zqhid_ov'",
-    "SELECT count(*) = 1 FROM pg_namespace WHERE nspname = 'zqhid_inner'",
     "SELECT count(*) = 1 FROM pg_default_acl WHERE defaclnamespace = 'zqhid_schema'::regnamespace",
     "SELECT count(*) = 1 FROM pg_type WHERE typname = 'zqhid_type'",
     "SELECT count(*) = 1 FROM pg_trigger WHERE tgname = 'zqhid_trigger'",

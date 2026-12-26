@@ -1,0 +1,208 @@
+control substitution on
+
+loop i 100 400
+
+statement ok
+COPY (SELECT CASE WHEN ${i} = 105 THEN 'needle' ELSE 'file' END || ' ${i} ' || repeat('x', ${i})) TO '${__TEST_DIR__}/rts_${i}.txt' (FORMAT csv, HEADER false);
+
+endloop
+
+statement ok
+SET threads = 4;
+
+query
+EXPLAIN (FORMAT compact) SELECT content FROM read_text('${__TEST_DIR__}/rts_*.txt') WHERE filename LIKE '%_12_.txt' AND size < 136;
+----
+QUERY PLAN
+PROJECTION (est=60) Projections: content
+  READ_TEXT (est=60) Function: READ_TEXT; Projections: filename, size, content; Column Filter: (filename ~~ '%_12_.txt'), (size < 136)
+
+query
+SELECT parse_filename(filename) AS file, size, length(content) AS length
+FROM read_text('${__TEST_DIR__}/rts_*.txt') WHERE filename LIKE '%/rts_12_.txt' AND size < 136 ORDER BY filename;
+----
+file	size	length
+rts_120.txt	130	130
+rts_121.txt	131	131
+rts_122.txt	132	132
+rts_123.txt	133	133
+rts_124.txt	134	134
+rts_125.txt	135	135
+
+query
+SELECT parse_filename(filename) AS file FROM read_text('${__TEST_DIR__}/rts_*.txt')
+WHERE filename LIKE '%/rts_10_.txt' AND content LIKE 'needle%';
+----
+file
+rts_105.txt
+
+query
+SELECT count(*) AS n FROM read_text('${__TEST_DIR__}/rts_*.txt') WHERE last_modified > now() - INTERVAL 1 DAY AND content IS NOT NULL;
+----
+n
+300
+
+query
+EXPLAIN (FORMAT compact) SELECT filename, content FROM read_text('${__TEST_DIR__}/rts_*.txt') ORDER BY size DESC LIMIT 2;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=2) Key: file_index, file_row_number
+  TOP_N (est=2) Top: 2; Order By: #0 DESC
+    READ_TEXT (est=300) Function: READ_TEXT; Projections: size; Column Filter: optional: Dynamic Filter (size > ?)
+  READ_TEXT (est=2) Function: READ_TEXT; Projections: filename, content
+
+query
+SELECT parse_filename(filename) AS file, size, content[:8] AS head
+FROM read_text('${__TEST_DIR__}/rts_*.txt') ORDER BY size DESC LIMIT 2;
+----
+file	size	head
+rts_399.txt	409	file 399
+rts_398.txt	408	file 398
+
+query
+SELECT parse_filename(filename) AS file, octet_length(content) = size AS whole
+FROM read_blob('${__TEST_DIR__}/rts_*.txt') ORDER BY size LIMIT 2 OFFSET 1;
+----
+file	whole
+rts_101.txt	t
+rts_102.txt	t
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN ANALYZE SELECT filename, content FROM read_text('${__TEST_DIR__}/rts_*.txt') LIMIT 7;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Total Files Read: 7 .*
+
+statement ok
+RESET explain_output_format;
+
+query
+SELECT count(*) AS n, count(DISTINCT filename) AS files FROM (SELECT filename, content FROM read_text('${__TEST_DIR__}/rts_*.txt') LIMIT 7);
+----
+n	files
+7	7
+
+query
+SELECT count(*) AS n FROM (SELECT filename FROM read_text('${__TEST_DIR__}/rts_*.txt') LIMIT 500);
+----
+n
+300
+
+query
+SELECT content[:10] AS head FROM read_text('${__TEST_DIR__}/rts_*.txt') WHERE content LIKE 'needle%' LIMIT 1;
+----
+head
+needle 105
+
+query
+SELECT filename IS NOT NULL AS named, content[:10] AS head, size, file_row_number FROM read_single_text_file('${__TEST_DIR__}/rts_105.txt');
+----
+named	head	size	file_row_number
+t	needle 105	117	0
+
+query
+SELECT content[:6] = 'needle'::BLOB AS same FROM read_single_blob_file('${__TEST_DIR__}/rts_105.txt') WHERE size > 0;
+----
+same
+t
+
+statement error
+SELECT * FROM read_single_text_file('${__TEST_DIR__}/rts_missing.txt');
+----
+db error: ERROR: Cannot open file "<slt:ignore>/rts_missing.txt": No such file or directory
+
+
+foreach function read_single_text_file read_single_blob_file
+
+
+foreach projection count(*) filename size last_modified file_row_number
+
+
+statement error
+SELECT ${projection} FROM ${function}('${__TEST_DIR__}/rts_missing.txt');
+----
+db error: ERROR: Cannot open file "<slt:ignore>/rts_missing.txt": No such file or directory
+
+
+endloop
+
+
+endloop
+
+
+query
+SELECT count(*) AS n, min(size) AS size, min(last_modified) > '2020-01-01' AS modified FROM read_single_text_file('${__TEST_DIR__}/rts_105.txt');
+----
+n	size	modified
+1	117	t
+
+
+foreach function read_single_text_file read_single_blob_file read_single_avro_file read_single_arrow_file read_single_markdown_file read_single_csv_file read_single_json_file read_single_parquet_file
+
+statement error requires a non-NULL file name
+SELECT * FROM ${function}(NULL);
+
+endloop
+
+
+query
+SELECT count(*) AS n FROM read_text('${__TEST_DIR__}/rts_none_*.txt');
+----
+n
+0
+
+query
+SELECT count(*) AS n, count(DISTINCT filename) AS files, sum(size) AS bytes, sum(length(content)) AS chars
+FROM read_text('${__TEST_DIR__}/rts_*.txt');
+----
+n	files	bytes	chars
+300	300	77852	77852
+
+query
+SELECT file_index, parse_filename(filename) AS file, content[:8] AS head
+FROM read_text('${__TEST_DIR__}/rts_*.txt') WHERE file_index IN (3, 250) ORDER BY file_index;
+----
+file_index	file	head
+3	rts_103.txt	file 103
+250	rts_350.txt	file 350
+
+query
+SELECT file_row_number, parse_filename(filename) AS file FROM read_text('${__TEST_DIR__}/rts_*.txt') ORDER BY filename DESC LIMIT 1;
+----
+file_row_number	file
+0	rts_399.txt
+
+query
+SELECT count(*) AS n FROM read_blob('${__TEST_DIR__}/rts_*.txt') WHERE octet_length(content) <> size;
+----
+n
+0
+
+query
+SELECT count(*) AS n, count(DISTINCT a.filename) AS files
+FROM read_text('${__TEST_DIR__}/rts_*.txt') a JOIN read_text('${__TEST_DIR__}/rts_*.txt') b ON a.content = b.content;
+----
+n	files
+300	300
+
+statement ok
+CREATE VIEW rts_texts AS SELECT filename, content FROM read_text('${__TEST_DIR__}/rts_*.txt');
+
+query
+SELECT parse_filename(filename) AS file FROM rts_texts WHERE content LIKE 'file 20_ %' ORDER BY filename LIMIT 3;
+----
+file
+rts_200.txt
+rts_201.txt
+rts_202.txt
+
+statement ok
+DROP VIEW rts_texts;
+
+statement error
+SELECT * FROM read_text('${__TEST_DIR__}/rts_*.txt', hive_partitioning => true);
+----
+db error: ERROR: Invalid named parameter "hive_partitioning" for function read_text

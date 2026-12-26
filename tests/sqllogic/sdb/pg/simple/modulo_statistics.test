@@ -1,0 +1,207 @@
+statement ok
+CREATE TABLE modulo_statistics (id INTEGER, i8 TINYINT, i16 SMALLINT, i32 INTEGER, i64 BIGINT, h HUGEINT,
+                                u8 UTINYINT, u16 USMALLINT, u32 UINTEGER, u64 UBIGINT, uh UHUGEINT,
+                                p INTEGER, n INTEGER, z INTEGER);
+
+statement ok
+INSERT INTO modulo_statistics VALUES
+  (1, 100, 30000, 2000000000, 9000000000000000000, 100000000000000000000000000000000000000,
+   200, 60000, 4000000000, 18000000000000000000, 300000000000000000000000000000000000000, 3, -3, 1),
+  (2, -100, -30000, -2000000000, -9000000000000000000, -100000000000000000000000000000000000000,
+   13, 13, 13, 13, 13, 9, -9, 0),
+  (3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, -5, 2),
+  (4, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 7, -7, 3),
+  (5, -128, -32768, -2147483648, -9223372036854775807 - 1, -170141183460469231731687303715884105727 - 1,
+   255, 65535, 4294967295, 18446744073709551615, 340282366920938463463374607431768211455, 4, -1, 4);
+
+query
+SELECT id, i8 % 7::TINYINT AS i8, i16 % 7::SMALLINT AS i16, i32 % 7::INTEGER AS i32,
+       i64 % 7::BIGINT AS i64, h % 7::HUGEINT AS h
+FROM modulo_statistics ORDER BY id;
+----
+id	i8	i16	i32	i64	h
+1	2	5	5	2	2
+2	-2	-5	-5	-2	-2
+3	0	0	0	0	0
+4	NULL	NULL	NULL	NULL	NULL
+5	-2	-1	-2	-1	-2
+
+query
+SELECT id, u8 % 7::UTINYINT AS u8, u16 % 7::USMALLINT AS u16, u32 % 7::UINTEGER AS u32,
+       u64 % 7::UBIGINT AS u64, uh % 7::UHUGEINT AS uh
+FROM modulo_statistics ORDER BY id;
+----
+id	u8	u16	u32	u64	uh
+1	4	3	3	4	6
+2	6	6	6	6	6
+3	0	0	0	0	0
+4	NULL	NULL	NULL	NULL	NULL
+5	3	1	3	1	3
+
+query
+SELECT id, i8 % (-7)::TINYINT AS i8, i16 % (-7)::SMALLINT AS i16, i32 % (-7)::INTEGER AS i32,
+       i64 % (-7)::BIGINT AS i64, h % (-7)::HUGEINT AS h
+FROM modulo_statistics ORDER BY id;
+----
+id	i8	i16	i32	i64	h
+1	2	5	5	2	2
+2	-2	-5	-5	-2	-2
+3	0	0	0	0	0
+4	NULL	NULL	NULL	NULL	NULL
+5	-2	-1	-2	-1	-2
+
+query
+SELECT id, i8 % (-1)::TINYINT AS i8, i16 % (-1)::SMALLINT AS i16, i32 % (-1)::INTEGER AS i32,
+       i64 % (-1)::BIGINT AS i64, h % (-1)::HUGEINT AS h
+FROM modulo_statistics ORDER BY id;
+----
+id	i8	i16	i32	i64	h
+1	0	0	0	0	0
+2	0	0	0	0	0
+3	0	0	0	0	0
+4	NULL	NULL	NULL	NULL	NULL
+5	0	0	0	0	0
+
+query
+SELECT id, i32 % p AS by_positive, i32 % n AS by_negative, p % (-1) AS positive_by_minus_one, n % 4 AS negative,
+       p % 100 AS small, i64 % (p + 1) AS by_expression
+FROM modulo_statistics ORDER BY id;
+----
+id	by_positive	by_negative	positive_by_minus_one	negative	small	by_expression
+1	2	2	0	-3	3	0
+2	-2	-2	0	-1	9	0
+3	0	0	0	-1	5	0
+4	NULL	NULL	0	-3	7	NULL
+5	0	0	0	-1	4	-3
+
+query
+SELECT id, i32 % z AS by_nonzero FROM modulo_statistics WHERE z <> 0 ORDER BY id;
+----
+id	by_nonzero
+1	0
+3	0
+4	NULL
+5	0
+
+query
+SELECT stats(i32 % 7) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":6,"min":-6}
+
+query
+SELECT stats(i32 % (-7)) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":6,"min":-6}
+
+query
+SELECT stats(i32 % p) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":8,"min":-8}
+
+query
+SELECT stats(i32 % n) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true}
+
+query
+SELECT stats(i32 % z) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true}
+
+query
+SELECT stats(i8 % (-1)::TINYINT) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true}
+
+query
+SELECT stats(p % (-1)) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":false,"max":0,"min":0}
+
+query
+SELECT stats(n % 4) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":false,"max":0,"min":-3}
+
+query
+SELECT stats(p % 100) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":false,"max":9,"min":0}
+
+query
+SELECT stats(p % 5) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":false,"max":4,"min":0}
+
+query
+SELECT stats(u8 % 7::UTINYINT) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":6,"min":0}
+
+query
+SELECT stats(u64 % 1000::UBIGINT) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":999,"min":0}
+
+query
+SELECT stats(h % 7::HUGEINT) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":6,"min":-6}
+
+query
+SELECT stats(uh % 7::UHUGEINT) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true}
+
+query
+SELECT stats(i8 % i8) = stats(i16 % i16) AS same1, stats(i16 % i16) = stats(i32 % i32) AS same2,
+       stats(i32 % i32) = stats(i64 % i64) AS same3, stats(i64 % i64) = stats(h % h) AS same4,
+       stats(h % h) = stats(u8 % u8) AS same5, stats(u8 % u8) = stats(u16 % u16) AS same6,
+       stats(u16 % u16) = stats(u32 % u32) AS same7, stats(u32 % u32) = stats(u64 % u64) AS same8, stats(u64 % u64) AS s
+FROM modulo_statistics WHERE id = 1;
+----
+same1	same2	same3	same4	same5	same6	same7	same8	s
+t	t	t	t	t	t	t	t	{"has_no_null":true,"has_null":true}
+
+query
+SELECT stats(i64 % (p + 1)) AS s FROM modulo_statistics LIMIT 1;
+----
+s
+{"has_no_null":true,"has_null":true,"max":9,"min":-9}
+
+statement error
+SELECT i32 % z FROM modulo_statistics;
+----
+db error: ERROR: Division by zero in expression (i32 % z). Use TRY(...) to return NULL for this expression.
+
+
+query
+SELECT count(*) AS c FROM modulo_statistics WHERE i32 % 7 > 6 OR u8 % 7::UTINYINT > 6;
+----
+c
+0
+
+query
+EXPLAIN SELECT count(*) FROM modulo_statistics WHERE i32 % 7 > 6;
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ────╮
+│ Aggregates: count_star() │
+│ ~1 row                   │
+╰─────────────┬────────────╯
+╭─ EMPTY_RESULT ───────────╮
+╰──────────────────────────╯

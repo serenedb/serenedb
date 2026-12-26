@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 control substitution on
@@ -8,8 +7,9 @@ control substitution on
 statement ok
 BEGIN TRANSACTION
 
+# the columns are named unquoted, as the indexes name them: serened folds an unquoted name to lower case, as PostgreSQL does
 statement ok
-CREATE TABLE tracking("nflId" VARCHAR , "frameId" INTEGER, "gameId" INTEGER, "playId" INTEGER);
+CREATE TABLE tracking(nflId VARCHAR , frameId INTEGER, gameId INTEGER, playId INTEGER);
 
 statement ok
 INSERT INTO tracking values ('a', 0,0,0);

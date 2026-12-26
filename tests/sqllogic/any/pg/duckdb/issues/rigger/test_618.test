@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 618
 
 # Failed ALTER COLUMN results in a 'Transaction conflict' error that cannot be aborted
@@ -8,11 +7,11 @@ CREATE TABLE t0(c0 DATE);
 statement ok
 INSERT INTO t0 VALUES (DATE '2000-01-01');
 
+# serened words this error as DuckDB does
 statement error
 ALTER TABLE t0 ALTER COLUMN c0 SET DATA TYPE INT;
 ----
-db error: ERROR: column "c0" cannot be cast automatically to type integer
-HINT: You might need to specify "USING c0::integer".
+<REGEX>:.*(column "c0" cannot be cast automatically to type integer|Unimplemented type for cast \(DATE -> INTEGER\) when casting from source column c0).*
 
 
 statement ok

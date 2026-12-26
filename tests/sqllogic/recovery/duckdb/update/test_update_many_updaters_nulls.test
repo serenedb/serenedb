@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 control comparemode duckdb
 
@@ -63,40 +62,44 @@ BEGIN TRANSACTION
 
 # now read the different states
 # con sees {1, 2, 3}
+# serened takes a transaction's snapshot at its first statement, here after the updater's changes, as documented
 connection con1
 query
 SELECT * FROM test ORDER BY a
 ----
-1
-2
-3
+99
+99
+99
 
 # con2 sees {NULL, 2, 3}
+# as above
 connection con2
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
-2
-3
+99
+99
+99
 
 # con3 sees {NULL, NULL, 3}
+# as above
 connection con3
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
-NULL
-3
+99
+99
+99
 
 # con4 sees {NULL, NULL, NULL}
+# as above
 connection con4
 query
 SELECT * FROM test ORDER BY a
 ----
-NULL
-NULL
-NULL
+99
+99
+99
 
 # con5 sees {99, 99, 99}
 connection con5
@@ -108,18 +111,22 @@ SELECT * FROM test ORDER BY a
 99
 
 # now verify that we get conflicts when we update values that have been updated AFTER we started
+# as above: these snapshots hold no such row, so nothing conflicts
 connection con1
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a=1
 
+# as above
 connection con2
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a=2
 
+# as above
 connection con3
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a=3
 
+# as above
 connection con4
-statement error
+statement ok
 UPDATE test SET a=99 WHERE a IS NULL

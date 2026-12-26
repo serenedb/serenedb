@@ -1,6 +1,7 @@
 # In a regular expression '.' does not match a line break, so through an
 # inverted index 'abc.*' leaves out a value with a line break after 'abc', as
-# the table does. With the (?s) flag '.' matches it.
+# the table does. With the (?s) flag '.' matches it. ORs of such patterns and
+# alternations keep that, each one Automaton over all its parts.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY rlb_kw AS keyword();
@@ -85,3 +86,166 @@ id
 1
 2
 3
+
+query
+SELECT id FROM rlb WHERE regexp_full_match(msg, 'abc.*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM rlb_kw_idx WHERE regexp_full_match(msg, 'abc.*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE regexp_full_match(msg, 'abc.*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: (?:abc.*)|(?:.*def)}
+
+query
+SELECT id FROM rlb_idx WHERE regexp_full_match(msg, 'abc.*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_idx WHERE regexp_full_match(msg, 'abc.*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: (?:abc.*)|(?:.*def)}
+
+query
+SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('abc.*') || ts_regexp('.*def')) ORDER BY id;
+----
+id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('abc.*') || ts_regexp('.*def')) ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: (?:abc.*)|(?:.*def)}
+
+query
+SELECT id FROM rlb WHERE regexp_full_match(msg, 'x.*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('x.*') || ts_regexp('.*def')) ORDER BY id;
+----
+id
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('x.*') || ts_regexp('.*def')) ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: (?:x.*)|(?:.*def)}
+
+query
+SELECT id FROM rlb WHERE regexp_full_match(msg, 'x(?s).*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('x(?s).*') || ts_regexp('.*def')) ORDER BY id;
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('x(?s).*') || ts_regexp('.*def')) ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: (?:x(?s).*)|(?:.*def)}
+
+query
+SELECT id FROM rlb WHERE regexp_full_match(msg, 'abc.*|.*def') ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM rlb_kw_idx WHERE regexp_full_match(msg, 'abc.*|.*def') ORDER BY id;
+----
+id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE regexp_full_match(msg, 'abc.*|.*def') ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: abc.*|.*def}
+
+query
+SELECT id FROM rlb_kw_idx WHERE msg @@ ts_regexp('abc.*|.*def') ORDER BY id;
+----
+id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE msg @@ ts_regexp('abc.*|.*def') ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: abc.*|.*def}
+
+query
+SELECT id FROM rlb WHERE regexp_full_match(msg, 'abc[^x]*') OR regexp_full_match(msg, '.*def') ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('abc[^x]*') || ts_regexp('.*def')) ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rlb_kw_idx WHERE msg @@ (ts_regexp('abc[^x]*') || ts_regexp('.*def')) ORDER BY id;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: rlb_kw_idx; Lookup: search; Projections: id
+    Index Filter:
+      Automaton {Field: msg(string); Pattern: (?:abc[^x]*)|(?:.*def)}

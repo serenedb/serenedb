@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 onlyif duckdb
@@ -12,27 +7,31 @@ LOAD spatial
 foreach TYPE GEOMETRY POLYGON_2D
 
 query
-SELECT st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::${TYPE});
+SELECT st_astext(st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::${TYPE}));
 ----
+st_astext
 LINESTRING (0 0, 1 0, 1 1, 0 1, 0 0)
 
 query
-SELECT st_exteriorring(st_geomfromtext('POLYGON EMPTY')::${TYPE});
+SELECT st_astext(st_exteriorring(st_geomfromtext('POLYGON EMPTY')::${TYPE}));
 ----
+st_astext
 LINESTRING EMPTY
 
 query
-SELECT st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))')::${TYPE});
+SELECT st_astext(st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))')::${TYPE}));
 ----
+st_astext
 LINESTRING (0 0, 1 0, 1 1, 0 1, 0 0)
 
-query rowsort
-SELECT st_exteriorring(geom) FROM (VALUES
+query
+SELECT st_astext(st_exteriorring(geom)) FROM (VALUES
     (st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::${TYPE}),
     (st_geomfromtext('POLYGON EMPTY')::${TYPE}),
     (st_geomfromtext('POLYGON((0 0, 2 0, 1 1, 0 2, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))')::${TYPE})
- ) AS t(geom);
+ ) AS t(geom) ORDER BY 1;
 ----
+st_astext
 LINESTRING (0 0, 1 0, 1 1, 0 1, 0 0)
 LINESTRING (0 0, 2 0, 1 1, 0 2, 0 0)
 LINESTRING EMPTY

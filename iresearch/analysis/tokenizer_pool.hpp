@@ -22,7 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
@@ -40,62 +40,53 @@ namespace irs::analysis {
 class TokenizerPool final : public duckdb::ObjectCacheEntry {
  public:
   struct Deleter {
-    duckdb::shared_ptr<TokenizerPool> pool;
+    std::shared_ptr<TokenizerPool> pool;
 
     void operator()(Tokenizer* tokenizer) const noexcept;
   };
 
   using Lease = std::unique_ptr<Tokenizer, Deleter>;
 
-  static constexpr std::string_view ObjectType() {
-    return "sdb_tokenizer_pool";
-  }
-
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
   template<typename Bind>
-  static duckdb::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
-                                               std::string_view key,
-                                               Bind&& bind) {
-    return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
-      return duckdb::make_uniq<TokenizerPool>(db, std::forward<Bind>(bind)());
-    });
+  static std::shared_ptr<TokenizerPool> Get(std::string_view key, Bind&& bind) {
+    return irs::Runtime::Get().SharedObjects().GetOrBuild<TokenizerPool>(
+      key, [&] {
+        return std::make_unique<TokenizerPool>(std::forward<Bind>(bind)());
+      });
   }
 
-  TokenizerPool(duckdb::DatabaseInstance& db, BoundTokenizerOptions config,
-                size_t max_idle = MaxIdle());
-  ~TokenizerPool() noexcept final;
+  TokenizerPool(BoundTokenizerOptions config, size_t max_idle = MaxIdle());
 
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return 0u; }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
 
   const BoundTokenizerOptions& Config() const noexcept { return _config; }
 
   [[nodiscard]] static Lease Acquire(
-    const duckdb::shared_ptr<TokenizerPool>& pool,
+    const std::shared_ptr<TokenizerPool>& pool,
     duckdb::optional_ptr<duckdb::ClientContext> context);
 
   size_t IdleCount();
 
  private:
-  class ShrinkHandle;
-  using Idle = std::vector<std::pair<Tokenizer::ptr, size_t>>;
+  struct IdleEntry;
+  struct Idle {
+    Tokenizer::ptr tokenizer;
+    size_t bytes;
+  };
 
   static size_t MaxIdle() noexcept;
 
-  static void Release(const duckdb::shared_ptr<TokenizerPool>& pool,
+  static void Release(const std::shared_ptr<TokenizerPool>& pool,
                       Tokenizer::ptr tokenizer) noexcept;
 
-  Idle Drain(bool buffer_pool_alive) noexcept;
+  void Drain() noexcept;
 
-  duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;
-  std::string _handle_key;
   size_t _max_idle;
   absl::Mutex _mutex;
-  Idle _idle ABSL_GUARDED_BY(_mutex);
+  bool _entry_added ABSL_GUARDED_BY(_mutex) = false;
+  std::vector<Idle> _idle ABSL_GUARDED_BY(_mutex);
   duckdb::BufferPoolReservation _reservation ABSL_GUARDED_BY(_mutex);
-  size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
-  bool _handle_registered ABSL_GUARDED_BY(_mutex) = false;
 };
 
 }  // namespace irs::analysis

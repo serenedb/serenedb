@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -23,8 +22,9 @@ statement ok
 CREATE TABLE blobs (b BYTEA);
 
 # Insert valid hex strings
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits
 statement ok
-INSERT INTO blobs VALUES('\xaa\xff\xaa'), ('\xAA\xFF\xAA\xAA\xFF\xAA'), ('\xAA\xFF\xAA\xAA\xFF\xAA\xAA\xFF\xAA')
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xAAFFAAAAFFAA'), ('\xAAFFAAAAFFAAAAFFAA')
 
 query rowsort
 SELECT * FROM blobs
@@ -37,8 +37,9 @@ SELECT * FROM blobs
 statement ok
 DELETE FROM blobs
 
+# as above
 statement ok
-INSERT INTO blobs VALUES('\xaa\xff\xaa'), ('\xaa\xff\xaa\xaa\xff\xaa'), ('\xaa\xff\xaa\xaa\xff\xaa\xaa\xff\xaa')
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xaaffaaaaffaa'), ('\xaaffaaaaffaaaaffaa')
 
 query rowsort
 SELECT * FROM blobs
@@ -57,12 +58,13 @@ DELETE FROM blobs
 statement ok
 INSERT INTO blobs VALUES('\xaa1199'), ('\xaa1199aa1199'), ('\xaa1199aa1199aa1199')
 
+# serened reads these strings as PostgreSQL reads a hex bytea, so every two digits are a byte
 query rowsort
 SELECT * FROM blobs
 ----
-\\xaa31313939
-\\xaa31313939616131313939
-\\xaa31313939616131313939616131313939
+\\xaa1199
+\\xaa1199aa1199
+\\xaa1199aa1199aa1199
 
 # Insert invalid hex strings (invalid hex chars: G, H, I)
 statement error
@@ -90,13 +92,14 @@ INSERT INTO blob_empty VALUES(''), (''::BLOB)
 statement ok
 INSERT INTO blob_empty VALUES(NULL), (NULL::BLOB)
 
+# serened's BLOB is PostgreSQL's bytea, so an empty one prints as \x, its hex text
 query rowsort
 SELECT * FROM blob_empty
 ----
-(empty)
-(empty)
 NULL
 NULL
+\\x
+\\x
 
 statement ok
 DROP TABLE blobs;

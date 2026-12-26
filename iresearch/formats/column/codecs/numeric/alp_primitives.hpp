@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -97,12 +99,12 @@ IRS_FORCE_INLINE T PackedValue(duckdb::const_data_ptr_t packed,
   if (bit_width <= kMaxWordBitWidth) {
     const duckdb::idx_t end_byte = (first_bit + bit_width + 7) / 8;
     const auto word =
-      duckdb::Load<uint64_t>(packed + end_byte - sizeof(uint64_t));
+      absl::little_endian::Load64(packed + end_byte - sizeof(uint64_t));
     return static_cast<T>((word >> (64 - (end_byte * 8 - first_bit))) & mask);
   }
   const auto* first_byte = packed + first_bit / 8;
   const auto shift = first_bit % 8;
-  const auto low = duckdb::Load<uint64_t>(first_byte) >> shift;
+  const auto low = absl::little_endian::Load64(first_byte) >> shift;
   const auto high =
     uint64_t{duckdb::Load<uint8_t>(first_byte + sizeof(uint64_t))}
     << 1 << (63 - shift);

@@ -20,9 +20,11 @@
 
 #include "iresearch/utils/log.hpp"
 
+#include <absl/strings/str_format.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <iresearch/logging/logger.hpp>
 
@@ -35,15 +37,18 @@ duckdb::Logger* gLogger = nullptr;
 
 void SetLogger(duckdb::Logger* logger) noexcept { gLogger = logger; }
 
-bool IsEnabled(duckdb::LogLevel level, std::string_view topic) noexcept try {
-  return gLogger->ShouldLog(topic.data(), level);
-} catch (...) {
-  return false;
+bool IsEnabled(duckdb::LogLevel level, std::string_view topic) noexcept {
+  return gLogger ? gLogger->ShouldLog(topic, level)
+                 : level >= duckdb::LogLevel::LOG_WARNING;
 }
 
 void Log(duckdb::LogLevel level, std::string_view topic,
          const std::string& message) noexcept try {
-  gLogger->WriteLog(topic.data(), level, message.c_str());
+  if (!gLogger) {
+    absl::FPrintF(stderr, "%s: %s\n", topic, message);
+    return;
+  }
+  gLogger->WriteLog(topic, level, message);
 } catch (...) {
 }
 

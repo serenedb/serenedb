@@ -1,0 +1,29 @@
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+USE db1;
+
+statement ok
+CREATE TABLE source_only (i INTEGER CHECK (current_database() = 'db1'));
+
+statement ok
+INSERT INTO source_only VALUES (1);
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+USE db2;
+
+statement error
+COPY FROM DATABASE db1 TO db2;
+----
+db error: ERROR: new row for relation "source_only" violates check constraint "source_only_check"
+DETAIL: Failing row contains (1).
+
+
+query
+SHOW TABLES;
+----
+name

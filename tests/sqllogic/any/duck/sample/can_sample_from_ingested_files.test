@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3039
 show-column-names false
 
 control substitution on
@@ -13,15 +12,6 @@ statement ok
 create table all_types as select * exclude(small_enum, medium_enum, large_enum, "union", bit, empty_struct) from test_all_types();
 
 statement ok
-copy all_types to '${__TEST_DIR__}/sample_all_types.csv' (FORMAT CSV);
-
-statement ok
-Create table all_types_csv_1 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
-
-statement ok
-Create table all_types_csv_2 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
-
-statement ok
 copy (SELECT * from all_types) to '${__TEST_DIR__}/sample_all_types.parquet' (FORMAT PARQUET);
 
 # test parquet
@@ -31,10 +21,28 @@ Create table all_types_parquet_1 as select * from read_parquet('${__TEST_DIR__}/
 statement ok
 Create table all_types_parquet_2 as select * from read_parquet('${__TEST_DIR__}/sample_all_types.parquet');
 
+skipif pg-wire-extended
 query rowsort result_parquet
 select * from all_types_parquet_1;
 ----
 
+# the extended protocol receives DATE in PostgreSQL's binary form, which can't hold the smallest date of
+# test_all_types()
+onlyif pg-wire-extended
+statement error
+select * from all_types_parquet_1;
+----
+db error: ERROR: date out of range
+
+
+skipif pg-wire-extended
 query rowsort result_paruet
 select * from all_types_parquet_2;
 ----
+
+# as above
+onlyif pg-wire-extended
+statement error
+select * from all_types_parquet_2;
+----
+db error: ERROR: date out of range

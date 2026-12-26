@@ -36,17 +36,10 @@ class ColumnReader;
 class QuantizerCodebook;
 
 struct VectorState {
-  explicit VectorState(IResourceManager& memory) noexcept
-    : cookies{{memory}},
-      pay_starts{{memory}},
-      pay_lanes{{memory}},
-      cluster_counts{{memory}},
-      cluster_centroids{{memory}} {}
-
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
   const SegmentReader* col_reader = nullptr;
-  ManagedVector<PostingMeta> cookies;
+  std::vector<PostingMeta> cookies;
   const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;
 
@@ -54,12 +47,12 @@ struct VectorState {
   uint32_t d = 0;
   uint32_t top_k = 0;
   float rescore_width = 0.f;
-  ManagedVector<uint64_t> pay_starts;
-  ManagedVector<uint32_t> pay_lanes;
-  ManagedVector<uint32_t> cluster_counts;
+  std::vector<uint64_t> pay_starts;
+  std::vector<uint32_t> pay_lanes;
+  std::vector<uint32_t> cluster_counts;
 
   std::shared_ptr<const QuantizerCodebook> codebook;
-  ManagedVector<float> cluster_centroids;
+  std::vector<float> cluster_centroids;
 };
 
 }  // namespace irs

@@ -1,0 +1,34 @@
+show-column-names false
+
+# Create the table
+statement ok
+CREATE TABLE t2 AS (SELECT 42);
+
+# Create a sequence
+statement ok
+create sequence seq;
+
+# Let the table own the sequence
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
+alter sequence seq owned by t2;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
+
+concurrentloop i 1 100
+
+loop j 1 10
+
+statement maybe .*
+alter table t2 rename to t3;
+
+statement maybe .*
+alter table t3 rename to t2;
+
+# j
+endloop
+
+# i
+endloop

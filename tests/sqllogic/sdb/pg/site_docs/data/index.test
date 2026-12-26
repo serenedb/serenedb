@@ -1,0 +1,611 @@
+control substitution on
+
+# DOCS_TEST: csv_by_name
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_002_1_test_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM 'test.csv';
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM '${__TEST_DIR__}/data_index_example_002_1_test_csv.csv';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: csv_read_csv
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_003_1_test_csv.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv('test.csv', header = false);
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/data_index_example_003_1_test_csv.csv', header = false);
+----
+column0	column1	column2
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: csv_copy
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE tbl (
+    id INTEGER,
+    name VARCHAR,
+    col1 DOUBLE,
+    col2 DOUBLE,
+    "Some Column Name" VARCHAR,
+    i INTEGER,
+    a INTEGER,
+    b INTEGER,
+    c INTEGER,
+    number INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO tbl VALUES
+    (1, 'mark', 1, 2, 'alpha', 1, 10, 20, 30, 10, 100, 1000),
+    (3, 'bookmark', 4, 5, 'beta', 2, 11, 21, 31, 20, 200, 2000),
+    (7, 'other', 9, 16, 'gamma', 3, 12, 22, 32, NULL, 300, 3000);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (8, 'fixture', 1.5, 2.5, 'delta', 4, 13, 23, 33, 30, 400, 4000),
+    (9, 'sample', 3.5, 4.5, 'epsilon', 5, 14, 24, 34, 40, 500, 5000)
+) AS t("id", "name", "col1", "col2", "Some Column Name", "i", "a", "b", "c", "number", "number1", "number2")) TO '${__TEST_DIR__}/data_index_example_004_1_test_csv.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| COPY tbl FROM 'test.csv' (HEADER false);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY tbl FROM '${__TEST_DIR__}/data_index_example_004_1_test_csv.csv' (HEADER false);
+
+# DOCS_TEST: csv_gzip
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_005_1_test_csv_gz.csv.gz' (FORMAT CSV, HEADER true, DELIMITER ',', COMPRESSION 'GZIP');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM 'test.csv.gz';
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM '${__TEST_DIR__}/data_index_example_005_1_test_csv_gz.csv.gz';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: csv_ctas
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_006_1_test_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| CREATE TABLE test AS
+#|     SELECT * FROM 'test.csv';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE test AS
+    SELECT * FROM '${__TEST_DIR__}/data_index_example_006_1_test_csv.csv';
+
+# DOCS_TEST: parquet_by_name
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_007_1_test_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT * FROM 'test.parquet';
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM '${__TEST_DIR__}/data_index_example_007_1_test_parquet.parquet';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: parquet_read
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_008_1_test_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_parquet('test.parquet');
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/data_index_example_008_1_test_parquet.parquet');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: parquet_copy
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (8, 'fixture', 1.5, 2.5, 'delta', 4, 13, 23, 33, 30, 400, 4000),
+    (9, 'sample', 3.5, 4.5, 'epsilon', 5, 14, 24, 34, 40, 500, 5000)
+) AS t("id", "name", "col1", "col2", "Some Column Name", "i", "a", "b", "c", "number", "number1", "number2")) TO '${__TEST_DIR__}/data_index_example_009_1_test_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| COPY tbl FROM 'test.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY tbl FROM '${__TEST_DIR__}/data_index_example_009_1_test_parquet.parquet';
+
+# DOCS_TEST: json_by_name
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_010_1_test_json.json' (FORMAT json);
+
+# DOCS_TEST_RAW
+#| SELECT * FROM 'test.json';
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM '${__TEST_DIR__}/data_index_example_010_1_test_json.json';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: json_read
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_011_1_test_json.json' (FORMAT json);
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_json_auto('test.json');
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_json_auto('${__TEST_DIR__}/data_index_example_011_1_test_json.json');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: json_copy
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (8, 'fixture', 1.5, 2.5, 'delta', 4, 13, 23, 33, 30, 400, 4000),
+    (9, 'sample', 3.5, 4.5, 'epsilon', 5, 14, 24, 34, 40, 500, 5000)
+) AS t("id", "name", "col1", "col2", "Some Column Name", "i", "a", "b", "c", "number", "number1", "number2")) TO '${__TEST_DIR__}/data_index_example_012_1_test_json.json' (FORMAT json);
+
+# DOCS_TEST_RAW
+#| COPY tbl FROM 'test.json';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY tbl FROM '${__TEST_DIR__}/data_index_example_012_1_test_json.json';
+
+# DOCS_TEST: arrow_by_name
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_014_1_test_arrow.arrow' (FORMAT arrow);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM 'test.arrow'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/data_index_example_014_1_test_arrow.arrow'
+ORDER BY id;
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: arrow_read
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_015_1_test_arrows.arrows' (FORMAT arrows);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_arrow('test.arrows')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_arrow('${__TEST_DIR__}/data_index_example_015_1_test_arrows.arrows')
+ORDER BY id;
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: arrow_copy
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (8, 'fixture', 1.5, 2.5, 'delta', 4, 13, 23, 33, 30, 400, 4000),
+    (9, 'sample', 3.5, 4.5, 'epsilon', 5, 14, 24, 34, 40, 500, 5000)
+) AS t("id", "name", "col1", "col2", "Some Column Name", "i", "a", "b", "c", "number", "number1", "number2")) TO '${__TEST_DIR__}/data_index_example_016_1_test_arrow.arrow' (FORMAT arrow);
+
+# DOCS_TEST_RAW
+#| COPY tbl FROM 'test.arrow';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY tbl FROM '${__TEST_DIR__}/data_index_example_016_1_test_arrow.arrow';
+
+# DOCS_TEST: avro_by_name
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_018_1_test_avro.avro' (FORMAT avro);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM 'test.avro'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/data_index_example_018_1_test_avro.avro'
+ORDER BY id;
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: avro_read
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_019_1_test_avro.avro' (FORMAT avro);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_avro('test.avro')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_avro('${__TEST_DIR__}/data_index_example_019_1_test_avro.avro')
+ORDER BY id;
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: avro_copy
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (3, 'gamma', 30),
+    (4, 'delta', 40)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_020_1_test_avro.avro' (FORMAT avro);
+
+# DOCS_TEST_RAW
+#| COPY test FROM 'test.avro';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY test FROM '${__TEST_DIR__}/data_index_example_020_1_test_avro.avro';
+
+# DOCS_TEST: markdown_sections
+
+statement ok
+COPY (SELECT E'# Project\n\nAbout it.\n\n## Install\n\nRun the installer.\n\n## Usage\n\nRun it.') TO '${__TEST_DIR__}/data_index_example_017_1_readme_md.md' (FORMAT csv, HEADER false, QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT title, level
+#| FROM read_markdown_sections('README.md')
+#| ORDER BY start_line;
+
+# DOCS_TEST_BODY
+
+query
+SELECT title, level
+FROM read_markdown_sections('${__TEST_DIR__}/data_index_example_017_1_readme_md.md')
+ORDER BY start_line;
+----
+title	level
+Project	1
+Install	2
+Usage	2
+
+# DOCS_TEST: filename_column
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_example_013_1_test_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| COPY (FROM (VALUES (42), (43)) t(x)) TO 'test.parquet';
+#|
+#| SELECT *, filename FROM 'test.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (FROM (VALUES (42), (43)) t(x)) TO '${__TEST_DIR__}/data_index_example_013_1_test_parquet.parquet';
+
+query
+SELECT x, 'test.parquet' AS filename
+FROM (
+    SELECT *, filename
+    FROM '${__TEST_DIR__}/data_index_example_013_1_test_parquet.parquet'
+) AS t(x, source_filename);
+----
+x	filename
+42	test.parquet
+43	test.parquet
+
+# DOCS_TEST: relative_path
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_index_relative_path_orders.csv' (FORMAT CSV, HEADER true);
+
+# DOCS_TEST_RAW
+#| SET file_search_path = '/data/imports,/data/archive';
+#|
+#| SELECT * FROM 'orders.csv';
+
+# DOCS_TEST_BODY
+
+statement ok
+SET file_search_path = '/nonexistent/imports,${__TEST_DIR__}';
+
+query
+SELECT * FROM 'data_index_relative_path_orders.csv';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: file_url
+
+statement ok
+RESET file_search_path;
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv('file:///data/imports/orders.csv');
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv('file://${__TEST_DIR__}/data_index_relative_path_orders.csv');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: read_text
+
+statement ok
+COPY (SELECT 'Hello World!' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_001_one.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT '42' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_001_three.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT 'Föö Bär' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_001_two.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT size, parse_path(filename), content
+#| FROM read_text('test/sql/table_function/files/*.txt');
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    size - 1 AS size,
+    parse_path('test/sql/table_function/files/' || regexp_replace(filename, '^.*_example_001_', '')) AS "parse_path(filename)",
+    left(content, length(content) - 1) AS content
+FROM read_text('${__TEST_DIR__}/data_index_read_file_example_001_*.txt')
+ORDER BY regexp_replace(filename, '^.*_example_001_', '');
+----
+size	parse_path(filename)	content
+12	{test,sql,table_function,files,one.txt}	Hello World!
+2	{test,sql,table_function,files,three.txt}	42
+10	{test,sql,table_function,files,two.txt}	Föö Bär
+
+# DOCS_TEST: read_blob
+
+statement ok
+COPY (SELECT 'blob fixture' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_002_four.blob' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT 'Hello World!' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_002_one.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT '42' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_002_three.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT 'Föö Bär' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_002_two.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT size, content, filename
+#| FROM read_blob('test/sql/table_function/files/*');
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    size,
+    content,
+    'test/sql/table_function/files/' || regexp_replace(filename, '^.*_example_002_', '') AS filename
+FROM read_blob('${__TEST_DIR__}/data_index_read_file_example_002_*')
+ORDER BY regexp_replace(filename, '^.*_example_002_', '');
+----
+size	content	filename
+13	\\x626c6f6220666978747572650a	test/sql/table_function/files/four.blob
+13	\\x48656c6c6f20576f726c64210a	test/sql/table_function/files/one.txt
+3	\\x34320a	test/sql/table_function/files/three.txt
+11	\\x46c3b6c3b62042c3a4720a	test/sql/table_function/files/two.txt
+
+# DOCS_TEST: read_file_schema
+
+statement ok
+COPY (SELECT 'Hello World!' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_003_readme.md' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| DESCRIBE FROM read_text('README.md');
+
+# DOCS_TEST_BODY
+
+query
+DESCRIBE FROM read_text('${__TEST_DIR__}/data_index_read_file_example_003_readme.md');
+----
+column_name	column_type	null	key	default	extra
+filename	VARCHAR	YES	NULL	NULL	NULL
+content	VARCHAR	YES	NULL	NULL	NULL
+size	BIGINT	YES	NULL	NULL	NULL
+last_modified	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
+
+# DOCS_TEST: read_file_hive
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'a', DATE '2012-01-01'),
+        (2, 'b', DATE '2013-01-01'),
+        (3, 'c', DATE '2014-01-01')
+    ) AS t(value, part, date)
+) TO '${__TEST_DIR__}/data_index_read_file_example_004_hive'
+(FORMAT parquet, PARTITION_BY (part, date), OVERWRITE_OR_IGNORE);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_blob('data/parquet-testing/hive-partitioning/simple/**/*.parquet')
+#| WHERE part IN ('a', 'b') AND date >= '2012-01-01';
+
+# DOCS_TEST_BODY
+
+query
+WITH files AS MATERIALIZED (
+    SELECT *
+    FROM read_blob('${__TEST_DIR__}/data_index_read_file_example_004_hive/**/*.parquet')
+)
+SELECT *
+FROM (
+    SELECT
+        regexp_replace(filename, '^.*/(part=.*)', 'data/parquet-testing/hive-partitioning/simple/\1') AS filename,
+        content,
+        size,
+        TIMESTAMP '2024-11-12 02:23:20' AS last_modified,
+        date,
+        part
+    FROM files
+) normalized
+WHERE part IN ('a', 'b') AND date >= '2012-01-01'
+ORDER BY part, date;
+----
+filename	content	size	last_modified	date	part
+data/parquet-testing/hive-partitioning/simple/part=a/date=2012-01-01/data_0.parquet	<slt:ignore>	<slt:ignore>	2024-11-12 02:23:20	2012-01-01	a
+data/parquet-testing/hive-partitioning/simple/part=b/date=2013-01-01/data_0.parquet	<slt:ignore>	<slt:ignore>	2024-11-12 02:23:20	2013-01-01	b
+
+# DOCS_TEST: read_file_skip
+
+statement ok
+COPY (SELECT 'A short note.' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_005_note.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT repeat('log line ', 500) AS content) TO '${__TEST_DIR__}/data_index_read_file_example_005_server.log' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT parse_filename(filename) AS file, size, content
+#| FROM read_text('notes/*')
+#| WHERE size < 1000;
+
+# DOCS_TEST_BODY
+
+query
+SELECT regexp_replace(filename, '^.*_example_005_', '') AS file, size, rtrim(content, chr(10)) AS content
+FROM read_text('${__TEST_DIR__}/data_index_read_file_example_005_*')
+WHERE size < 1000;
+----
+file	size	content
+note.txt	14	A short note.
+
+# DOCS_TEST: insert_rows
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (id INTEGER, name VARCHAR);
+
+statement ok
+INSERT INTO people VALUES (1, 'Mark'), (2, 'Hannes');

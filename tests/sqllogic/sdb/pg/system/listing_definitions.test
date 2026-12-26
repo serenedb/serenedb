@@ -1,0 +1,144 @@
+# The listings show the definition that runs again, the names that constraints
+# have, and count what is there.
+
+statement ok
+CREATE SCHEMA lsd_s;
+
+
+statement ok
+CREATE SEQUENCE lsd_s."Repro Seq";
+
+
+query
+SELECT sql FROM sdb_sequences() WHERE database_name = current_database() AND sequence_name = 'Repro Seq';
+----
+sql
+CREATE SEQUENCE lsd_s."Repro Seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START 1 NO CYCLE;
+
+
+statement ok
+CREATE TABLE lsd_s.named (id INT CONSTRAINT my_pk PRIMARY KEY, x INT CONSTRAINT my_x CHECK (x > 0));
+
+
+query
+SELECT sql LIKE '%CONSTRAINT my_pk PRIMARY KEY%' AS key, sql LIKE '%CONSTRAINT my_x CHECK%' AS check
+FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'named';
+----
+key	check
+t	t
+
+
+# Only options that somebody gave belong to a definition, not settings of the
+# session that changes the table.
+statement ok
+CREATE TABLE lsd_s.options (a INT);
+
+
+statement ok
+SET compaction_interval = 0;
+
+
+statement ok
+SET row_group_size = 4096;
+
+
+statement ok
+ALTER TABLE lsd_s.options ADD COLUMN b INT;
+
+
+statement ok
+RESET compaction_interval;
+
+
+statement ok
+RESET row_group_size;
+
+
+query
+SELECT sql FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'options';
+----
+sql
+CREATE TABLE lsd_s.options(a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE TABLE lsd_s.data (i INT, value VARCHAR);
+
+
+statement ok
+CREATE INDEX data_value ON lsd_s.data (value);
+
+
+query
+SELECT table_name, index_count FROM sdb_tables()
+WHERE database_name = current_database() AND schema_name = 'lsd_s' ORDER BY table_name;
+----
+table_name	index_count
+data	1
+named	1
+options	0
+
+
+statement ok
+CREATE TABLE lsd_s.child (b INT CONSTRAINT b_key UNIQUE, c INT REFERENCES lsd_s.named (id));
+
+
+statement ok
+ALTER TABLE lsd_s.child ADD UNIQUE (c);
+
+
+statement ok
+ALTER TABLE lsd_s.child ADD UNIQUE (c);
+
+
+query
+SELECT constraint_name FROM sdb_constraints()
+WHERE database_name = current_database() AND table_name = 'child' ORDER BY constraint_name;
+----
+constraint_name
+b_key
+child_c_fkey
+child_c_key
+child_c_key1
+
+
+# The printed definition of an index can be run, with the options of a key.
+statement ok
+CREATE TABLE lsd_s.vectors (id INT, embedding FLOAT[4]);
+
+
+statement ok
+CREATE INDEX vectors_hnsw ON lsd_s.vectors USING inverted (embedding hnsw (metric = 'cosine', m = 32));
+
+
+query
+SELECT pg_get_indexdef('lsd_s.vectors_hnsw'::regclass) AS def;
+----
+def
+CREATE INDEX vectors_hnsw ON lsd_s.vectors USING inverted (embedding hnsw (m = 32, metric = 'cosine'))
+
+
+statement ok
+DROP INDEX lsd_s.vectors_hnsw;
+
+
+statement ok
+CREATE INDEX vectors_hnsw ON lsd_s.vectors USING inverted (embedding hnsw (m = 32, metric = 'cosine'));
+
+
+query
+SELECT pg_get_indexdef('lsd_s.vectors_hnsw'::regclass) AS def;
+----
+def
+CREATE INDEX vectors_hnsw ON lsd_s.vectors USING inverted (embedding hnsw (m = 32, metric = 'cosine'))
+
+
+query
+SELECT count(*) AS n FROM sdb_views() WHERE internal AND temporary;
+----
+n
+0
+
+
+statement ok
+DROP SCHEMA lsd_s CASCADE;

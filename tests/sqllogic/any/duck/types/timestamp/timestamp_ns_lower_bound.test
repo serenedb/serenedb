@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Round-trip finite nanosecond timestamps at the lower storage boundary
@@ -17,9 +16,10 @@ SELECT CAST(make_timestamp_ns(-9223372036854775807::BIGINT - 1) AS VARCHAR),
 ----
 1677-09-21 00:12:43.145224192	1677-09-21 00:12:43.145224194
 
+# read as text: over the extended protocol the runner reads a TIME_NS in microseconds
 query
-SELECT CAST(make_timestamp_ns(-9223372036854775807::BIGINT - 1) AS TIME_NS),
-       CAST(make_timestamp_ns(-9223372036854775806::BIGINT) AS TIME_NS)
+SELECT CAST(make_timestamp_ns(-9223372036854775807::BIGINT - 1) AS TIME_NS)::VARCHAR,
+       CAST(make_timestamp_ns(-9223372036854775806::BIGINT) AS TIME_NS)::VARCHAR
 ----
 00:12:43.145224192	00:12:43.145224194
 

@@ -1,0 +1,344 @@
+control substitution on
+
+# A view over a file has the names and the types that the file had when the view was
+# made, whatever the file has later. PostgreSQL's foreign tables do the same.
+
+statement ok
+COPY (SELECT 1 AS id, 'one' AS name, 1.5::DOUBLE AS price) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vocf_star AS SELECT * FROM read_parquet('${__TEST_DIR__}/vocf.parquet');
+
+
+statement ok
+CREATE VIEW vocf_named AS SELECT * FROM '${__TEST_DIR__}/vocf.parquet';
+
+
+statement ok
+CREATE VIEW vocf_list AS SELECT name, id + 1 AS plus FROM read_parquet('${__TEST_DIR__}/vocf.parquet') WHERE id > 0;
+
+
+statement ok
+CREATE VIEW vocf_alias AS SELECT * FROM read_parquet('${__TEST_DIR__}/vocf.parquet') AS t (a, b);
+
+
+statement ok
+CREATE VIEW vocf_over AS SELECT * EXCLUDE (price) FROM vocf_star;
+
+
+statement ok
+CREATE VIEW vocf_id AS SELECT id FROM read_parquet('${__TEST_DIR__}/vocf.parquet');
+
+
+statement ok
+CREATE FUNCTION vocf_rows() RETURNS TABLE (id INT, name TEXT, price DOUBLE PRECISION) LANGUAGE sql BEGIN ATOMIC SELECT * FROM read_parquet('${__TEST_DIR__}/vocf.parquet'); END;
+
+
+# The columns in another order, and a new one.
+statement ok
+COPY (SELECT true AS extra, 2.5::DOUBLE AS price, 'two' AS name, 2 AS id) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM vocf_star;
+----
+id	name	price
+2	two	2.5
+
+
+query
+SELECT * FROM vocf_named;
+----
+id	name	price
+2	two	2.5
+
+
+query
+SELECT * FROM vocf_list;
+----
+name	plus
+two	3
+
+
+query
+SELECT * FROM vocf_alias;
+----
+a	b	price
+2	two	2.5
+
+
+query
+SELECT * FROM vocf_over;
+----
+id	name
+2	two
+
+
+query
+SELECT * FROM vocf_rows();
+----
+id	name	price
+2	two	2.5
+
+
+query
+SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'vocf_star' ORDER BY ordinal_position;
+----
+column_name	data_type
+id	integer
+name	text
+price	double precision
+
+
+# The text gives the same view again.
+query
+SELECT replace(pg_get_viewdef('vocf_star'::regclass), '${__TEST_DIR__}/', '') AS star,
+       replace(pg_get_viewdef('vocf_named'::regclass), '${__TEST_DIR__}/', '') AS named,
+       replace(pg_get_viewdef('vocf_list'::regclass), '${__TEST_DIR__}/', '') AS list,
+       replace(pg_get_viewdef('vocf_alias'::regclass), '${__TEST_DIR__}/', '') AS alias;
+----
+star	named	list	alias
+SELECT * FROM (SELECT id, name, price FROM read_parquet('vocf.parquet')) AS read_parquet;	SELECT * FROM (SELECT id, name, price FROM parquet_scan('vocf.parquet')) AS vocf;	SELECT name, (id + 1) AS plus FROM read_parquet('vocf.parquet') WHERE (id > 0);	SELECT * FROM (SELECT id, name, price FROM read_parquet('vocf.parquet')) AS t(a, b);
+
+
+# A name in another case is the same column, as in files that are read together.
+statement ok
+COPY (SELECT 'three' AS "Name", 3 AS "ID", 3.5::DOUBLE AS price) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM vocf_star;
+----
+id	name	price
+3	three	3.5
+
+
+query
+SELECT * FROM vocf_list;
+----
+name	plus
+three	4
+
+
+# Values of another type are converted to the type of the view.
+statement ok
+COPY (SELECT '4' AS id, 4 AS name, 4 AS price) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+query
+SELECT *, pg_typeof(id) AS id_type, pg_typeof(name) AS name_type, pg_typeof(price) AS price_type FROM vocf_star WHERE id = 4 AND name = '4';
+----
+id	name	price	id_type	name_type	price_type
+4	4	4	integer	text	double precision
+
+
+query
+SELECT *, pg_typeof(name) AS name_type, pg_typeof(plus) AS plus_type FROM vocf_list;
+----
+name	plus	name_type	plus_type
+4	5	text	integer
+
+
+query
+SELECT * FROM vocf_over;
+----
+id	name
+4	4
+
+
+query
+SELECT * FROM vocf_rows();
+----
+id	name	price
+4	4	4
+
+
+# A value that doesn't convert is an error, for the queries that read it.
+statement ok
+COPY (SELECT 'x' AS id, 'five' AS name, 5.5::DOUBLE AS price) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT * FROM vocf_star;
+----
+db error: ERROR: Could not convert string 'x' to INT32<slt:ignore>
+
+
+statement error
+SELECT name FROM vocf_list;
+----
+db error: ERROR: Could not convert string 'x' to INT32<slt:ignore>
+
+
+query
+SELECT name, price FROM vocf_star;
+----
+name	price
+five	5.5
+
+
+statement ok
+COPY (SELECT 3000000000 AS id, 'five' AS name, 5.5::DOUBLE AS price) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT id FROM vocf_id;
+----
+db error: ERROR: Type INT64 with value 3000000000 can't be cast because the value is out of range for the destination type INT32<slt:ignore>
+
+
+# So is a column that is gone, for every query on the view. A view that doesn't use it works.
+statement ok
+COPY (SELECT 6 AS id, 6.5::DOUBLE AS price) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT id FROM vocf_star;
+----
+db error: ERROR: column "name" of relation "read_parquet" does not exist
+
+
+statement error
+SELECT plus FROM vocf_list;
+----
+db error: ERROR: column "name" of relation "read_parquet" does not exist
+
+
+statement error
+SELECT * FROM vocf_rows();
+----
+db error: ERROR: column "name" of relation "read_parquet" does not exist
+
+
+query
+SELECT * FROM vocf_id;
+----
+id
+6
+
+
+query
+SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'vocf_star' ORDER BY ordinal_position;
+----
+column_name	data_type
+id	integer
+name	text
+price	double precision
+
+
+# Replacing the view takes the columns of now. They come after those that the view has.
+statement ok
+COPY (SELECT 7 AS id, 'seven' AS name, 7.5::DOUBLE AS price, true AS extra) TO '${__TEST_DIR__}/vocf.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE OR REPLACE VIEW vocf_star AS SELECT * FROM read_parquet('${__TEST_DIR__}/vocf.parquet');
+
+
+query
+SELECT * FROM vocf_star;
+----
+id	name	price	extra
+7	seven	7.5	t
+
+
+query
+SELECT * FROM vocf_over;
+----
+id	name
+7	seven
+
+
+# The fields of a struct are matched by their names too.
+statement ok
+COPY (SELECT 1 AS id, {'x': 1, 'y': 'one'} AS s) TO '${__TEST_DIR__}/vocf_struct.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vocf_struct AS SELECT * FROM read_parquet('${__TEST_DIR__}/vocf_struct.parquet');
+
+
+statement ok
+COPY (SELECT {'z': 0, 'y': 'two', 'x': 2} AS s, 2 AS id) TO '${__TEST_DIR__}/vocf_struct.parquet' (FORMAT parquet);
+
+
+query
+SELECT id, (s).x, (s).y FROM vocf_struct;
+----
+id	x	y
+2	2	two
+
+
+statement error
+SELECT (s).z FROM vocf_struct;
+----
+db error: ERROR: Could not find key "z" in struct<slt:ignore>
+
+
+# CSV and JSON files work in the same way.
+statement ok
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/vocf.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+CREATE VIEW vocf_csv AS SELECT * FROM '${__TEST_DIR__}/vocf.csv';
+
+
+statement ok
+COPY (SELECT 2 AS b, 'new' AS c, 3 AS a) TO '${__TEST_DIR__}/vocf.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT *, pg_typeof(b) AS type FROM vocf_csv;
+----
+a	b	type
+3	2	text
+
+
+statement ok
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/vocf.json' (FORMAT json);
+
+
+statement ok
+CREATE VIEW vocf_json AS SELECT * FROM '${__TEST_DIR__}/vocf.json';
+
+
+statement ok
+COPY (SELECT 2 AS b, 'new' AS c, 3 AS a) TO '${__TEST_DIR__}/vocf.json' (FORMAT json);
+
+
+query
+SELECT *, pg_typeof(b) AS type FROM vocf_json;
+----
+a	b	type
+3	2	text
+
+
+# New files of a glob give rows, and no columns.
+statement ok
+COPY (SELECT 1 AS id, 'a' AS tag) TO '${__TEST_DIR__}/vocf_day_1.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vocf_days AS SELECT * FROM read_parquet('${__TEST_DIR__}/vocf_day_*.parquet', union_by_name := true);
+
+
+statement ok
+COPY (SELECT 'b' AS tag, 2 AS id, true AS late) TO '${__TEST_DIR__}/vocf_day_2.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM vocf_days ORDER BY id;
+----
+id	tag
+1	a
+2	b
+
+
+statement ok
+DROP VIEW vocf_named, vocf_list, vocf_alias, vocf_over, vocf_id, vocf_star, vocf_struct, vocf_csv, vocf_json, vocf_days;
+
+
+statement ok
+DROP FUNCTION vocf_rows();

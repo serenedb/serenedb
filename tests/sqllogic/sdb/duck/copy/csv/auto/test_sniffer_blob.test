@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading a blob with the sniffer
+
+# This is the only way to try to trick the sniffer into checking blobs and it is not valid
+statement error Auto Type Candidate of type BLOB is not accepted as a valid input
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',auto_type_candidates=['blob'])
+
+# All this is cool and should work.
+
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',types=['blob'], header = 0)
+----
+1
+
+# serened reads BYTEA text as PostgreSQL does, with one \x before all the hex digits, as its docs say. The file's line has a \x before each byte, so it doesn't convert and the sniffer takes it for a header.
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',columns={'col1': 'BLOB'})
+----
+0
+
+statement ok
+create table t ( a blob)
+
+statement ok
+COPY t FROM '${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv';
+
+# as above
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',columns={'col1': 'BLOB'})
+----
+0

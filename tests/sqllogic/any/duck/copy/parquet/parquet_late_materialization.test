@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -67,6 +66,10 @@ SELECT l FROM (
 # now with varchar columns
 statement ok
 COPY (SELECT i, printf('%02d', i + 1) AS j, printf('%02d', i + 2) AS k, -i AS l FROM range(10) t(i)) TO '${__TEST_DIR__}/late_materialization_varchar.parquet';
+
+# serened's CREATE OR REPLACE VIEW keeps the columns' types, as its docs say and as PostgreSQL's does: drop the view of the previous types first
+statement ok
+DROP VIEW IF EXISTS test
 
 statement ok
 CREATE OR REPLACE VIEW test AS FROM '${__TEST_DIR__}/late_materialization_varchar.parquet';

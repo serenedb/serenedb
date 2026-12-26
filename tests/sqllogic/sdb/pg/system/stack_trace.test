@@ -21,9 +21,13 @@ sdb_stack_trace_timeout
 1000
 
 
+statement ok
+SET sdb_stack_trace_timeout = 10000;
+
+
 query
 SELECT bool_or(thread_name = 'sdb_io' AND len(frames) > 0) AS io_stacks,
-       bool_or(thread_name IN ('sdb_worker', 'sdb_blocking')) AS workers
+       bool_or(thread_name = 'sdb_worker') AS workers
 FROM sdb_stack_trace();
 ----
 io_stacks	workers

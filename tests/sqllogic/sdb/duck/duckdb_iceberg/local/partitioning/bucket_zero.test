@@ -1,0 +1,6 @@
+control substitution on
+
+statement error
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bucket_zero') WHERE partition_col = 42;
+----
+db error: ERROR: Invalid partition transform 'bucket[0]': its parameter must be a positive integer

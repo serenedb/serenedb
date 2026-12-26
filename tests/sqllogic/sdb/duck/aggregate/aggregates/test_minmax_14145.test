@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test minmax aggregation issue 14145
+
+# serened names a function call's column after the function, as PostgreSQL does
+query
+DESCRIBE SELECT max(l) from (select unnest( [{'a':1}::JSON, [2]::JSON ]) as l);
+----
+max	JSON	YES	NULL	NULL	NULL

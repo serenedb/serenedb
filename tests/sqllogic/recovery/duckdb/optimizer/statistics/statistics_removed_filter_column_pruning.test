@@ -7,7 +7,7 @@ control substitution on
 
 # the second pruning pass runs on a plan that already carries projection maps
 statement ok
-SET debug_verify_column_bindings=true;
+SET sdb_faults = 'verify_column_bindings';
 
 statement ok
 CREATE TABLE t AS SELECT i AS positive_ints, repeat('x', 100) || i AS never_null_text, i % 7 AS small_ints FROM range(2000) t(i);

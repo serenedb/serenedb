@@ -4,8 +4,8 @@ import re
 from .common import PG_CATALOG, REPO_ROOT
 
 REPO = pathlib.Path(REPO_ROOT)
-DOCS = REPO / "docs/compatibility/system-table-compatibility.md"
-TYPE_DOCS = REPO / "docs/compatibility/data-type-compatibility.md"
+DOCS = REPO / "docs/reference/system-catalogs/pg-catalog.md"
+TYPE_DOCS = REPO / "docs/reference/postgresql-compatibility/data-types.md"
 CLAIM_ROW = re.compile(r"\|\s*([a-z_][a-z_0-9]*)\s*\|\s*(🟢|🟡|🔴)\s*\|")
 
 SECTIONS = {

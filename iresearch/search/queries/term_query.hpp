@@ -31,7 +31,7 @@ class TermQuery : public QueryBuilderImpl<TermQuery> {
  public:
   TermQuery(const SegmentView& segment, const TermReader* reader,
             const PostingMeta& cookie, score_t boost, detail::StatsRecord stats,
-            bool range_posting);
+            bool range_posting, const PostingPositions& positions);
 
   void Visit(PreparedStateVisitor&, score_t boost) const final;
 
@@ -49,11 +49,11 @@ class TermQuery : public QueryBuilderImpl<TermQuery> {
 
 extern template class QueryBuilderImpl<TermQuery>;
 
-QueryBuilder::ptr MakeTermQuery(IResourceManager& memory,
-                                const SegmentView& segment,
+QueryBuilder::ptr MakeTermQuery(const SegmentView& segment,
                                 const TermReader* reader,
                                 const PostingMeta& meta, score_t boost,
                                 detail::StatsRecord stats = {},
-                                bool range_posting = false);
+                                bool range_posting = false,
+                                const PostingPositions& positions = {});
 
 }  // namespace irs

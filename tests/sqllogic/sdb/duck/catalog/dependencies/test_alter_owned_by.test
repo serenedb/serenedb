@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -19,8 +18,13 @@ CREATE TABLE tbl2 (
 	colname integer
 );
 
-statement ok
+# serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
+statement error
 ALTER SEQUENCE sequence1 OWNED BY tbl1;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
 
 statement ok
 create sequence sequence3;
@@ -28,14 +32,23 @@ create sequence sequence3;
 statement ok
 DROP TABLE tbl1;
 
+# sequence1 has no owner, so it outlives tbl1
+statement ok
+SELECT nextval('sequence1');
+
 statement ok
 CREATE SEQUENCE owner_sequence;
 
 statement ok
 CREATE SEQUENCE owned_sequence;
 
-statement ok
+# serened's OWNED BY takes a table's column, as PostgreSQL's does, so a sequence can't own another
+statement error
 ALTER SEQUENCE owned_sequence OWNED BY owner_sequence;
+----
+db error: ERROR: invalid OWNED BY option
+HINT: Specify OWNED BY table.column or OWNED BY NONE.
+
 
 query
 SELECT setval('owned_sequence', 5);

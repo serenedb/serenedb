@@ -35,8 +35,12 @@ CREATE INDEX vimf_idx ON vimf_v USING inverted(id, body vimf_en) WITH (compactio
 statement count 1
 INSERT INTO vimf.${__DATABASE__}.t VALUES (4, 'pudge file four');
 
+statement ok
+REINDEX INDEX vimf_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vimf_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vimf_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -44,8 +48,12 @@ delta	1	0	0	0
 statement count 1
 INSERT INTO vimf.${__DATABASE__}.t VALUES (5, 'pudge file five');
 
+statement ok
+REINDEX INDEX vimf_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vimf_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vimf_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -99,8 +107,13 @@ id	body
 3	pudge file three
 
 connection after_crash
+statement ok
+REINDEX INDEX vimf_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vimf_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vimf_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -110,8 +123,13 @@ statement count 1
 INSERT INTO vimf.${__DATABASE__}.t VALUES (6, 'pudge file six');
 
 connection after_crash
+statement ok
+REINDEX INDEX vimf_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vimf_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vimf_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -133,8 +151,13 @@ statement count 1
 DELETE FROM vimf.${__DATABASE__}.t WHERE id = 1;
 
 connection after_crash
+statement ok
+REINDEX INDEX vimf_idx;
+
+
+connection after_crash
 query
-SELECT action, files_added, files_changed FROM sdb_reindex('vimf_idx');
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vimf_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -155,8 +178,13 @@ statement count 1
 UPDATE vimf.${__DATABASE__}.t SET body = 'pudge file three prime' WHERE id = 3;
 
 connection after_crash
+statement ok
+REINDEX INDEX vimf_idx;
+
+
+connection after_crash
 query
-SELECT action FROM sdb_reindex('vimf_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vimf_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta

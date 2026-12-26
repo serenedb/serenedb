@@ -6,13 +6,15 @@ split: page
 
 SereneDB reads and writes tables in PostgreSQL and ClickHouse databases, and joins them with its own tables in one query. The ways to connect differ in how long the connection lasts and in who can query the data.
 
+[Zero-ETL search](https://serenedb.com/use-cases/zero-etl-search) shows how to search the tables of these databases in place, with an index over a view.
+
 ## Ways to connect
 
 | Way | What it does | How long it lasts | Who can query the data |
 |---|---|---|---|
-| [`ATTACH`](../../sql/statements/attach/index.md) | Opens another database as a catalog of SereneDB | Until `DETACH` or a restart of the server | Superusers |
-| [`CREATE SERVER`](../../sql/statements/create_server/index.md) | Stores the connection in the catalog and opens the database as `ATTACH` does | Until `DROP SERVER`; SereneDB connects again after a restart | Roles with `USAGE` on the server |
-| [`CREATE SUBSCRIPTION`](../../sql/statements/create_subscription/index.md) | Copies PostgreSQL tables into SereneDB tables and keeps applying their changes | Until `DROP SUBSCRIPTION`, across restarts | Roles with privileges on the SereneDB tables |
+| [`ATTACH`](../../reference/sql/statements/attach.md) | Opens another database in the session that runs it | Until `DETACH` or the end of the session | That session, of a superuser |
+| [`CREATE SERVER`](../../reference/sql/statements/create-server.md) | Stores the connection in the catalog and opens the database for every session | Until `DROP SERVER`, across restarts | Roles with `USAGE` on the server |
+| [`CREATE SUBSCRIPTION`](../../reference/sql/statements/create-subscription.md) | Copies PostgreSQL tables into SereneDB tables and keeps applying their changes | Until `DROP SUBSCRIPTION`, across restarts | Roles with privileges on the SereneDB tables |
 | Table functions | Read one table, or run one query in the other database | One query | Superusers |
 
 Pick the way by what you need:
@@ -32,8 +34,12 @@ Create a `clickhouse_fdw` server or attach a ClickHouse database to query, join 
 
 ## Iceberg catalogs
 
-A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tables as `server.namespace.table`. [Iceberg catalog authentication](../../configuration/iceberg_authentication.md) shows how to create such a server.
+A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tables as `server.namespace.table`. [Iceberg catalog authentication](../../data/formats/iceberg.md) shows how to create such a server.
 
 ## SereneDB databases
 
-A server with `serenedb_fdw` opens a database from the server directory of another SereneDB server, read-only. See [Read-only SereneDB databases](../../sql/statements/create_server/index.md#read-only-serenedb-databases).
+A server with `serenedb_fdw` opens a database from the server directory of another SereneDB server, read-only. See [Read-only SereneDB databases](../../reference/sql/statements/create-server.md#read-only-serenedb-databases).
+
+## MySQL and SQLite
+
+SereneDB doesn't connect to MySQL databases or open SQLite files. `ATTACH ... (TYPE mysql)` and `ATTACH ... (TYPE sqlite)` fail with an error such as `foreign-data wrapper "mysql_fdw" does not exist`, and `sqlite_scan` doesn't exist. Export their tables to CSV or Parquet files and [load the files](../../data/index.md#query-and-load-files).

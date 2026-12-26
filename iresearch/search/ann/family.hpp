@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -53,7 +54,7 @@ class Walk : public Root {
     ABSL_CACHELINE_ALIGNED score_t scores[kScoreBlock];
     Staged staged;
     uint32_t batch = 0;
-    for (auto doc = _node.Seek(doc_limits::min()); !doc_limits::eof(doc);
+    for (auto doc = _node.Seek(doc_limits::kMin); !doc_limits::eof(doc);
          doc = _node.Next()) {
       docs[batch] = doc;
       _node.FetchScoreArgs(batch);
@@ -135,8 +136,8 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Scored(const Context& ctx, Args&&... args) {
-    return memory::make_managed<Walk<Node>>(ctx.table, ctx.fetcher,
-                                            std::forward<Args>(args)...);
+    return std::make_unique<Walk<Node>>(ctx.table, ctx.fetcher,
+                                        std::forward<Args>(args)...);
   }
 };
 

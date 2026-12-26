@@ -34,8 +34,8 @@
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
@@ -96,9 +96,6 @@ class KeysIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -109,7 +106,7 @@ class KeysIterator : public irs::TermOnlyIterator {
     const size_t n = std::min(
       {terms.size(), postings.size(), _docs.size(), _keys.size() - _next});
     for (size_t i = 0; i != n; ++i, ++_next) {
-      _docs[i] = static_cast<uint32_t>(_next + irs::doc_limits::min());
+      _docs[i] = static_cast<irs::doc_id_t>(_next);
       terms[i] = _keys[_next];
       postings[i] = {.span = {.docs = &_docs[i], .count = 1}};
     }
@@ -118,13 +115,14 @@ class KeysIterator : public irs::TermOnlyIterator {
 
  private:
   std::span<const bstring> _keys;
-  std::array<uint32_t, 128> _docs{};
+  std::array<irs::doc_id_t, 128> _docs{};
   size_t _next = 0;
 };
 
 class KeysReader final : public irs::BasicTermReader {
  public:
-  explicit KeysReader(std::span<const bstring> keys) noexcept : _keys{keys} {
+  explicit KeysReader(std::span<const bstring> keys) noexcept
+    : _it{keys}, _keys{keys} {
     const auto width = keys.front().size();
     key_width = absl::c_all_of(
                   keys, [&](const bstring& key) { return key.size() == width; })
@@ -132,10 +130,7 @@ class KeysReader final : public irs::BasicTermReader {
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, KeysIterator>(
-      _keys);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final { return {}; }
 
@@ -164,6 +159,7 @@ class KeysReader final : public irs::BasicTermReader {
   }
 
  private:
+  mutable KeysIterator _it;
   std::span<const bstring> _keys;
 };
 
@@ -190,18 +186,17 @@ std::filesystem::path KeysDir() {
   return dir ? std::filesystem::path{dir} : std::filesystem::path{};
 }
 
-void Write(Data& data) {
-  const auto path =
-    std::filesystem::temp_directory_path() / "serenedb-bench-term-dict-root";
+void Write(Data& data, std::string_view dir) {
+  const auto path = std::filesystem::temp_directory_path() / dir;
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
+  const uint32_t docs = data.keys.size();
   irs::FlushState state{
     .tracker = tracker,
-    .doc_count = data.keys.size(),
+    .doc_count = docs,
   };
   irs::IndexWriter idx{tracker};
   irs::term_dict::FieldWriter writer{false};
@@ -217,17 +212,17 @@ void Write(Data& data) {
 }
 
 void Open(Data& data) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(const std::string& base) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->base == base) {
     return *gData;
   }
@@ -250,11 +245,31 @@ const Data& Load(const std::string& base) {
   if (data->keys.empty()) {
     data->error = absl::StrCat("no keys for ", base);
   } else {
-    Write(*data);
+    Write(*data, "serenedb-bench-term-dict-root");
     Open(*data);
   }
   gData = std::move(data);
   return *gData;
+}
+
+void WriteField(benchmark::State& state, const std::string& base) {
+  const auto& data = Load(base);
+  if (!data.error.empty()) {
+    state.SkipWithError(data.error);
+    return;
+  }
+  Data written;
+  written.keys = data.keys;
+  uint64_t bytes = 0;
+  for (const auto& key : written.keys) {
+    bytes += key.size();
+  }
+  for (auto _ : state) {
+    Write(written, "serenedb-bench-term-dict-write");
+  }
+  state.SetItemsProcessed(
+    static_cast<int64_t>(state.iterations() * written.keys.size()));
+  state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * bytes));
 }
 
 void OpenSegment(benchmark::State& state, const std::string& base) {
@@ -263,13 +278,11 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
-    irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
-                              hnsw};
+    auto meta = irs::ReadSegment(fs, data.root, data.files);
+    irs::SegmentReader fields{fs, data.root, data.files, std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }
@@ -337,7 +350,9 @@ void LookupBatch(benchmark::State& state, const std::string& base, size_t kind,
     uint64_t sum = 0;
     data.field->LookupBatch(
       views.size(), [&](size_t i) { return views[i]; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     benchmark::DoNotOptimize(sum);
   }
   state.SetItemsProcessed(
@@ -470,16 +485,17 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   const auto targets = typos ? TyposOf(data) : TargetsOf(data);
   state.counters["targets"] = static_cast<double>(targets.size());
   const auto& description = irs::DefaultPDP(distance, false);
-  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+  std::vector<std::shared_ptr<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
     fuzzy;
   std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
   for (const auto& target : targets) {
     fuzzy.push_back(
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+      std::make_shared<
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
         description, bytes_view{}, target));
-    dfas.push_back(
-      irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-        fuzzy.back()));
+    dfas.push_back(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<
+                     irs::TextUnit::Character>>::Make(fuzzy.back()));
   }
   size_t terms = 0;
   for (auto _ : state) {
@@ -627,7 +643,8 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
-  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+  std::vector<std::shared_ptr<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
     fuzzy;
   std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
   for (const bool typos : {false, true}) {
@@ -636,11 +653,11 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       const auto& description = irs::DefaultPDP(distance, false);
       for (size_t i = 0; i != std::min(kChecked, targets.size()); ++i) {
         fuzzy.push_back(
-          std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+          std::make_shared<
+            const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
             description, bytes_view{}, targets[i]));
-        dfas.push_back(
-          irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-            fuzzy.back()));
+        dfas.push_back(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<
+                         irs::TextUnit::Character>>::Make(fuzzy.back()));
       }
     }
   }
@@ -721,9 +738,8 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
         std::vector<uint64_t> got(views.size());
         field.LookupBatch(
           views.size(), [&](size_t i) { return views[i]; },
-          [&](size_t i, const irs::PostingMeta& meta) {
-            got[i] = meta.docs_count;
-          });
+          [&](size_t i, const irs::PostingMeta& meta,
+              irs::TermReader::PositionsOf) { got[i] = meta.docs_count; });
         for (size_t i = 0; i != views.size(); ++i) {
           ++checked;
           if (got[i] != field.Lookup(views[i]).docs_count) {
@@ -790,6 +806,10 @@ int Main(int argc, char** argv) {
       absl::StrCat("open/", base),
       [base](benchmark::State& state) { OpenSegment(state, base); });
     benchmark::RegisterBenchmark(
+      absl::StrCat("write/", base),
+      [base](benchmark::State& state) { WriteField(state, base); })
+      ->Unit(benchmark::kMillisecond);
+    benchmark::RegisterBenchmark(
       absl::StrCat("typo1/", base),
       [base](benchmark::State& state) { Fuzzy(state, base, 1, true); });
     benchmark::RegisterBenchmark(
@@ -822,6 +842,8 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gData.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

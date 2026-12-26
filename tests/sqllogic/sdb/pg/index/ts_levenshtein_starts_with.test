@@ -909,7 +909,7 @@ LIMIT 2
 ----
 QUERY PLAN
 TOP_N (est=0) Top: 2; Order By: s DESC, t ASC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1); Group Limit: 2
     IRESEARCH_SCAN (est=1) Index: swk_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
       Index Filter:
         Levenshtein {Field: kw(string); Target: abcd; Starts With: true; Max Terms: 2}
@@ -1161,7 +1161,7 @@ LIMIT 2
 ----
 QUERY PLAN
 TOP_N (est=0) Top: 2; Order By: s DESC, t ASC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1); Group Limit: 2
     IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
       Index Filter:
         Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 2}

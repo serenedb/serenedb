@@ -1,0 +1,232 @@
+statement ok
+SET statement_timeout = '+5s';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+5s
+
+
+statement ok
+SET statement_timeout = '0x1000';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+4096ms
+
+
+statement ok
+SET statement_timeout = '0X1Fs';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+31s
+
+
+statement ok
+SET statement_timeout = '010000';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+4096ms
+
+
+statement ok
+SET statement_timeout = '020000.5';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+20s
+
+
+statement ok
+SET statement_timeout = '2000.5';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+2s
+
+
+statement ok
+SET statement_timeout = '2001.5';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+2002ms
+
+
+statement ok
+SET statement_timeout = '0.5';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0
+
+
+statement ok
+SET statement_timeout = '1e4';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+10s
+
+
+statement ok
+SET statement_timeout = ' 7 min ';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+7min
+
+
+statement ok
+SET statement_timeout = '1.0001min';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+1min
+
+
+statement ok
+SET statement_timeout = '0.0001h';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0
+
+
+statement ok
+SET statement_timeout = '1.5min';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+90s
+
+
+statement ok
+SET statement_timeout = '1.51h';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+91min
+
+
+statement ok
+SET statement_timeout = '0.51d';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+12h
+
+
+statement ok
+SET statement_timeout = '1.0004s';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+1s
+
+
+statement ok
+SET statement_timeout = '2000.6ms';
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+2001ms
+
+
+skipif postgres
+statement ok
+SET statement_timeout = '09s';
+
+
+skipif postgres
+query
+SHOW statement_timeout;
+----
+statement_timeout
+9s
+
+
+statement error
+SET statement_timeout = '+-5';
+----
+db error: ERROR: invalid value for parameter "statement_timeout": "+-5"<slt:ignore>
+
+
+statement error
+SET statement_timeout = '--5';
+----
+db error: ERROR: invalid value for parameter "statement_timeout": "--5"<slt:ignore>
+
+
+statement error
+SET statement_timeout = '0x';
+----
+db error: ERROR: invalid value for parameter "statement_timeout": "0x"<slt:ignore>
+
+
+statement error
+SET statement_timeout = '0xg';
+----
+db error: ERROR: invalid value for parameter "statement_timeout": "0xg"<slt:ignore>
+
+
+statement error
+SET statement_timeout = '-0x10';
+----
+db error: ERROR: -16 ms is outside the valid range for parameter "statement_timeout" (0 ms .. 2147483647 ms)
+
+
+statement ok
+RESET statement_timeout;

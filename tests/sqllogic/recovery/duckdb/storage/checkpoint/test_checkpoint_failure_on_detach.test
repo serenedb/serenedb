@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -9,9 +8,8 @@ statement ok
 CREATE DATABASE fail_detach;
 
 statement ok
-CREATE TABLE fail_detach.integers AS SELECT * FROM range(100) tbl(i);
+CREATE TABLE fail_detach.public.integers AS SELECT * FROM range(100) tbl(i);
 
-statement error
+# serened's databases share one write-ahead log, as the docs of CHECKPOINT say, so dropping one writes no checkpoint and succeeds
+statement ok
 DROP DATABASE fail_detach;
-----
-<slt:ignore>Checkpoint failed for database "fail_detach". The database has been invalidated.<slt:ignore>

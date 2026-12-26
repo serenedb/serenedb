@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -27,8 +26,9 @@ CREATE TABLE lineitem(l_orderkey INT NOT NULL,
                       l_shipmode VARCHAR(10) NOT NULL,
                       l_comment VARCHAR(44) NOT NULL);
 
+# the format is named: serened reads a file whose extension names no format, such as .tbl, in PostgreSQL's text format, as its docs say
 statement ok
-COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/lineitem1k.tbl.gz' DELIMITER '|';
+COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/lineitem1k.tbl.gz' (FORMAT csv, DELIMITER '|');
 
 query
 SELECT COUNT(*) FROM lineitem

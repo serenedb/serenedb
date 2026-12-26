@@ -1,21 +1,23 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 control substitution on
 
 # description: Test prefix/suffix options
 
+# serened takes DuckDB's PREFIX and SUFFIX, which PostgreSQL does not know, and refuses one without the other: a regex matches both messages
 statement error
 copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a');
 ----
-db error: ERROR: option "prefix" not recognized
+<REGEX>:.*(option "prefix" not recognized|must have both PREFIX and SUFFIX, or none at all).*
 
 
+# serened refuses HEADER with PREFIX and SUFFIX: a regex matches PostgreSQL's message and serened's
 statement error
 copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a', suffix 'b', header);
 ----
-db error: ERROR: option "prefix" not recognized
+<REGEX>:.*(option "prefix" not recognized|HEADER cannot be combined with PREFIX/SUFFIX).*
 
 
+# serened writes a .csv file in the csv format, whose escape takes one byte, and PostgreSQL in the text format, which takes no ESCAPE: a regex matches both messages
 statement error
 copy (select 42) to '${__TEST_DIR__}/file.csv' (escape 'null', null 'null');
 ----
-<slt:ignore>db error: ERROR: COPY ESCAPE requires CSV mode<slt:ignore>
+<REGEX>:.*(COPY ESCAPE requires CSV mode|COPY escape must be a single one-byte character).*

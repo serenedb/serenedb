@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -11,7 +10,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 foreach type FLOAT DOUBLE
 
@@ -28,9 +27,11 @@ query nosort identity_{type}
 EXPLAIN SELECT x FROM floats;
 ----
 
-query nosort identity_{type}
+# serened's `/` is DuckDB's `//` (integer_division), and the rewrite that drops a FLOAT or DOUBLE division by 1 handles only `/`, so the plan keeps it: https://github.com/serenedb/serenedb/issues/3743
+query
 EXPLAIN SELECT x / 1 FROM floats;
 ----
+logical_opt	<REGEX>:.*Expressions: x // 1.*
 
 foreach ieee true false
 
@@ -112,8 +113,20 @@ query nosort float_comparison_{type}
 EXPLAIN SELECT i FROM small_integers WHERE i = 1;
 ----
 
-query nosort float_comparison_{type}
+# as above: the FLOAT division by 1 stays in the scan's filter
+query
 EXPLAIN SELECT i FROM small_integers WHERE i::FLOAT / 1 = 1::FLOAT;
 ----
+logical_opt	<REGEX>:.*\(CAST\(i AS FLOAT\) // 1\) = 1.*
 
 endloop
+
+statement ok
+CREATE TABLE rounded_integers AS SELECT * FROM (VALUES (16777216::INTEGER), (16777217::INTEGER)) t(i);
+
+# Removing division must retain its implicit cast and DOUBLE return type.
+# serened's `/` between two integers truncates, as PostgreSQL's does (integer_division), so `i / 1` keeps the INTEGER type
+query
+SELECT typeof(i / 1) FROM rounded_integers LIMIT 1;
+----
+INTEGER

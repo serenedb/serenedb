@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test empty decimals with DEC
+
+statement ok
+CREATE TABLE decs(i DEC(), j DEC)
+
+statement ok
+INSERT INTO decs VALUES (0176030871715840, 2.2)
+
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say; DuckDB's is DECIMAL(18,3)
+query
+SELECT * FROM decs
+----
+176030871715840.0000000000	2.2000000000
+
+# Test cast
+# as above
+query
+SELECT 1.25::FLOAT::DEC, 1.25::FLOAT::DEC()
+----
+1.2500000000	1.2500000000

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 control comparemode duckdb
 
@@ -21,23 +20,28 @@ CREATE TABLE rows AS SELECT i AS id, 'name ' || i AS name, i % 3 + 1 AS level, '
 statement ok
 SET threads = 1;
 
+# the rows are sorted: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105), so the COPY keeps the order of a sorted input
 statement ok
-COPY rows TO '${__TEST_DIR__}/single_table.md' (FORMAT MARKDOWN);
+COPY (SELECT * FROM rows ORDER BY id) TO '${__TEST_DIR__}/single_table.md' (FORMAT MARKDOWN);
 
+# as above
 statement ok
-COPY rows TO '${__TEST_DIR__}/single_doc.md' (FORMAT MARKDOWN, markdown_mode 'document');
+COPY (SELECT * FROM rows ORDER BY id) TO '${__TEST_DIR__}/single_doc.md' (FORMAT MARKDOWN, markdown_mode 'document');
 
 statement ok
 SET threads = 8;
 
+# as above
 statement ok
-COPY rows TO '${__TEST_DIR__}/ordered_table.md' (FORMAT MARKDOWN);
+COPY (SELECT * FROM rows ORDER BY id) TO '${__TEST_DIR__}/ordered_table.md' (FORMAT MARKDOWN);
 
+# as above
 statement ok
-COPY rows TO '${__TEST_DIR__}/ordered_doc.md' (FORMAT MARKDOWN, markdown_mode 'document');
+COPY (SELECT * FROM rows ORDER BY id) TO '${__TEST_DIR__}/ordered_doc.md' (FORMAT MARKDOWN, markdown_mode 'document');
 
+# as above
 statement ok
-COPY rows TO '${__TEST_DIR__}/ordered.md.gz' (FORMAT MARKDOWN);
+COPY (SELECT * FROM rows ORDER BY id) TO '${__TEST_DIR__}/ordered.md.gz' (FORMAT MARKDOWN);
 
 query
 SELECT (SELECT content FROM read_text('${__TEST_DIR__}/ordered_table.md')) = (SELECT content FROM read_text('${__TEST_DIR__}/single_table.md')),

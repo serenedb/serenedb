@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -10,7 +9,8 @@ control substitution on
 
 foreach datatype DATE TIME
 
-statement error
+# serened casts a TIMESTAMPTZ to DATE and TIME in the session time zone, as PostgreSQL does (docs/reference/sql/expressions/casting.md)
+statement ok
 SELECT '2021-04-29 10:50:09-05'::TIMESTAMPTZ::${datatype}
 
 endloop

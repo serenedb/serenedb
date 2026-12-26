@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Concurrent catalog usage
@@ -10,7 +9,11 @@ CREATE TABLE t2 AS (SELECT 42);
 
 concurrentloop i 1 100
 
-statement maybe write-write conflict
+# serened fails a concurrent replace with one of its two conflict errors, as its docs on transactions say
+statement maybe
 CREATE OR REPLACE TABLE t2 AS (SELECT -54124033386577348004002656426531535114 FROM t2 LIMIT 70%);
+----
+<REGEX>:.*(write-write conflict|is being changed by another transaction|could not serialize access due to concurrent update).*
+
 
 endloop

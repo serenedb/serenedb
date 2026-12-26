@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -6,14 +5,19 @@ control substitution on
 
 # description: Tests attaching database files and using new compression methods
 
-statement error Explicitly specify a newer storage version when creating the database to enable larger row groups
+# serened has no storage versions, and a row group size that is a multiple of 2048 is valid, as the docs of CREATE DATABASE say
+statement ok
 CREATE DATABASE db1 WITH (ROW_GROUP_SIZE = 245760);
 
-statement ok
+# the statement above created db1
+statement error
 CREATE DATABASE db1;
+----
+db error: ERROR: database "db1" already exists
+
 
 statement ok
-CREATE TABLE db1.tbl AS FROM range(10000) t(i)
+CREATE TABLE db1.public.tbl AS FROM range(10000) t(i)
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -25,4 +29,4 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-INSERT INTO db1.tbl FROM range(10000)
+INSERT INTO db1.public.tbl FROM range(10000)

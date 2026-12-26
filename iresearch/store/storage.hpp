@@ -30,7 +30,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -82,17 +81,24 @@ class FileTracker : private util::Noncopyable {
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
   std::string_view Root() const noexcept { return _root; }
   std::string_view Name() const noexcept { return _name; }
-  uint8_t Kinds() const noexcept { return _kinds; }
-  uint64_t Bytes() const noexcept { return _bytes; }
-  SegmentFiles Written(uint64_t id) const noexcept;
+  uint8_t Kinds() const noexcept {
+    return _kinds.load(std::memory_order_relaxed);
+  }
+  uint64_t Bytes() const noexcept {
+    return _bytes.load(std::memory_order_relaxed);
+  }
+  SegmentFiles Written(uint64_t id) const;
 
-  void Add(uint8_t kind) noexcept { _kinds |= kind; }
-  void Closed(uint8_t kind, uint64_t size) noexcept {
+  void Add(uint8_t kind) noexcept {
+    _kinds.fetch_or(kind, std::memory_order_relaxed);
+  }
+  void Closed(uint8_t kind, uint64_t size, std::string tag) noexcept {
     _files[KindIndex(kind)] = size;
-    _bytes += size;
+    _tags[KindIndex(kind)] = std::move(tag);
+    _bytes.fetch_add(size, std::memory_order_relaxed);
   }
   void Remove() noexcept;
-  void Disown() noexcept { _kinds = 0; }
+  void Disown() noexcept { _kinds.store(0, std::memory_order_relaxed); }
 
  private:
   duckdb::FileSystem& _fs;
@@ -100,28 +106,47 @@ class FileTracker : private util::Noncopyable {
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
   SegmentFileSizes _files{};
-  uint64_t _bytes = 0;
-  uint8_t _kinds = 0;
+  SegmentFileTags _tags{};
+  std::atomic<uint64_t> _bytes{0};
+  std::atomic<uint8_t> _kinds{0};
 };
 
-duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
-                                                 const std::string& path);
+std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
+                                              const std::string& path,
+                                              bool missing_ok = false);
+
+template<typename Bytes>
+Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileHandle& handle) {
+  Bytes bytes;
+  bytes.resize_and_overwrite(
+    duckdb::NumericCast<size_t>(handle.GetFileSize()),
+    [](typename Bytes::value_type*, size_t n) { return n; });
+  if (!bytes.empty()) {
+    handle.Read(context, bytes.data(), bytes.size(), 0);
+    return bytes;
+  }
+  typename Bytes::value_type buffer[4096];
+  while (const auto read = handle.Read(context, buffer, sizeof(buffer))) {
+    bytes.append(buffer, static_cast<size_t>(read));
+  }
+  return bytes;
+}
 
 template<typename Bytes>
 Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileSystem& fs,
                 const std::string& path) {
-  const auto handle = OpenWhole(fs, path);
-  Bytes bytes(duckdb::NumericCast<size_t>(handle->GetFileSize()),
-              typename Bytes::value_type{});
-  if (!bytes.empty()) {
-    handle->Read(context, bytes.data(), bytes.size(), 0);
-    return bytes;
+  return ReadWhole<Bytes>(context, *OpenWhole(fs, path));
+}
+
+template<typename Bytes>
+std::optional<Bytes> TryReadWhole(duckdb::QueryContext context,
+                                  duckdb::FileSystem& fs,
+                                  const std::string& path) {
+  const auto handle = OpenWhole(fs, path, true);
+  if (!handle) {
+    return std::nullopt;
   }
-  typename Bytes::value_type buffer[4096];
-  while (const auto read = handle->Read(context, buffer, sizeof(buffer))) {
-    bytes.append(buffer, static_cast<size_t>(read));
-  }
-  return bytes;
+  return ReadWhole<Bytes>(context, *handle);
 }
 
 inline constexpr std::string_view kReplacingSuffix = ".tmp";
@@ -131,6 +156,8 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
                 bool durable);
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 absl::FunctionRef<void(duckdb::FileHandle&)> write);
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names);

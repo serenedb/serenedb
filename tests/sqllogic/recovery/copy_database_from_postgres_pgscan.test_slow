@@ -16,7 +16,7 @@ statement ok
 CALL postgres_execute('cdpg_${__DATABASE__}', 'CREATE TYPE cdpg_s.pair AS (x int, y text)');
 
 statement ok
-CALL postgres_execute('cdpg_${__DATABASE__}', 'CREATE TABLE cdpg_s.t1 (a int, b text)');
+CALL postgres_execute('cdpg_${__DATABASE__}', 'CREATE TABLE cdpg_s.t1 (a int DEFAULT 7, b text)');
 
 statement ok
 CALL postgres_execute('cdpg_${__DATABASE__}', 'CREATE TABLE cdpg_s.t2 (id int, p cdpg_s.pair)');
@@ -27,16 +27,24 @@ CALL postgres_execute('cdpg_${__DATABASE__}', 'INSERT INTO cdpg_s.t1 VALUES (1, 
 statement ok
 CALL postgres_execute('cdpg_${__DATABASE__}', 'INSERT INTO cdpg_s.t2 VALUES (1, ROW(3, ''three''))');
 
+# A type in public is named without its schema.
 statement ok
-CALL pg_clear_cache();
+CALL postgres_execute('cdpg_${__DATABASE__}', 'CREATE TYPE public.mood AS ENUM (''sad'', ''ok'')');
+
+statement ok
+CALL postgres_execute('cdpg_${__DATABASE__}', 'CREATE TABLE cdpg_s.t3 (id int, m public.mood)');
+
+statement ok
+CALL postgres_execute('cdpg_${__DATABASE__}', 'INSERT INTO cdpg_s.t3 VALUES (1, ''ok'')');
+
+statement ok
+CALL sdb_clear_server_cache();
 
 query
 SELECT type_name, internal FROM sdb_types() WHERE database_name = 'cdpg_${__DATABASE__}' AND schema_name = 'cdpg_s' ORDER BY type_name;
 ----
 type_name	internal
 pair	f
-t1	t
-t2	t
 
 statement ok
 CREATE DATABASE cdpg_dst_${__DATABASE__};
@@ -62,6 +70,13 @@ SELECT table_name FROM sdb_tables() WHERE database_name = 'cdpg_dst_${__DATABASE
 table_name
 t1
 t2
+t3
+
+query
+SELECT schema_name, type_name FROM sdb_types() WHERE database_name = 'cdpg_dst_${__DATABASE__}' AND type_name = 'mood';
+----
+schema_name	type_name
+public	mood
 
 statement ok
 DROP DATABASE cdpg_dst_${__DATABASE__};
@@ -79,11 +94,34 @@ a	b
 1	one
 2	two
 
+# PostgreSQL evaluates its own defaults. The copy has none and shows none.
+statement ok
+INSERT INTO cdpg_dst_${__DATABASE__}.cdpg_s.t1(b) VALUES ('three');
+
+query
+SELECT a, b FROM cdpg_dst_${__DATABASE__}.cdpg_s.t1 WHERE b = 'three';
+----
+a	b
+NULL	three
+
+query
+SELECT column_name, column_default FROM sdb_columns() WHERE database_name = 'cdpg_dst_${__DATABASE__}' AND table_name = 't1' ORDER BY column_index;
+----
+column_name	column_default
+a	NULL
+b	NULL
+
 query
 SELECT id, (p).x AS x, (p).y AS y FROM cdpg_dst_${__DATABASE__}.cdpg_s.t2;
 ----
 id	x	y
 1	3	three
+
+query
+SELECT id, m FROM cdpg_dst_${__DATABASE__}.cdpg_s.t3;
+----
+id	m
+1	ok
 
 statement ok
 DROP DATABASE cdpg_dst_${__DATABASE__};

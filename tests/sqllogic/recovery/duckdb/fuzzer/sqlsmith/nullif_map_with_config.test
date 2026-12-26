@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 control comparemode duckdb
 
@@ -33,8 +32,9 @@ INSERT INTO tbl VALUES(MAP([], []));
 statement ok
 INSERT INTO tbl VALUES(MAP(['key1', 'key2'], ['🦆🦆🦆🦆🦆🦆', 'goose']));
 
+# DuckDB's test loads its database as nullif_map_issue, and serened runs the file in a database of its own
 statement ok
-USE nullif_map_issue;
+USE ${__DATABASE__};
 
 statement ok
 DROP DATABASE issue5232;

@@ -1,8 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
 # description: Check the connection_id and transaction_id fields
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
 
 connection con1
 statement ok

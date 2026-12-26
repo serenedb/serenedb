@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
@@ -17,29 +16,31 @@ CREATE VIEW log_settings AS select name, value from sdb_settings() where name in
 statement ok
 CALL enable_logging();
 
+# serened logs to stdout by default, as its docs on logging_storage say
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	(empty)
 logging_level	INFO
 logging_mode	LEVEL_ONLY
-logging_storage	memory
+logging_storage	stdout
 
 statement ok
 CALL disable_logging()
 
 # Logging now disabled again
+# serened logs to stdout by default, as its docs on logging_storage say
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	0
+enable_logging	off
 enabled_log_types	(empty)
 logging_level	INFO
 logging_mode	LEVEL_ONLY
-logging_storage	memory
+logging_storage	stdout
 
 #### 
 # Enabling logging at a specific level
@@ -48,30 +49,32 @@ logging_storage	memory
 statement ok
 CALL enable_logging(level='DEBUG');
 
+# serened logs to stdout by default, as its docs on logging_storage say
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	(empty)
 logging_level	DEBUG
 logging_mode	LEVEL_ONLY
-logging_storage	memory
+logging_storage	stdout
 
 # Note: disable_logging resets the log config
 statement ok
 CALL disable_logging()
 
 # disable logging turns off logging only
+# serened logs to stdout by default, as its docs on logging_storage say
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	0
+enable_logging	off
 enabled_log_types	(empty)
 logging_level	DEBUG
 logging_mode	LEVEL_ONLY
-logging_storage	memory
+logging_storage	stdout
 
 #### 
 # Enabling logging of a specific type
@@ -80,15 +83,16 @@ logging_storage	memory
 statement ok
 CALL enable_logging('QueryLog');
 
+# serened logs to stdout by default, as its docs on logging_storage say
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	QueryLog
 logging_level	DEBUG
 logging_mode	ENABLE_SELECTED
-logging_storage	memory
+logging_storage	stdout
 
 #### 
 # Enabling logging of multiple types (note that log level will match lowest level of the types)
@@ -98,15 +102,16 @@ statement ok
 CALL enable_logging(['QueryLog', 'filesystem']);
 
 # Use sorted list to avoid indeterministic result
+# serened logs to stdout by default, as its docs on logging_storage say
 query rowsort
 SELECT name, list_sort(split(value, ',')) FROM log_settings;
 ----
 disabled_log_types	{}
-enable_logging	{1}
+enable_logging	{on}
 enabled_log_types	{FileSystem,QueryLog}
 logging_level	{TRACE}
 logging_mode	{ENABLE_SELECTED}
-logging_storage	{memory}
+logging_storage	{stdout}
 
 # Due to different file locking behaviour, this currently fails on windows
 #### 
@@ -120,7 +125,7 @@ query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	FileSystem
 logging_level	TRACE
 logging_mode	ENABLE_SELECTED
@@ -147,7 +152,7 @@ query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	(empty)
 logging_level	INFO
 logging_mode	LEVEL_ONLY
@@ -163,12 +168,12 @@ CALL enable_logging(storage='memory')
 statement error Invalid named parameter "hocus_pocus" for function enable_logging
 CALL enable_logging(hocus_pocus='this is bogus');
 
-# enable_logging is currently not atomic TODO: fix this
+# A call that fails changes nothing
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	(empty)
 logging_level	INFO
 logging_mode	LEVEL_ONLY
@@ -178,16 +183,15 @@ logging_storage	memory
 statement error Unrecognized log storage config option for storage: 'FileLogStorage': 'hocus_pocus'
 CALL enable_logging(storage='file', level='DEBUG', storage_config={'hocus_pocus': 'this is bogus', 'path': '${__TEST_DIR__}/hi.csv'});
 
-# enable_logging is currently not atomic TODO: fix this
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	on
 enabled_log_types	(empty)
-logging_level	DEBUG
+logging_level	INFO
 logging_mode	LEVEL_ONLY
-logging_storage	file
+logging_storage	memory
 
 statement ok
 CALL disable_logging();
@@ -200,12 +204,11 @@ CALL enable_logging(storage='memory', storage_config={'path': 'bla'});
 statement error EnableLogging: storage_config must be a struct
 CALL enable_logging(storage_config='hi')
 
-# Logging config remains untouched TODO: fix
 query rowsort
 FROM log_settings;
 ----
 disabled_log_types	(empty)
-enable_logging	1
+enable_logging	off
 enabled_log_types	(empty)
 logging_level	INFO
 logging_mode	LEVEL_ONLY
@@ -249,7 +252,7 @@ statement ok
 RESET logging_storage
 
 # storage_config={path:...} without an explicit storage= must auto-promote to file storage
-# (mirroring the storage_path= sugar) — not silently apply a file-only config to the current storage.
+# (mirroring the storage_path= sugar) -- not silently apply a file-only config to the current storage.
 statement ok
 CALL enable_logging(storage_config:={path:'${__TEST_DIR__}/auto_promote.csv'})
 

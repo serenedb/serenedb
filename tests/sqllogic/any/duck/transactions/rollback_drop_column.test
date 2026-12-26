@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: A reverted ALTER TABLE DROP COLUMN must not leave column blocks marked, so a retried DROP COLUMN does not hit a double-mark assertion.
@@ -26,16 +25,21 @@ connection con1
 statement ok
 ALTER TABLE t1 DROP COLUMN extra
 
+# an INSERT, so that the ADD COLUMN below makes con1's COMMIT fail on both engines; serened commits a DELETE beside it
 connection con1
 statement ok
-DELETE FROM t2 WHERE id < 5
+INSERT INTO t2 VALUES (100)
 
 statement ok
 ALTER TABLE t2 ADD COLUMN x INTEGER
 
+# serened words this conflict its own way
 connection con1
-statement error another transaction has
+statement error
 COMMIT
+----
+<REGEX>:.*(has been altered by a different transaction|could not serialize access due to concurrent update of "t2").*
+
 
 statement ok
 ALTER TABLE t1 DROP COLUMN extra

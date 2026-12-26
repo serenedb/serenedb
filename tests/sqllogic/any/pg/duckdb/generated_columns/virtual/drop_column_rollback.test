@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 # description: A rolled-back DROP COLUMN leaves the generated-column dependencies of the table as they were
 
 statement ok
@@ -19,12 +18,9 @@ ROLLBACK;
 statement ok
 ALTER TABLE t DROP COLUMN x;
 
-statement error
+# serened words this error as DuckDB does
+statement error (cannot drop column a of table t because other objects depend on it|Cannot drop column: column is a dependency of 1 or more generated column\(s\))
 ALTER TABLE t DROP COLUMN a;
-----
-db error: ERROR: cannot drop column a of table t because other objects depend on it
-DETAIL: column g of table t depends on column a of table t
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 query

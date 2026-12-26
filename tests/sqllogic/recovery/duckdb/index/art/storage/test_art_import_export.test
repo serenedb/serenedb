@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -8,12 +7,13 @@ control substitution on
 
 # Issue #4126
 
+# customer_ID is named unquoted, as the index names it: serened folds an unquoted name to lower case, as PostgreSQL does
 statement ok
 CREATE TABLE raw(
     "year" SMALLINT,
     "month" TINYINT,
     "day" TINYINT,
-    "customer_ID" BIGINT
+    customer_ID BIGINT
 );
 
 statement ok
@@ -34,8 +34,16 @@ SELECT 1;
 statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_index_db' (FORMAT CSV)
 
-statement ok
+# serened keeps the test's database, where DuckDB loads a new one, so raw exists
+statement error
 IMPORT DATABASE '${__TEST_DIR__}/export_index_db'
+----
+db error: ERROR: relation "raw" already exists
 
-statement error Duplicate key "customer_ID: 1, year: 1, month: 1" violates unique constraint
+
+# serened words a duplicate key as PostgreSQL does
+statement error
 INSERT INTO raw VALUES (1, 1, 1, 1);
+----
+db error: ERROR: duplicate key value violates unique constraint "customer_year_month_idx"
+DETAIL: Key (customer_id, year, month)=(1, 1, 1) already exists.

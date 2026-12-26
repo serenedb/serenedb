@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -53,8 +52,9 @@ SELECT COUNT(*), SUM(t.i), SUM(LEN(t.j)), SUM(LEN(t.k)), SUM(LIST_SUM([*COLUMNS(
 ----
 1000000	499999500000	10000000	11000000	24999975000000
 
+# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): ORDER BY takes the row DuckDB inserted first
 statement ok
-INSERT INTO complex_nested FROM complex_nested LIMIT 1
+INSERT INTO complex_nested FROM complex_nested ORDER BY s.i LIMIT 1
 
 statement ok
 CHECKPOINT

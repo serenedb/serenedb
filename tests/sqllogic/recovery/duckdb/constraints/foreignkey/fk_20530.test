@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -35,8 +34,9 @@ WHERE table_name = 'george'
 ----
 FOREIGN KEY (zippy_id) REFERENCES freddy.zippy(id)
 
+# serened's default schema is public, as in PostgreSQL
 statement ok
-SET schema = main;
+SET schema = public;
 
 statement ok
 CREATE TABLE zippy_main(
@@ -49,10 +49,11 @@ CREATE TABLE george_main(
     FOREIGN KEY (zippy_id) REFERENCES zippy_main(id)
 );
 
+# serened's foreign key names the table it references with its schema
 query
 SELECT constraint_text
 FROM sdb_constraints()
 WHERE table_name = 'george_main'
   AND constraint_type = 'FOREIGN KEY';
 ----
-FOREIGN KEY (zippy_id) REFERENCES zippy_main(id)
+FOREIGN KEY (zippy_id) REFERENCES public.zippy_main(id)

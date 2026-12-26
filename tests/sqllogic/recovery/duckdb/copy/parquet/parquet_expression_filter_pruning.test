@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -28,6 +27,10 @@ COPY (SELECT CASE WHEN range = 95000 THEN 'nan'::DOUBLE ELSE range::DOUBLE END A
 
 # constants are not divisible by the multiplier, so the optimizer keeps the expression filter
 # instead of folding it into a plain comparison
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory'
 
 # a * 4 + 4 > 327681  <=>  a >= 81920  -> last 2 row groups
 statement ok

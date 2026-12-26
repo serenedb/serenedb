@@ -1,0 +1,28 @@
+control comparemode duckdb
+
+control substitution on
+
+# description: A plain boolean page that ends before the values it declares is refused
+
+statement count 1
+COPY (SELECT decode('504152311500151015102c1528150015061506000002000000280149921502192c3500180d6475636b64625f736368656d6115020015002502180162001628191c191c26001c150019150019180162150016281634163426083c1801011801001600280101180100111100000016341628260816340028284475636b44422076657273696f6e2076312e352e3320286275696c64203134656361313162643929191c1c0000008900000050415231', 'hex'))
+TO '${__TEST_DIR__}/plain_truncated_boolean_page.parquet' (FORMAT BLOB, COMPRESSION 'none');
+
+# the page declares 20 booleans but holds 2 bytes of them
+statement error
+SELECT count(*), sum(b::INT) FROM read_parquet('${__TEST_DIR__}/plain_truncated_boolean_page.parquet');
+----
+db error: ERROR: Out of buffer
+
+
+statement error
+SELECT b FROM read_parquet('${__TEST_DIR__}/plain_truncated_boolean_page.parquet') WHERE b;
+----
+db error: ERROR: Out of buffer
+
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/plain_truncated_boolean_page.parquet');
+----
+count
+20

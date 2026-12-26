@@ -1,0 +1,46 @@
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+SET warnings_as_errors = true;
+
+
+# Arming a fault point makes the server log a warning.
+statement ok
+SET sdb_faults = 'log_write_fails';
+
+
+statement ok
+SET sdb_faults = '-log_write_fails';
+
+
+query
+SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'activating intentional failure point%';
+----
+count
+1
+
+
+query
+SELECT write_log('for the server', level := 'warning', scope := 'database');
+----
+write_log
+NULL
+
+
+query
+SELECT log_level, message FROM sdb_logs WHERE message = 'for the server';
+----
+log_level	message
+WARNING	for the server
+
+
+statement error
+SELECT write_log('for the statement', level := 'warning');
+----
+db error: ERROR: for the statement

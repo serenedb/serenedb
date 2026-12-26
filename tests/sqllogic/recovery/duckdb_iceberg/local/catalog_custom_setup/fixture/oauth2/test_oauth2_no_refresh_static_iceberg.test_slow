@@ -1,14 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Verify static tokens work without triggering new OAuth2 token fetches
 
+# The default server log is not queryable through sdb_logs_parsed().
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 set logging_level='debug';
@@ -28,6 +24,7 @@ SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.type = 'POST'
   AND request.url LIKE '%oauth/tokens%';
 ----
+count
 1
 
 # Clear logs for the next test
@@ -42,12 +39,21 @@ ATTACH '' AS static_lake (
     URI '${ICEBERG_REST_URL}'
 );
 
+# A logged config request confirms the zero OAuth count covers the new attachment.
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'GET' AND request.url LIKE '%/v1/config%';
+----
+count
+1
+
 # Verify NO new POST requests to OAuth (token was already in the secret)
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.type = 'POST'
   AND request.url LIKE '%oauth%';
 ----
+count
 0
 
 statement ok

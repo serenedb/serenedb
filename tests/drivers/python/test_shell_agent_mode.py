@@ -286,9 +286,16 @@ def test_tables_compact(shell):
         .statement(".tables")
     )
     result = test.run()
-    result.check_stdout("postgres.public.t1 (table): a INTEGER PK, b VARCHAR")
-    result.check_stdout("postgres.public.v1 (view): a INTEGER")
+    result.check_stdout("pg_temp.t1 (table, ~0 rows): a INTEGER PK, b VARCHAR")
+    result.check_stdout("pg_temp.v1 (view): a INTEGER")
+    result.check_not_exist("pg_temp.pg_temp")
     result.check_not_exist("\x1b[")
+
+def test_json_error_has_the_hint(shell):
+    result = agent_shell(shell).statement("CREATE SCHEMA s").run()
+    assert result.status_code == 1
+    result.check_stderr('"exception_message":"this session has no database"')
+    result.check_stderr('"hint":"Make one with CREATE DATABASE')
 
 def test_preamble_on_stderr(shell):
     # before anything runs: that the mode switched itself on and how to undo that, what the output means, and the
@@ -473,7 +480,8 @@ def test_exit_hint_after_failure(shell):
     result = test.run()
     assert result.status_code == 1
     result.check_stderr(
-        "\nhint: -agent renders errors as JSON and results compactly for AI coding agents (duckdb -help lists all options)"
+        "\nhint: -agent renders errors as JSON and results compactly for AI coding agents (serenedb shell -help lists "
+        "all options)"
     )
 
 def test_no_exit_hint_on_success(shell):

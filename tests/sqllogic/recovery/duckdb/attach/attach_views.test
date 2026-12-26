@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -15,11 +14,11 @@ CREATE TABLE t1 AS SELECT 42 i
 statement ok
 CREATE SCHEMA new_database.s1;
 
-foreach prefix new_database.s1 new_database
+foreach prefix new_database.s1 new_database.public
 
 # reference table in other database in view
 statement ok
-CREATE VIEW ${prefix}.v1 AS SELECT * FROM t1
+CREATE VIEW ${prefix}.v1 AS SELECT * FROM ${__DATABASE__}.public.t1
 
 query
 SELECT * FROM ${prefix}.v1
@@ -45,7 +44,7 @@ SELECT * FROM ${prefix}.v1
 
 # reference tables from different databases in view
 statement ok
-CREATE OR REPLACE VIEW ${prefix}.v1 AS SELECT * FROM ${prefix}.t1 UNION ALL FROM ${__DATABASE__}.t1 ORDER BY ALL
+CREATE OR REPLACE VIEW ${prefix}.v1 AS SELECT * FROM ${prefix}.t1 UNION ALL FROM ${__DATABASE__}.public.t1 ORDER BY ALL
 
 query rowsort
 SELECT * FROM ${prefix}.v1

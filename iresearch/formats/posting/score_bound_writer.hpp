@@ -233,8 +233,7 @@ class FreqNormProducer {
       if (docs.size() == kPostingBlock) {
         _norm_it->GetPostingBlock(
           std::span<const doc_id_t, kPostingBlock>{docs.data(), kPostingBlock},
-          std::span<uint32_t, kPostingBlock>{norms, kPostingBlock},
-          doc_limits::invalid());
+          PostingNorms{norms, PostingNorms::extent}, doc_limits::kInvalid, {});
       } else {
         _norm_it->Get(docs, std::span<uint32_t>{norms, docs.size()});
       }
@@ -297,7 +296,7 @@ class FreqNormProducer {
   [[no_unique_address]]
   utils::Need<kNorm, NormReader::ptr> _norm_it;
   [[no_unique_address]]
-  utils::Need<kNorm, std::array<uint32_t, doc_limits::kBlockSize>> _norms;
+  utils::Need<kNorm, std::array<uint32_t, PostingNorms::extent>> _norms;
   [[no_unique_address]] utils::Need<kBm25, score_t> _b;
   [[no_unique_address]] utils::Need<kAvgDL, score_t> _avg_dl;
 };

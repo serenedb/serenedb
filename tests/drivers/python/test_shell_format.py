@@ -60,7 +60,7 @@ def test_format_empty_file(shell, tmp_path):
 # ---------------------------------------------------------------------------
 
 def run_format_stdin(shell, sql_input):
-    """Pipe sql_input through 'duckdb -format' and return a TestResult."""
+    """Pipe sql_input through 'serenedb shell -format' and return a TestResult."""
     result = ShellTest(shell).add_argument("-format").input_file(None).run_raw(sql_input)
     return result
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -30,7 +29,8 @@ endloop
 endloop
 
 # fail-stop
-statement error
+# serened has no debug_force_wal_fsync_failure, so the commit succeeds
+statement ok
 INSERT INTO t VALUES (999999)
 
 statement ok

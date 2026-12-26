@@ -32,6 +32,7 @@
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 
@@ -49,19 +50,21 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
     SDB_ASSERT(collector->Size() == 1);
     collector->Field(ctx.thread).Collect(*reader);
   }
-  const auto meta = reader->Lookup(term);
+  const auto [meta, positions] =
+    ctx.needs_terms ? reader->LookupRecord(term)
+                    : PostingRecord{.meta = reader->Lookup(term)};
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty();
   }
   if (collector) {
     collector->Term(ctx.thread, 0).Collect(meta);
-    return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost,
-                         collector->Record(0));
+    return MakeTermQuery(segment, reader, meta, ctx.boost, collector->Record(0),
+                         false, positions);
   }
   if (meta.docs_count == segment.Docs() && !ctx.needs_terms) {
     return MakeAllQuery(segment, ctx, kNoBoost);
   }
-  return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost);
+  return MakeTermQuery(segment, reader, meta, ctx.boost, {}, false, positions);
 }
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
@@ -87,7 +90,7 @@ TermPredicate::ptr ByTerm::CompileTermPredicate() const {
 }
 
 TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByTermIterator>(reader, options().term);
+  return std::make_unique<ByTermIterator>(reader, options().term);
 }
 
 }  // namespace irs

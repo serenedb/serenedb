@@ -1,0 +1,93 @@
+control substitution on
+
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET tcc (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  EXTRA_HTTP_HEADERS MAP{'Cache-Control': 'private, max-age=0'},
+  SCOPE 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}'
+);
+
+statement ok
+CREATE TABLESPACE ts_private LOCATION 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}/ts';
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tcc_english AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false);
+
+statement ok
+CREATE TABLE docs (id INT, body TEXT)
+  WITH (compaction_interval = 0)
+  TABLESPACE ts_private;
+
+statement ok
+CREATE INDEX docs_idx ON docs USING inverted(body tcc_english);
+
+statement ok
+INSERT INTO docs SELECT i, 'connection' || (i % 10) FROM range(0, 1000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) docs;
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CALL enable_logging('HTTP', storage = 'memory');
+
+loop pass 0 2
+
+connection after_restart
+query
+SELECT count(*) AS n FROM docs_idx WHERE body @@ ts_regexp('conn.*');
+----
+n
+1000
+
+connection after_restart
+query
+SELECT id FROM docs_idx WHERE body @@ ts_regexp('conn.*7') ORDER BY id LIMIT 3;
+----
+id
+7
+17
+27
+
+connection after_restart
+query
+SELECT count(*) AS top FROM (
+  SELECT id FROM docs_idx WHERE body @@ ts_regexp('conn.*')
+  ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 100
+);
+----
+top
+100
+
+endloop
+
+connection after_restart
+query
+SELECT DISTINCT response.headers['Cache-Control'] AS cache_control
+FROM sdb_logs_parsed('HTTP') WHERE request.type = 'GET';
+----
+cache_control
+private, max-age=0
+
+connection after_restart
+query
+SELECT count(*) AS repeated FROM (
+  SELECT request.type, request.url, request.headers['Range']
+  FROM sdb_logs_parsed('HTTP') GROUP BY ALL HAVING count(*) > 1
+);
+----
+repeated
+0

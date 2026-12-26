@@ -111,9 +111,8 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   }
 }
 
-void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
-                 uint64_t size, SegmentMeta& meta) {
-  in.Set<duckdb::DatabaseInstance&>(db);
+void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
+                 SegmentMeta& meta) {
   in.ReadOptionalList(
     kSegColumns, "columns",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -134,7 +133,6 @@ void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
       }
       meta.row_group_starts.push_back(start);
     });
-  in.Unset<duckdb::DatabaseInstance>();
 }
 
 #ifndef IRESEARCH_NO_VECTOR
@@ -345,21 +343,23 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
 #endif
 }
 
-SegmentMeta ParseSegmentBody(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files, std::string_view body) {
+SegmentMeta ParseSegmentBody(const SegmentFiles& files, std::string_view body,
+                             std::optional<duckdb::RenumberType> renumber) {
   SegmentMeta meta;
   format_utils::UnpackMeta(
     [&] { return SegFile(files); }, body,
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
-      ReadColumns(in, db, files.Size(kColFile), meta);
+      if (renumber) {
+        in.Set(*renumber);
+      }
+      ReadColumns(in, files.Size(kColFile), meta);
       ReadIndex(in, stream, files, meta);
     });
   return meta;
 }
 
-SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files,
-                             std::string_view bytes) {
+SegmentMeta ParseSegmentMeta(const SegmentFiles& files, std::string_view bytes,
+                             std::optional<duckdb::RenumberType> renumber) {
   if (bytes.size() < kChecksumBytes) {
     Corrupted(files, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
   }
@@ -368,7 +368,7 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
       absl::little_endian::Load32(bytes.data() + body.size())) {
     Corrupted(files, "does not match its checksum");
   }
-  return ParseSegmentBody(db, files, body);
+  return ParseSegmentBody(files, body, renumber);
 }
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
@@ -377,28 +377,30 @@ duckdb::MemoryStream WriteSegment(FileTracker& tracker,
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
   format_utils::PackMeta(*out, body);
   out->Write(absl::little_endian::FromHost32(out->Checksum()));
-  tracker.Closed(kSegFile, out->Position());
-  out->Close();
+  const auto size = out->Position();
+  tracker.Closed(kSegFile, size, out->Close());
   return body;
 }
 
-SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root, const SegmentFiles& files) {
+SegmentMeta ReadSegment(duckdb::FileSystem& fs, std::string_view root,
+                        const SegmentFiles& files,
+                        std::optional<duckdb::RenumberType> renumber) {
   const auto path = fs.JoinPath(root, SegFileName(files));
   const auto size = files.Size(kSegFile);
-  if (const auto blocks = fs.OpenBlockFile(path)) {
+  const duckdb::WrittenFile written{size, files.Tag(kSegFile), true};
+  if (const auto blocks = fs.OpenBlockFile(path, &written)) {
     CheckSegSize(files, blocks->GetSize());
     blocks->Prefetch(0, size);
     absl::Cleanup evict = [&] { blocks->Evict(0, size); };
     const auto pin = blocks->Pin(0, size);
     return ParseSegmentMeta(
-      db, files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()});
+      files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()}, renumber);
   }
   const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   CheckSegSize(files, handle->GetFileSize());
   const auto bytes = std::make_unique_for_overwrite<char[]>(size);
   handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
-  return ParseSegmentMeta(db, files, {bytes.get(), size});
+  return ParseSegmentMeta(files, {bytes.get(), size}, renumber);
 }
 
 }  // namespace irs

@@ -1,0 +1,69 @@
+[
+  {
+    "name": "pg_experimental_filter_pushdown",
+    "description": "Whether or not to use filter pushdown",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "pg_idle_in_transaction_timeout_millis",
+    "description": "Postgres idle in transaction timeout in milliseconds to set on scan connections",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "pg_null_byte_replacement",
+    "description": "When writing NULL bytes to Postgres, replace them with the given character",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "pg_numeric_nan_as_null",
+    "description": "Read Postgres numeric NaN value as NULL instead of throwing an error",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "pg_order_pushdown",
+    "description": "Push ORDER BY and LIMIT clauses to Postgres (default: true)",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "pg_pages_per_task",
+    "description": "The amount of pages per task",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": "1000",
+    "context": "user"
+  },
+  {
+    "name": "pg_statement_timeout_millis",
+    "description": "Postgres statement timeout in milliseconds to set on scan connections",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  },
+  {
+    "name": "pg_use_ctid_scan",
+    "description": "Whether or not to parallelize scanning using table ctids",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  }
+]

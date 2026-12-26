@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 # description: Test read only transactions
 
 statement ok
@@ -18,10 +17,11 @@ i
 42
 
 # we cannot modify the database in a read-only transaction
+# serened words this error as DuckDB does
 statement error
 INSERT INTO a VALUES (48)
 ----
-db error: ERROR: cannot execute INSERT in a read-only transaction
+<REGEX>:.*(cannot execute INSERT in a read-only transaction|Cannot write to database ".*" - transaction is launched in read-only mode).*
 
 
 statement ok

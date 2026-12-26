@@ -1,111 +1,106 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/logging/log_manager.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/logging/logger.hpp"
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "iresearch/logging/log_storage.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/logging/log_type.hpp"
+#include "iresearch/logging/logger.hpp"
+#include "iresearch/logging/logging.hpp"
 
 namespace duckdb {
-class LogType;
 
-// Holds global logging state
-// - Handles configuration changes
-// - Creates Loggers with cached configuration
-// - Main sink for logs (either by logging directly into this, or by syncing a pre-cached set of log entries)
-// - Holds the log storage
-class LogManager {
-	friend class ThreadSafeLogger;
-	friend class MutableLogger;
+class LogManager final {
+ public:
+  LogManager();
 
-public:
-	// Note: two step initialization because Logger needs shared pointer to log manager TODO: can we clean up?
-	explicit LogManager(DatabaseInstance &db, LogConfig config = LogConfig());
-	~LogManager();
-	void Initialize();
+  LogManager(const LogManager&) = delete;
+  LogManager& operator=(const LogManager&) = delete;
 
-	DUCKDB_API static LogManager &Get(ClientContext &context);
-	shared_ptr<Logger> CreateLogger(LoggingContext context, bool thread_safe = true, bool mutable_settings = false);
-	shared_ptr<Logger> CreateLogger(LoggingContext context, CachedLogConfig &cache);
-	shared_ptr<Logger> CreateLogger(LoggingContext context, shared_ptr<const LogConfig> snapshot);
+  std::shared_ptr<Logger> CreateLogger(const LoggingContext& context);
+  Logger& GlobalLogger() noexcept { return _global; }
+  std::shared_ptr<Logger> GlobalLoggerReference() noexcept {
+    return {std::shared_ptr<Logger>{}, &_global};
+  }
 
-	RegisteredLoggingContext RegisterLoggingContext(LoggingContext &context);
+  const LogConfig& GetConfig() const noexcept {
+    return *_config.load(std::memory_order_acquire);
+  }
+  void SetConfig(LogConfig config, const LogStorageOptions& options = {});
+  void SetEnableLogging(bool enable);
+  void SetLogMode(LogMode mode);
+  void SetLogLevel(LogLevel level);
+  void SetEnabledLogTypes(std::vector<std::string> types);
+  void SetDisabledLogTypes(std::vector<std::string> types);
+  void SetLogStorage(std::string_view name);
+  void SetLogStorage(std::string_view name,
+                     std::shared_ptr<LogStorage> storage);
 
-	DUCKDB_API bool RegisterLogStorage(const string &name, shared_ptr<LogStorage> &storage);
+  template<typename T>
+  void RegisterLogType() {
+    absl::MutexLock lock{_lock};
+    _types.emplace_back(T::NAME, T::LEVEL, T::GetLogType());
+  }
+  const LogType* LookupLogType(std::string_view name) const;
 
-	//! The global logger can be used when
-	DUCKDB_API Logger &GlobalLogger();
-	DUCKDB_API shared_ptr<Logger> GlobalLoggerReference();
+  void Write(LogOrigin& origin, std::string_view type, LogLevel level,
+             std::string_view message);
+  void Flush();
+  void TruncateLogStorage();
 
-	//! Flush everything
-	DUCKDB_API void Flush();
+  std::unique_ptr<TableRef> ReadFile(LogTable table);
+  LogScan BeginScan(LogTable table) const;
+  void Scan(LogScan& scan, DataChunk& output) const;
 
-	//! Get a shared_ptr to the log storage (For example, to scan it)
-	DUCKDB_API shared_ptr<LogStorage> GetLogStorage();
-	DUCKDB_API bool CanScan(LoggingTargetTable table);
+ private:
+  void Publish(LogConfig config) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
+  void UseStorage(std::string& name, const LogStorageOptions& change)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
+  void FlushStorage() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
 
-	DUCKDB_API void SetConfig(DatabaseInstance &db, const LogConfig &config);
-	DUCKDB_API void SetEnableLogging(bool enable);
-	DUCKDB_API void SetLogMode(LogMode mode);
-	DUCKDB_API void SetLogLevel(LogLevel level);
-	DUCKDB_API void SetEnabledLogTypes(optional_ptr<unordered_set<string>> enabled_log_types);
-	DUCKDB_API void SetDisabledLogTypes(optional_ptr<unordered_set<string>> disabled_log_types);
-	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const string &storage_name);
-
-	DUCKDB_API void UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config_value);
-
-	DUCKDB_API void SetEnableStructuredLoggers(vector<string> &enabled_logger_types);
-
-	DUCKDB_API void TruncateLogStorage();
-
-	DUCKDB_API LogConfig GetConfig();
-
-	DUCKDB_API void RegisterLogType(unique_ptr<LogType> type);
-	DUCKDB_API optional_ptr<const LogType> LookupLogType(const string &type);
-	DUCKDB_API void RegisterDefaultLogTypes();
-
-protected:
-	RegisteredLoggingContext RegisterLoggingContextInternal(LoggingContext &context);
-
-	// This is to be called by the Loggers only, it does not verify log_level and log_type
-	void WriteLogEntry(timestamp_t, std::string_view log_type, LogLevel log_level, std::string_view log_message,
-	                   const RegisteredLoggingContext &context);
-
-	void SetLogStorageInternal(DatabaseInstance &db, const string &storage_name);
-
-	optional_ptr<const LogType> LookupLogTypeInternal(const string &type);
-
-	void SetConfigInternal(LogConfig config);
-
-	void PublishConfigInternal();
-	shared_ptr<Logger> SharedNopLogger();
-
-protected:
-	mutex lock;
-	LogConfig config;
-	atomic<idx_t> config_version {0};
-	atomic<bool> any_logging_enabled = false;
-	// Set when an entry is buffered, cleared by Flush -- lets the per-query Flush skip the
-	// lock + storage flush when nothing was logged since the last flush.
-	atomic<bool> has_buffered_entries = false;
-
-	shared_ptr<Logger> global_logger;
-	NopLogger nop_logger;
-	shared_ptr<LogStorage> log_storage;
-	DatabaseInstance &db_instance;
-
-	atomic<idx_t> next_registered_logging_context_index = 0;
-
-	// Any additional LogStorages registered (by extensions for example)
-	case_insensitive_map_t<shared_ptr<LogStorage>> registered_log_storages;
-	case_insensitive_map_t<unique_ptr<LogType>> registered_log_types;
+  mutable absl::Mutex _lock;
+  std::atomic<const LogConfig*> _config;
+  std::atomic<bool> _unflushed = false;
+  Logger _global;
+  Logger _silent;
+  std::vector<std::unique_ptr<const LogConfig>> _configs ABSL_GUARDED_BY(_lock);
+  LogStorageOptions _options ABSL_GUARDED_BY(_lock);
+  std::shared_ptr<LogStorage> _storage ABSL_GUARDED_BY(_lock)
+    ABSL_PT_GUARDED_BY(_lock);
+  uint64_t _storage_number ABSL_GUARDED_BY(_lock) = 1;
+  uint64_t _last_origin ABSL_GUARDED_BY(_lock) = 0;
+  bool _flush_failed ABSL_GUARDED_BY(_lock) = false;
+  std::string _custom_name ABSL_GUARDED_BY(_lock);
+  std::shared_ptr<LogStorage> _custom ABSL_GUARDED_BY(_lock);
+  std::deque<LogType> _types ABSL_GUARDED_BY(_lock);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

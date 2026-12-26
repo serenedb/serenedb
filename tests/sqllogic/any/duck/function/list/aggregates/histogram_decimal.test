@@ -1,10 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test histogram for decimals
 
+# serened takes the table's name as a string, as its docs say, and refuses a bare name there
 query rowsort
-WITH cte AS (FROM (VALUES (0.0), (9.9)) df(l_orderkey)) SELECT * FROM histogram_values(cte, l_orderkey)
+WITH cte AS (FROM (VALUES (0.0), (9.9)) df(l_orderkey)) SELECT * FROM histogram_values('cte', l_orderkey)
 ----
 1	1
 10	1

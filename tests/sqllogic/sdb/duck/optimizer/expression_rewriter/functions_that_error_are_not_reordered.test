@@ -1,0 +1,18 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Functions can error
+
+# a + b < 1 must happen first when both conjuncts become a single join condition, otherwise get_bit will throw an error
+query
+SELECT * FROM (VALUES (0)) x(a), (VALUES (1)) y(b) WHERE a + b < 1 AND get_bit('1'::BIT, a + b) = 1;
+----
+
+query
+SELECT * FROM (VALUES (0)) x(a) JOIN (VALUES (1)) y(b) ON a + b < 1 AND get_bit('1'::BIT, a + b) = 1;
+----
+
+query
+SELECT * FROM (VALUES (0)) x(a), (VALUES (0), (1)) y(b) WHERE a + b < 1 AND get_bit('1'::BIT, a + b) = 1;
+----
+0	0

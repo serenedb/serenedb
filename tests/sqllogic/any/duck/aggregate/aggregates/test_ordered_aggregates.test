@@ -131,4 +131,4 @@ SELECT percentile_cont(NULL::DOUBLE[]) WITHIN GROUP (ORDER BY i DESC) FROM gener
 
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';

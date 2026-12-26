@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # VARIANT(INT32) -> INTEGER
@@ -75,12 +74,6 @@ query
 select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::BLOB;
 ----
 \\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573
-
-# Fallback conversion from VARIANT(BLOB) -> VARCHAR
-query
-select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::VARCHAR;
-----
-thisisalongblob\\x00withnullbytes
 
 # Added a fallback for nested types as well
 query

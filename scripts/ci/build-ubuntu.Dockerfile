@@ -1,6 +1,5 @@
 FROM docker:29.9.2 AS docker-cli
 FROM rust:1.99.1 AS rust
-FROM duckdb/duckdb:1.5.5 AS vanilla-duckdb
 
 FROM ubuntu:26.04 AS duckdb-library
 RUN \
@@ -26,18 +25,19 @@ RUN \
     INSTALL avro; INSTALL aws; INSTALL encodings; INSTALL httpfs; INSTALL iceberg; INSTALL inet; \
     INSTALL quack; INSTALL spatial; INSTALL sqlite_scanner; INSTALL tpcds; INSTALL tpch; \
     INSTALL arrow FROM community; INSTALL markdown FROM community; INSTALL nanoarrow FROM community;" && \
+  install -D -m 0755 /tmp/cli/duckdb /opt/duckdb-2.0.1/bin/duckdb && \
   chmod -R a+rX /opt/duckdb-2.0.1
 
 FROM ubuntu:26.04
 
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
-COPY --from=vanilla-duckdb /duckdb /opt/duckdb-1.5.5/duckdb
-ENV VANILLA_DUCKDB=/opt/duckdb-1.5.5/duckdb
-
 COPY --from=duckdb-library /opt/duckdb-2.0.1 /opt/duckdb-2.0.1
 ENV DUCKDB_LIB_DIR=/opt/duckdb-2.0.1/lib
 ENV SLT_DUCKDB_EXTENSIONS=/opt/duckdb-2.0.1/extensions
+# `duckdb` is the image's one DuckDB, 2.0.1, the duck suite's, with the extensions installed for it
+RUN printf '#!/bin/sh\nexec /opt/duckdb-2.0.1/bin/duckdb -cmd "SET extension_directories = [\047/opt/duckdb-2.0.1/extensions\047];" "$@"\n' \
+      > /usr/local/bin/duckdb && chmod 0755 /usr/local/bin/duckdb
 
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo /usr/local/cargo
@@ -61,12 +61,14 @@ RUN \
   echo "deb http://apt.llvm.org/resolute/ llvm-toolchain-resolute-23 main" > /etc/apt/sources.list.d/llvm-23.list && \
   echo "deb https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
   echo "deb https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+  echo "deb https://apt-archive.postgresql.org/pub/repos/apt resolute-pgdg-archive main" >> /etc/apt/sources.list.d/pgdg.list && \
   apt-get update && \
   apt-get install -y --no-install-recommends \
       curl wget gnupg \
-      ninja-build cmake ccache make \
-      llvm-23 clang-23 lld-23 lldb-23 libclang-rt-23-dev zstd libcap2-bin \
+      ninja-build cmake make \
+      lldb-23 zstd libcap2-bin \
       bison flex libfl-dev \
+      faketime \
       dh-make fakeroot \
       python3 python3-dev python3-pip perl \
       git gcc g++ binutils coreutils bash linux-perf \
@@ -95,14 +97,14 @@ RUN \
   Rscript -e 'library(RPostgres)' && \
   gem install --no-document pg && \
   setcap cap_sys_ptrace+ep /usr/lib/llvm-23/bin/lldb-server && \
-  ln -sf /usr/bin/clang-23 /usr/bin/clang && \
-  ln -sf /usr/bin/clang++-23 /usr/bin/clang++ && \
-  ln -sf /usr/bin/ccache /usr/local/bin/clang && \
-  ln -sf /usr/bin/ccache /usr/local/bin/clang++ && \
   ln -sf /usr/bin/clang++-23 /usr/local/bin/g++ && \
   echo "UTC" > /etc/timezone
 
-ENV CCACHE_DIR=/.ccache
+COPY install_llvm.sh /tmp/
+RUN /tmp/install_llvm.sh && rm /tmp/install_llvm.sh
+
+COPY install_ccache.sh /tmp/
+RUN /tmp/install_ccache.sh && rm /tmp/install_ccache.sh
 
 ENV SDB_DRIVERS_DEPS=/opt/sdb-drivers
 ENV GOMODCACHE=/opt/sdb-drivers/go/mod
@@ -114,10 +116,6 @@ COPY --from=drivers python/requirements.txt /tmp/drivers/python/
 COPY test-data-requirements.txt /tmp/
 RUN python3 -m pip install --break-system-packages --no-cache-dir --root-user-action=ignore \
       -r /tmp/drivers/python/requirements.txt -r /tmp/test-data-requirements.txt
-
-ENV SDB_DUCKDB_HOME=/opt/sdb-duckdb
-RUN mkdir -p "$SDB_DUCKDB_HOME" && HOME="$SDB_DUCKDB_HOME" python3 -c 'import duckdb; duckdb.connect().install_extension("tpch")' && \
-    chmod -R a+rX "$SDB_DUCKDB_HOME"
 
 ENV SDB_SPARK_JAVA_HOME=/usr/lib/jvm/spark-java
 ENV SPARK_CONF_DIR=/opt/sdb-spark/conf

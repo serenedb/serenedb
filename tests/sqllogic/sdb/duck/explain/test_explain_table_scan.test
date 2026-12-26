@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3073
 show-column-names false
 control comparemode duckdb
 
@@ -13,7 +12,8 @@ INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3), (NULL, NULL)
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened's scan names the table without its database and schema
 query
 EXPLAIN SELECT * FROM integers
 ----
-physical_plan	<REGEX>:.*Table: .*.integers.*
+physical_plan	<REGEX>:.*Table: integers.*

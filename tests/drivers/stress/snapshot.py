@@ -1,5 +1,6 @@
 import os
 import re
+import time
 
 import ops
 
@@ -10,20 +11,13 @@ RELKIND_TO_KIND = {
     "i": ops.INDEX,
 }
 
-ENTRY_TYPE_TO_KIND = {
-    "Table": ops.TABLE,
-    "View": ops.VIEW,
-    "Sequence": ops.SEQUENCE,
-    "Index": ops.INDEX,
-    # Neither appears in pg_class, and neither can hold a COMMENT ON token, so
-    # sdb_catalog_sets() is the only place they are observable at all. A foreign
-    # server also carries an empty schema_name.
-    "Tokenizer": ops.TOKENIZER,
-    "Foreign Server": ops.SERVER,
-    "Database": ops.DATABASE,
+IDENTITY_CATALOGS = {
+    ops.TOKENIZER: "SELECT dictname, oid FROM pg_ts_dict",
+    ops.SERVER: "SELECT srvname, oid FROM pg_foreign_server",
+    ops.DATABASE: "SELECT datname, oid FROM pg_database",
 }
 
-DEPENDENCY_ENTRY_TYPE = "Dependency"
+DEFINITIONS = ("sdb_tables", "sdb_views", "sdb_indexes", "sdb_sequences")
 
 
 def generated_name_re(run_tag):
@@ -39,19 +33,19 @@ class Snapshot:
         self.run_tag = run_tag
         self.pg_objects = {}
         self.pg_tokens = {}
-        self.set_objects = {}
-        self.set_oids = {}
-        self.edges = []
-        self.all_oids = set()
-        self.epoch = None
+        self.named_oids = {}
+        self.identities = {}
+        self.lost_references = []
         self.orphan_files = []
         self.row_tokens = {}
         self.row_errors = {}
-        self.database_count = 1
         self.errors = []
 
     def is_generated(self, name):
         return bool(generated_name_re(self.run_tag).match(name))
+
+    def oids(self):
+        return self.pg_objects | self.identities
 
 
 def _rows(conn, sql, params=None):
@@ -76,14 +70,32 @@ def read_row_tokens(conn, keys):
     return out, errors
 
 
+def lost_references(conn, oids):
+    defined = {}
+    for dependent, referenced in _rows(
+            conn, "SELECT objid, refobjid FROM pg_depend"):
+        if int(referenced) in oids:
+            defined.setdefault(int(referenced), set()).add(int(dependent))
+    lost = []
+    for referenced, dependents in defined.items():
+        kept = {int(row[0]) for row in _rows(
+            conn, f"SELECT objid FROM pg_depend WHERE refobjid = {referenced}")}
+        lost += [(dependent, referenced)
+                 for dependent in sorted(dependents - kept)]
+    return lost
+
+
 def take(conn, run_tag, datadir=None, scan_artifacts=False):
     snap = Snapshot(run_tag)
     like = f"s{run_tag}\\_%"
 
     try:
-        for relkind, relname, oid, descr in _rows(conn, """
-            SELECT c.relkind, c.relname, c.oid, d.description
+        for relkind, relname, oid, named, descr in _rows(conn, """
+            SELECT c.relkind, c.relname, c.oid,
+                   to_regclass(format('%%I.%%I', n.nspname, c.relname))::oid,
+                   d.description
             FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN pg_description d ON d.objoid = c.oid AND d.objsubid = 0
             WHERE c.relname LIKE %s
         """, (like,)):
@@ -92,40 +104,30 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
                 continue
             snap.pg_objects[(kind, relname)] = int(oid)
             snap.pg_tokens[(kind, relname)] = descr
+            if named is not None:
+                snap.named_oids[(kind, relname)] = int(named)
     except Exception as exc:
         snap.errors.append(f"pg_class scan failed: {exc}")
 
-    try:
-        for schema, entry_type, name, entry_oid, visible in _rows(conn, """
-            SELECT schema_name, entry_type, name, entry_oid, visible
-            FROM sdb_catalog_sets()
-        """):
-            snap.all_oids.add(int(entry_oid))
-            if entry_type == DEPENDENCY_ENTRY_TYPE:
-                snap.edges.append((int(name), int(entry_oid)))
-                continue
-            kind = ENTRY_TYPE_TO_KIND.get(entry_type)
-            if kind is None or not snap.is_generated(name):
-                continue
-            snap.set_objects[(kind, name)] = int(entry_oid)
-            snap.set_oids.setdefault(int(entry_oid), []).append((kind, name))
-    except Exception as exc:
-        snap.errors.append(f"sdb_catalog_sets scan failed: {exc}")
-
-    for name in {n for (k, n) in snap.set_objects if k == ops.INDEX}:
-        snap.set_objects.pop((ops.TABLE, name), None)
+    for kind, query in IDENTITY_CATALOGS.items():
+        try:
+            for name, oid in _rows(conn, query):
+                if snap.is_generated(name):
+                    snap.identities[(kind, name)] = int(oid)
+        except Exception as exc:
+            snap.errors.append(f"{kind} scan failed: {exc}")
 
     try:
-        rows = _rows(conn, "SELECT count(*) FROM pg_database")
-        snap.database_count = int(rows[0][0]) if rows else 1
+        snap.lost_references = lost_references(
+            conn, set(snap.oids().values()))
     except Exception as exc:
-        snap.errors.append(f"pg_database count failed: {exc}")
+        snap.errors.append(f"pg_depend scan failed: {exc}")
 
-    try:
-        rows = _rows(conn, "SELECT catalog_version FROM sdb_deferred_catalog()")
-        snap.epoch = int(rows[0][0]) if rows else None
-    except Exception as exc:
-        snap.errors.append(f"sdb_deferred_catalog failed: {exc}")
+    for listing in DEFINITIONS:
+        try:
+            _rows(conn, f"SELECT count(sql) FROM {listing}()")
+        except Exception as exc:
+            snap.errors.append(f"{listing}() failed: {exc}")
 
     wanted = [k for k in snap.pg_objects if k[0] == ops.TABLE]
     if wanted:
@@ -135,13 +137,29 @@ def take(conn, run_tag, datadir=None, scan_artifacts=False):
         # Artifact reclamation is deferred to a background pool after the commit
         # that decided the drop, so mid-run a just-dropped index legitimately
         # still has its files. Boot's orphan sweep is the real contract, so
-        # this only runs where that contract applies: after a restart.
+        # this only runs where that contract applies: after a restart. Even
+        # then the server is still writing out the rows it replayed from the
+        # WAL, and a segment's files are on disk before its store owns them,
+        # so the scan waits for the counts to agree; an orphan never does.
         if scan_artifacts:
             try:
-                snap.orphan_files = scan_datadir(datadir, owned_files(conn))
+                snap.orphan_files = settled_orphans(
+                    lambda: scan_datadir(datadir, owned_files(conn)))
             except Exception as exc:
                 snap.errors.append(f"store scan failed: {exc}")
     return snap
+
+
+ORPHAN_SETTLE_S = 60.0
+
+
+def settled_orphans(sample, timeout=ORPHAN_SETTLE_S, poll=0.25):
+    deadline = time.monotonic() + timeout
+    found = sample()
+    while found and time.monotonic() < deadline:
+        time.sleep(poll)
+        found = sample()
+    return found
 
 
 SEGMENT_FILE = re.compile(r"[0-9a-f]{16}\.")

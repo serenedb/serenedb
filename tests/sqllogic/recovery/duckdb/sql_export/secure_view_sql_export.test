@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -66,6 +65,11 @@ CREATE SEQUENCE retained_secure_sequence;
 statement ok
 CREATE SECURE VIEW retained_secure_values AS SELECT nextval('retained_secure_sequence') AS x
 UNION ALL SELECT nextval('retained_secure_sequence');
+
+query
+SELECT count(*) FROM retained_secure_values;
+----
+2
 
 # EXPLAIN must not execute the source; the generated query executes it once.
 query

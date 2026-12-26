@@ -275,15 +275,13 @@ DETAIL: The prefix "pg_" is reserved for system tablespaces.
 statement error
 ALTER TABLESPACE pg_default RENAME TO my_default;
 ----
-db error: ERROR: tablespace "pg_default" is a system tablespace
-DETAIL: A system tablespace cannot be renamed, given to another owner or granted on.
+db error: ERROR: permission denied for tablespace pg_default
 
 
 statement error
 GRANT CREATE ON TABLESPACE pg_default TO ts_user_${__DATABASE__};
 ----
-db error: ERROR: tablespace "pg_default" is a system tablespace
-DETAIL: A system tablespace cannot be renamed, given to another owner or granted on.
+db error: ERROR: permission denied for tablespace pg_default
 
 
 statement ok

@@ -23,13 +23,14 @@
 #include <algorithm>
 
 #include "iresearch/search/docs/root.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::docs {
 
 class All : public Root {
  public:
-  explicit All(doc_id_t count) noexcept : _end{doc_limits::min() + count} {}
+  explicit All(doc_id_t count) noexcept : _end{count} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
     const auto stop = std::min(max, _end);

@@ -1,6 +1,29 @@
 control substitution on
 
 statement ok
+COPY (SELECT 12345678, 123.4567, DATE '1970-01-02', TIMESTAMP '1970-01-02 12:34:56.123',
+             123456789012345678901234.5678::DECIMAL(28,4), 1.25e-7::DOUBLE, 1.25e178::DOUBLE, 'a,"b"')
+TO '${__TEST_DIR__}/ctdd_digits.csv' (FORMAT csv, HEADER false);
+
+
+statement ok
+CREATE TABLE ctdd_digits (i INTEGER, d DECIMAL(7,4), dt DATE, ts TIMESTAMP,
+                          wide DECIMAL(28,4), lo DOUBLE, hi DOUBLE, quoted TEXT);
+
+
+statement ok
+COPY ctdd_digits FROM '${__TEST_DIR__}/ctdd_digits.csv' (FORMAT csv, HEADER false);
+
+
+query
+SELECT i, d, dt, ts, wide, lo::TEXT AS lo, hi::TEXT AS hi, to_json(hi)::TEXT AS json_hi, quoted
+FROM ctdd_digits;
+----
+i	d	dt	ts	wide	lo	hi	json_hi	quoted
+12345678	123.4567	1970-01-02	1970-01-02 12:34:56.123	123456789012345678901234.5678	1.25e-07	1.25e+178	1.25e178	a,"b"
+
+
+statement ok
 CREATE TABLE ctdd_src AS
 SELECT i::INTEGER AS i,
   CASE i % 12

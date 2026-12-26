@@ -40,6 +40,9 @@ t
 statement error Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
 SELECT e'\xFF' = chr(255);
 
+statement error Invalid UTF-8 in escape string literal at byte offset 0: invalid unicode codepoint
+SELECT e'\xed\xa0\x80';
+
 query
 SELECT e'\x41' = 'A';
 ----
@@ -80,3 +83,15 @@ SELECT e'\400';
 
 statement error Null character not permitted in escape string literal
 SELECT e'\000';
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+COMMENT ON COLUMN t.i IS E'a\nb';
+
+skipif duckdb
+query
+SELECT comment = 'a' || chr(10) || 'b' FROM sdb_columns() WHERE database_name = current_database() AND table_name = 't';
+----
+t

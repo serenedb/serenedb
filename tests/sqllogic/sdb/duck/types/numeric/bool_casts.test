@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -28,18 +27,21 @@ t
 
 endloop
 
-# decimal with scale = width
+# decimal with scale = width cannot hold true
 foreach type DECIMAL(1,1) DECIMAL(4,4) DECIMAL(8,8) DECIMAL(16,16) DECIMAL(32,32)
 
-statement ok
+statement error
 SELECT b::${type}::VARCHAR FROM booleans
+----
+db error: ERROR: Could not cast value true to DECIMAL(<slt:ignore>
+
 
 # round-trip
 query rowsort
-SELECT b::${type}::bool FROM booleans
+SELECT TRY_CAST(b AS ${type})::bool FROM booleans
 ----
-f
 NULL
-t
+NULL
+f
 
 endloop

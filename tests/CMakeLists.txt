@@ -1,4 +1,16 @@
 add_library(
+    iresearch-merge-support
+    STATIC
+    EXCLUDE_FROM_ALL
+    iresearch/index/merge/support/parallel_merge.cpp
+)
+target_include_directories(
+    iresearch-merge-support
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/iresearch
+)
+target_link_libraries(iresearch-merge-support PUBLIC iresearch)
+
+add_library(
     iresearch-test-writer
     OBJECT
     EXCLUDE_FROM_ALL
@@ -9,7 +21,10 @@ target_include_directories(
     iresearch-test-writer
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/iresearch
 )
-target_link_libraries(iresearch-test-writer PUBLIC iresearch)
+target_link_libraries(
+    iresearch-test-writer
+    PUBLIC iresearch iresearch-merge-support
+)
 
 if(SDB_GTEST OR SDB_BENCH_MICRO)
     add_library(iresearch-test-engine OBJECT iresearch/test_engine.cpp)
@@ -21,7 +36,13 @@ if(SDB_GTEST OR SDB_BENCH_MICRO)
 endif()
 
 if(SDB_GTEST)
-    add_library(serenedb-gtest-command OBJECT gtest_command.cpp re2_command.cpp)
+    add_library(
+        serenedb-gtest-command
+        OBJECT
+        gtest_command.cpp
+        re2_command.cpp
+        test_functions.cpp
+    )
     target_include_directories(
         serenedb-gtest-command
         PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

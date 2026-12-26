@@ -1,0 +1,68 @@
+statement ok
+CREATE TABLE date_timestamp_bounds (id INTEGER, d DATE, ts TIMESTAMP);
+
+statement ok
+INSERT INTO date_timestamp_bounds VALUES
+  (1, DATE '2000-02-29', TIMESTAMP '2000-02-29 12:30:00'),
+  (2, NULL, NULL),
+  (3, DATE '1969-12-31', TIMESTAMP '1969-12-31 23:59:59.999999'),
+  (4, DATE '0001-01-01', TIMESTAMP '0001-01-01 00:00:00'),
+  (5, DATE '294246-12-31', TIMESTAMP '294246-12-31 23:59:59.999999');
+
+query
+SELECT id, d::TIMESTAMP AS midnight, d + TIME '10:20:30.000001' AS at_time, d + INTERVAL '36 hours' AS later
+FROM date_timestamp_bounds ORDER BY id;
+----
+id	midnight	at_time	later
+1	2000-02-29 00:00:00	2000-02-29 10:20:30.000001	2000-03-01 12:00:00
+2	NULL	NULL	NULL
+3	1969-12-31 00:00:00	1969-12-31 10:20:30.000001	1970-01-01 12:00:00
+4	0001-01-01 00:00:00	0001-01-01 10:20:30.000001	0001-01-02 12:00:00
+5	294246-12-31 00:00:00	294246-12-31 10:20:30.000001	294247-01-01 12:00:00
+
+query
+SELECT id, ts - TIMESTAMP '2000-01-01 00:00:00' AS since, TIMESTAMP '2000-01-01 00:00:00' - ts AS until
+FROM date_timestamp_bounds WHERE id < 4 ORDER BY id;
+----
+id	since	until
+1	59 days 12:30:00	-59 days -12:30:00
+2	NULL	NULL
+3	-10957 days -00:00:00.000001	10957 days 00:00:00.000001
+
+statement ok
+INSERT INTO date_timestamp_bounds VALUES (6, DATE '294300-01-01', NULL);
+
+statement error (date out of range for timestamp|can't be cast to the destination type INT64)
+SELECT DATE '294300-01-01'::TIMESTAMP;
+
+
+statement error (date out of range for timestamp|can't be cast to the destination type INT64)
+SELECT max(d::TIMESTAMP) FROM date_timestamp_bounds;
+
+
+statement error (date out of range for timestamp|Timestamp out of range)
+SELECT DATE '294300-01-01' + TIME '01:00:00';
+
+
+statement error (date out of range for timestamp|Timestamp out of range)
+SELECT max(d + TIME '01:00:00') FROM date_timestamp_bounds;
+
+
+statement error (date out of range for timestamp|Date and time not in timestamp range)
+SELECT DATE '294300-01-01' + INTERVAL '1 hour';
+
+
+statement error (date out of range for timestamp|Date and time not in timestamp range)
+SELECT max(d + INTERVAL '1 hour') FROM date_timestamp_bounds;
+
+
+statement error (interval out of range|Timestamp difference is out of bounds)
+SELECT TIMESTAMP '0001-01-01 00:00:00' - TIMESTAMP '294247-01-01 00:00:00';
+
+
+statement error (interval out of range|Timestamp difference is out of bounds)
+SELECT max(ts - TIMESTAMP '294247-01-01 00:00:00') FROM date_timestamp_bounds;
+
+
+statement error (interval out of range|Timestamp difference is out of bounds)
+SELECT max(TIMESTAMP '294247-01-01 00:00:00' - ts) FROM date_timestamp_bounds WHERE id = 4;

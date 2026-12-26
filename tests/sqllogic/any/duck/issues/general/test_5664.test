@@ -6,7 +6,7 @@ show-column-names false
 statement error
 CREATE TYPE alias as BLOBL;
 ----
-<REGEX>:.*Type.*does not exist.*
+<REGEX>:.*(Type.*does not exist|type "blobl" does not exist).*
 
 
 statement ok
@@ -21,7 +21,15 @@ CREATE TABLE test (x b);
 statement ok
 INSERT INTO test VALUES ('duckdb');
 
+onlyif duckdb
 query
 SELECT typeof(x) FROM test;
 ----
 BLOB
+
+# SereneDB says the name of the type, as PostgreSQL's pg_typeof does
+skipif duckdb
+query
+SELECT typeof(x) FROM test;
+----
+b

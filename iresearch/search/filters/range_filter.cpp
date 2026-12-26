@@ -22,6 +22,8 @@
 
 #include "range_filter.hpp"
 
+#include <memory>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
@@ -87,8 +89,8 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
   if (IsEmptyRange(options.range) || !reader) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   ByRangeIterator terms{*reader, options.range};
   if (!terms.next()) {
@@ -120,7 +122,7 @@ TermPredicate::ptr ByRange::CompileTermPredicate() const {
 }
 
 TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByRangeIterator>(reader, options().range);
+  return std::make_unique<ByRangeIterator>(reader, options().range);
 }
 
 }  // namespace irs

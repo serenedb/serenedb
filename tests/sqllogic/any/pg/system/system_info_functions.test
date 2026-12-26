@@ -305,7 +305,7 @@ skipif postgres
 statement error
 SELECT * FROM pg_get_sequence_data('sif_seq_plain');
 ----
-db error: ERROR: relation "sif_seq_plain" does not exist
+db error: ERROR: relation "sif_seq_plain" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -320,7 +320,7 @@ skipif postgres
 statement error
 SELECT pg_sequence_last_value('sif_seq_plain') AS last_value;
 ----
-db error: ERROR: relation "sif_seq_plain" does not exist
+db error: ERROR: relation "sif_seq_plain" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -334,7 +334,7 @@ skipif postgres
 statement error
 SELECT * FROM pg_sequence_parameters('sif_seq_plain'::regclass);
 ----
-db error: ERROR: relation "sif_seq_plain" does not exist
+db error: ERROR: relation "sif_seq_plain" does not exist<slt:ignore>
 
 
 statement error
@@ -484,7 +484,7 @@ by_name	by_oid	global	null_input
 t	t	t	NULL
 
 
-statement error (tablespace "sif_nosuch" does not exist|Tablespace with name sif_nosuch does not exist)
+statement error tablespace "sif_nosuch" does not exist
 SELECT pg_tablespace_size('sif_nosuch');
 
 statement error
@@ -1164,6 +1164,17 @@ SELECT pg_char_to_encoding('Latin1') AS latin1, pg_encoding_to_char(8) AS name, 
 ----
 latin1	name	unknown_name	ascii	utf8	single	unknown_length
 8	LATIN1	t	1	4	1	t
+
+
+query
+SELECT pg_char_to_encoding('') AS empty, pg_char_to_encoding('-_ ') AS punctuation,
+       pg_char_to_encoding(repeat('x', 70)) AS long, pg_char_to_encoding('Shift-JIS 2004') AS sjis2004,
+       pg_char_to_encoding('windows-1252') AS win1252, pg_char_to_encoding('zzz') AS after_last,
+       pg_encoding_to_char(-1) = '' AS negative, pg_encoding_to_char(41) AS last,
+       pg_encoding_max_length(-1) IS NULL AS negative_length, pg_encoding_max_length(41) AS last_length;
+----
+empty	punctuation	long	sjis2004	win1252	after_last	negative	last	negative_length	last_length
+-1	-1	-1	41	24	-1	t	SHIFT_JIS_2004	t	2
 
 
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -37,6 +36,10 @@ SELECT count(*) FROM divide_pruning WHERE i / -100.0 > -5;
 # Float division where the divisor is itself a range: the outer row groups derive
 # small quotient ranges and are pruned, while the middle row group's divisor range
 # contains zero, so no statistics can be derived and it is scanned.
+# a float division by zero fails in serened, as in PostgreSQL (docs/reference/settings.md): IEEE 754 math gives these filters an infinity instead
+statement ok
+SET ieee_floating_point_ops = true;
+
 query
 SELECT count(*) FROM divide_pruning WHERE 6144.0 / (i - 3000) = 123456;
 ----
@@ -47,6 +50,9 @@ query
 SELECT count(*) FROM divide_pruning WHERE i / 0.0 = 123;
 ----
 0
+
+statement ok
+RESET ieee_floating_point_ops;
 
 # A negative divisor flips the corners: the result range of the first two row
 # groups is above -4, so only the last row group can match.

@@ -9,7 +9,7 @@ on:
         required: false
         default: "origin/main"
       BENCHMARKS:
-        description: "Benchmarks to run, separated by spaces (all = every benchmark of tests/bench)"
+        description: "Benchmarks to run, separated by spaces (all = every benchmark of tests/bench but tpch and tpcds, which run only when named)"
         type: string
         required: false
         default: "all"
@@ -36,6 +36,7 @@ on:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
   SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
   SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
   SDB_PR: ${{ inputs.PR_NUMBER }}
@@ -57,9 +58,18 @@ jobs:
     needs: build
     runs-on:
       - linux-amd64
-      - build
+      - lan
     timeout-minutes: 600
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
@@ -85,7 +95,7 @@ jobs:
         run: |
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-          git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
+          git fetch -q --no-tags --no-recurse-submodules --depth=1000 origin main "$(git rev-parse HEAD)"
           git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth=1 origin "$BASE_SHA"
 
       - name: Benchmark the build against its base
@@ -96,8 +106,6 @@ jobs:
           BENCH_NAMES: ${{ inputs.BENCHMARKS }}
           BENCH_SCALES: ${{ inputs.SCALE }}
           SDB_BENCH_LATEST: ${{ inputs.LATEST }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
         run: |
           set -f
           args=()

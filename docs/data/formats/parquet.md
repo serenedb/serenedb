@@ -18,7 +18,8 @@ redirect_from:
     - /docs/guides/import/query_parquet
     - /docs/preview/guides/file_formats/query_parquet
     - /docs/stable/guides/file_formats/query_parquet
-title: "Read and Write Parquet Files with SQL"
+title: "Read Parquet files with SQL from psql"
+sidebar_label: Parquet
 description: "Read a Parquet file with plain SQL from psql or any Postgres driver. Check its schema, query it on disk, S3 or HTTPS, and search its text with BM25."
 sidebar_position: 4
 split: headings
@@ -37,6 +38,8 @@ Put the file's path where a table name would go:
 <SqlLogicTest id="data/formats/parquet/first_query" />
 
 The sections below create this sample file and then cover reading, loading and searching Parquet files. SereneDB also writes Parquet with `COPY ... TO`, which [Write Parquet files](#writing-to-parquet-files) covers.
+
+To search Parquet files in S3 without loading them, see [data lake search engine](https://serenedb.com/use-cases/search-over-data-lake).
 
 ## Read a Parquet file in one query
 
@@ -57,7 +60,7 @@ docker run -d --name serenedb -p 7890:7890 \
 psql -h localhost -p 7890 -U postgres
 ```
 
-A file at `./data/events.parquet` on your machine is then `/data/events.parquet` in SQL. Inside the container SereneDB runs as an unprivileged user: it needs read access to your files, and write access to the folder only for the examples below that write files with `COPY … TO`. To read only, skip the `chmod` and mount the folder with `:ro`. See [Docker](../../installation/docker.md) and [psql](../../integrations/sql-clients/psql.md) for the other options.
+A file at `./data/events.parquet` on your machine is then `/data/events.parquet` in SQL. Inside the container SereneDB runs as an unprivileged user: it needs read access to your files, and write access to the folder only for the examples below that write files with `COPY … TO`. To read only, skip the `chmod` and mount the folder with `:ro`. See [Docker](../../get-started/install/docker.md) and [psql](../../integrations/sql-clients/psql.md) for the other options.
 
 ### Make a sample file
 
@@ -77,7 +80,7 @@ The `read_parquet` function does the same and also reads files with any other ex
 
 <SqlLogicTest id="data/formats/parquet/read_filtered" />
 
-A file whose name does not end in `.parquet`, such as `tickets.parq`, needs `read_parquet`. In the `FROM` clause alone it fails with `No extension found that is capable of reading the file`.
+A file whose name does not end in `.parquet`, such as `tickets.parq`, needs `read_parquet`. In the `FROM` clause alone it fails with `No reader can read the file`.
 
 ## Look inside the file: columns, types, row groups and statistics
 
@@ -87,7 +90,7 @@ Column names and types:
 
 <SqlLogicTest id="data/formats/parquet/describe" />
 
-Minimum, maximum and the share of NULLs for every column ([`SUMMARIZE`](../../cookbook/meta/summarize.md) also reports averages, quantiles and distinct counts):
+Minimum, maximum and the share of NULLs for every column ([`SUMMARIZE`](../../reference/sql/statements/summarize.md) also reports averages, quantiles and distinct counts):
 
 <SqlLogicTest id="data/formats/parquet/summarize" />
 
@@ -95,7 +98,7 @@ The row groups, with the physical type, compression and min/max statistics of ea
 
 <SqlLogicTest id="data/formats/parquet/metadata" />
 
-Those statistics are why a filtered query on a large Parquet file can be fast. SereneDB reads only the columns a query uses, and it can skip row groups whose min/max range cannot match the filter ([Filters and row groups](#partial-reading)). [Parquet Metadata](../../data_import_and_export/parquet/metadata.md) lists every metadata function.
+Those statistics are why a filtered query on a large Parquet file can be fast. SereneDB reads only the columns a query uses, and it can skip row groups whose min/max range cannot match the filter ([Filters and row groups](#partial-reading)). [Parquet Metadata](./parquet-metadata-and-encryption.md) lists every metadata function.
 
 <a id="read-many-parquet-files-as-one-table"></a>
 
@@ -125,7 +128,7 @@ When files have different columns, `union_by_name = true` lines them up by name 
 
 <SqlLogicTest id="data/formats/parquet/union_by_name" />
 
-[Read options](#read_parquet-function) lists every parameter, and [Multiple Files](../../data_import_and_export/multiple_files/overview.md) and [Hive Partitioning](../../data_import_and_export/partitioning/hive_partitioning.md) cover globs and partitions in depth.
+[Read options](#read_parquet-function) lists every parameter, and [Multiple Files](../many-files.md) and [Hive Partitioning](../partitioned-files.md) cover globs and partitions in depth.
 
 ## Read Parquet from S3 or over HTTPS
 
@@ -143,7 +146,7 @@ An HTTPS URL needs no setup. This shows the columns of a public data set on Hugg
 
 <SqlLogicTest id="data/formats/parquet/https" />
 
-See [S3 Parquet Import](../object-storage/index.md), [HTTP Parquet Import](../../cookbook/network_cloud_storage/http_import.md) and [AWS Credentials](../../configuration/aws_credentials.md) for endpoints, other S3-compatible stores and the ways to pass credentials.
+See [S3 Parquet Import](../object-storage/index.md), [HTTP Parquet Import](../object-storage/http.md) and [AWS Credentials](../object-storage/credentials.md) for endpoints, other S3-compatible stores and the ways to pass credentials.
 
 ## Read it from Python or any Postgres client
 
@@ -179,7 +182,7 @@ SereneDB can keep querying the file where it is, or copy its rows into a table. 
 
 ### Query it as a view
 
-A view gives the file a name. The view stores only the query, so every query on it reads the file as it is at that moment:
+A view gives the file a name. The view stores the query and its [columns](../../reference/sql/statements/create-view.md#change-the-tables-behind-a-view) but no rows, so every query on it reads the rows that the file has at that moment:
 
 <SqlLogicTest id="data/formats/parquet/view" />
 
@@ -189,7 +192,7 @@ A view gives the file a name. The view stores only the query, so every query on 
 
 <SqlLogicTest id="data/formats/parquet/load_table" />
 
-[File Formats](../../cookbook/performance/file_formats.md) explains when loading pays off.
+[File Formats](../../analytics/performance/file-formats.md) explains when loading pays off.
 
 ### Load it into an existing table
 
@@ -241,9 +244,9 @@ The index holds a snapshot of the files. After files are added, changed or remov
 
 <SqlLogicTest id="data/formats/parquet/reindex" />
 
-[Indexing External Data](../../cookbook/search/indexing-external-data.md) and the [external data reference](../../sql/indexes/inverted/external-data.md) cover phrase queries and filters. They also cover automatic refresh and indexes over S3.
+[Indexing External Data](../../search/files-and-data-lakes.md) and the [external data reference](../../search/files-and-data-lakes.md) cover phrase queries and filters. They also cover automatic refresh and indexes over S3.
 
-The same index can also hold an embedding column from the Parquet file, for nearest-neighbor and hybrid search next to BM25. Cast the column to a fixed-size array such as `FLOAT[384]` in the view, because Parquet stores it as a list; see [Vector Search](../../sql/indexes/inverted/vector-search.md) and [Hybrid Search](../../cookbook/search/hybrid-search.md).
+The same index can also hold an embedding column from the Parquet file, for nearest-neighbor and hybrid search next to BM25. Cast the column to a fixed-size array such as `FLOAT[384]` in the view, because Parquet stores it as a list; see [Vector Search](../../search/vector-search.md) and [Hybrid Search](../../search/hybrid-search.md).
 
 ## Write Parquet files {#writing-to-parquet-files}
 
@@ -289,7 +292,7 @@ The size is a trade-off:
 - A thread holds a row group in memory until it writes it, so larger row groups take more memory while writing.
 - SereneDB reads the row groups of a file in parallel and skips those a filter rules out. Smaller row groups give it more to split and skip, but each one adds metadata to read.
 
-A file should have at least as many row groups as the CPU threads that query it. More row groups than that speed up selective queries and slow down queries that read the whole file, such as aggregations. [Parquet File Sizes](../../cookbook/performance/file_formats.md#parquet-file-sizes) covers how the number and size of files, their codec and their row groups affect speed.
+A file should have at least as many row groups as the CPU threads that query it. More row groups than that speed up selective queries and slow down queries that read the whole file, such as aggregations. [Parquet File Sizes](../../analytics/performance/file-formats.md#parquet-file-sizes) covers how the number and size of files, their codec and their row groups affect speed.
 
 <a id="the-row_groups_per_file-option"></a>
 
@@ -316,7 +319,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 
 <SqlLogicTest id="data/formats/parquet/write_v2" />
 
-[Partitioned Writes](../../data_import_and_export/partitioning/partitioned_writes.md) and [`COPY ... TO` options](../../sql/statements/copy/index.md#copy--to-options) describe the options shared with the other formats, such as `OVERWRITE` and `FILENAME_PATTERN`.
+[Partitioned Writes](../partitioned-files.md) and [`COPY ... TO` options](../../reference/sql/statements/copy.md#copy--to-options) describe the options shared with the other formats, such as `OVERWRITE` and `FILENAME_PATTERN`.
 
 ### Key-value metadata
 
@@ -326,7 +329,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 
 ### Write options {#tips-for-writing-parquet-files}
 
-`COPY ... TO` takes these options for Parquet files, beside the [options of every format](../../sql/statements/copy/index.md#copy--to-options):
+`COPY ... TO` takes these options for Parquet files, beside the [options of every format](../../reference/sql/statements/copy.md#copy--to-options):
 
 | Option | Default | Description |
 | :-- | :-- | :-- |
@@ -346,8 +349,8 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 | `WRITE_TIMESTAMP_AS_INT96` | `false` | Writes timestamps as 96-bit `INT96` values, which SereneDB reads back as timestamps. |
 | `TIMESTAMP_IS_ADJUSTED_TO_UTC` | `auto` | Marks timestamp columns as UTC. `auto` marks only `timestamptz` columns. With `true`, a `timestamp` column reads back as `timestamptz`. |
 | `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet geometry type, and `NONE` writes the Parquet geometry type alone. |
-| `SHREDDING` | automatic | The types in which `VARIANT` columns are stored, as a struct such as `{v: 'INTEGER'}`; see [`VARIANT`](../../sql/data_types/variant.md). |
-| `ENCRYPTION_CONFIG` | none | Encrypts the file; see [Parquet Encryption](../../data_import_and_export/parquet/encryption.md). |
+| `SHREDDING` | automatic | The types in which `VARIANT` columns are stored, as a struct such as `{v: 'INTEGER'}`; see [`VARIANT`](../../reference/sql/types/variant.md). |
+| `ENCRYPTION_CONFIG` | none | Encrypts the file; see [Parquet Encryption](./parquet-metadata-and-encryption.md). |
 
 ### Export a whole database
 
@@ -355,7 +358,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 
 <SqlLogicTest id="data/formats/parquet/export_database" />
 
-See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../sql/statements/export_and_import_database/index.md).
+See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../reference/sql/statements/export-import-database.md).
 
 ### Send a Parquet file to the client
 
@@ -366,7 +369,7 @@ psql -h localhost -p 7890 -U postgres \
   -c "COPY (SELECT * FROM '/data/tickets.parquet') TO STDOUT (FORMAT parquet)" > tickets.parquet
 ```
 
-The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails, because a reader needs the end of a Parquet file before it can read any row. Copy the file to the server and use `COPY ... FROM '<path>'`. See [`STDIN` and `STDOUT`](../../sql/statements/copy/index.md#stdin-and-stdout).
+The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails, because a reader needs the end of a Parquet file before it can read any row. Copy the file to the server and use `COPY ... FROM '<path>'`. See [`STDIN` and `STDOUT`](../../reference/sql/statements/copy.md#stdin-and-stdout).
 
 <a id="parameters"></a>
 <a id="supported-features"></a>
@@ -382,7 +385,7 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 | Parameter | Type | Default | Description |
 | :-- | :-- | :-- | :-- |
 | `binary_as_string` | `BOOLEAN` | `false` | Reads binary columns as text, for files whose writer stored text as plain binary. |
-| `encryption_config` | `STRUCT` | none | The key of an encrypted file; see [Parquet Encryption](../../data_import_and_export/parquet/encryption.md). |
+| `encryption_config` | `STRUCT` | none | The key of an encrypted file; see [Parquet Encryption](./parquet-metadata-and-encryption.md). |
 | `filename` | `BOOLEAN` | `false` | Adds a `filename` column with the path of the file each row came from. |
 | `file_row_number` | `BOOLEAN` | `false` | Adds a `file_row_number` column with the position of each row in its file, counted from 0. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. It is on when the paths follow that layout. |
@@ -417,7 +420,7 @@ SereneDB reads only the columns a query uses, and applies the conditions of the 
 
 <SqlLogicTest id="data/formats/parquet/filter_pushdown" />
 
-Before it reads a row group, SereneDB compares the filter with the row group's min/max statistics and skips the row group when no row can match. These statistics work like the [zonemaps](../../cookbook/performance/indexing.md#zonemaps) of a table, and `COPY ... TO` writes them. Row groups of a file written without them cannot be skipped. Here the file from [Row groups](#selecting-a-row_group_size) has about ten row groups, and only the first can hold `id = 5`. `EXPLAIN ANALYZE` reports how many row groups a query read, as in `Row Groups Scanned: 1 / 10`.
+Before it reads a row group, SereneDB compares the filter with the row group's min/max statistics and skips the row group when no row can match. These statistics work like the [zonemaps](../../analytics/performance/schema-and-indexes.md#zonemaps) of a table, and `COPY ... TO` writes them. Row groups of a file written without them cannot be skipped. Here the file from [Row groups](#selecting-a-row_group_size) has about ten row groups, and only the first can hold `id = 5`. `EXPLAIN ANALYZE` reports how many row groups a query read, as in `Row Groups Scanned: 1 / 10`.
 
 ## PostgreSQL types
 
@@ -436,7 +439,7 @@ A PostgreSQL type that Parquet has no type for is written as its text, the text 
 - the geometric types `point`, `line`, `lseg`, `box`, `path`, `polygon` and `circle`
 - `tid`, `pg_lsn` and the `reg*` types such as `regclass` and `regtype`
 
-These types are written as text inside arrays and records too, so a `macaddr[]` column becomes a list of strings. [Arrow](../../data_import_and_export/arrow/overview.md) files hold them the same way.
+These types are written as text inside arrays and records too, so a `macaddr[]` column becomes a list of strings. [Arrow](./arrow.md) files hold them the same way.
 
 <SqlLogicTest id="data/formats/parquet/pg_types_write" />
 
@@ -452,7 +455,7 @@ Text that is not a valid value of the column's type fails the `COPY`. The error 
 
 ## Metadata and encryption
 
-[Parquet Metadata](../../data_import_and_export/parquet/metadata.md) covers the functions that read a file's schema, row groups, statistics and key-value metadata. [Parquet Encryption](../../data_import_and_export/parquet/encryption.md) covers writing and reading encrypted files. The Parquet project's [implementation status](https://parquet.apache.org/docs/file-format/implementationstatus/) page lists the features of the format.
+[Parquet Metadata](./parquet-metadata-and-encryption.md) covers the functions that read a file's schema, row groups, statistics and key-value metadata. [Parquet Encryption](./parquet-metadata-and-encryption.md) covers writing and reading encrypted files. The Parquet project's [implementation status](https://parquet.apache.org/docs/file-format/implementationstatus/) page lists the features of the format.
 
 ## FAQ
 
@@ -466,11 +469,11 @@ Convert the file to CSV first, then open the CSV in Excel. In SereneDB that is o
 
 ### Can I convert a Parquet file to CSV?
 
-Yes. `COPY (SELECT … FROM 'file.parquet') TO 'file.csv' (HEADER)` writes any query result to CSV, so you can choose the columns and filter the rows during the conversion. [CSV Export](../../cookbook/file_formats/csv_export.md) lists the CSV options.
+Yes. `COPY (SELECT … FROM 'file.parquet') TO 'file.csv' (HEADER)` writes any query result to CSV, so you can choose the columns and filter the rows during the conversion. [CSV Export](./csv.md) lists the CSV options.
 
 ### Is Parquet faster to read than CSV?
 
-For queries that use some of the columns or filter on a column, usually yes. A Parquet reader fetches only the columns a query needs and can skip row groups by their min/max statistics, while a CSV file has to be parsed in full. [File Formats](../../cookbook/performance/file_formats.md) has more detail.
+For queries that use some of the columns or filter on a column, usually yes. A Parquet reader fetches only the columns a query needs and can skip row groups by their min/max statistics, while a CSV file has to be parsed in full. [File Formats](../../analytics/performance/file-formats.md) has more detail.
 
 ### Do I need Spark to read a Parquet file?
 
@@ -480,9 +483,9 @@ No. A single SQL query in SereneDB reads a Parquet file on disk, in S3 or over H
 
 ## See also
 
-- [Parquet Metadata](../../data_import_and_export/parquet/metadata.md)
-- [Parquet Encryption](../../data_import_and_export/parquet/encryption.md)
-- [`COPY`](../../sql/statements/copy/index.md)
-- [Multiple Files](../../data_import_and_export/multiple_files/overview.md)
+- [Parquet Metadata](./parquet-metadata-and-encryption.md)
+- [Parquet Encryption](./parquet-metadata-and-encryption.md)
+- [`COPY`](../../reference/sql/statements/copy.md)
+- [Multiple Files](../many-files.md)
 - [S3 Parquet Import](../object-storage/index.md)
-- [Indexing External Data](../../cookbook/search/indexing-external-data.md)
+- [Indexing External Data](../../search/files-and-data-lakes.md)

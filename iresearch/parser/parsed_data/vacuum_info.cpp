@@ -1,31 +1,58 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
+
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
-VacuumInfo::VacuumInfo(VacuumOptions options) : ParseInfo(TYPE), options(options), has_table(false) {
+std::string VacuumMaintenanceOption(VacuumMaintenance maintenance,
+                                    VacuumScope scope) {
+  return absl::AsciiStrToLower(absl::StrCat(magic_enum::enum_name(maintenance),
+                                            "_", magic_enum::enum_name(scope)));
 }
 
-unique_ptr<VacuumInfo> VacuumInfo::Copy() {
-	auto result = make_uniq<VacuumInfo>(options);
-	result->has_table = has_table;
-	if (has_table) {
-		result->ref = ref->Copy();
-	}
-	result->columns = columns;
-	return result;
+std::string VacuumInfo::ToString() const {
+  auto sql = std::string{options.vacuum ? "VACUUM" : "ANALYZE"};
+  if (options.maintenance != VacuumMaintenance::NONE) {
+    absl::StrAppend(&sql, " (",
+                    VacuumMaintenanceOption(options.maintenance, options.scope),
+                    ")");
+  } else if (options.vacuum && options.analyze) {
+    absl::StrAppend(&sql, " ANALYZE");
+  }
+  if (!target.empty()) {
+    absl::StrAppend(&sql, " ", target.ToString());
+  }
+  if (!columns.empty()) {
+    absl::StrAppend(
+      &sql, " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter{}), ")");
+  }
+  return absl::StrCat(sql, ";");
 }
 
-string VacuumInfo::ToString() const {
-	const bool has_columns = ref && !columns.empty();
-	string names;
-	if (has_columns) {
-		names = absl::StrJoin(columns, ", ", SQLIdentifierFormatter());
-	}
-	return absl::StrCat("VACUUM", options.analyze ? " ANALYZE" : "", ref ? " " : "", ref ? ref->ToString() : string(),
-	                    has_columns ? "(" : "", names, has_columns ? ")" : "", ";");
-}
-
-} // namespace duckdb
+}  // namespace duckdb

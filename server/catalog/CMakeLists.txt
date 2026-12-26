@@ -1,30 +1,51 @@
 target_sources(
     sereneserver
     PRIVATE
-        base_catalog.cpp
-        boot.cpp
-        catalog.cpp
-        catalog_subscription.cpp
-        cluster.cpp
-        database_directory.cpp
-        dependency.cpp
-        entry_set.cpp
-        foreign_database.cpp
+        builtin.cpp
+        builtin_text.cpp
+        commit.cpp
+        current_names.cpp
+        definition_io.cpp
+        dependents.cpp
+        directory.cpp
+        instance_directory.cpp
+        instance_oids.cpp
         log.cpp
+        lookup.cpp
+        names.cpp
         pins.cpp
+        place_script.cpp
+        plan_uses.cpp
+        print.cpp
+        progress.cpp
         record.cpp
-        schema.cpp
-        secret_store.cpp
+        references.cpp
+        register_sources.cpp
+        remote_files.cpp
+        remote_scan.cpp
+        remote_write.cpp
+        rights.cpp
+        role_graph.cpp
+        running.cpp
+        search_path.cpp
+        secret.cpp
+        sequence.cpp
+        session.cpp
+        source.cpp
+        start.cpp
+        statement/alter.cpp
+        statement/change.cpp
+        statement/create.cpp
+        statement/describe.cpp
+        statement/drop.cpp
+        statement/grant.cpp
+        statement/index.cpp
+        statement/role.cpp
+        statement/sequence.cpp
+        statement/table.cpp
         transaction.cpp
-        entry/foreign_data_wrapper.cpp
-        entry/foreign_server.cpp
-        entry/inverted_index.cpp
-        entry/job.cpp
-        entry/replication_lsn.cpp
-        entry/role.cpp
-        entry/search_table.cpp
-        entry/subscription.cpp
-        entry/system_table.cpp
-        entry/tablespace.cpp
-        entry/tokenizer.cpp
+        transactions.cpp
+        tree.cpp
+        version.cpp
+        view.cpp
 )

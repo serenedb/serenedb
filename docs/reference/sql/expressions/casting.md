@@ -2,8 +2,9 @@
 redirect_from:
     - /docs/sql/expressions/cast
     - /docs/sql/data_types/typecasting
-title: "Casting: CAST, ::, TRY_CAST and implicit casts"
-description: "Convert a value to another data type with CAST(value AS type) or value::type, and use TRY_CAST to get NULL when a value doesn't convert. Lists the casts SereneDB applies on its own and the errors of failed casts."
+title: "SQL type casting: CAST, ::, TRY_CAST"
+sidebar_label: Casting
+description: "Convert a value to another type with CAST(value AS type) or value::type; TRY_CAST returns NULL instead of an error. Implicit casts listed."
 sidebar_position: 3
 split: headings
 ---
@@ -18,18 +19,62 @@ A cast converts a value to another data type. Write it as `CAST(value AS type)` 
 
 SereneDB also casts values on its own where an expression needs another type, as described in [Implicit casts](#implicit-casting).
 
+## Cast to a date or timestamp
+
+Text in the form `YYYY-MM-DD` casts to `DATE`, and text with a time of day after the date casts to `TIMESTAMP`. A `TIMESTAMP` cast to `DATE` keeps only the day:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date" />
+
+To count rows per day, cast a timestamp column to `DATE` and group by the result:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date_group" />
+
+Text in another format, such as `03/15/2024`, fails the cast, and so does a day that doesn't exist. `TRY_CAST` returns `NULL` for both, and [`to_date`](../functions/date-formatting.md#to_datetext-format) reads the other format with a format string:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date_error" />
+
+[Text to dates and times](#text-to-dates-and-times) lists the forms of text that a cast accepts.
+
+## Cast to text
+
+Every value casts to `TEXT`. `VARCHAR` is another name for the same type, so `CAST(x AS VARCHAR)` gives the same result:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_text_basic" />
+
+A cast to `TEXT` doesn't fail, so it needs no `TRY_CAST`. `||` joins a number or a date to text without a cast, but a text function such as `length` doesn't take a number: without the cast, the query fails:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_text_functions" />
+
+[To TEXT](#to-text) gives the text form of each type.
+
+## Cast to an integer or decimal
+
+Text that holds a number casts to an integer type or to `DECIMAL(precision, scale)`. A fraction cast to an integer type rounds to the nearest whole number. To drop the fraction instead, apply `trunc` first:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number" />
+
+To add up amounts stored as text, cast them to `DECIMAL` in the aggregate:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number_sum" />
+
+The cast fails for text that isn't a number and for a value out of the target type's range. `TRY_CAST` returns `NULL` for both. Spaces around a number don't make a cast fail:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number_error" />
+
+[Numbers](#numbers) gives the rounding rules, and [Text to numbers](#text-to-numbers) the forms of text that a cast accepts.
+
 ## Cast syntax {#explicit-casting}
 
 <RailroadDiagram source={CastSyntax} production="rrdiagram" />
 
 A cast has one of these forms:
 
-- `CAST(value AS type)`
-- `value::type`
+- `CAST(value AS type)`, the form of standard SQL
+- `value::type`, a shorter form, as in PostgreSQL
 - `TRY_CAST(value AS type)`, which returns `NULL` where the other forms fail
 - `type 'text'`, a type name before a string constant, which converts the constant
 
-`type` is a [data type](../../../sql/data_types/index.md) with its parameters, such as `INTEGER`, `DECIMAL(10, 2)` or `TEXT[]`. When the conversion succeeds, `CAST`, `::` and `TRY_CAST` give the same value:
+`type` is a [data type](../types/index.md) with its parameters, such as `INTEGER`, `DECIMAL(10, 2)` or `TEXT[]`. When the conversion succeeds, `CAST`, `::` and `TRY_CAST` give the same value:
 
 <SqlLogicTest id="reference/sql/expressions/casting/forms" />
 
@@ -53,9 +98,9 @@ In a list, each element that fails becomes `NULL`, and the other elements conver
 
 <SqlLogicTest id="reference/sql/expressions/casting/try_cast_list" />
 
-`TRY_CAST` also returns `NULL` when the two types have no cast between them.
+`TRY_CAST` also returns `NULL` when the two types have no cast between them. A cast between two structs with no field in common fails even with `TRY_CAST`: see [Structs](#structs).
 
-`TRY_CAST` covers only the conversion. An error in the expression it converts still fails the query. [`TRY`](../../../sql/expressions/try.md) returns `NULL` for an error anywhere in its expression:
+`TRY_CAST` covers only the conversion. An error in the expression it converts still fails the query. [`TRY`](./conditional.md) returns `NULL` for an error anywhere in its expression:
 
 <SqlLogicTest id="reference/sql/expressions/casting/try_cast_scope" />
 
@@ -144,7 +189,7 @@ A `DOUBLE` or a `FLOAT` cast to an integer type is the exception: a value halfwa
 
 `NaN` and infinity fail to cast to an integer type.
 
-A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`:
+A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`, so `true` fails to cast to a `DECIMAL` without integer digits, such as `DECIMAL(4,4)`:
 
 <SqlLogicTest id="reference/sql/expressions/casting/numbers_and_booleans" />
 
@@ -178,17 +223,17 @@ A cast to `TIMESTAMPTZ` applies a time zone offset that the text holds, such as 
 
 The words `epoch`, `infinity` and `-infinity` cast to dates and timestamps. The words `now` and `today` don't: use `now()` and `current_date`.
 
-To read text in another format, use [`strptime`](../../../sql/functions/dateformat.md) with a format string, or [`to_date`](../../../sql/functions/dateformat.md#to_datetext-format):
+To read text in another format, use [`strptime`](../functions/date-formatting.md) with a format string, or [`to_date`](../functions/date-formatting.md#to_datetext-format):
 
 <SqlLogicTest id="reference/sql/expressions/casting/strptime" />
 
 ### Dates, timestamps and times
 
-A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. A `DATE` casts to `TIMESTAMP` as midnight of that day:
+A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. The time of day of `infinity` and `-infinity` is NULL. A `DATE` casts to `TIMESTAMP` as midnight of that day:
 
 <SqlLogicTest id="reference/sql/expressions/casting/between_dates" />
 
-Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone`](../../../sql/data_types/timestamp.md#time-zones) setting of the session. A `TIMESTAMPTZ` becomes the local date and time in that zone, and a `TIMESTAMP` is read as a local time there:
+Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone`](../types/date-and-time.md#time-zones) setting of the session. A `TIMESTAMPTZ` becomes the local date and time in that zone, and a `TIMESTAMP` is read as a local time there:
 
 <SqlLogicTest id="reference/sql/expressions/casting/time_zones" />
 
@@ -196,7 +241,7 @@ Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone
 
 ### To TEXT
 
-Values of every type cast to [`TEXT`](../../../sql/data_types/text.md). Each type has its own text form, and casting the text back to the type gives the same value:
+Values of every type cast to [`TEXT`](../types/text.md). Each type has its own text form, and casting the text back to the type gives the same value:
 
 <SqlLogicTest id="reference/sql/expressions/casting/to_text" />
 
@@ -204,7 +249,7 @@ Values of every type cast to [`TEXT`](../../../sql/data_types/text.md). Each typ
 
 The length in `VARCHAR(n)` has no effect, so the cast keeps the whole text.
 
-[`serenedb shell`](../../../clients/serened-shell.md) displays each value in its `TEXT` form:
+[`serenedb shell`](../../cli/serenedb-shell.md) displays each value in its `TEXT` form:
 
 ```sh
 serenedb shell -c "SELECT [1, 2, 3] AS list, {'id': 7} AS struct, TRUE AS flag;"
@@ -259,7 +304,7 @@ The value and the target type need at least one field in common. A cast between 
 
 ### Unions
 
-Casts to and from `UNION` types follow the rules in [UNION type](../../../sql/data_types/union.md#union-casts).
+Casts to and from `UNION` types follow the rules in [UNION type](../types/union.md#union-casts).
 
 ### Object names
 
@@ -267,7 +312,7 @@ Text casts to an object identifier type, such as `REGCLASS` for a table or `REGT
 
 <SqlLogicTest id="reference/sql/expressions/casting/object_names" />
 
-[Data type compatibility](../../../compatibility/data-type-compatibility.md) lists the object identifier types.
+[Data type compatibility](../../postgresql-compatibility/data-types.md) lists the object identifier types.
 
 ## Implicit casts {#implicit-casting}
 
@@ -319,13 +364,13 @@ A function or an operator casts an argument of another type when this table has 
 
 <SqlLogicTest id="reference/sql/expressions/casting/widening" />
 
-An integer constant casts to every integer type that holds its value, so `1::SMALLINT + 1` is a `SMALLINT`. [Literal types](../../../sql/data_types/literal_types.md) gives the rules for integer and string constants.
+An integer constant casts to every integer type that holds its value, so `1::SMALLINT + 1` is a `SMALLINT`. [Literal types](../types/index.md) gives the rules for integer and string constants.
 
 Values of other types don't cast to `TEXT` on their own. Cast a number to `TEXT` to pass it to a text function:
 
 <SqlLogicTest id="reference/sql/expressions/casting/no_text" />
 
-[`can_cast_implicitly(value, model)`](../../../sql/functions/utility.md#can_cast_implicitlysource_value-target_value) returns whether the type of `value` casts on its own to the type of `model`:
+[`can_cast_implicitly(value, model)`](../functions/utility.md#can_cast_implicitlysource_value-target_value) returns whether the type of `value` casts on its own to the type of `model`:
 
 <SqlLogicTest id="reference/sql/expressions/casting/can_cast_implicitly" />
 
@@ -385,11 +430,11 @@ The fields of nested structs combine the same way, at every level:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_model" />
 
-In a [macro](../../../sql/statements/create_macro/index.md), it keeps a result in the type of an argument:
+In a [macro](../statements/create-macro.md), it keeps a result in the type of an argument:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type" />
 
-A `CASE` returns one type from all of its branches. In a macro that takes values of several types, `cast_to_type` casts the result of a branch back to the type of the argument. This macro adds a number to the `INTEGER` columns of a table and keeps the other columns as they are. [`COLUMNS(*)`](../../../sql/expressions/star/index.md#columns-expression) applies it to each column:
+A `CASE` returns one type from all of its branches. In a macro that takes values of several types, `cast_to_type` casts the result of a branch back to the type of the argument. This macro adds a number to the `INTEGER` columns of a table and keeps the other columns as they are. [`COLUMNS(*)`](./star.md#columns-expression) applies it to each column:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_case" />
 

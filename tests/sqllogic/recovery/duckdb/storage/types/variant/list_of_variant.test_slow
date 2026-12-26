@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -10,10 +9,18 @@ SET SESSION preserve_insertion_order = true;
 
 # Always shred
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE variant_list(col VARIANT[]);
 
 statement ok
 insert into variant_list select [{'a': 42, 'b': [1,2,3]}::VARIANT, NULL, 84] from range(122881)
+
+# serened shreds a VARIANT only once it writes the rows out, a few seconds after the last write
+# (https://github.com/serenedb/serenedb/issues/3745), so the file writes each insert out before it reads the table
+statement ok
+VACUUM (FLUSH_TABLE) variant_list;
 
 statement ok
 checkpoint
@@ -48,8 +55,16 @@ select list_aggr([x.a::INTEGER for x in col if variant_typeof(x).starts_with('OB
 statement ok
 delete from variant_list
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
 statement ok
 insert into variant_list select [{'a': i::INTEGER}, {'a': i::INTEGER}, {'a': i::INTEGER}] from range(100) t(i)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) variant_list;
 
 statement ok
 checkpoint
@@ -67,8 +82,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# ORDER BY gives the rows DuckDB inserts at these offsets: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-select [x.a::INTEGER for x in col] from variant_list offset 50 limit 10
+select [x.a::INTEGER for x in col] from variant_list order by all offset 50 limit 10
 ----
 {50,50,50}
 {51,51,51}
@@ -84,8 +100,16 @@ select [x.a::INTEGER for x in col] from variant_list offset 50 limit 10
 statement ok
 delete from variant_list
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
 statement ok
 insert into variant_list select [{'a': i::INTEGER}, {'a': i::INTEGER}, {'a': i::INTEGER}] from range(122881) t(i)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) variant_list;
 
 statement ok
 checkpoint
@@ -103,16 +127,25 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# ORDER BY gives the row DuckDB inserts last: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
-select [x.a::INTEGER for x in col] from variant_list offset 122880
+select [x.a::INTEGER for x in col] from variant_list order by all offset 122880
 ----
 {122880,122880,122880}
 
 statement ok
 delete from variant_list
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
 statement ok
 insert into variant_list select [{'a': i::INTEGER} for i in range(122881)]
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) variant_list;
 
 statement ok
 checkpoint

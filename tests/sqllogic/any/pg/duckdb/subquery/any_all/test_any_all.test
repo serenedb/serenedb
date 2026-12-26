@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 # description: Test ANY/ALL queries
 
 statement ok
@@ -89,13 +88,15 @@ SELECT NULL > ALL(SELECT * FROM integers)
 NULL
 
 # unsupported comparisons
+# serened words this error as DuckDB does
 statement error
 SELECT 2 ^ ANY(SELECT * FROM integers)
 ----
-db error: ERROR: row comparison operator must yield type boolean, not type double precision
+<REGEX>:.*(row comparison operator must yield type boolean, not type double precision|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
 
 
+# as above
 statement error
 SELECT 2 ^ ANY([1, 2, 3])
 ----
-<slt:ignore>db error: ERROR: sy<slt:ignore>
+<REGEX>:.*db error: ERROR: (sy|Unsupported comparison "\^" for ANY/ALL subquery).*

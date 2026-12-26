@@ -1,0 +1,68 @@
+control substitution on
+
+# A division in the text of a function is the one of the session that made it,
+# whoever calls it, and after an export too.
+
+statement ok
+CREATE FUNCTION fid_on() RETURNS TEXT LANGUAGE sql AS 'SELECT (3 / 2)::TEXT';
+
+
+statement ok
+SET integer_division = false;
+
+
+statement ok
+CREATE FUNCTION fid_off() RETURNS TEXT LANGUAGE sql AS 'SELECT (3 / 2)::TEXT';
+
+
+statement ok
+CREATE VIEW fid_v AS SELECT (3 / 2)::TEXT AS view_off;
+
+
+query
+SELECT fid_on() AS made_on, fid_off() AS made_off, view_off FROM fid_v;
+----
+made_on	made_off	view_off
+1	1.5	1.5
+
+
+statement ok
+RESET integer_division;
+
+
+query
+SELECT fid_on() AS made_on, fid_off() AS made_off, view_off FROM fid_v;
+----
+made_on	made_off	view_off
+1	1.5	1.5
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/fid';
+
+
+statement ok
+CREATE DATABASE fid_copy;
+
+
+statement ok
+USE fid_copy;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/fid';
+
+
+query
+SELECT fid_on() AS made_on, fid_off() AS made_off, view_off, 3 / 2 AS now FROM fid_v;
+----
+made_on	made_off	view_off	now
+1	1.5	1.5	1
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE fid_copy;

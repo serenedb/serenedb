@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -93,23 +92,26 @@ WHERE g = 1;
 a	0.970951	1
 
 # frequency buckets use DuckDB equality, including NaN equality
+# serened writes a NaN as text as PostgreSQL does
 query
 WITH d(v) AS (
 	VALUES ('nan'::DOUBLE), ('nan'::DOUBLE), ('nan'::DOUBLE), (1.0), (1.0)
 )
 SELECT mode(v)::VARCHAR, round(entropy(v), 6)::VARCHAR FROM d;
 ----
-nan	0.970951
+NaN	0.970951
 
+# as above
 query
 WITH d(v) AS (
 	VALUES ('nan'::FLOAT), ('nan'::FLOAT), ('nan'::FLOAT), (1.0), (1.0)
 )
 SELECT mode(v)::VARCHAR, round(entropy(v), 6)::VARCHAR FROM d;
 ----
-nan	0.970951
+NaN	0.970951
 
 # window and list paths use the same frequency-bucket equality
+# as above
 query
 WITH d(v) AS (
 	VALUES ('nan'::DOUBLE), ('nan'::DOUBLE), ('nan'::DOUBLE), (1.0), (1.0)
@@ -118,8 +120,9 @@ SELECT mode(v) OVER ()::VARCHAR, round(entropy(v) OVER (), 6)::VARCHAR
 FROM d
 LIMIT 1;
 ----
-nan	0.970951
+NaN	0.970951
 
+# serened writes a NaN and a whole DOUBLE as text as PostgreSQL does
 query
 WITH d(i, v) AS (
 	VALUES (1, 'nan'::DOUBLE), (2, 'nan'::DOUBLE), (3, 1.0), (4, 1.0), (5, 'nan'::DOUBLE)
@@ -128,17 +131,18 @@ SELECT i, mode(v) OVER (ORDER BY i ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)::VA
 FROM d
 ORDER BY i;
 ----
-1	nan
-2	nan
-3	nan
-4	1.0
-5	1.0
+1	NaN
+2	NaN
+3	NaN
+4	1
+5	1
 
+# serened writes a NaN as text as PostgreSQL does
 query
 SELECT list_mode(values)::VARCHAR, round(list_entropy(values), 6)::VARCHAR
 FROM (VALUES (['nan'::DOUBLE, 'nan'::DOUBLE, 'nan'::DOUBLE, 1.0, 1.0])) t(values);
 ----
-nan	0.970951
+NaN	0.970951
 
 # groups with only NULL or filtered-out inputs are retained
 query
@@ -247,7 +251,7 @@ SELECT currval('mode_rewrite_order_seq');
 2
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # ordinary mode is represented by two visible aggregate stages
 statement ok
@@ -276,13 +280,14 @@ statement ok
 SET enable_optimizer=false;
 
 # mandatory lowering preserves DuckDB equality when optional optimization is disabled
+# serened writes a NaN as text as PostgreSQL does
 query
 WITH d(v) AS (
 	VALUES ('nan'::DOUBLE), ('nan'::DOUBLE), ('nan'::DOUBLE), (1.0), (1.0)
 )
 SELECT mode(v)::VARCHAR, round(entropy(v), 6)::VARCHAR FROM d;
 ----
-nan	0.970951
+NaN	0.970951
 
 # ordinary mode, entropy and histogram never use their map states
 query

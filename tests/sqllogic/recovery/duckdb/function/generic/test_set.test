@@ -41,11 +41,15 @@ NULL
 statement error
 SELECT CURRENT_SETTING(i::VARCHAR) FROM range(1) tbl(i)
 
-statement error
+query
 SELECT CURRENT_SETTING(NULL)
+----
+NULL
 
-statement error
+query
 SELECT CURRENT_SETTING(CAST(NULL AS TEXT))
+----
+NULL
 
 statement error
 SELECT CURRENT_SETTING('')

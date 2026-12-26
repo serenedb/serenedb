@@ -154,20 +154,15 @@ TEST(by_terms_test, equal) {
 class TermsFilterTestCase : public tests::FilterTestCaseBase {};
 
 TEST_P(TermsFilterTestCase, boost) {
-  MaxMemoryCounter counter;
-
   // no boost
   {
     irs::BooleanFilter q =
       MakeFilter(kFieldId, {{"bar", 0.5f}, {"baz", 0.25f}});
 
-    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -180,13 +175,10 @@ TEST_P(TermsFilterTestCase, boost) {
 
     // A segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists.
-    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -203,12 +195,9 @@ TEST_P(TermsFilterTestCase, boost) {
       MakeFilter(kDuplicatedId, {{"abcd", 0.5f}, {"vczc", 0.25f}});
     q.SetBoost(boost);
 
-    tests::PreparedFilter prepared{q, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{q, rdr};
     ASSERT_EQ(boost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(TermsFilterTestCase, simple_sequential_order) {
@@ -224,8 +213,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
 
   // empty prefix test collector call count for field/term/finish
   {
-    const Docs docs{1, 21, 31, 32};
-    Costs costs{docs.size()};
+    const Docs docs{0, 20, 30, 31};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -254,8 +242,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
 
   // check boost
   {
-    const Docs docs{21, 31, 32, 1};
-    const Costs costs{docs.size()};
+    const Docs docs{20, 30, 31, 0};
     const auto filter = MakeFilter(
       kPrefixId, {{"abcd", 0.5f}, {"abcd", 1.f}, {"abc", 1.f}, {"abcy", 1.f}});
 
@@ -265,8 +252,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
 
   // check negative boost
   {
-    const Docs docs{21, 31, 32, 1};
-    const Costs costs{docs.size()};
+    const Docs docs{20, 30, 31, 0};
 
     const auto filter = MakeFilter(
       kPrefixId,
@@ -315,7 +301,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   // match all
   {
     Docs result(32);
-    std::iota(std::begin(result), std::end(result), irs::doc_limits::min());
+    std::iota(std::begin(result), std::end(result), irs::doc_limits::kMin);
     Costs costs{result.size()};
     const auto options = MakeOptions({{"xyz", irs::kNoBoost}});
     CheckQuery(*tests::Optimized(MakeFilter(kSameId, options)), result, costs,
@@ -336,7 +322,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   // match all
   {
     Docs result(32);
-    std::iota(std::begin(result), std::end(result), irs::doc_limits::min());
+    std::iota(std::begin(result), std::end(result), irs::doc_limits::kMin);
     Costs costs{result.size()};
     const auto options = MakeOptions({{"invalid", irs::kNoBoost}}, 0);
     CheckQuery(*tests::Optimized(MakeFilter(kSameId, options)), result, costs,
@@ -356,7 +342,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   // match all
   {
     Docs result(32);
-    std::iota(std::begin(result), std::end(result), irs::doc_limits::min());
+    std::iota(std::begin(result), std::end(result), irs::doc_limits::kMin);
     Costs costs{result.size()};
     const auto options =
       MakeOptions({{"xyz", irs::kNoBoost}, {"invalid_term", irs::kNoBoost}});
@@ -377,7 +363,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // match something
   {
-    const Docs result{1, 21, 31, 32};
+    const Docs result{0, 20, 30, 31};
     const Costs costs{result.size()};
     const auto options = MakeOptions({{"abcd", irs::kNoBoost},
                                       {"abc", irs::kNoBoost},
@@ -401,7 +387,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // duplicate terms are not allowed
   {
-    const Docs result{1, 21, 31, 32};
+    const Docs result{0, 20, 30, 31};
     const Costs costs{result.size()};
     const auto options = MakeOptions({{"abcd", irs::kNoBoost},
                                       {"abcd", irs::kNoBoost},
@@ -426,7 +412,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // test non existing term
   {
-    const Docs result{1, 21, 31, 32};
+    const Docs result{0, 20, 30, 31};
     const Costs costs{result.size()};
     const auto options = MakeOptions({{"abcd", irs::kNoBoost},
                                       {"invalid_term", irs::kNoBoost},
@@ -504,8 +490,8 @@ TEST_P(TermsFilterTestCase, min_match) {
   ASSERT_EQ(4, rdr.size());
 
   {
-    const Docs result{4,  5,  6,  7,  19, 20, 21, 22, 25, 27, 28, 29,
-                      30, 34, 38, 46, 52, 53, 57, 62, 65, 69, 70};
+    const Docs result{3,  4,  5,  6,  18, 19, 20, 21, 24, 26, 27, 28,
+                      29, 33, 37, 45, 51, 52, 56, 61, 64, 68, 69};
     const Costs costs{25, 0, 0, 0};
     const auto filter = MakeFilter(
       kFieldsSchemaId, {{"BusinessEntityID", 1.f}, {"StartDate", 1.f}}, 1);
@@ -513,7 +499,7 @@ TEST_P(TermsFilterTestCase, min_match) {
   }
 
   {
-    const Docs result{21, 57};
+    const Docs result{20, 56};
     // FIXME(gnusi): fix estimation, it's not accurate
     const Costs costs{7, 0, 0, 0};
     const auto filter = MakeFilter(
@@ -522,7 +508,7 @@ TEST_P(TermsFilterTestCase, min_match) {
   }
 
   {
-    const Docs result{21, 57};
+    const Docs result{20, 56};
     // FIXME(gnusi): fix estimation, it's not accurate
     const Costs costs{7, 0, 0, 0};
     const auto filter = MakeFilter(
@@ -557,7 +543,7 @@ TEST_P(TermsFilterTestCase, min_match) {
   {
     ScoredDocs result(71);
     for (irs::doc_id_t i = 0; auto& [doc, scores] : result) {
-      doc = ++i;
+      doc = i++;
       scores = {0.f};
     }
     for (const auto doc : {4,  5,  6,  7,  19, 20, 21, 22, 25, 27, 28, 29,
@@ -568,7 +554,6 @@ TEST_P(TermsFilterTestCase, min_match) {
       result[doc - 1].second = {2.f};
     }
 
-    const Costs costs{25, 0, 0, 0};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;

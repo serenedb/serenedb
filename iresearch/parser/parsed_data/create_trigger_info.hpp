@@ -1,56 +1,49 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_trigger_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
+#include <memory>
+#include <string>
+#include <vector>
 
+#include "iresearch/common/enums/trigger_type.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/query_node.hpp"
+
 namespace duckdb {
 
-struct CreateTriggerInfo : public CreateInfo {
-	CreateTriggerInfo();
+struct CreateTriggerInfo final
+  : CreateInfoOf<CreateTriggerInfo, sdb::catalog::Kind::Trigger> {
+  std::string ToString() const final;
 
-	//! Trigger name
-	const Identifier &GetTriggerName() const {
-		return qualified_name.Name();
-	}
-	void SetTriggerName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-	//! The table the trigger is on
-	unique_ptr<BaseTableRef> base_table;
-	//! When the trigger fires (BEFORE/AFTER/INSTEAD OF)
-	TriggerTiming timing;
-	//! The event that fires the trigger (INSERT/DELETE/UPDATE)
-	TriggerEventType event_type;
-	//! Columns for UPDATE OF
-	vector<Identifier> columns;
-	//! Whether this fires FOR EACH ROW or FOR EACH STATEMENT
-	TriggerForEach for_each;
-	//! Alias for the NEW TABLE transition table (REFERENCING NEW TABLE AS <alias>)
-	Identifier referencing_new_table;
-	//! Alias for the OLD TABLE transition table (REFERENCING OLD TABLE AS <alias>)
-	Identifier referencing_old_table;
-	//! The trigger action (INSERT/UPDATE/DELETE as QueryNode)
-	unique_ptr<QueryNode> trigger_action;
-	//! Which replication roles fire the trigger
-	TriggerFiring firing = TriggerFiring::ORIGIN;
-
-public:
-	unique_ptr<CreateInfo> Copy() const override;
-	string ToString() const override;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+  QualifiedName table;
+  std::vector<Identifier> columns;
+  Identifier new_table;
+  Identifier old_table;
+  std::shared_ptr<const QueryNode> body;
+  TriggerTiming timing = TriggerTiming::AFTER;
+  TriggerEventType event = TriggerEventType::INSERT_EVENT;
+  TriggerForEach for_each = TriggerForEach::STATEMENT;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

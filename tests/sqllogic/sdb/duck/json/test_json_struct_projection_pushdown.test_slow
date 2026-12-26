@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -36,6 +35,7 @@ DROP TABLE region;
 statement ok
 DROP TABLE supplier;
 
+# serened's EXPORT DATABASE names a table's file <schema>_<table> (docs/reference/sql/statements/export-import-database.md)
 statement ok
 CREATE VIEW customer AS
 SELECT
@@ -48,8 +48,9 @@ SELECT
 	json['c_mktsegment']::VARCHAR AS c_mktsegment,
 	json['c_comment']::VARCHAR AS c_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/customer.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_customer.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW lineitem AS
 SELECT
@@ -70,8 +71,9 @@ SELECT
 	json['l_shipmode']::VARCHAR AS l_shipmode,
 	json['l_comment']::VARCHAR AS l_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/lineitem.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_lineitem.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW nation AS
 SELECT
@@ -80,8 +82,9 @@ SELECT
 	json['n_regionkey']::INTEGER AS n_regionkey,
 	json['n_comment']::VARCHAR AS n_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/nation.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_nation.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW orders AS
 SELECT
@@ -95,8 +98,9 @@ SELECT
 	json['o_shippriority']::INTEGER AS o_shippriority,
 	json['o_comment']::VARCHAR AS o_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/orders.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_orders.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW part AS
 SELECT
@@ -110,8 +114,9 @@ SELECT
 	json['p_retailprice']::DECIMAL(15,2) AS p_retailprice,
 	json['p_comment']::VARCHAR AS p_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/part.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_part.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW partsupp AS
 SELECT
@@ -121,8 +126,9 @@ SELECT
 	json['ps_supplycost']::DECIMAL(15,2) AS ps_supplycost,
 	json['ps_comment']::VARCHAR AS ps_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/partsupp.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_partsupp.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW region AS
 SELECT
@@ -130,8 +136,9 @@ SELECT
 	json['r_name']::VARCHAR AS r_name,
 	json['r_comment']::VARCHAR AS r_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/region.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_region.json', records=false)
 
+# as above
 statement ok
 CREATE VIEW supplier AS
 SELECT
@@ -143,7 +150,7 @@ SELECT
 	json['s_acctbal']::DECIMAL(15,2) AS s_acctbal,
 	json['s_comment']::VARCHAR AS s_comment,
 FROM
-	read_json_auto('${__TEST_DIR__}/tpch_json/supplier.json', records=false)
+	read_json_auto('${__TEST_DIR__}/tpch_json/public_supplier.json', records=false)
 
 loop i 1 9
 

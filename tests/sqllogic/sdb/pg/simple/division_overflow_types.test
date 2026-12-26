@@ -1,0 +1,98 @@
+statement ok
+CREATE TABLE division_overflow_types (id INTEGER, i8 TINYINT, i16 SMALLINT, i32 INTEGER, i64 BIGINT, i128 HUGEINT,
+                                      divisor INTEGER);
+
+statement ok
+INSERT INTO division_overflow_types VALUES
+  (1, -128, -32768, -2147483648, '-9223372036854775808', '-170141183460469231731687303715884105728', -1),
+  (2, 10, 10, 10, 10, 10, 3),
+  (3, -128, -32768, -2147483648, '-9223372036854775808', '-170141183460469231731687303715884105728', 2);
+
+query
+SELECT id, i8 / divisor::TINYINT AS i8, i16 / divisor::SMALLINT AS i16, i32 / divisor AS i32,
+       i64 / divisor::BIGINT AS i64, i128 / divisor::HUGEINT AS i128
+FROM division_overflow_types WHERE id > 1 ORDER BY id;
+----
+id	i8	i16	i32	i64	i128
+2	3	3	3	3	3
+3	-64	-16384	-1073741824	-4611686018427387904	-85070591730234615865843651857942052864
+
+statement error
+SELECT i8 / divisor::TINYINT FROM division_overflow_types;
+----
+db error: ERROR: Overflow in division of -128 / -1
+
+
+statement error
+SELECT i16 / divisor::SMALLINT FROM division_overflow_types;
+----
+db error: ERROR: Overflow in division of -32768 / -1
+
+
+statement error
+SELECT i32 / divisor FROM division_overflow_types;
+----
+db error: ERROR: Overflow in division of -2147483648 / -1
+
+
+statement error
+SELECT i64 / divisor::BIGINT FROM division_overflow_types;
+----
+db error: ERROR: Overflow in division of -9223372036854775808 / -1
+
+
+statement error
+SELECT i128 / divisor::HUGEINT FROM division_overflow_types;
+----
+db error: ERROR: Overflow in division of -170141183460469231731687303715884105728 / -1
+
+
+query
+SELECT id, i8 % divisor::TINYINT AS i8, i16 % divisor::SMALLINT AS i16, i32 % divisor AS i32,
+       i64 % divisor::BIGINT AS i64, i128 % divisor::HUGEINT AS i128
+FROM division_overflow_types ORDER BY id;
+----
+id	i8	i16	i32	i64	i128
+1	0	0	0	0	0
+2	1	1	1	1	1
+3	0	0	0	0	0
+
+query
+SELECT id, TRY(i8 / divisor::TINYINT) AS i8, TRY(i16 / divisor::SMALLINT) AS i16, TRY(i32 / divisor) AS i32,
+       TRY(i64 / divisor::BIGINT) AS i64, TRY(i128 / divisor::HUGEINT) AS i128
+FROM division_overflow_types ORDER BY id;
+----
+id	i8	i16	i32	i64	i128
+1	NULL	NULL	NULL	NULL	NULL
+2	3	3	3	3	3
+3	-64	-16384	-1073741824	-4611686018427387904	-85070591730234615865843651857942052864
+
+statement error
+SELECT i32 / (divisor + 1) FROM division_overflow_types;
+----
+db error: ERROR: Division by zero in expression (i32 // (divisor + 1)). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT t - iv
+FROM (VALUES (TIME '12:00:00', INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond')) v(t, iv);
+----
+db error: ERROR: Interval micros value out of range
+
+
+statement error
+SELECT t - iv
+FROM (VALUES (TIMETZ '12:00:00+00', INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond')) v(t, iv);
+----
+db error: ERROR: Interval micros value out of range
+
+
+query
+SELECT t - iv AS time_result, tz - iv AS timetz_result
+FROM (VALUES (TIME '12:00:00', TIMETZ '12:00:00+00', INTERVAL '90 minutes')) v(t, tz, iv);
+----
+time_result	timetz_result
+10:30:00	10:30:00+00
+
+statement ok
+DROP TABLE division_overflow_types;

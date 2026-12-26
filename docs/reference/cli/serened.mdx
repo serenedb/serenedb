@@ -1,0 +1,44 @@
+---
+redirect_from:
+    - /docs/configuration/cli
+title: serened and serenedb command-line options
+description: "serened starts the SereneDB server: run it with a data directory, list every server flag with serened --help, and use the serenedb shell and psql clients."
+sidebar_position: 1
+split: page
+---
+
+import CliHelpReference from "@site/src/components/CliHelpReference";
+
+`serened` is the SereneDB server. Give it a directory for its data, which it creates when it does not exist, and it listens for PostgreSQL clients on `127.0.0.1`, port `7890`:
+
+```sh
+serened ./data
+```
+
+Connect to it with [`serenedb psql`](./serenedb-psql.md) or any PostgreSQL client:
+
+```sh
+serenedb psql -h localhost -p 7890 -U postgres -d postgres
+```
+
+The `serenedb` executable runs SereneDB's commands: `serenedb server` starts the SereneDB pg-wire server, and [`serenedb shell`](./serenedb-shell.md) and [`serenedb psql`](./serenedb-psql.md) are the command-line clients, which run without starting the server. `serened`, installed next to it, is `serenedb server`.
+
+Use `serenedb --help` to list the commands, and `serened --help` to print the server's command line reference below. The released packages turn `--remap_executable` on by default, although the reference shows `false`.
+
+[Configure the server](../../operate/configure.md) shows how flags work together with environment variables and settings. [Connect](../../get-started/connect.md) shows the `--listen` endpoints that PostgreSQL clients connect to, and [MCP endpoint](../http-apis/mcp.md#start-the-endpoint) an HTTP endpoint for AI agents.
+
+<CliHelpReference />
+
+## Check the version
+
+`--version` prints the release and the commit the binary was built from, and exits without starting the server:
+
+```sh
+serened --version
+```
+
+```text
+serened (SereneDB) 26.12.0 (59832e20834984ba6603dfb047d5ebb55ab9b9a9)
+```
+
+`serenedb --version` prints the same line, naming `serenedb`. [Check the version](../../resources/releases/versioning.md#check-the-version) shows how to read the version from SQL.

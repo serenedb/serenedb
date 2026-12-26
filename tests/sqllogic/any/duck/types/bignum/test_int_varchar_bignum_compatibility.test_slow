@@ -1,0 +1,18 @@
+query
+select distinct i::varchar::bignum = i::bignum AS result from range(0, 2147483646, 1009) t(i);
+----
+result
+t
+
+mode skip the full integer range is only meant for a local run on a release build
+
+# description: Test INT Varchar produces same blobs
+
+# We skip this test since it tests a full integer range, only meant for local - release execution
+
+query
+select distinct i::varchar::bignum = i::bignum from range(0, 2147483646) t(i);
+----
+true
+
+mode unskip

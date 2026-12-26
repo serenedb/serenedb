@@ -41,16 +41,20 @@
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer/memory_budget.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/command.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <limits>
 #include <vector>
 
-#include "app/embedded.h"
-#include "gtest_command.h"
+#include "app/embedded.hpp"
+#include "gtest_command.hpp"
 #include "index/doc_generator.hpp"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "tests_shared.hpp"
@@ -101,6 +105,7 @@ uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
 
 const std::string kIresOutputPath("ires_output_path");
 const std::string kIresResourceDir("ires_resource_dir");
+constexpr std::string_view kTemporaryDir = "temporary";
 
 }  // namespace
 
@@ -137,7 +142,7 @@ bool TestEnv::prepare() {
 
   // NOTE: --ires_log_level is parsed but currently has no effect: SDB_*
   // levels are now driven by the duckdb LogManager config installed at
-  // DuckDBEngine::Initialize() (default: INFO with HTTP+SSL muted). Adjust
+  // irs::Runtime construction (default: INFO with HTTP+SSL muted). Adjust
   // via SET logging_level inside the engine if needed.
 
   if (!gOptionOutput.empty()) {
@@ -222,6 +227,8 @@ int TestEnv::initialize(int argc, char* argv[],
   if (!prepare()) {
     return -1;
   }
+  irs::Runtime::Get().Config().SetOptionByName(
+    "temp_directory", duckdb::Value{(gResDir / kTemporaryDir).string()});
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
   ::testing::InitGoogleTest(&gArgc, gArgv);
@@ -231,6 +238,21 @@ int TestEnv::initialize(int argc, char* argv[],
 
   return RUN_ALL_TESTS();
 }
+
+TestBase::TestBase()
+  : _memory_limit{duckdb::BufferPool::Get().GetMaxMemory()} {}
+
+TestBase::~TestBase() { duckdb::BufferPool::Get().SetLimit(_memory_limit, ""); }
+
+void tests::EvictFor(uint64_t bytes,
+                     const duckdb::GlobalObjectCache::Handle& requester) {
+  auto& pool = duckdb::BufferPool::Get();
+  EXPECT_TRUE(pool.Reclaim(
+    [&] { return duckdb::SharedBudget::Failure{&pool.Root(), bytes}; },
+    requester));
+}
+
+void tests::EvictEverything() { EvictFor(std::numeric_limits<int64_t>::max()); }
 
 void TestBase::SetUp() {
   const auto* ti = ::testing::UnitTest::GetInstance()->current_test_info();
@@ -269,18 +291,19 @@ bool IsLoadTest(std::string_view file) {
 
 int RunIResearchTests(int argc, char* argv[], const char* command,
                       bool (*mine)(std::string_view file)) {
-  // SDB_* needs a Logger installed before it fires. DuckDBEngine wires
-  // duckdb::LogManager into the shim during Initialize(). Tear it down
-  // before the command returns -- duckdb's BlockAllocator dtor reads a
-  // thread_local cache that libc destroys *before* static dtors, so any
-  // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
-  // heap-use-after-free.
+  // SDB_* needs a Logger installed before it fires, and irs::Runtime
+  // installs it. Tear it down before the command returns -- the
+  // BlockAllocator dtor reads a thread_local cache that libc destroys
+  // *before* static dtors, so a runtime whose lifetime extends to the
+  // static-dtor phase trips heap-use-after-free.
+  sdb::test::AddTestFunctions();
   sdb::app::StartEmbedded(true);
 
   auto args = sdb::test::CommandArgv(argc, argv, command);
   const int code =
     TestEnv::initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
   tests::CloseEngineContext();
+  std::filesystem::remove_all(TestEnv::test_results_dir() / kTemporaryDir);
   if (code < 0) {
     sdb::app::StopEmbedded();
     return EXIT_FAILURE;
@@ -324,6 +347,7 @@ int RunUnitTests(int argc, char* argv[]) {
 }
 
 int RunLoadTests(int argc, char* argv[]) {
+  gOptionResourceDir = IRS_LOAD_TEST_RESOURCE_DIR;
   return RunIResearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
 }
 

@@ -20,13 +20,15 @@
 
 #include "iresearch/search/hits/make.hpp"
 
+#include <memory>
+
 #include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 #include "iresearch/search/hits/empty.hpp"
 
 namespace irs::hits {
 
-Root::ptr MakeEmpty() { return memory::make_managed<Empty>(); }
+Root::ptr MakeEmpty() { return std::make_unique<Empty>(); }
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {

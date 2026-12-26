@@ -8,13 +8,17 @@ usage() {
 bench_remote_fs.sh -- remote file read/write benchmark: serenedb shell vs upstream duckdb CLI.
 
 Engines (BRFS_ENGINES):
-  sdb               serenedb shell (patched httpfs, curl-only; azure routed through duckdb's HTTPUtil)
+  sdb               serenedb shell (its own HTTP client for every backend)
   duckdb-curl       duckdb CLI, SET httpfs_client_implementation='curl'    (s3/http backends)
   duckdb-azure-sdk  duckdb CLI, Azure SDK transport (libcurl on Linux)     (az backend)
 
 Backends (BRFS_BACKENDS): s3 (MinIO), az (Azurite), http (anonymous MinIO GET).
 All containers run with --network host (no bridge/NAT on the data path); all engine traffic
 goes through toxiproxy on loopback in both latency regimes so the data path is identical.
+Placement (BRFS_SERVER_CPUS, BRFS_CLIENT_CPUS): the containers run on one half of the machine's
+physical cores and the engines on the other (each core with its SMT siblings), because an
+object store sharing the client's cores measures the store, not the client. Set either to
+empty to leave that side unpinned, or to any taskset/cpuset list.
 Latencies (BRFS_LATENCIES): wan (default; netem paretonormal on lo, tc-filtered to the two
 proxy ports only, 2 x BRFS_WAN_DELAY_MS one-way RTT ~5ms) | none (raw loopback).
 Scenarios (BRFS_SCENARIOS): read_large read_glob read_pruned write_large write_many iceberg_scan.
@@ -32,7 +36,7 @@ mbps approximated from the source share.
 
 Config (env): BRFS_SDB_BIN BRFS_DUCKDB_BIN BRFS_DUCKDB_VERSION BRFS_DATA BRFS_RESULTS
   BRFS_THREADS BRFS_MEMORY_LIMIT BRFS_REPS_READ BRFS_REPS_WRITE BRFS_EXT_FILE_CACHE
-  BRFS_ENGINES BRFS_BACKENDS BRFS_SCENARIOS BRFS_LATENCIES BRFS_MODES
+  BRFS_ENGINES BRFS_BACKENDS BRFS_SCENARIOS BRFS_LATENCIES BRFS_MODES BRFS_SERVER_CPUS BRFS_CLIENT_CPUS
   BRFS_WAN_DELAY_MS BRFS_WAN_JITTER_MS BRFS_WAN_LOSS_PCT
   BRFS_ROWS_LARGE BRFS_ROWS_SMALL_TOTAL BRFS_SMALL_FILES
   BRFS_ROWS_WRITE_LARGE BRFS_ROWS_WRITE_MANY BRFS_ROWS_ICEBERG BRFS_WRITE_PARTS
@@ -82,6 +86,27 @@ EOF
 : "${BRFS_NETSHOOT_IMAGE:=nicolaka/netshoot}"
 : "${BRFS_PYTHON_IMAGE:=$(python3 "$ROOT/scripts/ci/ci.py" image)}"
 
+core_halves() {
+	lscpu -p=CPU,CORE 2>/dev/null | awk -F, '!/^#/ {
+		cpu[NR] = $1; core[NR] = $2; if ($2 > max) max = $2
+	} END {
+		half = int((max + 1) / 2)
+		for (i in cpu) print (core[i] < half ? "s" : "c"), cpu[i]
+	}' | sort -k1,1 -k2,2n | awk '{
+		list[$1] = list[$1] (list[$1] == "" ? "" : ",") $2
+	} END {
+		print list["s"]; print list["c"]
+	}'
+}
+HALVES=()
+if [[ -z "${BRFS_SERVER_CPUS+set}" || -z "${BRFS_CLIENT_CPUS+set}" ]]; then
+	mapfile -t HALVES < <(core_halves)
+fi
+BRFS_SERVER_CPUS=${BRFS_SERVER_CPUS-${HALVES[0]:-}}
+BRFS_CLIENT_CPUS=${BRFS_CLIENT_CPUS-${HALVES[1]:-}}
+SERVER_PIN=()
+[[ -n "$BRFS_SERVER_CPUS" ]] && SERVER_PIN=(--cpuset-cpus "$BRFS_SERVER_CPUS")
+
 MINIO_NAME="${BRFS_PREFIX}-minio"
 AZURITE_NAME="${BRFS_PREFIX}-azurite"
 TOXI_NAME="${BRFS_PREFIX}-toxiproxy"
@@ -117,6 +142,9 @@ free_port() {
 }
 
 engine_cmd() {
+	if [[ -n "$BRFS_CLIENT_CPUS" ]]; then
+		printf '%s\n' taskset -c "$BRFS_CLIENT_CPUS"
+	fi
 	case "$1" in
 	sdb)
 		printf '%s\n' "$BRFS_SDB_BIN" shell
@@ -391,14 +419,14 @@ COPY (SELECT *, id % ${BRFS_SMALL_FILES} AS f FROM big WHERE id < ${BRFS_ROWS_SM
 
 net_up() {
 	docker rm -fv "$MINIO_NAME" "$AZURITE_NAME" "$TOXI_NAME" >/dev/null 2>&1 || true
-	docker run -d --name "$MINIO_NAME" --network host \
+	docker run -d --name "$MINIO_NAME" --network host "${SERVER_PIN[@]}" \
 		-e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
 		"$BRFS_MINIO_IMAGE" server /data \
 		--address "127.0.0.1:${MINIO_PORT}" --console-address "127.0.0.1:${CONSOLE_PORT}" >/dev/null
-	docker run -d --name "$AZURITE_NAME" --network host \
+	docker run -d --name "$AZURITE_NAME" --network host "${SERVER_PIN[@]}" \
 		"$BRFS_AZURITE_IMAGE" azurite-blob \
 		--blobHost 127.0.0.1 --blobPort "${AZURITE_PORT}" --skipApiVersionCheck >/dev/null
-	docker run -d --name "$TOXI_NAME" --network host \
+	docker run -d --name "$TOXI_NAME" --network host "${SERVER_PIN[@]}" \
 		"$BRFS_TOXIPROXY_IMAGE" -host 127.0.0.1 -port "${TOXI_PORT}" >/dev/null
 	local i
 	for i in $(seq 1 30); do
@@ -592,6 +620,7 @@ main() {
 	need docker
 	need python3
 	need curl
+	[[ -n "$BRFS_CLIENT_CPUS" ]] && need taskset
 	[[ -x /usr/bin/time ]] || die "GNU time not found (apt install time)"
 	if [[ " $BRFS_ENGINES " == *" sdb "* ]]; then
 		[[ -x "$BRFS_SDB_BIN" ]] || die "$BRFS_SDB_BIN not found: build the 'bench' preset or set BRFS_SDB_BIN"

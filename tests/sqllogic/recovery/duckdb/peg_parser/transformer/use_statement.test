@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 control comparemode duckdb
 
@@ -15,37 +14,42 @@ SELECT 1;
 ----
 1
 
-statement ok
+# serened has no schema main: its default schema is public, as in PostgreSQL, and USE takes a database
+statement error database "main" does not exist
 USE main
 
-statement ok
+statement error database "main" does not exist
 USE MAIN
 
-statement ok
+statement error database "main" does not exist
 USE "main"
 
 statement ok
-USE trampoline_use_catalog.main
+USE trampoline_use_catalog.public
 
 statement ok
-USE "trampoline_use_catalog"."main"
+USE "trampoline_use_catalog".public
 
 statement ok
 USE "my""db"
 
-statement error SET schema cannot be set to internal schema "temp"
+# serened's temporary objects are in the schema pg_temp, and it has no database temp
+statement error database "temp" does not exist
 USE temp
 
+# serened names the part of the name that is missing
 statement error
 USE main.temp
 ----
-<slt:ignore>SET schema: No catalog + schema named "main.temp" found.<slt:ignore>
+db error: ERROR: database "main" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement error
 USE main.extra
 ----
-<slt:ignore>SET schema: No catalog + schema named "main.extra" found.<slt:ignore>
+db error: ERROR: database "main" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement error

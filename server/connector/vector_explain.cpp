@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/vector_explain.h"
+#include "connector/vector_explain.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -29,7 +29,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 
-#include "connector/functions/vector.h"
+#include "connector/functions/vector.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -184,9 +184,7 @@ irs::explain::Node DistanceExplainer::Explain(
 }
 
 std::optional<irs::score_t> DistanceExplainer::Stored(irs::doc_id_t doc) {
-  if (_validity &&
-      !_validity->ValidRow(static_cast<uint64_t>(doc) - irs::doc_limits::min(),
-                           _scratch)) {
+  if (_validity && !_validity->ValidRow(static_cast<uint32_t>(doc), _scratch)) {
     return std::nullopt;
   }
   return _reader.ComputeDistance(doc, nullptr);

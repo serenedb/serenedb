@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -15,8 +14,12 @@ CHECKPOINT
 
 # Original issue #3019
 
-statement ok
+# serened keeps the test's database, where DuckDB loads a new one, so history exists
+statement error
 CREATE TABLE history(id TEXT, type TEXT, PRIMARY KEY(id, type));
+----
+db error: ERROR: relation "history" already exists
+
 
 statement ok
 INSERT INTO history(id, type) VALUES ('m0001_initialize', 'sql');

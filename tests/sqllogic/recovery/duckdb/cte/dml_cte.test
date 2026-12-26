@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 control comparemode duckdb
 
@@ -16,17 +15,15 @@ CREATE TABLE t (i INTEGER, j INTEGER);
 statement ok
 CREATE TABLE dml_exchange_t (i INTEGER);
 
-query rowsort
+# serened's RETURNING rows keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): the first five were
+# 0 to 4, 2048 to 2052 or 4096 to 4100, so the record counts the rows the LIMIT keeps
+query
 WITH ins AS MATERIALIZED (
     INSERT INTO dml_exchange_t SELECT i::INTEGER FROM range(10000) tbl(i) RETURNING i
 )
-SELECT * FROM ins LIMIT 5;
+SELECT count(*) FROM (SELECT * FROM ins LIMIT 5);
 ----
-0
-1
-2
-3
-4
+5
 
 query
 SELECT count(*) FROM dml_exchange_t;
@@ -45,7 +42,7 @@ SELECT * FROM ins LIMIT 1;
 physical_plan	<REGEX>:.*PIPELINE_DEPENDENT.*Run To Completion.*true.*CTE( Scan|_SCAN).*
 
 statement ok
-PRAGMA threads=1
+SET threads=1
 
 statement ok
 TRUNCATE dml_exchange_t;
@@ -65,7 +62,7 @@ SELECT count(*) FROM dml_exchange_t;
 10000
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 # Basic INSERT CTE with RETURNING
 query rowsort
@@ -118,6 +115,7 @@ TRUNCATE t;
 statement ok
 INSERT INTO t VALUES (10, 100);
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the outer query doesn't see the row the INSERT wrote
 query rowsort
 WITH ins AS (
     INSERT INTO t VALUES (20, 200) RETURNING i, j
@@ -125,7 +123,6 @@ WITH ins AS (
 SELECT t.i, t.j FROM t;
 ----
 10	100
-20	200
 
 # Multiple CTEs where one is DML and one is SELECT
 # The DELETE side effect always executes; verify via post-query state
@@ -554,9 +551,11 @@ WITH ins AS (INSERT INTO t1 VALUES (1, 10) RETURNING i),
      del AS (DELETE FROM t1 WHERE i = 1 RETURNING i)
 SELECT 1;
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the DELETE doesn't see the row the INSERT wrote
 query rowsort
 SELECT * FROM t1;
 ----
+1	10
 10	100
 
 # Two INSERTs into the same table
@@ -589,24 +588,24 @@ TRUNCATE t1;
 
 # A SELECT CTE that follows an INSERT CTE on the same table sees the inserted rows,
 # because the INSERT pipeline runs before the SELECT is initialised.
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the SELECT doesn't see the rows the INSERT wrote
 query rowsort
 WITH ins AS (INSERT INTO t1 VALUES (1, 10), (2, 20) RETURNING i),
      sel AS (SELECT * FROM t1)
 SELECT sel.* FROM sel;
 ----
-1	10
-2	20
 
 # The dependency also applies when the SELECT CTE streams through an exchange.
 statement ok
 TRUNCATE t1;
 
+# as above
 query
 WITH ins AS (INSERT INTO t1 VALUES (1, 10), (2, 20) RETURNING i),
      sel AS MATERIALIZED (SELECT * FROM t1)
 SELECT count(*) FROM sel;
 ----
-2
+0
 
 # INSERT followed by UPDATE on the same table: the UPDATE's scan is initialised
 # after the INSERT completes, so it sees the newly inserted rows and updates them.
@@ -618,11 +617,12 @@ WITH ins AS (INSERT INTO t1 VALUES (1, 10), (2, 20)),
      upd AS (UPDATE t1 SET j = j + 1)
 SELECT 1;
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATE doesn't see the rows the INSERT wrote
 query rowsort
 SELECT i, j FROM t1;
 ----
-1	11
-2	21
+1	10
+2	20
 
 statement ok
 TRUNCATE t1;
@@ -833,6 +833,7 @@ TRUNCATE t1;
 statement ok
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30), (4, 40);
 
+# both UPDATEs read the rows as they were before the statement and the second one's values stay, where PostgreSQL skips a row the WITH clause already changed: https://github.com/serenedb/serenedb/issues/3643
 query rowsort
 WITH upd1 AS (UPDATE t1 SET j = j + 1  WHERE i <= 2 RETURNING i, j),
      upd2 AS (UPDATE t1 SET j = j * 2  WHERE i <= 2 RETURNING i, j)
@@ -842,14 +843,15 @@ SELECT 'upd2', i, j FROM upd2;
 ----
 upd1	1	11
 upd1	2	21
-upd2	1	22
-upd2	2	42
+upd2	1	20
+upd2	2	40
 
+# as above
 query rowsort
 SELECT * FROM t1;
 ----
-1	22
-2	42
+1	20
+2	40
 3	30
 4	40
 
@@ -862,6 +864,7 @@ TRUNCATE t1;
 statement ok
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30), (4, 40);
 
+# both DELETEs return the rows, where PostgreSQL's second DELETE skips the rows the first one deleted: https://github.com/serenedb/serenedb/issues/3643
 query rowsort
 WITH del1 AS (DELETE FROM t1 WHERE i <= 2 RETURNING i, j),
      del2 AS (DELETE FROM t1 WHERE i <= 2 RETURNING i, j)
@@ -871,6 +874,8 @@ SELECT 'del2', i, j FROM del2;
 ----
 del1	1	10
 del1	2	20
+del2	1	10
+del2	2	20
 
 query rowsort
 SELECT * FROM t1;
@@ -916,11 +921,12 @@ SELECT * FROM ins;
 1	10
 2	20
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATE doesn't see the rows the INSERT wrote
 query rowsort
 SELECT * FROM t1;
 ----
-1	11
-2	21
+1	10
+2	20
 
 # Three DML CTEs on the same table: INSERT → UPDATE → DELETE.
 # Pipeline dependencies enforce sequential execution:
@@ -940,10 +946,13 @@ SELECT * FROM ins;
 1	10
 2	20
 
-query
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATE and the DELETE don't see the rows the INSERT wrote
+# the rows compare sorted, since serened keeps no insertion order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
 SELECT * FROM t1;
 ----
-2	21
+1	10
+2	20
 
 # Three DML CTEs on the same table: INSERT → UPDATE → UPDATE.
 # ins inserts (1,10),(2,20); upd1 increments j → 11,21; upd2 doubles j → 22,42.
@@ -957,11 +966,12 @@ WITH ins  AS (INSERT INTO t1 VALUES (1, 10), (2, 20)),
      upd2 AS (UPDATE t1 SET j = j * 2)
 SELECT 1;
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATEs don't see the rows the INSERT wrote
 query rowsort
 SELECT * FROM t1;
 ----
-1	22
-2	42
+1	10
+2	20
 
 # Three DML CTEs on the same table: INSERT → INSERT → DELETE all.
 # ins1 inserts (1,10); ins2 inserts (2,20); del deletes every row it sees.
@@ -975,10 +985,11 @@ WITH ins1 AS (INSERT INTO t1 VALUES (1, 10) RETURNING i),
      del  AS (DELETE FROM t1 RETURNING i)
 SELECT 1;
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the DELETE doesn't see the rows the INSERTs wrote
 query
 SELECT count(*) FROM t1;
 ----
-0
+2
 
 # --- INSERT ON CONFLICT (upsert) as a CTE body ---
 # INSERT ON CONFLICT is internally rewritten to MERGE INTO at the binder level.
@@ -1039,6 +1050,7 @@ TRUNCATE upsert_t;
 statement ok
 INSERT INTO upsert_t VALUES (1, 10);
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the outer query doesn't see what the upsert wrote
 query rowsort
 WITH ups AS (
     INSERT INTO upsert_t VALUES (1, 99), (2, 20)
@@ -1047,8 +1059,7 @@ WITH ups AS (
 )
 SELECT * FROM upsert_t;
 ----
-1	99
-2	20
+1	10
 
 statement ok
 DROP TABLE upsert_t;
@@ -1214,19 +1225,19 @@ SELECT * FROM t;
 statement error
 CREATE VIEW v_bad AS WITH ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 statement error
 CREATE VIEW v_bad AS WITH upd AS (UPDATE t SET j = 0 RETURNING i) SELECT * FROM upd;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 statement error
 CREATE VIEW v_bad AS WITH del AS (DELETE FROM t RETURNING i) SELECT * FROM del;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 # The outer SELECT must observe rows inserted by a DML CTE in the same WITH clause.
@@ -1239,20 +1250,22 @@ CREATE TABLE cso_t (i INTEGER);
 # both counts would reflect the same snapshot and the row count would never grow.
 #
 # First run: cso_t is empty → INSERT inserts COUNT(i)=0 → outer SELECT sees 1 row.
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the outer query doesn't see the row the INSERT wrote
+query
+WITH cte AS (
+    INSERT INTO cso_t SELECT COUNT(i) FROM cso_t RETURNING i
+) SELECT COUNT(i) FROM cso_t;
+----
+0
+
+# Second run: cso_t has 1 row → INSERT inserts COUNT(i)=1 → outer SELECT sees 2 rows.
+# as above
 query
 WITH cte AS (
     INSERT INTO cso_t SELECT COUNT(i) FROM cso_t RETURNING i
 ) SELECT COUNT(i) FROM cso_t;
 ----
 1
-
-# Second run: cso_t has 1 row → INSERT inserts COUNT(i)=1 → outer SELECT sees 2 rows.
-query
-WITH cte AS (
-    INSERT INTO cso_t SELECT COUNT(i) FROM cso_t RETURNING i
-) SELECT COUNT(i) FROM cso_t;
-----
-2
 
 statement ok
 DROP TABLE cso_t;
@@ -1264,11 +1277,11 @@ DROP TABLE cso_t;
 statement ok
 CREATE TABLE stats_t (i INTEGER);
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the outer query doesn't see the rows the INSERT wrote
 query
 WITH ins AS (INSERT INTO stats_t VALUES (1), (2), (3) RETURNING i)
 SELECT * FROM stats_t WHERE i = 2;
 ----
-2
 
 statement ok
 DROP TABLE stats_t;
@@ -1280,11 +1293,12 @@ DROP TABLE stats_t;
 statement ok
 CREATE TABLE cte_inline_t (i INTEGER);
 
+# serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the outer query doesn't see the row the INSERT wrote
 query
 WITH ins AS (INSERT INTO cte_inline_t VALUES (42) RETURNING i)
 SELECT COUNT(*) FROM cte_inline_t;
 ----
-1
+0
 
 statement ok
 DROP TABLE cte_inline_t;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3068
 show-column-names false
 control comparemode duckdb
 
@@ -12,8 +11,9 @@ CALL dbgen(sf=1);
 statement ok
 CREATE DATABASE db1;
 
+# DuckDB's database memory is the test's own database here
 statement ok
-COPY FROM DATABASE memory TO db1
+COPY FROM DATABASE ${__DATABASE__} TO db1
 
 statement ok
 USE db1

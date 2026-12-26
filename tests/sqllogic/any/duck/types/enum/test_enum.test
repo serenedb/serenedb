@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: ENUM tests
@@ -54,15 +53,19 @@ CREATE TYPE bla AS ENUM ('sad','sad');
 statement ok
 CREATE TYPE mood_2 AS ENUM ('sad','Sad','SAD');
 
-mode skip unsupported
 #We should be able to update enums eventually
-statement ok
+# both engines refuse these statements; serened's docs on enums say ALTER TYPE ... ADD VALUE isn't supported
+statement error
 ALTER TYPE mood ADD VALUE 'depressive';
+----
+<REGEX>:.*syntax error at or near.*
 
-statement ok
+
+statement error
 ALTER TYPE mood REMOVE VALUE 'depressive';
+----
+<REGEX>:.*syntax error at or near.*
 
-mode unskip
 
 # Delete ENUMs
 statement ok

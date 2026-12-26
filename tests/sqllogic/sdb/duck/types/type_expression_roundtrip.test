@@ -47,3 +47,19 @@ query
 SELECT c_dec, c_arr, c_map, c_union, c_interval FROM gen
 ----
 1.50	{1,2,3}	{"(a,1)"}	1	1 day
+
+# typed macro parameters take the same path: the bound parameter type becomes a cast target.
+# TEMP so the test does not depend on the database's storage version - typed parameters require v1.4.0+.
+statement ok
+CREATE TEMP MACRO take_dec(a DECIMAL(9,2)) AS a;
+
+statement ok
+CREATE TEMP MACRO take_struct(a STRUCT(k INTEGER, v VARCHAR)) AS a;
+
+statement ok
+CREATE TEMP MACRO take_arr(a INTEGER[3]) AS a;
+
+query
+SELECT typeof(take_dec(1.5::DECIMAL(9,2))), typeof(take_struct({'k':1,'v':'x'})), typeof(take_arr([1,2,3]::INTEGER[3]))
+----
+DECIMAL(9,2)	STRUCT(k INTEGER, v VARCHAR)	INTEGER[3]

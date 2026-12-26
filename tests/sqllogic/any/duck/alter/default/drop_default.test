@@ -23,5 +23,5 @@ ALTER TABLE data ALTER COLUMN x DROP DEFAULT;
 statement ok
 ALTER TABLE data ALTER COLUMN x DROP DEFAULT;
 
-statement error Table "data" does not have a column with name "j"
+statement error (Table "data" does not have a column with name "j"|column "j" of relation "data" does not exist)
 ALTER TABLE data ALTER COLUMN j DROP DEFAULT;

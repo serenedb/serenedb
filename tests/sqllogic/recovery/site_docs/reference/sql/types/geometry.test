@@ -1,0 +1,205 @@
+control substitution on
+
+# DOCS_TEST: example_001
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE geometries (
+    id INTEGER,
+    geom GEOMETRY
+);
+
+statement ok
+INSERT INTO geometries VALUES
+  (1, 'POINT (30 10)'),
+  (2, 'LINESTRING (30 10, 10 30, 40 40)'),
+  (3, 'POLYGON ((30 10, 40 40, 20 40, 10 20, 30 10))'),
+  (4, 'MULTIPOINT ((10 40), (40 30), (20 20), (30 10))'),
+  (5, 'MULTILINESTRING ((10 10, 20 20, 10 40), (40 40, 30 30, 40 20))'),
+  (6, 'MULTIPOLYGON (((30 20, 45 40, 10 40, 30 20)), ((15 5, 40 10, 10 20, 5 10,15 5)))'),
+  (7, 'GEOMETRYCOLLECTION (POINT(40 10), LINESTRING(10 10,20 20,10 40), POLYGON((40 40,20 45,45 30,40 40)))');
+
+query
+SELECT id, geom::TEXT AS geom
+FROM geometries
+ORDER BY id;
+----
+id	geom
+1	POINT (30 10)
+2	LINESTRING (30 10, 10 30, 40 40)
+3	POLYGON ((30 10, 40 40, 20 40, 10 20, 30 10))
+4	MULTIPOINT (10 40, 40 30, 20 20, 30 10)
+5	MULTILINESTRING ((10 10, 20 20, 10 40), (40 40, 30 30, 40 20))
+6	MULTIPOLYGON (((30 20, 45 40, 10 40, 30 20)), ((15 5, 40 10, 10 20, 5 10, 15 5)))
+7	GEOMETRYCOLLECTION (POINT (40 10), LINESTRING (10 10, 20 20, 10 40), POLYGON ((40 40, 20 45, 45 30, 40 40)))
+
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE points (
+    id INTEGER,
+    geom GEOMETRY
+);
+
+statement ok
+INSERT INTO points VALUES
+  (1, 'POINT (30 10)'),
+  (2, 'POINT Z (30 10 5)'),
+  (3, 'POINT M (30 10 1)'),
+  (4, 'POINT ZM (30 10 5 1)');
+
+query
+SELECT id, geom::TEXT AS geom
+FROM points
+ORDER BY id;
+----
+id	geom
+1	POINT (30 10)
+2	POINT Z (30 10 5)
+3	POINT M (30 10 1)
+4	POINT ZM (30 10 5 1)
+
+
+statement error
+INSERT INTO points VALUES
+  (5, 'GEOMETRYCOLLECTION (POINT (30 10), POINT Z (30 10 5))');
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 43
+
+
+# DOCS_TEST: example_005
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS geometries;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE geometries AS SELECT 'POINT Z (30 10 5)'::GEOMETRY AS geom;
+
+query
+SELECT stats(geom) AS geom_stats
+FROM geometries;
+----
+geom_stats
+{"extent":{"x_max":30.0,"x_min":30.0,"y_max":10.0,"y_min":10.0,"z_max":5.0,"z_min":5.0},"has_empty_geom":false,"has_empty_part":false,"has_no_null":true,"has_non_empty_geom":true,"has_non_empty_part":true,"has_null":false}
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+query
+SELECT crs_name, auth_name, auth_code
+FROM sdb_coordinate_systems()
+WHERE auth_name = 'OGC' AND database_name = current_database()
+ORDER BY crs_name;
+----
+crs_name	auth_name	auth_code
+OGC:CRS83	OGC	CRS83
+OGC:CRS84	OGC	CRS84
+
+# DOCS_TEST: example_007
+
+# DOCS_TEST_BODY
+
+query error
+SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337') AS my_point;
+----
+db error: ERROR: Encountered unrecognized coordinate system 'FOO:1337' when trying to create GEOMETRY type
+The coordinate system definition may be incomplete or invalid. Your options are as follows:
+* Provide a full coordinate system definition in e.g. "PROJJSON" or "WKT2" format
+* Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting geometry type and make this error go away
+
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+statement ok
+-- Ignore any unknown CRS identifiers
+SET ignore_unknown_crs = TRUE;
+
+query
+SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337')::TEXT AS my_point;
+----
+my_point
+POINT (1 2)
+
+
+# DOCS_TEST: example_010
+
+# DOCS_TEST_BODY
+
+query
+SELECT ST_SetCRS('POINT(4.897070 52.377956)'::GEOMETRY, 'OGC:CRS84')::TEXT AS with_crs;
+----
+with_crs
+POINT (4.89707 52.377956)
+
+
+# DOCS_TEST: example_011
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84')::GEOMETRY::TEXT AS no_crs;
+----
+no_crs
+POINT (4.89707 52.377956)
+
+
+query
+SELECT ST_SetCRS('POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84'), '')::TEXT AS no_crs;
+----
+no_crs
+POINT (4.89707 52.377956)
+
+
+# DOCS_TEST: example_012
+
+# DOCS_TEST_BODY
+
+query
+SELECT ST_CRS('POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84')) AS crs;
+----
+crs
+OGC:CRS84
+
+# DOCS_TEST: example_013
+
+# DOCS_TEST_BODY
+
+query
+SELECT hex('POINT(1 2)'::GEOMETRY::BLOB) AS wkb;
+----
+wkb
+0101000000000000000000F03F0000000000000040
+
+query
+SELECT '\x0101000000000000000000F03F0000000000000040'::BLOB::GEOMETRY::TEXT AS geom;
+----
+geom
+POINT (1 2)
+
+# DOCS_TEST: hex_wkb
+
+# DOCS_TEST_BODY
+
+query
+SELECT '0101000000000000000000F03F0000000000000040'::GEOMETRY::TEXT AS geom;
+----
+geom
+POINT (1 2)
+
+query
+SELECT '{POINT(1 2):LINESTRING(0 0,1 1)}'::GEOMETRY[] AS geoms;
+----
+geoms
+{0101000000000000000000F03F0000000000000040:01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F}

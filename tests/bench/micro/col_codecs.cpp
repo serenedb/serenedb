@@ -40,8 +40,8 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -83,10 +83,6 @@ uint32_t SegmentTarget() {
 constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
-
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
 
 struct Arm {
   const char* name;
@@ -169,7 +165,7 @@ struct Seg {
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
                uint64_t rows, irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(
     kField, duckdb::LogicalType::VARCHAR,
     {.compression = arm.codec,
@@ -191,12 +187,11 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
     bytes += block.byte_size;
   }
   if (meta) {
-    *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, *reader);
-                              })));
+    *meta = irs::ParseSegmentBody(
+      tracker.Written(0), irs::format_utils::View(irs::WriteSegment(
+                            tracker, [&](duckdb::BinarySerializer& out) {
+                              irs::WriteSegmentColumns(out, *reader);
+                            })));
   }
   return bytes;
 }
@@ -207,15 +202,14 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
   if (!slot) {
     slot = std::make_unique<Seg>();
     slot->rows = Rows();
-    auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+    auto& fs = irs::Runtime::Get().Files();
     const auto root = MakeSegDirectory(corpus, arm);
     irs::FileTracker tracker{fs, root, kSeg};
     irs::SegmentMeta meta;
     slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows, &meta);
     slot->reader = std::make_unique<irs::SegmentReader>(
-      CsDb(),
       irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                   tracker.Written(0).Size(irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile), {},
                                    duckdb::MappedFileAccess::RANDOM),
       std::move(meta));
     slot->col = slot->reader->Column(kField);

@@ -1,0 +1,911 @@
+control substitution on
+
+# DOCS_TEST: example_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE tbl (
+    id INTEGER,
+    name VARCHAR,
+    col1 DOUBLE,
+    col2 DOUBLE,
+    "Some Column Name" VARCHAR,
+    i INTEGER,
+    j INTEGER,
+    a INTEGER,
+    b INTEGER,
+    c INTEGER,
+    number INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO tbl VALUES
+    (1, 'mark', 1, 2, 'alpha', 1, 10, 10, 20, 30, 10, 100, 1000),
+    (3, 'bookmark', 4, 5, 'beta', 2, 20, 11, 21, 31, 20, 200, 2000),
+    (7, 'other', 9, 16, 'gamma', 3, 30, 12, 22, 32, NULL, 300, 3000);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl;
+----
+id	name	col1	col2	Some Column Name	i	j	a	b	c	number	number1	number2
+1	mark	1	2	alpha	1	10	10	20	30	10	100	1000
+3	bookmark	4	5	beta	2	20	11	21	31	20	200	2000
+7	other	9	16	gamma	3	30	12	22	32	NULL	300	3000
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT j
+FROM tbl
+WHERE i = 3;
+----
+j
+30
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT i, sum(j)
+FROM tbl
+GROUP BY i;
+----
+i	sum
+1	10
+2	20
+3	30
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl
+ORDER BY i DESC
+LIMIT 3;
+----
+id	name	col1	col2	Some Column Name	i	j	a	b	c	number	number1	number2
+7	other	9	16	gamma	3	30	12	22	32	NULL	300	3000
+3	bookmark	4	5	beta	2	20	11	21	31	20	200	2000
+1	mark	1	2	alpha	1	10	10	20	30	10	100	1000
+
+# DOCS_TEST: example_005
+
+statement ok
+DROP TABLE IF EXISTS t1;
+
+statement ok
+DROP TABLE IF EXISTS t2;
+
+statement ok
+CREATE TABLE t1 (a INTEGER, b INTEGER, x VARCHAR);
+
+statement ok
+INSERT INTO t1 VALUES
+    (1, 2, 'left one'),
+    (2, 3, 'left two'),
+    (5, 5, 'left only');
+
+statement ok
+CREATE TABLE t2 (a INTEGER, b INTEGER, y VARCHAR);
+
+statement ok
+INSERT INTO t2 VALUES
+    (1, 2, 'right one'),
+    (2, 3, 'right two'),
+    (9, 9, 'right only');
+
+# DOCS_TEST_BODY
+
+query ???? rowsort
+SELECT *
+FROM t1
+JOIN t2 USING (a, b);
+----
+a	b	x	y
+1	2	left one	right one
+2	3	left two	right two
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+query
+SELECT #1, #3
+FROM tbl;
+----
+id	col1
+1	1
+3	4
+7	9
+
+# DOCS_TEST: example_007
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS addresses;
+
+statement ok
+CREATE TABLE addresses (
+    address VARCHAR,
+    city VARCHAR,
+    street_name VARCHAR,
+    income DOUBLE,
+    zip VARCHAR,
+    country VARCHAR,
+    population INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO addresses VALUES
+    ('123 Maple Blvd', 'Springfield', 'Maple Blvd', 50000, '11111', 'NL', 100, 1, 10),
+    ('111 Oak Lane', 'Springfield', 'Oak Lane', 60000, '11111', 'NL', 100, 2, 20),
+    ('111 Oak Lane', 'Riverton', 'Oak Lane', 70000, '11111', 'US', 50, 3, 30),
+    ('111 Oak Lane', 'Riverton', 'Oak Lane', 80000, '11111-0001', 'US', 50, 4, 40),
+    ('5 Pond Road', 'Lakeside', 'Pond Road', 90000, '22222', 'UK', 25, 5, 50),
+    ('9 Lake View', 'Lakeside', 'Lake View', 40000, '33333', 'UK', 25, 6, 60);
+
+# DOCS_TEST_BODY
+
+query ? rowsort
+SELECT DISTINCT city
+FROM addresses;
+----
+city
+Lakeside
+Riverton
+Springfield
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+query
+SELECT d
+FROM (SELECT 1 AS a, 2 AS b) d;
+----
+d
+(1,2)
+
+# DOCS_TEST: function_alias
+
+# DOCS_TEST_BODY
+
+query
+SELECT item->>'name' AS name, day
+FROM
+    json_array_elements('[{"name": "pen"}]') AS item,
+    generate_series(1, 2) AS day
+ORDER BY day;
+----
+name	day
+pen	1
+pen	2
+
+# DOCS_TEST: example_009
+
+# DOCS_TEST_RAW
+#| SELECT ⟨select_list⟩
+#| FROM ⟨tables⟩
+#|     USING SAMPLE ⟨sample_expression⟩
+#| WHERE ⟨condition⟩
+#| GROUP BY ⟨groups⟩
+#| HAVING ⟨group_filter⟩
+#|     WINDOW ⟨window_expression⟩
+#|     QUALIFY ⟨qualify_filter⟩
+#| ORDER BY ⟨order_expression⟩
+#| LIMIT ⟨n⟩;
+
+# DOCS_TEST_BODY
+
+# DOCS_TEST: example_010
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE t (id INTEGER, content VARCHAR);
+
+statement ok
+INSERT INTO t VALUES (42, 'hello'), (43, 'world');
+
+query
+SELECT rowid, id, content
+FROM t;
+----
+rowid	id	content
+0	42	hello
+1	43	world
+
+# DOCS_TEST: example_011
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS t;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE TABLE t AS (FROM range(10) r(i));
+
+statement ok
+DELETE FROM t WHERE i % 2 = 0;
+
+query
+SELECT rowid
+FROM t;
+----
+rowid
+1
+3
+5
+7
+9
+
+# DOCS_TEST: select_002
+
+statement ok
+CREATE TABLE sales AS SELECT * FROM (VALUES
+    (1, 1, 10, 100, 1, 2, 3, 1, 2, 3, 1, 1, 1, 1, 1, 1, 1, 'Intro to Search', 'search analytics body', 'search content', 'alien galaxy film', 'alpha', 'search', 'engineering', 'sci-fi', 'north', 'US', 'Berlin', 'widget', 'Alice', 'open', 'AAPL', 100, 10, 9.5e0, 4200, 120, 2024, 1000, 70000, 1, 500, 1, 42, DATE '2025-01-15', TIMESTAMP '2025-01-15 10:00:00', TIMESTAMP '2025-01-16 10:00:00', DATE '2025-01-15', DATE '2025-01-15', TIMESTAMP '2025-01-15 10:00:00', TIMESTAMP '2025-01-15 10:00:00', 1, 1, 1, 1, 10, 100e0, 5e-2, 1e-2, 'N', 'O', DATE '1998-09-01', DATE '1998-08-15', DATE '1998-09-05', 'DELIVER IN PERSON', 'AIR', 'first lineitem'),
+    (2, 2, 20, 200, 2, 3, 4, 2, 3, 4, 2, 2, 2, 2, 2, 2, 2, 'Scaling Analytics', 'another text body', 'analytics content', 'biggest blockbuster story', 'beta', 'analytics', 'product', 'drama', 'south', 'DE', 'Paris', 'gadget', 'Bob', 'closed', 'MSFT', 200, 20, 19.5e0, 5100, 95, 2025, 2500, 80000, 2, 700, 2, 84, DATE '2025-03-01', TIMESTAMP '2025-03-01 11:00:00', TIMESTAMP '2025-03-02 11:00:00', DATE '2025-03-01', DATE '2025-03-01', TIMESTAMP '2025-03-01 11:00:00', TIMESTAMP '2025-03-01 11:00:00', 2, 2, 2, 2, 20, 200e0, 1e-1, 2e-2, 'R', 'F', DATE '1998-09-02', DATE '1998-08-16', DATE '1998-09-06', 'TAKE BACK RETURN', 'MAIL', 'second lineitem')
+) AS t(id, i, j, k, x, y, z, a, b, c, article_id, comment_id, author_id, customer_id, order_id, product_id, employee_id, title, body, content, description, name, tag, category, genre, region, country, city, product, customer, status, symbol, amount, quantity, price, views, runtime, year, revenue, salary, grade, balance, count, value, published_at, created_at, updated_at, date, sale_date, ts, time, l_orderkey, l_partkey, l_suppkey, l_linenumber, l_quantity, l_extendedprice, l_discount, l_tax, l_returnflag, l_linestatus, l_shipdate, l_commitdate, l_receiptdate, l_shipinstruct, l_shipmode, l_comment);
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS tbl;
+
+statement ok
+CREATE TABLE tbl (
+    id INTEGER,
+    name VARCHAR,
+    col1 DOUBLE,
+    col2 DOUBLE,
+    "Some Column Name" VARCHAR,
+    i INTEGER,
+    a INTEGER,
+    b INTEGER,
+    c INTEGER,
+    number INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO tbl VALUES
+    (1, 'mark', 1, 2, 'alpha', 1, 10, 20, 30, 10, 100, 1000),
+    (3, 'bookmark', 4, 5, 'beta', 2, 11, 21, 31, 20, 200, 2000),
+    (7, 'other', 9, 16, 'gamma', 3, 12, 22, 32, NULL, 300, 3000);
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    col1 + col2 AS res,
+    sqrt(col1) AS root
+FROM tbl;
+----
+res	root
+3	1
+9	2
+25	3
+
+# DOCS_TEST: select_003
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    res: col1 + col2,
+    root: sqrt(col1)
+FROM tbl;
+----
+res	root
+3	1
+9	2
+25	3
+
+# DOCS_TEST: select_010
+
+# DOCS_TEST_BODY
+
+query
+SELECT "Some Column Name"
+FROM tbl;
+----
+Some Column Name
+alpha
+beta
+gamma
+
+# DOCS_TEST: select_011
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl;
+----
+id	name	col1	col2	Some Column Name	i	a	b	c	number	number1	number2
+1	mark	1	2	alpha	1	10	20	30	10	100	1000
+3	bookmark	4	5	beta	2	11	21	31	20	200	2000
+7	other	9	16	gamma	3	12	22	32	NULL	300	3000
+
+# DOCS_TEST: select_006
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS addresses;
+
+statement ok
+CREATE TABLE addresses (
+    address VARCHAR,
+    city VARCHAR,
+    street_name VARCHAR,
+    income DOUBLE,
+    zip VARCHAR,
+    country VARCHAR,
+    population INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO addresses VALUES
+    ('123 Spruce Blvd', 'Linden', 'Spruce Blvd', 50000, '11111', 'NL', 100, 1, 10),
+    ('111 Birch Ln', 'Linden', 'Birch Ln', 60000, '11111', 'NL', 100, 2, 20),
+    ('111 Birch Ln', 'Lakeside', 'Birch Ln', 70000, '11111', 'US', 50, 3, 30),
+    ('111 Birch Ln', 'Lakeside', 'Birch Ln', 80000, '11111-0001', 'US', 50, 4, 40),
+    ('5 Pond Road', 'Mallard', 'Pond Road', 90000, '22222', 'UK', 25, 5, 50),
+    ('9 Lake View', 'Mallard', 'Lake View', 40000, '33333', 'UK', 25, 6, 60);
+
+# DOCS_TEST_BODY
+
+query
+SELECT * EXCLUDE (city)
+FROM addresses;
+----
+address	street_name	income	zip	country	population	number1	number2
+123 Spruce Blvd	Spruce Blvd	50000	11111	NL	100	1	10
+111 Birch Ln	Birch Ln	60000	11111	NL	100	2	20
+111 Birch Ln	Birch Ln	70000	11111	US	50	3	30
+111 Birch Ln	Birch Ln	80000	11111-0001	US	50	4	40
+5 Pond Road	Pond Road	90000	22222	UK	25	5	50
+9 Lake View	Lake View	40000	33333	UK	25	6	60
+
+# DOCS_TEST: select_007
+
+# DOCS_TEST_BODY
+
+query
+SELECT * REPLACE (lower(city) AS city)
+FROM addresses;
+----
+address	city	street_name	income	zip	country	population	number1	number2
+123 Spruce Blvd	linden	Spruce Blvd	50000	11111	NL	100	1	10
+111 Birch Ln	linden	Birch Ln	60000	11111	NL	100	2	20
+111 Birch Ln	lakeside	Birch Ln	70000	11111	US	50	3	30
+111 Birch Ln	lakeside	Birch Ln	80000	11111-0001	US	50	4	40
+5 Pond Road	mallard	Pond Road	90000	22222	UK	25	5	50
+9 Lake View	mallard	Lake View	40000	33333	UK	25	6	60
+
+# DOCS_TEST: select_012
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT COLUMNS('number[0-9]+')
+FROM addresses;
+----
+number1	number2
+1	10
+2	20
+3	30
+4	40
+5	50
+6	60
+
+# DOCS_TEST: select_009
+
+# DOCS_TEST_BODY
+
+query
+SELECT min(COLUMNS(*))
+FROM addresses;
+----
+address	city	street_name	income	zip	country	population	number1	number2
+111 Birch Ln	Lakeside	Birch Ln	40000	11111	NL	25	1	10
+
+# DOCS_TEST: select_013
+
+# DOCS_TEST_BODY
+
+query ? rowsort
+SELECT DISTINCT city
+FROM addresses;
+----
+city
+Lakeside
+Linden
+Mallard
+
+# DOCS_TEST: select_014
+
+statement ok
+DROP TABLE IF EXISTS cities;
+
+statement ok
+CREATE TABLE cities (
+    city VARCHAR,
+    country VARCHAR,
+    population INTEGER
+);
+
+statement ok
+INSERT INTO cities VALUES
+    ('Amsterdam', 'NL', 921402),
+    ('Rotterdam', 'NL', 664046),
+    ('New York', 'US', 8804190),
+    ('Los Angeles', 'US', 3898747),
+    ('London', 'UK', 8799800),
+    ('Manchester', 'UK', 551938);
+
+# DOCS_TEST_BODY
+
+query
+SELECT DISTINCT ON (country) city, population
+FROM cities
+ORDER BY population DESC;
+----
+city	population
+New York	8804190
+London	8799800
+Amsterdam	921402
+
+# DOCS_TEST: select_015
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*)
+FROM addresses;
+----
+count
+6
+
+# DOCS_TEST: select_016
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT city, count(*)
+FROM addresses
+GROUP BY city;
+----
+city	count
+Lakeside	2
+Linden	2
+Mallard	2
+
+# DOCS_TEST: select_017
+
+# DOCS_TEST_BODY
+
+query
+SELECT row_number() OVER ()
+FROM sales;
+----
+row_number
+1
+2
+
+# DOCS_TEST: select_018
+
+# DOCS_TEST_BODY
+
+query
+SELECT amount - lag(amount) OVER (ORDER BY time)
+FROM sales;
+----
+?column?
+NULL
+100
+
+# DOCS_TEST: select_019
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest([1, 2, 3]);
+----
+unnest
+1
+2
+3
+
+# DOCS_TEST: select_020
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest({'a': 42, 'b': 84});
+----
+a	b
+42	84
+
+# DOCS_TEST: where_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS tbl;
+
+statement ok
+CREATE TABLE tbl (
+    id INTEGER,
+    name VARCHAR,
+    col1 DOUBLE,
+    col2 DOUBLE,
+    "Some Column Name" VARCHAR,
+    i INTEGER,
+    a INTEGER,
+    b INTEGER,
+    c INTEGER,
+    number INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO tbl VALUES
+    (1, 'mark', 1, 2, 'alpha', 1, 10, 20, 30, 10, 100, 1000),
+    (3, 'bookmark', 4, 5, 'beta', 2, 11, 21, 31, 20, 200, 2000),
+    (7, 'other', 9, 16, 'gamma', 3, 12, 22, 32, NULL, 300, 3000);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl
+WHERE id = 3;
+----
+id	name	col1	col2	Some Column Name	i	a	b	c	number	number1	number2
+3	bookmark	4	5	beta	2	11	21	31	20	200	2000
+
+# DOCS_TEST: where_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl
+WHERE name LIKE '%mark%';
+----
+id	name	col1	col2	Some Column Name	i	a	b	c	number	number1	number2
+1	mark	1	2	alpha	1	10	20	30	10	100	1000
+3	bookmark	4	5	beta	2	11	21	31	20	200	2000
+
+# DOCS_TEST: where_003
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl
+WHERE name ILIKE '%mark%';
+----
+id	name	col1	col2	Some Column Name	i	a	b	c	number	number1	number2
+1	mark	1	2	alpha	1	10	20	30	10	100	1000
+3	bookmark	4	5	beta	2	11	21	31	20	200	2000
+
+# DOCS_TEST: where_004
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM tbl
+WHERE id = 3 OR id = 7;
+----
+id	name	col1	col2	Some Column Name	i	a	b	c	number	number1	number2
+3	bookmark	4	5	beta	2	11	21	31	20	200	2000
+7	other	9	16	gamma	3	12	22	32	NULL	300	3000
+
+# DOCS_TEST: groupby_001
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT city, count(*)
+FROM addresses
+GROUP BY city;
+----
+city	count
+Lakeside	2
+Linden	2
+Mallard	2
+
+# DOCS_TEST: groupby_002
+
+# DOCS_TEST_BODY
+
+query ??? rowsort
+SELECT city, street_name, avg(income)
+FROM addresses
+GROUP BY city, street_name;
+----
+city	street_name	avg
+Lakeside	Birch Ln	75000
+Linden	Birch Ln	60000
+Linden	Spruce Blvd	50000
+Mallard	Lake View	40000
+Mallard	Pond Road	90000
+
+# DOCS_TEST: groupby_003
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT city, street_name
+FROM addresses
+GROUP BY ALL;
+----
+city	street_name
+Lakeside	Birch Ln
+Linden	Birch Ln
+Linden	Spruce Blvd
+Mallard	Lake View
+Mallard	Pond Road
+
+# DOCS_TEST: groupby_004
+
+# DOCS_TEST_BODY
+
+query ??? rowsort
+SELECT city, street_name, avg(income)
+FROM addresses
+GROUP BY ALL;
+----
+city	street_name	avg
+Lakeside	Birch Ln	75000
+Linden	Birch Ln	60000
+Linden	Spruce Blvd	50000
+Mallard	Lake View	40000
+Mallard	Pond Road	90000
+
+# DOCS_TEST: limit_001
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM addresses
+LIMIT 5;
+----
+address	city	street_name	income	zip	country	population	number1	number2
+123 Spruce Blvd	Linden	Spruce Blvd	50000	11111	NL	100	1	10
+111 Birch Ln	Linden	Birch Ln	60000	11111	NL	100	2	20
+111 Birch Ln	Lakeside	Birch Ln	70000	11111	US	50	3	30
+111 Birch Ln	Lakeside	Birch Ln	80000	11111-0001	US	50	4	40
+5 Pond Road	Mallard	Pond Road	90000	22222	UK	25	5	50
+
+# DOCS_TEST: limit_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM addresses
+LIMIT 5
+OFFSET 5;
+----
+address	city	street_name	income	zip	country	population	number1	number2
+9 Lake View	Mallard	Lake View	40000	33333	UK	25	6	60
+
+# DOCS_TEST: limit_003
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT city, count(*) AS population
+FROM addresses
+GROUP BY city
+ORDER BY population DESC
+LIMIT 5;
+----
+city	population
+Lakeside	2
+Linden	2
+Mallard	2
+
+# DOCS_TEST: having_001
+
+statement ok
+DELETE FROM addresses;
+
+statement ok
+INSERT INTO addresses
+SELECT
+    'Linden address ' || i,
+    'Linden',
+    'Spruce Blvd',
+    50000,
+    '11111',
+    'NL',
+    100,
+    i,
+    i * 10
+FROM range(50) t(i);
+
+statement ok
+INSERT INTO addresses
+SELECT
+    'Mallard address ' || i,
+    'Mallard',
+    'Pond Road',
+    90000,
+    '22222',
+    'UK',
+    25,
+    i,
+    i * 10
+FROM range(51) t(i);
+
+statement ok
+INSERT INTO addresses
+SELECT
+    'Lakeside address ' || i,
+    'Lakeside',
+    'Birch Ln',
+    70000,
+    '11111',
+    'US',
+    50,
+    i,
+    i * 10
+FROM range(49) t(i);
+
+# DOCS_TEST_BODY
+
+query ?? rowsort
+SELECT city, count(*)
+FROM addresses
+GROUP BY city
+HAVING count(*) >= 50;
+----
+city	count
+Linden	50
+Mallard	51
+
+# DOCS_TEST: having_002
+
+statement ok
+DELETE FROM addresses;
+
+statement ok
+INSERT INTO addresses VALUES
+    ('1 Spruce Blvd', 'Linden', 'Spruce Blvd', 10, '11111', 'NL', 100, 1, 10),
+    ('2 Spruce Blvd', 'Linden', 'Spruce Blvd', 10, '11111', 'NL', 100, 2, 20),
+    ('3 Spruce Blvd', 'Linden', 'Spruce Blvd', 100, '11111', 'NL', 100, 3, 30),
+    ('1 Pond Road', 'Mallard', 'Pond Road', 20, '22222', 'UK', 25, 4, 40),
+    ('2 Pond Road', 'Mallard', 'Pond Road', 20, '22222', 'UK', 25, 5, 50),
+    ('3 Pond Road', 'Mallard', 'Pond Road', 140, '22222', 'UK', 25, 6, 60),
+    ('1 Birch Ln', 'Lakeside', 'Birch Ln', 70, '11111', 'US', 50, 7, 70),
+    ('2 Birch Ln', 'Lakeside', 'Birch Ln', 80, '11111', 'US', 50, 8, 80),
+    ('3 Birch Ln', 'Lakeside', 'Birch Ln', 90, '11111', 'US', 50, 9, 90);
+
+# DOCS_TEST_BODY
+
+query ??? rowsort
+SELECT city, street_name, avg(income)
+FROM addresses
+GROUP BY city, street_name
+HAVING avg(income) > 2 * median(income);
+----
+city	street_name	avg
+Linden	Spruce Blvd	40
+Mallard	Pond Road	60
+
+# DOCS_TEST: limit_004
+
+statement ok
+DELETE FROM addresses;
+
+statement ok
+INSERT INTO addresses
+SELECT
+    'Address ' || i,
+    CASE WHEN i % 2 = 0 THEN 'Linden' ELSE 'Mallard' END,
+    'Street ' || i,
+    50000 + i * 1000,
+    'ZIP' || i,
+    CASE WHEN i % 2 = 0 THEN 'NL' ELSE 'UK' END,
+    100 + i,
+    i,
+    i * 10
+FROM range(20) t(i);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM addresses
+LIMIT 10%;
+----
+address	city	street_name	income	zip	country	population	number1	number2
+Address 0	Linden	Street 0	50000	ZIP0	NL	100	0	0
+Address 1	Mallard	Street 1	51000	ZIP1	UK	101	1	10
+
+# DOCS_TEST: values_001
+
+# DOCS_TEST_BODY
+
+query
+VALUES ('Amsterdam', 1), ('London', 2);
+----
+column1	column2
+Amsterdam	1
+London	2
+
+# DOCS_TEST: values_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM (VALUES ('Amsterdam', 1), ('London', 2)) cities(name, id);
+----
+name	id
+Amsterdam	1
+London	2
+
+# DOCS_TEST: values_003
+
+statement ok
+DROP TABLE IF EXISTS cities;
+
+statement ok
+CREATE TABLE cities (name VARCHAR, id INTEGER);
+
+statement ok
+INSERT INTO cities VALUES
+    ('Paris', 3),
+    ('Berlin', 4);
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO cities
+VALUES ('Amsterdam', 1), ('London', 2);
+
+# DOCS_TEST: values_004
+
+statement ok
+DROP TABLE IF EXISTS cities;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE cities AS
+    SELECT *
+    FROM (VALUES ('Amsterdam', 1), ('London', 2)) cities(name, id);

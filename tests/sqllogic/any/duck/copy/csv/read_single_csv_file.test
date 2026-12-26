@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -240,8 +239,9 @@ SELECT * FROM read_csv('${__TEST_DIR__}/sniff_*.csv', files_to_sniff=0)
 statement ok
 CREATE TABLE copy_target(channel VARCHAR, i_brand_id BIGINT, i_class_id BIGINT, i_category_id BIGINT, sum_sales DOUBLE, number_sales BIGINT)
 
+# the delimiter and the header are named: serened's COPY in the csv format reads PostgreSQL's dialect, a comma and no header, as its docs say
 statement ok
-COPY copy_target FROM '${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv' (FORMAT csv)
+COPY copy_target FROM '${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv' (FORMAT csv, DELIMITER '|', HEADER)
 
 query
 SELECT count(*), sum(i_brand_id) FROM copy_target
@@ -252,8 +252,9 @@ SELECT count(*), sum(i_brand_id) FROM copy_target
 statement ok
 CREATE TABLE copy_subset(channel VARCHAR)
 
+# the header is named, as above; the one column takes each whole line on both engines
 statement ok
-COPY copy_subset FROM '${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv' (FORMAT csv)
+COPY copy_subset FROM '${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv' (FORMAT csv, HEADER)
 
 query
 SELECT count(*) FROM copy_subset

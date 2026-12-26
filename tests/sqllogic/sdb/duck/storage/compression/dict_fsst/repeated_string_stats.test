@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -13,6 +12,11 @@ statement ok
 CREATE TABLE repeated AS
 SELECT repeat(lpad((i % 200)::VARCHAR, 3, '0'), 20) AS value
 FROM range(100000) t(i)
+
+# serened has a table's exact statistics only once it writes the rows out, a few seconds after the last write
+# (https://github.com/serenedb/serenedb/issues/3745), so the file writes each table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) repeated;
 
 statement ok
 CHECKPOINT
@@ -34,11 +38,16 @@ SELECT CASE i % 4
 END AS value
 FROM range(10000) t(i)
 
+# as above
+statement ok
+VACUUM (FLUSH_TABLE) repeated_unicode;
+
 statement ok
 CHECKPOINT
 
+# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
 SELECT s.min_string_length, s.max_string_length, s.total_string_length, s.has_unicode, s.has_null, s.has_no_null
 FROM (SELECT stats(value) s FROM repeated_unicode LIMIT 1)
 ----
-5	10	50000	t	t	t
+5	10	50000	true	true	true

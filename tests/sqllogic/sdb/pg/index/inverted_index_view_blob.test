@@ -38,3 +38,22 @@ SELECT encode(content, 'escape') AS content, size FROM vblob_all_idx WHERE filen
 content	size
 red fox one	11
 red fox three	13
+
+query
+SELECT encode(content, 'escape') AS content, size FROM vblob_all_idx WHERE filename @@ ts_phrase('vblob') AND size > 11 ORDER BY size;
+----
+content	size
+blue cat two	12
+red fox three	13
+
+query
+SELECT size FROM vblob_all_idx WHERE filename @@ ts_phrase('vblob') AND content = 'red fox one'::BLOB;
+----
+size
+11
+
+query
+SELECT count(*) FROM vblob_all_idx WHERE filename @@ ts_phrase('vblob') AND last_modified < '2000-01-01'::TIMESTAMPTZ;
+----
+count
+0

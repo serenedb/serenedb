@@ -54,6 +54,8 @@ class SeekTermIterator : public irs::SeekTermIterator {
 
   const irs::PostingMeta& cookie() const final { return _meta; }
 
+  irs::PostingPositions positions() const final { return {}; }
+
   irs::Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
     return type == irs::Type<irs::TermAttr>::id() ? &_value : nullptr;
   }
@@ -71,10 +73,6 @@ class SeekTermIterator : public irs::SeekTermIterator {
   }
 
   irs::bytes_view value() const noexcept final { return _value.value; }
-
-  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
-    return irs::TermPostings::empty();
-  }
 
  private:
   PostingMetaBench _meta;

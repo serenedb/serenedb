@@ -1,7 +1,5 @@
-mode skip https://github.com/serenedb/serenedb/issues/3069
 # description: Issue #9739 - DuckDB SIGSEGV when creating TABLE CONSTRAINT with non-existing INDEX
 
-statement error
+# serened's grammar has no USING INDEX in a table constraint, so it refuses the statement as a syntax error
+statement error (cannot use an existing index in CREATE TABLE|syntax error at or near "USING")
 CREATE TABLE t0 (i INT, CONSTRAINT any_constraint UNIQUE USING INDEX any_non_existed_index);
-----
-db error: ERROR: cannot use an existing index in CREATE TABLE

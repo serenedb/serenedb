@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -7,15 +6,20 @@ control comparemode duckdb
 statement ok
 CREATE DATABASE db1;
 
-statement error
+# DuckDB refuses a second alias for one database file; serened's databases have no file, so db2 is a database of its own
+statement ok
 CREATE DATABASE db2;
 
 # we can detach and attach in the same transaction
 statement ok
 BEGIN
 
-statement ok
+# DuckDB detaches its file and attaches it again here; our database db1 stays, so creating it fails
+statement error
 CREATE DATABASE db1;
+----
+db error: ERROR: database "db1" already exists
+
 
 statement ok
 COMMIT

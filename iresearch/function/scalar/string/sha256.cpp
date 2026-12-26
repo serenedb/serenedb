@@ -1,36 +1,28 @@
-#include "iresearch/function/scalar/crypto_hash.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/function/scalar/crypto_hash.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
 
 namespace duckdb {
 
-namespace {
-
-void SHA256Function(DataChunk &args, ExpressionState &state, Vector &result) {
-	const auto &input = args.data[0];
-	auto &local_state = crypto_hash_scalar::GetLocalState(state);
-	auto &heap = StringVector::GetStringHeap(result);
-	crypto_hash_scalar::StringData data(*local_state.hash_state, heap);
-
-	UnaryExecutor::GenericExecute<string_t, string_t, crypto_hash_scalar::StringOperator<CryptoHashFunction::SHA256>>(
-	    input, result, data);
-}
-
-} // namespace
-
 ScalarFunctionSet SHA256Fun::GetFunctions() {
-	ScalarFunctionSet set("sha256");
-	ScalarFunction value_fun({}, LogicalType::VARCHAR, SHA256Function, nullptr, nullptr,
-	                         crypto_hash_scalar::InitLocalState<CryptoHashFunction::SHA256>);
-	value_fun.GetSignature().AddParameter("value", LogicalType::VARCHAR);
-	set.AddFunction(value_fun);
-	ScalarFunction blob_fun({}, LogicalType::VARCHAR, SHA256Function, nullptr, nullptr,
-	                        crypto_hash_scalar::InitLocalState<CryptoHashFunction::SHA256>);
-	blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-	set.AddFunction(blob_fun);
-	return set;
+  ScalarFunctionSet set("sha256");
+  set.AddFunction(crypto_hash_scalar::HashFunction<irs::Sha256>(
+    "sha256", "value", LogicalType::VARCHAR, LogicalType::VARCHAR,
+    crypto_hash_scalar::HexFunction<irs::Sha256>));
+  set.AddFunction(crypto_hash_scalar::HashFunction<irs::Sha256>(
+    "sha256", "blob", LogicalType::BLOB, LogicalType::BLOB,
+    crypto_hash_scalar::DigestFunction<irs::Sha256>));
+  return set;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

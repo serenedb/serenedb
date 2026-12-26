@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -11,13 +10,14 @@ control comparemode duckdb
 # was checked against two other engines before it was written down.
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 # ---------------------------------------------------------------- a later leg reads an earlier one
 
 # a rise that has to clear the highest point of an earlier rise, and a fall that has to break below
 # the lowest point of an earlier fall - with both earlier legs recurring later in the pattern, so
 # their rows are not one run of the match
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,12),(3,11),(4,14),(5,13),(6,15),(7,9)) t(rn, v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH AFTER MATCH SKIP PAST LAST ROW
@@ -25,13 +25,13 @@ SELECT rn, cls FROM (VALUES (1,10),(2,12),(3,11),(4,14),(5,13),(6,15),(7,9)) t(r
     DEFINE UP AS v > PREV(v), DOWN AS v < PREV(v), UP2 AS v > max(UP.v), DOWN2 AS v < min(DOWN.v)
 ) ORDER BY rn
 ----
-1	S
-2	UP
-3	DOWN
-4	UP2
-5	DOWN
-6	UP
-7	DOWN2
+1	s
+2	up
+3	down
+4	up2
+5	down
+6	up
+7	down2
 
 # ---------------------------------------------------------------- runs that end at a total
 
@@ -51,15 +51,16 @@ SELECT r, n FROM (VALUES (1,10),(2,12),(3,15),(4,30),(5,31),(6,60)) t(rn, v) MAT
 
 # a row that does not fit is matched to an excluded variable and skipped over, so the ones that do
 # fit are packed together: the total is over the variable the pattern keeps coming back to
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,6),(2,5),(3,3),(4,4),(5,1)) t(rn, v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH
     PATTERN ((X | {- REST -})+) DEFINE X AS sum(X.v) <= 10
 ) ORDER BY rn
 ----
-1	X
-3	X
-5	X
+1	x
+3	x
+5	x
 
 # names packed into lines: an aggregate over an expression of the variable's own rows, added to a
 # reference to the row that started the line
@@ -74,17 +75,18 @@ SELECT r, n FROM (VALUES (1,'alpha'),(2,'be'),(3,'ce'),(4,'delta'),(5,'e')) t(rn
 
 # a supply that runs out: each delivery starts within what the deliveries before it covered, which
 # reads an aggregate of the whole match less the row being tested, beside the row that started it
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls, e FROM (VALUES (1,3),(3,2),(5,4),(12,1),(13,5)) t(rn, days) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls, A.rn + sum(days) - days AS e ALL ROWS PER MATCH
     PATTERN (A B*) DEFINE B AS rn <= A.rn + sum(days) - days
 ) ORDER BY rn
 ----
-1	A	1
-3	B	4
-5	B	6
-12	A	12
-13	B	13
+1	a	1
+3	b	4
+5	b	6
+12	a	12
+13	b	13
 
 # ---------------------------------------------------------------- merging ranges
 
@@ -148,6 +150,7 @@ SELECT r, n FROM (VALUES (1,10,'a'),(2,20,'b'),(3,25,'c'),(4,60,'c'),(5,30,'c'))
 
 # the union skipped to includes rows the output leaves out, and the exclusions sit inside repeated
 # groups: a fall and a rise back to no higher than the start, then the row that breaks above it
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, cls FROM (VALUES (1,10),(2,9),(3,9),(4,8),(5,9),(6,9),(7,11),(8,7)) t(rn, v) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS cls ALL ROWS PER MATCH AFTER MATCH SKIP TO LAST PAT
@@ -155,8 +158,8 @@ SELECT rn, cls FROM (VALUES (1,10),(2,9),(3,9),(4,8),(5,9),(6,9),(7,11),(8,7)) t
     DEFINE UP AS v > PREV(v) AND v <= S.v, DN AS v < PREV(v), BRK AS v > S.v, FLAT AS v = PREV(v)
 ) ORDER BY rn
 ----
-1	S
-2	DN
-4	DN
-5	UP
-7	BRK
+1	s
+2	dn
+4	dn
+5	up
+7	brk

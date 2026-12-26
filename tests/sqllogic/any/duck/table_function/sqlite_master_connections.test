@@ -10,13 +10,25 @@ connection con2
 statement ok
 BEGIN TRANSACTION
 
+onlyif duckdb
 connection con1
 statement ok
 SELECT * FROM sqlite_master;
 
+skipif duckdb
+connection con1
+statement ok
+SELECT * FROM sdb_tables;
+
+onlyif duckdb
 connection con2
 statement ok
 SELECT * FROM sqlite_master;
+
+skipif duckdb
+connection con2
+statement ok
+SELECT * FROM sdb_tables;
 
 connection con1
 statement ok
@@ -26,10 +38,23 @@ connection con2
 statement ok
 ROLLBACK
 
+onlyif duckdb
 statement ok
 SELECT * FROM sqlite_master;
 
+skipif duckdb
+statement ok
+SELECT * FROM sdb_tables;
+
+onlyif duckdb
 statement error
 DROP VIEW sqlite_master
 ----
 <REGEX>:.*Cannot drop internal catalog entry.*
+
+
+skipif duckdb
+statement error
+DROP VIEW sdb_tables
+----
+db error: ERROR: permission denied: "sdb_tables" is a system catalog

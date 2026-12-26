@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test strptime function
@@ -264,14 +263,16 @@ SELECT strptime('Jun 30 2003  2:03:10AM', '%b %d %Y %-I:%M:%S%p');
 2003-06-30 02:03:10
 
 # Parse nanoseconds
+# read as text: over the extended protocol the runner reads a TIMESTAMP_NS in microseconds
 query
-select strptime('2020-12-31 21:25:58.745232159', '%Y-%m-%d %H:%M:%S.%n');
+select strptime('2020-12-31 21:25:58.745232159', '%Y-%m-%d %H:%M:%S.%n')::VARCHAR;
 ----
 2020-12-31 21:25:58.745232159
 
 # Rounding of ns
+# as above
 query
-select strptime('2020-12-31 21:25:58.745232951', '%Y-%m-%d %H:%M:%S.%n');
+select strptime('2020-12-31 21:25:58.745232951', '%Y-%m-%d %H:%M:%S.%n')::VARCHAR;
 ----
 2020-12-31 21:25:58.745232951
 

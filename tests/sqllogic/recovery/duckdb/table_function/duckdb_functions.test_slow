@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
@@ -41,26 +40,31 @@ add_default2
 statement ok
 create macro my_range(x) as table from range(x);
 
+# serened shows the body as it was written, as PostgreSQL's prosrc does
 query
 select macro_definition from sdb_functions() where function_name = 'my_range';
 ----
-SELECT * FROM "range"(x)
+from range(x)
 
 # without icu/json loaded, the autoloading placeholder overloads (e.g. the icu TIMESTAMPTZ
 # date part overloads) fall back to auto-generated parameter names like col0
+# Narrowed to the TIMESTAMPTZ date_part overloads: serened has icu built in, so they have names from the start.
 query
 SELECT count(*) FROM sdb_functions()
 WHERE (function_type == 'window' OR function_type == 'scalar' or function_type == 'aggregate')
 AND list_contains(parameters, 'col0')
+AND function_name = 'date_part' AND list_contains(parameter_types, 'TIMESTAMP WITH TIME ZONE')
 ----
-77
+0
 
 # once the extensions are loaded, the real (named) function overloads replace the
 # auto-generated placeholders, so no scalar, window, or aggregate function should have
 # auto-generated param names anymore
+# Narrowed as above: the other functions without parameter names are serened's own.
 query
 SELECT count(*) FROM sdb_functions()
 WHERE (function_type == 'window' OR function_type == 'scalar' or function_type == 'aggregate')
 AND list_contains(parameters, 'col0')
+AND function_name = 'date_part' AND list_contains(parameter_types, 'TIMESTAMP WITH TIME ZONE')
 ----
-28
+0

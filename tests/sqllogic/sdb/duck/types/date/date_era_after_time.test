@@ -1,16 +1,17 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
 # description: A date cast of timestamp text keeps the date as written and takes an era word after the time
 
+# read as text to keep DuckDB's (BC): serened prints a date column as PostgreSQL does, 2024-01-02 BC
 query
-SELECT CAST('2024-01-02 10:00:00+03 BC' AS DATE), CAST('2020-01-01 24:00:00 BC' AS DATE), CAST('2020-01-01 24:00:00 AD' AS DATE)
+SELECT CAST('2024-01-02 10:00:00+03 BC' AS DATE)::VARCHAR, CAST('2020-01-01 24:00:00 BC' AS DATE)::VARCHAR, CAST('2020-01-01 24:00:00 AD' AS DATE)::VARCHAR
 ----
 2024-01-02 (BC)	2020-01-01 (BC)	2020-01-01
 
+# as above
 query
-SELECT CAST('294247-01-11 00:00:00 BC' AS DATE)
+SELECT CAST('294247-01-11 00:00:00 BC' AS DATE)::VARCHAR
 ----
 294247-01-11 (BC)
 

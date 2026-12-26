@@ -35,6 +35,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
 USE db
 
 statement ok
@@ -90,3 +93,19 @@ query
 SELECT count(*), min(i), max(i) FROM t
 ----
 8193	0	9999
+
+statement ok
+CREATE TABLE t0(c0 INTEGER);
+
+statement ok
+INSERT INTO t0 VALUES (1);
+
+query
+SELECT (SELECT 1 FROM (SELECT 1 AS a FROM t0 HAVING true) WHERE a = (SELECT x.a1)) FROM (SELECT 1 AS a1) x;
+----
+1
+
+query
+SELECT count(*) FROM (SELECT 1 AS a FROM t0 HAVING true)
+----
+1

@@ -20,14 +20,16 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/flags/commandlineflag.h>
+#include <absl/flags/internal/private_handle_accessor.h>
 #include <absl/flags/reflection.h>
 
 #include <ranges>
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
+
+using irs::pg::kText;
 
 namespace sdb::pg {
 namespace {
@@ -45,7 +47,7 @@ constexpr SystemSqlColumn kSdbFlagsColumns[] = {
   {"max_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"boot_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"reset_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"pending_restart", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"pending_restart", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbFlagsSql{
@@ -71,7 +73,7 @@ std::string_view VarType(const absl::CommandLineFlag& flag) {
   return "string";
 }
 
-SystemRows<const absl::CommandLineFlag*> LoadFlags(SystemScan&) {
+SystemRows<const absl::CommandLineFlag*> LoadFlags(duckdb::ClientContext&) {
   static const auto kFlags = [] {
     auto flags = std::views::values(absl::GetAllFlags()) |
                  std::ranges::to<std::vector<const absl::CommandLineFlag*>>();
@@ -121,18 +123,21 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
     Col<"context">([](const auto&) { return std::string_view{"postmaster"}; }),
     Col<"vartype">([](const auto& row) { return VarType(row.flag); }),
     Col<"source">([](const auto& row) {
-      return std::string_view{row.Current() == row.Boot() ? "default"
-                                                          : "command line"};
+      return std::string_view{
+        absl::flags_internal::PrivateHandleAccessor::IsSpecifiedOnCommandLine(
+          row.flag)
+          ? "command line"
+          : "default"};
     }),
     Col<"boot_val">([](const auto& row) { return row.Boot(); }),
     Col<"reset_val">([](const auto& row) { return row.Boot(); }),
-    Col<"pending_restart">([](const auto&) { return false; }));
+    Col<"pending_restart">(kAlways<false>));
 
   void Row(const absl::CommandLineFlag* flag) { Emit<kFlag>({*flag, {}, {}}); }
 };
 
 }  // namespace
 
-SystemTable gSdbFlags = SystemTableOf<SdbFlags>();
+constinit const SystemTable gSdbFlags = SystemTableOf<SdbFlags>();
 
 }  // namespace sdb::pg

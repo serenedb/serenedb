@@ -7,7 +7,7 @@ statement ok
 SET threads=4
 
 statement ok
-PRAGMA perfect_ht_threshold=20;
+SET perfect_ht_threshold=20;
 
 statement ok
 CREATE TABLE t AS SELECT i::INTEGER AS k, i::VARCHAR || '_long_string_payload' AS s FROM range(0, 200000) t(i)
@@ -16,9 +16,17 @@ statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN SELECT k, count(*), string_agg(s, ','), list(s) FROM t WHERE k % 50000 = 7 GROUP BY k
+EXPLAIN SELECT k, count(*), min(s), sum(k) FROM t WHERE k % 50000 = 7 GROUP BY k
 ----
 physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
+
+query
+SELECT k, count(*), min(s), sum(k) FROM t WHERE k % 50000 = 7 GROUP BY k ORDER BY k
+----
+7	1	7_long_string_payload	7
+50007	1	50007_long_string_payload	50007
+100007	1	100007_long_string_payload	100007
+150007	1	150007_long_string_payload	150007
 
 query
 SELECT k, count(*), string_agg(s, ','), list(s) FROM t WHERE k % 50000 = 7 GROUP BY k ORDER BY k

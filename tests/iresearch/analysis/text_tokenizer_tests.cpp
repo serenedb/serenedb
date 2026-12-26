@@ -27,7 +27,6 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/icu/text/text_break_iterator.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/utf8_character_tables.hpp>
 #include <memory>
 #include <vector>
 
@@ -291,10 +290,6 @@ class TextTokenizerTest : public testing::TestWithParam<bool> {};
 
 TEST(TextTokenizerTest, consts) {
   static_assert("split_text" == irs::Type<TextTokenizer>::name());
-  EXPECT_TRUE(std::is_sorted(irs::utf8_utils::kSmallCategoryTable.begin(),
-                             irs::utf8_utils::kSmallCategoryTable.end()));
-  EXPECT_TRUE(std::is_sorted(irs::utf8_utils::kLargeCategoryTable.begin(),
-                             irs::utf8_utils::kLargeCategoryTable.end()));
 }
 
 TEST_P(TextTokenizerTest, alpha_no_case_test) {
@@ -1071,7 +1066,7 @@ TEST(sentence_tokenizer_test, native_fills_match_pull) {
         }
       };
       tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-      ASSERT_TRUE(stream->Fill(tests::ToStringT(value), irs::doc_limits::min(),
+      ASSERT_TRUE(stream->Fill(tests::ToStringT(value), irs::doc_limits::kMin,
                                sink.writer, {sink.layout}));
       sink.writer.Finish();
       ASSERT_EQ(1, flushes);

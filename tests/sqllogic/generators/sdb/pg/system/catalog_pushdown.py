@@ -4,6 +4,7 @@ from pathlib import Path
 from sqllogic_gen import HERE, Test
 
 CATALOG = Path(HERE).parents[1] / "server" / "pg" / "catalog"
+PG_GENERATED = Path(HERE).parents[1] / "third_party" / "postgres-cmake" / "server" / "pg" / "catalog" / "generated"
 COLUMNS = re.compile(r"SystemSqlColumn k(\w+)Columns\[\] = \{(.*?)\n\};", re.S)
 COLUMN = re.compile(r'\{"(\w+)", (k\w+), (\w+), \w+, (true|false), [^,]+, \d+, SystemKey::(\w+)\}')
 RELATION = re.compile(r'SystemSql k(\w+)Sql\{\s*(?:\.oid = )?k\w+?(Table|Function),\s*'
@@ -173,7 +174,7 @@ SERIALIZED_SHAPES = [
 
 
 def relations():
-    texts = [(CATALOG / "generated" / "tables.gen.inc").read_text()]
+    texts = [(PG_GENERATED / "tables.gen.inc").read_text()]
     texts += [path.read_text() for path in sorted((CATALOG / "tables").rglob("*.cpp"))]
     columns, names = {}, {}
     for text in texts:

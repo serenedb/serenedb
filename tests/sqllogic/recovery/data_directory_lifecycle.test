@@ -43,7 +43,7 @@ CHECKPOINT dlc_db;
 
 
 statement ok
-CREATE TABLE dlc_oids AS
+CREATE TABLE dlc_oids WITH (compaction_interval = 0) AS
   SELECT 'db' AS name, oid FROM pg_database WHERE datname = 'dlc_db'
   UNION ALL
   SELECT table_name, table_oid FROM sdb_tables()
@@ -150,8 +150,7 @@ leftover
 0
 
 
-# A DROP INDEX left open while the database is dropped: the database commits
-# first, the index's transaction fails, and all the database's files go.
+# A DROP INDEX left open stops the drop of its database.
 connection racer
 statement ok
 BEGIN;
@@ -163,11 +162,38 @@ DROP INDEX dlc_db.public.tv_inv;
 
 
 connection dropper
+statement error
+DROP DATABASE dlc_db;
+----
+db error: ERROR: index "tv_inv" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
+
+
+connection racer
+statement ok
+ROLLBACK;
+
+
+# One that only reads doesn't. What it reads and the files stay until it ends.
+connection racer
+statement ok
+BEGIN;
+
+
+connection racer
+query
+SELECT count(*) AS n FROM dlc_db.public.tv_inv;
+----
+n
+2
+
+
+connection dropper
 statement ok
 DROP DATABASE dlc_db;
 
 
-# The racer still holds the database, so its files stay until it lets go.
 connection dropper
 query
 SELECT dlc_files() - dlc_owned() > 0 AS held;
@@ -177,10 +203,16 @@ t
 
 
 connection racer
-statement error
-COMMIT;
+query
+SELECT (SELECT count(*) FROM dlc_db.public.tv_inv) AS v, (SELECT sum(v) FROM dlc_db.public.tt) AS t;
 ----
-db error: ERROR: database "dlc_db" was dropped by another transaction
+v	t
+2	30
+
+
+connection racer
+statement ok
+COMMIT;
 
 
 connection dropper

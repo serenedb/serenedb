@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -25,4 +24,4 @@ select repeat('a', 30_000_000).split(NULL) lst;
 query
 select len(lst), lst[1], lst[-1] from tbl;
 ----
-30_000_000	a	a
+30000000	a	a

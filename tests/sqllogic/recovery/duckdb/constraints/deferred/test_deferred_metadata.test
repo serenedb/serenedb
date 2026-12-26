@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -42,11 +41,12 @@ p	UNIQUE	YES	YES
 q	PRIMARY KEY	YES	YES
 q	UNIQUE	YES	YES
 
+# serened names constraints as PostgreSQL does
 query rowsort
 SELECT conname, contype, condeferrable, condeferred FROM pg_constraint WHERE contype IN ('p', 'u');
 ----
-PRIMARY KEY(a)	p	f	f
-PRIMARY KEY(i) DEFERRED	p	t	t
-UNIQUE(b) IMMEDIATE	u	f	f
-UNIQUE(c) DEFERRED	u	t	t
-UNIQUE(j) DEFERRED	u	t	t
+p_b_key	u	f	f
+p_c_key	u	t	t
+p_pkey	p	f	f
+q_j_key	u	t	t
+q_pkey	p	t	t

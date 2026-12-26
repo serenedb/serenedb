@@ -22,15 +22,16 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <atomic>
 #include <cstdint>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <optional>
@@ -44,13 +45,12 @@
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/types.hpp"
 
 namespace irs {
 
 class ColWriter;
-
-void DropAllValidMask(WriteChunk& chunk);
 
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
@@ -81,6 +81,23 @@ struct ColumnWriteState {
   std::vector<ColumnWriteState> children;
 };
 
+class BlockReadAhead {
+ public:
+  BlockReadAhead(const ReadContext& source,
+                 std::span<const ColumnBlockMeta> blocks) noexcept
+    : _file{source.File()}, _blocks{blocks} {}
+
+  void At(size_t block);
+
+ private:
+  static constexpr uint64_t kWindow = duckdb::ExternalFileCache::MAX_READ_AHEAD;
+
+  const duckdb::InputFile* _file;
+  std::span<const ColumnBlockMeta> _blocks;
+  size_t _next = 0;
+  size_t _end = 0;
+};
+
 class ColumnSource final {
  public:
   ColumnSource(const ColumnReader& column, ReadContext& ctx) noexcept
@@ -106,10 +123,29 @@ class ColumnSource final {
   std::optional<ColumnReader::VectorScratch> _batch;
 };
 
+class StagingBudget {
+ public:
+  StagingBudget() = default;
+  StagingBudget(MergeMemory& memory, std::atomic_uint64_t& row_bytes,
+                uint64_t admitted) noexcept
+    : _memory{&memory}, _row_bytes{&row_bytes}, _admitted{admitted} {}
+
+  [[nodiscard]] bool Grow(uint64_t staged_bytes, uint64_t chunks);
+
+  void Sealed(uint64_t staged_bytes, uint64_t rows) noexcept;
+
+ private:
+  MergeMemory* _memory = nullptr;
+  std::atomic_uint64_t* _row_bytes = nullptr;
+  uint64_t _admitted = 0;
+  uint64_t _extra = 0;
+};
+
 class ColumnWriter final {
  public:
   ColumnWriter(ColWriter& owner, field_id id, duckdb::LogicalType type,
-               const ColumnWriterOptions& options, bool deferred);
+               const ColumnWriterOptions& options, bool deferred,
+               uint64_t first_row);
 
   ColumnWriter(const ColumnWriter&) = delete;
   ColumnWriter& operator=(const ColumnWriter&) = delete;
@@ -121,12 +157,13 @@ class ColumnWriter final {
 
   template<typename Fill>
   void PushInStaging(uint64_t row, Fill&& fill) {
+    SDB_ASSERT(_ingest.empty());
     PadNullsTo(row);
     auto& back = OpenChunk();
     fill(back.data, back.count);
     ++back.count;
     if (back.count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-      DropAllValidMask(back);
+      CloseChunk(back);
     }
     duckdb::FlatVector::SetSize(back.data, back.count);
     ++_staged_rows;
@@ -137,16 +174,30 @@ class ColumnWriter final {
 
   void PadNullsTo(uint64_t target_row);
 
+  uint64_t NextRow() const noexcept { return _row_start + _staged_rows; }
+
+  std::span<const WriteChunk> Staged() const noexcept {
+    return {_staged.data(), _staged_chunks};
+  }
+
+  void Reorder(std::span<const uint32_t> new2old);
+
   [[nodiscard]] bool CopyRows(uint64_t start_row, ColumnSource& source,
                               uint64_t first, uint64_t count,
                               absl::FunctionRef<bool()> progress);
 
+  static bool CopiesBlocks(const ColumnReader& column,
+                           const duckdb::LogicalType& type,
+                           const ColumnWriterOptions& options);
+
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
 
+  void SetBudget(const StagingBudget& budget) noexcept { _budget = budget; }
+
   void Finish() { SealRowGroup(); }
 
-  void SetDistinct(duckdb::shared_ptr<duckdb::DistinctStatistics> distinct);
+  void SetDistinct(std::shared_ptr<duckdb::DistinctStatistics> distinct);
 
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
@@ -160,12 +211,12 @@ class ColumnWriter final {
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
   WriteChunk& OpenChunk();
+  void CloseChunk(WriteChunk& chunk);
   bool IngestsList() const noexcept {
     return !_ingest.empty() &&
            _type.InternalType() == duckdb::PhysicalType::LIST;
   }
 
-  bool LayoutMatches(const ColumnReader& column) const noexcept;
   duckdb::CompressionType ForcedCodec() const;
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
@@ -236,11 +287,13 @@ class ColumnWriter final {
   std::unique_ptr<duckdb::Vector> _null_pad;
   duckdb::idx_t _staged_chunks = 0;
   uint64_t _staged_rows = 0;
+  uint64_t _full_chunk_bytes = 0;
   uint64_t _row_start = 0;
   uint64_t _rg_rows = 0;
   const ReadContext* _shared_source = nullptr;
   uint64_t _shared_from = 0;
   uint64_t _shared_to = 0;
+  StagingBudget _budget;
   bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;

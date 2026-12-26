@@ -1,10 +1,9 @@
-# A function body can reference a table or view (CREATE FUNCTION ... AS
+# A function body can reference a table or view (CREATE FUNCTION ... RETURN
 # (SELECT ... FROM rel)). The catalog used to track only function-to-function
 # and function-to-sequence edges, so DROP TABLE / DROP VIEW would succeed even
 # while a function still referenced the relation, leaving the function
 # silently broken at call time. Now the function-to-relation edge is tracked
-# the same way views do it, and DROP RESTRICT/CASCADE behave like PostgreSQL's
-# BEGIN ATOMIC SQL function.
+# the same way views do it, and DROP RESTRICT/CASCADE behave like PostgreSQL's.
 
 # --- 1. function references TABLE; DROP TABLE RESTRICT, then CASCADE --------
 
@@ -17,7 +16,7 @@ INSERT INTO babsky_t VALUES (1), (2);
 
 
 statement ok
-CREATE FUNCTION babsky_count_t() AS (SELECT count(*) FROM babsky_t);
+CREATE FUNCTION babsky_count_t() RETURNS bigint RETURN (SELECT count(*) FROM babsky_t);
 
 
 query
@@ -59,7 +58,7 @@ CREATE VIEW clickclack_v AS SELECT n FROM clickclack_t;
 
 
 statement ok
-CREATE FUNCTION clickclack_count_v() AS (SELECT count(*) FROM clickclack_v);
+CREATE FUNCTION clickclack_count_v() RETURNS bigint RETURN (SELECT count(*) FROM clickclack_v);
 
 
 query
@@ -103,7 +102,7 @@ CREATE TABLE kostya_b (n INT);
 
 
 statement ok
-CREATE FUNCTION kostya_pivot() AS (SELECT count(*) FROM kostya_a);
+CREATE FUNCTION kostya_pivot() RETURNS bigint RETURN (SELECT count(*) FROM kostya_a);
 
 
 statement error
@@ -116,7 +115,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
-CREATE OR REPLACE FUNCTION kostya_pivot() AS (SELECT count(*) FROM kostya_b);
+CREATE OR REPLACE FUNCTION kostya_pivot() RETURNS bigint RETURN (SELECT count(*) FROM kostya_b);
 
 
 # After the re-point, kostya_a is no longer a dependency; it must drop.
@@ -149,11 +148,11 @@ CREATE TABLE iceberg_shared (n INT);
 
 
 statement ok
-CREATE FUNCTION iceberg_share_a() AS (SELECT count(*) FROM iceberg_shared);
+CREATE FUNCTION iceberg_share_a() RETURNS bigint RETURN (SELECT count(*) FROM iceberg_shared);
 
 
 statement ok
-CREATE FUNCTION iceberg_share_b() AS (SELECT min(n) FROM iceberg_shared);
+CREATE FUNCTION iceberg_share_b() RETURNS int RETURN (SELECT min(n) FROM iceberg_shared);
 
 
 statement error
@@ -187,7 +186,7 @@ CREATE TABLE mop_sch.mop_st (n INT);
 
 
 statement ok
-CREATE FUNCTION mop_sch.mop_sf() AS (SELECT count(*) FROM mop_sch.mop_st);
+CREATE FUNCTION mop_sch.mop_sf() RETURNS bigint RETURN (SELECT count(*) FROM mop_sch.mop_st);
 
 
 statement ok
@@ -227,7 +226,7 @@ CREATE VIEW saga_msch.v AS SELECT CAST(s AS saga_msch.flav) AS f FROM saga_msch.
 
 
 statement ok
-CREATE FUNCTION saga_msch.cnt() AS (SELECT count(*) FROM saga_msch.t);
+CREATE FUNCTION saga_msch.cnt() RETURNS bigint RETURN (SELECT count(*) FROM saga_msch.t);
 
 
 # CASCADE has to walk through every edge kind and drop everything.

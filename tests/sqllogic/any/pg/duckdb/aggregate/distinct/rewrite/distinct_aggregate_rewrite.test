@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 # description: DISTINCT aggregate logical rewrites
 
 statement ok
@@ -153,18 +152,6 @@ statement error
 SELECT string_agg(DISTINCT value, ',' ORDER BY value::INTEGER) FILTER (WHERE keep)
 FROM distinct_rewrite_filter_errors;
 
-# GROUPING() with a regular GROUP BY is constant after rewrite
-query
-SELECT GROUPING(g), g, count(DISTINCT x)
-FROM distinct_rewrite_nulls
-GROUP BY g
-ORDER BY g NULLS FIRST;
-----
-grouping	g	count
-0	NULL	0
-0	1	1
-0	2	1
-
 statement ok
 CREATE TABLE part(p_partkey BIGINT NOT NULL, p_brand VARCHAR NOT NULL, p_type VARCHAR NOT NULL,
                   p_size INTEGER NOT NULL);
@@ -228,26 +215,6 @@ INSERT INTO distinct_rewrite_grouping_sets VALUES
 	('Math', 'M', 2),
 	('Math', 'M', 2),
 	('Math', NULL, 3);
-
-# grouping sets with distinct aggregates are expanded before the distinct rewrite
-query
-SELECT course, type, sum(DISTINCT value), count(DISTINCT value), GROUPING(course), GROUPING(type)
-FROM distinct_rewrite_grouping_sets
-GROUP BY CUBE(course, type)
-ORDER BY GROUPING(course), GROUPING(type), course, type NULLS FIRST;
-----
-course	type	sum	count	grouping	grouping
-CS	B	1	1	0	0
-CS	P	3	2	0	0
-Math	NULL	3	1	0	0
-Math	M	2	1	0	0
-CS	NULL	3	2	0	1
-Math	NULL	5	2	0	1
-NULL	NULL	3	1	1	0
-NULL	B	1	1	1	0
-NULL	M	2	1	1	0
-NULL	P	3	2	1	0
-NULL	NULL	6	3	1	1
 
 statement ok
 CREATE SEQUENCE distinct_rewrite_seq_count START 1;

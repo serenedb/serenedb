@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -10,22 +9,22 @@ statement ok
 CREATE DATABASE latest_db;
 
 statement ok
-CREATE TABLE latest_db.users(user_id INT, embedding FLOAT[3]);
+CREATE TABLE latest_db.public.users(user_id INT, embedding FLOAT[3]);
 
 statement ok
-INSERT INTO latest_db.users VALUES (1,[1,0,0]),(2,[0,1,0]);
+INSERT INTO latest_db.public.users VALUES (1,[1,0,0]),(2,[0,1,0]);
 
 statement ok
-CREATE TABLE latest_db.products(product_id VARCHAR, embedding FLOAT[3]);
+CREATE TABLE latest_db.public.products(product_id VARCHAR, embedding FLOAT[3]);
 
 statement ok
-INSERT INTO latest_db.products VALUES ('P1',[0.9,0.1,0.1]),('P2',[0.1,0.9,0.1]),('P3',[0.5,0.5,0.0]);
+INSERT INTO latest_db.public.products VALUES ('P1',[0.9,0.1,0.1]),('P2',[0.1,0.9,0.1]),('P3',[0.5,0.5,0.0]);
 
 # The clause round-trips through ToString (via a view definition) and re-parses
 statement ok
-CREATE VIEW latest_db.nearest_view AS
-  SELECT q.user_id, t.product_id FROM latest_db.users q
-    INNER JOIN latest_db.products t APPROX NEAREST 2 BY SIMILARITY array_cosine_similarity(q.embedding, t.embedding);
+CREATE VIEW latest_db.public.nearest_view AS
+  SELECT q.user_id, t.product_id FROM latest_db.public.users q
+    INNER JOIN latest_db.public.products t APPROX NEAREST 2 BY SIMILARITY array_cosine_similarity(q.embedding, t.embedding);
 
 query
 SELECT sql LIKE '%APPROX NEAREST 2 BY SIMILARITY%' FROM sdb_views() WHERE view_name = 'nearest_view';
@@ -34,15 +33,15 @@ t
 
 # The stored (re-parsed) view is executable
 query
-SELECT count(*) FROM latest_db.nearest_view;
+SELECT count(*) FROM latest_db.public.nearest_view;
 ----
 4
 
 # Omitting APPROX/EXACT means EXACT
 statement ok
-CREATE VIEW latest_db.default_view AS
-  SELECT q.user_id, t.product_id FROM latest_db.users q
-    INNER JOIN latest_db.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
+CREATE VIEW latest_db.public.default_view AS
+  SELECT q.user_id, t.product_id FROM latest_db.public.users q
+    INNER JOIN latest_db.public.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
 
 query
 SELECT sql LIKE '%EXACT NEAREST 2 BY DISTANCE%' FROM sdb_views() WHERE view_name = 'default_view';
@@ -54,33 +53,29 @@ statement ok
 CREATE DATABASE old_db;
 
 statement ok
-CREATE TABLE old_db.users AS SELECT * FROM latest_db.users;
+CREATE TABLE old_db.public.users AS SELECT * FROM latest_db.public.users;
 
 statement ok
-CREATE TABLE old_db.products AS SELECT * FROM latest_db.products;
+CREATE TABLE old_db.public.products AS SELECT * FROM latest_db.public.products;
 
-statement error
-CREATE VIEW old_db.nearest_view AS
-  SELECT q.user_id, t.product_id FROM old_db.users q
-    INNER JOIN old_db.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
-----
-<slt:ignore>Cannot serialize a NEAREST BY join to storage version "v1.4.0"<slt:ignore>
+# serened's databases have no DuckDB storage version, so the view is stored
+statement ok
+CREATE VIEW old_db.public.nearest_view AS
+  SELECT q.user_id, t.product_id FROM old_db.public.users q
+    INNER JOIN old_db.public.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
 
-
-statement error
-CREATE MACRO old_db.nearest_macro() AS TABLE
-  SELECT q.user_id, t.product_id FROM old_db.users q
-    INNER JOIN old_db.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
-----
-<slt:ignore>Cannot serialize a NEAREST BY join to storage version "v1.4.0"<slt:ignore>
-
+# as above
+statement ok
+CREATE MACRO old_db.public.nearest_macro() AS TABLE
+  SELECT q.user_id, t.product_id FROM old_db.public.users q
+    INNER JOIN old_db.public.products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding);
 
 # Regular joins are unaffected
 statement ok
-CREATE VIEW old_db.regular_view AS
-  SELECT q.user_id, t.product_id FROM old_db.users q INNER JOIN old_db.products t ON (TRUE);
+CREATE VIEW old_db.public.regular_view AS
+  SELECT q.user_id, t.product_id FROM old_db.public.users q INNER JOIN old_db.public.products t ON (TRUE);
 
 query
-SELECT count(*) FROM old_db.regular_view;
+SELECT count(*) FROM old_db.public.regular_view;
 ----
 6

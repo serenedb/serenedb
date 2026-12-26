@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 show-column-names false
 
 # description: Test exists subquery with union by name

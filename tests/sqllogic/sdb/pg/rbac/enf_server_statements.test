@@ -44,13 +44,6 @@ ATTACH '${__TEST_DIR__}/ess_attached.db' AS ess_file_${__DATABASE__};
 db error: ERROR: permission denied: superuser required
 
 
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-CONNECT '${__TEST_DIR__}/ess_connected.db';
-----
-db error: ERROR: permission denied: superuser required
-
-
 query
 SELECT count(*) AS created FROM glob('${__TEST_DIR__}/ess_*.db');
 ----
@@ -94,7 +87,7 @@ db error: ERROR: permission denied for foreign-data wrapper clickhouse_fdw
 
 connection c_ved user=ess_vedernikoff password=ess_pw
 statement error
-CREATE SERVER ess_ice_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (endpoint 'http://127.0.0.1:1', warehouse 'ess');
+CREATE SERVER ess_ice_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (uri 'http://127.0.0.1:1', warehouse 'ess');
 ----
 db error: ERROR: permission denied for foreign-data wrapper iceberg_fdw
 

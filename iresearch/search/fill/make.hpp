@@ -38,7 +38,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
                             const SegmentView& segment,
                             const detail::ScoredCtx& ctx, ScoreMergeType merge);
 
-Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting);
+Node::ptr MakeInlinePostingDocs(const detail::PostingClause& posting);
 Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
                                   const SegmentView& segment,
                                   const detail::ScoredCtx& ctx,
@@ -48,6 +48,6 @@ Node::ptr MakeAllDocs(const SegmentView& segment);
 Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
                         score_t score);
 
-Node::ptr MakeRoot(const QueryBuilder& query);
+Node::ptr MakeRoot(const QueryBuilder& query, doc_id_t span);
 
 }  // namespace irs::fill

@@ -9,6 +9,10 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "scripts" / "ci")]
+
+from testlib import gitlinks  # noqa: E402
+
 SOURCE = re.compile(r"\.(c|cc|cpp|cxx|h|hh|hpp|hxx|ipp|tpp|inc)$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 ASSERTIONS = {"SDB_ASSERT", "SDB_VERIFY", "SDB_ENSURE", "SDB_UNREACHABLE", "D_ASSERT", "D_ASSERT_V",
@@ -19,6 +23,7 @@ INTERNAL = re.compile(r"^([^:]+:)(_Z.*)$")
 SWITCH = re.compile(r"\s*switch\b")
 CASE = re.compile(r"\s*(?:case\b|default\s*:)")
 FOREVER = re.compile(r"\s*(?:\}\s*)?while\s*\(\s*true\s*\)")
+FATAL = re.compile(r"\s*SDB_FATAL\b")
 BRACE = re.compile(r"\s*\};?\s*$")
 USING = re.compile(r"\s*using\b[^;]*;\s*$")
 CODE, EXPANSION, MCDC_BRANCH = 0, 1, 6
@@ -27,11 +32,6 @@ CODE, EXPANSION, MCDC_BRANCH = 0, 1, 6
 def is_test(path):
     return path.startswith(("tests/", "resources/tests/")) or (
         path.startswith("third_party/") and ("/test/" in path or "/testing/" in path))
-
-
-def git(*args, cwd=ROOT):
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
-                          errors="surrogateescape", check=True).stdout
 
 
 def changed_lines(base):
@@ -51,26 +51,17 @@ def changed_lines(base):
                     start, count = int(m.group(1)), int(m.group(2) or 1)
                     lines[current].update(range(start, start + count))
 
-    merge_base = git("merge-base", base, "HEAD").strip()
-    collect(git("diff", "-U0", "--no-renames", "--diff-filter=AM", merge_base, "HEAD"))
-    for entry in git("diff", "--raw", "--no-renames", merge_base, "HEAD").splitlines():
-        meta, _, path = entry.partition("\t")
-        fields = meta.split()
-        if len(fields) < 4 or fields[0] != ":160000" or fields[1] != "160000":
-            continue
-        old, new = fields[2], fields[3]
-        sub = ROOT / path
-        try:
-            git("cat-file", "-e", old, cwd=sub)
-        except subprocess.CalledProcessError:
-            subprocess.run(["git", "-C", str(sub), "fetch", "-q", "--depth", "1", "origin", old],
-                           check=False)
-        try:
-            collect(git("diff", "-U0", "--no-renames", "--diff-filter=AM", old, new, cwd=sub),
-                    prefix=path + "/")
-        except subprocess.CalledProcessError as e:
-            print(f"warning: cannot diff {path} {old}..{new}: {e.stderr.strip()}", file=sys.stderr)
-    return lines
+    merge_base = gitlinks.git(ROOT, "merge-base", base, "HEAD", check=True).stdout.strip()
+    collect(gitlinks.git(ROOT, "diff", "-U0", "--no-renames", "--diff-filter=AM", merge_base, "HEAD",
+                         check=True).stdout)
+    undiffed = []
+    for path, old, new in gitlinks.changed(ROOT, merge_base):
+        text = gitlinks.diff(ROOT, path, old, new, "-U0", "--no-renames", "--diff-filter=AM")
+        if text is None:
+            undiffed.append(path)
+        else:
+            collect(text, prefix=path + "/")
+    return lines, undiffed
 
 
 def objects(build_dir):
@@ -334,7 +325,8 @@ def cover(path, touched, data, spans, summary, details):
     for no in sorted(touched & set(data["branches"])):
         text = source_text(path, no)
         for idx, taken in enumerate(data["branches"][no]):
-            if SWITCH.match(text) or (idx % 2 and (CASE.match(text) or FOREVER.match(text))):
+            if SWITCH.match(text) or (idx % 2 and (CASE.match(text) or FOREVER.match(text))) or (
+                    idx == 0 and FATAL.match(text)):
                 continue
             summary["branches"][1] += 1
             if taken > 0:
@@ -394,7 +386,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     args.profdata = args.profdata or merge(args.profiles, out / "merged.profdata")
     args.objects = args.objects or objects(args.build_dir)
-    changed = changed_lines(args.base)
+    changed, undiffed = changed_lines(args.base)
+    label = args.label + (f" (partial: {', '.join(undiffed)} not diffed)" if undiffed else "")
     sources = [p for p in changed if (ROOT / p).is_file()]
     reported = [p for p in sources if not is_test(p)]
     if args.html and reported:
@@ -418,7 +411,7 @@ def main():
     for d in details:
         if d["kind"] == "function":
             d["function"] = names[d["function"]]
-    text = (f"{args.label}: lines {summary['lines'][0]}/{summary['lines'][1]}, "
+    text = (f"{label}: lines {summary['lines'][0]}/{summary['lines'][1]}, "
             f"functions {summary['functions'][0]}/{summary['functions'][1]}, "
             f"branches {summary['branches'][0]}/{summary['branches'][1]}, "
             f"MC/DC {summary['mcdc'][0]}/{summary['mcdc'][1]}")

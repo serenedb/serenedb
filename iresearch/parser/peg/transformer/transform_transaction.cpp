@@ -1,74 +1,116 @@
-#include "iresearch/parser/statement/transaction_statement.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/statement/transaction_statement.hpp"
 
 namespace duckdb {
 
-unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformBeginTransaction(PEGTransformer &transformer, const bool &has_result,
-                                                 const optional<TransactionIsolationLevel> &isolation_level_clause,
-                                                 const optional<TransactionModifierType> &read_or_write,
-                                                 const bool &has_result_1) {
-	// has_result_1 is the optional [NOT] DEFERRABLE clause: only meaningful in PG
-	// for SERIALIZABLE READ ONLY (rejected upfront here), so it is a parse-only no-op.
-	auto info = make_uniq<TransactionInfo>(TransactionType::BEGIN_TRANSACTION);
-	if (read_or_write) {
-		info->modifier = *read_or_write;
-	}
-	if (isolation_level_clause) {
-		info->isolation_level = *isolation_level_clause;
-	}
-	return make_uniq<TransactionStatement>(std::move(info));
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformBeginTransaction(
+  PEGTransformer&, const bool&, const std::optional<TransactionInfo>& modes) {
+  auto info = modes.value_or(TransactionInfo{});
+  info.type = TransactionType::BEGIN_TRANSACTION;
+  return std::make_unique<TransactionStatement>(info);
 }
 
-// IsolationLevelClause <- 'ISOLATION' 'LEVEL' IsolationLevel
-TransactionIsolationLevel
-PEGTransformerFactory::TransformIsolationLevelClause(PEGTransformer &transformer,
-                                                     const TransactionIsolationLevel &isolation_level) {
-	return isolation_level;
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(
+  PEGTransformer&, const bool&, const bool&) {
+  return std::make_unique<TransactionStatement>(
+    TransactionInfo{.type = TransactionType::COMMIT});
 }
 
-TransactionIsolationLevel PEGTransformerFactory::TransformReadCommitted(PEGTransformer &transformer) {
-	return TransactionIsolationLevel::READ_COMMITTED;
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer&,
+                                                    const bool&, const bool&) {
+  return std::make_unique<TransactionStatement>(
+    TransactionInfo{.type = TransactionType::ROLLBACK});
 }
 
-TransactionIsolationLevel PEGTransformerFactory::TransformReadUncommitted(PEGTransformer &transformer) {
-	return TransactionIsolationLevel::READ_UNCOMMITTED;
+TransactionInfo PEGTransformerFactory::TransformTransactionModes(
+  PEGTransformer&, const TransactionInfo& first,
+  const std::optional<std::vector<TransactionInfo>>& others) {
+  auto modes = first;
+  if (!others) {
+    return modes;
+  }
+  for (const auto& mode : *others) {
+    if (mode.isolation_level !=
+        TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION) {
+      modes.isolation_level = mode.isolation_level;
+    }
+    if (mode.modifier !=
+        TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
+      modes.modifier = mode.modifier;
+    }
+    if (mode.deferrable) {
+      modes.deferrable = mode.deferrable;
+    }
+  }
+  return modes;
 }
 
-TransactionIsolationLevel PEGTransformerFactory::TransformRepeatableRead(PEGTransformer &transformer) {
-	return TransactionIsolationLevel::REPEATABLE_READ;
+TransactionInfo PEGTransformerFactory::TransformNextTransactionMode(
+  PEGTransformer&, const bool&, const TransactionInfo& mode) {
+  return mode;
 }
 
-TransactionIsolationLevel PEGTransformerFactory::TransformSerializable(PEGTransformer &transformer) {
-	return TransactionIsolationLevel::SERIALIZABLE;
+TransactionInfo PEGTransformerFactory::TransformIsolationLevelClause(
+  PEGTransformer&, const TransactionIsolationLevel& isolation_level) {
+  return {.isolation_level = isolation_level};
 }
 
-TransactionModifierType
-PEGTransformerFactory::TransformReadOrWrite(PEGTransformer &transformer,
-                                            const TransactionModifierType &read_only_or_read_write) {
-	return read_only_or_read_write;
+TransactionIsolationLevel PEGTransformerFactory::TransformReadCommitted(
+  PEGTransformer&) {
+  return TransactionIsolationLevel::READ_COMMITTED;
 }
 
-TransactionModifierType PEGTransformerFactory::TransformReadOnly(PEGTransformer &transformer) {
-	return TransactionModifierType::TRANSACTION_READ_ONLY;
+TransactionIsolationLevel PEGTransformerFactory::TransformReadUncommitted(
+  PEGTransformer&) {
+  return TransactionIsolationLevel::READ_UNCOMMITTED;
 }
 
-TransactionModifierType PEGTransformerFactory::TransformReadWrite(PEGTransformer &transformer) {
-	return TransactionModifierType::TRANSACTION_READ_WRITE;
+TransactionIsolationLevel PEGTransformerFactory::TransformRepeatableRead(
+  PEGTransformer&) {
+  return TransactionIsolationLevel::REPEATABLE_READ;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(PEGTransformer &transformer,
-                                                                           const bool &has_result,
-                                                                           const bool &has_result_1) {
-	// has_result_1 is the optional AND [NO] CHAIN clause: serenedb commits without
-	// re-opening, so it is a parse-only no-op (matches PG for non-chained callers).
-	return make_uniq<TransactionStatement>(make_uniq<TransactionInfo>(TransactionType::COMMIT));
+TransactionIsolationLevel PEGTransformerFactory::TransformSerializable(
+  PEGTransformer&) {
+  return TransactionIsolationLevel::SERIALIZABLE;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer &transformer,
-                                                                             const bool &has_result,
-                                                                             const bool &has_result_1) {
-	// has_result_1 is the optional AND [NO] CHAIN clause: parse-only no-op.
-	return make_uniq<TransactionStatement>(make_uniq<TransactionInfo>(TransactionType::ROLLBACK));
+TransactionInfo PEGTransformerFactory::TransformReadOnly(PEGTransformer&) {
+  return {.modifier = TransactionModifierType::TRANSACTION_READ_ONLY};
 }
-} // namespace duckdb
+
+TransactionInfo PEGTransformerFactory::TransformReadWrite(PEGTransformer&) {
+  return {.modifier = TransactionModifierType::TRANSACTION_READ_WRITE};
+}
+
+TransactionInfo PEGTransformerFactory::TransformDeferrable(PEGTransformer&) {
+  return {.deferrable = true};
+}
+
+TransactionInfo PEGTransformerFactory::TransformNotDeferrable(PEGTransformer&) {
+  return {.deferrable = false};
+}
+
+}  // namespace duckdb

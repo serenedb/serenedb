@@ -1,13 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test creates alias for struct type
 
+# serened takes an unqualified point for PostgreSQL's built-in type, as PostgreSQL does, so the type goes into schema main
 statement ok
-CREATE TYPE POINT AS STRUCT(i INTEGER, j INTEGER);
+CREATE SCHEMA IF NOT EXISTS main;
 
 statement ok
-CREATE TABLE a(b POINT);
+CREATE TYPE main.POINT AS STRUCT(i INTEGER, j INTEGER);
+
+statement ok
+CREATE TABLE a(b main.POINT);
 
 statement ok
 INSERT INTO a VALUES ({'i': 3, 'j': 4});

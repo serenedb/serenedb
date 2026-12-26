@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 # description: test ascii() and chr() functions
 
 # Some ascii checks
@@ -80,16 +79,18 @@ SELECT CHR(NULL)
 chr
 NULL
 
+# serened words this error as DuckDB does
 statement error
 SELECT CHR(-10)
 ----
-db error: ERROR: character number must be positive
+<REGEX>:.*(character number must be positive|Invalid UTF8 Codepoint -10).*
 
 
+# as above
 statement error
 SELECT CHR(1073741824)
 ----
-db error: ERROR: requested character too large for encoding: 1073741824
+<REGEX>:.*(requested character too large for encoding: 1073741824|Invalid UTF8 Codepoint 1073741824).*
 
 
 statement error

@@ -28,13 +28,14 @@
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -123,33 +124,37 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
 
 FileTracker::~FileTracker() {
   if (_released) {
-    _released->Release(std::move(_name), _kinds);
+    _released->Release(std::move(_name), Kinds());
   }
 }
 
-SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
+SegmentFiles FileTracker::Written(uint64_t id) const {
   SegmentFiles files{.id = id};
-  ForEachSetBit(_kinds, [&](uint32_t bit) {
-    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit]);
+  ForEachSetBit(Kinds(), [&](uint32_t bit) {
+    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit], _tags[bit]);
   });
   return files;
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root,
-                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
+  RemoveIndexFiles(
+    _fs, _root,
+    SegmentFileNames(_name, _kinds.exchange(0, std::memory_order_relaxed)));
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
-                                                 const std::string& path) {
+std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
+                                              const std::string& path,
+                                              bool missing_ok) {
   duckdb::OpenFileInfo file{path};
-  if (duckdb::DatabaseFileSystem::IsRemote(path)) {
-    file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+  if (duckdb::RuntimeFileSystem::IsRemote(path)) {
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));
   }
-  return fs.OpenFile(file, duckdb::FileFlags::FILE_FLAGS_READ);
+  return fs.OpenFile(
+    file, missing_ok ? duckdb::FileFlags::FILE_FLAGS_READ |
+                         duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS
+                     : duckdb::FileFlags::FILE_FLAGS_READ);
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
@@ -199,13 +204,23 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.SyncDirectory(fs.JoinPath(path, ".."));
 }
 
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 absl::FunctionRef<void(duckdb::FileHandle&)> write) {
+  const auto handle =
+    fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                        duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
+                        duckdb::FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
+  write(*handle);
+  handle->Close();
+}
+
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names) {
   if (names.empty()) {
     return true;
   }
   try {
-    duckdb::vector<std::string> paths;
+    std::vector<std::string> paths;
     paths.reserve(names.size());
     for (const auto& name : names) {
       paths.push_back(fs.JoinPath(root, name));
@@ -224,7 +239,9 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   auto segments = released.Take();
   std::vector<std::string> names;
   for (const auto& segment : segments) {
-    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
+    auto files = SegmentFileNames(segment.name, segment.kinds);
+    irs::containers::ReserveMore(names, files.size());
+    for (auto& name : files) {
       names.push_back(std::move(name));
     }
   }

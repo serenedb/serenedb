@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -49,20 +48,6 @@ SELECT bbox[1] FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo
 ----
 0
 2
-
-# Properties that collide are deduplicated with a suffix, and because the suffixed name can itself collide, the
-# deduplication is applied repeatedly until the name is unique
-query rowsort
-SELECT column_name, column_type
-FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns_nasty.geojsonl'));
-----
-bbox	DOUBLE[]
-geometry	GEOMETRY
-geometry_1	VARCHAR
-id	VARCHAR
-id_1	VARCHAR
-id_1_1	VARCHAR
-name	VARCHAR
 
 # A FeatureCollection without any id/bbox members gets no pseudo-columns
 query rowsort

@@ -80,7 +80,7 @@ v
 
 
 # The formats spatial reads on its own are unaffected: shapefiles go through
-# the vendored shapelib, OSM through the formats engine's Protobuf reader.
+# the formats engine's shapefile reader, OSM through its Protobuf reader.
 
 query
 SELECT count(DISTINCT lower(function_name)) AS v FROM sdb_functions()
@@ -88,6 +88,19 @@ WHERE lower(function_name) IN ('st_readshp', 'st_readosm');
 ----
 v
 2
+
+
+control substitution on
+
+system ok
+cp "${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf" "$__TEST_DIR__/Small.OSM.PBF"
+
+
+query
+SELECT count(*) AS objects FROM '${__TEST_DIR__}/Small.OSM.PBF';
+----
+objects
+6
 
 
 # --- spatial's RTREE index type stays unreachable on SereneDB tables ---

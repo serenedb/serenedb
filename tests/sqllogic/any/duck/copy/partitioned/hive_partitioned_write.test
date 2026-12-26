@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -117,8 +116,9 @@ statement error Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY
 COPY test TO '${__TEST_DIR__}/partitioned6' (FORMAT PARQUET, PARTITION_BY part_col, PER_THREAD_OUTPUT TRUE);
 
 # partitioning csv files is also a thing
+# serened's COPY TO writes a CSV header only when asked, as PostgreSQL does
 statement ok
-COPY test TO '${__TEST_DIR__}/partitioned7' (FORMAT CSV, PARTITION_BY part_col);
+COPY test TO '${__TEST_DIR__}/partitioned7' (FORMAT CSV, HEADER, PARTITION_BY part_col);
 
 query
 SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/partitioned7/part_col=0/*.csv' ORDER BY value2_col;

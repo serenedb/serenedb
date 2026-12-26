@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test CREATE SECURE VIEW
@@ -50,15 +49,15 @@ SELECT * FROM v4 WHERE j = 30
 3	30
 
 # CREATE OR REPLACE / IF NOT EXISTS / TEMP
+# the new query keeps the columns i and j: serened, as PostgreSQL, can't drop a column of a view it replaces
 statement ok
-CREATE OR REPLACE SECURE VIEW v1 AS SELECT i FROM integers;
+CREATE OR REPLACE SECURE VIEW v1 AS SELECT i, j FROM integers WHERE i < 3;
 
 query
 SELECT * FROM v1 ORDER BY i
 ----
-1
-2
-3
+1	10
+2	20
 
 statement ok
 CREATE SECURE VIEW IF NOT EXISTS v1 AS SELECT 42
@@ -66,9 +65,8 @@ CREATE SECURE VIEW IF NOT EXISTS v1 AS SELECT 42
 query
 SELECT * FROM v1 ORDER BY i
 ----
-1
-2
-3
+1	10
+2	20
 
 statement ok
 CREATE TEMP SECURE VIEW tv AS SELECT * FROM integers

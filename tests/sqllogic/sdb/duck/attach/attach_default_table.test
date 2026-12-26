@@ -1,15 +1,17 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
 # Or by the default delta table name (`delta_table`)
-query
+# serened has no DuckDB database files, so no database ddb with the default table my_table is attached, as the docs of ATTACH say
+statement error
 from my_table
 ----
-1337
+db error: ERROR: relation "my_table" does not exist<slt:ignore>
+
 
 # Or by specifying the default schema
-query
+# as above, and serened has no schema main
+statement error
 from main.my_table
 ----
-1337
+db error: ERROR: relation "main.my_table" does not exist<slt:ignore>

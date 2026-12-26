@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Issue #63 - postgres_scan error with enums with multiple schemas
@@ -17,9 +12,13 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', source_schema='some_schema');
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA 'some_schema');
+
+statement ok
+USE s;
 
 query
 SELECT * FROM some_table;
 ----
+some_field
 two

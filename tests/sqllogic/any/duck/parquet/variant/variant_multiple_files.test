@@ -1,5 +1,3 @@
-show-column-names false
-
 control substitution on
 
 # description: Test that writing a VARIANT over multiple files creates correct Parquet files
@@ -22,15 +20,17 @@ copy (
 ) to '${__TEST_DIR__}/variant_multiple_files' (format parquet, row_group_size 2048, row_groups_per_file 1)
 
 query
-select count(*)
+select count(*) AS count
 from glob('${__TEST_DIR__}/variant_multiple_files/*.parquet')
 ----
+count
 2
 
 query
-select sum(v.duck::int) = 2 * list_sum(range(2048)), sum(v.goose::int) = list_sum(range(2048)) + 42 * 2048
+select sum(v.duck::int) = 2 * list_sum(range(2048)) AS result1, sum(v.goose::int) = list_sum(range(2048)) + 42 * 2048 AS result2
 from '${__TEST_DIR__}/variant_multiple_files/*.parquet'
 ----
+result1	result2
 t	t
 
 # Test with a VARIANT in a nested type (STRUCT)
@@ -46,19 +46,30 @@ copy (
     )
 ) to '${__TEST_DIR__}/variant_in_struct_multiple_files' (format parquet, row_group_size 2048, row_groups_per_file 1)
 
+statement ok
+copy (
+    (
+        select {'a': {duck: range}}::variant v
+        from range(2048)
+    ) union all (
+        select {'a': {duck: range, goose: range + 42}}::variant v
+        from range(2048)
+    )
+) to '${__TEST_DIR__}/variant_in_struct_multiple_files' (format parquet, row_group_size 2048, row_groups_per_file 1)
+
 # Enable these when the above statement no longer fails
 # These tests are added to help remind that the multiple-file-scanning logic likely needs adjusting when variants are allowed in non-root columns
-mode skip instable
+
 query
-select count(*)
+select count(*) AS count
 from glob('${__TEST_DIR__}/variant_in_struct_multiple_files/*.parquet')
 ----
+count
 2
 
 query
-select sum(v.a.duck::int) = 2 * list_sum(range(2048)), sum(v.a.goose::int) = list_sum(range(2048)) + 42 * 2048
+select sum(v.a.duck::int) = 2 * list_sum(range(2048)) AS result1, sum(v.a.goose::int) = list_sum(range(2048)) + 42 * 2048 AS result2
 from '${__TEST_DIR__}/variant_in_struct_multiple_files/*.parquet'
 ----
-1	1
-
-mode unskip
+result1	result2
+t	t

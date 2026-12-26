@@ -1,0 +1,92 @@
+# A group of segments larger than one segment's memory limit is rewritten into several segments, and the rows of an old
+# segment end up in a part of them: deletes after the index build have to reach the rows there.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bfso_en AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE bfso (id BIGINT, body TEXT)
+  WITH (compaction_interval = 0,
+        segment_memory_max = 2097152);
+
+
+statement ok
+INSERT INTO bfso SELECT i, 'w' || (i % 50) || ' x' || i FROM generate_series(0, 99999) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) bfso;
+
+
+statement ok
+INSERT INTO bfso SELECT i, 'w' || (i % 50) || ' y' || i FROM generate_series(100000, 199999) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) bfso;
+
+
+statement ok
+DELETE FROM bfso WHERE id % 7 = 0;
+
+
+query
+SELECT sum(count) AS stored FROM pragma_storage_info('bfso') WHERE column_name = 'id';
+----
+stored
+200000
+
+
+statement ok
+SET sdb_faults = 'search_backfill_rewrites_all';
+
+
+statement ok
+SET search_backfill_group_bytes = 0;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE INDEX bfso_idx ON bfso USING inverted (body bfso_en);
+
+
+statement ok
+RESET threads;
+
+
+query
+SELECT count(DISTINCT row_group_id) > 1 AS split, sum(count) AS stored FROM pragma_storage_info('bfso') WHERE column_name = 'id';
+----
+split	stored
+t	171428
+
+
+query
+SELECT count(*) AS n FROM bfso_idx WHERE body @@ ts_phrase('w7');
+----
+n
+3428
+
+
+statement ok
+DELETE FROM bfso WHERE id % 11 = 0;
+
+
+query
+SELECT count(*) AS n, sum(id) AS s FROM bfso;
+----
+n	s
+155844	15584384408
+
+
+query
+SELECT count(*) AS n FROM bfso_idx WHERE body @@ ts_phrase('w7');
+----
+n
+3117

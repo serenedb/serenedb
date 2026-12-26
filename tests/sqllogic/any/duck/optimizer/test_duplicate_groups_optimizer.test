@@ -63,7 +63,7 @@ select
 1	1	NULL
 
 statement ok
-pragma explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
 create table t3 (a int, b int, c int);

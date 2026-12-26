@@ -127,13 +127,14 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
   }
 }
 
-duckdb::shared_ptr<duckdb::InputFile> OpenInput(
+std::shared_ptr<duckdb::InputFile> OpenInput(
   duckdb::FileSystem& fs, std::string_view root, std::string_view name,
-  uint64_t size, duckdb::MappedFileAccess access) {
+  uint64_t size, std::string_view tag, duckdb::MappedFileAccess access) {
   if (size == 0) {
     return nullptr;
   }
-  auto file = fs.OpenInputFile(fs.JoinPath(root, name), access);
+  const duckdb::WrittenFile written{size, tag, true};
+  auto file = fs.OpenInputFile(fs.JoinPath(root, name), access, &written);
   CheckSize(*file, name, size);
   return file;
 }
@@ -155,17 +156,17 @@ std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
   return out;
 }
 
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out) {
-  out.Close();
-  return out.fs.OpenInputFile(out.path, duckdb::MappedFileAccess::RANDOM);
-}
-
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind) {
-  SDB_ASSERT(out.Position() != 0);
-  tracker.Closed(kind, out.Position());
-  return CloseOutput(out);
+std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out,
+                                               FileTracker& tracker,
+                                               uint8_t kind) {
+  const auto size = out.Position();
+  SDB_ASSERT(size != 0);
+  auto tag = out.Close();
+  const duckdb::WrittenFile written{size, tag};
+  auto file =
+    out.fs.OpenInputFile(out.path, duckdb::MappedFileAccess::RANDOM, &written);
+  tracker.Closed(kind, size, std::move(tag));
+  return file;
 }
 
 void LazyOutput::Open() {
@@ -173,7 +174,7 @@ void LazyOutput::Open() {
   _out = PrepareOutput(*_tracker, _kind);
 }
 
-duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
+std::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
   SDB_ASSERT(_out);
   auto file = CloseOutput(*_out, *_tracker, _kind);
   _out.reset();

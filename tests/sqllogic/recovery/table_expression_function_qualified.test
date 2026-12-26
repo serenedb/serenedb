@@ -81,7 +81,8 @@ connection restarted_db database=tefq_db
 statement error
 INSERT INTO tefq_t VALUES (3, -3);
 ----
-db error: ERROR: CHECK constraint failed on table "tefq_t" with expression <slt:ignore>
+db error: ERROR: new row for relation "tefq_t" violates check constraint "tefq_t_a_check"
+DETAIL: Failing row contains (3, -3).
 
 
 connection restarted

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test big list
@@ -6,7 +5,8 @@ show-column-names false
 statement ok
 CREATE TABLE test AS (SELECT range i, 0 as j FROM range(70000));
 
+# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): the list is in the order of its values
 query
-SELECT list(i)[70000] FROM test GROUP BY j;
+SELECT list(i ORDER BY i)[70000] FROM test GROUP BY j;
 ----
 69999

@@ -7,6 +7,7 @@ add_library_unity(
   window_boundaries_state.cpp
   window_collection.cpp
   window_constant_aggregator.cpp
+  window_count_aggregator.cpp
   window_custom_aggregator.cpp
   window_distinct_aggregator.cpp
   window_executor.cpp
@@ -20,9 +21,13 @@ add_library_unity(
   window_scalar_function.cpp
   window_segment_tree.cpp
   window_shared_expressions.cpp
+  window_sliding_aggregator.cpp
   window_token_tree.cpp
-  window_value_function.cpp)
+  window_value_function.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_window>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_window>
+    PARENT_SCOPE
+)

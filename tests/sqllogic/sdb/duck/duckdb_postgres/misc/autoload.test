@@ -4,4 +4,7 @@ control comparemode duckdb
 # description: Test autoloading based on setting
 
 statement ok
-SET pg_connection_cache=false
+SET pg_pages_per_task=1
+
+statement ok
+RESET pg_pages_per_task

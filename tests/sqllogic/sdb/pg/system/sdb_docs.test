@@ -121,13 +121,13 @@ t	t	t
 
 connection docs database=postgres
 query
-SELECT (SELECT string_agg(path, ',') FROM sdb_docs.search('path:configuration\/limits.md', 5)) AS term,
-       (SELECT string_agg(path, ',') FROM sdb_docs.search('path:"sql/statements/create_table/index.md#CREATE_TABLE"', 5)) AS phrase,
+SELECT (SELECT string_agg(path, ',') FROM sdb_docs.search('path:reference\/limits.md', 5)) AS term,
+       (SELECT string_agg(path, ',') FROM sdb_docs.search('path:"reference/sql/statements/create-table.md#CREATE_TABLE"', 5)) AS phrase,
        (SELECT count(*) FROM sdb_docs.search('path:sql', 5)) AS partial,
-       (SELECT bool_and(starts_with(path, 'configuration/')) FROM sdb_docs.search('path:configuration*', 500)) AS prefix;
+       (SELECT bool_and(starts_with(path, 'search/')) FROM sdb_docs.search('path:search*', 500)) AS prefix;
 ----
 term	phrase	partial	prefix
-configuration/limits.md	sql/statements/create_table/index.md#CREATE_TABLE	0	t
+reference/limits.md	reference/sql/statements/create-table.md#CREATE_TABLE	0	t
 
 # Exclusion is refused rather than silently scoped to one field.
 connection docs database=postgres
@@ -139,7 +139,7 @@ db error: ERROR: sdb_docs.search: exclusion (-term or NOT) is not supported here
 
 connection docs database=postgres
 query
-SELECT (SELECT starts_with(path, 'sql/functions/search/scoring.md') FROM sdb_docs.search('Only one scorer function is allowed per inverted index', 1)) AS pasted,
+SELECT (SELECT starts_with(path, 'reference/sql/functions/search/scoring.md') FROM sdb_docs.search('Only one scorer function is allowed per inverted index', 1)) AS pasted,
        (SELECT count(*) FROM sdb_docs.search('How do I create an inverted index?', 5)) = 5 AS question,
        (SELECT count(*) FROM sdb_docs.search('SELECT * FROM t WHERE body @@ ''fox''', 5)) > 0 AS unparsed,
        (SELECT count(*) FROM sdb_docs.search('@@', 5)) > 0 AS symbol;
@@ -174,7 +174,7 @@ count	bool_and
 
 connection docs database=postgres
 query
-SELECT (SELECT length(content) FROM sdb_docs.docs WHERE path = 'sql/statements/create_table/index.md#CREATE_TABLE') > 100,
+SELECT (SELECT length(content) FROM sdb_docs.docs WHERE path = 'reference/sql/statements/create-table.md#CREATE_TABLE') > 100,
        (SELECT count(*) FROM sdb_docs.docs WHERE path = 'no/such/page.md') = 0;
 ----
 ?column?	?column?
@@ -182,14 +182,14 @@ t	t
 
 connection docs database=postgres
 query
-SELECT count(*) > 3, bool_and(starts_with(path, 'sql/statements/create_table/')) FROM sdb_docs.docs WHERE starts_with(path, 'sql/statements/create_table/');
+SELECT count(*) > 3, bool_and(starts_with(path, 'reference/sql/statements/create-table.md')) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/statements/create-table.md');
 ----
 ?column?	bool_and
 t	t
 
 connection docs database=postgres
 query
-SELECT count(*) > 3, count(*) FILTER (WHERE length(path) - length(replace(path, '#', '')) > 1) FROM sdb_docs.docs WHERE starts_with(path, 'sql/') AND depth <= 1;
+SELECT count(*) > 3, count(*) FILTER (WHERE length(path) - length(replace(path, '#', '')) > 1) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/') AND depth <= 1;
 ----
 ?column?	count
 t	0
@@ -203,8 +203,8 @@ count	?column?
 
 connection docs database=postgres
 query
-SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('configuration/limits.md', 'sql/indexes/index.md#Indexes', 'no/such/page.md')),
-       (SELECT count(*) FROM sdb_docs.docs WHERE path LIKE 'sql/statements/create_table/%') = (SELECT count(*) FROM sdb_docs.docs WHERE starts_with(path, 'sql/statements/create_table/'));
+SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('reference/limits.md', 'search/inverted-index.md#Index_types_and_CREATE_INDEX', 'no/such/page.md')),
+       (SELECT count(*) FROM sdb_docs.docs WHERE path LIKE 'reference/sql/statements/create-table.md%') = (SELECT count(*) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/statements/create-table.md'));
 ----
 count	?column?
 2	t
@@ -219,7 +219,7 @@ count	count
 connection docs database=postgres
 query
 SELECT (length(r) - length(replace(r, 'Metadata Filtering', ''))) / length('Metadata Filtering'),
-       starts_with((SELECT sdb_md_to_ansi(markdown, 0, false, path) FROM sdb_docs.docs WHERE path = 'configuration/limits.md'), '# Limits')
+       starts_with((SELECT sdb_md_to_ansi(markdown, 0, false, path) FROM sdb_docs.docs WHERE path = 'reference/limits.md'), '# Limits')
 FROM (SELECT sdb_md_to_ansi(markdown, 0, false, path) AS r FROM sdb_docs.docs WHERE path = 'integrations/langchain/filtering.md#Metadata_Filtering');
 ----
 ?column?	starts_with
@@ -242,16 +242,16 @@ count	count
 
 connection docs database=postgres
 statement error
-DROP FUNCTION sdb_docs.search(TEXT, INTEGER);
+DROP FUNCTION sdb_docs.search(TEXT, BIGINT);
 ----
-db error: ERROR: Cannot drop internal catalog entry "search"!
+db error: ERROR: cannot drop function <slt:ignore>search<slt:ignore> because it is required by the database system
 
 
 connection docs database=postgres
 statement error
 DROP FUNCTION sdb_docs.docs();
 ----
-db error: ERROR: Cannot drop internal catalog entry "docs"!
+db error: ERROR: cannot drop function <slt:ignore>docs<slt:ignore> because it is required by the database system
 
 
 connection docs database=postgres
@@ -274,56 +274,56 @@ connection docs database=postgres
 statement error
 INSERT INTO sdb_docs.docs VALUES ('p', 't', 'b', 0, 'c', 'c', 'm');
 ----
-db error: ERROR: Table with name docs does not exist!<slt:ignore>
+db error: ERROR: cannot insert into view "docs"
 
 
 connection docs database=postgres
 statement error
 DELETE FROM sdb_docs.docs;
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot delete from view "docs"
 
 
 connection docs database=postgres
 statement error
 DROP SCHEMA sdb_docs CASCADE;
 ----
-db error: ERROR: Cannot drop entry "sdb_docs" because it is an internal system entry
+db error: ERROR: cannot drop schema sdb_docs because it is required by the database system
 
 
 connection docs database=postgres
 statement error
 ALTER SCHEMA sdb_docs RENAME TO sdb_docs_old;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
 ALTER SCHEMA sdb_docs OWNER TO postgres;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
 GRANT USAGE ON SCHEMA sdb_docs TO PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
 REVOKE USAGE ON SCHEMA sdb_docs FROM PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
-GRANT EXECUTE ON FUNCTION sdb_docs.search(TEXT, INTEGER) TO PUBLIC;
+GRANT EXECUTE ON FUNCTION sdb_docs.search(TEXT, BIGINT) TO PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "search" because it is an internal system entry
+db error: ERROR: permission denied for function search
 
 
 connection docs database=postgres

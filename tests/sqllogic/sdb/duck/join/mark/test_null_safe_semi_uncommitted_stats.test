@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -78,10 +77,11 @@ BEGIN;
 statement ok
 INSERT INTO n VALUES (5);
 
+# serened keeps IS NOT DISTINCT FROM though the statistics show k holds no NULL: https://github.com/serenedb/serenedb/issues/3642
 query
 EXPLAIN SELECT count(*) FROM n n1 WHERE EXISTS (SELECT 1 FROM n n2 WHERE n1.k IS NOT DISTINCT FROM n2.k);
 ----
-physical_plan	<REGEX>:.*Join Type: SEMI.*Conditions: k = k.*
+physical_plan	<REGEX>:.*Join Type: SEMI.*Conditions: k IS NOT DISTINCT FROM k.*
 
 statement ok
 ROLLBACK;
@@ -136,10 +136,11 @@ BEGIN;
 statement ok
 INSERT INTO w VALUES (2), (3);
 
+# as above
 query
 EXPLAIN SELECT count(*) FROM w w1 WHERE EXISTS (SELECT 1 FROM w w2 WHERE w1.z IS NOT DISTINCT FROM w2.z);
 ----
-physical_plan	<REGEX>:.*Join Type: SEMI.*Conditions: z = z.*
+physical_plan	<REGEX>:.*Join Type: SEMI.*Conditions: z IS NOT DISTINCT FROM z.*
 
 statement ok
 ROLLBACK;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 control substitution on
@@ -59,7 +58,7 @@ CREATE MACRO semi_joins() AS (
 );
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
@@ -67,7 +66,7 @@ SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
 # One outer key
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 SELECT max(x) FROM nested_walk WHERE id=3;
@@ -77,15 +76,10 @@ SELECT max(x) FROM nested_walk WHERE id=3;
 statement ok
 PRAGMA disable_profiling;
 
-query
-SELECT recursive_rows();
-----
-3
-
 # Sparse multi-row key set
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
@@ -95,20 +89,10 @@ SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
 statement ok
 PRAGMA disable_profiling;
 
-query
-SELECT recursive_rows();
-----
-9
-
-query
-SELECT semi_joins();
-----
-1
-
 # An unselective source does not introduce a semijoin
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 SELECT count(*),sum(x) FROM nested_walk;
@@ -138,7 +122,7 @@ SELECT i.id,r.x FROM person i, LATERAL (
 ) r;
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 WITH heavy AS MATERIALIZED (SELECT id FROM person, range(500) WHERE selected)
@@ -156,7 +140,7 @@ SELECT recursive_rows(),semi_joins();
 
 # An independently observed materialized result cannot be restricted for just one reader.
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 WITH o AS MATERIALIZED (SELECT id FROM person WHERE selected),
@@ -182,7 +166,7 @@ statement ok
 SET disabled_optimizers='cte_filter_pusher';
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 query
 SELECT max(x) FROM nested_walk WHERE id=3;

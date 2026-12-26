@@ -184,6 +184,7 @@ CPP = f'''//////////////////////////////////////////////////////////////////////
 
 #include <absl/container/flat_hash_set.h>
 #include <absl/hash/hash.h>
+#include <absl/strings/match.h>
 
 #include "duckdb/common/case_insensitive_map.hpp"
 #include "duckdb/common/string_map_set.hpp"
@@ -248,8 +249,8 @@ GetAbslFlatCi(const std::string_view (&a)[N]) {{
   return s;
 }}
 template <std::size_t N>
-const duckdb::unordered_set<std::string>& GetAbslNodeCs(const std::string_view (&a)[N]) {{
-  static const duckdb::unordered_set<std::string> s(a, a + N);
+const irs::containers::NodeHashSet<std::string>& GetAbslNodeCs(const std::string_view (&a)[N]) {{
+  static const irs::containers::NodeHashSet<std::string> s(a, a + N);
   return s;
 }}
 template <std::size_t N>
@@ -304,9 +305,9 @@ GetAbslFlatCiBad(const std::string_view (&a)[N]) {{
   return s;
 }}
 template <std::size_t N>
-const duckdb::unordered_set<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality>&
+const irs::containers::NodeHashSet<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality>&
 GetAbslNodeCiBad(const std::string_view (&a)[N]) {{
-  static const duckdb::unordered_set<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality> s(a, a + N);
+  static const irs::containers::NodeHashSet<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality> s(a, a + N);
   return s;
 }}
 
@@ -331,7 +332,7 @@ void RunLinearCI(benchmark::State& s, const std::string_view (&a)[N], const std:
     i = (i + 1) & m;
     std::string_view key = q[i];
     bool found = false;
-    for (std::size_t j = 0; j < N; ++j) {{ if (StringUtil::CIEquals(a[j], key)) {{ found = true; break; }} }}
+    for (std::size_t j = 0; j < N; ++j) {{ if (absl::EqualsIgnoreCase(a[j], key)) {{ found = true; break; }} }}
     benchmark::DoNotOptimize(found);
   }}
 }}
@@ -350,7 +351,7 @@ void RunSortedCI(benchmark::State& s, const std::vector<std::string_view>& v, co
     std::string_view key = q[i];
     auto it = std::lower_bound(v.begin(), v.end(), key,
                                [](std::string_view x, std::string_view y) {{ return StringUtil::CILessThan(x, y); }});
-    bool found = it != v.end() && StringUtil::CIEquals(*it, key);
+    bool found = it != v.end() && absl::EqualsIgnoreCase(*it, key);
     benchmark::DoNotOptimize(found);
   }}
 }}

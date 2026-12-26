@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test the histogram table function
@@ -13,8 +12,9 @@ insert into integers values (42);
 statement ok
 insert into integers values (84);
 
+# here and below a table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
 query rowsort
-SELECT * FROM histogram_values(integers, i, bin_count := 2)
+SELECT * FROM histogram_values('integers', i, bin_count := 2)
 ----
 100	1
 60	1
@@ -22,7 +22,7 @@ SELECT * FROM histogram_values(integers, i, bin_count := 2)
 
 # missing column
 statement error
-SELECT * FROM histogram_values(integers, k)
+SELECT * FROM histogram_values('integers', k)
 ----
 <REGEX>:.*not found in FROM clause.*
 
@@ -31,7 +31,7 @@ statement ok
 INSERT INTO integers FROM range(127)
 
 query rowsort
-SELECT * FROM histogram_values(integers, i, bin_count => 10, technique => 'equi-width')
+SELECT * FROM histogram_values('integers', i, bin_count => 10, technique => 'equi-width')
 ----
 100	12
 113	13
@@ -45,7 +45,7 @@ SELECT * FROM histogram_values(integers, i, bin_count => 10, technique => 'equi-
 88	14
 
 query rowsort
-SELECT bin, count FROM histogram(integers, i, bin_count := 10, technique := 'equi-width')
+SELECT bin, count FROM histogram('integers', i, bin_count := 10, technique := 'equi-width')
 ----
 100 < x <= 113	13
 113 < x <= 126	13
@@ -62,20 +62,20 @@ statement ok
 INSERT INTO integers VALUES (99999999)
 
 query
-SELECT COUNT(*), AVG(count) FROM histogram_values(integers, i, technique := 'equi-height')
+SELECT COUNT(*), AVG(count) FROM histogram_values('integers', i, technique := 'equi-height')
 ----
 10	13
 
 # sample integers
 query rowsort
-SELECT * FROM histogram_values(integers, i%2, technique := 'sample')
+SELECT * FROM histogram_values('integers', i%2, technique := 'sample')
 ----
 0	66
 1	64
 
 # varchar
 query rowsort
-SELECT * FROM histogram_values(integers, (i%2)::VARCHAR)
+SELECT * FROM histogram_values('integers', (i%2)::VARCHAR)
 ----
 0	66
 1	64
@@ -85,20 +85,20 @@ SELECT * FROM histogram_values(integers, (i%2)::VARCHAR)
 
 # varchar does not work with equi-width-bins
 statement error
-SELECT * FROM histogram_values(integers, (i%2)::VARCHAR, technique := 'equi-width')
+SELECT * FROM histogram_values('integers', (i%2)::VARCHAR, technique := 'equi-width')
 ----
 <REGEX>:.*Unsupported type "VARCHAR" for equi_width_bins.*
 
 
 # but it works with equi-height
 query
-SELECT COUNT(*), AVG(count)  FROM histogram_values(integers, i::VARCHAR, technique := 'equi-height')
+SELECT COUNT(*), AVG(count)  FROM histogram_values('integers', i::VARCHAR, technique := 'equi-height')
 ----
 10	13
 
 # histogram with ranges
 query
-SELECT COUNT(bin), AVG(count) FROM histogram(integers, i::VARCHAR, technique := 'equi-height')
+SELECT COUNT(bin), AVG(count) FROM histogram('integers', i::VARCHAR, technique := 'equi-height')
 ----
 10	13
 
@@ -110,21 +110,21 @@ statement ok
 insert into booleans select case when i%4=0 then true else false end from range(100) t(i)
 
 query rowsort
-SELECT * FROM histogram_values(booleans, b::INTEGER)
+SELECT * FROM histogram_values('booleans', b::INTEGER)
 ----
 0	75
 1	25
 
-mode skip instable
-# FIXME: booleans do not work yet because of quantile turning any unsupported type into VARCHAR
-query
-SELECT * FROM histogram_values(booleans, b)
+# both engines answer the two records below, which DuckDB's test skips
+query rowsort
+SELECT * FROM histogram_values('booleans', b)
 ----
+f	75
+t	25
 
 # lists
-# FIXME: lists do not work yet because of quantile turning any unsupported type into VARCHAR
-query
-SELECT * FROM histogram_values(integers, [i%2])
+query rowsort
+SELECT * FROM histogram_values('integers', [i%2])
 ----
-
-mode unskip
+{0}	66
+{1}	64

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -87,12 +86,13 @@ CREATE TABLE list_of_lists_simple AS SELECT * FROM (VALUES
 statement ok
 COPY list_of_lists_simple TO '${__TEST_DIR__}/complex_list.parquet' (FORMAT 'parquet');
 
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length: read the inner lists as text
 query rowsort
-SELECT i FROM parquet_scan('${__TEST_DIR__}/complex_list.parquet');
+SELECT i::TEXT[] FROM parquet_scan('${__TEST_DIR__}/complex_list.parquet');
 ----
-{{1,2,3},{4,5}}
-{{6,7}}
-{{8,9,10},{11,12}}
+{"[1, 2, 3]","[4, 5]"}
+{"[6, 7]"}
+{"[8, 9, 10]","[11, 12]"}
 
 # list of lists with nulls and empty lists
 statement ok
@@ -107,13 +107,14 @@ CREATE TABLE list_of_lists AS SELECT * FROM (VALUES
 statement ok
 COPY list_of_lists TO '${__TEST_DIR__}/complex_list.parquet' (FORMAT 'parquet');
 
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list: read the inner lists as text
 query rowsort
-SELECT i FROM parquet_scan('${__TEST_DIR__}/complex_list.parquet');
+SELECT i::TEXT[] FROM parquet_scan('${__TEST_DIR__}/complex_list.parquet');
 ----
 NULL
-{{1,2,3},{4,5},{},{6,7}}
-{{11,12,13,14},{},NULL,{},{},{15},{NULL,NULL,NULL}}
-{{8,NULL,10},NULL,{}}
+{"[1, 2, 3]","[4, 5]",[],"[6, 7]"}
+{"[11, 12, 13, 14]",[],NULL,[],[],[15],"[NULL, NULL, NULL]"}
+{"[8, NULL, 10]",NULL,[]}
 {}
 
 # list of lists of lists of lists
@@ -132,11 +133,12 @@ CREATE TABLE list_of_lists_of_lists_of_lists AS
 statement ok
 COPY list_of_lists_of_lists_of_lists TO '${__TEST_DIR__}/complex_list.parquet' (FORMAT 'parquet');
 
+# PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list: read the inner lists as text
 query rowsort
-SELECT i FROM parquet_scan('${__TEST_DIR__}/complex_list.parquet');
+SELECT i::TEXT[] FROM parquet_scan('${__TEST_DIR__}/complex_list.parquet');
 ----
 NULL
+{"[[NULL, NULL, [NULL]], NULL, [[], [7, 8, 9], [NULL], NULL, []]]",[],[NULL]}
+{"[[[1, 2, 3], [4, 5], [], [6, 7]], [[8, NULL, 10], NULL, []], [], NULL, [[11, 12, 13, 14], [], NULL, [], [], [15], [NULL, NULL, NULL]]]"}
 {NULL}
-{{{NULL,NULL,{NULL}},NULL,{{},{7,8,9},{NULL},NULL,{}}},{},{NULL}}
-{{{{1,2,3},{4,5},{},{6,7}},{{8,NULL,10},NULL,{}},{},NULL,{{11,12,13,14},{},NULL,{},{},{15},{NULL,NULL,NULL}}}}
-{{},NULL,{},{}}
+{[],NULL,[],[]}

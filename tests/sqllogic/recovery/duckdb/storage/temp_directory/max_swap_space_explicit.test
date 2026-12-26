@@ -1,11 +1,14 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 statement ok
-PRAGMA memory_limit='2MB'
+SET memory_limit='2MB'
+
+# serened's range produces its rows in parallel (docs/reference/sql/select/joins.md), and more threads loading them pin more blocks than 2MB holds
+statement ok
+SET threads=1
 
 # --- Not changed when set explicitly by the user
 

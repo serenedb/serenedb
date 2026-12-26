@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import os
 import shutil
 import socket
 import ssl
 import struct
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -24,13 +26,22 @@ pytestmark = pytest.mark.skipif(
     reason=f"serened binary not found or not executable: {SERENED_BIN}",
 )
 
+SERENEDB_BIN = os.environ.get(
+    "SDB_DRV_SERENEDB_BIN", str(Path(SERENED_BIN).with_name("serenedb")))
+
 PASSWORD = "drv-pg-login-pw"
+SASLPREP_PASSWORDS = {
+    "drv_pg_login_nbsp": "pass" + chr(0xA0) + "word",
+    "drv_pg_login_shy": "pa" + chr(0xAD) + "ss",
+}
 CERT = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
 
 RULES = """
 local all drv_pg_login_password password
 hostssl all drv_pg_login_cert 127.0.0.1/32 scram-sha-256 clientcert=verify-ca
 host all drv_pg_login_scram 127.0.0.1/32 scram-sha-256
+host all drv_pg_login_nbsp 127.0.0.1/32 scram-sha-256
+host all drv_pg_login_shy 127.0.0.1/32 scram-sha-256
 host all drv_pg_login_md5 127.0.0.1/32 md5
 host all drv_pg_login_password 127.0.0.1/32 password
 host all drv_pg_login_radius 127.0.0.1/32 radius radiusservers=127.0.0.1 radiussecrets=secret
@@ -63,6 +74,8 @@ def server(tmp_path_factory):
                          "drv_pg_login_radius", "drv_pg_login_oauth",
                          "drv_pg_login_cert"):
                 conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+            for role, password in SASLPREP_PASSWORDS.items():
+                conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'")
             md5 = hashlib.md5(f"{PASSWORD}drv_pg_login_md5".encode()).hexdigest()
             conn.execute(
                 f"CREATE ROLE drv_pg_login_md5 LOGIN PASSWORD 'md5{md5}'")
@@ -152,14 +165,76 @@ NO_PROOF = base64.b64encode(bytes(32)).decode()
      ("0A000", "authorization identity not supported")),
     (_sasl(b"SCRAM-SHA-256", b"n,,n="),
      ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,m=extension,n=,r=nonce"),
+     ("0A000", "client requires an unsupported SCRAM extension")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,r=nonce"),
+     ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n=,x=1,r=nonce"),
+     ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n=,r=non\x7fce"),
+     ("08P01", "non-printable characters in SCRAM nonce")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n=,r=nonce,1=x"),
+     ("08P01", "malformed SCRAM message")),
 ], ids=["no mechanism", "unknown mechanism", "plus without tls",
         "no gs2 header", "channel binding without plus", "unknown binding flag",
-        "authorization identity", "no nonce"])
+        "authorization identity", "no nonce", "mandatory extension",
+        "no user name", "nonce after another attribute", "non-printable nonce",
+        "malformed extension"])
 def test_a_malformed_scram_first_message_is_refused(server, message, error):
     with _Wire(server, "drv_pg_login_scram") as wire:
         assert wire.request()[0] == 10
         wire.send(b"p", message)
         assert wire.error() == error
+
+
+@pytest.mark.parametrize("first", [
+    b"n,,n=ar=3Db,r=nonce",
+    b"n,,n=,r=nonce,x=extension",
+], ids=["user name holding r=", "extension"])
+def test_the_client_nonce_is_the_attribute_after_the_user_name(server, first):
+    with _Wire(server, "drv_pg_login_scram") as wire:
+        assert wire.request()[0] == 10
+        wire.send(b"p", _sasl(b"SCRAM-SHA-256", first))
+        code, server_first = wire.request()
+        assert code == 11
+        nonce = dict(field.split("=", 1)
+                     for field in server_first.decode().split(","))["r"]
+        assert nonce.startswith("nonce") and len(nonce) > len("nonce")
+
+
+def test_a_scram_login_over_tls_binds_the_channel(server):
+    dsn = (f"host=127.0.0.1 port={server.port} user=drv_pg_login_scram "
+           f"password={PASSWORD} dbname=postgres sslmode=require "
+           "channel_binding=require")
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT current_user").fetchone() == (
+            "drv_pg_login_scram",)
+
+
+@pytest.mark.parametrize("role", sorted(SASLPREP_PASSWORDS))
+def test_psql_logs_in_with_a_password_saslprep_changes(server, role):
+    result = subprocess.run(
+        ["psql", f"host=127.0.0.1 port={server.port} user={role} "
+         "dbname=postgres", "-XAtc", "SELECT current_user"],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PGPASSWORD": SASLPREP_PASSWORDS[role],
+             "PGCONNECT_TIMEOUT": "10"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == role
+
+
+@pytest.mark.parametrize("role", sorted(SASLPREP_PASSWORDS))
+def test_the_postgres_client_logs_in_with_a_password_saslprep_changes(
+        server, role):
+    sql = (f"ATTACH 'host=127.0.0.1 port={server.port} dbname=postgres "
+           f"user={role} password={SASLPREP_PASSWORDS[role]}' AS self "
+           "(TYPE postgres); "
+           "SELECT * FROM postgres_query('self', 'SELECT current_user')")
+    result = subprocess.run(
+        [SERENEDB_BIN, "shell", "-c", sql], capture_output=True, text=True,
+        timeout=60, env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"})
+    assert result.returncode == 0, result.stderr
+    assert role in result.stdout
 
 
 @pytest.mark.parametrize("message, error", [
@@ -234,3 +309,75 @@ def test_a_cleartext_login_over_plain_tcp_is_refused(server, role):
     with _Wire(server, role) as wire:
         assert wire.error() == (
             "28000", "cleartext password authentication requires TLS")
+
+
+def _connect(server, user="postgres", **parameters):
+    return psycopg.connect(
+        host="127.0.0.1", port=server.port, user=user, password=PASSWORD,
+        dbname="postgres", autocommit=True, connect_timeout=10, **parameters)
+
+
+def test_a_warning_does_not_refuse_a_login(own_server):
+    role = "drv_pg_login_warned"
+    with _connect(own_server) as admin:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+        admin.execute(f"ALTER ROLE {role} SET statement_timeout = 'nan'")
+        admin.execute("SET logging_storage = 'memory'")
+        admin.execute("SET warnings_as_errors = true")
+        with pytest.raises(psycopg.Error,
+                           match="there is no transaction in progress"):
+            admin.execute("COMMIT")
+
+        with _connect(own_server, role, client_encoding="LATIN1") as conn:
+            assert conn.execute("SELECT 1").fetchone() == (1,)
+        logged = [message for message, in admin.execute(
+            "SELECT message FROM sdb_logs WHERE log_level = 'WARNING' "
+            "ORDER BY timestamp")]
+        assert len(logged) == 2, logged
+        assert "statement_timeout" in logged[0], logged
+        assert logged[1] == ('client_encoding "LATIN1" is not supported; '
+                             'using "UTF8"'), logged
+
+
+def test_a_login_passes_a_locked_configuration(own_server):
+    role = "drv_pg_login_locked"
+    connect = functools.partial(_connect, own_server)
+
+    def values(conn, *names):
+        return [conn.execute(f"SHOW {name}").fetchone()[0] for name in names]
+
+    with connect() as admin:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+        admin.execute(f"ALTER ROLE {role} SET extra_float_digits = 0")
+        admin.execute(f"ALTER ROLE {role} SET progress_bar_time = 100")
+        admin.execute(f"ALTER ROLE {role} SET login.note = 'stored'")
+        admin.execute("SET GLOBAL lock_configuration = true")
+
+    sent = ["statement_timeout", "application_name", "login.client"]
+    with connect(application_name="drv_locked",
+                 options="-c statement_timeout=5s -c login.client=sent") as conn:
+        assert values(conn, *sent) == ["5s", "drv_locked", "sent"]
+        for name in sent:
+            with pytest.raises(psycopg.Error, match="the configuration has been locked"):
+                conn.execute(f"SET {name} = '7'")
+        conn.execute("RESET statement_timeout")
+        conn.execute("RESET login.client")
+        conn.execute("DISCARD ALL")
+        assert values(conn, *sent) == ["5s", "drv_locked", "sent"]
+
+    with connect(role, application_name="drv_locked") as conn:
+        assert values(conn, "extra_float_digits", "progress_bar_time",
+                      "login.note") == ["0", "100", "stored"]
+    with pytest.raises(psycopg.OperationalError,
+                       match='permission denied to set parameter "enable_progress_bar_print"'):
+        connect(role, options="-c enable_progress_bar_print=true").close()
+    with pytest.raises(psycopg.OperationalError,
+                       match='parameter "lock_configuration" cannot be set locally'):
+        connect(options="-c lock_configuration=false").close()
+
+    result = subprocess.run(
+        ["psql", f"host=127.0.0.1 port={own_server.port} user=postgres "
+         "dbname=postgres", "-XAtc", "SHOW application_name"],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PGCONNECT_TIMEOUT": "10"})
+    assert (result.returncode, result.stdout.strip()) == (0, "psql"), result.stderr

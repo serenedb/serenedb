@@ -136,7 +136,7 @@ INSERT INTO ckpt_fail.public.s VALUES (1, 'before');
 
 
 statement ok
-SET debug_checkpoint_abort = 'before_header_non_fatal';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 
 statement error
@@ -146,7 +146,7 @@ db error: ERROR: Checkpoint failed for database<slt:ignore>
 
 
 statement ok
-RESET debug_checkpoint_abort;
+SET sdb_faults = '-checkpoint_abort_before_header';
 
 
 # Gives the generation the failed checkpoint took a file of its own.

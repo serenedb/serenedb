@@ -1,0 +1,75 @@
+# An index can't be built on rowid or tableoid, which the table doesn't store.
+
+statement ok
+CREATE TABLE civc (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement error
+CREATE INDEX civc_rowid ON civc USING inverted(rowid, b);
+----
+db error: ERROR: cannot create an index on the virtual column "rowid"
+
+
+statement error
+CREATE INDEX civc_tableoid ON civc USING inverted(tableoid);
+----
+db error: ERROR: cannot create an index on the virtual column "tableoid"
+
+
+# ctid is made from rowid, wherever it stands in the index
+statement error
+CREATE INDEX ON civc (ctid);
+----
+db error: ERROR: cannot create an index on the virtual column "ctid"
+
+
+statement error
+CREATE INDEX ON civc ((ctid >= '(1000,0)'));
+----
+db error: ERROR: cannot create an index on the virtual column "ctid"
+
+
+statement error
+CREATE INDEX ON civc (a) WHERE ctid >= '(1000,0)';
+----
+db error: ERROR: cannot create an index on the virtual column "ctid"
+
+
+statement ok
+CREATE TEMP TABLE civc_temp (a INTEGER);
+
+statement error
+CREATE INDEX civc_temp_rowid ON civc_temp (rowid);
+----
+<REGEX>:.*cannot create an index on the virtual column.*rowid.*
+
+
+# A table can't check it or compute a column from it
+statement error
+CREATE TABLE civc_check (a INTEGER, CHECK (ctid IS NOT NULL));
+----
+db error: ERROR: cannot use system column "ctid" in check constraint
+
+
+statement error
+ALTER TABLE civc ADD CONSTRAINT civc_ctid CHECK (ctid IS NOT NULL);
+----
+db error: ERROR: cannot use system column "ctid" in check constraint
+
+
+statement error
+CREATE TABLE civc_generated (a INTEGER, g BOOLEAN GENERATED ALWAYS AS (ctid IS NOT NULL) STORED);
+----
+db error: ERROR: cannot use system column "ctid" in column generation expression
+
+
+# A new type can't be computed from it
+statement error
+ALTER TABLE civc ALTER COLUMN b TYPE VARCHAR USING rowid::VARCHAR;
+----
+db error: ERROR: cannot use system column "rowid" in transform expression
+
+
+statement error
+ALTER TABLE civc ALTER COLUMN b TYPE VARCHAR USING ctid::VARCHAR;
+----
+db error: ERROR: cannot use system column "ctid" in transform expression

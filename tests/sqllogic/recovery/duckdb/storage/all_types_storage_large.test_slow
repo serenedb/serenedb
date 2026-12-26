@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -18,8 +17,10 @@ INSERT INTO all_types SELECT * FROM all_types;
 
 endloop
 
+# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet
+# (https://github.com/serenedb/serenedb/issues/2960), so the records read that column as text
 query rowsort r1
-SELECT * FROM all_types;
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM all_types;
 ----
 
 statement ok
@@ -31,8 +32,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# as above
 query rowsort r1
-SELECT * FROM all_types;
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM all_types;
 ----
 
 statement ok

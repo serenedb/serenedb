@@ -20,20 +20,20 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/top/posting_pruned_disj.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-class UnionMember : public memory::Managed {
+class UnionMember {
  public:
-  using ptr = memory::managed_ptr<UnionMember>;
-  using Visit = absl::FunctionRef<void(doc_id_t*, uint32_t, score_t*)>;
+  using ptr = std::unique_ptr<UnionMember>;
+  using Visit = BlockVisit;
+
+  virtual ~UnionMember() = default;
 
   doc_id_t Value() const noexcept { return _doc; }
 
@@ -49,7 +49,7 @@ class UnionMember : public memory::Managed {
                                    uint32_t count, bool required) = 0;
 
  protected:
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Input>
@@ -90,24 +90,12 @@ class TermUnionMember : public UnionMember {
 
   uint32_t ScoreCandidates(doc_id_t* docs, score_t* scores, uint32_t count,
                            bool required) final {
-    Span<doc_id_t> cand_docs{docs, count};
-    Span<score_t> cand_scores{scores, count};
-    _leaf.ScoreCandidates(cand_docs, cand_scores, required);
+    const auto kept = _leaf.ScoreCandidates(docs, scores, count, required);
     _doc = _leaf.Value();
-    return cand_docs.count;
+    return kept;
   }
 
  private:
-  template<typename T>
-  struct Span {
-    T* data;
-    uint32_t count;
-
-    uint32_t size() const noexcept { return count; }
-    void resize(uint32_t n) noexcept { count = n; }
-    T& operator[](uint32_t i) const noexcept { return data[i]; }
-  };
-
   PostingPrunedDisj<Input> _leaf;
 };
 
@@ -132,8 +120,7 @@ class ErasedUnionLeaf {
     return _member->SkipNonCompetitive(first, second, threshold);
   }
 
-  template<typename Visitor>
-  void ForEachScoredBlock(doc_id_t max, Visitor&& visit) {
+  void ForEachScoredBlock(doc_id_t max, BlockVisit visit) {
     _member->ForEachScoredBlock(max, visit);
   }
 
@@ -141,12 +128,9 @@ class ErasedUnionLeaf {
     _member->Fill(min, max, mask, window);
   }
 
-  template<typename Docs, typename Scores>
-  void ScoreCandidates(Docs& docs, Scores& scores, bool required) {
-    const auto count = _member->ScoreCandidates(
-      docs.data, scores.data, static_cast<uint32_t>(docs.size()), required);
-    docs.resize(count);
-    scores.resize(count);
+  uint32_t ScoreCandidates(doc_id_t* docs, score_t* scores, uint32_t count,
+                           bool required) {
+    return _member->ScoreCandidates(docs, scores, count, required);
   }
 
  private:

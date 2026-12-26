@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -17,8 +16,9 @@ CREATE TABLE test.t (a INTEGER, b INTEGER);
 statement ok
 INSERT INTO test.t VALUES (11, 22), (13, 22), (12, 21)
 
+# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): ORDER BY a picks the same row of each partition
 statement ok
-CREATE VIEW test.v AS SELECT * FROM test.t QUALIFY row_number() OVER (PARTITION BY b) = 1;
+CREATE VIEW test.v AS SELECT * FROM test.t QUALIFY row_number() OVER (PARTITION BY b ORDER BY a) = 1;
 
 query
 SELECT b, SUM(a) 
@@ -31,8 +31,14 @@ ORDER BY ALL
 22	11
 
 # drop the table the view is based on
-statement ok
+# serened keeps a view's dependency on its table, as PostgreSQL does: the table stays
+statement error
 DROP TABLE test.t
+----
+db error: ERROR: cannot drop table test.t because other objects depend on it
+DETAIL: view test.v depends on table test.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 loop i 0 2
 
@@ -47,8 +53,12 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # after recreating the table, we can query the view again
-statement ok
+# the table stayed, as above
+statement error
 CREATE TABLE test.t (a INTEGER, b INTEGER);
+----
+db error: ERROR: relation "t" already exists
+
 
 statement ok
 INSERT INTO test.t VALUES (11, 22), (13, 22), (12, 21)
@@ -64,10 +74,17 @@ ORDER BY ALL
 22	11
 
 # drop the table again
-statement ok
-DROP TABLE test.t
-
+# as above
 statement error
+DROP TABLE test.t
+----
+db error: ERROR: cannot drop table test.t because other objects depend on it
+DETAIL: view test.v depends on table test.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# the table stayed, so the view still answers
+statement ok
 SELECT * FROM test.v
 
 endloop

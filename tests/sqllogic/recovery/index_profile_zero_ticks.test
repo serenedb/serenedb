@@ -1,0 +1,60 @@
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY zero_ticks_words AS
+    split_text(case := 'lower')
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE zero_ticks_docs (id INTEGER PRIMARY KEY, body VARCHAR)
+WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+statement ok
+INSERT INTO zero_ticks_docs
+SELECT i, CASE WHEN i % 3 = 0 THEN 'york city' ELSE 'other words' END
+FROM range(0, 3000) t(i);
+
+statement ok
+CREATE INDEX zero_ticks_idx ON zero_ticks_docs USING inverted (id, body zero_ticks_words);
+
+statement ok
+SET sdb_faults = 'profile_zero_ticks';
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*)
+FROM zero_ticks_idx
+WHERE body @@ 'city';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: zero_ticks_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 1,000
+          count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,000}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id
+FROM zero_ticks_idx
+WHERE body @@ 'city'
+ORDER BY bm25(zero_ticks_idx.tableoid) DESC
+LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=600, rows=3, time=0.000000s) Index: zero_ticks_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+        Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 1,000
+        top::Posting {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 1,000}

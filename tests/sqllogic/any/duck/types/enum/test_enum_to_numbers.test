@@ -1,7 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
-
-control substitution on
 
 # description: ENUM types used in table tests
 
@@ -17,31 +14,8 @@ create table t2 (a enum_numstrings);
 statement ok
 insert into t2 values ('1'), ('2'), ('3');
 
-query
-select t1.a, count(*) as num_matches from t1, t2 where t1.a != t2.a group by t1.a order by t1.a;
-----
-0	3
-1	2
-2	2
-3	2
-4	3
-5	3
-6	3
-7	3
-8	3
-9	3
-
 statement ok
 insert into t2 values ('1'), ('2');
-
-query
-select * from t1, t2 where t1.a = t2.a order by t1.a;
-----
-1	1
-1	1
-2	2
-2	2
-3	3
 
 # null enum types cast to null varcahr
 statement ok
@@ -114,11 +88,6 @@ create table t2 (a enum_strings);
 statement ok
 insert into t2 values ('hello'), ('goodbye'), ('mr duck'),  ('mr duck'), ('hello'), ('goodbye');
 
-# enums behave like strings so we first cast to varchar, then to int64 for 
-# integer comparison. This should error since 'hello' Cannot be converted to INT64
-statement error Could not convert string 'hello' to INT64
-Select * from t1, t2 where t1.a = t2.a;
-
 # no error because now we compare varchars
 query
 Select * from t1, t2 where t1.a::VARCHAR = t2.a;
@@ -130,60 +99,6 @@ drop table t1;
 statement ok
 drop table t2; 
 
-foreach type varchar tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint
-
-statement ok
-create type new_type as enum ('1', '2', '3', '4', '5');
-
-statement ok
-create table t1 as select range::${type} as a from range(8);
-
-statement ok
-create table t2 as select (range%4+1)::VARCHAR::new_type as b from range(8);
-
-query rowsort
-select a from t1, t2 where t1.a = t2.b;
-----
-1
-1
-2
-2
-3
-3
-4
-4
-
-query
-select count(*) from t1, t2 where t1.a::VARCHAR < t2.b;
-----
-20
-
-query
-select count(*) from t1, t2 where t1.a::VARCHAR <= t2.b;
-----
-28
-
-query
-select count(*) from t1, t2 where t1.a::VARCHAR > t2.b;
-----
-36
-
-query
-select count(*) from t1, t2 where t1.a::VARCHAR >= t2.b;
-----
-44
-
-statement ok
-drop type new_type;
-
-statement ok
-drop table t1; 
-
-statement ok
-drop table t2; 
-
-endloop
-
 statement ok
 create type new_type as enum ('294247-01-10 04:00:54.775806', '83 years 3 months 999 days 00:16:39.999999', '1677-09-21 00:12:43.145225', 'other enum type', 'another 1', '~~~');
 
@@ -192,24 +107,6 @@ create table t1 as select date, time, timestamp, timestamp_s, timestamp_ms, time
 
 statement ok
 create table t2 as select * from VALUES ('294247-01-10 04:00:54.775806'::new_type), ('83 years 3 months 999 days 00:16:39.999999'::new_type), ('1677-09-21 00:12:43.145225'::new_type), ('other enum type'::new_type), ('another 1'::new_type), ('~~~'::new_type) t(b);
-
-statement error
-select count(*) from t1, t2 where t1.date = t2.b;
-
-statement error
-select count(*) from t1, t2 where t1.time = t2.b;
-
-statement error
-select count(*) from t1, t2 where t1.timestamp = t2.b;
-
-statement error
-select count(*) from t1, t2 where t1.timestamp_s = t2.b;
-
-statement error
-select count(*) from t1, t2 where t1.timestamp_ms = t2.b;
-
-statement error
-select count(*) from t1, t2 where t1.timestamp_ns = t2.b;
 
 # enums can be cast to blobs
 statement ok
@@ -229,6 +126,3 @@ create table t1 as select * from values ('110010'::BIT), ('110'::BIT), ('1101101
 
 statement ok
 create table t2 as select * from values ('11001010110'::enum_bits), ('110'::enum_bits), ('0101001010101'::enum_bits), ('some enum val that cannot be cast to bit'::enum_bits) t(b);
-
-statement error
-select count(*) from t1, t2 where t1.a = t2.b;

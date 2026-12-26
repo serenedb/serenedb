@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test inserting/querying dates
@@ -17,7 +12,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 statement ok
 USE s;
@@ -25,7 +20,7 @@ USE s;
 foreach plain FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = ${plain}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${plain}')
 
 statement ok
 CREATE OR REPLACE TABLE dates(d DATE);
@@ -39,46 +34,103 @@ INSERT INTO dates VALUES (NULL);
 statement ok
 INSERT INTO dates VALUES (DATE '1950-01-01');
 
-query rowsort
-SELECT * FROM dates
+query
+SELECT * FROM dates ORDER BY d NULLS LAST
 ----
+d
 1950-01-01
 1992-01-01
 NULL
 
 # postgres date limits
-statement error out of range
-insert into dates values (date '4714-11-23 (BC)');
+# The same lower bound fails in both protocols. PostgreSQL names the value only when it reads a text.
+onlyif plain=FALSE
+statement error
+INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
+----
+db error: ERROR: date out of range
+
+
+onlyif plain=TRUE
+statement error
+INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
+----
+db error: ERROR: date out of range: "4714-11-23 BC"
+
+
+statement count 1
+INSERT INTO dates VALUES (DATE '4714-11-24 (BC)');
+
+statement error date out of range
+INSERT INTO dates VALUES (DATE '5874898-01-01');
 
 statement ok
-insert into dates values (date '4714-11-24 (BC)');
-
-statement error out of range
-insert into dates values (date '5874898-01-01');
-
-statement ok
-insert into dates values (date '5874897-12-31');
+INSERT INTO dates VALUES (DATE '5874897-12-31');
 
 # duckdb date limits
-statement error out of range
+# This earlier date overflows the binary representation before COPY. Text INSERT reaches PostgreSQL.
+onlyif plain=FALSE
+statement error
 INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
+----
+db error: ERROR: date out of range
 
-statement error out of range
+
+onlyif plain=TRUE
+statement error
+INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
+----
+db error: ERROR: date out of range: "5877642-06-25 BC"
+
+
+statement error date out of range
 INSERT INTO dates VALUES (DATE '5881580-07-10');
+
+# Check both protocols in date order, including the earliest valid date.
+query
+SELECT * FROM dates ORDER BY d NULLS LAST
+----
+d
+4714-11-24 BC
+1950-01-01
+1992-01-01
+5874897-12-31
+NULL
+
+# Cross the BC boundary in a nested value and in an UPDATE.
+statement ok
+CREATE OR REPLACE TABLE date_arrays(d DATE, dates DATE[]);
+
+statement count 1
+INSERT INTO date_arrays VALUES (DATE '0001-01-01', [DATE '4714-11-24 (BC)', DATE '0001-12-31 (BC)', DATE '0001-01-01', NULL]);
+
+query
+SELECT * FROM date_arrays
+----
+d	dates
+0001-01-01	{"4714-11-24 BC","0001-12-31 BC",0001-01-01,NULL}
+
+statement count 1
+UPDATE date_arrays SET d = DATE '0001-12-31 (BC)';
+
+query
+SELECT * FROM date_arrays
+----
+d	dates
+0001-12-31 BC	{"4714-11-24 BC","0001-12-31 BC",0001-01-01,NULL}
 
 endloop
 
 statement ok
-RESET pg_use_text_protocol 
+ALTER SERVER s OPTIONS (SET use_text_protocol 'auto')
 
-# TODO: BC with text proto
-
-query rowsort
-SELECT * FROM dates
+query
+SELECT * FROM dates ORDER BY d NULLS LAST
 ----
+d
+4714-11-24 BC
 1950-01-01
 1992-01-01
-4714-11-24 (BC)
 5874897-12-31
 NULL
 
@@ -89,8 +141,10 @@ DELETE FROM dates
 statement ok
 INSERT INTO dates VALUES ('infinity'), ('-infinity')
 
-query rowsort
-SELECT * FROM dates
+# The wire format spells both infinities in lowercase. Sort by date so negative infinity comes first.
+query
+SELECT * FROM dates ORDER BY d NULLS LAST
 ----
--Infinity
-Infinity
+d
+-infinity
+infinity

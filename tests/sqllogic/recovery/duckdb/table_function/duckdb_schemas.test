@@ -1,13 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
 # description: Test duckdb_schemas function
 
+# This file's database only, whose public schema is an ordinary one, as in PostgreSQL.
 query
-SELECT COUNT(*) FROM sdb_schemas;
+SELECT COUNT(*) FROM sdb_schemas WHERE database_name = current_database();
 ----
-0
+1
 
 statement ok
 CREATE SCHEMA scheme;

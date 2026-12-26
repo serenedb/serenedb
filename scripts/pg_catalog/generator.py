@@ -1,7 +1,7 @@
 import os
 
 from . import initdb, source
-from .common import GENERATED_DIR, generated
+from .common import PG_GENERATED_DIR, TYPES_GENERATED_DIR, generated
 
 
 class Generator:
@@ -23,7 +23,10 @@ class Generator:
         return rows[0]
 
     def write(self, name, lines):
-        self.write_path(os.path.join(GENERATED_DIR, name), lines)
+        self.write_path(os.path.join(PG_GENERATED_DIR, name), lines)
+
+    def write_types(self, name, lines):
+        self.write_path(os.path.join(TYPES_GENERATED_DIR, name), lines)
 
     def write_path(self, path, lines):
         self.outputs[path] = generated(self.version, lines)

@@ -68,9 +68,8 @@ IRS_FORCE_INLINE uint32_t ExcludeWords(const Excludes& excludes,
       return uint32_t{simd::MoveMask(((word >> (at & kLow)) & 1) != 0)};
     };
     while (i + 8 <= len) {
-      const auto first = docs[i] - Excludes::kMin;
-      const auto w = first / Excludes::kBits;
-      if ((docs[i + 7] - Excludes::kMin) / Excludes::kBits - w > 1) {
+      const auto w = docs[i] / Excludes::kBits;
+      if (docs[i + 7] / Excludes::kBits - w > 1) {
         for (const auto end = i + 8; i != end; ++i) {
           const auto doc = docs[i];
           docs[kept] = doc;
@@ -81,10 +80,10 @@ IRS_FORCE_INLINE uint32_t ExcludeWords(const Excludes& excludes,
       }
       const uint64_t word0 = w < count ? words[w] : 0;
       const uint64_t word1 = w + 1 < count ? words[w + 1] : 0;
-      const auto doc = simd::Load<simd::U32x8>(docs + i);
+      const auto doc = simd::Load<simd::I32x8>(docs + i);
       const auto score = simd::Load<simd::U32x8>(scores_bits + i);
       const auto rel = std::bit_cast<std::array<simd::U32x4, 2>>(
-        doc - static_cast<uint32_t>(Excludes::kMin + w * Excludes::kBits));
+        doc - static_cast<doc_id_t>(w * Excludes::kBits));
       const uint32_t hit =
         test(rel[0], word0, word1) | test(rel[1], word0, word1) << 4;
       const auto keep = ~hit & 0xFF;

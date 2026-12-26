@@ -55,13 +55,13 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
   }
 
   explicit StopwordsTokenizer(
-    duckdb::shared_ptr<const StopwordSet> stopwords) noexcept;
+    std::shared_ptr<const StopwordSet> stopwords) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);
 
  private:
-  duckdb::shared_ptr<const StopwordSet> _stopwords;
+  std::shared_ptr<const StopwordSet> _stopwords;
 };
 
 extern template class TypedTokenizer<StopwordsTokenizer>;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 # description: Test giant chain of UNION ALL statements
 
 statement ok
@@ -2003,8 +2002,9 @@ SELECT 998
 UNION ALL
 SELECT 999
 
+# avg is read as double precision: serened's avg of integers returns that, where PostgreSQL's returns numeric (https://github.com/serenedb/serenedb/issues/1435)
 query
-SELECT COUNT(*), MIN(i), MAX(i), AVG(i) FROM union_view
+SELECT COUNT(*), MIN(i), MAX(i), AVG(i)::DOUBLE PRECISION FROM union_view
 ----
 count	min	max	avg
-1000	0	999	499.5000000000000000
+1000	0	999	499.5

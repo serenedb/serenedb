@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <span>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
+#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/search/fill/leaves.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_clause.hpp"
 #include "iresearch/search/top/posting_pruned_lead.hpp"
@@ -39,28 +39,17 @@
 namespace irs::top {
 
 template<typename P>
-Root::ptr PrunedConjunctionMaker<P>::Make(
-  std::span<const irs::detail::PostingClause> terms,
-  std::span<const QueryBuilder::ptr> filters, irs::detail::Terms uniformity,
-  std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, const Context& ctx, ScoreMergeType merge) {
-  if (merge != ScoreMergeType::Sum) {
-    return {};
-  }
-  if (!filters.empty()) {
-    return NestedPrunedConjunctionMaker<P>::Make(
-      terms, filters, excludes, exclude_filters, segment, ctx, merge);
-  }
-  if (terms.size() < 2 || uniformity != irs::detail::Terms::Bounded) {
-    return {};
-  }
-  const auto& lead = irs::detail::FieldOf(terms.front(), nullptr);
-  const auto* const doc = irs::detail::DocOf(lead);
+Root::ptr PrunedConjunctionMaker<P>::Make(const ConjunctionPlan& plan,
+                                          irs::detail::Exclusion& exclusion,
+                                          const SegmentView& segment,
+                                          const Context& ctx) {
+  const auto terms = plan.terms;
   const auto size = terms.size();
+  const auto* const doc = irs::detail::DocOf(*terms.front().state.reader);
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
+    using Fill = irs::detail::PostingFill<Input>;
     const auto init = [&](auto& leaf, size_t i) {
       const auto& posting = terms[i];
       const auto& own = *posting.state.reader;
@@ -68,45 +57,34 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };
-    const auto docs = static_cast<doc_id_t>(segment.Docs());
-    std::vector<size_t> joined;
-    joined.reserve(size - 1);
-    for (size_t i = 1; i != size; ++i) {
-      if (!irs::detail::DensePosting(terms[i].state.cookie.docs_count, docs)) {
-        joined.push_back(i);
-      }
-    }
-    const auto prepare_joined = [&](irs::detail::PostingFill<Input>& leaf,
-                                    size_t i) {
-      irs::detail::PreparePlain(leaf, terms[joined[i]], nullptr, doc);
+    const auto prepare_joined = [&](Fill& leaf, size_t i) {
+      irs::detail::PreparePlain(leaf, terms[plan.joined[i]], nullptr, doc);
     };
     const auto make = [&]<typename Others, typename Joined>(
                         const auto& joined_args) -> Root::ptr {
-      if (excludes.empty() && exclude_filters.empty()) {
-        return MakeShape<PrunedConjunction, Lead, Others, Joined, utils::Empty>(
-          ctx, ctx.fetcher, !PruneByBounds(ctx), size, init, joined_args,
-          std::forward_as_tuple());
+      if constexpr (irs::detail::kMayExcludeNothing<P>) {
+        if (exclusion.Empty()) {
+          return MakeShape<PrunedConjunction, Lead, Others, Joined,
+                           utils::Empty>(ctx, plan.walks, ctx.fetcher, size,
+                                         init, joined_args,
+                                         std::forward_as_tuple());
+        }
       }
-      const uint64_t lead = terms.front().state.cookie.docs_count;
-      return irs::detail::BuildBlockExcludes<Root::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, lead, lead,
-        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+      return irs::detail::BuildExclusion<Root::ptr, P>(
+        exclusion, segment,
+        [&]<typename Exclude>(auto&& excluded) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, Joined, Exclude>(
-            ctx, ctx.fetcher, !PruneByBounds(ctx), size, init, joined_args,
-            std::forward<decltype(negated)>(negated));
+            ctx, plan.walks, ctx.fetcher, size, init, joined_args,
+            std::forward<decltype(excluded)>(excluded));
         });
     };
-    using Fill = irs::detail::PostingFill<Input>;
-    const bool windowed =
-      !joined.empty() && irs::detail::DenseConjunction(terms, docs);
     const auto shape = [&]<size_t N>() -> Root::ptr {
-      if (windowed) {
-        return make.template
-        operator()<PrunedLeaves<Clause, N>, fill::AndLeaves<Fill, N>>(
-          std::forward_as_tuple(joined.size(), prepare_joined));
+      using Others = PrunedLeaves<Clause, N>;
+      if (plan.windowed) {
+        return make.template operator()<Others, fill::AndLeaves<Fill, N>>(
+          std::forward_as_tuple(plan.joined.size(), prepare_joined));
       }
-      return make.template operator()<PrunedLeaves<Clause, N>, utils::Empty>(
-        std::tuple<>{});
+      return make.template operator()<Others, utils::Empty>(std::tuple<>{});
     };
     return size == 2 ? shape.template operator()<1>()
                      : shape.template operator()<0>();

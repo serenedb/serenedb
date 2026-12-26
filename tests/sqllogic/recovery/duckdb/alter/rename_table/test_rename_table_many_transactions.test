@@ -1,11 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
 # description: Test RENAME TABLE four table rename and four parallel transactions
-
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
 connection con1
 statement ok
@@ -47,12 +43,14 @@ statement ok
 ALTER TABLE tbl3 RENAME TO tbl4
 
 # con2 sees ONLY tbl1
+# serened's transaction takes its snapshot at its first statement, as PostgreSQL's does, so con2 sees con1's renames
 connection con2
-query rowsort
+statement error
 SELECT * FROM tbl1
 ----
-100
-999
+db error: ERROR: relation "tbl1" does not exist
+HINT: Did you mean "tbl4"?
+
 
 connection con2
 statement error
@@ -71,12 +69,13 @@ connection con3
 statement error
 SELECT * FROM tbl1
 
+# con3 also took its snapshot after the renames, and the error above aborted its transaction, as in PostgreSQL
 connection con3
-query rowsort
+statement error
 SELECT * FROM tbl2
 ----
-100
-999
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con3
 statement error
@@ -95,12 +94,13 @@ connection con4
 statement error
 SELECT * FROM tbl2
 
+# con4 also took its snapshot after the renames, and the error above aborted its transaction
 connection con4
-query rowsort
+statement error
 SELECT * FROM tbl3
 ----
-100
-999
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con4
 statement error

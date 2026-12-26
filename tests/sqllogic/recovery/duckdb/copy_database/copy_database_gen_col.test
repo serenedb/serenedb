@@ -1,6 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3068
 show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 statement ok
 CREATE TABLE test (x INT, y AS (x + 100));
@@ -14,11 +15,12 @@ FROM test;
 statement ok
 CREATE DATABASE myotherdb;
 
+# DuckDB's test runs in a database named mydb, which is the test's own database here
 statement ok
-COPY FROM DATABASE mydb TO myotherdb;
+COPY FROM DATABASE ${__DATABASE__} TO myotherdb;
 
 query
-select * from myotherdb.test;
+select * from myotherdb.public.test;
 ----
 42	142
 
@@ -29,19 +31,19 @@ statement ok
 CREATE DATABASE mem_dst;
 
 statement ok
-CREATE TABLE mem_src.stored_test (x INT, y AS (x + 100) STORED, z VARCHAR);
+CREATE TABLE mem_src.public.stored_test (x INT, y AS (x + 100) STORED, z VARCHAR);
 
 statement ok
-insert into mem_src.stored_test (x, z) VALUES (42, 'a');
+insert into mem_src.public.stored_test (x, z) VALUES (42, 'a');
 
 statement ok
 COPY FROM DATABASE mem_src TO mem_dst;
 
 statement ok
-insert into mem_dst.stored_test (x, z) VALUES (1, 'b');
+insert into mem_dst.public.stored_test (x, z) VALUES (1, 'b');
 
 query
-select * from mem_dst.stored_test order by x;
+select * from mem_dst.public.stored_test order by x;
 ----
 1	101	b
 42	142	a

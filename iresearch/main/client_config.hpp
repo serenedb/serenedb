@@ -1,138 +1,84 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/client_config.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/enums/profiling_coverage.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/common/enums/output_type.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/enums/profiling_coverage.hpp"
 #include "iresearch/main/user_settings.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
 class ClientContext;
-class PhysicalResultCollector;
+class PhysicalOperator;
 class PreparedStatementData;
-struct ReplacementScan;
-
-typedef std::function<unique_ptr<PhysicalOperator>(ClientContext &context, PreparedStatementData &data)>
-    get_result_collector_t;
 
 struct ClientConfig {
-	//! If the query profiler is enabled or not.
-	bool enable_profiler = false;
-	//! The format to print query profiling information in (default: query_tree), if enabled.
-	//! This is the profiler format name passed to QueryProfiler::CreateProfiler.
-	string profiler_print_format = "query_tree";
-	//! The file to save query profiling information to, instead of printing it to the console
-	//! (empty = print to console)
-	string profiler_save_location;
-	//! Glob patterns for tracked_metrics (controls which metrics are gathered and displayed).
-	//! Default "*" means all metrics are tracked.
-	vector<string> tracked_metrics = {"*"};
-	//! Settings that are passed to the renderer of the profiler output (e.g. 'maximum_render_width' for the text
-	//! renderer). Settings that are not recognized by the active renderer are ignored.
-	unordered_map<string, Value> profiling_renderer_settings;
+  static constexpr idx_t kStreamingBufferSize = 10ULL << 20;
 
-	//! system-wide progress bar disable.
-	const char *system_progress_bar_disable_reason = nullptr;
-	//! If the progress bar is enabled or not.
-	bool enable_progress_bar = false;
-	//! If the print of the progress bar is enabled
-	bool print_progress_bar = true;
-	//! The wait time before showing the progress bar
-	int wait_time = 2000;
-	//! Called per chunk flowing into a write sink (INSERT, COPY ... TO) so an embedding server can report progress
-	std::function<void(idx_t rows, idx_t bytes)> sink_progress_callback;
+  bool GetUserVariable(std::string_view name, Value& result) const {
+    const auto entry = user_variables.find(name);
+    if (entry == user_variables.end()) {
+      return false;
+    }
+    result = entry->second;
+    return true;
+  }
 
-	//! Session-scoped override of the disabled_optimizers setting; when unset
-	//! the database-wide DBConfig set applies.
-	bool has_disabled_optimizers = false;
-	set<OptimizerType> disabled_optimizers;
+  bool verify_parallelism = false;
+  bool enable_profiler = false;
+  ProfilingCoverage profiling_coverage = ProfilingCoverage::SELECT;
+  std::string profiler_print_format = "query_tree";
+  std::string profiler_save_location;
+  std::vector<std::string> tracked_metrics{"*"};
+  irs::containers::NodeHashMap<std::string, Value> profiling_renderer_settings;
 
-	optional_idx threads;
+  bool enable_progress_bar = false;
+  bool print_progress_bar = true;
+  int32_t wait_time = 2000;
+  progress_bar_display_create_func_t display_create_func;
+  std::function<void(idx_t rows, idx_t bytes)> sink_progress_callback;
 
-	//! Force parallelism of small tables, used for testing
-	bool verify_parallelism = false;
-	//! If this context should also try to use the available replacement scans
-	//! True by default
-	bool use_replacement_scans = true;
-	//! Replacement scans visible only to this connection, consulted before the database-wide ones in DBConfig.
-	//! Held by pointer so that copying a ClientConfig stays possible; a ReplacementScan owns its data uniquely.
-	vector<shared_ptr<ReplacementScan>> replacement_scans;
+  optional_idx threads;
+  optional_idx operator_memory_limit;
+  idx_t max_streaming_buffer_size = kStreamingBufferSize;
+  std::unique_ptr<PhysicalOperator> (*get_result_collector)(
+    ClientContext& context, PreparedStatementData& data) = nullptr;
 
-	//! The maximum amount of memory to keep buffered in a streaming query result. Default: 10mb.
-	idx_t max_streaming_buffer_size = idx_t(10) * 1024 * 1024;
-
-	//! The maximum memory for query intermediates (sorts, hash tables) per connection (in bytes). Default: Global
-	//! memory limit.
-	optional_idx operator_memory_limit;
-
-	//! Callback to create a progress bar display
-	progress_bar_display_create_func_t display_create_func = nullptr;
-
-	//! The profiling coverage. SELECT is the default behavior, and ALL emits profiling information for all operator
-	//! types.
-	ProfilingCoverage profiling_coverage = ProfilingCoverage::SELECT;
-
-	//! Generic options
-	LocalUserSettings user_settings;
-
-	//! Variables set by the user
-	identifier_map_t<Value> user_variables;
-	case_insensitive_map_t<Value> custom_settings;
-
-	identifier_map_t<Value> session_defaults;
-
-	//! Function that is used to create the result collector for a materialized result.
-	get_result_collector_t get_result_collector = nullptr;
-
-public:
-	static ClientConfig &GetConfig(ClientContext &context);
-	static const ClientConfig &GetConfig(const ClientContext &context);
-
-	void SetUserVariable(const String &name, Value value);
-	bool GetUserVariable(const Identifier &name, Value &result);
-	bool GetUserVariable(const string &name, Value &result);
-	void ResetUserVariable(const String &name);
-
-public:
-	void SetDefaultStreamingBufferSize();
+  LocalUserSettings user_settings;
+  irs::containers::FlatHashMap<uint32_t, Value> session_defaults;
+  case_insensitive_map_t<Value> custom_settings;
+  case_insensitive_map_t<Value> custom_defaults;
+  case_insensitive_map_t<Value> user_variables;
 };
 
-struct ScopedConfigSetting {
-public:
-	using config_modify_func_t = std::function<void(ClientConfig &config)>;
-
-public:
-	explicit ScopedConfigSetting(ClientConfig &config, config_modify_func_t set_f = nullptr,
-	                             config_modify_func_t unset_f = nullptr)
-	    : config(config), set(std::move(set_f)), unset(std::move(unset_f)) {
-		if (set) {
-			set(config);
-		}
-	}
-	~ScopedConfigSetting() {
-		if (unset) {
-			unset(config);
-		}
-	}
-
-public:
-	ClientConfig &config;
-	config_modify_func_t set;
-	config_modify_func_t unset;
-};
-
-} // namespace duckdb
+}  // namespace duckdb

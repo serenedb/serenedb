@@ -1,0 +1,128 @@
+show-column-names false
+
+# description: Test "SHOW name" resolution and the show_behavior setting
+
+statement ok
+CREATE TABLE my_table(i INTEGER, j INTEGER);
+
+statement ok
+SET threads TO 42;
+
+# ==============================================================================
+# Default (show_behavior = 'auto'): describe a table if one exists, else resolve a setting
+# ==============================================================================
+
+# A name that is a setting but not a table resolves to the setting value
+query
+SHOW threads
+----
+42
+
+# Quoted identifiers and casing resolve to the same setting (settings are case-insensitive)
+query
+SHOW "threads"
+----
+42
+
+query
+SHOW THREADS
+----
+42
+
+# serened reads a name after SHOW as a setting, even when a table has that name, as its SHOW docs say
+statement error unrecognized configuration parameter "my_table"
+SHOW my_table
+
+# DESCRIBE always describes tables, it never resolves a setting
+statement error
+DESCRIBE threads
+----
+<REGEX>:.*relation "threads" does not exist.*
+
+
+# The special MySQL-inherited forms keep working
+statement ok
+SHOW TABLES;
+
+statement ok
+SHOW DATABASES;
+
+statement ok
+SHOW ALL TABLES;
+
+# a qualified name is read as a setting too
+statement error
+SHOW main.my_table
+----
+db error: ERROR: unrecognized configuration parameter "main.my_table"
+
+
+query rowsort
+DESCRIBE (SELECT * FROM my_table)
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# ==============================================================================
+# show_behavior = 'setting': "SHOW name" only ever resolves a setting
+# ==============================================================================
+
+# serened has no show_behavior setting: its SHOW always reads a setting
+statement error unrecognized configuration parameter "show_behavior"
+SET show_behavior='setting'
+
+query
+SHOW threads
+----
+42
+
+# ==============================================================================
+# show_behavior = 'table': "SHOW name" only ever describes a table
+# ==============================================================================
+
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
+SET show_behavior='table'
+
+# serened reads a name after SHOW as a setting
+statement error unrecognized configuration parameter "my_table"
+SHOW my_table
+
+# ==============================================================================
+# Invalid show_behavior values are rejected at SET time
+# ==============================================================================
+
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
+SET show_behavior='bogus'
+
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
+SET show_behavior='auto'
+
+# ==============================================================================
+# When a name is both a table and a setting, 'auto' prefers the table (table-first), while 'setting' still
+# resolves the setting. "threads" is a setting; create a table with the same name to force the collision.
+# ==============================================================================
+
+statement ok
+CREATE TABLE threads(x INTEGER)
+
+# serened reads the setting, though a table has its name
+query
+SHOW threads
+----
+42
+
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
+SET show_behavior='setting'
+
+query
+SHOW threads
+----
+42
+
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
+SET show_behavior='auto'

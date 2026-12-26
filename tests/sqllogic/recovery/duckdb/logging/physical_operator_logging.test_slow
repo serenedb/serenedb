@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
@@ -10,10 +9,17 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
+
 statement ok
 CALL enable_logging('PhysicalOperator')
 
 # force external so we can see the external log message being added
+statement ok
+SET sdb_faults = 'force_external'
+
 statement ok
 set threads=1
 

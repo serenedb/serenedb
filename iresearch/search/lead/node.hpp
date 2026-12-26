@@ -21,17 +21,19 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::lead {
 
-struct Node : memory::Managed {
-  using ptr = memory::managed_ptr<Node>;
+struct Node {
+  using ptr = std::unique_ptr<Node>;
+
+  virtual ~Node() = default;
 
   virtual doc_id_t Next() = 0;
 

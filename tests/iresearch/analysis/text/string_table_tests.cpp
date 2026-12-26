@@ -49,10 +49,8 @@ duckdb::string_t Term(std::string_view value) {
 }
 
 template<typename Table>
-std::string HashOf(const Table& table) {
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  table.Hash(hex);
-  return {hex, sizeof(hex)};
+auto HashOf(const Table& table) {
+  return table.Hash();
 }
 
 TEST(string_set_tests, empty) {
@@ -369,8 +367,7 @@ TEST(stopword_set_tests, owns_long_words) {
   EXPECT_TRUE(set.Contains(Term(kLong)));
   EXPECT_FALSE(set.Contains(std::string_view{"fox"}));
   EXPECT_FALSE(set.Contains(kBeyondSso.substr(0, 13)));
-  EXPECT_GT(set.GetEstimatedCacheMemory().GetIndex(),
-            kLong.size() + kBeyondSso.size());
+  EXPECT_GT(set.GetEstimatedCacheMemory(), kLong.size() + kBeyondSso.size());
 }
 
 }  // namespace

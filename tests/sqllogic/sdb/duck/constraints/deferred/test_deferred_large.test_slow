@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -89,8 +88,9 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO bulk SELECT range FROM range(300000);
 
+# serened's rowids number storage segments and keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): the committed rows have the 300000 lowest
 statement ok
-DELETE FROM bulk WHERE rowid < 300000;
+DELETE FROM bulk WHERE rowid IN (SELECT rowid FROM bulk ORDER BY rowid LIMIT 300000);
 
 statement ok
 COMMIT;

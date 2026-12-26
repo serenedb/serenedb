@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -15,10 +14,11 @@ COPY (SELECT * FROM (VALUES ('1.0'), ('2'), ('-7')) t(v)) TO '${__TEST_DIR__}/fr
 
 foreach candidate TINYINT SMALLINT INTEGER BIGINT
 
+# serened sends a list of structs as PostgreSQL sends an array of records
 query
 SELECT columns FROM sniff_csv('${__TEST_DIR__}/fractional.csv', header = false, auto_type_candidates = ['${candidate}', 'VARCHAR']);
 ----
-[{'name': column0, 'type': VARCHAR}]
+{"(column0,VARCHAR)"}
 
 endloop
 

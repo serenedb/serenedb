@@ -1,0 +1,167 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eism_src_${__DATABASE__};
+
+
+statement ok
+USE eism_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA main;
+
+
+statement ok
+CREATE TYPE main.rung AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE TABLE main.ranked (id SERIAL PRIMARY KEY, r main.rung);
+
+
+statement ok
+CREATE TABLE main.ranks (ranked_id INT REFERENCES main.ranked (id));
+
+
+statement ok
+CREATE TABLE public.ranked (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE INDEX ranked_r ON main.ranked (r);
+
+
+statement ok
+CREATE FUNCTION main.twice(x INT) AS x * 2;
+
+
+statement ok
+CREATE VIEW main.high AS SELECT id, main.twice(id) AS twice FROM main.ranked WHERE r = 'high';
+
+
+statement ok
+COMMENT ON COLUMN main.ranked.r IS 'in a schema called main';
+
+
+statement ok
+COPY (SELECT 1 AS id, 'first note' AS body) TO '${__TEST_DIR__}/eism_notes.parquet' (FORMAT PARQUET);
+
+
+statement ok
+CREATE VIEW main.notes AS SELECT * FROM read_parquet('${__TEST_DIR__}/eism_notes.parquet');
+
+
+statement ok
+CREATE INDEX notes_idx ON main.notes USING inverted (id, body) WITH (reindex_interval = 600000);
+
+
+statement ok
+ALTER JOB main.notes_idx SUSPEND;
+
+
+statement ok
+INSERT INTO main.ranked (r) VALUES ('low'), ('high');
+
+
+statement ok
+INSERT INTO main.ranks VALUES (2);
+
+
+statement ok
+INSERT INTO public.ranked VALUES (5);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eism' (FORMAT parquet);
+
+
+statement ok
+CREATE DATABASE eism_imported_${__DATABASE__};
+
+
+statement ok
+USE eism_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eism';
+
+
+query
+SELECT id, r FROM main.ranked ORDER BY id;
+----
+id	r
+1	low
+2	high
+
+
+query
+SELECT id FROM public.ranked;
+----
+id
+5
+
+
+query
+SELECT id, twice FROM main.high;
+----
+id	twice
+2	4
+
+
+query
+INSERT INTO main.ranked (r) VALUES ('high') RETURNING id;
+----
+id
+3
+
+
+statement error violates foreign key constraint
+DELETE FROM main.ranked WHERE id = 2;
+
+
+statement ok
+DELETE FROM public.ranked;
+
+
+query
+SELECT col_description('main.ranked'::regclass, 2) AS comment;
+----
+comment
+in a schema called main
+
+
+query
+SELECT pg_get_serial_sequence('main.ranked', 'id') AS seq;
+----
+seq
+main.ranked_id_seq
+
+
+query
+SELECT id FROM main.ranked WHERE r = 'high' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT schema_name, job_name, schedule, suspended FROM sdb_jobs() WHERE database_name = current_database();
+----
+schema_name	job_name	schedule	suspended
+main	notes_idx	AFTER INTERVAL '00:10:00'	t
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eism_imported_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eism_src_${__DATABASE__};

@@ -24,8 +24,7 @@ COMMIT;
 statement error
 SELECT count(*) FROM dtx;
 ----
-db error: ERROR: Table with name dtx does not exist!
-<slt:ignore>
+db error: ERROR: relation "dtx" does not exist<slt:ignore>
 
 
 # The name is free again, and nothing of the dropped rows resurfaces.

@@ -46,8 +46,8 @@ enum class Role : uint8_t {
 };
 
 struct PhrasePosition {
-  uint32_t gap_min = 0;
-  uint32_t gap_max = 0;
+  int64_t gap_min = 0;
+  std::optional<int64_t> gap_max = 0;
   std::vector<bstring> terms;
 };
 

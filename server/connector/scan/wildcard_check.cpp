@@ -27,7 +27,7 @@
 #include <memory>
 #include <utility>
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -44,9 +44,10 @@ struct WildcardCheckState final : duckdb::FunctionLocalState {
 
 void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
-  const auto& matcher = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                          ->Cast<WildcardCheckState>()
-                          .matcher;
+  const auto& matcher =
+    irs::utils::downCast<WildcardCheckState>(
+      *duckdb::ExecuteFunctionState::GetFunctionState(state))
+      .matcher;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t terms) {
       return irs::MatchStoredTerms(matcher, terms.AsBytesView());
@@ -57,7 +58,7 @@ void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
                                 const duckdb::LogicalType& type) {
-  auto bind = duckdb::make_uniq<WildcardCheckBind>(
+  auto bind = std::make_unique<WildcardCheckBind>(
     irs::utils::downCast<irs::ByWildcardNGram>(source).options().matcher);
   return Split(source, column, type, "sdb_wildcard_check", CheckWildcard,
                std::move(bind), InitCheck<WildcardCheckState, re2::RE2>);

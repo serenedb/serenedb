@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Test deletions with USING clause
 
 query
@@ -7,7 +6,8 @@ SELECT 1 WHERE '23:' > ALL(SELECT '0') BETWEEN false AND true;
 ?column?
 1
 
+# serened words this error as DuckDB does
 statement error
 SELECT 1 WHERE '23:' > ALL(SELECT '0') BETWEEN '0' AND '0:';
 ----
-db error: ERROR: invalid input syntax for type boolean: "0:"
+<REGEX>:.*(invalid input syntax for type boolean: "0:"|Could not convert string '0:' to BOOL).*

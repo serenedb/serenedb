@@ -30,6 +30,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
@@ -44,16 +46,14 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/acceptor.h"
-#include "network/cancel_registry.h"
-#include "network/http/codecs/codec.h"
-#include "network/http/compression.h"
-#include "network/http/handler.h"
-#include "network/http/router.h"
-#include "network/http/session.h"
-#include "network/io_context.h"
-#include "server/utils/asio_ns.h"
-#include "server/utils/message_buffer.h"
+#include "network/acceptor.hpp"
+#include "network/cancel_registry.hpp"
+#include "network/http/codecs/codec.hpp"
+#include "network/http/compression.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/router.hpp"
+#include "network/http/session.hpp"
+#include "server/utils/message_buffer.hpp"
 
 using namespace sdb;
 using network::http::Acceptance;
@@ -71,8 +71,7 @@ using network::http::ParseContentEncoding;
 
 namespace {
 
-using HttpAcceptor =
-  network::Acceptor<network::HttpSession<network::SocketKind::Tcp>>;
+using HttpAcceptor = network::Acceptor<network::HttpSession>;
 
 std::string Payload(size_t size) {
   std::string body;
@@ -157,7 +156,7 @@ class EchoHandler final : public network::HttpHandler {
 
 class Harness {
  public:
-  Harness() : _context{_router} {
+  Harness() : _context{.router = _router, .login = false} {
     _router.Add(network::HttpMethod::Get, "/large",
                 std::make_unique<FixedHandler>(kLarge));
     _router.Add(network::HttpMethod::Head, "/large",
@@ -247,7 +246,7 @@ class Harness {
 
  private:
   network::HttpRouter _router;
-  network::IoThreadPool _pool{1};
+  irs::network::IoThreadPool _pool{1};
   network::CancelRegistry _cancel;
   yaclib::WaitGroup<> _sessions{1};
   network::HttpServerContext _context;

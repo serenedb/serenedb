@@ -29,7 +29,7 @@
 #include <variant>
 #include <vector>
 
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace irs {
 
@@ -40,8 +40,13 @@ struct TermReader;
 }  // namespace irs
 namespace sdb::connector {
 
+struct TermEntry {
+  const irs::PostingMeta* cookie;
+  const irs::PostingPositions* positions;
+};
+
 struct FilterEntry {
-  std::variant<const irs::PostingMeta*, const irs::FixedPhraseQuery*,
+  std::variant<TermEntry, const irs::FixedPhraseQuery*,
                const irs::VariadicPhraseQuery*,
                const irs::NGramSimilarityQuery*>
     filter;

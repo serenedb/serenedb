@@ -1,0 +1,272 @@
+# A star in a view, or in the body of a function that is a statement, means the
+# columns of the day when it was made, as if they were written out. A column that
+# the table gets later changes nothing for those who read the view.
+
+statement ok
+CREATE TABLE vsi_a (id INT, v TEXT);
+
+
+statement ok
+CREATE TABLE vsi_b (id INT, v TEXT);
+
+
+statement ok
+CREATE TABLE vsi_j (id INT, w INT);
+
+
+statement ok
+CREATE TABLE vsi_copy (id INT, v TEXT);
+
+
+statement ok
+INSERT INTO vsi_a VALUES (1, 'a');
+
+
+statement ok
+INSERT INTO vsi_b VALUES (2, 'b');
+
+
+statement ok
+INSERT INTO vsi_j VALUES (1, 100), (2, 200);
+
+
+statement ok
+CREATE VIEW vsi_star AS SELECT * FROM vsi_a;
+
+
+statement ok
+CREATE VIEW vsi_union AS SELECT * FROM vsi_a UNION ALL SELECT * FROM vsi_b;
+
+
+statement ok
+CREATE VIEW vsi_natural AS SELECT * FROM vsi_a NATURAL JOIN vsi_j;
+
+
+statement ok
+CREATE VIEW vsi_using AS SELECT * FROM vsi_a JOIN vsi_j USING (id);
+
+
+statement ok
+CREATE VIEW vsi_beside AS SELECT x.*, j.w * 2 AS twice FROM vsi_a x, vsi_j j WHERE j.id = x.id;
+
+
+statement ok
+CREATE VIEW vsi_subquery AS SELECT * FROM (SELECT * FROM vsi_a) s;
+
+
+statement ok
+CREATE VIEW vsi_with AS WITH c AS (SELECT * FROM vsi_a) SELECT * FROM c;
+
+
+statement ok
+CREATE VIEW vsi_over AS SELECT * FROM vsi_star;
+
+
+statement ok
+CREATE VIEW vsi_exists AS SELECT id FROM vsi_j j WHERE EXISTS (SELECT * FROM vsi_a a WHERE a.id = j.id);
+
+
+statement ok
+CREATE VIEW vsi_aliases AS SELECT * FROM vsi_a AS x (p, q);
+
+
+statement ok
+CREATE FUNCTION vsi_atomic() RETURNS TABLE (id INT, v TEXT) LANGUAGE sql BEGIN ATOMIC SELECT * FROM vsi_a; END;
+
+
+statement ok
+ALTER TABLE vsi_a ADD COLUMN w INT DEFAULT 7;
+
+
+statement ok
+ALTER TABLE vsi_a ADD COLUMN extra INT DEFAULT 8;
+
+
+query
+SELECT * FROM vsi_star;
+----
+id	v
+1	a
+
+
+query
+SELECT * FROM vsi_union ORDER BY id;
+----
+id	v
+1	a
+2	b
+
+
+query
+SELECT * FROM vsi_natural;
+----
+id	v	w
+1	a	100
+
+
+query
+SELECT * FROM vsi_using;
+----
+id	v	w
+1	a	100
+
+
+query
+SELECT * FROM vsi_beside;
+----
+id	v	twice
+1	a	200
+
+
+query
+SELECT * FROM vsi_subquery;
+----
+id	v
+1	a
+
+
+query
+SELECT * FROM vsi_with;
+----
+id	v
+1	a
+
+
+query
+SELECT * FROM vsi_over;
+----
+id	v
+1	a
+
+
+query
+SELECT * FROM vsi_exists;
+----
+id
+1
+
+
+query
+SELECT * FROM vsi_aliases;
+----
+p	q
+1	a
+
+
+query
+SELECT * FROM vsi_atomic();
+----
+id	v
+1	a
+
+
+query
+SELECT * FROM vsi_star UNION ALL SELECT * FROM vsi_b ORDER BY id;
+----
+id	v
+1	a
+2	b
+
+
+statement ok
+INSERT INTO vsi_copy SELECT * FROM vsi_star;
+
+
+query
+SELECT * FROM vsi_copy;
+----
+id	v
+1	a
+
+
+query
+SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'vsi_star' ORDER BY ordinal_position;
+----
+column_name	data_type
+id	integer
+v	text
+
+
+query
+SELECT attname, attnum FROM pg_attribute WHERE attrelid = 'vsi_star'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	attnum
+id	1
+v	2
+
+
+# A column that came later is no part of the views, so it can go.
+statement ok
+ALTER TABLE vsi_a DROP COLUMN extra;
+
+
+statement error cannot drop column v of table vsi_a because other objects depend on it
+ALTER TABLE vsi_a DROP COLUMN v;
+
+
+# The views keep the names too.
+statement ok
+ALTER TABLE vsi_a RENAME COLUMN v TO value;
+
+
+query
+SELECT * FROM vsi_star;
+----
+id	v
+1	a
+
+
+query
+SELECT * FROM vsi_natural;
+----
+id	v	w
+1	a	100
+
+
+query
+SELECT * FROM vsi_atomic();
+----
+id	v
+1	a
+
+
+# CREATE OR REPLACE writes the star out again.
+statement error cannot change name of view column "v" to "value"
+CREATE OR REPLACE VIEW vsi_star AS SELECT * FROM vsi_a;
+
+
+statement ok
+ALTER VIEW vsi_star RENAME COLUMN v TO value;
+
+
+statement ok
+CREATE OR REPLACE VIEW vsi_star AS SELECT * FROM vsi_a;
+
+
+query
+SELECT * FROM vsi_star;
+----
+id	value	w
+1	a	7
+
+
+query
+SELECT * FROM vsi_over;
+----
+id	v
+1	a
+
+
+statement error cannot drop column w of table vsi_a because other objects depend on it
+ALTER TABLE vsi_a DROP COLUMN w;
+
+
+statement ok
+DROP TABLE vsi_a CASCADE;
+
+
+query
+SELECT count(*) AS views FROM pg_views WHERE viewname LIKE 'vsi%';
+----
+views
+0

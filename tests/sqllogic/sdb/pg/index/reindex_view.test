@@ -2,12 +2,6 @@ control substitution on
 
 hash-threshold 100
 
-# REINDEX (refresh) of view-backed inverted indexes: sdb_reindex()
-# rebuilds the index from the current source state and atomically swaps the
-# result in. Until it is called the index stays static (pinned by the
-# inverted_index_view*.test siblings); after it returns, all read classes
-# reflect the new source.
-
 statement count 4
 COPY (SELECT 1 AS id, 'pudge goes mid' AS body
       UNION ALL SELECT 2, 'anchin reads manga'
@@ -51,7 +45,7 @@ count
 2
 
 statement ok
-CALL sdb_reindex('reindex_idx');
+REINDEX INDEX reindex_idx;
 
 query
 SELECT count(*) FROM reindex_idx WHERE body @@ ts_phrase('pudge');
@@ -75,8 +69,12 @@ id
 
 # REINDEX against an unchanged source detects it via the manifest
 # fingerprints and is a no-op.
+statement ok
+REINDEX INDEX reindex_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -99,10 +97,14 @@ statement ok
 REINDEX INDEX CONCURRENTLY reindex_idx;
 
 statement ok
-REINDEX INDEX ${__DATABASE__}.reindex_idx;
+REINDEX INDEX ${__DATABASE__}.public.reindex_idx;
+
+statement ok
+REINDEX INDEX public.reindex_idx;
+
 
 query
-SELECT * FROM sdb_reindex('reindex_idx', 'public');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND schema_name = 'public' AND index_name = 'reindex_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -171,8 +173,12 @@ count
 # The observe step sees exactly one new file in the glob; the refresh runs
 # as a delta: only the new file is scanned, docs of the untouched files stay
 # in place (their materialisation below proves the file_id keys survived).
+statement ok
+REINDEX INDEX reindex_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -212,8 +218,12 @@ COPY (SELECT 3 AS id, 'pudge plays support' AS body
       UNION ALL SELECT 9, 'vedernikoff rewrites files')
 TO '${__TEST_DIR__}/reindex_glob_b.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	1
@@ -246,8 +256,12 @@ SELECT count(*) FROM reindex_glob_idx;
 count
 8
 
+statement ok
+REINDEX INDEX reindex_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -257,8 +271,12 @@ up_to_date	0	0	0	0
 system ok
 rm $__TEST_DIR__/reindex_glob_b.parquet
 
+statement ok
+REINDEX INDEX reindex_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	0	1	0
@@ -315,7 +333,7 @@ count
 1
 
 statement ok
-CALL sdb_reindex('reindex_union_idx');
+REINDEX INDEX reindex_union_idx;
 
 query
 SELECT count(*) FROM reindex_union_idx WHERE body @@ ts_phrase('pudge');
@@ -327,16 +345,16 @@ count
 # Errors.
 
 statement error
-CALL sdb_reindex('no_such_idx');
+REINDEX INDEX no_such_idx;
 ----
-db error: ERROR: index "no_such_idx" does not exist
+db error: ERROR: relation "no_such_idx" does not exist<slt:ignore>
 
 
 statement ok
 BEGIN;
 
 statement ok
-CALL sdb_reindex('reindex_idx');
+REINDEX INDEX reindex_idx;
 
 statement ok
 ROLLBACK;
@@ -347,11 +365,17 @@ CREATE TABLE reindex_base_t (id INTEGER PRIMARY KEY, body TEXT);
 statement ok
 CREATE INDEX reindex_table_idx ON reindex_base_t USING inverted(body reindex_en);
 
-statement error
-CALL sdb_reindex('reindex_table_idx');
-----
-db error: ERROR: REINDEX is only supported for view-backed inverted indexes
+statement ok
+INSERT INTO reindex_base_t VALUES (1, 'pudge');
 
+statement ok
+REINDEX INDEX reindex_table_idx;
+
+query
+SELECT id FROM reindex_table_idx WHERE body @@ ts_phrase('pudge');
+----
+id
+1
 
 # No name suffix is reserved: rebuilds happen inside the index's own storage.
 statement ok
@@ -427,8 +451,12 @@ COPY (SELECT 5 AS id, 'pudge buys blink' AS body
       UNION ALL SELECT 103, 'pudge overflows again')
 TO '${__TEST_DIR__}/reindex_part_c.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -459,8 +487,12 @@ COPY (SELECT 8 AS id, 'vedernikoff confirms the rebuild' AS body
       UNION ALL SELECT 105, 'anchin overflows quietly')
 TO '${__TEST_DIR__}/reindex_part_b.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	2
@@ -486,8 +518,12 @@ COPY (SELECT 106 AS id, 'pudge stays outside' AS body
       UNION ALL SELECT 107, 'vedernikoff stays outside')
 TO '${__TEST_DIR__}/reindex_part_d.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -495,8 +531,12 @@ delta	1	0	0	0
 system ok
 rm $__TEST_DIR__/reindex_part_d.parquet
 
+statement ok
+REINDEX INDEX reindex_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	0	1	0
@@ -535,8 +575,12 @@ COPY (SELECT 2 AS id, 'pudge stays in' AS body
       UNION ALL SELECT 200, 'pudge leaks without the fix')
 TO '${__TEST_DIR__}/reindex_fold_b.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_fold_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_fold_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_fold_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -559,8 +603,12 @@ COPY (SELECT 20 AS id, 'pudge comments code' AS body
       UNION ALL SELECT 21, 'vedernikoff keeps notes')
 TO '${__TEST_DIR__}/reindex_single.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 rebuild	0	1	0	1
@@ -613,8 +661,12 @@ statement count 1
 COPY (SELECT 5 AS id, 'io survives the sweep' AS body)
 TO '${__TEST_DIR__}/reindex_cov/f3.parquet' (FORMAT PARQUET);
 
+statement ok
+REINDEX INDEX reindex_cov_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_cov_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_cov_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	2	0
@@ -625,8 +677,12 @@ SELECT id, body FROM reindex_cov_idx ORDER BY id;
 id	body
 5	io survives the sweep
 
+statement ok
+REINDEX INDEX reindex_cov_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reindex_cov_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_cov_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date

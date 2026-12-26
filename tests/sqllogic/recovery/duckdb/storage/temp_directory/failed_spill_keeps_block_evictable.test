@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -19,7 +18,8 @@ SET max_temp_directory_size='0B';
 
 loop i 0 40
 
-statement error failed to offload
+# serened keeps the rows of a table in its files, so lowering memory_limit needs no room in the temp directory
+statement ok
 SET memory_limit='4MB';
 
 endloop

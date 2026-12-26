@@ -1,71 +1,54 @@
-#include "iresearch/function/scalar/crypto_hash.hpp"
-#include "iresearch/main/client_context.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/internal/endian.h>
+
+#include "iresearch/function/scalar/crypto_hash.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
 
 namespace duckdb {
-
 namespace {
 
-struct MD5Number128Operator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &, idx_t, crypto_hash_scalar::NumberData &data) {
-		data_t digest[16];
-		uhugeint_t result;
-		D_ASSERT(CryptoHash::GetDigestSize(CryptoHashFunction::MD5) == sizeof(digest));
-		D_ASSERT(sizeof(result) == sizeof(digest));
-		data.hash_state.Hash(const_data_ptr_cast(input.GetData()), input.GetSize(), digest);
-		memcpy(&result, digest, sizeof(result));
-		return BSwapIfBE(result);
-	}
-};
-
-void MD5Function(DataChunk &args, ExpressionState &state, Vector &result) {
-	const auto &input = args.data[0];
-	auto &local_state = crypto_hash_scalar::GetLocalState(state);
-	auto &heap = StringVector::GetStringHeap(result);
-	crypto_hash_scalar::StringData data(*local_state.hash_state, heap);
-
-	UnaryExecutor::GenericExecute<string_t, string_t, crypto_hash_scalar::StringOperator<CryptoHashFunction::MD5>>(
-	    input, result, data);
+void MD5NumberFunction(DataChunk& args, ExpressionState& state,
+                       Vector& result) {
+  crypto_hash_scalar::Execute<irs::Md5, uhugeint_t>(
+    args, state, result,
+    [](Vector&, const irs::Digest<irs::Md5::kDigestSize>& digest) {
+      uhugeint_t number;
+      static_assert(sizeof(digest) == sizeof(number));
+      memcpy(&number, digest.data(), sizeof(number));
+      return absl::little_endian::ToHost(number);
+    });
 }
 
-void MD5NumberFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	const auto &input = args.data[0];
-	auto &local_state = crypto_hash_scalar::GetLocalState(state);
-	crypto_hash_scalar::NumberData data(*local_state.hash_state);
-
-	UnaryExecutor::GenericExecute<string_t, uhugeint_t, MD5Number128Operator>(input, result, data);
-}
-
-} // namespace
+}  // namespace
 
 ScalarFunctionSet MD5Fun::GetFunctions() {
-	ScalarFunctionSet set("md5");
-	ScalarFunction string_fun({}, LogicalType::VARCHAR, MD5Function, nullptr, nullptr,
-	                          crypto_hash_scalar::InitLocalState<CryptoHashFunction::MD5>);
-	string_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-	set.AddFunction(string_fun);
-	ScalarFunction blob_fun({}, LogicalType::VARCHAR, MD5Function, nullptr, nullptr,
-	                        crypto_hash_scalar::InitLocalState<CryptoHashFunction::MD5>);
-	blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-	set.AddFunction(blob_fun);
-	return set;
+  return crypto_hash_scalar::HashFunctions<irs::Md5>(
+    "md5", "string", LogicalType::VARCHAR,
+    crypto_hash_scalar::HexFunction<irs::Md5>);
 }
 
 ScalarFunctionSet MD5NumberFun::GetFunctions() {
-	ScalarFunctionSet set("md5_number");
-	ScalarFunction string_fun({}, LogicalType::UHUGEINT, MD5NumberFunction, nullptr, nullptr,
-	                          crypto_hash_scalar::InitLocalState<CryptoHashFunction::MD5>);
-	string_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-	set.AddFunction(string_fun);
-	ScalarFunction blob_fun({}, LogicalType::UHUGEINT, MD5NumberFunction, nullptr, nullptr,
-	                        crypto_hash_scalar::InitLocalState<CryptoHashFunction::MD5>);
-	blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-	set.AddFunction(blob_fun);
-	return set;
+  return crypto_hash_scalar::HashFunctions<irs::Md5>(
+    "md5_number", "string", LogicalType::UHUGEINT, MD5NumberFunction);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

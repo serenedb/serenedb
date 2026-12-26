@@ -40,6 +40,7 @@ class Walk : public Root {
   explicit Walk(Table table, ColumnArgsFetcher& fetcher, Args&&... args)
     : _fetcher{fetcher}, _node{std::forward<Args>(args)...}, _admit{table} {
     _score = _node.PrepareScore();
+    lead::DeferScoreArgs(_node);
   }
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
@@ -58,6 +59,7 @@ class Walk : public Root {
     }
 
     if (batch != 0) {
+      lead::GatherScoreArgs(_node);
       FetchAndScore(_fetcher, _score, docs, scores, batch);
       _admit.AddDocs(collector, docs, batch, scores);
     }
@@ -68,6 +70,7 @@ class Walk : public Root {
   IRS_NO_INLINE void AddBlock(const doc_id_t* IRS_RESTRICT docs,
                               score_t* IRS_RESTRICT scores,
                               LoserScoreCollector& collector) {
+    lead::GatherScoreArgs(_node);
     FetchAndScoreBlock(_fetcher, _score, docs, scores);
     _admit.AddDocs(collector, docs, kScoreBlock, scores);
   }

@@ -34,14 +34,15 @@
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <thread>
 #include <vector>
 
 namespace irs {
 namespace {
 
-duckdb::unordered_map<std::string, std::string> MissingInfo() {
+irs::containers::NodeHashMap<std::string, std::string> MissingInfo() {
   return {{"errno", absl::StrCat(ENOENT)}};
 }
 
@@ -94,11 +95,10 @@ class ObjectHandle final : public duckdb::FileHandle {
 
 }  // namespace
 
-SimulatedObjectStore& SimulatedObjectStore::Register(
-  duckdb::DatabaseInstance& db) {
-  auto store = duckdb::make_uniq<SimulatedObjectStore>();
+SimulatedObjectStore& SimulatedObjectStore::Register() {
+  auto store = std::make_unique<SimulatedObjectStore>();
   auto& result = *store;
-  db.GetFileSystem().RegisterSubSystem(std::move(store));
+  irs::Runtime::Get().Files().RegisterSubSystem(std::move(store));
   return result;
 }
 
@@ -170,11 +170,11 @@ std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
 }
 
 std::string SimulatedObjectStore::GetVersionTag(duckdb::FileHandle& handle) {
-  const auto version = handle.Cast<ObjectHandle>().version;
+  const auto version = irs::utils::downCast<ObjectHandle>(handle).version;
   return version == 0 ? std::string{} : absl::StrCat(version);
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
+std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto& path = file.path;
@@ -184,17 +184,16 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
         "objects under %s are written or read, not both", kPrefix);
     }
     auto handle =
-      duckdb::make_uniq<ObjectHandle>(*this, path, flags, nullptr, 0, false);
+      std::make_unique<ObjectHandle>(*this, path, flags, nullptr, 0, false);
     handle->writing = true;
     return handle;
   }
   bool download = false;
-  std::string etag;
-  duckdb::idx_t known_size = 0;
   if (file.extended_info) {
     file.extended_info->TryGetOption("force_full_download", download);
-    if (file.extended_info->TryGetOption("etag", etag) &&
-        file.extended_info->TryGetOption("file_size", known_size)) {
+    if (file.extended_info->etag && file.extended_info->file_size.IsValid()) {
+      const auto& etag = *file.extended_info->etag;
+      const auto known_size = file.extended_info->file_size.GetIndex();
       uint64_t version = 0;
       const auto [end, ec] =
         fast_float::from_chars(etag.data(), etag.data() + etag.size(), version);
@@ -202,8 +201,8 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
         throw duckdb::IOException("\"%s\" is not a version of \"%s\"", etag,
                                   path);
       }
-      auto handle = duckdb::make_uniq<ObjectHandle>(*this, path, flags, nullptr,
-                                                    known_size, false);
+      auto handle = std::make_unique<ObjectHandle>(*this, path, flags, nullptr,
+                                                   known_size, false);
       handle->version = version;
       return handle;
     }
@@ -217,8 +216,8 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
     _bytes_read.fetch_add(object->bytes.size(), std::memory_order_relaxed);
     const auto size = object->bytes.size();
     const auto version = object->version;
-    auto handle = duckdb::make_uniq<ObjectHandle>(
-      *this, path, flags, std::move(object), size, true);
+    auto handle = std::make_unique<ObjectHandle>(*this, path, flags,
+                                                 std::move(object), size, true);
     handle->version = version;
     return handle;
   }
@@ -235,15 +234,15 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   }
   const auto size = object->bytes.size();
   const auto version = object->version;
-  auto handle = duckdb::make_uniq<ObjectHandle>(*this, path, flags,
-                                                std::move(object), size, false);
+  auto handle = std::make_unique<ObjectHandle>(*this, path, flags,
+                                               std::move(object), size, false);
   handle->version = version;
   return handle;
 }
 
 void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
                                 int64_t nr_bytes, duckdb::idx_t location) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   if (handle.writing) {
     throw duckdb::NotImplementedException("\"%s\" is open for writing",
                                           handle.path);
@@ -264,7 +263,7 @@ void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
 
 int64_t SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
                                    int64_t nr_bytes) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   const auto size = handle.writing ? 0 : handle.size;
   const auto bytes = handle.position >= size
                        ? 0
@@ -280,7 +279,7 @@ int64_t SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
 
 void SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
                                  int64_t nr_bytes, duckdb::idx_t location) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   if (!handle.writing || location != handle.pending.size()) {
     throw duckdb::NotImplementedException(
       "objects under %s are written once from start to end; \"%s\" has %llu "
@@ -293,30 +292,30 @@ void SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
 
 int64_t SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
                                     int64_t nr_bytes) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   Write(handle_p, buffer, nr_bytes, handle.pending.size());
   return nr_bytes;
 }
 
 int64_t SimulatedObjectStore::GetFileSize(duckdb::FileHandle& handle_p) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   return duckdb::NumericCast<int64_t>(handle.writing ? handle.pending.size()
                                                      : handle.size);
 }
 
 duckdb::timestamp_t SimulatedObjectStore::GetLastModifiedTime(
   duckdb::FileHandle& handle_p) {
-  auto& handle = handle_p.Cast<ObjectHandle>();
+  auto& handle = irs::utils::downCast<ObjectHandle>(handle_p);
   return handle.object ? handle.object->written
                        : duckdb::Timestamp::GetCurrentTimestamp();
 }
 
 void SimulatedObjectStore::FileSync(duckdb::FileHandle& handle) {
-  handle.Cast<ObjectHandle>().Close();
+  irs::utils::downCast<ObjectHandle>(handle).Close();
 }
 
 void SimulatedObjectStore::AbortFileWrite(duckdb::FileHandle& handle) {
-  auto& object = handle.Cast<ObjectHandle>();
+  auto& object = irs::utils::downCast<ObjectHandle>(handle);
   object.writing = false;
   object.pending.clear();
 }
@@ -372,7 +371,7 @@ void SimulatedObjectStore::RemoveDirectory(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Request(_list);
   const auto prefix = DirectoryPrefix(directory);
-  duckdb::vector<std::string> names;
+  std::vector<std::string> names;
   {
     absl::ReaderMutexLock lock{&_mutex};
     for (const auto& [name, object] : _objects) {
@@ -410,26 +409,24 @@ bool SimulatedObjectStore::ListFilesExtended(
   }
   for (const auto& [name, object] : listed) {
     duckdb::OpenFileInfo file{name};
-    file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
-    auto& info = file.extended_info->options;
-    info.emplace("file_size", duckdb::Value::UBIGINT(object->bytes.size()));
-    info.emplace("etag", duckdb::Value{absl::StrCat(object->version)});
-    info.emplace("last_modified", duckdb::Value::TIMESTAMP(object->written));
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
+    auto& info = *file.extended_info;
+    info.file_size = object->bytes.size();
+    info.etag = absl::StrCat(object->version);
+    info.last_modified = object->written;
     callback(file);
   }
   for (const auto& name : directories) {
     duckdb::OpenFileInfo file{name};
-    file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
-    file.extended_info->options.emplace("type", duckdb::Value{"directory"});
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
+    file.extended_info->directory = true;
     callback(file);
   }
   return !listed.empty() || !directories.empty();
 }
 
 void SimulatedObjectStore::RemoveFiles(
-  const duckdb::vector<std::string>& filenames,
+  const std::vector<std::string>& filenames,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);
@@ -494,11 +491,11 @@ bool SimulatedObjectStore::TryRemoveFile(
 
 void SimulatedObjectStore::Seek(duckdb::FileHandle& handle,
                                 duckdb::idx_t location) {
-  handle.Cast<ObjectHandle>().position = location;
+  irs::utils::downCast<ObjectHandle>(handle).position = location;
 }
 
 duckdb::idx_t SimulatedObjectStore::SeekPosition(duckdb::FileHandle& handle) {
-  return handle.Cast<ObjectHandle>().position;
+  return irs::utils::downCast<ObjectHandle>(handle).position;
 }
 
 bool SimulatedObjectStore::CanHandleFile(const std::string& fpath) {

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression/collate_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,40 +17,37 @@ namespace duckdb {
 
 //! CollateExpression represents a COLLATE statement
 class CollateExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::COLLATE;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::COLLATE;
 
-public:
-	CollateExpression(string collation, unique_ptr<ParsedExpression> child);
+ public:
+  CollateExpression(std::string collation,
+                    std::unique_ptr<ParsedExpression> child);
 
-public:
-	const ParsedExpression &Child() const {
-		return *child;
-	}
-	unique_ptr<ParsedExpression> &ChildMutable() {
-		return child;
-	}
-	const string &Collation() const {
-		return collation;
-	}
+ public:
+  const ParsedExpression& Child() const { return *child; }
+  std::unique_ptr<ParsedExpression>& ChildMutable() { return child; }
+  const std::string& Collation() const { return collation; }
 
-	string ToString() const override;
+  std::string ToString() const override;
 
-	bool Equals(const ParsedExpression &other) const override;
-	hash_t NodeHash() const override;
+  bool Equals(const ParsedExpression& other) const override;
+  hash_t NodeHash() const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+  std::unique_ptr<ParsedExpression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 
-private:
-	//! The child of the cast expression
-	unique_ptr<ParsedExpression> child;
-	//! The collation clause
-	string collation;
+ private:
+  //! The child of the cast expression
+  std::unique_ptr<ParsedExpression> child;
+  //! The collation clause
+  std::string collation;
 
-private:
-	CollateExpression();
+ private:
+  CollateExpression();
 };
-} // namespace duckdb
+
+}  // namespace duckdb

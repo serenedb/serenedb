@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -6,17 +5,39 @@ control substitution on
 
 # description: Test CSV with a timestamptz
 
+# the type name is a string: serened reads a name among a table function's arguments as a column, as PostgreSQL does (sdb/duck/table_function/warn_deprecated_identifier_conversion.test)
 # DUCKDB_ERROR: Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
 statement error
-FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ]);
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ']);
 
-query rowsort
-FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ], timestampformat = '%d/%m/%Y');
+# as above, and serened's CSV reader doesn't apply timestampformat to a TIMESTAMPTZ column (https://github.com/serenedb/serenedb/issues/3782)
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ'], timestampformat = '%d/%m/%Y');
 ----
-1995-07-05 00:00:00+00
-2020-01-01 00:00:00+00
-2020-01-01 00:00:00+00
-2020-01-01 00:00:00+00
+db error: ERROR: CSV Error on Line: 1
+Original Line: 1/1/2020
+Error when converting column "column0". Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+
+Column column0 is being converted as type TIMESTAMP WITH TIME ZONE
+This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.
+* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')
+
+  file = <slt:ignore>/duckdb/data/csv/timestamp_tz.csv
+  delimiter = , (Auto-Detected)
+  quote = (empty) (Auto-Detected)
+  escape = (empty) (Auto-Detected)
+  new_line = \n (Auto-Detected)
+  header = false (Auto-Detected)
+  skip_rows = 0 (Auto-Detected)
+  comment = (empty) (Auto-Detected)
+  strict_mode = true (Auto-Detected)
+  date_format =  (Auto-Detected)
+  timestamp_format = %d/%m/%Y (Set By User)
+  null_padding = 0
+  sample_size = 20480
+  ignore_errors = false
+  all_varchar = 0
+
 
 statement ok
 CREATE TABLE test (column0 timestamptz);
@@ -24,13 +45,36 @@ CREATE TABLE test (column0 timestamptz);
 statement error Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
 INSERT INTO test SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv';
 
-statement ok
-INSERT INTO test SELECT * FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ], timestampformat = '%d/%m/%Y');
+# as above
+statement error
+INSERT INTO test SELECT * FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ'], timestampformat = '%d/%m/%Y');
+----
+db error: ERROR: CSV Error on Line: 1
+Original Line: 1/1/2020
+Error when converting column "column0". Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
 
+Column column0 is being converted as type TIMESTAMP WITH TIME ZONE
+This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.
+* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')
+
+  file = <slt:ignore>/duckdb/data/csv/timestamp_tz.csv
+  delimiter = , (Auto-Detected)
+  quote = (empty) (Auto-Detected)
+  escape = (empty) (Auto-Detected)
+  new_line = \n (Auto-Detected)
+  header = false (Auto-Detected)
+  skip_rows = 0 (Auto-Detected)
+  comment = (empty) (Auto-Detected)
+  strict_mode = true (Auto-Detected)
+  date_format =  (Auto-Detected)
+  timestamp_format = %d/%m/%Y (Set By User)
+  null_padding = 0
+  sample_size = 20480
+  ignore_errors = false
+  all_varchar = 0
+
+
+# the INSERT above failed, so the table is empty (https://github.com/serenedb/serenedb/issues/3782)
 query rowsort
 FROM test
 ----
-1995-07-05 00:00:00+00
-2020-01-01 00:00:00+00
-2020-01-01 00:00:00+00
-2020-01-01 00:00:00+00

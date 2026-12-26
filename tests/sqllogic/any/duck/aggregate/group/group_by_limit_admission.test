@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely
+# description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely, also once a thread's table finds its keys mostly unique and stops looking them up
 
 skipif postgres
 statement ok
@@ -103,3 +103,23 @@ query
 SELECT count(*) FROM (SELECT x, s FROM narrow GROUP BY x, s LIMIT 5)
 ----
 5
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE capped AS SELECT (i - CASE WHEN i >= 2048 AND i % 50 = 7 THEN 5 ELSE 0 END) * 1000003 AS id, CASE WHEN i < 121860 THEN 1000000000000 ELSE 0 END AS cap FROM range(122880) r(i)
+
+statement ok
+SET threads = 8
+
+query
+SELECT id, count(*) FROM capped WHERE id < cap GROUP BY id ORDER BY id DESC LIMIT 7
+----
+121859365577	1
+121858365574	1
+121856365568	1
+121855365565	1
+121854365562	1
+121853365559	1
+121852365556	2

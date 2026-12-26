@@ -1,0 +1,59 @@
+show-column-names false
+
+# description: SQL export preserves bound alias names and argument evaluation
+
+statement ok
+CREATE TABLE names("MiXeD" INTEGER, other INTEGER);
+
+statement ok
+INSERT INTO names VALUES (1,2),(NULL,3),(1,2);
+
+query rowsort
+SELECT alias(mixed), alias(other) AS "explicit name" FROM names
+----
+MiXeD	explicit name
+MiXeD	explicit name
+MiXeD	explicit name
+
+query rowsort
+SELECT alias(renamed) FROM (SELECT "MiXeD" AS renamed FROM names)
+----
+renamed
+renamed
+renamed
+
+query
+SELECT alias(sum("MiXeD")) AS "total" FROM names
+----
+total
+
+query rowsort
+SELECT alias("MiXeD") FROM names WHERE alias("MiXeD") = 'MiXeD'
+----
+MiXeD
+MiXeD
+MiXeD
+
+statement error alias argument
+SELECT alias(error('alias argument'))
+
+query rowsort
+SELECT alias(i) AS renamed FROM (VALUES (1),(2),(NULL)) t(i);
+----
+renamed
+renamed
+renamed
+
+query rowsort
+SELECT alias(i+1) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+(i + 1)
+(i + 1)
+(i + 1)
+
+query rowsort
+SELECT upper(alias(i)) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+I
+I
+I

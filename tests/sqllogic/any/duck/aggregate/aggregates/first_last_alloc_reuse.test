@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: first/last/any_value string state must size its allocation without truncating
@@ -49,10 +48,11 @@ abc	de	abc
 
 # BLOB and NULL handling are unchanged
 
+# serened casts a BLOB to text in hex, as PostgreSQL does: the BLOB itself prints alike on every engine
 query
-SELECT last(b)::VARCHAR FROM (VALUES (from_hex('AABB')::BLOB)) t(b);
+SELECT last(b) FROM (VALUES (from_hex('AABB')::BLOB)) t(b);
 ----
-\\xAA\\xBB
+\\xaabb
 
 query
 SELECT first(s), last(s), any_value(s) FROM (VALUES (NULL), ('a')) t(s);

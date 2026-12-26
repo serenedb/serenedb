@@ -1,0 +1,86 @@
+control substitution on
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.dec_widths (id UInt32, d4 Decimal(4, 2), d9 Decimal(9, 2), d18 Decimal(18, 4), d38 Decimal(38, 10), n18 Nullable(Decimal(18, 4)), n38 Nullable(Decimal(38, 0)), a9 Array(Decimal(9, 2)), t Tuple(x Decimal(18, 2), y Nullable(Decimal(9, 1)))) ENGINE = MergeTree ORDER BY id');
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'INSERT INTO default.dec_widths VALUES (1, 99.99, 9999999.99, 99999999999999.9999, 9999999999999999999999999999.9999999999, NULL, 99999999999999999999999999999999999999, [1.5, -2.25], (1.25, NULL)), (2, -99.99, -9999999.99, -99999999999999.9999, -9999999999999999999999999999.9999999999, -0.0001, -99999999999999999999999999999999999999, [], (-3.5, -0.5)), (3, 0, 0.01, 0.0001, 0.0000000001, 12345.6789, NULL, [0], (0, 7.5))');
+----
+n
+1
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chdec (TYPE clickhouse);
+
+query
+SELECT typeof(d4) AS d4, typeof(d9) AS d9, typeof(d18) AS d18, typeof(d38) AS d38, typeof(n18) AS n18, typeof(n38) AS n38, typeof(a9) AS a9, typeof(t) AS t FROM chdec.default.dec_widths LIMIT 1;
+----
+d4	d9	d18	d38	n18	n38	a9	t
+DECIMAL(4,2)	DECIMAL(9,2)	DECIMAL(18,4)	DECIMAL(38,10)	DECIMAL(18,4)	DECIMAL(38,0)	DECIMAL(9,2)[]	STRUCT(x DECIMAL(18,2), y DECIMAL(9,1))
+
+query
+SELECT id, d4, d9, d18, d38, n18, n38, a9::VARCHAR AS a9, t::VARCHAR AS t FROM chdec.default.dec_widths ORDER BY id;
+----
+id	d4	d9	d18	d38	n18	n38	a9	t
+1	99.99	9999999.99	99999999999999.9999	9999999999999999999999999999.9999999999	NULL	99999999999999999999999999999999999999	[1.50, -2.25]	{'x': 1.25, 'y': NULL}
+2	-99.99	-9999999.99	-99999999999999.9999	-9999999999999999999999999999.9999999999	-0.0001	-99999999999999999999999999999999999999	[]	{'x': -3.50, 'y': -0.5}
+3	0.00	0.01	0.0001	0.0000000001	12345.6789	NULL	[0.00]	{'x': 0.00, 'y': 7.5}
+
+query
+SELECT id, d4, d9, d18, d38, n18, n38 FROM clickhouse_scan('host=${CHHOST} port=${CHPORT}', 'default', 'dec_widths') ORDER BY id;
+----
+id	d4	d9	d18	d38	n18	n38
+1	99.99	9999999.99	99999999999999.9999	9999999999999999999999999999.9999999999	NULL	99999999999999999999999999999999999999
+2	-99.99	-9999999.99	-99999999999999.9999	-9999999999999999999999999999.9999999999	-0.0001	-99999999999999999999999999999999999999
+3	0.00	0.01	0.0001	0.0000000001	12345.6789	NULL
+
+query
+SELECT id, d4, d38, n18 FROM clickhouse_query('host=${CHHOST} port=${CHPORT}', 'SELECT id, d4, d38, n18 FROM default.dec_widths WHERE id > 1') ORDER BY id;
+----
+id	d4	d38	n18
+2	-99.99	-9999999999999999999999999999.9999999999	-0.0001
+3	0.00	0.0000000001	12345.6789
+
+statement ok
+SET ch_experimental_filter_pushdown = true;
+
+query
+SELECT id, d9, n18 FROM chdec.default.dec_widths WHERE d18 < 0 OR n18 > 1 ORDER BY id;
+----
+id	d9	n18
+2	-9999999.99	-0.0001
+3	0.01	12345.6789
+
+query
+SELECT id FROM chdec.default.dec_widths WHERE d4 = 99.99 AND d38 > 0;
+----
+id
+1
+
+statement ok
+RESET ch_experimental_filter_pushdown;
+
+query
+SELECT id, d38 FROM chdec.default.dec_widths ORDER BY d38 LIMIT 2;
+----
+id	d38
+2	-9999999999999999999999999999.9999999999
+3	0.0000000001
+
+query
+SELECT sum(d4) AS d4, sum(d9) AS d9, sum(d18) AS d18, sum(d38) AS d38, sum(n18) AS n18, count(n38) AS n38 FROM chdec.default.dec_widths;
+----
+d4	d9	d18	d38	n18	n38
+0.00	0.01	0.0001	0.0000000001	12345.6788	2
+
+statement ok
+DETACH chdec;
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.dec_widths');
+----
+n
+1

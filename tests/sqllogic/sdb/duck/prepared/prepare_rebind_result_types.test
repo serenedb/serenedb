@@ -27,6 +27,14 @@ SET integer_division = true
 statement ok
 PREPARE half_hour AS SELECT date_part($1, ts) / 2 AS h, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
 
+# serened's date_part returns a DOUBLE, as PostgreSQL's does, so half of 23 is 11.5, which DuckDB's own test expects too
+query rowsort
+EXECUTE half_hour('hour')
+----
+11.5	t
+6.0	t
+NULL	t
+
 statement ok
 RESET integer_division
 

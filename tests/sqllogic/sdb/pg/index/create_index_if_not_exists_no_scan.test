@@ -189,6 +189,8 @@ cinx_t_art	i
 cinx_t_inv	i
 cinx_t_part	i
 cinx_t_u	i
+cinx_tmp	r
+cinx_tmp_art	i
 cinx_tv	v
 cinx_tv_inv	i
 cinx_v	v

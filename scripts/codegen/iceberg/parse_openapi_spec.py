@@ -434,4 +434,3 @@ class ResponseObjectsGenerator:
     def parse_all_schemas(self):
         for name in self.schemas:
             self.parse_schema(name)
-

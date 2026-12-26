@@ -5,6 +5,21 @@ control substitution on
 
 # description: Read the Feature-level "id" and "bbox" pseudo-columns alongside conflicting properties
 
+# Properties that collide are deduplicated with a suffix, and because the suffixed name can itself collide, the
+# deduplication is applied repeatedly until the name is unique
+# serened gives the second id property the next free suffix, id_2, as DuckDB's own test expects
+query rowsort
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns_nasty.geojsonl'));
+----
+bbox	DOUBLE[]
+geometry	GEOMETRY
+geometry_1	VARCHAR
+id	VARCHAR
+id_1	VARCHAR
+id_2	VARCHAR
+name	VARCHAR
+
 # Every column still reads from the right place despite the renaming
 query
 SELECT ST_AsText(geometry), id, id_2, id_1, name, geometry_1

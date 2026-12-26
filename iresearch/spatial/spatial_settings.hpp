@@ -1,18 +1,37 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/typedefs.hpp"
+#include <memory>
+
+#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/spatial/geometry/sgl.hpp"
 
 namespace duckdb {
 
-class ExtensionLoader;
-class ClientContext;
+struct AxisOrder final : FunctionData {
+  explicit AxisOrder(bool always_xy) : always_xy(always_xy) {}
 
-struct SpatialSettings {
+  static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
+  static const AxisOrder& Get(const ExpressionState& state);
 
-	static bool AlwaysXY(ClientContext &context, bool &is_set);
+  std::unique_ptr<FunctionData> Copy() const final;
+  bool Equals(const FunctionData& other) const final;
 
-	static void Register(ExtensionLoader &loader);
+  sgl::vertex_xy ToLatLon(const sgl::vertex_xy& vertex) const {
+    return always_xy ? sgl::vertex_xy{vertex.y, vertex.x} : vertex;
+  }
+
+  const bool always_xy;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

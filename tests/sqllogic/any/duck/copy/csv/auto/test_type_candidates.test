@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -33,10 +32,11 @@ SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidate
 ----
 1	1.1	bla
 
+# the type's name matches in either case: serened's message writes it in lower case
 statement error
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['MAP']);
 ----
-<REGEX>:.*Type \"MAP\" requires type parameters.*
+<REGEX>:.*Type \"[Mm][Aa][Pp]\" requires type parameters.*
 
 
 query
@@ -107,7 +107,7 @@ SMALLINT	FLOAT	VARCHAR
 statement error Auto Type Candidate of type USMALLINT is not accepted as a valid input
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['USMALLINT', 'VARCHAR']);
 
-statement error Type with name bla does not exist!
+statement error (Type with name bla does not exist!|type "bla" does not exist)
 SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['bla', 'VARCHAR'])
 
 statement error auto_type_candidates requires at least one type

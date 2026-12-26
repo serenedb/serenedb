@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+CREATE TABLE bm25_docs (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+INSERT INTO bm25_docs VALUES (1, 'alien'), (2, 'a crew finds a deadly alien lifeform aboard a spacecraft');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bm25_dict AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE INDEX bm25_docs_idx ON bm25_docs USING inverted (id, body bm25_dict);
+
+
+foreach k1 -1 'NaN'::DOUBLE 'Infinity'::DOUBLE 1e39::DOUBLE
+
+statement error
+SELECT id FROM bm25_docs_idx WHERE body @@ 'alien' ORDER BY BM25(bm25_docs_idx.tableoid, ${k1}, 0.75), id;
+----
+db error: ERROR: bm25 k1 must be a non-negative finite value, got <slt:ignore>
+
+
+endloop
+
+foreach b -0.1 1.5 2 'NaN'::DOUBLE
+
+statement error
+SELECT id FROM bm25_docs_idx WHERE body @@ 'alien' ORDER BY BM25(bm25_docs_idx.tableoid, 1.2, ${b}), id;
+----
+db error: ERROR: bm25 b must be in [0, 1], got <slt:ignore>
+
+
+endloop
+
+statement error
+CREATE TABLE bm25_bad (id INTEGER PRIMARY KEY, body VARCHAR) WITH (optimize_top_k = 'bm25(1.2, 2)');
+----
+db error: ERROR: bm25 b must be in [0, 1], got 2
+
+
+query
+SELECT count(*) AS finite FROM (
+  SELECT BM25(bm25_docs_idx.tableoid, 0, 1) AS s FROM bm25_docs_idx WHERE body @@ 'alien'
+) t WHERE isfinite(s) AND s >= 0;
+----
+finite
+2
+
+query
+SELECT count(*) AS finite FROM (
+  SELECT BM25(bm25_docs_idx.tableoid, 1.2, 0) AS s FROM bm25_docs_idx WHERE body @@ 'alien'
+) t WHERE isfinite(s) AND s >= 0;
+----
+finite
+2

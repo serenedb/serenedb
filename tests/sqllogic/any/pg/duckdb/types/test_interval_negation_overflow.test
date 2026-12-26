@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Test for signed integer overflow via negation of INT64_MIN interval microseconds
 
 # Issue #25084: Signed Integer Overflow via Negation of INT64_MIN Interval Microseconds
@@ -6,17 +5,19 @@ mode skip https://github.com/serenedb/serenedb/issues/3048
 # causing signed integer overflow (undefined behavior).
 
 # TIME - INTERVAL with INT64_MIN microseconds should throw an error, not overflow
+# serened words this error as DuckDB does
 statement error
 SELECT TIME '12:00:00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds';
 ----
-db error: ERROR: invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds"
+<REGEX>:.*(invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds"|Interval micros value out of range).*
 
 
 # TIMETZ - INTERVAL with INT64_MIN microseconds should throw an error, not overflow
+# as above
 statement error
 SELECT TIMETZ '12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds';
 ----
-db error: ERROR: invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds"
+<REGEX>:.*(invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds"|Interval micros value out of range).*
 
 
 # Interval::Invert with INT64_MIN micros should also throw

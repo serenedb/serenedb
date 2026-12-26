@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 # description: Test ART REAL key type for a primary key
 
 statement ok
@@ -56,4 +55,4 @@ statement error
 UPDATE numbers SET i=NULL;
 ----
 db error: ERROR: null value in column "i" of relation "numbers" violates not-null constraint
-DETAIL: Failing row contains (null, 4).
+DETAIL: Failing row contains (null, <slt:ignore>).

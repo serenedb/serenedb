@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test interactions of postgres_execute and transactions
@@ -18,7 +15,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s.postgres_execute_attempt(i INTEGER);
+CREATE OR REPLACE TABLE s.public.postgres_execute_attempt(i INTEGER);
 
 statement ok
 BEGIN
@@ -26,6 +23,7 @@ BEGIN
 query
 CALL postgres_query('s', 'SELECT 42')
 ----
+?column?
 42
 
 statement ok
@@ -35,8 +33,9 @@ statement ok
 ROLLBACK
 
 query
-FROM s.postgres_execute_attempt
+FROM s.public.postgres_execute_attempt
 ----
+i
 
 statement ok
 BEGIN
@@ -44,6 +43,7 @@ BEGIN
 query
 CALL postgres_query('s', 'SELECT 42')
 ----
+?column?
 42
 
 statement ok
@@ -53,24 +53,30 @@ statement ok
 COMMIT
 
 query rowsort
-FROM s.postgres_execute_attempt
+FROM s.public.postgres_execute_attempt
 ----
+i
 42
 84
 
 statement ok
-CALL enable_logging('PostgresQueryLog');
+CALL enable_logging('PostgresQueryLog', storage='memory');
 
 statement ok
-DESCRIBE
+CALL sdb_clear_server_cache();
 
-mode skip
+# A listing asks the server more than once, all in one transaction.
+statement ok
+SELECT * FROM sdb_tables() WHERE database_name = 's'
+
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'
 ----
+count
 1
 
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query = 'COMMIT'
 ----
+count
 1

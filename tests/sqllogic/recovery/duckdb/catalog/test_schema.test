@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -77,13 +76,13 @@ statement ok
 COMMIT;
 
 # con2 queries the schema (should still work)
+# serened's transaction takes its snapshot at its first statement that reads a table, as in PostgreSQL, so con1's drop is visible
 connection con2
-query rowsort
+statement error
 SELECT * FROM test.hello
 ----
-2
-3
-4
+db error: ERROR: relation "test.hello" does not exist<slt:ignore>
+
 
 # now con2 finishes the transaction and tries again
 connection con2
@@ -94,13 +93,13 @@ connection con2
 statement error
 SELECT * FROM test.hello
 ----
-<slt:ignore>Table with name "test.hello" does not exist because schema "test" does not exist.<slt:ignore>
+db error: ERROR: relation "test.hello" does not exist<slt:ignore>
 
 
 statement error
 SELECT COUNT(*) FROM non_exist_schema.data
 ----
-<slt:ignore>Table with name "non_exist_schema.data" does not exist because schema "non_exist_schema" does not exist.<slt:ignore>
+db error: ERROR: relation "non_exist_schema.data" does not exist<slt:ignore>
 
 
 statement ok
@@ -109,7 +108,7 @@ SET catalog_error_max_schemas = 0;
 statement error
 SELECT COUNT(*) FROM nonexistent_schema.some_table
 ----
-<slt:ignore>Table with name "nonexistent_schema.some_table" does not exist because schema "nonexistent_schema" does not exist.<slt:ignore>
+db error: ERROR: relation "nonexistent_schema.some_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -121,16 +120,16 @@ CREATE TABLE test_catalog.public.existing_table(i INTEGER);
 statement error
 SELECT COUNT(*) FROM test_catalog.nonexistent_schema.some_table
 ----
-<slt:ignore>Table with name "nonexistent_schema.some_table" does not exist because schema "nonexistent_schema" does not exist.<slt:ignore>
+db error: ERROR: relation "test_catalog.nonexistent_schema.some_table" does not exist<slt:ignore>
 
 
-statement error Table with name nonexistent_table does not exist!
+statement error relation "test_catalog.public.nonexistent_table" does not exist
 SELECT COUNT(*) FROM test_catalog.public.nonexistent_table
 
 statement error
 SELECT * FROM test_catalog.missing_schema.missing_table
 ----
-<slt:ignore>Table with name "missing_schema.missing_table" does not exist because schema "missing_schema" does not exist.<slt:ignore>
+db error: ERROR: relation "test_catalog.missing_schema.missing_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -139,7 +138,7 @@ CREATE DATABASE another_catalog;
 statement error
 SELECT COUNT(*) FROM another_catalog.invalid_schema.table_name
 ----
-<slt:ignore>Table with name "invalid_schema.table_name" does not exist because schema "invalid_schema" does not exist.<slt:ignore>
+db error: ERROR: relation "another_catalog.invalid_schema.table_name" does not exist<slt:ignore>
 
 
 statement ok

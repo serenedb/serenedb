@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -28,7 +27,7 @@ NULL
 query
 SELECT CASE WHEN false THEN json_remove('{}', (1 // 0)::VARCHAR) ELSE '{}'::JSON END
 ----
-()
+{}
 
 statement error Division by zero
 SELECT json_set('{}', (1 // 0)::VARCHAR, '1')

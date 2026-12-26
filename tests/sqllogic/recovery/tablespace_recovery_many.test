@@ -2,7 +2,9 @@ control substitution on
 
 # Several tablespaces through crashes: names, owners, grants, locations and
 # the objects placed in each come back, a dropped tablespace stays dropped,
-# and a crash before a drop commits keeps the tablespace whole.
+# the files of its dropped objects go away after a crash even when a
+# transaction still saw those objects and the WAL was compacted since, and a
+# crash before a drop commits keeps the tablespace whole.
 
 statement ok
 CREATE TABLESPACE fast LOCATION '${__TEST_DIR__}/many/fast';
@@ -141,6 +143,17 @@ SELECT id FROM hot WHERE body = 'hot fox after the crash';
 id
 100
 
+connection holder
+statement ok
+BEGIN;
+
+connection holder
+query
+SELECT count(*) AS cold_rows FROM cold;
+----
+cold_rows
+30
+
 connection after_crash
 statement ok
 DROP DATABASE placed;
@@ -156,6 +169,10 @@ DROP TABLE cold;
 connection after_crash
 statement ok
 DROP TABLESPACE archive;
+
+connection after_crash
+statement ok
+CHECKPOINT;
 
 connection after_crash
 statement ok

@@ -25,7 +25,9 @@
 #include <cstdlib>
 #include <functional>
 #include <iresearch/utils/command.hpp>
+#include <iresearch/utils/remap_executable.hpp>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef __linux__
@@ -33,8 +35,8 @@
 #include <unistd.h>
 #endif
 
-#include "app/embedded.h"
-#include "bench_module.h"
+#include "app/embedded.hpp"
+#include "bench_module.hpp"
 #include "test_resources.hpp"
 
 namespace sdb::bench {
@@ -136,6 +138,7 @@ void ReenterWithoutAslr(int argc, char** argv) {
 
 int RunBenchMicro(int argc, char** argv) {
   ReenterWithoutAslr(argc, argv);
+  irs::RemapExecutable(true, std::thread::hardware_concurrency());
   auto& modules = GetModules();
   std::string_view self{argv[0]};
   self.remove_prefix(self.rfind('/') + 1);

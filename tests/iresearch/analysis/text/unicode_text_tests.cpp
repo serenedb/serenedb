@@ -30,7 +30,8 @@
 #include <iresearch/icu/text/text_locale.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
 #include <iresearch/icu/text/text_transform.hpp>
-#include <iresearch/icu/text/text_utf8.hpp>
+#include <iresearch/utils/utf8_character_utils.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -80,10 +81,10 @@ template<typename Map>
 std::string MapCodePoints(std::string_view text, Map map) {
   std::vector<uint32_t> chars;
   std::vector<uint32_t> mapped;
-  duckdb::text::DecodeUtf8(text, chars);
+  irs::utf8_utils::DecodeReplacing(text, chars);
   map(chars, mapped);
   std::string out;
-  duckdb::text::AppendUtf8(mapped.data(), mapped.size(), out);
+  irs::utf8_utils::FromUTF32(mapped, out);
   return out;
 }
 
@@ -148,7 +149,7 @@ bool Contains(const std::vector<PropertyRange>& ranges, uint32_t c) {
 
 std::string Utf8(uint32_t c) {
   std::string out;
-  duckdb::text::AppendUtf8(&c, 1, out);
+  irs::utf8_utils::FromUTF32({&c, 1}, out);
   return out;
 }
 
@@ -491,7 +492,7 @@ TEST(UnicodeNormalizerTest, normalization_test_conformance) {
       EXPECT_EQ(expected, actual)
         << "form: " << static_cast<int>(form) << " line: " << c.line;
     }
-    duckdb::text::DecodeUtf8(input, chars);
+    irs::utf8_utils::DecodeReplacing(input, chars);
     const bool normalized =
       Normalizer::IsNormalized(form, chars.data(), chars.size(), scratch);
     if (normalized != (input == expected)) {
@@ -585,10 +586,10 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
   std::string expected;
   size_t failures = 0;
   const auto check = [&](NormalizationForm form) {
-    duckdb::text::DecodeUtf8(input, chars);
+    irs::utf8_utils::DecodeReplacing(input, chars);
     Normalizer::Normalize(form, chars.data(), chars.size(), normalized);
     expected.clear();
-    duckdb::text::AppendUtf8(normalized.data(), normalized.size(), expected);
+    irs::utf8_utils::FromUTF32(normalized, expected);
     if (Normalize(form, input) != expected) {
       ++failures;
       ADD_FAILURE() << "form: " << static_cast<int>(form)
@@ -605,7 +606,7 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
       text.insert(text.end(), tail.begin(), tail.end());
       text.push_back('b');
       input.clear();
-      duckdb::text::AppendUtf8(text.data(), text.size(), input);
+      irs::utf8_utils::FromUTF32(text, input);
       for (const auto form : kForms) {
         check(form);
       }
@@ -657,10 +658,12 @@ std::vector<uint32_t> ReferenceTransform(const TransformOptions& options,
         CaseMap::Fold(options.folding, text.data(), text.size(), scratch);
         break;
       case CaseMapping::SIMPLE_LOWER:
-        std::ranges::transform(text, text.begin(), CaseMap::SimpleLower);
+        absl::c_transform(text, text.begin(),
+                          irs::utf8_utils::CharToLowerSimple);
         return;
       case CaseMapping::SIMPLE_UPPER:
-        std::ranges::transform(text, text.begin(), CaseMap::SimpleUpper);
+        absl::c_transform(text, text.begin(),
+                          irs::utf8_utils::CharToUpperSimple);
         return;
     }
     text.swap(scratch);
@@ -782,10 +785,10 @@ TEST(UnicodeTransformTest, matches_reference_pipeline) {
         text = context.empty() ? std::vector<uint32_t>{c} : context;
         std::replace(text.begin(), text.end(), 0u, c);
         input.clear();
-        duckdb::text::AppendUtf8(text.data(), text.size(), input);
+        irs::utf8_utils::FromUTF32(text, input);
         const auto reference = ReferenceTransform(options, text);
         expected.clear();
-        duckdb::text::AppendUtf8(reference.data(), reference.size(), expected);
+        irs::utf8_utils::FromUTF32(reference, expected);
         if (Apply(transform, input, buffer) != expected && ++failures <= 20) {
           ADD_FAILURE() << "form " << static_cast<int>(options.form)
                         << " mapping " << static_cast<int>(options.case_mapping)
@@ -907,10 +910,10 @@ TEST(UnicodeTransformTest, invalid_utf8_becomes_replacement) {
           std::string_view{"\xED\xA0\x80\xCC\x81"},
           std::string_view{"e\xCC\x81\xC3"},
           std::string_view{"\xCC\x81Z\xCC\x81\xC0\x80"}}) {
-      duckdb::text::DecodeUtf8(bytes, chars);
+      irs::utf8_utils::DecodeReplacing(bytes, chars);
       const auto reference = ReferenceTransform(options, chars);
       std::string expected;
-      duckdb::text::AppendUtf8(reference.data(), reference.size(), expected);
+      irs::utf8_utils::FromUTF32(reference, expected);
       if (Apply(transform, bytes, buffer) != expected && ++failures <= 20) {
         ADD_FAILURE() << "form " << static_cast<int>(options.form)
                       << " mapping " << static_cast<int>(options.case_mapping)
@@ -932,7 +935,7 @@ TEST(UnicodeNormalizerTest, nfkc_boundaries_split_normalization) {
   std::vector<uint32_t> tail;
   for (const auto& c : cases) {
     for (const auto& column : c.columns) {
-      duckdb::text::DecodeUtf8(column, chars);
+      irs::utf8_utils::DecodeReplacing(column, chars);
       Normalizer::Normalize(NormalizationForm::NFKC, chars.data(), chars.size(),
                             whole);
       for (size_t i = 1; i < chars.size(); ++i) {

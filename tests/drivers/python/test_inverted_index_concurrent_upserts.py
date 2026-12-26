@@ -164,14 +164,15 @@ def test_concurrent_upserts_keep_the_index_equal_to_the_table(
         threads.append(threading.Thread(target=maintainer, daemon=True))
         for thread in threads:
             thread.start()
-        time.sleep(20)
+        start = time.monotonic()
+        while (time.monotonic() - start < 20 or sum(done) <= 100) and not errors:
+            time.sleep(0.1)
         stop.set()
         for thread in threads:
             thread.join(timeout=120)
             assert not thread.is_alive(), "a worker hung"
         if errors:
             raise errors[0]
-        assert sum(done) > 100
         with psycopg.connect(server.dsn(), autocommit=True) as conn:
             assert_index_matches_table(conn, [index])
         server.kill()

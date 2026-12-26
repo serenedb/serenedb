@@ -93,7 +93,7 @@ struct BatchCtx {
 };
 
 struct DocRun {
-  uint32_t doc;
+  doc_id_t doc;
   uint32_t ntokens;
 };
 

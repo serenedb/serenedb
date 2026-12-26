@@ -118,7 +118,7 @@ ts_highlight
 Lorem ipsum dolor sit amet consectetur
 
 
-# --- NULL document → NULL output ---
+# --- NULL document -> NULL output ---
 
 query
 SELECT ts_highlight(NULL, ARRAY[0::INTEGER, 5::INTEGER])
@@ -127,7 +127,7 @@ ts_highlight
 NULL
 
 
-# --- NULL offsets → NULL output ---
+# --- NULL offsets -> NULL output ---
 
 query
 SELECT ts_highlight('some text', NULL)
@@ -168,6 +168,23 @@ SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
                     'MaxWord=10')
 ----
 db error: ERROR: ts_highlight: option "maxword" not recognized, did you mean "maxwords"?
+
+
+# --- MaxWords far above the text's length ---
+
+query
+SELECT ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 9::INTEGER], 'MaxWords=100000000') AS large_cap,
+       ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 9::INTEGER], 'MaxWords=2147483647') AS max_cap
+----
+large_cap	max_cap
+the <b>quick</b> brown fox	the <b>quick</b> brown fox
+
+query
+SELECT ts_highlight('a b c d', ARRAY[0::INTEGER, 1::INTEGER, 4::INTEGER, 5::INTEGER],
+                    'MaxWords=2147483647, StartSel=<strong>, StopSel=</strong>') AS every_other
+----
+every_other
+<strong>a</strong> b <strong>c</strong> d
 
 
 # --- Bad options: non-numeric MaxWords (type-conversion fails) ---
@@ -226,12 +243,43 @@ SELECT ts_highlight('the quick brown fox',
 db error: ERROR: ts_highlight: malformed offset pair (start=5, end=3); expected non-negative start <= end
 
 
+# Negative end
+statement error
+SELECT ts_highlight('the quick brown fox',
+                    ARRAY[4::INTEGER, (-1)::INTEGER])
+----
+db error: ERROR: ts_highlight: malformed offset pair (start=4, end=4294967295); expected non-negative start <= end
+
+
+statement error
+SELECT ts_highlight('the quick brown fox',
+                    ARRAY[4::INTEGER, (-1)::INTEGER], 'HighlightAll=true')
+----
+db error: ERROR: ts_highlight: malformed offset pair (start=4, end=4294967295); expected non-negative start <= end
+
+
+# End past document size
+query
+SELECT ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 100::INTEGER]) AS past_end
+----
+past_end
+the <b>quick brown fox</b>
+
 # start past document size
 statement error
 SELECT ts_highlight('the quick brown fox',
                     ARRAY[100::INTEGER, 200::INTEGER])
 ----
 db error: ERROR: ts_highlight: offset start (100) past document size (19)
+
+
+query
+SELECT ts_highlight('a b c', ARRAY[5::INTEGER, 5::INTEGER]) AS end_hit,
+       ts_highlight('', ARRAY[0::INTEGER, 0::INTEGER]) AS empty_doc,
+       ts_highlight('a b c', ARRAY[0::INTEGER, 1::INTEGER, 5::INTEGER, 5::INTEGER]) AS with_end_hit
+----
+end_hit	empty_doc	with_end_hit
+a b c	(empty)	<b>a</b> b c
 
 
 # Out-of-order: must be sorted ascending by start. The diagnostic
@@ -311,7 +359,7 @@ id	ts_highlight
 # Phrase match: only adjacent token sequence highlighted. Row 5 has both
 # 'quick' and 'fox' but they aren't adjacent, so it doesn't match the WHERE
 # filter and isn't returned. Also note that phrase queries emit a single
-# (start, end) offset pair covering the full phrase span — that's why
+# (start, end) offset pair covering the full phrase span -- that's why
 # `length(ts_offsets(...))` is 2 for these rows below, not 6.
 
 query
@@ -478,7 +526,7 @@ id	ts_highlight
 2	a quick red [fox] runs fast
 
 
-# Virtual-column form: phrase query → phrase span highlighted as unit.
+# Virtual-column form: phrase query -> phrase span highlighted as unit.
 
 query
 SELECT id, ts_highlight(body)
@@ -1118,7 +1166,7 @@ EXPLAIN (FORMAT compact) SELECT ts_highlight('hl_inplace_dict', doc, ts_phrase('
 FROM hl_dyn
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY))
+PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::tsquery))
   IRESEARCH_SCAN (est=2) Table: hl_dyn; Projections: doc
 
 # Standalone form with MaxOffsets in the options string. The limit
@@ -1131,7 +1179,7 @@ EXPLAIN (FORMAT compact) SELECT ts_highlight('hl_inplace_dict', doc,
 FROM hl_dyn
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY, 2), 'MaxOffsets=2')
+PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::tsquery, 2), 'MaxOffsets=2')
   IRESEARCH_SCAN (est=2) Table: hl_dyn; Projections: doc
 
 # Standalone MaxOffsets behaviour: 5-fox body, MaxOffsets=2 caps to

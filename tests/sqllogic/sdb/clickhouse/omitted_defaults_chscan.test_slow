@@ -1,0 +1,181 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chom (TYPE clickhouse);
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE IF EXISTS default.omitted');
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', '
+  CREATE TABLE default.omitted(
+    i Int32,
+    c Nullable(Int32) DEFAULT 42,
+    e Nullable(Int32) DEFAULT i + 1,
+    n Int32 DEFAULT i + 2,
+    s String DEFAULT ''a\\b'',
+    p Nullable(String),
+    z Int32,
+    m Int32 MATERIALIZED i * 10,
+    a Int32 ALIAS i * 100
+  ) ENGINE = MergeTree ORDER BY i');
+
+# The expression of a generated column isn't a default, as for a table of ours.
+query
+SELECT column_name, column_default, generation_expression
+FROM sdb_columns()
+WHERE database_name = 'chom' AND table_name = 'omitted'
+ORDER BY column_index;
+----
+column_name	column_default	generation_expression
+i	NULL	NULL
+c	42	NULL
+e	i + 1	NULL
+n	i + 2	NULL
+s	'a\\\\b'	NULL
+p	NULL	NULL
+z	NULL	NULL
+m	NULL	i * 10
+a	NULL	i * 100
+
+statement count 1
+INSERT INTO chom.default.omitted(i) VALUES (1);
+
+statement count 1
+INSERT INTO chom.default.omitted(n, i) VALUES (5, 2);
+
+# An explicit NULL stays NULL.
+statement count 1
+INSERT INTO chom.default.omitted(i, c, e) VALUES (3, NULL, NULL);
+
+statement count 1
+INSERT INTO chom.default.omitted VALUES (4, 8, DEFAULT, DEFAULT, DEFAULT, 'x', DEFAULT, DEFAULT, DEFAULT);
+
+# DEFAULT in some rows works for a constant and for a nullable column without a default.
+statement count 2
+INSERT INTO chom.default.omitted(i, c, p, z) VALUES (5, DEFAULT, 'x', 0), (6, 7, DEFAULT, 1);
+
+statement error DEFAULT for column "e" of the attached table "omitted" must be in every row of the VALUES list or in none
+INSERT INTO chom.default.omitted(i, e) VALUES (7, DEFAULT), (8, 9);
+
+statement error DEFAULT for column "s" of the attached table "omitted" must be in every row of the VALUES list or in none
+INSERT INTO chom.default.omitted(i, s) VALUES (7, DEFAULT), (8, 'x');
+
+statement error DEFAULT for column "z" of the attached table "omitted" must be in every row of the VALUES list or in none
+INSERT INTO chom.default.omitted(i, z) VALUES (7, DEFAULT), (8, 1);
+
+statement ok
+COPY (SELECT 7 AS i, 'copied' AS p) TO '${__TEST_DIR__}/omitted_defaults.csv' (FORMAT csv, HEADER);
+
+statement ok
+COPY chom.default.omitted(i, p) FROM '${__TEST_DIR__}/omitted_defaults.csv' (FORMAT csv, HEADER);
+
+statement count 2
+MERGE INTO chom.default.omitted t USING (VALUES (7), (8)) v(i) ON t.i = v.i
+WHEN MATCHED THEN UPDATE SET n = 0
+WHEN NOT MATCHED THEN INSERT (i, e, p) VALUES (v.i, DEFAULT, 'merged');
+
+query
+SELECT * FROM chom.default.omitted ORDER BY i;
+----
+i	c	e	n	s	p	z	m	a
+1	42	2	3	a\\b	NULL	0	10	100
+2	42	3	5	a\\b	NULL	0	20	200
+3	NULL	NULL	5	a\\b	NULL	0	30	300
+4	8	5	6	a\\b	x	0	40	400
+5	42	6	7	a\\b	x	0	50	500
+6	7	7	8	a\\b	NULL	1	60	600
+7	42	8	0	a\\b	copied	0	70	700
+8	42	9	10	a\\b	merged	0	80	800
+
+statement count 5000
+INSERT INTO chom.default.omitted(i) SELECT * FROM range(1000, 6000);
+
+query
+SELECT count(*), sum(e - i), sum(n - i), sum(c) FROM chom.default.omitted WHERE i >= 1000;
+----
+count	sum	sum	sum
+5000	5000	10000	210000
+
+# Every column is left to ClickHouse.
+statement count 1
+INSERT INTO chom.default.omitted DEFAULT VALUES;
+
+statement count 2
+INSERT INTO chom.default.omitted(i, e) VALUES (DEFAULT, DEFAULT), (DEFAULT, DEFAULT);
+
+statement count 3000
+MERGE INTO chom.default.omitted t USING range(-3000, 0) v(i) ON t.i = v.i WHEN NOT MATCHED THEN INSERT DEFAULT VALUES;
+
+query
+SELECT i, c, e, n, s, p, z, m, a, count(*) FROM chom.default.omitted WHERE i = 0 GROUP BY ALL;
+----
+i	c	e	n	s	p	z	m	a	count
+0	42	1	2	a\\b	NULL	0	0	0	3003
+
+statement count 8
+UPDATE chom.default.omitted SET c = 0, e = 0, n = 0, s = 'new', p = 'new', z = 1 WHERE i BETWEEN 1 AND 8;
+
+statement count 2
+UPDATE chom.default.omitted SET c = DEFAULT, e = DEFAULT, n = i * 3, s = DEFAULT, p = DEFAULT, z = DEFAULT WHERE i IN (1, 2);
+
+statement count 1
+MERGE INTO chom.default.omitted t USING (VALUES (3)) v(i) ON t.i = v.i WHEN MATCHED THEN UPDATE SET e = DEFAULT;
+
+# excluded.e is the default as well.
+statement count 2
+INSERT INTO chom.default.omitted(i, n) VALUES (4, 1), (9, 1)
+ON CONFLICT (i) DO UPDATE SET n = excluded.n, e = excluded.e, c = excluded.c + 1, p = coalesce(excluded.p, omitted.p), z = excluded.z;
+
+statement error Cannot read excluded."e": the INSERT leaves the column to the default of an attached table
+INSERT INTO chom.default.omitted(i) VALUES (4) ON CONFLICT (i) DO UPDATE SET e = excluded.e + 1;
+
+statement error Cannot read excluded."z": the INSERT leaves the column to the default of an attached table
+INSERT INTO chom.default.omitted(i) VALUES (4) ON CONFLICT (i) DO UPDATE SET z = excluded.z + 1;
+
+# The left-out key would be 0 in every row, and ClickHouse keeps duplicates.
+statement error ON CONFLICT cannot check the key column "i": the INSERT leaves it to the default of an attached table
+INSERT INTO chom.default.omitted(p) VALUES ('x') ON CONFLICT (i) DO NOTHING;
+
+statement error ON CONFLICT cannot check the key column "i": the INSERT leaves it to the default of an attached table
+INSERT INTO chom.default.omitted(p) VALUES ('x') ON CONFLICT DO NOTHING;
+
+query
+SELECT * FROM chom.default.omitted WHERE i BETWEEN 1 AND 9 ORDER BY i;
+----
+i	c	e	n	s	p	z	m	a
+1	42	2	3	a\\b	NULL	0	10	100
+2	42	3	6	a\\b	NULL	0	20	200
+3	0	4	0	new	new	1	30	300
+4	43	5	1	new	new	0	40	400
+5	0	0	0	new	new	1	50	500
+6	0	0	0	new	new	1	60	600
+7	0	0	0	new	new	1	70	700
+8	0	0	0	new	new	1	80	800
+9	42	10	1	a\\b	NULL	0	90	900
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.omitted');
+
+# A constant default takes part in the key.
+statement ok
+CREATE TABLE chom.default.omitted_key(tenant INTEGER DEFAULT 1, id INTEGER, v VARCHAR, PRIMARY KEY (tenant, id));
+
+statement count 1
+INSERT INTO chom.default.omitted_key(id, v) VALUES (5, 'old') ON CONFLICT DO NOTHING;
+
+statement count 1
+INSERT INTO chom.default.omitted_key(id, v) VALUES (5, 'new'), (6, 'new') ON CONFLICT (tenant, id) DO NOTHING;
+
+query
+SELECT tenant, id, v FROM chom.default.omitted_key ORDER BY id;
+----
+tenant	id	v
+1	5	old
+1	6	new
+
+statement ok
+DROP TABLE chom.default.omitted_key;
+
+statement ok
+DETACH chom;

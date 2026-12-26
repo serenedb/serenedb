@@ -1,0 +1,39 @@
+# SereneDB's timestamps reach further than PostgreSQL's: rounding past the end is an error, never a wrapped value.
+
+query
+SELECT epoch_us("timestamp"(make_timestamp(-9223372022400000000::BIGINT), 0)) AS lowest;
+----
+lowest
+-9223372022400000000
+
+
+query
+SELECT "timestamp"(make_timestamp(-9222425352054775809::BIGINT), 0)::TEXT AS low;
+----
+low
+290279-12-22 (BC) 19:59:05
+
+
+query
+SELECT epoch_us("timestamp"(make_timestamp(9223372036854775806::BIGINT), 4)) AS down;
+----
+down
+9223372036854775800
+
+
+statement error
+SELECT "timestamp"(make_timestamp(9223372036854775806::BIGINT), 0);
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT "timestamp"(make_timestamp(9223372036854775806::BIGINT), 5);
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT "timestamptz"(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00', 0);
+----
+db error: ERROR: timestamp out of range

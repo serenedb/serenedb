@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -6,6 +5,13 @@ query
 select [100::VARIANT, 1.2]
 ----
 {100,1.2}
+
+# Fallback conversion from VARIANT(BLOB) -> VARCHAR
+# serened's cast from BLOB to text writes the bytes in hex, as PostgreSQL's bytea_output does and its docs on binary data say
+query
+select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::VARCHAR;
+----
+\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573
 
 statement ok
 create table struct_cast_tbl(a STRUCT(a VARCHAR));
@@ -70,10 +76,11 @@ insert into struct_cast_tbl3 select {'a': [
 query rowsort
 select a::VARIANT::STRUCT(a STRUCT(a VARCHAR, b VARCHAR)[]) from struct_cast_tbl3;
 ----
-({})
 ("{""(1953-09-16,\\\\""this is a long string\\\\"")""}")
 ("{""(1970-03-15,hello)"",""(2020-11-03,)""}")
+({})
 
+# serened sends a VARIANT to the client as JSON, as its VARIANT docs show, also in a struct
 query
 select [
 	{
@@ -85,8 +92,9 @@ select [
 	}
 ]
 ----
-{"(\\"(t,42)\\")",NULL,"(\\"(f)\\")"}
+{"(\\"{\\"\\"a\\"\\":true,\\"\\"b\\"\\":42}\\")",NULL,"(\\"{\\"\\"c\\"\\":false}\\")"}
 
+# serened sends a VARIANT to the client as JSON
 query
 select [
 	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
@@ -94,8 +102,9 @@ select [
 	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
 ]::VARIANT
 ----
-{42,t,test}
+[42,true,"test"]
 
+# as above
 query
 select [
 	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
@@ -103,8 +112,9 @@ select [
 	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
 ]::VARIANT
 ----
-{42,t,test}
+[42,true,"test"]
 
+# as above
 query
 select [
 	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
@@ -112,8 +122,9 @@ select [
 	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
 ]::VARIANT
 ----
-{42,NULL,test}
+[42,null,"test"]
 
+# as above
 query rowsort
 with base as (
 	from (values
@@ -125,9 +136,9 @@ with base as (
 select
 	a::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT from base;
 ----
+"test"
 NULL
 NULL
-test
 
 statement error
 select [

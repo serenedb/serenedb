@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -8,7 +7,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 CREATE TABLE authid AS SELECT * FROM (VALUES (1, 'v'), (2, 'k'), (3, 'd'), (4, 'i'), (5, 'm')) t(oid, rolname);
@@ -23,6 +22,17 @@ FROM members m JOIN authid a ON m.member = a.oid JOIN authid b ON m.roleid = b.o
 # the volatile column keeps both filters above the joins, and both unions keep the same join sides
 statement ok
 SET disabled_optimizers = 'build_side_probe_side';
+
+# serened keeps the two reads of authid apart, as DuckDB's own test expects; DuckDB 2.0.1 gives the grantees the role names
+query
+SELECT side, string_agg(n, ',' ORDER BY n) FROM (
+	SELECT 'role_name' AS side, role_name AS n FROM applicable WHERE (role_name < 'z') = (r >= 0)
+	UNION ALL
+	SELECT 'grantee', grantee FROM applicable WHERE (grantee < 'z') = (r >= 0)
+) GROUP BY side ORDER BY side;
+----
+grantee	d,k,m,v,v
+role_name	d,i,i,k,m
 
 statement ok
 SET disabled_optimizers = 'build_side_probe_side,common_subplan';

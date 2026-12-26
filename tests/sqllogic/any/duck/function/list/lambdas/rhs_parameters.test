@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test nested lambda parameters in the rhs of lambda expressions
@@ -28,10 +27,11 @@ SELECT list_transform([1,2], lambda x:
 ----
 {{{9,10},{10,11}},{{10,11},{11,12}}}
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query
-SELECT list_transform([1,2,3,4], lambda x: list_filter([4,5,1,2,3,3,3,5,1,4], lambda y: y != x))
+SELECT list_transform([1,2,3,4], lambda x: list_filter([4,5,1,2,3,3,3,5,1,4], lambda y: y != x))::TEXT[]
 ----
-{{4,5,2,3,3,3,5,4},{4,5,1,3,3,3,5,1,4},{4,5,1,2,5,1,4},{5,1,2,3,3,3,5,1}}
+{"[4, 5, 2, 3, 3, 3, 5, 4]","[4, 5, 1, 3, 3, 3, 5, 1, 4]","[4, 5, 1, 2, 5, 1, 4]","[5, 1, 2, 3, 3, 3, 5, 1]"}
 
 query
 SELECT list_transform([[2, 4, 6]], lambda x: list_transform(x, lambda y: list_sum([y] || x)))
@@ -73,16 +73,17 @@ NULL
 {{{duckduckduck,duckduckdb,duckducktests},{duckdbduck,duckdbdb,duckdbtests},{ducktestsduck,ducktestsdb,duckteststests}},{{dbduckduck,dbduckdb,dbducktests},{dbdbduck,dbdbdb,dbdbtests},{dbtestsduck,dbtestsdb,dbteststests}},{{testsduckduck,testsduckdb,testsducktests},{testsdbduck,testsdbdb,testsdbtests},{teststestsduck,teststestsdb,teststeststests}}}
 {{{lambdas!lambdas!lambdas!}}}
 
+# as above
 query rowsort
 SELECT list_transform(v, lambda x: [list_transform([':-)'], lambda y: x || y || '-#lambdaLove')]
-|| list_filter(list_transform(['B-)'], lambda k: [k] || [x]), lambda j: list_contains(j, 'a') or list_contains(j, 'duck')))
+|| list_filter(list_transform(['B-)'], lambda k: [k] || [x]), lambda j: list_contains(j, 'a') or list_contains(j, 'duck')))::TEXT[]
 FROM lists
 ----
 NULL
 NULL
-{{{a:-)-#lambdaLove},{B-),a}},{{b:-)-#lambdaLove}},{{c:-)-#lambdaLove}}}
-{{{duck:-)-#lambdaLove},{B-),duck}},{{db:-)-#lambdaLove}},{{tests:-)-#lambdaLove}}}
-{{{lambdas!:-)-#lambdaLove}}}
+{"[['a:-)-#lambdaLove'], ['B-)', a]]",[['b:-)-#lambdaLove']],[['c:-)-#lambdaLove']]}
+{"[['duck:-)-#lambdaLove'], ['B-)', duck]]",[['db:-)-#lambdaLove']],[['tests:-)-#lambdaLove']]}
+{[['lambdas!:-)-#lambdaLove']]}
 
 statement ok
 CREATE TABLE no_overwrite AS SELECT [range, range + 1] l FROM range(3);

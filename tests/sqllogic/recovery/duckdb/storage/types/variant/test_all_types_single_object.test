@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -8,12 +7,20 @@ SET SESSION preserve_insertion_order = true;
 
 # Always shred
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 create table tbl (
 	col VARIANT
 )
 
 statement ok
 insert into tbl select t::VARIANT var from test_all_types() t
+
+# serened shreds a VARIANT only once it writes the rows out, a few seconds after the last write
+# (https://github.com/serenedb/serenedb/issues/3745), so the file writes the table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint
@@ -34,6 +41,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 foreach col bool tinyint smallint int bigint hugeint uhugeint utinyint usmallint uint ubigint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz float double dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit int_array double_array date_array timestamp_array timestamptz_array varchar_array nested_int_array struct struct_of_arrays array_of_structs map fixed_int_array fixed_varchar_array fixed_nested_int_array fixed_nested_varchar_array fixed_struct_array struct_of_fixed_array fixed_array_of_int_list list_of_fixed_int_array
+
+# each pass ends with substitution off for its $$ queries: the next one turns it on again
+control substitution on
 
 statement ok
 set variable col_type = (select typeof("${col}") from test_all_types() limit 1);

@@ -88,8 +88,12 @@ count
 statement count 1000
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vbk_t WHERE id BETWEEN 3001 AND 4000;
 
+statement ok
+REINDEX INDEX vbk_idx;
+
+
 query
-SELECT action, files_added, files_changed FROM sdb_reindex('vbk_idx');
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vbk_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -130,8 +134,12 @@ count
 statement count 500
 UPDATE srv_${__DATABASE__}.${__DATABASE__}.vbk_t SET body = body || ' touched' WHERE id BETWEEN 1 AND 500;
 
+statement ok
+REINDEX INDEX vbk_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vbk_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vbk_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -170,8 +178,12 @@ SELECT count(*) FROM (
 count
 0
 
+statement ok
+REINDEX INDEX vbk_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vbk_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vbk_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -44,7 +45,7 @@ class WholeCount : public Root {
     : _count{count}, _reach{reach}, _make{std::move(make)} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    if (!_rest && min == doc_limits::min() && doc_limits::eof(max)) {
+    if (!_rest && min == doc_limits::kMin && doc_limits::eof(max)) {
       return _count;
     }
     if (!_rest) {
@@ -66,8 +67,7 @@ class WholeCount : public Root {
 
 template<typename Make>
 Root::ptr MakeWholeCount(uint64_t count, const Context& ctx, Make make) {
-  return memory::make_managed<WholeCount<Make>>(count, ctx.span,
-                                                std::move(make));
+  return std::make_unique<WholeCount<Make>>(count, ctx.span, std::move(make));
 }
 
 }  // namespace irs::count

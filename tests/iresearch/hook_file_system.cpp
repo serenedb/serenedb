@@ -22,6 +22,7 @@
 
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/query_context.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace tests {
 namespace {
@@ -33,23 +34,21 @@ std::string_view Name(std::string_view path) noexcept {
 
 class HookFileHandle final : public duckdb::FileHandle {
  public:
-  HookFileHandle(HookFileSystem& fs,
-                 duckdb::unique_ptr<duckdb::FileHandle> inner,
+  HookFileHandle(HookFileSystem& fs, std::unique_ptr<duckdb::FileHandle> inner,
                  const std::string& path, duckdb::FileOpenFlags flags)
     : duckdb::FileHandle{fs, path, flags}, inner{std::move(inner)} {}
 
   void Close() final {
-    file_system.Cast<HookFileSystem>().OnClose(Name(path));
+    irs::utils::downCast<HookFileSystem>(file_system).OnClose(Name(path));
     inner->Close();
   }
 
-  duckdb::unique_ptr<duckdb::FileHandle> inner;
+  std::unique_ptr<duckdb::FileHandle> inner;
 };
 
 class HookFileWriter final : public duckdb::FileWriter {
  public:
-  HookFileWriter(HookFileSystem& fs,
-                 duckdb::unique_ptr<duckdb::FileWriter> inner,
+  HookFileWriter(HookFileSystem& fs, std::unique_ptr<duckdb::FileWriter> inner,
                  const std::string& path)
     : _fs{fs}, _inner{std::move(inner)}, _path{path} {}
 
@@ -65,10 +64,11 @@ class HookFileWriter final : public duckdb::FileWriter {
     return _inner->Append(data, nr_bytes);
   }
 
-  void Close() final {
+  std::string Close() final {
     _fs.OnClose(Name(_path));
-    _inner->Close();
+    auto tag = _inner->Close();
     _settled = true;
+    return tag;
   }
 
   void Abort() noexcept final {
@@ -81,18 +81,18 @@ class HookFileWriter final : public duckdb::FileWriter {
 
  private:
   HookFileSystem& _fs;
-  duckdb::unique_ptr<duckdb::FileWriter> _inner;
+  std::unique_ptr<duckdb::FileWriter> _inner;
   std::string _path;
   bool _settled = false;
 };
 
 duckdb::FileHandle& Inner(duckdb::FileHandle& handle) {
-  return *handle.Cast<HookFileHandle>().inner;
+  return *irs::utils::downCast<HookFileHandle>(handle).inner;
 }
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::FileHandle> HookFileSystem::OpenFile(
+std::unique_ptr<duckdb::FileHandle> HookFileSystem::OpenFile(
   const std::string& path, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const bool create = flags.OpenForWriting();
@@ -106,14 +106,14 @@ duckdb::unique_ptr<duckdb::FileHandle> HookFileSystem::OpenFile(
     return nullptr;
   }
   auto handle =
-    duckdb::make_uniq<HookFileHandle>(*this, std::move(inner), path, flags);
+    std::make_unique<HookFileHandle>(*this, std::move(inner), path, flags);
   if (create) {
     OnCreated(Name(path));
   }
   return handle;
 }
 
-duckdb::unique_ptr<duckdb::MemoryMappedFile> HookFileSystem::MemoryMapFile(
+std::unique_ptr<duckdb::MemoryMappedFile> HookFileSystem::MemoryMapFile(
   const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags flags,
   const duckdb::MMapOptions& options,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
@@ -121,22 +121,23 @@ duckdb::unique_ptr<duckdb::MemoryMappedFile> HookFileSystem::MemoryMapFile(
   return _inner.MemoryMapFile(path, flags, options, opener);
 }
 
-duckdb::shared_ptr<duckdb::InputFile> HookFileSystem::OpenBlockFile(
-  const std::string& path) {
+std::shared_ptr<duckdb::InputFile> HookFileSystem::OpenBlockFile(
+  const std::string& path,
+  duckdb::optional_ptr<const duckdb::WrittenFile> written) {
   OnOpen(Name(path));
-  return _inner.OpenBlockFile(path);
+  return _inner.OpenBlockFile(path, written);
 }
 
-duckdb::unique_ptr<duckdb::FileWriter> HookFileSystem::OpenFileWriter(
+std::unique_ptr<duckdb::FileWriter> HookFileSystem::OpenFileWriter(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   OnCreate(Name(path));
-  auto writer = duckdb::make_uniq<HookFileWriter>(
+  auto writer = std::make_unique<HookFileWriter>(
     *this, _inner.OpenFileWriter(path, opener), path);
   OnCreated(Name(path));
   return writer;
 }
 
-void HookFileSystem::Compact(const duckdb::vector<std::string>& paths) {
+void HookFileSystem::Compact(const std::vector<std::string>& paths) {
   _inner.Compact(paths);
 }
 
@@ -262,7 +263,7 @@ void HookFileSystem::SyncDirectory(
 }
 
 void HookFileSystem::SyncFiles(
-  const duckdb::vector<std::string>& paths,
+  const std::vector<std::string>& paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   for (const auto& path : paths) {
     OnSync(Name(path));

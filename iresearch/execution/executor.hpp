@@ -1,28 +1,33 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/executor.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+#include <absl/synchronization/mutex.h>
+
+#include <functional>
+#include <utility>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/pair.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/thread.hpp"
-#include "iresearch/main/query_result.hpp"
-#include "iresearch/execution/task_error_manager.hpp"
 #include "iresearch/execution/progress_data.hpp"
+#include "iresearch/execution/task_error_manager.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 
-#include <absl/functional/function_ref.h>
-#include <functional>
-
 namespace duckdb {
+
 class BufferedData;
 class ClientContext;
 class DataChunk;
@@ -39,221 +44,235 @@ struct ProducerToken;
 struct ScheduleEventData;
 
 class Executor {
-	friend class Pipeline;
-	friend class PipelineTask;
-	friend class PipelineBuildState;
+  friend class Pipeline;
+  friend class PipelineTask;
+  friend class PipelineBuildState;
 
-public:
-	static constexpr idx_t WAIT_TIME = 20;
+ public:
+  static constexpr idx_t WAIT_TIME = 20;
 
-public:
-	explicit Executor(ClientContext &context);
-	~Executor();
+ public:
+  explicit Executor(ClientContext& context);
+  ~Executor();
 
-	ClientContext &context;
+  ClientContext& context;
 
-public:
-	static Executor &Get(ClientContext &context);
+ public:
+  static Executor& Get(ClientContext& context);
 
-	void Initialize(unique_ptr<PhysicalOperator> physical_plan);
+  void Initialize(std::unique_ptr<PhysicalOperator> physical_plan);
 
-	void CancelTasks();
-	//! Whether the thread driving ExecuteTask holds a partially processed task.
-	//! `task` is owned by that thread alone, so only it may call this.
-	bool HasTaskInProgress() const {
-		return task != nullptr;
-	}
-	//! Run one partial task slice on the calling thread and report the resulting state
-	QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
-	void WaitForTask();
-	void WaitForTask(absl::FunctionRef<bool()> is_done);
-	void SignalTaskRescheduled(lock_guard<mutex> &);
+  void CancelTasks();
+  //! Whether the thread driving ExecuteTask holds a partially processed task.
+  //! `task` is owned by that thread alone, so only it may call this.
+  bool HasTaskInProgress() const { return task != nullptr; }
+  //! Run one partial task slice on the calling thread and report the resulting
+  //! state
+  QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
+  void WaitForTask();
+  void WaitForTask(absl::FunctionRef<bool()> is_done);
+  std::function<void()> SetOnFinished(std::function<void()> on_finished_arg);
 
-	void Reset();
+  void Reset();
 
-	vector<LogicalType> GetTypes();
+  std::vector<LogicalType> GetTypes();
 
-	//! Push a new error
-	void PushError(ErrorData exception);
+  //! Push a new error
+  void PushError(ErrorData exception);
 
-	ErrorData GetError();
+  ErrorData GetError();
 
-	//! True if an error has been thrown
-	bool HasError();
-	//! Throw the exception that was pushed using PushError.
-	//! Should only be called if HasError returns true
-	void ThrowException();
-	bool IsCancelled();
+  //! True if an error has been thrown
+  bool HasError();
+  //! Throw the exception that was pushed using PushError.
+  //! Should only be called if HasError returns true
+  void ThrowException();
+  bool IsCancelled();
 
-	//! Work on tasks for this specific executor, until there are no tasks remaining
-	bool WorkOnTasks();
+  //! Work on tasks for this specific executor, until there are no tasks
+  //! remaining
+  bool WorkOnTasks();
 
-	bool TrySubmitInlineTask(const shared_ptr<Task> &task);
+  bool TrySubmitInlineTask(const std::shared_ptr<Task>& task);
 
-	//! Flush a thread context into the client context
-	void Flush(ThreadContext &context);
+  //! Flush a thread context into the client context
+  void Flush(ThreadContext& context);
 
-	//! Reschedules a task that was blocked
-	void RescheduleTask(shared_ptr<Task> &task);
+  //! Reschedules a task that was blocked
+  void RescheduleTask(std::shared_ptr<Task>& task);
 
-	//! Add the task to be rescheduled
-	void AddToBeRescheduled(shared_ptr<Task> &task);
+  //! Add the task to be rescheduled
+  void AddToBeRescheduled(std::shared_ptr<Task>& task);
 
-	//! Returns the progress of the pipelines
-	idx_t GetPipelinesProgress(ProgressData &progress);
+  //! Returns the progress of the pipelines
+  idx_t GetPipelinesProgress(ProgressData& progress);
 
-	void CompletePipeline() {
-		if (++completed_pipelines == total_pipelines) {
-			// The query just finished: wake an async driver parked on NO_TASKS so it
-			// can observe completion instead of polling.
-			NotifyDriver();
-		}
-	}
-	ProducerToken &GetToken() {
-		return *producer;
-	}
-	void AddEvent(shared_ptr<Event> event);
+  void CompletePipeline() {
+    if (++completed_pipelines == total_pipelines) {
+      // The query just finished: wake an async driver parked on NO_TASKS so it
+      // can observe completion instead of polling.
+      NotifyFinished();
+    }
+  }
+  ProducerToken& GetToken() { return *producer; }
+  void AddEvent(std::shared_ptr<Event> event);
 
-	void AddRecursiveCTE(PhysicalOperator &rec_cte);
+  void AddRecursiveCTE(PhysicalOperator& rec_cte);
 
-	//! Whether or not the root of the pipeline is a result collector object
-	bool HasResultCollector();
-	//! Whether or not the root of the pipeline is a streaming result collector object
-	bool HasStreamingResultCollector();
-	//! Returns the query result - can only be used if `HasResultCollector` returns true
-	unique_ptr<QueryResult> GetResult();
+  //! Whether or not the root of the pipeline is a result collector object
+  bool HasResultCollector();
+  //! Whether or not the root of the pipeline is a streaming result collector
+  //! object
+  bool HasStreamingResultCollector();
+  //! Returns the query result - can only be used if `HasResultCollector`
+  //! returns true
+  std::unique_ptr<QueryResult> GetResult();
 
-	//! Returns true if all pipelines have been completed
-	bool ExecutionIsFinished();
+  //! Returns true if all pipelines have been completed
+  bool ExecutionIsFinished();
 
-	void RegisterTask() {
-		executor_tasks++;
-	}
-	void UnregisterTask();
-	void WakeWaiters();
+  void RegisterTask() { executor_tasks++; }
+  void UnregisterTask();
+  void WakeWaiters();
 
-	//! Set the buffer of the result this query produces. Called at submission, before execution starts
-	void SetResultBuffer(shared_ptr<BufferedData> result_buffer_p);
-	shared_ptr<BufferedData> GetResultBuffer();
-	void SetCallerDrives(bool caller_drives_p) {
-		caller_drives = caller_drives_p;
-	}
-	void SetDriverOnly(bool driver_only_p) {
-		driver_only = driver_only_p;
-	}
+  //! Set the buffer of the result this query produces. Called at submission,
+  //! before execution starts
+  void SetResultBuffer(std::shared_ptr<BufferedData> result_buffer_p);
+  std::shared_ptr<BufferedData> GetResultBuffer();
+  void SetCallerDrives(bool caller_drives_p) {
+    caller_drives = caller_drives_p;
+  }
+  void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
 
-	idx_t GetTotalPipelines() const {
-		return total_pipelines;
-	}
+  idx_t GetTotalPipelines() const { return total_pipelines; }
 
-	idx_t GetCompletedPipelines() const {
-		return completed_pipelines.load();
-	}
+  idx_t GetCompletedPipelines() const { return completed_pipelines.load(); }
 
-	//! The progress verifier of this query (if debug_verify_progress is enabled)
-	optional_ptr<ProgressVerifier> GetProgressVerifier() {
-		return progress_verifier.get();
-	}
+  optional_ptr<ProgressVerifier> GetProgressVerifier() {
+    return progress_verifier.get();
+  }
 
-private:
-	//! Whether the result sink waits on the consumer: a producer is parked for the retention
-	//! decision, or for space that only a pop frees
-	bool ResultCollectorIsBlocked();
-	//! Whether this query's store can park a producer for the consumer at all. A store settled on
-	//! retained never parks, so the retained hot path skips the readiness checks
-	bool ResultStoreCanPark();
-	//! Fire on_reschedule (if set) to wake an async driver parked on NO_TASKS_AVAILABLE. Takes executor_lock.
-	void NotifyDriver();
-	void InitializeInternal(PhysicalOperator &physical_plan);
+ private:
+  //! Whether the result sink waits on the consumer: a producer is parked for
+  //! the retention decision, or for space that only a pop frees
+  bool ResultCollectorIsBlocked();
+  //! Whether this query's store can park a producer for the consumer at all. A
+  //! store settled on retained never parks, so the retained hot path skips the
+  //! readiness checks
+  bool ResultStoreCanPark();
+  //! Who wants to hear from this query: its driver, parked until there is
+  //! something to do, or whoever asked to be told when the query ends. A driver
+  //! learns of the end from ExecuteTask, so a query never has both
+  enum class Listener : uint8_t {
+    None,
+    Driver,
+    Finish,
+  };
 
-	struct DriverScope {
-		explicit DriverScope(Executor &executor);
-		~DriverScope();
+  //! Store the callback of the listener. Needs executor_lock
+  void SetListener(Listener kind, std::function<void()> callback);
+  //! Take the callback of the listener if it is of this kind. Needs
+  //! executor_lock, to be released before the call
+  std::function<void()> TakeListener(Listener kind);
+  //! The query is over: call its listener, whatever its kind
+  void NotifyFinished();
+  void InitializeInternal(PhysicalOperator& physical_plan);
 
-		Executor &executor;
-	};
+  struct DriverScope {
+    explicit DriverScope(Executor& executor);
+    ~DriverScope();
 
-	void ScheduleEvents(const vector<shared_ptr<MetaPipeline>> &meta_pipelines);
-	void ScheduleEventsInternal(ScheduleEventData &event_data);
+    Executor& executor;
+  };
 
-	static void VerifyScheduledEvents(const vector<shared_ptr<Event>> &events);
-	static void VerifyScheduledEventsInternal(const idx_t i, const vector<reference<Event>> &vertices,
-	                                          vector<bool> &visited, vector<bool> &recursion_stack);
+  void ScheduleEvents(
+    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines);
+  void ScheduleEventsInternal(ScheduleEventData& event_data);
 
-	bool NextExecutor();
-	//! The state to report when this thread has no task to run
-	QueryResultState IdleState(std::function<void()> on_reschedule_arg = {});
-	//! Cancel all tasks and throw the recorded error
-	void FailExecution();
-	//! Advance to the next executor, or record and return FINISHED
-	QueryResultState FinishExecution();
+  static void VerifyScheduledEvents(
+    const std::vector<std::shared_ptr<Event>>& events);
+  static void VerifyScheduledEventsInternal(
+    const idx_t i, const std::vector<std::reference_wrapper<Event>>& vertices,
+    std::vector<bool>& visited, std::vector<bool>& recursion_stack);
 
-	shared_ptr<Pipeline> CreateChildPipeline(Pipeline &current, PhysicalOperator &op);
+  bool NextExecutor();
+  //! The state to report when this thread has no task to run
+  QueryResultState IdleState(std::function<void()> on_reschedule_arg = {});
+  //! Cancel all tasks and throw the recorded error
+  void FailExecution();
+  //! Advance to the next executor, or record and return FINISHED
+  QueryResultState FinishExecution();
 
-	void VerifyPipeline(Pipeline &pipeline);
-	void VerifyPipelines();
+  std::shared_ptr<Pipeline> CreateChildPipeline(Pipeline& current,
+                                                PhysicalOperator& op);
 
-private:
-	optional_ptr<PhysicalOperator> physical_plan;
-	unique_ptr<PhysicalOperator> owned_plan;
+  void VerifyPipeline(Pipeline& pipeline);
+  void VerifyPipelines();
 
-	mutex executor_lock;
-	//! All pipelines of the query plan
-	vector<shared_ptr<Pipeline>> pipelines;
-	//! The root pipelines of the query
-	vector<shared_ptr<Pipeline>> root_pipelines;
-	//! The recursive CTE's in this query plan
-	vector<reference<PhysicalOperator>> recursive_ctes;
-	//! The pipeline executor for the root pipeline
-	unique_ptr<PipelineExecutor> root_executor;
-	//! The current root pipeline index
-	idx_t root_pipeline_idx;
-	//! The producer of this query
-	unique_ptr<ProducerToken> producer;
-	//! List of events
-	vector<shared_ptr<Event>> events;
-	//! The query profiler
-	shared_ptr<QueryProfiler> profiler;
-	//! Task error manager
-	TaskErrorManager error_manager;
-	//! Verifies the progress reported by the pipelines (debug setting)
-	unique_ptr<ProgressVerifier> progress_verifier;
+ private:
+  optional_ptr<PhysicalOperator> physical_plan;
+  std::unique_ptr<PhysicalOperator> owned_plan;
 
-	//! The amount of completed pipelines of the query
-	atomic<idx_t> completed_pipelines;
-	//! The total amount of pipelines in the query
-	idx_t total_pipelines;
-	//! Whether or not execution is cancelled
-	bool cancelled;
+  absl::Mutex executor_lock;
+  //! All pipelines of the query plan
+  std::vector<std::shared_ptr<Pipeline>> pipelines;
+  //! The root pipelines of the query
+  std::vector<std::shared_ptr<Pipeline>> root_pipelines;
+  //! The recursive CTE's in this query plan
+  std::vector<std::reference_wrapper<PhysicalOperator>> recursive_ctes;
+  //! The pipeline executor for the root pipeline
+  std::unique_ptr<PipelineExecutor> root_executor;
+  //! The current root pipeline index
+  idx_t root_pipeline_idx;
+  //! The producer of this query
+  std::unique_ptr<ProducerToken> producer;
+  //! List of events
+  std::vector<std::shared_ptr<Event>> events;
+  //! The query profiler
+  std::shared_ptr<QueryProfiler> profiler;
+  //! Task error manager
+  TaskErrorManager error_manager;
+  std::unique_ptr<ProgressVerifier> progress_verifier;
 
-	//! The last pending execution result (if any)
-	QueryResultState execution_result;
-	//! The current task in process (if any)
-	shared_ptr<Task> task;
-	//! Driver-bypass slot (TrySubmitInlineTask). Own lock: submission happens
-	//! under executor_lock (Initialize holds it across ScheduleEvents), so the
-	//! slot lock must nest inside it, never the other way around.
-	mutex inline_task_lock;
-	shared_ptr<Task> inline_task;
-	vector<thread_id> drivers;
-	bool caller_drives = false;
-	bool driver_only = false;
+  //! The amount of completed pipelines of the query
+  std::atomic<idx_t> completed_pipelines;
+  //! The total amount of pipelines in the query
+  idx_t total_pipelines;
+  //! Whether or not execution is cancelled
+  bool cancelled;
 
-	//! Task that have been descheduled
-	reference_map_t<Task, shared_ptr<Task>> to_be_rescheduled_tasks;
+  //! The last pending execution result (if any)
+  QueryResultState execution_result;
+  bool caller_drives = false;
+  bool driver_only = false;
+  Listener listener = Listener::None;
+  //! The current task in process (if any)
+  std::shared_ptr<Task> task;
+  //! Driver-bypass slot (TrySubmitInlineTask). Own lock: submission happens
+  //! under executor_lock (Initialize holds it across ScheduleEvents), so the
+  //! slot lock must nest inside it, never the other way around.
+  absl::Mutex inline_task_lock;
+  std::shared_ptr<Task> inline_task;
+  std::vector<std::thread::id> drivers;
 
-	//! Currently alive executor tasks
-	atomic<idx_t> executor_tasks;
-	//! Leaf lock for the result buffer slot. It must not share executor_lock, which is held while
-	//! readiness is checked
-	mutex result_buffer_lock;
-	//! The buffer of the result this query produces, or null for a query that has none
-	shared_ptr<BufferedData> result_buffer;
+  //! Task that have been descheduled
+  reference_map_t<Task, std::shared_ptr<Task>> to_be_rescheduled_tasks;
+  reference_map_t<Task, std::shared_ptr<Task>> rescheduled_early;
 
-	//! External callback for task rescheduling notification
-	std::function<void()> on_reschedule;
+  //! Currently alive executor tasks
+  std::atomic<idx_t> executor_tasks;
+  //! Leaf lock for the result buffer slot. It must not share executor_lock,
+  //! which is held while readiness is checked
+  absl::Mutex result_buffer_lock;
+  //! The buffer of the result this query produces, or null for a query that has
+  //! none
+  std::shared_ptr<BufferedData> result_buffer;
 
-	//! Total time blocked while waiting on tasks, in microseconds
-	atomic<idx_t> blocked_thread_time;
+  //! The callback of the listener
+  std::function<void()> on_wake;
+
+  //! Total time blocked while waiting on tasks, in microseconds
+  std::atomic<idx_t> blocked_thread_time;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

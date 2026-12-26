@@ -6,7 +6,7 @@ control substitution on
 # original CREATE INDEX.
 
 statement ok
-CREATE OR REPLACE SECRET minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET minio_${__DATABASE__} (
   TYPE s3,
   KEY_ID '${MINIO_ACCESS_KEY}',
   SECRET '${MINIO_SECRET_KEY}',
@@ -46,8 +46,12 @@ SELECT count(*) FROM reindex_s3_idx WHERE body @@ ts_phrase('pudge');
 count
 1
 
+statement ok
+REINDEX INDEX reindex_s3_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_s3_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_s3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -65,8 +69,12 @@ SELECT count(*) FROM reindex_s3_idx WHERE body @@ ts_phrase('pudge');
 count
 1
 
+statement ok
+REINDEX INDEX reindex_s3_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_s3_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_s3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 rebuild	0	1	0	1
@@ -123,8 +131,12 @@ SELECT count(*) FROM reindex_s3_glob_idx WHERE body @@ ts_phrase('pudge');
 count
 2
 
+statement ok
+REINDEX INDEX reindex_s3_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_s3_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_s3_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -151,8 +163,12 @@ COPY (SELECT 3 AS id, 'pudge plays support' AS body
       UNION ALL SELECT 9, 'vedernikoff rotates objects')
 TO 's3://${MINIO_BUCKET}/${__DATABASE__}_glob_b.parquet' (FORMAT parquet);
 
+statement ok
+REINDEX INDEX reindex_s3_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_s3_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_s3_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	1
@@ -177,8 +193,12 @@ SELECT count(*) FROM reindex_s3_glob_idx WHERE body @@ ts_phrase('mines');
 count
 0
 
+statement ok
+REINDEX INDEX reindex_s3_glob_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reindex_s3_glob_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reindex_s3_glob_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

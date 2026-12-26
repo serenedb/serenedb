@@ -108,10 +108,10 @@ typename Family::Result MakeConstantBitset(
     if (!TakeProbeBitset(terms, doc, docs_count, Family::Interrogations(ctx))) {
       return {};
     }
-  } else if (!TakeBitset<Result>(terms, doc, docs_count)) {
+  } else if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
     return {};
   }
-  return MakeConstantBitsetNode<Result>(
+  return ConstantBitsetNode<Result>::Make(
     DisjunctionBuckets(terms, &field), doc, docs_count,
     AllDocsScoreOf(query, Family::Scoring(ctx)));
 }

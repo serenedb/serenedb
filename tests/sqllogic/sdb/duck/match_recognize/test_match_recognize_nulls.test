@@ -1,11 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
 # description: MATCH_RECOGNIZE with NULLs in the conditions, the measures and the keys
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 create table n(i integer, v integer);
@@ -14,15 +13,16 @@ statement ok
 insert into n values (1,1),(2,NULL),(3,2),(4,3),(5,NULL),(6,4);
 
 # a condition that is NULL is not true, so a NULL row ends the run rather than extending it
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cl FROM n MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x, CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (A+) DEFINE A as v>0
 ) ORDER BY i
 ----
-1	A
-3	A
-4	A
-6	A
+1	a
+3	a
+4	a
+6	a
 
 # IS NULL is how a variable asks for those rows
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -22,6 +21,10 @@ COPY (
         i AS e
     FROM RANGE(8192) t(i)
 ) TO '${__TEST_DIR__}/force.parquet' (ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER FALSE)
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory'
 
 statement ok
 CALL enable_logging('ParquetPrefetch')

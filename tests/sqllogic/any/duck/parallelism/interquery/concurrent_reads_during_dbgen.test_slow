@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
 show-column-names false
 
 # description: Concurrent readers never see the rows that dbgen appends before its transaction commits

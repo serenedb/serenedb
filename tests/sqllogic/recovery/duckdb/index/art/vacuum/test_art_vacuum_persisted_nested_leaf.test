@@ -12,10 +12,10 @@ statement ok
 CREATE DATABASE leaf_db WITH (BLOCK_SIZE = 16384);
 
 statement ok
-CREATE TABLE leaf_db.t AS SELECT i // 256 AS k, i AS id FROM range(338944) r(i);
+CREATE TABLE leaf_db.public.t AS SELECT i // 256 AS k, i AS id FROM range(338944) r(i);
 
 statement ok
-CREATE INDEX idx_k ON leaf_db.t(k);
+CREATE INDEX idx_k ON leaf_db.public.t(k);
 
 statement ok
 CHECKPOINT leaf_db;
@@ -31,17 +31,17 @@ SELECT 1;
 
 # Touch k = 1250 to bring buffer 3 into memory without dirtying it
 query
-SELECT count(*) FROM leaf_db.t WHERE k = 1250;
+SELECT count(*) FROM leaf_db.public.t WHERE k = 1250;
 ----
 256
 
 # Delete keys in [824, 1224) to create excessive free segments in buffer 2,
 # triggering VACUUM to relocate surviving leaf nodes (such as k = 816) into buffer 3.
 statement ok
-DELETE FROM leaf_db.t WHERE k >= 824 AND k < 1224;
+DELETE FROM leaf_db.public.t WHERE k >= 824 AND k < 1224;
 
 statement ok
-VACUUM leaf_db.t;
+VACUUM leaf_db.public.t;
 
 statement ok
 CHECKPOINT leaf_db;
@@ -57,6 +57,6 @@ SELECT 1;
 
 # Verify that index scan is used and all rows are returned
 query
-SELECT count(*) FROM leaf_db.t WHERE k = 816;
+SELECT count(*) FROM leaf_db.public.t WHERE k = 816;
 ----
 256

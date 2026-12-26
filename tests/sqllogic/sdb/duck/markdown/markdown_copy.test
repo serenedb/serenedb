@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 control comparemode duckdb
 
@@ -124,6 +123,12 @@ COPY custom_sections TO '${__TEST_DIR__}/doc_custom.md' (FORMAT MARKDOWN, markdo
 statement ok
 COPY (SELECT 1 AS depth, 'Same text' AS body) TO '${__TEST_DIR__}/doc_shared_column.md' (FORMAT MARKDOWN,
     markdown_mode 'document', level_column 'depth', title_column 'body', content_column 'body');
+
+# serened writes the column as both the title and the content, as DuckDB's own test expects; DuckDB 2.0.1 writes it once
+query
+SELECT content LIKE '%# Same text%Same text%' FROM read_text('${__TEST_DIR__}/doc_shared_column.md');
+----
+t
 
 # =============================================================================
 # Test: Document Mode - Level 0 as frontmatter
@@ -673,8 +678,9 @@ INSERT INTO inline_math VALUES
 statement ok
 COPY inline_math TO '${__TEST_DIR__}/inline_math.md' (FORMAT MARKDOWN, markdown_mode 'blocks');
 
+# with substitution on, `$E` would be a variable: `\$` writes the dollar
 query
-SELECT content = 'The formula $E=mc^2$ is famous.' FROM read_text('${__TEST_DIR__}/inline_math.md');
+SELECT content = 'The formula \$E=mc^2$ is famous.' FROM read_text('${__TEST_DIR__}/inline_math.md');
 ----
 t
 
@@ -692,7 +698,28 @@ INSERT INTO block_math VALUES
 statement ok
 COPY block_math TO '${__TEST_DIR__}/block_math.md' (FORMAT MARKDOWN, markdown_mode 'blocks');
 
+# as above, for `$x`
 query
-SELECT content = '$$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$' FROM read_text('${__TEST_DIR__}/block_math.md');
+SELECT content = '$\$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$' FROM read_text('${__TEST_DIR__}/block_math.md');
+----
+t
+
+# A column name is a table cell like any other: its pipe is escaped
+statement ok
+COPY (SELECT 1 AS "a|b") TO '${__TEST_DIR__}/table_pipe_header.md' (FORMAT MARKDOWN);
+
+# serened escapes the pipe in the column name, as DuckDB's own test expects; DuckDB 2.0.1 writes it bare
+query
+SELECT content = E'| a\\|b |\n|---:|\n| 1 |\n' FROM read_text('${__TEST_DIR__}/table_pipe_header.md');
+----
+t
+
+# A level past 6 keeps its title, as the deepest heading
+statement ok
+COPY (SELECT 7 AS level, 'Deep' AS title, 'x' AS content) TO '${__TEST_DIR__}/doc_deep_level.md' (FORMAT MARKDOWN, markdown_mode 'document');
+
+# serened writes the heading at level 6, as DuckDB's own test expects; DuckDB 2.0.1 writes it otherwise
+query
+SELECT content LIKE E'###### Deep\n%' FROM read_text('${__TEST_DIR__}/doc_deep_level.md');
 ----
 t

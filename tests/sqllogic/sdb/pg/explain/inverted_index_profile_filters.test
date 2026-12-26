@@ -130,7 +130,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false; Estimated Matches: 741; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 6,667
-          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 6,667}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 6,667}
         Column Filter: Rows: 6,667; Rows Removed: 0; Time: 0µs
           Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
 
@@ -321,7 +321,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       Index Filter Execute: Total: 0µs; Rows: 66
         docs::BooleanWindow {Plans: 1; Calls: 18; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 66}
           fill::Impl<fill::BitsetDocs> {Filter: Automaton; Plans: 1; Calls: 5; Time: 0µs; Rows: 612}
-          fill::Impl<fill::BitsetDocs> {Filter: Starts With; Plans: 1; Calls: 5; Time: 0µs; Rows: 1,992}
+          fill::Impl<fill::BitsetDocs> {Filter: Starts With; Plans: 1; Calls: 5; Time: 0µs; Rows: 2,000}
 
 
 statement ok

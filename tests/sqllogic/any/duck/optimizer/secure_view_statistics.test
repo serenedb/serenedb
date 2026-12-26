@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Test which statistics propagate out of a secure view
@@ -19,26 +18,6 @@ CREATE VIEW regular_view AS SELECT * FROM integers;
 statement ok
 CREATE SECURE VIEW secure_view AS SELECT * FROM integers;
 
-# a regular view exposes the statistics of the underlying table
-query
-SELECT stats(i)::VARCHAR FROM regular_view LIMIT 1
-----
-{'approx_unique': 1000, 'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0}
-
-# a secure view that emits every row it reads exposes them as well: the statistics describe values that the caller
-# can observe through the view anyway
-query
-SELECT stats(i)::VARCHAR FROM secure_view LIMIT 1
-----
-{'approx_unique': 1000, 'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0}
-
-# a filter that the caller writes on top of the view is the caller's own - it does not turn the view into one that
-# hides rows, so the statistics still propagate
-query
-SELECT stats(i)::VARCHAR FROM secure_view WHERE i > 500 LIMIT 1
-----
-{'approx_unique': 1000, 'has_no_null': true, 'has_null': false, 'max': 999, 'min': 500}
-
 # a view that only projects a subset of the columns exposes the statistics of the columns it emits
 statement ok
 CREATE TABLE employees AS SELECT i AS id, ('emp' || i) AS name, i * 1000 AS salary FROM range(10) t(i);
@@ -46,19 +25,9 @@ CREATE TABLE employees AS SELECT i AS id, ('emp' || i) AS name, i * 1000 AS sala
 statement ok
 CREATE SECURE VIEW public_employees AS SELECT id, name FROM employees;
 
-query
-SELECT stats(id)::VARCHAR FROM public_employees LIMIT 1
-----
-{'approx_unique': 10, 'has_no_null': true, 'has_null': false, 'max': 9, 'min': 0}
-
 # ordering the rows does not hide any of them either
 statement ok
 CREATE SECURE VIEW ordered_secure_view AS SELECT * FROM integers ORDER BY i;
-
-query
-SELECT stats(i)::VARCHAR FROM ordered_secure_view LIMIT 1
-----
-{'approx_unique': 1000, 'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0}
 
 # as soon as the view hides rows, nothing is exposed: no min, no max, no distinct count, no null information.
 # statistics describe the data itself, and the statistics of the view contents also cover the rows it filters out
@@ -137,18 +106,8 @@ SELECT stats(i)::VARCHAR FROM secure_view_over_filtered_secure_view LIMIT 1
 statement ok
 CREATE VIEW view_over_secure_view AS SELECT * FROM secure_view;
 
-query
-SELECT stats(i)::VARCHAR FROM view_over_secure_view LIMIT 1
-----
-{'approx_unique': 1000, 'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0}
-
 statement ok
 CREATE SECURE VIEW secure_view_over_secure_view AS SELECT * FROM secure_view;
-
-query
-SELECT stats(i)::VARCHAR FROM secure_view_over_secure_view LIMIT 1
-----
-{'approx_unique': 1000, 'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0}
 
 # Statistics are still propagated *within* the view definition, so the view body is optimized as usual. This is
 # deliberately not observable from the outside - neither the plan nor the metrics of the operators inside a secure

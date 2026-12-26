@@ -77,6 +77,16 @@ def load_bench(*dirs):
     return [json.loads(p.read_text()) for d in dirs if d for p in sorted(Path(d).glob("**/bench/summary.json"))]
 
 
+def load_size(needs):
+    return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
+
+
+def size_section(size):
+    return ["**Size of the change**, without comments and blank lines", "",
+            "| | files | added | removed |", "| --- | ---: | ---: | ---: |",
+            *(f"| {kind} | {n['files']:,} | {n['added']:,} | {n['removed']:,} |" for kind, n in size.items())]
+
+
 def bench_warnings(benches, needs=None, limit=5):
     lines = []
     for b in benches:
@@ -190,6 +200,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
                if red.intersection(tested) or failed.keys() - {BENCH} else "✅")
     if BENCH in failed or any(k[0] == BENCH for k in red):
         verdict += " · benchmarks ❌"
+    size = load_size(needs)
+    if any(n["files"] for n in size.values()):
+        lines += ["", *size_section(size)]
     if coverage:
         lines += ["", "**Coverage of the change**", "", "```", *(budgeted_summary(c["summary"]) for c in coverage),
                   "```"]
@@ -200,8 +213,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
                       *(uncovered_row(d) for d in uncovered[:COVERAGE_ROWS])]
             if len(uncovered) > COVERAGE_ROWS:
                 lines.append(f"\n... and {len(uncovered) - COVERAGE_ROWS} more in the "
-                             "`coverage.json` of the `coverage-dev-linux-amd64` artifact, or of "
-                             "`results-dev-linux-amd64` when dev ran one shard")
+                             "`coverage.json` of the `coverage-dev-linux-amd64` artifact")
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
@@ -234,6 +246,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
         "configs": {_label(k): dict(by_config[k]) for k in keys},
         "failures": failures,
         "sanitizer_signatures": {k: sorted(v) for k, v in signatures.items()},
+        "size": size,
         "coverage": list(coverage),
         "bench": [{"info": b["info"], "metas": b["metas"],
                    "changes": [r for r in b["rows"] if render.severity(r) < render.SEVERITY["same"]]}
@@ -256,7 +269,8 @@ def run_options(inputs):
     only = inputs.get("LOCATION") == "bench-only"
     if bench or only:
         names = "" if not bench or bench is True or bench == "all" else f" {bench}"
-        opts.append(f"benchmarks{names}" + (" large" if config.get("BENCH_SCALE") == "large" else "")
+        scale = config.get("BENCH_SCALE") or ""
+        opts.append(f"benchmarks{names}" + (f" {scale}" if scale not in ("", "ci") else "")
                     + (" only" if only else ""))
     return ", ".join(opts) or "default"
 
@@ -316,7 +330,7 @@ def main():
     whole = Path(args.whole_coverage) if args.whole_coverage else None
     bench = load_bench(args.results)
     body, summary = build_report(metas, rows, needs, run_url,
-                                 load_coverage(args.coverage, args.results),
+                                 load_coverage(args.coverage),
                                  " · ".join(s for s in (sha and f"`{sha}`", options) if s),
                                  whole.read_text() if whole and whole.is_file() else "", bench)
     if args.bench_warnings:

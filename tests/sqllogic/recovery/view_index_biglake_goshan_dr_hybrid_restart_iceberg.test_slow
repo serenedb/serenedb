@@ -127,8 +127,13 @@ id	body
 4617	doc 4617 blue cat
 
 connection after_crash
+statement ok
+REINDEX INDEX vkh_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vkh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vkh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -150,8 +155,13 @@ id
 4612
 
 connection after_shutdown
+statement ok
+REINDEX INDEX vkh_idx;
+
+
+connection after_shutdown
 query
-SELECT * FROM sdb_reindex('vkh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vkh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -161,8 +171,13 @@ statement count 1
 INSERT INTO vkh.${__DATABASE__}.docs VALUES (4618, 'doc 4618 red fox', [sin(4618 * 0.1 + i * 0.01)::FLOAT FOR i IN range(3072)]);
 
 connection after_shutdown
+statement ok
+REINDEX INDEX vkh_idx;
+
+
+connection after_shutdown
 query
-SELECT * FROM sdb_reindex('vkh_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vkh_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

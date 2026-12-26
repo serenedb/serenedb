@@ -15,7 +15,6 @@ CRASH_BEFORE_COMMIT_FAULT = "crash_before_commit"
 CRASH_AFTER_COMMIT_FAULT = "crash_after_commit"
 CRASH_AFTER_SEARCH_COMMIT_FAULT = "Search::CrashAfterCommit"
 SLOW_SEARCH_TASK_FAULT = "slow_search_task"
-UNABLE_TO_CREATE_FAULT = "unable_to_create"
 
 PARK_FAULTS = frozenset({
     PAUSE_CREATE_INDEX_MID_BUILD_FAULT,

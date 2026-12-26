@@ -32,7 +32,7 @@
 #include <ranges>
 #include <utility>
 
-#include "iresearch/formats/column/list_ingest.tpp"
+#include "iresearch/formats/column/list_ingest_impl.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -158,6 +158,19 @@ ListParts ListIngest::Take() {
   Forget();
   Reset(_next_code, _running);
   return out;
+}
+
+uint64_t ListIngest::Bytes() const noexcept {
+  uint64_t bytes =
+    (_codes.capacity() + _ends.capacity() + _source_codes.capacity()) *
+      sizeof(uint64_t) +
+    _reps.capacity() * sizeof(ListRep) + _fresh.capacity() * sizeof(Fresh) +
+    _picked.capacity() * sizeof(duckdb::sel_t) +
+    _heads.capacity() * (sizeof(decltype(_heads)::value_type) + 1);
+  if (_tail) {
+    bytes += _tail->GetAllocationSize();
+  }
+  return bytes;
 }
 
 void ListIngest::Reset(uint64_t code_base, uint64_t running) {

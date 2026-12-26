@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -53,12 +52,17 @@ statement ok
 CREATE DATABASE array_fold_db WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE TABLE array_fold_db.inputs AS
+CREATE TABLE array_fold_db.public.inputs AS
 SELECT NULL::DOUBLE[2] AS a, [1::DOUBLE, 1]::DOUBLE[2] AS b
 FROM range(6144) tbl(i)
 
+# serened writes a table's rows out a few seconds after its last write, and the optimizer's statistics before that are
+# less exact (https://github.com/serenedb/serenedb/issues/3745), so the file writes the table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) array_fold_db.public.inputs;
+
 query
-SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT NULL;
+SELECT count(*) FROM array_fold_db.public.inputs WHERE array_inner_product(a, b) IS NOT NULL;
 ----
 0
 
@@ -67,6 +71,6 @@ SET explain_output_format = 'CLI'
 
 query
 EXPLAIN ANALYZE
-SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT NULL;
+SELECT count(*) FROM array_fold_db.public.inputs WHERE array_inner_product(a, b) IS NOT NULL;
 ----
 analyzed_plan	<REGEX>:.*EMPTY_RESULT.*

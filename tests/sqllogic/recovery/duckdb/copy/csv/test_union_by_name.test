@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -37,14 +36,17 @@ INSERT INTO ubn3 VALUES (100,101), (102, 103);
 
 # Write them to temporary files
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-COPY ubn1 TO '${__TEST_DIR__}/ubn1.csv' WITH ( DELIMITER ',');
+COPY ubn1 TO '${__TEST_DIR__}/ubn1.csv' WITH ( DELIMITER ',', HEADER);
 
+# as above
 statement ok
-COPY ubn2 TO '${__TEST_DIR__}/ubn2.csv' WITH (DELIMITER ',');
+COPY ubn2 TO '${__TEST_DIR__}/ubn2.csv' WITH (DELIMITER ',', HEADER);
 
+# as above
 statement ok
-COPY ubn3 TO '${__TEST_DIR__}/ubn3.csv' WITH (DELIMITER ',');
+COPY ubn3 TO '${__TEST_DIR__}/ubn3.csv' WITH (DELIMITER ',', HEADER);
 
 # Read from them (the order matters)
 

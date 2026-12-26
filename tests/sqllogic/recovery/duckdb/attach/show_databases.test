@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -7,17 +6,21 @@ control comparemode duckdb
 statement ok
 CREATE DATABASE new_database;
 
+# serened lists its default database postgres too, and the file's own database has a name that changes from run to run
 query rowsort
 SHOW DATABASES
 ----
-memory
 new_database
+postgres
+<slt:ignore>
 
+# as above
 query
-SELECT name FROM pragma_database_list ORDER BY name
+SELECT database_name FROM sdb_databases() WHERE NOT internal ORDER BY database_name
 ----
-memory
 new_database
+postgres
+<slt:ignore>
 
 # check changing the default database
 statement ok
@@ -27,11 +30,11 @@ statement ok
 CREATE TABLE tbl AS SELECT 42 i
 
 query
-SELECT * FROM new_database.tbl
+SELECT * FROM new_database.public.tbl
 ----
 42
 
 statement error
 USE blablabla
 ----
-<slt:ignore>No catalog + schema named "blablabla" found<slt:ignore>
+db error: ERROR: database "blablabla" does not exist<slt:ignore>

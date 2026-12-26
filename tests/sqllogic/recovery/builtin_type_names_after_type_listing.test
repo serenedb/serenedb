@@ -1,0 +1,17 @@
+query
+SELECT count(*) > 0 AS listed FROM sdb_types();
+----
+listed
+t
+
+statement ok
+CREATE TABLE typed(d DATE, i INTEGER, n DECIMAL(15,2), s SMALLINT, v INTERVAL);
+
+statement ok
+INSERT INTO typed VALUES (DATE '2020-01-02', 7, 1.25, 3, INTERVAL '1 day');
+
+query
+SELECT d, i, n, s, v, CAST(i AS BIGINT) AS b FROM typed;
+----
+d	i	n	s	v	b
+2020-01-02	7	1.25	3	1 day	7

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -70,13 +69,14 @@ COPY test_structs TO '${__TEST_DIR__}/test_structs.parquet'
 
 foreach source test_structs read_parquet('${__TEST_DIR__}/test_structs.parquet')
 
+# serened sends a VARIANT to the client as JSON, so its booleans are false and true, which a struct's booleans match here too
 query rowsort
 SELECT s.b FROM ${source}
 ----
 NULL
 NULL
-f
-t
+false
+true
 
 # Add a cast on top of the struct extract
 query rowsort
@@ -87,38 +87,64 @@ SELECT s.b::INTEGER FROM ${source}
 NULL
 NULL
 
+# serened sends a VARIANT to the client as JSON, so its booleans are false and true, which a struct's booleans match here too
 query rowsort
 SELECT s['b'] FROM ${source}
 ----
 NULL
 NULL
-f
-t
+false
+true
 
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
+query rowsort
+SELECT s['b'], s FROM ${source}
+----
+NULL	(84,)
+NULL	NULL
+f	(,f)
+t	(42,t)
+
+# as above
+onlyif type=variant
 query rowsort
 SELECT s['b'], s FROM ${source}
 ----
 NULL	NULL
-NULL	(84,)
-f	(,f)
-t	(42,t)
+NULL	{"a":84,"b":null}
+false	{"a":null,"b":false}
+true	{"a":42,"b":true}
 
 # Add a cast
+# as above
+onlyif type=struct
 query rowsort
 SELECT s['b']::INTEGER, s FROM ${source}
 ----
 0	(,f)
 1	(42,t)
-NULL	NULL
 NULL	(84,)
+NULL	NULL
 
+# as above
+onlyif type=variant
+query rowsort
+SELECT s['b']::INTEGER, s FROM ${source}
+----
+0	{"a":null,"b":false}
+1	{"a":42,"b":true}
+NULL	NULL
+NULL	{"a":84,"b":null}
+
+# serened sends a VARIANT to the client as JSON, so its booleans are false and true, which a struct's booleans match here too
 query rowsort
 SELECT s.b, s.a FROM ${source}
 ----
 NULL	84
 NULL	NULL
-f	NULL
-t	42
+false	NULL
+true	42
 
 # Add a cast
 query rowsort
@@ -129,10 +155,19 @@ SELECT s.b::INTEGER, s.a::BIGINT FROM ${source}
 NULL	84
 NULL	NULL
 
+# serened sends a struct as PostgreSQL sends a row, and a VARIANT as JSON
+onlyif type=struct
 query
 SELECT s FROM ${source} WHERE s.b
 ----
-{'a': 42, 'b': true}
+(42,t)
+
+# as above
+onlyif type=variant
+query
+SELECT s FROM ${source} WHERE s.b
+----
+{"a":42,"b":true}
 
 onlyif type=struct
 query

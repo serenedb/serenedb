@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -9,18 +8,20 @@ statement ok
 CREATE TABLE t AS SELECT i, MAP{'k': i::VARIANT} AS m FROM range(2) t(i);
 
 # filtering row 1 must yield value 1, not row 0's value
+# serened sends a VARIANT to the client as JSON, as its VARIANT docs show
 query
 SELECT m::VARIANT FROM t WHERE i = 1;
 ----
-{"(k,1)"}
+[{"key":"k","value":1}]
 
 # multi-row selection, incl. a row past the 2048 vector boundary
 statement ok
 CREATE TABLE big AS SELECT i, MAP{'k': i::VARIANT} AS m FROM range(3000) t(i);
 
+# as above
 query
 SELECT i, m::VARIANT FROM big WHERE i IN (1, 2, 2050) ORDER BY i;
 ----
-1	{"(k,1)"}
-2	{"(k,2)"}
-2050	{"(k,2050)"}
+1	[{"key":"k","value":1}]
+2	[{"key":"k","value":2}]
+2050	[{"key":"k","value":2050}]

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -11,8 +10,9 @@ control substitution on
 statement ok
 CREATE TABLE blobs (b BLOB);
 
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits, so the strings are written that way
 statement ok
-INSERT INTO blobs VALUES('a'), ('\xAA'), ('\xAA\xFF\xAA'),  (''), (NULL), ('\x55\xAA\xFF\x55\xAA\xFF\x55\xAA\xFF\x01'), ('\x55\xAA\xFF\x55\xAA\xFF\x55\xAA\xFF\x01')
+INSERT INTO blobs VALUES('a'), ('\xAA'), ('\xAAFFAA'),  (''), (NULL), ('\x55AAFF55AAFF55AAFF01'), ('\x55AAFF55AAFF55AAFF01')
 
 # reload the database from disk a few times, and check that the data is still there
 loop i 0 2
@@ -26,15 +26,16 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# serened writes a BYTEA as text in PostgreSQL's hex format
 query rowsort
 SELECT * FROM blobs
 ----
-(empty)
 NULL
-U\\xAA\\xFFU\\xAA\\xFFU\\xAA\\xFF\\x01
-U\\xAA\\xFFU\\xAA\\xFFU\\xAA\\xFF\\x01
-\\xAA
-\\xAA\\xFF\\xAA
-a
+\\x
+\\x55aaff55aaff55aaff01
+\\x55aaff55aaff55aaff01
+\\x61
+\\xaa
+\\xaaffaa
 
 endloop

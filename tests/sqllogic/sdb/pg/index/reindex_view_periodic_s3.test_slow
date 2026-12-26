@@ -6,7 +6,7 @@ control substitution on
 # session that created the index.
 
 statement ok
-CREATE OR REPLACE SECRET minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET minio_${__DATABASE__} (
   TYPE s3,
   KEY_ID '${MINIO_ACCESS_KEY}',
   SECRET '${MINIO_SECRET_KEY}',
@@ -100,7 +100,7 @@ count
 3
 
 statement ok
-CALL sdb_reindex('rvps3_idx');
+REINDEX INDEX rvps3_idx;
 
 query
 SELECT count(*) FROM rvps3_idx;

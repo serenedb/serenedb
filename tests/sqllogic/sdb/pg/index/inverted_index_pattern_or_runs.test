@@ -1,0 +1,366 @@
+# An OR of term patterns through an inverted index returns the table's rows when
+# parts that start with a literal but require no suffix (a prefix, 'key12.*',
+# 'key12[0-9]*', a literal) sit beside parts that require one, as separate
+# predicates or as branches of one regular expression: over sequential keys,
+# whose neighbours share long prefixes, and over random ones. Each such query's
+# plan is one Automaton over all its parts.
+
+statement ok
+CREATE TABLE por (id BIGINT, seq VARCHAR, rnd VARCHAR);
+
+statement ok
+INSERT INTO por SELECT i, 'key' || i, md5(i::VARCHAR) FROM range(100000) t(i);
+
+statement ok
+CREATE INDEX por_idx ON por USING inverted (id, seq, rnd);
+
+statement ok
+VACUUM (FLUSH_TABLE) por;
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key12.*') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key12.*') || ts_regexp('.*999'));
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key12.*') || ts_regexp('.*999'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:key12.*)|(?:.*999)}
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12.*') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12.*') OR regexp_full_match(seq, '.*999');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:key12.*)|(?:.*999)}
+
+query
+SELECT count(*) FROM por WHERE starts_with(seq, 'key12') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_starts_with('key12') || ts_regexp('.*999'));
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_starts_with('key12') || ts_regexp('.*999'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key12%|(?:.*999)}
+
+query
+SELECT count(*) FROM por WHERE starts_with(seq, 'key12') OR starts_with(seq, 'key345') OR starts_with(seq, 'key9') OR regexp_full_match(seq, '.*999');
+----
+count
+12420
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_starts_with('key12') || ts_starts_with('key345') || ts_starts_with('key9') || ts_regexp('.*999'));
+----
+count
+12420
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_starts_with('key12') || ts_starts_with('key345') || ts_starts_with('key9') || ts_regexp('.*999'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:.*999)|key9%|key12%|key345%}
+
+query
+SELECT count(*) FROM por WHERE seq = 'key12345' OR regexp_full_match(seq, '.*999');
+----
+count
+101
+
+query
+SELECT count(*) FROM por_idx WHERE seq = 'key12345' OR regexp_full_match(seq, '.*999');
+----
+count
+101
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq = 'key12345' OR regexp_full_match(seq, '.*999');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key12345|(?:.*999)}
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key199.*') OR regexp_full_match(seq, '.*99');
+----
+count
+1108
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key199.*') || ts_regexp('.*99'));
+----
+count
+1108
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key199.*') || ts_regexp('.*99'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:key199.*)|(?:.*99)}
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key1(?s).*') OR regexp_full_match(seq, '.*5');
+----
+count
+20000
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key1(?s).*') || ts_regexp('.*5'));
+----
+count
+20000
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key1(?s).*') || ts_regexp('.*5'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:key1(?s).*)|(?:.*5)}
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key.*') || ts_regexp('.*999'));
+----
+count
+100000
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key.*') || ts_regexp('.*999'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:key.*)|(?:.*999)}
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key12.*|.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12.*|.*999');
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12.*|.*999');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key12.*|.*999}
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ ts_regexp('key12.*|.*999');
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ ts_regexp('key12.*|.*999');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key12.*|.*999}
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(seq, 'key12[0-9]*') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12[0-9]*') OR regexp_full_match(seq, '.*999');
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE regexp_full_match(seq, 'key12[0-9]*') OR regexp_full_match(seq, '.*999');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: (?:key12[0-9]*)|(?:.*999)}
+
+query
+SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key12') || ts_regexp('.*999'));
+----
+count
+101
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq @@ (ts_regexp('key12') || ts_regexp('.*999'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key12|(?:.*999)}
+
+query
+SELECT count(*) FROM por WHERE regexp_matches(seq, '^key12') OR regexp_matches(seq, '999$');
+----
+count
+1210
+
+query
+SELECT count(*) FROM por_idx WHERE regexp_matches(seq, '^key12') OR regexp_matches(seq, '999$');
+----
+count
+1210
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE regexp_matches(seq, '^key12') OR regexp_matches(seq, '999$');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key12%|%999}
+
+query
+SELECT count(*) FROM por WHERE seq LIKE 'key1_9%' OR seq LIKE '%5';
+----
+count
+11000
+
+query
+SELECT count(*) FROM por_idx WHERE seq LIKE 'key1_9%' OR seq LIKE '%5';
+----
+count
+11000
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE seq LIKE 'key1_9%' OR seq LIKE '%5';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: seq(string); Pattern: key1_9%|%5}
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(rnd, 'abc.*') OR regexp_full_match(rnd, '.*fff');
+----
+count
+50
+
+query
+SELECT count(*) FROM por_idx WHERE rnd @@ (ts_regexp('abc.*') || ts_regexp('.*fff'));
+----
+count
+50
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE rnd @@ (ts_regexp('abc.*') || ts_regexp('.*fff'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: rnd(string); Pattern: (?:abc.*)|(?:.*fff)}
+
+query
+SELECT count(*) FROM por WHERE regexp_full_match(rnd, 'abc.*|.*fff');
+----
+count
+50
+
+query
+SELECT count(*) FROM por_idx WHERE rnd @@ ts_regexp('abc.*|.*fff');
+----
+count
+50
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE rnd @@ ts_regexp('abc.*|.*fff');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: rnd(string); Pattern: abc.*|.*fff}
+
+query
+SELECT count(*) FROM por_idx WHERE rnd @@ (ts_regexp('a[0-9a-f]+') || ts_regexp('.*fff'));
+----
+count
+6200
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE rnd @@ (ts_regexp('a[0-9a-f]+') || ts_regexp('.*fff'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: rnd(string); Pattern: (?:a[0-9a-f]+)|(?:.*fff)}
+
+query
+SELECT count(*) FROM por WHERE starts_with(rnd, 'a') OR regexp_full_match(rnd, '.*fff');
+----
+count
+6200
+
+query
+SELECT count(*) FROM por_idx WHERE rnd @@ (ts_starts_with('a') || ts_regexp('.*fff'));
+----
+count
+6200
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM por_idx WHERE rnd @@ (ts_starts_with('a') || ts_regexp('.*fff'));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=20000) Index: por_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Automaton {Field: rnd(string); Pattern: a%|(?:.*fff)}

@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test inserting/querying blobs
@@ -17,33 +12,36 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 foreach plain FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = ${plain}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${plain}')
 
 statement ok
-CREATE OR REPLACE TABLE s.blobs(b BLOB);
+CREATE OR REPLACE TABLE s.public.blobs(b BLOB);
+
+# PostgreSQL bytea takes one hex prefix for a whole value and octal escapes for NULs embedded in text.
+statement ok
+INSERT INTO s.public.blobs VALUES ('\x000000');
 
 statement ok
-INSERT INTO s.blobs VALUES ('\x00\x00\x00');
+INSERT INTO s.public.blobs VALUES (NULL);
 
 statement ok
-INSERT INTO s.blobs VALUES (NULL);
+INSERT INTO s.public.blobs VALUES ('thisisalongstring\000\000withnullbytes');
 
-statement ok
-INSERT INTO s.blobs VALUES ('thisisalongstring\x00\x00withnullbytes');
-
-query rowsort
-SELECT * FROM s.blobs
+# Order by raw bytes and check the full hex output so embedded NULs cannot truncate the value.
+query
+SELECT * FROM s.public.blobs ORDER BY b NULLS FIRST
 ----
+b
 NULL
-\\x00\\x00\\x00
-thisisalongstring\\x00\\x00withnullbytes
+\\x000000
+\\x746869736973616c6f6e67737472696e670000776974686e756c6c6279746573
 
 endloop
 
 statement ok
-RESET pg_use_text_protocol 
+ALTER SERVER s OPTIONS (SET use_text_protocol 'auto')

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -16,10 +15,16 @@ create table test as from (values
 	) t(s)
 	;
 
+# serened writes a table's rows out a few seconds after its last write, and its statistics before that are less
+# exact (https://github.com/serenedb/serenedb/issues/3745), so the file writes the table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) test;
+
+# stats() returns a VARIANT, and serened sends a VARIANT as JSON text, so the string bounds print quoted (docs/reference/sql/types/variant.md)
 query
 select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
 ----
-hello world	this is a lo	11	21	32
+"hello world"	"this is a lo"	11	21	32
 
 statement ok
 insert into test values ('how about this one'), ('')
@@ -38,10 +43,11 @@ update test set s='my new bigger string' where s='hello world'
 statement ok
 CHECKPOINT
 
+# the update leaves the total unknown, as in DuckDB, and serened's CHECKPOINT writes no rows out to count it again (docs/reference/sql/statements/checkpoint.md)
 query
 select s.total_string_length from (select stats(s) s from test limit 1)
 ----
-59
+NULL
 
 # test deleting and re-inserting
 statement ok

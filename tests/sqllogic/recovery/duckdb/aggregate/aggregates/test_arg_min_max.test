@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -95,8 +94,9 @@ SELECT min(z) - arg_min(z,z) FROM hugeints;
 statement ok
 CREATE TABLE blobs (b BYTEA, a BIGINT);
 
+# serened reads a string as PostgreSQL's bytea input, where \x starts one hex string: from_hex() gives the bytes DuckDB reads
 statement ok
-INSERT INTO blobs VALUES('\xaa\xff\xaa',5), ('\xAA\xFF\xAA\xAA\xFF\xAA',30), ('\xAA\xFF\xAA\xAA\xFF\xAA\xAA\xFF\xAA',20)
+INSERT INTO blobs VALUES(from_hex('aaffaa'),5), (from_hex('AAFFAAAAFFAA'),30), (from_hex('AAFFAAAAFFAAAAFFAA'),20)
 
 query
 select argmin(b,a), argmax(b,a)  from blobs ;

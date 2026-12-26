@@ -39,7 +39,14 @@ SELECT 👤.🗣, 👤🏠📕.⭐ FROM 👤🏠📕 JOIN 📕 ON 👤🏠📕.�
 Annie	🙂
 Jeff	🤢
 
+onlyif duckdb
 query
 SELECT type, name FROM sqlite_master WHERE name='👤' ORDER BY name;
 ----
 table	👤
+
+skipif duckdb
+query
+SELECT table_name FROM information_schema.tables WHERE table_name='👤' ORDER BY table_name;
+----
+👤

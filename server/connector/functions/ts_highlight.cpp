@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_highlight.h"
+#include "connector/functions/ts_highlight.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -39,15 +39,16 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/highlight/highlight_options.h"
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_options.hpp"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -61,11 +62,11 @@ using duckdb::text::WORD_NONE_LIMIT;
 struct TsHighlightBindData final : public duckdb::FunctionData {
   highlight::HighlightOptions options;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<TsHighlightBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<TsHighlightBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
-    return options == other.Cast<TsHighlightBindData>().options;
+    return options == irs::utils::downCast<TsHighlightBindData>(other).options;
   }
 };
 
@@ -80,17 +81,17 @@ struct TsHighlightLocalState final : public duckdb::FunctionLocalState {
   HighlightState state;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
   duckdb::ExpressionState& /*state*/,
   const duckdb::BoundFunctionExpression& /*expr*/,
   duckdb::FunctionData* /*bind_data*/) {
-  return duckdb::make_uniq<TsHighlightLocalState>();
+  return std::make_unique<TsHighlightLocalState>();
 }
 
 const TsHighlightBindData& GetBindData(duckdb::ExpressionState& state) {
-  return state.expr.Cast<duckdb::BoundFunctionExpression>()
-    .BindInfo()
-    ->Cast<TsHighlightBindData>();
+  return irs::utils::downCast<TsHighlightBindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
 }
 
 // Sliding-window pick of the max_words tokens with the most hits.
@@ -174,7 +175,9 @@ void ValidateHits(std::string_view doc, const HitsView& view) {
   bool has_prev = false;
   for (size_t i = 0; i < view.size(); ++i) {
     const auto h = view.at(i);
-    if (h.first > h.second) {
+    const bool negative_end =
+      h.second > doc_size && static_cast<int32_t>(h.second) < 0;
+    if (h.first > h.second || negative_end) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: malformed offset pair (start=", h.first,
@@ -340,7 +343,7 @@ std::span<const highlight::Passage> GetPassages(
       }
       sum += SloppyWeight(h.first - passage.range.byte_start);
     }
-    SDB_ASSERT(cursor > passage.start);
+    SDB_ASSERT(cursor >= passage.start);
     if (cursor == passage.start) {
       ++cursor;
       continue;
@@ -408,8 +411,8 @@ duckdb::string_t RenderPassages(duckdb::Vector& result, std::string_view doc,
   const size_t wrap_size = opts.start_sel.size() + opts.stop_sel.size();
   size_t upper = (passages.size() - 1) * opts.fragment_delim.size();
   for (const auto& passage : passages) {
-    upper += (passage.range.byte_end - passage.range.byte_start) +
-             opts.max_words * wrap_size;
+    const size_t bytes = passage.range.byte_end - passage.range.byte_start;
+    upper += bytes + std::min<size_t>(opts.max_words, bytes) * wrap_size;
   }
 
   auto target = duckdb::StringVector::EmptyString(result, upper);
@@ -461,15 +464,15 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
 // rewrite into this at bind time via the hooks below.
 void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  auto& local_state = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<TsHighlightLocalState>();
+  auto& local_state = irs::utils::downCast<TsHighlightLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   auto& bind = GetBindData(state);
   RenderChunk(local_state.state, args, bind.options, result);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
+std::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto bind = duckdb::make_uniq<TsHighlightBindData>();
+  auto bind = std::make_unique<TsHighlightBindData>();
   auto& args = input.GetArguments();
 
   if (args.size() == 3) {
@@ -487,7 +490,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   return bind;
 }
 
-duckdb::ScalarFunction MakeOffsetsFn(duckdb::vector<duckdb::LogicalType> args) {
+duckdb::ScalarFunction MakeOffsetsFn(std::vector<duckdb::LogicalType> args) {
   duckdb::ScalarFunction f{
     std::move(args),
     duckdb::LogicalType::VARCHAR,
@@ -517,7 +520,7 @@ duckdb::ScalarFunction MakeOffsetsFn(duckdb::vector<duckdb::LogicalType> args) {
 //   dict-standalone: ts_highlight(dict, body, filter [, opts])
 //     -> ts_highlight(body, ts_offsets(dict, body, filter [, maxoffsets])
 //                     [, opts])
-duckdb::unique_ptr<duckdb::Expression> RewriteToPostings(
+std::unique_ptr<duckdb::Expression> RewriteToPostings(
   duckdb::FunctionBindExpressionInput& input) {
   auto& children = input.children;
   const bool dict_standalone = (children.size() == 3 || children.size() == 4);
@@ -534,16 +537,15 @@ duckdb::unique_ptr<duckdb::Expression> RewriteToPostings(
   if (!dict_standalone && children.size() == 2 &&
       children[body_idx]->GetExpressionClass() !=
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> postings_args;
+    std::vector<std::unique_ptr<duckdb::Expression>> postings_args;
     postings_args.emplace_back(std::move(children[body_idx]));
     auto list_type = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
     postings_args.emplace_back(duckdb::BoundCastExpression::AddCastToType(
       input.context, std::move(children[opts_idx]), list_type));
     duckdb::FunctionBinder binder(input.context);
     duckdb::ErrorData err;
-    auto bound = binder.BindScalarFunction(duckdb::Identifier{DEFAULT_SCHEMA},
-                                           duckdb::Identifier{kTsHighlight},
-                                           std::move(postings_args), err);
+    auto bound =
+      binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
     if (!bound) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -568,22 +570,20 @@ duckdb::unique_ptr<duckdb::Expression> RewriteToPostings(
   }
 
   const size_t offsets_arity = dict_standalone ? 3 : 1;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> offsets_args;
+  std::vector<std::unique_ptr<duckdb::Expression>> offsets_args;
   offsets_args.reserve(offsets_arity + (max_offsets > 0 ? 1 : 0));
   for (size_t i = 0; i < offsets_arity; ++i) {
     offsets_args.emplace_back(children[i]->Copy());
   }
   if (max_offsets > 0) {
-    offsets_args.emplace_back(
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value::INTEGER(static_cast<int32_t>(max_offsets))));
+    offsets_args.emplace_back(std::make_unique<duckdb::BoundConstantExpression>(
+      duckdb::Value::INTEGER(static_cast<int32_t>(max_offsets))));
   }
 
   duckdb::FunctionBinder offsets_binder(input.context);
   duckdb::ErrorData offsets_err;
   auto offsets_call = offsets_binder.BindScalarFunction(
-    duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{kOffsets},
-    std::move(offsets_args), offsets_err);
+    kOffsets, std::move(offsets_args), offsets_err);
   if (!offsets_call) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -591,7 +591,7 @@ duckdb::unique_ptr<duckdb::Expression> RewriteToPostings(
               offsets_err.RawMessage()));
   }
 
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> postings_args;
+  std::vector<std::unique_ptr<duckdb::Expression>> postings_args;
   postings_args.reserve(opts_idx < children.size() ? 3 : 2);
   postings_args.emplace_back(std::move(children[body_idx]));
   postings_args.emplace_back(std::move(offsets_call));
@@ -601,9 +601,8 @@ duckdb::unique_ptr<duckdb::Expression> RewriteToPostings(
 
   duckdb::FunctionBinder binder(input.context);
   duckdb::ErrorData err;
-  auto bound = binder.BindScalarFunction(duckdb::Identifier{DEFAULT_SCHEMA},
-                                         duckdb::Identifier{kTsHighlight},
-                                         std::move(postings_args), err);
+  auto bound =
+    binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
   if (!bound) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_highlight(): failed to rewrite to POSTINGS "
@@ -613,7 +612,7 @@ duckdb::unique_ptr<duckdb::Expression> RewriteToPostings(
   return bound;
 }
 
-duckdb::ScalarFunction MakeSugarFn(duckdb::vector<duckdb::LogicalType> args) {
+duckdb::ScalarFunction MakeSugarFn(std::vector<duckdb::LogicalType> args) {
   duckdb::ScalarFunction f{std::move(args), duckdb::LogicalType::VARCHAR,
                            TsHighlightStubFn};
   f.SetBindExpressionCallback(RewriteToPostings);
@@ -623,7 +622,7 @@ duckdb::ScalarFunction MakeSugarFn(duckdb::vector<duckdb::LogicalType> args) {
 
 }  // namespace
 
-void RegisterTsHighlight(duckdb::ExtensionLoader& loader) {
+void RegisterTsHighlight(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{duckdb::Identifier{kTsHighlight}};
   // POSTINGS: ts_highlight(doc, offsets[] [, opts]).
   set.AddFunction(
@@ -644,7 +643,7 @@ void RegisterTsHighlight(duckdb::ExtensionLoader& loader) {
   set.AddFunction(MakeSugarFn({duckdb::LogicalType::ANY}));
   set.AddFunction(
     MakeSugarFn({duckdb::LogicalType::ANY, duckdb::LogicalType::VARCHAR}));
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 }  // namespace sdb::connector

@@ -35,8 +35,12 @@ CREATE INDEX vrm_loop_idx ON vrm_v USING inverted(id, body vrm_en) WITH (reindex
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES (4, 'techies mines the jungle');
 
+statement ok
+REINDEX INDEX vrm_call_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vrm_call_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -80,8 +84,12 @@ id
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE id = 2;
 
+statement ok
+REINDEX INDEX vrm_call_idx;
+
+
 query
-SELECT action, files_added, files_changed FROM sdb_reindex('vrm_call_idx');
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -116,8 +124,12 @@ count
 statement count 1
 UPDATE srv_${__DATABASE__}.${__DATABASE__}.t SET body = 'pudge goes mid prime' WHERE id = 1;
 
+statement ok
+REINDEX INDEX vrm_call_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vrm_call_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -157,20 +169,32 @@ SELECT count(*) FROM (
 count
 0
 
+statement ok
+REINDEX INDEX vrm_call_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vrm_call_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_call_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
 
+statement ok
+REINDEX INDEX vrm_kw_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vrm_kw_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_kw_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
+
+statement ok retry 200 backoff 500ms
+REINDEX INDEX vrm_loop_idx;
+
 
 query ok retry 200 backoff 500ms
-SELECT * FROM sdb_reindex('vrm_loop_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vrm_loop_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

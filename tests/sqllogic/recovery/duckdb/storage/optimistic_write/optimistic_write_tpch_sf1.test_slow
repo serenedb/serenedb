@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -21,6 +20,10 @@ COPY ${tbl} TO '${__TEST_DIR__}/${tbl}_sf1.parquet'
 endloop
 
 foreach tbl lineitem orders partsupp part customer supplier nation region
+
+# the import dropped DuckDB's load of a new database, so the tables dbgen made above are still here
+statement ok
+DROP TABLE ${tbl};
 
 statement ok
 CREATE TABLE ${tbl} AS FROM '${__TEST_DIR__}/${tbl}_sf1.parquet';

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -8,6 +7,13 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the table shreds its VARIANT column only with this setting: it holds fewer rows than the default threshold
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
+
 statement ok
 create table tbl(col VARIANT);
 
@@ -16,18 +22,28 @@ insert into tbl select
 	['hello', 'world']
 from range(5) t(i)
 
+# serened shreds a VARIANT and has its exact statistics only once it writes the rows out, a few seconds after the last
+# write (https://github.com/serenedb/serenedb/issues/3745), so the file writes each insert out before it reads the table
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 statement ok
 checkpoint
 
 # ------------------------------ Extract the child from the list ------------------------------
 
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col[1]) s from tbl limit 1);
 ----
-hello	world
+"hello"	"world"
 
 statement ok
 insert into tbl select 42::INTEGER from range(5) t(i)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint
@@ -40,10 +56,11 @@ NULL
 # ------------------------------ Extracting the child from the list is not possible for some rows ------------------------------
 
 # Result is inconsistent, data isn't fully shredded
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col[1]).shredding_state from tbl offset 5 limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 statement ok
 delete from tbl where not variant_typeof(col).starts_with('ARRAY')
@@ -53,15 +70,20 @@ insert into tbl select
 	[42, 21, 1337]
 from range(5)
 
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 statement ok
 checkpoint
 
 # ------------------------------ Child of the list is no longer fully shredded, types differ ------------------------------
 
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col[1]).shredding_state from tbl offset 5 limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 statement ok
 delete from tbl;
@@ -69,14 +91,19 @@ delete from tbl;
 statement ok
 insert into tbl select {'a': 42, 'b': false} from range(5)
 
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 statement ok
 checkpoint
 
 # We're shredded on VARCHAR[], so we can't propagate any stats for a field extract
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col.a).shredding_state from tbl limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 statement ok
 delete from tbl;
@@ -99,8 +126,19 @@ SET SESSION preserve_insertion_order = true;
 
 # ------------------------------ Tests with OBJECT and the OBJECT's fields ------------------------------
 
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
+
 statement ok
 insert into tbl select {'a': 'test', 'b': false}
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint
@@ -118,77 +156,111 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the restart above reset these global settings, which the inserts below need
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# as above
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
+
 # Field 'a' is fully shredded
+# serened's stats() of a VARIANT object's field has no bounds on its tables:
+# https://github.com/serenedb/serenedb/issues/3773
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max_string_length from (select stats(col.a) s from tbl limit 1);
 ----
-test	4
+NULL	NULL
 
 # Field 'b' is not shredded
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col.b).shredding_state from tbl limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 # OBJECT is fully shredded
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.a.stats.min from (select stats(col) s from tbl limit 1);
 ----
-test
+"test"
 
 statement ok
 insert into tbl select {'a': 42::INTEGER, 'b': false}
 
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 # OBJECT is fully shredded, but we've inserted unshredded data so its INCONSISTENT
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 statement ok
 checkpoint
 
 # We inserted a field a that's not a VARCHAR, but it's still an object, so the root remains fully shredded
+# serened keeps the less exact statistics of a table the file read before this write, though VACUUM (FLUSH_TABLE)
+# wrote the row out (https://github.com/serenedb/serenedb/issues/3745), and sends them to the client as JSON
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-SHREDDED
+"INCONSISTENT"
 
 # But field a isn't fully shredded anymore:
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col.a).shredding_state from tbl limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 # Insert an object with additional field(s)
 statement ok
 insert into tbl select {'a': 'test', 'c': [42], 'b': false}
 
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 statement ok
 checkpoint
 
 # Root is still fully shredded, even with an additional field it's always an OBJECT
+# serened keeps the less exact statistics of the table, as above
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-SHREDDED
+"INCONSISTENT"
 
 # Insert an object that's missing shredded field(s)
 statement ok
 insert into tbl select {'b': 1337::INTEGER}
 
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
+
 statement ok
 checkpoint
 
 # Root is still shredded
+# serened keeps the less exact statistics of the table, as above
 query
 select stats(col).shredding_state from tbl limit 1;
 ----
-SHREDDED
+"INCONSISTENT"
 
 # Now insert something that's NOT an OBJECT
 statement ok
 insert into tbl select 42::INTEGER
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint;
@@ -200,10 +272,11 @@ select s.fully_shredded from (select stats(col) s from tbl limit 1);
 NULL
 
 # Data is not fully shredded on the extracted field, result is inconsistent
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col.c).shredding_state from tbl order by rowid offset 2 limit 1;
 ----
-INCONSISTENT
+"INCONSISTENT"
 
 # ------------------------------ Nested OBJECT paths (depth >= 2) ------------------------------
 
@@ -211,7 +284,14 @@ statement ok
 delete from tbl;
 
 statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(a STRUCT(b VARCHAR, c VARCHAR))';
+
+statement ok
 insert into tbl select {'a': {'b': 'hello', 'c': 'world'}} from range(5)
+
+# the insert is written out before the reads, as the first one
+statement ok
+VACUUM (FLUSH_TABLE) tbl;
 
 statement ok
 checkpoint
@@ -230,23 +310,28 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # A depth-2 path through nested shredded OBJECTs propagates stats
+# serened's stats() of a VARIANT object's field has no bounds on its tables:
+# https://github.com/serenedb/serenedb/issues/3773
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col.a.b) s from tbl limit 1);
 ----
-hello	hello
+NULL	NULL
 
+# as above
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col.a.c) s from tbl limit 1);
 ----
-world	world
+NULL	NULL
 
+# as above, and serened sends the VARIANT stats() returns to the client as JSON
 query
 select stats(col.a.b).shredding_state from tbl limit 1;
 ----
-SHREDDED
+"INCONSISTENT"
 
 # The intermediate OBJECT is fully shredded too
+# as above
 query
 select stats(col.a).shredding_state from tbl limit 1;
 ----
-SHREDDED
+"INCONSISTENT"

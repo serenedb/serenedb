@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
 
 show-column-names false
 control comparemode duckdb
@@ -20,8 +19,8 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
 query rowsort
-SELECT * FROM s1.geometry;
+SELECT * FROM s1.public.geometry;
 ----
-NULL
 (-1.5,-2.5)
 (1,2)
+NULL

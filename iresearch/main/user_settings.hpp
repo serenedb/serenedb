@@ -1,102 +1,93 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/user_settings.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cstdint>
+#include <forward_list>
+#include <vector>
+
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/setting_info.hpp"
-#include "iresearch/common/atomic.hpp"
 
 namespace duckdb {
 
-struct GenericSetting {
-	GenericSetting() : is_set(false) {
-	}
+inline constexpr size_t kMaxSettings = 512;
 
-	bool is_set;
-	Value value;
+class GlobalUserSettings final {
+ public:
+  GlobalUserSettings();
+
+  const StoredSetting& Get(uint32_t index) const noexcept {
+    return *_current[index].load(std::memory_order_acquire);
+  }
+  bool IsSet(uint32_t index) const noexcept;
+  uint64_t Version() const noexcept {
+    return _version.load(std::memory_order_acquire);
+  }
+
+  void Set(uint32_t index, Value value);
+  void Clear(uint32_t index);
+
+ private:
+  void Publish(uint32_t index, const StoredSetting& value)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+
+  std::vector<std::atomic<const StoredSetting*>> _current;
+  std::atomic<uint64_t> _version{0};
+  absl::Mutex _mutex;
+  std::vector<std::forward_list<StoredSetting>> _used ABSL_GUARDED_BY(_mutex);
 };
 
-struct UserSettingsMap {
-public:
-	void SetUserSetting(idx_t setting_index, Value target_value);
-	void ClearSetting(idx_t setting_index);
-	bool IsSet(idx_t setting_index) const;
-	bool TryGetSetting(idx_t setting_index, Value &result_value) const;
+class LocalUserSettings final {
+ public:
+  bool IsSet(uint32_t index) const noexcept {
+    return (_set[index / kBits] >> (index % kBits)) & 1;
+  }
+  const StoredSetting* Find(uint32_t index) const noexcept {
+    return IsSet(index) ? &_values[Rank(index)] : nullptr;
+  }
 
-private:
-	vector<GenericSetting> settings;
+  void Set(uint32_t index, Value value);
+  void Clear(uint32_t index);
+
+ private:
+  static constexpr size_t kBits = 64;
+
+  size_t Rank(uint32_t index) const noexcept {
+    size_t rank = std::popcount(_set[index / kBits] &
+                                ((uint64_t{1} << (index % kBits)) - 1));
+    for (size_t word = 0; word != index / kBits; ++word) {
+      rank += std::popcount(_set[word]);
+    }
+    return rank;
+  }
+
+  std::array<uint64_t, kMaxSettings / kBits> _set{};
+  std::vector<StoredSetting> _values;
 };
 
-#ifndef __MINGW32__
-struct GlobalUserSettings;
-
-struct CachedGlobalSettings {
-	CachedGlobalSettings();
-	CachedGlobalSettings(const GlobalUserSettings &global_user_settings, idx_t version, UserSettingsMap settings,
-	                     identifier_map_t<idx_t> extension_indexes);
-
-	optional_ptr<const GlobalUserSettings> global_user_settings;
-	idx_t version;
-	UserSettingsMap settings;
-	identifier_map_t<idx_t> extension_indexes;
-	hugeint_t uuid;
-};
-#endif
-
-struct GlobalUserSettings {
-public:
-	GlobalUserSettings();
-	// enable copy constructors
-	GlobalUserSettings(const GlobalUserSettings &other);
-	GlobalUserSettings &operator=(const GlobalUserSettings &);
-
-	void SetUserSetting(idx_t setting_index, Value target_value);
-	void ClearSetting(idx_t setting_index);
-	bool IsSet(idx_t setting_index) const;
-	SettingLookupResult TryGetSetting(idx_t setting_index, Value &result_value) const;
-	idx_t AddExtensionOption(const Identifier &name, ExtensionOption extension_option);
-	identifier_map_t<ExtensionOption> GetExtensionSettings() const;
-	bool TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const;
-	optional_idx TryGetExtensionSettingIndex(const Identifier &name) const;
-	hugeint_t GetUUID() const;
-
-#ifndef __MINGW32__
-	CachedGlobalSettings &GetSettings() const;
-#endif
-
-private:
-	mutable mutex lock;
-	//! Database-global settings
-	UserSettingsMap settings_map;
-	//! Extra parameters that can be SET for loaded extensions
-	identifier_map_t<ExtensionOption> extension_parameters;
-	//! Current version of the settings - incremented when settings are modified
-	atomic<idx_t> settings_version;
-	//! Settings uuid
-	hugeint_t uuid;
-};
-
-struct LocalUserSettings {
-public:
-	~LocalUserSettings();
-
-	void SetUserSetting(idx_t setting_index, Value target_value);
-	void ClearSetting(idx_t setting_index);
-	bool IsSet(idx_t setting_index) const;
-	SettingLookupResult TryGetSetting(const GlobalUserSettings &global_settings, idx_t setting_index,
-	                                  Value &result_value) const;
-
-private:
-	//! Client-local settings
-	UserSettingsMap settings_map;
-};
-} // namespace duckdb
+}  // namespace duckdb

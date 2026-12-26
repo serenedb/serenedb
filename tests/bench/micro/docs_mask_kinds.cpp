@@ -38,7 +38,7 @@ namespace {
 using irs::doc_id_t;
 
 constexpr doc_id_t kDocs = 1 << 20;
-constexpr doc_id_t kBegin = irs::doc_limits::min();
+constexpr doc_id_t kBegin = irs::doc_limits::kMin;
 constexpr doc_id_t kEnd = kBegin + kDocs;
 constexpr doc_id_t kSingleEnd = doc_id_t{1} << 16;
 
@@ -122,7 +122,7 @@ void BmWindowRemove(benchmark::State& state) {
 }
 
 void BmCandidates(benchmark::State& state) {
-  const auto stride = static_cast<doc_id_t>(state.range(1));
+  const auto stride = static_cast<uint32_t>(state.range(1));
   const auto end = EndOf(state.range(2));
   WithMask(state, [&]<typename Mask>(Mask& mask) {
     for (auto _ : state) {
@@ -134,7 +134,9 @@ void BmCandidates(benchmark::State& state) {
       [[clang::code_align(64)]] for (auto doc = kBegin; doc < end;) {
         if constexpr (irs::detail::kSkipsExcluded<Mask>) {
           if (const auto live = cursor.NextLive(doc); live != doc) {
-            doc = live + (stride - (live - kBegin) % stride) % stride;
+            doc =
+              live +
+              (stride - static_cast<uint32_t>(live - kBegin) % stride) % stride;
             continue;
           }
           ++kept;

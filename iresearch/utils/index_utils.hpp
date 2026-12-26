@@ -94,7 +94,9 @@ struct CompactionTier {
   // filter out candidates with score less than min_score
   double min_score = 0.;
   double min_singleton_removals = 0.;
+  double min_singleton_deletes = 1.;
   double max_largest_share = 1.;
+  double large_segment_share = 0.5;
 };
 
 CompactionPolicy MakePolicy(const CompactionTier& options);

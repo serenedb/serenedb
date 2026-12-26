@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_options.h"
+#include "connector/copy_options.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,7 +27,7 @@
 
 namespace sdb::connector {
 
-duckdb::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
+std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info) {
   auto bound = info.Copy();
   context.RunFunctionInTransaction(

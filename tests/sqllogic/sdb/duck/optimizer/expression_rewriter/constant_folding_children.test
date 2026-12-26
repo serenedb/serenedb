@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE t AS SELECT i::INTEGER AS i, i::VARCHAR AS s, [i::INTEGER, (i + 1)::INTEGER] AS l FROM range(100) tbl(i);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # a chain of calls over a column stays, the same chain over a constant folds
 statement ok

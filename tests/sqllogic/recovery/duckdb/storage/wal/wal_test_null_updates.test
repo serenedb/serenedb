@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -19,32 +18,35 @@ INSERT INTO test VALUES (11, 22), (NULL, 22), (12, 21)
 statement count 1
 UPDATE test SET b=b+1 WHERE a=11
 
+# DuckDB's load of a new database reset default_null_order, and the import dropped that load, so NULL comes first until the restart
 query
 SELECT a, b FROM test ORDER BY a
 ----
+NULL	22
 11	23
 12	21
-NULL	22
 
 statement count 1
 UPDATE test SET b=b+1 WHERE a=11
 
+# as above
 query
 SELECT a, b FROM test ORDER BY a
 ----
+NULL	22
 11	24
 12	21
-NULL	22
 
 statement ok
 UPDATE test SET b=NULL WHERE a=11
 
+# as above
 query
 SELECT a, b FROM test ORDER BY a
 ----
+NULL	22
 11	NULL
 12	21
-NULL	22
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

@@ -134,13 +134,12 @@ cet	paris
 query
 SELECT
     to_timestamp(1709214330.25) AS from_seconds,
-    epoch_ms(1709214330250) AS from_milliseconds,
-    make_timestamp_ms(1709214330250) AS also_from_milliseconds,
+    make_timestamp_ms(1709214330250) AS from_milliseconds,
     make_timestamp(1709214330250000) AS from_microseconds,
     make_timestamptz(1709214330250000) AS from_microseconds_tz;
 ----
-from_seconds	from_milliseconds	also_from_milliseconds	from_microseconds	from_microseconds_tz
-2024-02-29 13:45:30.25+00	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25+00
+from_seconds	from_milliseconds	from_microseconds	from_microseconds_tz
+2024-02-29 13:45:30.25+00	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25+00
 
 # DOCS_TEST: from_unix_time_ns
 
@@ -1472,8 +1471,8 @@ db error: ERROR: "interval" units "dow" not recognized
 statement error
 SELECT make_interval(hours => 1.5);
 ----
-db error: ERROR: Macro make_interval() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function make_interval() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	make_interval(years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0, days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0, secs DOUBLE := 0.0)
 
 
@@ -1543,3 +1542,15 @@ SELECT
 ----
 sql_type	client_type	timetz_at_interval
 UBIGINT	numeric	11:00:00+03
+
+# DOCS_TEST: era_bc
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    era(DATE '2024-03-15') AS ad,
+    era(DATE '0044-03-15 (BC)') AS bc;
+----
+ad	bc
+1	0

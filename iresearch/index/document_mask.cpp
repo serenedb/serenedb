@@ -317,9 +317,8 @@ DocumentMask::DocumentMask(std::shared_ptr<const byte_type> frozen,
 
   const auto& set = _set;
   _count = roaring::api::roaring_bitmap_get_cardinality(&set);
-  if (_count == 0 ||
-      roaring::api::roaring_bitmap_minimum(&set) < doc_limits::min() ||
-      doc_limits::eof(roaring::api::roaring_bitmap_maximum(&set)))
+  const doc_id_t max = roaring::api::roaring_bitmap_maximum(&set);
+  if (_count == 0 || !doc_limits::valid(max) || doc_limits::eof(max))
     [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                     ERR_MSG("Invalid document id in a frozen document mask "
@@ -450,7 +449,8 @@ bool DocumentMask::Contains(doc_id_t doc) const noexcept {
 
 uint64_t DocumentMask::CountInRange(doc_id_t first,
                                     doc_id_t last) const noexcept {
-  return roaring::api::roaring_bitmap_range_cardinality(&_set, first, last);
+  return roaring::api::roaring_bitmap_range_cardinality(
+    &_set, static_cast<uint32_t>(first), static_cast<uint32_t>(last));
 }
 
 size_t DocumentMask::ByteSize() const noexcept { return ByteSizeOf(_set); }
@@ -529,7 +529,8 @@ bool DocumentMaskBuilder::Add(doc_id_t doc) {
 void DocumentMaskBuilder::AddRange(doc_id_t first, doc_id_t last) {
   SDB_ASSERT(doc_limits::valid(first));
   SDB_ASSERT(first <= last);
-  roaring::api::roaring_bitmap_add_range(&_set, first, last);
+  roaring::api::roaring_bitmap_add_range(&_set, static_cast<uint32_t>(first),
+                                         static_cast<uint32_t>(last));
 }
 
 void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
@@ -538,17 +539,16 @@ void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
   while (!docs.empty()) {
     const auto key = static_cast<uint16_t>(docs.front() >> 16);
     const auto values = docs.first(static_cast<size_t>(
-      absl::c_upper_bound(docs, (uint32_t{key} << 16) | 0xFFFF) -
-      docs.begin()));
+      absl::c_upper_bound(docs, docs.front() | 0xFFFF) - docs.begin()));
     docs = docs.subspan(values.size());
     if (ra.size != 0 && ra.keys[ra.size - 1] >= key) {
-      roaring::api::roaring_bitmap_add_many(&_set, values.size(),
-                                            values.data());
+      roaring::api::roaring_bitmap_add_many(
+        &_set, values.size(), reinterpret_cast<const uint32_t*>(values.data()));
       continue;
     }
     if (values.size() > roaring::internal::DEFAULT_MAX_SIZE) {
       auto bits = NewBitset();
-      for (const auto doc : values) {
+      for (const uint32_t doc : values) {
         bits->words[(doc & 0xFFFF) >> 6] |= uint64_t{1} << (doc & 63);
       }
       AppendBitset(key, std::move(bits));
@@ -573,17 +573,17 @@ void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
 }
 
 void DocumentMaskBuilder::AddShifted(const DocumentMask& mask,
-                                     doc_id_t offset) {
+                                     uint32_t offset) {
   AddShifted(mask._set, offset);
 }
 
 void DocumentMaskBuilder::AddShifted(const DocumentMaskBuilder& other,
-                                     doc_id_t offset) {
+                                     uint32_t offset) {
   AddShifted(other._set, offset);
 }
 
 void DocumentMaskBuilder::AddShifted(const roaring_bitmap_t& set,
-                                     doc_id_t offset) {
+                                     uint32_t offset) {
   if (roaring::api::roaring_bitmap_is_empty(&set)) {
     return;
   }

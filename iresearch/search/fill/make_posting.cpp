@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fill_posting_scored.hpp"
@@ -38,16 +40,14 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
   const auto& own = *posting.state.reader;
   const auto* const doc = detail::DocOf(own);
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
-    return memory::make_managed<Impl<detail::PostingFill<Input>>>(
+    return std::make_unique<Impl<detail::PostingFill<Input>>>(
       posting.state.cookie, doc, detail::LayoutOf(own), detail::BoundsOf(own),
       detail::FreqOf(own));
   });
 }
 
-Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting) {
-  SDB_ASSERT(posting.state.cookie.docs_count == 1);
-  return memory::make_managed<Impl<SingleDocs>>(doc_limits::min() +
-                                                posting.state.cookie.doc_delta);
+Node::ptr MakeInlinePostingDocs(const detail::PostingClause& posting) {
+  return std::make_unique<Impl<InlineDocs>>(posting.state.cookie);
 }
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
@@ -65,8 +65,8 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   if (posting.stats.stats == nullptr) {
     return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Leaf = detail::PlainFillScored<Input>;
-      return memory::make_managed<Impl<Leaf>>(meta, doc, detail::LayoutOf(own),
-                                              bounds, freq);
+      return std::make_unique<Impl<Leaf>>(meta, doc, detail::LayoutOf(own),
+                                          bounds, freq);
     });
   }
 
@@ -76,16 +76,16 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
     return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Approx = detail::PostingFill<Input>;
       using Node = ConstantScored<Approx>;
-      return memory::make_managed<Impl<Node>>(
-        merge, value, meta, doc, detail::LayoutOf(own), bounds, freq);
+      return std::make_unique<Impl<Node>>(merge, value, meta, doc,
+                                          detail::LayoutOf(own), bounds, freq);
     });
   }
 
   return detail::ResolveFillScored<Node::ptr>(
     doc, freq && ScoresPerDoc(posting.stats.scorer), merge,
     [&]<typename Leaf, typename> -> Node::ptr {
-      return memory::make_managed<Impl<Leaf>>(meta, doc, bounds, segment, own,
-                                              posting.Args(ctx.fetcher));
+      return std::make_unique<Impl<Leaf>>(meta, doc, bounds, segment, own,
+                                          posting.Args(ctx.fetcher));
     });
 }
 
@@ -96,14 +96,13 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
   SDB_ASSERT(posting.state.cookie.docs_count == 1);
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& meta = posting.state.cookie;
-  const auto doc = doc_limits::min() + meta.doc_delta;
   if (posting.stats.stats == nullptr) {
-    return memory::make_managed<Impl<SingleDocs>>(doc);
+    return std::make_unique<Impl<InlineDocs>>(meta);
   }
-  const auto value = detail::SingleDocScore(
-    segment, *posting.state.reader, doc, meta.freq, posting.Args(ctx.fetcher));
-  return memory::make_managed<Impl<ConstantScored<SingleDocs>>>(merge, value,
-                                                                doc);
+  const auto value =
+    detail::SingleDocScore(segment, *posting.state.reader, meta.first,
+                           meta.freq, posting.Args(ctx.fetcher));
+  return std::make_unique<Impl<ConstantScored<InlineDocs>>>(merge, value, meta);
 }
 
 }  // namespace irs::fill

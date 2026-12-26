@@ -32,6 +32,12 @@ SELECT ([1,2,3,4,5])[:-:-2];
 ----
 {5,3,1}
 
+# two colons before a minus sign are those of a slice, not a cast
+query
+SELECT ([1,2,3,4,5])[::-2], ([1,2,3,4,5])[3::-1];
+----
+{5,3,1}	{3,2,1}
+
 statement ok
 CREATE TABLE tbl (a INT[], start int, stop int, step int);
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -23,9 +22,10 @@ COPY sales TO '${__TEST_DIR__}/partition_path_case' (FORMAT parquet, PARTITION_B
 PARTITION_PATH CASE WHEN region = 'eu' THEN 'europe' ELSE 'region=' || coalesce(region, 'unknown') END);
 
 # nested directories
+# serened's format() is PostgreSQL's, which takes `%` specifiers, so the path comes from printf, which both engines read alike
 statement ok
 COPY (SELECT *, year(d) AS y, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_date' (FORMAT parquet,
-PARTITION_BY (y, m), PARTITION_PATH format('{}/{:02d}', y, m));
+PARTITION_BY (y, m), PARTITION_PATH printf('%d/%02d', y, m));
 
 # multiple partition columns, writing the partition columns
 statement ok

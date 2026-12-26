@@ -481,9 +481,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg SIMILAR TO '%(nurse|
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
   Index Filter:
-    Wildcard NGram {Field: msg(string); Pattern: ^(?:.*(?:nurse|lead))$; Syntax: perl; Has Pos: false; Query: "Or(\\"lead\\\\xff\\", \\"nurse\\\\xff\\")"; Verify: false}
+    Wildcard NGram {Field: msg(string); Pattern: (?s)^(?:.*(?:nurse|lead))$; Syntax: perl; Has Pos: false; Query: "Or(\\"lead\\\\xff\\", \\"nurse\\\\xff\\")"; Verify: false}
   Table Filter:
-    Wildcard NGram {Field: msg(string); Pattern: ^(?:.*(?:nurse|lead))$; Syntax: perl; Has Pos: false; Query: "Or(\\"lead\\\\xff\\", \\"nurse\\\\xff\\")"; Verify: table filter}
+    Wildcard NGram {Field: msg(string); Pattern: (?s)^(?:.*(?:nurse|lead))$; Syntax: perl; Has Pos: false; Query: "Or(\\"lead\\\\xff\\", \\"nurse\\\\xff\\")"; Verify: table filter}
 
 query
 SELECT id FROM wdm_c_idx WHERE regexp_full_match(msg, 'senior.*', 'i') ORDER BY id
@@ -741,7 +741,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg SIMILAR TO '%(nur
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
   Index Filter:
-    Automaton {Field: msg(string); Pattern: ^(?:.*(?:nurse|lead))$}
+    Automaton {Field: msg(string); Pattern: (?s)^(?:.*(?:nurse|lead))$}
 
 query
 SELECT id FROM wdm_c_kw_idx WHERE regexp_full_match(msg, 'senior.*', 'i') ORDER BY id

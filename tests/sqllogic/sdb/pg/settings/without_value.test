@@ -1,0 +1,97 @@
+query
+SHOW s3_region;
+----
+s3_region
+(empty)
+
+
+query
+SELECT current_setting('s3_region') = '' AS constant_name, current_setting('s3_region', false) = '' AS missing_fails;
+----
+constant_name	missing_fails
+t	t
+
+
+query
+SELECT name, current_setting(name) = '' AS by_row FROM (VALUES ('enable_profiling'), ('operator_memory_limit'), ('s3_region')) AS t(name) ORDER BY name;
+----
+name	by_row
+enable_profiling	t
+operator_memory_limit	t
+s3_region	t
+
+
+query
+SELECT count(*) FILTER (WHERE setting IS NULL) AS without_text, count(*) FILTER (WHERE name = 's3_region' AND setting = '' AND reset_val IS NULL) AS region
+FROM pg_settings WHERE name <> 'request.jwt.claims';
+----
+without_text	region
+0	1
+
+
+statement ok
+PREPARE region AS SELECT current_setting('s3_region') AS region;
+
+
+query
+EXECUTE region;
+----
+region
+(empty)
+
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+
+query
+SHOW s3_region;
+----
+s3_region
+eu-west-1
+
+
+query
+EXECUTE region;
+----
+region
+eu-west-1
+
+
+statement ok
+RESET s3_region;
+
+
+query
+SHOW s3_region;
+----
+s3_region
+(empty)
+
+
+query
+EXECUTE region;
+----
+region
+(empty)
+
+
+statement error
+SHOW s3_regions;
+----
+db error: ERROR: unrecognized configuration parameter "s3_regions"
+
+Did you mean: "s3_region"
+
+
+statement error
+SHOW request.jwt.claims;
+----
+db error: ERROR: unrecognized configuration parameter "request.jwt.claims"
+
+
+query
+SELECT current_setting('request.jwt.claims', true) IS NULL AS unset;
+----
+unset
+t

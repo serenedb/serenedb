@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test basic functionality of map_from_entries with various different types
@@ -245,8 +244,9 @@ create table real_key_dup as select MAP_FROM_ENTRIES(ARRAY[('12.3'::REAL, 'x'), 
 
 # -- DECIMAL --
 # Valid
+# the keys name DuckDB's default width, DECIMAL(18,3): serened's DECIMAL without one is DECIMAL(38,10), as its docs say
 statement ok
-create table decimal_key as select MAP_FROM_ENTRIES(ARRAY[('12.3'::DECIMAL, 'x'), ('12.4'::DECIMAL, 'y')]) col;
+create table decimal_key as select MAP_FROM_ENTRIES(ARRAY[('12.3'::DECIMAL(18,3), 'x'), ('12.4'::DECIMAL(18,3), 'y')]) col;
 
 query
 select * from decimal_key;
@@ -269,10 +269,11 @@ create table decimal_key_dup as select MAP_FROM_ENTRIES(ARRAY[('12.3'::DECIMAL, 
 statement ok
 create table interval_key as select MAP_FROM_ENTRIES(ARRAY[(('2022-01-02 01:00:00'::TIMESTAMP - '2022-01-01'::TIMESTAMP), 'x'), (('2022-01-02 01:00:00'::TIMESTAMP - '2021-01-01'::TIMESTAMP), 'y')]) col;
 
+# read the keys and the values apart: over the extended protocol, the runner prints an interval inside a map entry as 1 days (https://github.com/serenedb/serenedb/issues/3750)
 query
-select * from interval_key;
+select map_keys(col), map_values(col) from interval_key;
 ----
-{"(\\"1 day 01:00:00\\",x)","(\\"366 days 01:00:00\\",y)"}
+{"1 day 01:00:00","366 days 01:00:00"}	{x,y}
 
 query
 select col[('2022-01-02 01:00:00'::TIMESTAMP - '2022-01-01'::TIMESTAMP)] from interval_key;

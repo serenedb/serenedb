@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: The Japanese calendar
@@ -10,8 +9,9 @@ statement ok
 SET Calendar='japanese'
 
 # era boundaries
+# read as text, as DuckDB prints a TIMESTAMPTZ under this calendar: the runner's DuckDB engine prints it as an ISO date
 query rowsort
-SELECT ts, era(ts), year(ts), month(ts), day(ts) FROM (VALUES
+SELECT ts::VARCHAR, era(ts), year(ts), month(ts), day(ts) FROM (VALUES
   ('2024-06-15 12:00:00+00'::TIMESTAMPTZ), ('2019-04-30 12:00:00+00'), ('2019-05-01 12:00:00+00'),
   ('1989-01-07 12:00:00+00'), ('1989-01-08 12:00:00+00'), ('1926-12-24 12:00:00+00'),
   ('1926-12-25 12:00:00+00'), ('1912-07-29 12:00:00+00'), ('1912-07-30 12:00:00+00'),
@@ -19,10 +19,10 @@ SELECT ts, era(ts), year(ts), month(ts), day(ts) FROM (VALUES
   ('0645-06-19 12:00:00+00'), ('0600-01-01 12:00:00+00'), ('1582-10-04 12:00:00+00'),
   ('1582-10-15 12:00:00+00')) t(ts)
 ----
-0600-01-01 12:00:00+00	0	-45	12	30
-0645-06-18 12:00:00+00	0	1	6	15
-0645-06-19 12:00:00+00	0	1	6	16
-1582-10-04 12:00:00+00	194	10	9	24
+0599-12-30 12:00:00+00	0	-45	12	30
+0645-06-15 12:00:00+00	0	1	6	15
+0645-06-16 12:00:00+00	0	1	6	16
+1582-09-24 12:00:00+00	194	10	9	24
 1582-10-15 12:00:00+00	194	10	10	15
 1868-10-22 12:00:00+00	231	4	10	22
 1868-10-23 12:00:00+00	232	1	10	23

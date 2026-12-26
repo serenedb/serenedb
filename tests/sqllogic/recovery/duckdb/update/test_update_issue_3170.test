@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 control comparemode duckdb
 
@@ -81,6 +80,10 @@ SELECT name FROM student WHERE id = 150881
 updator3
 
 # Original issue.
+
+# DuckDB's test loads a new database file here: the file drops the first table instead
+statement ok
+DROP TABLE student;
 
 statement ok
 CREATE TABLE student(id INTEGER, name VARCHAR, PRIMARY KEY(id));

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -12,23 +11,35 @@ CREATE DATABASE MyDB;
 statement ok
 USE MyDB;
 
+# serened folds the unquoted name MyDB to lower case, as PostgreSQL does
 query
 SELECT current_database()
 ----
-MyDB
+mydb
 
 # Detaching with different case should be blocked (it's the default database)
-statement error Cannot detach database
+# serened refuses to drop the database the session switched to with USE, as the docs of DROP DATABASE say
+statement error
 DROP DATABASE MyDB;
+----
+db error: ERROR: cannot drop the currently open database
+HINT: Choose another place with USE first.
+
 
 # Detaching with exact case should also be blocked
-statement error Cannot detach database
+# serened's DETACH refuses a database CREATE DATABASE made, as the docs of DETACH say
+statement error
 DETACH MyDB;
+----
+db error: ERROR: "mydb" is not attached to this session
+HINT: It is a database of the instance, use DROP DATABASE.
+
 
 # Switch back to the original default
 statement ok
 USE ${__DATABASE__};
 
 # Now detaching with different case should work
+# DROP DATABASE removes a database CREATE DATABASE made, as the docs of DETACH say
 statement ok
-DETACH mydb;
+DROP DATABASE mydb;

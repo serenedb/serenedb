@@ -1,0 +1,55 @@
+# While a table receives writes, a background merge never takes a segment larger
+# than all the others it merges together, also right after the merge before it
+# ends with no write in between: only a whole compaction_interval without writes
+# lets the table merge its segments without that limit.
+
+statement ok
+CREATE TABLE cww (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_floor_segment_bytes = 65536);
+
+statement ok
+INSERT INTO cww SELECT i, md5(i::VARCHAR) FROM range(0, 50000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) cww;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cww;
+----
+segments
+1
+
+statement ok
+ALTER TABLE cww SET (compaction_interval = 3600000);
+
+statement ok
+INSERT INTO cww SELECT i, md5(i::VARCHAR) FROM range(50000, 50100) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cww;
+
+statement ok
+INSERT INTO cww SELECT i, md5(i::VARCHAR) FROM range(50100, 50200) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cww;
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cww;
+----
+segments
+2
+
+sleep 1s
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cww;
+----
+segments
+2
+
+query
+SELECT count(*) AS docs, sum(id) AS ids FROM cww;
+----
+docs	ids
+50200	1259994900

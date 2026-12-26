@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -13,6 +12,13 @@ SET SESSION preserve_insertion_order = true;
 # the version tags of files on Windows do not let a list of files use the cache
 statement ok
 SET parquet_metadata_cache=true;
+
+# fill the metadata cache
+# the any/duck part of this file fills it, and the two parts run apart: this part fills it too
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+2
 
 # a list of files is answered from the metadata cache as well
 statement ok

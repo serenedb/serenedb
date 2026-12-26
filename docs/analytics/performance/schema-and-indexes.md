@@ -1,0 +1,145 @@
+---
+redirect_from:
+    - /docs/cookbook/performance/indexing
+    - /docs/cookbook/performance/schema
+    - /docs/guides/performance/indexing
+    - /docs/preview/guides/performance/indexing
+    - /docs/stable/guides/performance/indexing
+    - /docs/guides/performance/schema
+    - /docs/preview/guides/performance/schema
+    - /docs/stable/guides/performance/schema
+title: Schema and indexes
+description: "Pick column types and keys that keep tables small and queries fast, order data so filters skip rows, and decide when an index pays off."
+sidebar_position: 1
+split: headings
+---
+
+import DocCallout from "@site/src/components/DocCallout";
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+This page covers the choices in a table's definition that change how fast queries run: column types, key constraints, the order of the rows and indexes. For full-text, vector and geospatial search, see the [inverted index](../../search/index.md).
+
+## Types
+
+Give every column the type of the values it holds, such as `BIGINT`, `DATE` or `TIMESTAMP`. A string type such as `VARCHAR` can hold any of these values as text, but strings take more space and make filters, joins and aggregations slower. When you load CSV files, the CSV reader can detect the right type of each column for you.
+
+When memory is tight, smaller types, such as `TINYINT`, cut the memory and disk space a query needs. On disk, compression stores small values compactly even in a wide type, but during processing each value takes the full width of its type, so the narrowest type that fits the data uses the least memory.
+
+### Using temporal types
+
+Store dates and times in a temporal type such as `TIMESTAMP` or `DATE`, not as text. Temporal values take less space, and filtering, aggregating and taking them apart is much faster than on the same values written as strings. The difference grows with the size of the table.
+
+A `TIMESTAMP` column works directly with the [`extract` function](../../reference/sql/functions/date-and-time.md#extractfield-from-timestamp):
+
+<SqlLogicTest id="analytics/performance/schema-and-indexes/example_001" />
+
+With the same values stored as `VARCHAR`, the query has to cut the day out of the string, which is slower and easy to get wrong:
+
+<SqlLogicTest id="analytics/performance/schema-and-indexes/example_002" />
+
+[Time series](../time-series.md#dates-compared-with-time-zone-timestamps) shows the time zone pitfalls of `TIMESTAMPTZ` columns.
+
+<DocCallout type="bestPractice">
+
+Store dates and timestamps in temporal types such as `DATE` and `TIMESTAMP` rather than in `VARCHAR`.
+
+</DocCallout>
+
+### Joining on the right type
+
+Give a column of numeric identifiers a numeric type such as `BIGINT`. Joins, filters and aggregations compare numbers faster than strings that spell the same numbers, and numbers take less space.
+
+A self-join on an identifier column, for example, runs best when both the join key and the column it refers to are `BIGINT`:
+
+<SqlLogicTest id="analytics/performance/schema-and-indexes/example_003" />
+
+The same columns as `VARCHAR` give the same result with clearly slower joins, and the gap widens as the data grows.
+
+<DocCallout type="bestPractice">
+
+Don't store numbers as strings, especially columns you join on.
+
+</DocCallout>
+
+## Constraints
+
+`PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` constraints protect the integrity of the data. They guarantee that keys are unique and that references point at existing rows, and every load and update pays to keep that guarantee.
+
+Schemas written for transactional databases such as PostgreSQL usually give every table a primary key and add unique and foreign keys by habit. An analytical schema rarely needs them: a key can help an occasional query, but most analytical workloads gain little from it and pay for it on every write.
+
+Declare a key when:
+
+- your application relies on the guarantee: no duplicate keys, no rows referencing a missing parent;
+- a statement requires one: `INSERT ... ON CONFLICT` needs a unique key on its conflict target.
+
+To look rows up or search by a column, create an [index](../../search/inverted-index.md) on it instead of a key.
+
+<DocCallout type="bestPractice">
+
+Leave out `PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` unless your data or your statements need them.
+
+</DocCallout>
+
+### Loading into a table with keys
+
+When a table needs keys, the faster order depends on how the rows arrive:
+
+- **One large statement**, such as a `COPY` of a whole file or an `INSERT ... SELECT`: create the keys before the load. Adding a key to loaded rows takes several times as long as checking it during the load: 20,000,000 rows loaded in about 2 seconds into a table with a primary key, a unique key and an index, and in 10 to 13 seconds when they were added afterwards.
+- **Many small transactions**: load first and add the keys afterwards with [`ALTER TABLE`](../../reference/sql/statements/alter-table.md): checking them once over the loaded data is cheaper than checking them on every insert. 300 transactions of 1,000 rows loaded 1.4 times faster this way.
+
+<DocCallout type="bestPractice">
+
+Create the keys before a bulk load made of one large statement, and add them after a load made of many small transactions.
+
+</DocCallout>
+
+For the order of an index and a load, see [Performance](../../search/visibility-and-maintenance.md#performance).
+
+## Zonemaps
+
+SereneDB keeps a [zonemap](https://en.wikipedia.org/wiki/Block_Range_Index), also called a min-max index, for the columns of every [general-purpose data type](../../reference/sql/types/index.md#general-purpose-data-types). A zonemap holds the smallest and largest value of each block of rows. Filters in scans and some aggregations use them. With a condition such as `WHERE column1 = 123`, a scan skips every block whose range can't contain the value: a block with values from 1000 to 2000 is skipped for `= 123` and for `< 400`.
+
+### The effect of ordering on zonemaps
+
+Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.
+
+### Microbenchmark: the effect of ordering
+
+As an example, the [timestamp comparison](#using-temporal-types) was repeated on a `DATETIME` column, once with the rows in ascending order and once unordered:
+
+| Column type | Ordered | Storage size | Query time |
+|---|---|--:|--:|
+| `DATETIME` | yes | 1.3 GB | 0.6 s |
+| `DATETIME` | no  | 3.3 GB | 0.9 s |
+
+Keeping the rows ordered made the column compress 2.5 times smaller, and the query ran 1.5 times faster.
+
+### Ordered integers
+
+Another way to profit from ordering is an `INTEGER` key that grows with each row, in place of a `UUID`, for columns that queries filter on selectively. Random `UUID`s spread over all blocks, so finding one of them means scanning many blocks. In an ordered `INTEGER` column, a scan skips every block except the ones that contain the value.
+
+## Indexes
+
+`PRIMARY KEY`, `FOREIGN KEY` and `UNIQUE` [constraints](#constraints) are enforced by the table itself and need no index.
+
+[`CREATE INDEX`](../../search/inverted-index.md) creates an inverted index on the columns you list:
+
+<SqlLogicTest id="analytics/performance/schema-and-indexes/index_001" />
+
+An index can cover several columns, or an expression:
+
+<SqlLogicTest id="analytics/performance/schema-and-indexes/index_002" />
+
+An index has a cost and a benefit:
+
+1. Writes to an indexed table cost more, since every write also updates the index.
+2. Selective conditions on the indexed columns, and full-text, vector and geospatial searches, read only the matching rows.
+
+[`EXPLAIN ANALYZE`](./query-plans.md#explain-analyze) shows how a query reads the table.
+
+<DocCallout type="bestPractice">
+
+- Declare primary keys, foreign keys and unique constraints only when your data needs them enforced.
+- Index the columns that selective queries filter on, and leave the others unindexed.
+
+</DocCallout>

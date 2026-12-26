@@ -23,6 +23,8 @@
 
 #include "granular_range_filter.hpp"
 
+#include <memory>
+
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
@@ -41,7 +43,7 @@ uint64_t VisitInto(MultiTermQuery& query, const PrepareContext& ctx,
   const bool covered =
     reader.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
       docs += meta.docs_count;
-      mtv.Visit(term, meta, kNoBoost);
+      mtv.Visit(term, meta, kNoBoost, [] { return PostingPositions{}; });
       return true;
     });
   if (covered) {
@@ -63,28 +65,27 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
     meta.id, {.layout = meta.dict.layout, .member = DictMember::Nulls});
   const uint64_t null_docs = nulls ? nulls->docs_count() : 0;
   const uint64_t values = reader.docs_count();
-  if (values + null_docs != segment.Docs()) {
+  const uint64_t docs = segment.Docs();
+  if (values + null_docs != docs) {
     return nullptr;
   }
   const uint64_t outside = values - inside + null_docs;
   if (2 * inside <= 3 * outside) {
     return nullptr;
   }
-  if (inside == segment.Docs()) {
-    return memory::make_tracked<AllQuery>(ctx.memory, segment, ctx.boost);
+  if (inside == docs) {
+    return std::make_unique<AllQuery>(segment, ctx.boost);
   }
-  auto tails = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, kNoBoost, ScoreMergeType::Sum);
+  auto tails =
+    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Sum);
   if (!from.empty()) {
     VisitInto(*tails, ctx, reader, {}, from);
   }
   if (!to.empty()) {
     VisitInto(*tails, ctx, reader, to, {});
   }
-  BooleanBuilder builder{segment, ctx.memory, 0, ctx.boost,
-                         ScoreMergeType::Sum};
-  builder.Add(memory::make_tracked<AllQuery>(ctx.memory, segment, kNoBoost),
-              Occur::Must);
+  BooleanBuilder builder{segment, 0, ctx.boost, ScoreMergeType::Sum};
+  builder.Add(std::make_unique<AllQuery>(segment, kNoBoost), Occur::Must);
   builder.Add(MultiTermQuery::Finish(std::move(tails), ctx), Occur::MustNot);
   if (null_docs != 0) {
     const auto null_meta = nulls->Lookup(kSlotTerm);
@@ -119,8 +120,8 @@ QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
   const bool has_max = rng.max_type != BoundType::Unbounded && !rng.max.empty();
   const bstring from = has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
   const bstring to = has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, ScoreMergeType::Max);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, ScoreMergeType::Max);
   const auto inside = VisitInto(*query, ctx, *reader, from, to);
   if (auto complement = Complement(segment, ctx, *reader, from, to, inside)) {
     return complement;

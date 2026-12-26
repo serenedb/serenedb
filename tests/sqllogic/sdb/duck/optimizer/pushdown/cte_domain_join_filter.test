@@ -59,7 +59,7 @@ CREATE MACRO semi_joins() AS (
 );
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
@@ -67,23 +67,48 @@ SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
 # One outer key
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
+
+query
+SELECT max(x) FROM nested_walk WHERE id=3;
+----
+5
 
 statement ok
 PRAGMA disable_profiling;
+
+query
+SELECT recursive_rows();
+----
+3
 
 # Sparse multi-row key set
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
+
+query
+SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
+----
+6	74	53
 
 statement ok
 PRAGMA disable_profiling;
 
+query
+SELECT recursive_rows();
+----
+9
+
+query
+SELECT semi_joins();
+----
+1
+
 # An unselective source does not introduce a semijoin
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 PRAGMA disable_profiling;
@@ -98,14 +123,14 @@ SELECT i.id,r.x FROM person i, LATERAL (
 ) r;
 
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 PRAGMA disable_profiling;
 
 # An independently observed materialized result cannot be restricted for just one reader.
 statement ok
-PRAGMA enable_profiling='json';
+SET enable_profiling='json';
 
 statement ok
 PRAGMA disable_profiling;

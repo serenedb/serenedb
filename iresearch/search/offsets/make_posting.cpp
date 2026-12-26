@@ -23,8 +23,10 @@
 
 namespace irs::offsets {
 
-Root::ptr MakePosting(const PostingMeta& meta, const Handles& handles) {
-  return detail::MakePostingOffsets(meta, handles);
+Root::ptr MakePosting(const PostingMeta& meta,
+                      const PostingPositions& positions,
+                      const Handles& handles) {
+  return detail::MakePostingOffsets(meta, positions, handles);
 }
 
 }  // namespace irs::offsets

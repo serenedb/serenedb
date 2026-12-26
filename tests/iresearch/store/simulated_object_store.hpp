@@ -57,7 +57,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     duckdb::timestamp_t written;
   };
 
-  static SimulatedObjectStore& Register(duckdb::DatabaseInstance& db);
+  static SimulatedObjectStore& Register();
 
   ObjectStoreRequests Requests() const noexcept;
   void ResetRequests() noexcept;
@@ -105,7 +105,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
   void RemoveFiles(
-    const duckdb::vector<std::string>& filenames,
+    const std::vector<std::string>& filenames,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
   void MoveFile(
     const std::string& source, const std::string& target,
@@ -125,7 +125,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
   std::string GetName() const final { return "SimulatedObjectStore"; }
 
  protected:
-  duckdb::unique_ptr<duckdb::FileHandle> OpenFileExtended(
+  std::unique_ptr<duckdb::FileHandle> OpenFileExtended(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   bool SupportsOpenFileExtended() const final { return true; }

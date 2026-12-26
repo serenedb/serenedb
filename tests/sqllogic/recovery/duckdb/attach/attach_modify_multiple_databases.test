@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -12,22 +11,23 @@ statement ok
 BEGIN TRANSACTION
 
 statement ok
-CREATE TABLE database.integers(i INTEGER);
+CREATE TABLE database.public.integers(i INTEGER);
 
-statement error a single transaction can only write to a single attached database
+# serened's own databases count as one: a transaction writes to several of them, as the docs of ATTACH say
+statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
 ROLLBACK
 
 statement ok
-CREATE TABLE database.integers(i INTEGER);
+CREATE TABLE database.public.integers(i INTEGER);
 
 statement ok
 CREATE TABLE integers(i INTEGER);
 
 statement ok
-INSERT INTO database.integers SELECT * FROM range(10);
+INSERT INTO database.public.integers SELECT * FROM range(10);
 
 statement ok
 BEGIN TRANSACTION
@@ -35,8 +35,9 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO integers SELECT * FROM range(10);
 
-statement error a single transaction can only write to a single attached database
-INSERT INTO database.integers SELECT * FROM range(10);
+# as above
+statement ok
+INSERT INTO database.public.integers SELECT * FROM range(10);
 
 statement ok
 ROLLBACK

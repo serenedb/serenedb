@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -31,7 +32,6 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -163,9 +163,9 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
       PrepareInnerFilter(opts.index_part, segment, ctx, index_part);
     SDB_ASSERT(prepared);
   }
-  auto built = memory::make_tracked<HnswQuery>(
-    ctx.memory, segment, data, opts, _meta.header.record_size, limits,
-    ctx.boost, std::move(inner), std::move(index_part), cache);
+  auto built = std::make_unique<HnswQuery>(
+    segment, data, opts, _meta.header.record_size, limits, ctx.boost,
+    std::move(inner), std::move(index_part), cache);
   built->SetStats(ctx.Record());
   return built;
 }

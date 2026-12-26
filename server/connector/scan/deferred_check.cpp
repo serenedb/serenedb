@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 #include <algorithm>
 #include <iresearch/index/segment_view.hpp>
@@ -29,23 +29,23 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <utility>
 
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 
 DeferredCheck Split(const irs::Filter& source, irs::field_id column,
                     const duckdb::LogicalType& type, std::string_view name,
                     duckdb::scalar_function_t function,
-                    duckdb::unique_ptr<duckdb::FunctionData> bind,
+                    std::unique_ptr<duckdb::FunctionData> bind,
                     duckdb::init_local_state_t init) {
   duckdb::ScalarFunction fn(duckdb::Identifier{name}, {type},
                             duckdb::LogicalType::BOOLEAN, std::move(function));
   fn.SetInitStateCallback(init);
   fn.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
+  std::vector<std::unique_ptr<duckdb::Expression>> children;
   children.emplace_back(
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0ULL));
-  auto expr = duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+    std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL));
+  auto expr = std::make_unique<duckdb::BoundFunctionExpression>(
     duckdb::BoundScalarFunction(fn), std::move(children), std::move(bind));
   return {
     .source = &source,
@@ -100,7 +100,8 @@ void AddDeferredChecks(ScanGlobalState& state,
   const auto first_throwing = std::find_if(
     filters.begin(), added, [](const ScanGlobalState::ColFilter& cf) {
       return !cf.is_score &&
-             cf.filter->Cast<duckdb::ExpressionFilter>().expr->CanThrow();
+             irs::utils::downCast<duckdb::ExpressionFilter>(*cf.filter)
+               .expr->CanThrow();
     });
   std::rotate(first_throwing, added, filters.end());
 }

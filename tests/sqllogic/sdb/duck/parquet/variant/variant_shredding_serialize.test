@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -28,11 +27,12 @@ ORDER BY column_id
 a
 b
 
+# serened sends a VARIANT to the client as JSON
 query
 SELECT v
 FROM read_parquet('${__TEST_DIR__}/variant_shredding_serialize.parquet')
 ----
-(42)
+{"a":42}
 
 statement ok
 COPY (

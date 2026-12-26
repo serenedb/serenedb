@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <fsst.h>
-
 #include <array>
 #include <cstdint>
 #include <iresearch/common/serializer/write_stream.hpp>
@@ -33,15 +31,19 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/index/term_dict_block_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
 
-struct FsstEncoderDelete {
-  void operator()(duckdb_fsst_encoder_t* encoder) const noexcept;
+using FsstEncoder = std::shared_ptr<const fsst::Encoder>;
+
+struct DictFsst {
+  FsstEncoder encoder;
+  std::string table;
 };
 
-using FsstEncoder = std::unique_ptr<duckdb_fsst_encoder_t, FsstEncoderDelete>;
+DictFsst TrainDictFsst(const BasicTermReader& reader);
 
 inline constexpr uint32_t kNoBase = std::numeric_limits<uint32_t>::max();
 
@@ -79,11 +81,22 @@ struct BlockBuilder {
   BlockKind kind = BlockKind::Var;
 };
 
+inline bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
+  const uint32_t begin = i == 0 ? 0 : block.ends[i - 1];
+  return {block.keys.data() + begin, block.ends[i] - begin};
+}
+
+void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
+                    duckdb::WriteStream& out);
+
 class BlockEncoder {
  public:
   void StartField(const BasicTermReader& reader, uint32_t width) noexcept;
+  void StartField(const DictFsst& fsst, uint32_t width) noexcept;
   std::string TakeFsstTable() noexcept;
+  bool FsstUsed() const noexcept { return _fsst.used; }
   void EndField() noexcept;
+  BlockBuilder& Block() noexcept { return _block; }
 
   bool Empty() const noexcept { return _block.ends.empty(); }
   uint32_t Count() const noexcept {
@@ -94,7 +107,6 @@ class BlockEncoder {
 
   bool Append(bytes_view prefix, bytes_view term, uint64_t records, bool codes);
   uint64_t Seal(uint64_t records);
-  void Serialize(duckdb::WriteStream& out, const BlockRecords& records) const;
   void Reset() noexcept;
 
  private:
@@ -102,6 +114,7 @@ class BlockEncoder {
     FsstEncoder encoder;
     std::string table;
     const BasicTermReader* reader = nullptr;
+    const DictFsst* model = nullptr;
     bool trained = false;
     bool used = false;
   };
@@ -111,13 +124,12 @@ class BlockEncoder {
     VarColumns encoded;
     std::vector<VarEntry> entries;
     std::vector<size_t> lengths;
-    std::vector<unsigned char*> starts;
+    std::vector<const byte_type*> starts;
     std::vector<size_t> coded_lengths;
     std::vector<unsigned char*> coded_starts;
   };
 
-  duckdb_fsst_encoder_t* Encoder();
-  void TrainFsst();
+  const fsst::Encoder* Encoder();
   bytes_view EncodeSuffix(bytes_view suffix);
   void EncodeEntries(VarColumns& columns, uint32_t from, uint32_t to,
                      const VarEntry* last);

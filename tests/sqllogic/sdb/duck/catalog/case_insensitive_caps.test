@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Test case insensitivity with quoted values
+
+# we create a table in lowercase names
+statement ok
+CREATE TABLE mytable(mycolumn INTEGER, myothercolumn INTEGER);
+
+# we can query the column using quoted text
+statement ok
+SELECT "MYCOLUMN" FROM "MYTABLE";
+
+# we can also alter in this manner
+# what changes a table matches only its exact name in serened (docs/reference/sql/identifiers-and-keywords.md)
+statement error
+ALTER TABLE "MYTABLE" DROP COLUMN "MYCOLUMN";
+----
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
+
+
+# as above
+statement error
+ALTER TABLE "MYTABLE" ADD COLUMN mycolumn INTEGER;
+----
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
+
+
+# as above
+statement error
+ALTER TABLE "MYTABLE" ALTER COLUMN "MYCOLUMN" SET DEFAULT 3
+----
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
+
+
+# as above
+statement error
+DROP TABLE "MYTABLE"
+----
+db error: ERROR: table "MYTABLE" does not exist

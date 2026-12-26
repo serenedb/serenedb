@@ -1,29 +1,34 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/sampling_pushdown.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/unique_ptr.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 class Optimizer;
 
 class SamplingPushdown {
-public:
-	explicit SamplingPushdown(ClientContext &context) : context(context) {
-	}
-	//! Optimize SYSTEM SAMPLING + SCAN to SAMPLE SCAN
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+ public:
+  explicit SamplingPushdown(ClientContext& context) : context(context) {}
+  //! Optimize SYSTEM SAMPLING + SCAN to SAMPLE SCAN
+  std::unique_ptr<LogicalOperator> Optimize(
+    std::unique_ptr<LogicalOperator> op);
 
-private:
-	ClientContext &context;
+ private:
+  ClientContext& context;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -26,8 +26,10 @@ redirect_from:
     - /docs/guides/network_cloud_storage/fastly_object_storage_import
     - /docs/preview/guides/network_cloud_storage/fastly_object_storage_import
     - /docs/stable/guides/network_cloud_storage/fastly_object_storage_import
-title: "S3 and S3-compatible storage: read and write files"
-description: "Read and write Parquet, CSV and JSON files in Amazon S3 and S3-compatible storage such as Cloudflare R2 and MinIO: create a secret with your access key, then use s3:// paths in queries and COPY."
+    - /docs/cookbook/network_cloud_storage/duckdb_over_https_or_s3
+title: "Query S3, R2 and MinIO files with SQL"
+sidebar_label: S3 and S3-compatible storage
+description: "Read and write Parquet, CSV and JSON in Amazon S3, Cloudflare R2, MinIO or Tigris: create a secret, then use s3:// paths in SQL and COPY."
 sidebar_position: 1
 split: headings
 ---
@@ -38,11 +40,13 @@ SereneDB reads and writes files in Amazon S3 and in other storage services with 
 
 <SqlLogicTest id="data/object-storage/index_s3/first_query" />
 
+`PERSISTENT` makes the secret serve every session and [view](#query-files-through-a-view), and keeps it across restarts. Without it, a secret serves only the session that created it: see [Temporary and persistent secrets](./credentials.md#persistent-secrets).
+
 The examples on this page use a bucket with two files of orders, `orders/2025-01.parquet` and `orders/2025-02.parquet`, and a `cities.csv` file.
 
 <a id="google-cloud-storage-gcs-and-cloudflare-r2"></a>
 
-[Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](../../configuration/azure_credentials.md) and [files over HTTP](../../cookbook/network_cloud_storage/http_import.md) have pages of their own.
+[Google Cloud Storage](./google-cloud-storage.md), [Azure Blob Storage](./azure.md) and [files over HTTP](./http.md) have pages of their own.
 
 <a id="querying"></a>
 
@@ -60,7 +64,7 @@ A path to a CSV, JSON or Parquet file can also take the place of a table name:
 
 <SqlLogicTest id="data/object-storage/index_s3/glob" />
 
-[Reading multiple files](../../data_import_and_export/multiple_files/overview.md) covers patterns and files with different columns.
+[Reading multiple files](../many-files.md) covers patterns and files with different columns.
 
 An `s3` secret without `SCOPE` also serves `s3a://` and `s3n://` paths, which work like `s3://` paths.
 
@@ -72,11 +76,11 @@ An `s3` secret without `SCOPE` also serves `s3a://` and `s3n://` paths, which wo
 
 ### Query files through a view
 
-A view reads the files each time a query uses it, so files added to the bucket later appear in the next query:
+A view reads the files each time a query uses it, so files added to the bucket later appear in the next query. It finds only persistent secrets, since other sessions can use it too:
 
 <SqlLogicTest id="data/object-storage/index_s3/view" />
 
-To search the files with an index, without loading them into a table, see [Indexing external data](../../sql/indexes/inverted/external-data.md).
+To search the files with an index, without loading them into a table, see [Indexing external data](../../search/files-and-data-lakes.md).
 
 ## Write files
 
@@ -93,7 +97,7 @@ To search the files with an index, without loading them into a table, see [Index
 - `OVERWRITE` deletes the files in the folder first.
 - `APPEND` adds files beside the ones that are there.
 
-[Partitioned writes](../../data_import_and_export/partitioning/partitioned_writes.md) has the details.
+[Partitioned writes](../partitioned-files.md) has the details.
 
 ## Amazon S3 {#credentials-and-configuration}
 
@@ -103,7 +107,7 @@ When a bucket is in another region, SereneDB finds the bucket's region and sends
 
 Public buckets need no secret.
 
-[AWS credentials](../../configuration/aws_credentials.md) helps you choose between the kinds of keys. A server that runs on AWS can also sign requests with the credentials of its environment, such as those of an EC2 instance: see [The server's own credentials](../../configuration/aws_credentials.md#the-servers-own-credentials).
+[AWS credentials](./credentials.md) helps you choose between the kinds of keys. A server that runs on AWS can also sign requests with the credentials of its environment, such as those of an EC2 instance: see [The server's own credentials](./credentials.md#the-servers-own-credentials).
 
 ### Temporary credentials
 
@@ -113,7 +117,7 @@ Temporary credentials, for example from AWS STS, come with a session token. Put 
 
 The server does not renew them: when they expire, create the secret again with fresh ones.
 
-`PROVIDER credential_chain` is not available for `s3` secrets:
+A secret with `PROVIDER credential_chain` finds the credentials itself, from the server's environment, an AWS profile, SSO, a `credential_process` or a role to assume, and fetches them again before they expire. [Credential chain](./credentials.md#credential-chain) lists its options:
 
 <SqlLogicTest id="data/object-storage/index/credential_chain" />
 
@@ -161,7 +165,7 @@ us-east-1f
 
 <a id="performance"></a>
 
-To compare how fast servers in different places read a bucket, time the same query on each. [`EXPLAIN ANALYZE`](../../cookbook/performance/profiling.md#the-explain-analyze-statement) times the read alone: it runs the query without returning the rows, and shows the time it took and the number of HTTP requests. To time a load into a table, run the query in `CREATE TABLE ... AS`.
+To compare how fast servers in different places read a bucket, time the same query on each. [`EXPLAIN ANALYZE`](../../analytics/performance/query-plans.md#explain-analyze) times the read alone: it runs the query without returning the rows, and shows the time it took and the number of HTTP requests. To time a load into a table, run the query in `CREATE TABLE ... AS`.
 
 ## Cloudflare R2
 
@@ -185,17 +189,17 @@ An `ENDPOINT` that starts with `http://` or `https://` decides TLS by itself, so
 
 ## Tigris
 
-[Tigris](https://www.tigrisdata.com/) has an [S3-compatible API](https://www.tigrisdata.com/docs/api/s3/). It serves all its regions from one endpoint, `t3.storage.dev`, and routes the requests itself. Create an [access key](https://www.tigrisdata.com/docs/iam/manage-access-key/) in the Tigris dashboard. Requests are signed with the secret's `REGION`, but Tigris does not route by it, so set it to `auto`:
+[Tigris](https://www.tigrisdata.com/) has an [S3-compatible API](https://www.tigrisdata.com/docs/api/s3/). It serves all its regions from one endpoint, `t3.storage.dev`, and routes each request to the Tigris region nearest the caller. Create an [access key](https://www.tigrisdata.com/docs/iam/manage-access-key/) in the Tigris dashboard. Requests are signed with the secret's `REGION`, but Tigris does not route by it, so set it to `auto`:
 
 <SqlLogicTest id="data/object-storage/index/tigris_secret" />
 
 The secret needs no `URL_STYLE`: Tigris takes the bucket name in the host name, which is the default.
 
-Apps on [Fly.io](https://fly.io/) can also use `fly.storage.tigris.dev`, the endpoint that `fly storage create` sets up. It reaches the same buckets.
+Apps on [Fly.io](https://fly.io/) can also use `fly.storage.tigris.dev`, the endpoint that `fly storage create` sets up. It reaches the same buckets. When SereneDB runs on a Fly.io Machine, its requests to that endpoint stay on Fly's internal network and are served from the Machine's region when possible.
 
 ## Fastly Object Storage
 
-[Fastly Object Storage](https://docs.fastly.com/products/object-storage) has an S3-compatible API with an endpoint per region, `⟨region⟩.object.fastlystorage.app`, such as `eu-central-1.object.fastlystorage.app`. [Create an access key](https://www.fastly.com/documentation/guides/platform/object-storage/working-with-object-storage/#creating-an-access-key) in the Fastly control panel. Set `REGION` to the region of the endpoint, and `URL_STYLE` to `path`, since Fastly takes the bucket name in the path:
+[Fastly Object Storage](https://docs.fastly.com/products/object-storage) has an S3-compatible API with an endpoint per region, `⟨region⟩.object.fastlystorage.app`, such as `eu-central.object.fastlystorage.app`. [Create an access key](https://www.fastly.com/documentation/guides/platform/object-storage/working-with-object-storage/#creating-an-access-key) in the Fastly control panel. Set `REGION` to the region of the endpoint, and `URL_STYLE` to `path`, since Fastly takes the bucket name in the path:
 
 <SqlLogicTest id="data/object-storage/index/fastly_secret" />
 
@@ -217,7 +221,7 @@ A secret serves the paths that start with its `SCOPE`. When several secrets matc
 
 <SqlLogicTest id="data/object-storage/index/scope" />
 
-Secrets serve every session and database on the server until it stops. `CREATE PERSISTENT SECRET` keeps a secret across restarts: see [Secrets manager](../../configuration/secrets_manager.md).
+[Secrets manager](./credentials.md) has the rules, and describes the secrets of the other services.
 
 ## Secret options
 
@@ -256,7 +260,7 @@ Reading an `s3://` path takes a superuser or a member of `pg_read_server_files`.
 
 Only a superuser's queries use secrets. A role that is not a superuser reads without them, also as a member of `pg_read_server_files`.
 
-To share private files with other roles, a superuser creates a view over the files and grants `SELECT` on it. The view reads the files with its owner's secrets:
+To share private files with other roles, a superuser creates a view over the files and grants `SELECT` on it. The view reads the files with the rights of its owner and the persistent secrets of the server:
 
 <SqlLogicTest id="data/object-storage/index_s3/view_grant" />
 
@@ -264,4 +268,4 @@ A role with `SELECT` on the view reads it without access to the files themselves
 
 <SqlLogicTest id="data/object-storage/index_s3/view_grant_read" />
 
-See [Who uses secrets](../../configuration/secrets_manager.md#who-uses-secrets) for the rules.
+See [Who uses secrets](./credentials.md#who-uses-secrets) for the rules.

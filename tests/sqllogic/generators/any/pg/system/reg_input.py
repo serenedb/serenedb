@@ -139,14 +139,26 @@ CAUSES = {
     "text_search": "SereneDB's full-text search has no tsvector, tsquery or text search configurations",
     "keywords": "SereneDB looks up a type name PostgreSQL's grammar reserves as a keyword, "
                 "since some of its own types are named so, as union is",
-    "oids": "SereneDB's OIDs are 64-bit, so a number above 4294967295 is an OID",
+    "databases": "SereneDB reaches another database by the name in front, so what is named in one "
+                 "that isn't there doesn't exist",
+    "system_views": "sdb_tables is one of SereneDB's own system views",
 }
 
 DIFFERENCES = {
+    "SELECT to_regtype('otherdb.pg_catalog.int4')::text AS type, "
+    "to_regtypemod('otherdb.pg_catalog.int4') AS typmod, "
+    "format_type(to_regtype('otherdb.pg_catalog.int4'), "
+    "to_regtypemod('otherdb.pg_catalog.int4')) AS formatted": "databases",
+    "SELECT 'otherdb.pg_catalog.int4'::regtype::text AS type": "databases",
+    "SELECT to_regclass('otherdb.public.regin_t')::text AS relation": "databases",
+    "SELECT 'otherdb.public.regin_t'::regclass::text AS relation": "databases",
+    "SELECT to_regproc('otherdb.pg_catalog.now')::text AS proc": "databases",
+    "SELECT 'otherdb.pg_catalog.now'::regproc::text AS proc": "databases",
+    "SELECT 'a.b'::regnamespace::text AS namespace": "databases",
+    "SELECT to_regclass('sdb_tables')::text AS relation": "system_views",
+    "SELECT 'sdb_tables'::regclass::text AS relation": "system_views",
     "SELECT to_regprocedure('abs(none)')::text AS procedure": "keywords",
     "SELECT 'abs(none)'::regprocedure::text AS procedure": "keywords",
-    "SELECT to_regclass('4294967296')::text AS relation": "oids",
-    "SELECT '4294967296'::regclass::text AS relation": "oids",
     "SELECT '+'::regoper::text AS oper": "operators",
     "SELECT to_regoper('||/')::text AS oper": "operators",
     "SELECT '||/'::regoper::text AS oper": "operators",

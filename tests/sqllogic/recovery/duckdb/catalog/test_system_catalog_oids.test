@@ -1,26 +1,29 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
 # description: The system catalog's entries take oids from [131072, 262144), so the oids of user objects do not depend on how many builtins there are
 
+# serened has no system database: every database lists its built-in entries as internal, all with oids below 262144 (docs/reference/system-catalogs/pg-catalog.md)
 query
-SELECT count(*) FROM sdb_functions() WHERE database_name = 'system' AND (function_oid < 131072 OR function_oid >= 262144)
+SELECT count(*) FROM sdb_functions() WHERE internal AND function_oid >= 262144
 ----
 0
 
+# as above
 query
-SELECT count(*) FROM sdb_schemas() WHERE database_name = 'system' AND (oid < 131072 OR oid >= 262144)
+SELECT count(*) FROM sdb_schemas() WHERE internal AND oid >= 262144
 ----
 0
 
+# as above
 query
-SELECT count(*) FROM sdb_views() WHERE database_name = 'system' AND (view_oid < 131072 OR view_oid >= 262144)
+SELECT count(*) FROM sdb_views() WHERE internal AND view_oid >= 262144
 ----
 0
 
+# as above
 query
-SELECT count(*) FROM sdb_functions() WHERE database_name = 'system'
+SELECT count(*) FROM sdb_functions() WHERE internal
 ----
 <REGEX>:[1-9][0-9]*
 
@@ -48,15 +51,17 @@ SELECT type_oid >= 262144 FROM sdb_types() WHERE type_name = 'mood'
 ----
 t
 
+# serened's postgres database is built in, with PostgreSQL's oid 5 (sdb/pg/system/system_oids.test)
 query
-SELECT database_oid >= 262144 FROM sdb_databases() WHERE NOT internal
+SELECT database_oid >= 262144 FROM sdb_databases() WHERE NOT internal AND database_name <> 'postgres'
 ----
 t
 
 statement ok
 CREATE DATABASE second;
 
+# as above
 query
-SELECT count(*) FROM sdb_databases() WHERE NOT internal AND database_oid < 262144
+SELECT count(*) FROM sdb_databases() WHERE NOT internal AND database_oid < 262144 AND database_name <> 'postgres'
 ----
 0

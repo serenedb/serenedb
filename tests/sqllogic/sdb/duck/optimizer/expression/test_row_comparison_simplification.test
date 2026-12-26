@@ -17,9 +17,55 @@ INSERT INTO rows VALUES
 	(NULL, 2, 1, 2),
 	(1, NULL, 1, NULL);
 
+# serened's row = is NULL when a pair holds a NULL and no pair differs, as in PostgreSQL (docs/reference/sql/expressions/operators.md)
+query rowsort
+SELECT (a, b) = (c, d) FROM rows;
+----
+NULL
+NULL
+NULL
+f
+f
+f
+f
+t
+
+# In predicate context FALSE and NULL are both rejected, so scalarization is equivalent.
+# serened's row = is NULL when a pair holds a NULL and no pair differs, as in PostgreSQL, so one row passes
+query
+SELECT count(*) FROM rows WHERE (a, b) = (c, d);
+----
+1
+
+# Empty and expression-valued rows retain the original comparison implementation.
+# serened can't compare rows of zero length, as PostgreSQL can't (any/pg/simple/row_comparison.test), so the record compares only the expression-valued rows
+query
+SELECT row(a + 1, b) = row(c + 1, d) FROM rows WHERE a = 1 AND b = 2 AND d = 2;
+----
+t
+
 # Disabling the expression rewriter preserves identical results.
 statement ok
 SET disabled_optimizers='expression_rewriter';
+
+# serened's row = is NULL when a pair holds a NULL and no pair differs, as in PostgreSQL
+query rowsort
+SELECT (a, b) = (c, d) FROM rows;
+----
+NULL
+NULL
+NULL
+f
+f
+f
+f
+t
+
+# as above, one row passes
+query
+SELECT count(*) FROM rows WHERE (a, b) = (c, d);
+----
+1
 
 statement ok
 RESET disabled_optimizers;
@@ -29,7 +75,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output='physical_only';
+SET explain_output='physical_only';
 
 statement ok
 SET explain_output_format = 'CLI'

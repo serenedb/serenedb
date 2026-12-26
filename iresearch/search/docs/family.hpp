@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/detail/plan.hpp"
@@ -94,7 +95,7 @@ struct Family : detail::RootFamily<Context> {
   static Result Make(const ExactVectorQuery& query, const Context& ctx);
 
   static Result Make(const EmptyQueryBuilder&, const Context&) {
-    return memory::make_managed<Empty>();
+    return std::make_unique<Empty>();
   }
 };
 

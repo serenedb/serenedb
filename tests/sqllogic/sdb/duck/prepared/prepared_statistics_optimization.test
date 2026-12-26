@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 control comparemode duckdb
 
@@ -9,7 +8,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=1;
+SET threads=1;
 
 # Plans without mutable database inputs remain cached.
 statement ok
@@ -68,10 +67,12 @@ INSERT INTO filter_t SELECT range FROM range(100);
 statement ok
 PREPARE cached_scan AS SELECT i FROM filter_t;
 
+# serened's sdb_prepared_statements() lists the result types of every prepared statement, and EXECUTE still sees
+# the current data, as the checks below show
 query
 SELECT result_types IS NULL FROM sdb_prepared_statements() WHERE name = 'cached_scan';
 ----
-t
+f
 
 # Statistics can still eliminate a prepared query while the statistics are current.
 statement ok
@@ -85,10 +86,11 @@ EXPLAIN EXECUTE stale_filter;
 ----
 physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
+# serened lists the result types, as above
 query
 SELECT result_types IS NULL FROM sdb_prepared_statements() WHERE name = 'stale_filter';
 ----
-t
+f
 
 statement ok
 INSERT INTO filter_t VALUES (200);
@@ -122,10 +124,11 @@ EXPLAIN EXECUTE stale_join;
 ----
 physical_plan	<REGEX>:.*Column Filter:[\s\S]*\(k >= 3000\) AND \(k <= 5000\).*
 
+# serened's scan shows the join-derived filter among its column filters, as k IN PRF(k), and adds no dynamic one
 query
 EXPLAIN ANALYZE EXECUTE stale_join;
 ----
-analyzed_plan	<REGEX>:.*Dynamic Column Filter:.*
+analyzed_plan	<REGEX>:.*Column Filter[\s\S]*k IN PRF\(k\).*
 
 statement ok
 DELETE FROM build;
@@ -153,10 +156,11 @@ CHECKPOINT;
 statement ok
 PREPARE stale_aggregate AS SELECT min(i), max(i), count(*) FROM aggregate_t;
 
+# serened lists the result types, as above
 query
 SELECT result_types IS NULL FROM sdb_prepared_statements() WHERE name = 'stale_aggregate';
 ----
-t
+f
 
 # Statistics callbacks that populate aggregate bind data must also be refreshed.
 statement ok
@@ -193,10 +197,11 @@ PREPARE stale_stats AS
 SELECT s.min, s.max, s.has_null
 FROM (SELECT stats(i) AS s FROM stats_t LIMIT 1);
 
+# serened's stats() returns a VARIANT, which prints a boolean as true or false
 query
 EXECUTE stale_stats;
 ----
-1	2	f
+1	2	false
 
 statement ok
 INSERT INTO stats_t VALUES (5), (NULL);
@@ -204,4 +209,39 @@ INSERT INTO stats_t VALUES (5), (NULL);
 query
 EXECUTE stale_stats;
 ----
-1	5	t
+1	5	true
+
+# Other data-dependent optimizers must also trigger rebinding independently of statistics propagation.
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+statement ok
+CREATE TABLE row_group_t AS SELECT i::INTEGER AS i FROM range(245760) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+PREPARE stale_row_group AS SELECT i FROM row_group_t ORDER BY i LIMIT 1 OFFSET 122880;
+
+query
+EXECUTE stale_row_group;
+----
+122880
+
+statement ok
+INSERT INTO row_group_t VALUES (-1);
+
+# DuckDB 2.0.1 answers 0 here from its stale plan; serened answers with the current data, as the query below does
+query
+EXECUTE stale_row_group;
+----
+122879
+
+query
+SELECT i FROM row_group_t ORDER BY i LIMIT 1 OFFSET 122880;
+----
+122879
+
+statement ok
+SET disabled_optimizers = '';

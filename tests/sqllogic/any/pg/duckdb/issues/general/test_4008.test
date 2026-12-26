@@ -1,10 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 4008: ANY/ALL without comparison operators
 
+# serened words this error as DuckDB does
 statement error
 select 1 - any(select 1);
 ----
-db error: ERROR: row comparison operator must yield type boolean, not type integer
+<REGEX>:.*(row comparison operator must yield type boolean, not type integer|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
 
 
 query
@@ -13,10 +13,11 @@ select 1 = all(select 1);
 ?column?
 t
 
+# as above
 statement error
 select 1 where 2 + all(select 2);
 ----
-db error: ERROR: row comparison operator must yield type boolean, not type integer
+<REGEX>:.*(row comparison operator must yield type boolean, not type integer|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
 
 
 query

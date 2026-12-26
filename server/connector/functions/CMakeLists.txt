@@ -3,11 +3,10 @@ target_sources(
     PRIVATE
         array.cpp
         backup.cpp
-        catalog_introspect.cpp
         encode_key.cpp
         es.cpp
         formatting.cpp
-        function_alias.cpp
+        functions.cpp
         hash.cpp
         jobs.cpp
         json.cpp
@@ -48,5 +47,5 @@ target_sources(
 
 target_link_libraries(
     sereneserver
-    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static _libxml2
+    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static
 )

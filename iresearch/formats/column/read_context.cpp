@@ -26,7 +26,7 @@
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block.hpp>
 #include <iresearch/storage/buffer/block_handle.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
@@ -66,33 +66,32 @@ class PinnedColBlock final : public duckdb::Block {
   duckdb::FilePin _pin;
 };
 
-uint64_t SectorAligned(uint64_t size) noexcept {
-  return duckdb::AlignValue<duckdb::idx_t, duckdb::Storage::SECTOR_SIZE>(size);
-}
-
 }  // namespace
 
-ReadContext::ReadContext(duckdb::DatabaseInstance& db)
-  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0},
-    _cache{&db.GetObjectCache()} {}
+bool StreamsFrames(const duckdb::LogicalType& type) {
+  return !duckdb::TypeVisitor::Contains(type, [](const duckdb::LogicalType& t) {
+    return t.InternalType() == duckdb::PhysicalType::LIST ||
+           t.id() == duckdb::LogicalTypeId::VARIANT;
+  });
+}
+
+ReadContext::ReadContext()
+  : BlockManager{DEFAULT_BLOCK_ALLOC_SIZE, 0},
+    _cache{Runtime::Get().Objects()} {}
 
 ReadContext::ReadContext(const SegmentReader& reader, bool random_access)
-  : ReadContext{reader.Database()} {
+  : ReadContext{} {
   ResetFile(reader.File());
   _random_access = random_access;
 }
 
-ReadContext::ReadContext(duckdb::DatabaseInstance& db,
-                         const duckdb::InputFile* file)
-  : ReadContext{db} {
+ReadContext::ReadContext(const duckdb::InputFile* file) : ReadContext{} {
   ResetFile(file);
 }
 
 ReadContext::~ReadContext() = default;
 
 void ReadContext::Reset(const SegmentReader& reader) {
-  SDB_ASSERT(_db == &reader.Database(),
-             "ReadContext::Reset: Database mismatch");
   ResetFile(reader.File());
 }
 
@@ -127,7 +126,7 @@ duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
                             len};
   }
   _in.Seek(pos);
-  const auto len = checked(_in.Read<uint32_t>());
+  const auto len = checked(absl::little_endian::ToHost32(_in.Read<uint32_t>()));
   auto out = duckdb::StringVector::EmptyString(result, len);
   _in.ReadData(reinterpret_cast<byte_type*>(out.GetDataWriteable()), len);
   out.Finalize();
@@ -145,7 +144,7 @@ void ReadContext::Read(duckdb::idx_t position, duckdb::data_ptr_t target,
   _in.ReadData(target, size);
 }
 
-duckdb::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
+std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
   uint64_t offset, uint64_t size) {
   const auto range = _sizes.try_emplace(offset, size).first;
   SDB_ASSERT(range->second == size);
@@ -154,8 +153,7 @@ duckdb::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
 }
 
 bool ReadContext::Maps(uint64_t offset, uint64_t size) const noexcept {
-  return _mapping && offset % 8 == 0 &&
-         offset + SectorAligned(size) <= _mapping->Size();
+  return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
 }
 
 bool ReadContext::Wraps(uint64_t offset, uint64_t size) const noexcept {
@@ -164,10 +162,10 @@ bool ReadContext::Wraps(uint64_t offset, uint64_t size) const noexcept {
     return false;
   }
   const auto block = file->BlockSize();
-  return offset % block + SectorAligned(size) <= block;
+  return offset % block + size <= block;
 }
 
-duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
+std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) {
   const auto range = _sizes.find(static_cast<uint64_t>(block_id));
   if (range == _sizes.end()) {
@@ -175,22 +173,22 @@ duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   const auto [offset, size] = *range;
   if (Maps(offset, size)) {
-    return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *_mapping,
-                                            offset, size,
-                                            /*block_header_size=*/0);
+    return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
+                                           block_id, *_mapping, offset, size,
+                                           /*block_header_size=*/0);
   }
   duckdb::FilePin pinned;
   if (Wraps(offset, size)) {
     pinned = File()->Pin(offset, size);
   } else if (_mapping) {
-    pinned = duckdb::ExternalFileCache::AllocateUncached(*_db, size);
+    pinned = duckdb::ExternalFileCache::AllocateUncached(size);
     std::memcpy(pinned.GetDataMutable(), File()->Data() + offset, size);
   } else {
     pinned = File()->PinCopy(offset, size);
   }
-  ColMapping bytes{pinned.Ptr(), SectorAligned(size)};
-  return duckdb::make_uniq<PinnedColBlock>(*_allocator, block_id, bytes, size,
-                                           std::move(pinned));
+  ColMapping bytes{pinned.Ptr(), size};
+  return std::make_unique<PinnedColBlock>(
+    duckdb::BlockAllocator::Get(), block_id, bytes, size, std::move(pinned));
 }
 
 void ReadContext::Read(duckdb::QueryContext /*context*/, duckdb::Block& block) {
@@ -204,6 +202,18 @@ void ReadContext::ReadBlocks(duckdb::QueryContext /*context*/,
   THROW_SQL_ERROR(
     ERR_MSG("ReadContext::ReadBlocks: contiguous multi-block "
             "reads are not supported"));
+}
+
+std::shared_ptr<ReadContext> MergeReadContext(
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
+  bool streams) {
+  auto ctx = std::make_shared<ReadContext>(reader);
+  ctx->SetMergeRead(true);
+  if (cache) {
+    ctx->SetCache(duckdb::GlobalObjectCache::Handle{*cache});
+  }
+  ctx->SetStreams(streams);
+  return ctx;
 }
 
 }  // namespace irs

@@ -1,20 +1,42 @@
 #!/usr/bin/env python3
 import csv
 import pathlib
+import re
+import statistics
 import sys
 
-SIDES = ["main_duck", "main_search", "branch"]
+SIDES = ["main", "branch"]
+
+TIMED = ["ms", "cpu_s", "bg_cpu_s", "settle_s", "peak_rss_mb", "written_mb"]
+KINDS = {
+    "timed": (TIMED, [("ms", False), ("cpu_s", False), ("bg_cpu_s", False), ("peak_rss_mb", False), ("written_mb", False)]),
+    "series": (["first_ms", "median_ms"], [("median_ms", False), ("first_ms", False)]),
+    "state": (["segments", "index_size"], [("segments", False), ("index_size", False)]),
+    "readers": (["tps", "p50_ms", "p95_ms", "p99_ms", "window_s"], [("tps", True), ("p50_ms", False), ("p99_ms", False)]),
+    "total": (["cpu_s", "settle_s", "bg_cpu_s"], [("cpu_s", False), ("bg_cpu_s", False)]),
+    "small": (
+        [
+            "w_tps", "w_p50_ms", "w_p99_ms", "w_failed", "w_retried", "w_aborted",
+            "r_tps", "r_p50_ms", "r_p99_ms", "r_aborted",
+            "cpu_s", "bg_cpu_s", "settle_s", "peak_rss_mb", "written_mb", "buffered", "rows", "segments",
+        ],
+        [("w_tps", True), ("w_p99_ms", False), ("r_p99_ms", False), ("bg_cpu_s", False), ("peak_rss_mb", False), ("buffered", False)],
+    ),
+}
 
 
-def load(path):
-    rows = {}
-    if not path.exists():
-        return rows
-    with path.open() as f:
-        for row in csv.reader(f, delimiter="\t"):
-            if row:
-                rows[row[0]] = row[1:]
-    return rows
+def kind_of(name):
+    if name.endswith(".state"):
+        return "state"
+    if name.startswith(("settled.", "after_write.")):
+        return "series"
+    if name == "total.server_cpu":
+        return "total"
+    if name.startswith("small."):
+        return "small"
+    if name == "mixed.idle" or name.startswith(("mixed.background.", "mixed.vacuum.")):
+        return "readers"
+    return "timed"
 
 
 def number(value):
@@ -24,11 +46,42 @@ def number(value):
         return None
 
 
-def ratio(branch, best, higher_better):
-    if branch is None or best is None or best == 0 or branch == 0:
+def load(base, side, mode):
+    rows = {}
+    pattern = re.compile(rf"^{side}\.{mode}(\.r\d+)?$")
+    for d in sorted(base.iterdir()):
+        if not d.is_dir() or not pattern.match(d.name):
+            continue
+        for file in ("results.tsv", "small.tsv"):
+            path = d / file
+            if not path.exists():
+                continue
+            with path.open() as f:
+                for row in csv.reader(f, delimiter="\t"):
+                    if row:
+                        rows.setdefault(row[0], []).append(row[1:])
+    return rows
+
+
+def summary(runs, index):
+    if any(r and r[0] == "FAIL" for r in runs):
+        return None, "FAIL"
+    values = [number(r[index]) for r in runs if index < len(r)]
+    values = [v for v in values if v is not None]
+    if not values:
+        return None, "-"
+    m = statistics.median(values)
+    text = f"{m:.6g}"
+    if len(values) > 1 and m:
+        text += f" ±{(max(values) - min(values)) / 2 / abs(m) * 100:.0f}%"
+    return m, text
+
+
+def gain(main, branch, higher_better):
+    if main is None or branch is None or main == 0 or branch == 0:
         return ""
-    r = branch / best if higher_better else best / branch
-    return f"{r:.2f}x"
+    g = branch / main if higher_better else main / branch
+    return f"{g:.2f}x"
 
 
 def main():
@@ -36,72 +89,39 @@ def main():
         sys.exit("usage: compare.py <validate|full> <results dir>")
     mode = sys.argv[1]
     base = pathlib.Path(sys.argv[2])
-    data = {}
-    for side in SIDES:
-        data[side] = load(base / f"{side}.{mode}" / "results.tsv")
-        data[side].update(load(base / f"{side}.{mode}" / "small.tsv"))
+    data = {side: load(base, side, mode) for side in SIDES}
     names = []
     for side in SIDES:
         for name in data[side]:
             if name not in names:
                 names.append(name)
-
-    def cell(side, name, index):
-        row = data[side].get(name)
-        if not row:
-            return None, "-"
-        if row[0] == "FAIL":
-            return None, "FAIL"
-        value = row[index] if index < len(row) else ""
-        return number(value), value or "-"
-
-    print("time-like rows: ms (bulk/dml: wall, for an index until it has every row; cpu s; background cpu s), lower is better; ratio = best main / branch")
-    print(f"{'case':44} " + " ".join(f"{s:>24}" for s in SIDES) + "  branch vs best main")
-    for name in names:
-        if name.startswith("small."):
+    rounds = {side: max((len(v) for v in data[side].values()), default=0) for side in SIDES}
+    print(f"medians over rounds (main {rounds['main']}, branch {rounds['branch']}), ±: half the range over the median")
+    print("gain: how many times better the branch is (> 1: branch better)")
+    for kind, (fields, shown) in KINDS.items():
+        kind_names = [n for n in names if kind_of(n) == kind]
+        if not kind_names:
             continue
-        cols = []
-        values = []
-        for side in SIDES:
-            row = data[side].get(name)
-            if not row:
-                cols.append("-")
-                values.append(None)
-                continue
-            if row[0] == "FAIL":
-                cols.append("FAIL")
-                values.append(None)
-                continue
-            if name.startswith(("bulk.", "dml.")):
-                ms = number(row[0])
-                cols.append(f"{row[0]} ({row[1]}/{row[2]})")
-            else:
-                ms = number(row[1])
-                cols.append(f"{row[1]} (first {row[0]})")
-            values.append(ms)
-        best = min((v for v in values[:2] if v is not None), default=None)
-        print(f"{name:44} " + " ".join(f"{c:>24}" for c in cols) + f"  {ratio(values[2], best, False)}")
-
-    print()
-    print("small transactions: writer tps / avg ms [failed, retried, aborted] | reader tps / avg ms; ratio = branch / best main writer tps")
-    print(f"{'case':36} " + " ".join(f"{s:>40}" for s in SIDES) + "  branch vs best main")
-    for name in names:
-        if not name.startswith("small."):
-            continue
-        cols = []
-        tps = []
-        for side in SIDES:
-            row = data[side].get(name)
-            if not row:
-                cols.append("-")
-                tps.append(None)
-                continue
-            w = f"{row[0]}/{row[1]} [{row[2]},{row[3]},{row[4]}]"
-            r = f" | {row[5]}/{row[6]}" if len(row) > 6 and row[5] else ""
-            cols.append(w + r)
-            tps.append(number(row[0]))
-        best = max((v for v in tps[:2] if v is not None), default=None)
-        print(f"{name:36} " + " ".join(f"{c:>40}" for c in cols) + f"  {ratio(tps[2], best, True)}")
+        print()
+        print(f"== {kind}")
+        print(f"{'case':44} {'metric':12} {'main':>20} {'branch':>20} {'gain':>8}")
+        for name in kind_names:
+            for field, higher_better in shown:
+                index = fields.index(field)
+                cells = []
+                values = []
+                for side in SIDES:
+                    runs = data[side].get(name)
+                    if not runs:
+                        values.append(None)
+                        cells.append("-")
+                        continue
+                    v, text = summary(runs, index)
+                    values.append(v)
+                    cells.append(text)
+                if cells == ["-", "-"]:
+                    continue
+                print(f"{name:44} {field:12} {cells[0]:>20} {cells[1]:>20} {gain(values[0], values[1], higher_better):>8}")
 
 
 if __name__ == "__main__":

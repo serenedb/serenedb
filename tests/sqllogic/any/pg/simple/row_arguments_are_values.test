@@ -1,0 +1,34 @@
+# Two rows that are written beside an operator are compared field by field, and a
+# NULL makes the answer NULL. Rows that a function was given are values.
+
+statement ok
+CREATE TYPE rav_pair AS (x INT, y INT);
+
+
+statement ok
+CREATE FUNCTION rav_equal(p rav_pair, q rav_pair) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT p = q';
+
+
+statement ok
+CREATE FUNCTION rav_less(p rav_pair, q rav_pair) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT p < q AND p < q';
+
+
+query
+SELECT ROW(a, NULL::INT) = ROW(a, NULL::INT) AS written, rav_equal(ROW(a, NULL::INT), ROW(a, NULL::INT)) AS equal, rav_less(ROW(a, 2), ROW(a, NULL::INT)) AS less
+FROM (VALUES (1), (2)) AS t(a);
+----
+written	equal	less
+NULL	t	t
+NULL	t	t
+
+
+statement ok
+DROP FUNCTION rav_less(rav_pair, rav_pair);
+
+
+statement ok
+DROP FUNCTION rav_equal(rav_pair, rav_pair);
+
+
+statement ok
+DROP TYPE rav_pair;

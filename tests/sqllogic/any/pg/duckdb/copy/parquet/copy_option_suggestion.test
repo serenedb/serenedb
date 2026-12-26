@@ -1,13 +1,14 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 # description: Test suggestion of unknown copy options
 
+# serened words this error as DuckDB does, and lists the options it may have meant
 statement error
 copy (select 42) to 'file.parquet' (partition_b (a));
 ----
-db error: ERROR: option "partition_b" not recognized
+<REGEX>:.*(option "partition_b" not recognized|Unrecognized option "partition_b" for parquet).*
 
 
+# serened's message starts with COPY
 statement error
 copy (select 42) to 'file.csv' (partition_b (a));
 ----
-db error: ERROR: option "partition_b" not recognized
+<REGEX>:.*option "partition_b" not recognized.*

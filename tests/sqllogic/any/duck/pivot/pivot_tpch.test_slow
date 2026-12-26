@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3035
 show-column-names false
 
 # description: Test pivot on the TPC-H dataset

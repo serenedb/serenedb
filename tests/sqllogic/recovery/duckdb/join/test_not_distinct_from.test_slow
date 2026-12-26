@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -281,6 +280,12 @@ select count(*) from big  inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b) w
 1
 
 # Use with rowid column (non-flat and non-constant vector)
+# serened's rowid is a row's position in a snapshot (docs/reference/sql/select/index.md): rowids 1 and 2 exist only
+# while the table's first segment holds three rows or more, and a parallel load or a write-out can leave fewer
+# there. One segment, which compaction leaves, gives the table the rowids DuckDB's test expects
+statement ok
+VACUUM (COMPACT_TABLE) big
+
 query
 select count(*) from big inner join tbl_2 on (big.rowid IS NOT DISTINCT FROM tbl_2.b)
 ----

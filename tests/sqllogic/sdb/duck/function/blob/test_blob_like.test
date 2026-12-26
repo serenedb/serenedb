@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -7,13 +6,14 @@ control comparemode duckdb
 statement ok
 CREATE TABLE blobs (id INTEGER, b BLOB, p BLOB);
 
+# serened reads a BLOB string as PostgreSQL reads a bytea: the values with \x escapes are from_hex()
 statement ok
 INSERT INTO blobs VALUES
     (1, 'beast', 'b%'),
-    (2, 'mr\xFFbeast', 'mr_beast'),
-    (3, '\xC3\xBF', '_'),
-    (4, '\xC3\xBF', '__'),
-    (5, '\xFFbeast', '%beast'),
+    (2, from_hex('6D72FF6265617374'), 'mr_beast'),
+    (3, from_hex('C3BF'), '_'),
+    (4, from_hex('C3BF'), '__'),
+    (5, from_hex('FF6265617374'), '%beast'),
     (6, NULL, 'b%'),
     (7, 'beast', NULL);
 

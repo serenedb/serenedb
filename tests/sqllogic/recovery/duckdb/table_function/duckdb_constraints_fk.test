@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
@@ -35,21 +34,23 @@ CREATE TABLE tf_4 (
   FOREIGN KEY (h) REFERENCES tf_3 (h),
 );
 
+# This file's tables only, without constraint_index, which counts serened's internal constraints too.
+# The default schema is public, and a foreign key names the table it references with its schema.
 query rowsort
-SELECT * EXCLUDE (database_name, schema_oid, table_oid, database_oid, constraint_name, constraint_check_mode)
-FROM sdb_constraints();
+SELECT * EXCLUDE (database_name, schema_oid, table_oid, database_oid, constraint_name, constraint_check_mode, constraint_index)
+FROM sdb_constraints() WHERE database_name = current_database() AND schema_name = 'public';
 ----
-main	tf_1	0	PRIMARY KEY	PRIMARY KEY(a)	NULL	{0}	{a}	NULL	{}
-main	tf_1	1	UNIQUE	UNIQUE("b c")	NULL	{1}	{"b c"}	NULL	{}
-main	tf_1	2	UNIQUE	UNIQUE("d e")	NULL	{2}	{"d e"}	NULL	{}
-main	tf_1	3	NOT NULL	NOT NULL	NULL	{0}	{a}	NULL	{}
-main	tf_2	4	PRIMARY KEY	PRIMARY KEY(c)	NULL	{0}	{c}	NULL	{}
-main	tf_2	5	FOREIGN KEY	FOREIGN KEY (d) REFERENCES tf_1(a)	NULL	{1}	{d}	tf_1	{a}
-main	tf_2	6	FOREIGN KEY	FOREIGN KEY (e) REFERENCES tf_1("b c")	NULL	{2}	{e}	tf_1	{"b c"}
-main	tf_2	7	FOREIGN KEY	FOREIGN KEY (f) REFERENCES tf_1("d e")	NULL	{3}	{f}	tf_1	{"d e"}
-main	tf_2	8	FOREIGN KEY	FOREIGN KEY (g) REFERENCES tf_3(g)	NULL	{4}	{g}	tf_3	{g}
-main	tf_2	9	NOT NULL	NOT NULL	NULL	{0}	{c}	NULL	{}
-main	tf_3	10	PRIMARY KEY	PRIMARY KEY(g)	NULL	{0}	{g}	NULL	{}
-main	tf_3	11	UNIQUE	UNIQUE(h)	NULL	{1}	{h}	NULL	{}
-main	tf_3	12	NOT NULL	NOT NULL	NULL	{0}	{g}	NULL	{}
-main	tf_4	13	FOREIGN KEY	FOREIGN KEY (h) REFERENCES tf_3(h)	NULL	{0}	{h}	tf_3	{h}
+public	tf_1	NOT NULL	NOT NULL	NULL	{0}	{a}	NULL	{}
+public	tf_1	PRIMARY KEY	PRIMARY KEY(a)	NULL	{0}	{a}	NULL	{}
+public	tf_1	UNIQUE	UNIQUE("b c")	NULL	{1}	{"b c"}	NULL	{}
+public	tf_1	UNIQUE	UNIQUE("d e")	NULL	{2}	{"d e"}	NULL	{}
+public	tf_2	FOREIGN KEY	FOREIGN KEY (d) REFERENCES public.tf_1(a)	NULL	{1}	{d}	tf_1	{a}
+public	tf_2	FOREIGN KEY	FOREIGN KEY (e) REFERENCES public.tf_1("b c")	NULL	{2}	{e}	tf_1	{"b c"}
+public	tf_2	FOREIGN KEY	FOREIGN KEY (f) REFERENCES public.tf_1("d e")	NULL	{3}	{f}	tf_1	{"d e"}
+public	tf_2	FOREIGN KEY	FOREIGN KEY (g) REFERENCES public.tf_3(g)	NULL	{4}	{g}	tf_3	{g}
+public	tf_2	NOT NULL	NOT NULL	NULL	{0}	{c}	NULL	{}
+public	tf_2	PRIMARY KEY	PRIMARY KEY(c)	NULL	{0}	{c}	NULL	{}
+public	tf_3	NOT NULL	NOT NULL	NULL	{0}	{g}	NULL	{}
+public	tf_3	PRIMARY KEY	PRIMARY KEY(g)	NULL	{0}	{g}	NULL	{}
+public	tf_3	UNIQUE	UNIQUE(h)	NULL	{1}	{h}	NULL	{}
+public	tf_4	FOREIGN KEY	FOREIGN KEY (h) REFERENCES public.tf_3(h)	NULL	{0}	{h}	tf_3	{h}

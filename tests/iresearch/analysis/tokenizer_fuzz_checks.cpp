@@ -80,7 +80,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   void Consume(irs::TokenBatch& batch, irs::DocRuns runs) final {
     uint32_t tok = 0;
     for (const auto& run : runs) {
-      const auto idx = static_cast<size_t>(run.doc - _first_doc);
+      const auto idx = static_cast<uint32_t>(run.doc - _first_doc);
       if (idx >= rows.size()) {
         overflow = true;
         return;
@@ -112,7 +112,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   }
 
   void OnStore(irs::doc_id_t doc, irs::bytes_view blob) final {
-    const auto idx = static_cast<size_t>(doc - _first_doc);
+    const auto idx = static_cast<uint32_t>(doc - _first_doc);
     if (idx >= rows.size()) {
       overflow = true;
       return;
@@ -288,7 +288,7 @@ std::vector<Result> FillBlock(irs::analysis::Tokenizer& tokenizer,
                               irs::TokenLayout layout, BlockMode mode,
                               std::string* error) {
   const auto count = static_cast<uint32_t>(rows.size());
-  const auto first_doc = irs::doc_limits::min();
+  const auto first_doc = irs::doc_limits::kMin;
   BlockCollector collector{layout, tokenizer.Traits(), first_doc, rows.size()};
   if (count == 0) {
     return std::move(collector.rows);
@@ -731,7 +731,7 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
     }
     duckdb::UnifiedVectorFormat fmt;
     vec.ToUnifiedFormat(fmt);
-    tokenizer.Fill(fmt, n, irs::doc_limits::min(), writer, {layout});
+    tokenizer.Fill(fmt, n, irs::doc_limits::kMin, writer, {layout});
     writer.Finish();
   }
   return counter.tokens;

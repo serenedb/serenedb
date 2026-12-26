@@ -180,9 +180,9 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Terms {Field: body(string); Values: 'pad'}
       Index Filter Execute: Total: 0µs; Rows: 2,223
         docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 383; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 2,223}
-          probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 17,665; Timed: 564; Total: 0µs; Time: 0µs; Rows: 14,288}
-            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 9,091; Timed: 293; Time: 0µs; Rows: 5,714}
-          lead::Impl<lead::BitsetDocs> {Filter: Granular Range; Plans: 1; Calls: 18,048; Timed: 577; Time: 0µs; Rows: 18,047}
+          probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 17,697; Timed: 567; Total: 0µs; Time: 0µs; Rows: 14,288}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 9,123; Timed: 293; Time: 0µs; Rows: 5,714}
+          lead::Impl<lead::BitsetDocs> {Filter: Granular Range; Plans: 1; Calls: 18,080; Timed: 579; Time: 0µs; Rows: 18,079}
 
 
 query

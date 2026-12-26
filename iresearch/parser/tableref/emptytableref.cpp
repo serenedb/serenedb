@@ -1,17 +1,28 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/tableref/emptytableref.hpp"
 
 namespace duckdb {
 
-string EmptyTableRef::ToString() const {
-	return "";
+std::string EmptyTableRef::ToString() const { return ""; }
+
+bool EmptyTableRef::Equals(const TableRef& other) const {
+  return TableRef::Equals(other);
 }
 
-bool EmptyTableRef::Equals(const TableRef &other) const {
-	return TableRef::Equals(other);
+std::unique_ptr<TableRef> EmptyTableRef::Copy() {
+  auto copy = std::make_unique<EmptyTableRef>();
+  CopyProperties(*copy);
+  return std::move(copy);
 }
 
-unique_ptr<TableRef> EmptyTableRef::Copy() {
-	return make_uniq<EmptyTableRef>();
-}
-
-} // namespace duckdb
+}  // namespace duckdb

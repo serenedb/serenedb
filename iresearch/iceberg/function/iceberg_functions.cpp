@@ -1,45 +1,41 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-
-class ExtensionLoader;
-
 namespace duckdb {
-vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(ExtensionLoader &loader) {
-	vector<TableFunctionSet> functions;
 
-	functions.push_back(GetIcebergSnapshotsFunction());
-	functions.push_back(GetIcebergScanFunction(loader));
-	functions.push_back(GetIcebergScanPlanFunction());
-	functions.push_back(GetIcebergScanTasksFunction());
-	functions.push_back(GetIcebergMetadataFunction());
-	functions.push_back(GetIcebergColumnStatsFunction());
-	functions.push_back(GetIcebergPartitionStatsFunction());
-	functions.push_back(GetIcebergTablePropertiesFunctions());
-	functions.push_back(SetIcebergTablePropertiesFunctions());
-	functions.push_back(RemoveIcebergTablePropertiesFunctions());
-	functions.push_back(GetIcebergSchemaPropertiesFunctions());
-	functions.push_back(SetIcebergSchemaPropertiesFunctions());
-	functions.push_back(RemoveIcebergSchemaPropertiesFunctions());
-	functions.push_back(GetIcebergToDuckLakeFunction());
-	functions.push_back(GetIcebergLoadTableResponseFunction());
-	functions.push_back(GetIcebergRewriteDataFilesFunction());
-	functions.push_back(GetIcebergRollbackToSnapshotFunction());
-	functions.push_back(GetIcebergViewMetadataFunction());
-
-	return functions;
+void RegisterIcebergFunctions(BuiltinFunctions& loader) {
+  AddIcebergScan(loader);
+  AddIcebergScanPlan(loader);
+  AddIcebergScanTasks(loader);
+  AddIcebergSnapshots(loader);
+  AddIcebergMetadata(loader);
+  AddIcebergColumnStats(loader);
+  AddIcebergPartitionStats(loader);
+  AddIcebergProperties(loader);
+  AddIcebergAnswers(loader);
+  AddIcebergRewriteDataFiles(loader);
+  AddIcebergRollback(loader);
+  AddIcebergTransforms(loader);
+  AddIcebergCopy(loader);
 }
 
-vector<ScalarFunctionSet> IcebergFunctions::GetScalarFunctions() {
-	vector<ScalarFunctionSet> functions;
-
-	functions.push_back(GetIcebergBucketFunction());
-	functions.push_back(GetIcebergTruncateFunction());
-
-	return functions;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

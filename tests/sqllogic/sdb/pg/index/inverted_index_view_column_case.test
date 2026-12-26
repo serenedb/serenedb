@@ -1,6 +1,6 @@
 # A view over a file reader may spell its columns in a different case than the
-# file does (DuckDB binds them case-insensitively). Materialising a real column
-# through the index must resolve the view's names the same way.
+# file does. Materialising a real column through the index must resolve the
+# view's names the same way.
 control substitution on
 
 

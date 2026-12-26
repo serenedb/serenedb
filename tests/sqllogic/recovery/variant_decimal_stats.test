@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+SET GLOBAL variant_minimum_shredding_size = 0;
+
+statement ok
+SET compaction_interval = 0;
+
+statement ok
+CREATE TABLE decimals (id INT, v VARIANT);
+
+statement count 100
+INSERT INTO decimals SELECT i, (50 + i % 50)::DECIMAL(4,1)::VARIANT FROM range(100) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) decimals;
+
+statement count 100
+INSERT INTO decimals SELECT i, (1 + i % 9)::DECIMAL(9,2)::VARIANT FROM range(100, 200) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) decimals;
+
+query
+SELECT count(*) AS n FROM decimals WHERE id >= 100;
+----
+n
+100
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection recovered
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id, v::VARCHAR AS s FROM decimals WHERE id IN (0, 100) ORDER BY id;
+----
+id	s
+0	50.0
+100	2.00
+
+connection recovered
+statement count 1
+UPDATE decimals SET v = 7.25::DECIMAL(9,2)::VARIANT WHERE id = 100;
+
+connection recovered
+statement count 100
+DELETE FROM decimals WHERE id < 100;
+
+connection recovered
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v::VARCHAR = '7.25') AS updated FROM decimals;
+----
+n	updated
+100	1

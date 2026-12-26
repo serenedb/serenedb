@@ -21,13 +21,16 @@
 #include "iresearch/index/segment_reader.hpp"
 
 #include <atomic>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
 
+#include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #ifndef IRESEARCH_NO_VECTOR
@@ -42,14 +45,13 @@ constinit std::atomic<uint64_t> gNextCacheId{1};
 
 }  // namespace
 
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             duckdb::FileSystem& fs, std::string_view root,
+SegmentReader::SegmentReader(duckdb::FileSystem& fs, std::string_view root,
                              const SegmentFiles& files, SegmentMeta&& meta,
                              HnswBases& hnsw)
-  : SegmentReader{db,
-                  format_utils::OpenInput(
+  : SegmentReader{format_utils::OpenInput(
                     fs, root, FileName(FileName(files.Id(kColFile)), kColFile),
-                    files.Size(kColFile), duckdb::MappedFileAccess::RANDOM),
+                    files.Size(kColFile), files.Tag(kColFile),
+                    duckdb::MappedFileAccess::RANDOM),
                   SegmentMeta{
                     .columns = std::move(meta.columns),
                     .row_group_starts = std::move(meta.row_group_starts),
@@ -57,7 +59,7 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(
       fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
-      duckdb::MappedFileAccess::RANDOM);
+      files.Tag(kind), duckdb::MappedFileAccess::RANDOM);
   };
   IndexInputs inputs{
     .file = open(kIdxFile),
@@ -79,20 +81,17 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   Adopt(std::move(inputs), hnsw, FileName(files.id));
 }
 
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             duckdb::shared_ptr<duckdb::InputFile>&& file,
+SegmentReader::SegmentReader(std::shared_ptr<duckdb::InputFile>&& file,
                              SegmentMeta&& meta)
-  : _db{&db},
-    _file{std::move(file)},
-    _ctx{db, _file.get()},
+  : _file{std::move(file)},
+    _ctx{_file.get()},
     _row_group_starts{std::move(meta.row_group_starts)},
     _column_metas{std::move(meta.columns)} {
   MakeReaders();
 }
 
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             std::vector<std::unique_ptr<ColumnReader>> columns)
-  : _db{&db}, _ctx{db, nullptr} {
+SegmentReader::SegmentReader(std::vector<std::unique_ptr<ColumnReader>> columns)
+  : _ctx{nullptr} {
   _columns.reserve(columns.size());
   for (auto& column : columns) {
     AddColumn(std::move(column));
@@ -119,6 +118,29 @@ void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
   const auto it = _by_id.find(id);
   return it == _by_id.end() ? nullptr : it->second.get();
+}
+
+uint64_t NullRowBytes(const duckdb::LogicalType& type) {
+  if (type.InternalType() == duckdb::PhysicalType::STRUCT &&
+      type.id() != duckdb::LogicalTypeId::VARIANT) {
+    uint64_t bytes = 0;
+    for (const auto& [name, child] : duckdb::StructType::GetChildTypes(type)) {
+      bytes += NullRowBytes(child);
+    }
+    return bytes;
+  }
+  if (type.InternalType() == duckdb::PhysicalType::ARRAY) {
+    return duckdb::ArrayType::GetSize(type) *
+           NullRowBytes(duckdb::ArrayType::GetChildType(type));
+  }
+  return duckdb::GetTypeIdSize(type.InternalType());
+}
+
+uint64_t SegmentReader::DecodedBytes(field_id id) const noexcept {
+  const auto* column = Column(id);
+  return column && column->InMemory()
+           ? utils::downCast<HotColumnReader>(*column).Bytes()
+           : 0;
 }
 
 void WriteSegmentColumns(duckdb::BinarySerializer& out,
@@ -165,7 +187,7 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
 #endif
   auto& terms = meta.terms;
-  _store.Open(_index_file.get(), duckdb::BufferManager::GetBufferManager(*_db));
+  _store.Open(_index_file.get(), irs::Runtime::Get().Buffers());
   auto& heads = terms.fields;
   if (terms.blocks != 0) {
     missing();

@@ -11,7 +11,7 @@ on:
         required: true
         default: 'origin/main'
       BENCHMARKS:
-        description: 'Benchmarks to run, separated by spaces (all = every benchmark of tests/bench)'
+        description: 'Benchmarks to run, separated by spaces (all = every benchmark of tests/bench but tpch and tpcds, which run only when named)'
         type: string
         required: true
         default: 'all'
@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: bench-manual-${{ github.ref }}
@@ -30,6 +31,7 @@ concurrency:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
 
 jobs:
   bench:

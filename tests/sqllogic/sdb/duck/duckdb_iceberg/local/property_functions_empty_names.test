@@ -1,0 +1,85 @@
+# The Iceberg property functions refuse a schema or table name that is empty
+# or has an empty part, for any role, before they look anything up.
+
+statement ok
+CREATE ROLE iceberg_empty_names_role;
+
+
+statement ok
+SET ROLE iceberg_empty_names_role;
+
+
+statement error
+SELECT * FROM iceberg_schema_properties('');
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM set_iceberg_schema_properties('', MAP {'k': 'v'});
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM remove_iceberg_schema_properties('', ['k']);
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM iceberg_schema_properties('.');
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM iceberg_schema_properties('iceberg_empty_names..ns');
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM iceberg_table_properties('');
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM set_iceberg_table_properties('', MAP {'k': 'v'});
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM remove_iceberg_table_properties('', ['k']);
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM iceberg_table_properties('.iceberg_empty_names_t');
+----
+db error: ERROR: invalid name syntax
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE iceberg_empty_names_role;
+
+
+# These need more than a plain role.
+
+statement error
+SELECT * FROM iceberg_load_table_response('iceberg_empty_names..t');
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+SELECT * FROM iceberg_view_metadata('iceberg_empty_names..v');
+----
+db error: ERROR: invalid name syntax

@@ -1,19 +1,25 @@
-#include "iresearch/function/function.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/statement/call_statement.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/statement/call_statement.hpp"
 
 namespace duckdb {
 
-unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCallStatement(PEGTransformer &transformer,
-                                              const QualifiedName &qualified_table_function,
-                                              vector<FunctionArgument> table_function_arguments) {
-	auto result = make_uniq<CallStatement>();
-	auto function_expression =
-	    make_uniq<FunctionExpression>(qualified_table_function, std::move(table_function_arguments));
-	result->function = std::move(function_expression);
-	return std::move(result);
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCallStatement(
+  PEGTransformer& transformer,
+  std::unique_ptr<ParsedExpression> table_function_call) {
+  auto result = std::make_unique<CallStatement>();
+  result->function = std::move(table_function_call);
+  return std::move(result);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

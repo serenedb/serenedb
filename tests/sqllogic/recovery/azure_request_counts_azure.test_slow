@@ -1,0 +1,83 @@
+# The requests SereneDB sends to Azure for a read and a write. DuckDB's client sends others, so its
+# own tests in duckdb_azure/ only check that there are some.
+control substitution on
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+statement ok
+CALL enable_logging('FileSystem', storage='memory', level='trace');
+
+foreach format csv parquet
+
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.${format}';
+----
+total
+1802759573
+
+endloop
+
+# Each file is read once, from its first byte to its last.
+query
+SELECT parse_path(path)[-1] AS file, min(pos) AS start_pos, max(pos + bytes) AS end_pos, sum(bytes) AS total
+FROM sdb_logs_parsed('FileSystem')
+WHERE path LIKE 'az://testing-private/l.%' AND op = 'READ'
+GROUP BY path ORDER BY file;
+----
+file	start_pos	end_pos	total
+l.csv	0	7396070	7396070
+l.parquet	0	2525989	2525989
+
+# Without the file cache a scan reads only the footer and the column it needs, each time.
+statement ok
+SET GLOBAL enable_external_file_cache = false;
+
+statement ok
+SET azure_http_stats = true;
+
+statement ok
+SET explain_output_format = 'CLI';
+
+loop i 0 2
+
+query
+EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Azure HTTP Stats.*in: 10\d[.]\d KiB.*#HEAD: 1 .*#GET: 2 .*#PUT: 0 .*#POST: 0 .*
+
+endloop
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM 'azure://testing-public/l.parquet';
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Azure HTTP Stats.*in: 1\d[.]\d KiB.*#HEAD: 1 .*#GET: 1 .*#PUT: 0 .*#POST: 0 .*
+
+# A 3 KB file in blocks of 1 KB takes three blocks, committed more than once under both settings.
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+SET azure_write_block_size = 1024;
+
+foreach blocks 1 2
+
+statement ok
+SET azure_write_staged_blocks_per_commit = ${blocks};
+
+statement count 10
+COPY (SELECT repeat('x', 300) AS payload FROM range(10))
+TO 'az://writes/${__DATABASE__}/write-params-commit${blocks}.csv' (FORMAT csv, HEADER);
+
+query
+SELECT count(*) FILTER (WHERE contains(request.url, 'comp=block&')) AS blocks,
+       count(*) FILTER (WHERE contains(request.url, 'comp=blocklist')) > 1 AS staged
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'PUT' AND contains(request.url, 'write-params-commit${blocks}.csv');
+----
+blocks	staged
+3	t
+
+endloop

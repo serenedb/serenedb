@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: Test failure cases in table creation/deletion
 
 # primary key constraint that references unknown column
@@ -10,13 +9,15 @@ statement error
 CREATE TABLE integers(i INTEGER, PRIMARY KEY(i, i))
 
 # multiple primary keys
+# serened words the error as DuckDB does
 statement error
 CREATE TABLE integers(i INTEGER, PRIMARY KEY(i), PRIMARY KEY(i))
 ----
-db error: ERROR: multiple primary keys for table "integers" are not allowed
+<REGEX>:.*(multiple primary keys for table "integers" are not allowed|table "integers" has more than one primary key).*
 
 
+# as above
 statement error
 CREATE TABLE integers(i INTEGER PRIMARY KEY, PRIMARY KEY(i))
 ----
-db error: ERROR: multiple primary keys for table "integers" are not allowed
+<REGEX>:.*(multiple primary keys for table "integers" are not allowed|table "integers" has more than one primary key).*

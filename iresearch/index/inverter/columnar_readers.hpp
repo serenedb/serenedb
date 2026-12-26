@@ -52,11 +52,6 @@ class ColumnarTermIterator final : public TermOnlyIterator {
     return false;
   }
 
-  TermPostings::ptr postings(IndexFeatures) const final {
-    SDB_ENSURE(false, "columnar postings are span-only");
-    return {};
-  }
-
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
   size_t NextTermsWithPostings(std::span<bytes_view> terms,
@@ -114,7 +109,7 @@ class ColumnarTermIterator final : public TermOnlyIterator {
   }
 
   const ScatteredField* _scattered = nullptr;
-  uint32_t* const* _docs = nullptr;
+  doc_id_t* const* _docs = nullptr;
   uint32_t* const* _pos = nullptr;
   uint32_t* const* _offs_start = nullptr;
   uint32_t* const* _offs_end = nullptr;
@@ -157,9 +152,7 @@ class ColumnarTermReader final : public BasicTermReader,
   field_id id() const noexcept final { return Meta().id; }
   FieldProperties properties() const noexcept final { return Meta(); }
 
-  irs::TermOnlyIterator::ptr iterator() const noexcept final {
-    return memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
 
  private:
   mutable ColumnarTermIterator _it;

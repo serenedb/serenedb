@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_to_file.h"
+#include "connector/copy_to_file.hpp"
 
 #include <cstdint>
 #include <iresearch/common/compressed_file_system.hpp>
@@ -32,15 +32,15 @@
 #include <string>
 #include <vector>
 
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include "connector/optimizer/wrap_unsupported_types.hpp"
 
 namespace sdb::connector {
 
-duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> CopyToSelect(
+std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   duckdb::CopyToSelectInput& input, std::string_view date_format,
   std::string_view timestamp_format, duckdb::ValueRendering rendering) {
   bool changed = false;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> result;
+  std::vector<std::unique_ptr<duckdb::Expression>> result;
   result.reserve(input.select_list.size());
   for (auto& expr : input.select_list) {
     const auto type = expr->GetReturnType();

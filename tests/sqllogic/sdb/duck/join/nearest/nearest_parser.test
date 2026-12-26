@@ -36,6 +36,22 @@ SELECT count(*) FROM users q
 2
 
 query
+SELECT q.i, range FROM (VALUES (1), (2), (5)) q(i)
+  INNER JOIN range(1, 5) NEAREST 1 BY DISTANCE abs(q.i - range) ORDER BY ALL;
+----
+1	1
+2	2
+5	4
+
+query
+SELECT q.i, range, ordinality FROM (VALUES (1), (2), (5)) q(i)
+  INNER JOIN range(1, 5) WITH ORDINALITY NEAREST 1 BY DISTANCE abs(q.i - range) ORDER BY ALL;
+----
+1	1	1
+2	2	2
+5	4	4
+
+query
 SELECT count(*) FROM (SELECT 1 AS a) q
   INNER JOIN (VALUES (10),(20),(30)) NEAREST 2 BY DISTANCE abs(column1 - q.a);
 ----

@@ -16,7 +16,7 @@ OUTPUT_LIST = "iresearch/main/profiler/metrics_manager.gen.inc"
 CPP_TYPE_MAP = {
     "double": "double",
     "uint64": "uint64_t",
-    "string": "string",
+    "string": "std::string",
     "map": "Value",
 }
 
@@ -54,7 +54,7 @@ def iter_metrics(data: dict):
             continue
         for metric_name in sorted(data[group].keys()):
             yield group, metric_name, data[group][metric_name]
-    # Any groups not explicitly listed — emit them sorted for stability.
+    # Any groups not explicitly listed -- emit them sorted for stability.
     for group in sorted(data.keys()):
         if group in GROUP_ORDER:
             continue

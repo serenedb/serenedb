@@ -1,11 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
 # description: Test RENAME TABLE multiple transactions with rename after drop
-
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
 connection con1
 statement ok
@@ -93,17 +89,20 @@ connection con2
 statement error
 SELECT i FROM t2 ORDER BY i
 
+# in serened the error above aborts con2's transaction, as in PostgreSQL
 connection con2
-query
+statement error
 SELECT i FROM t3 ORDER BY i
 ----
-1
-2
-3
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con2
-statement ok
+statement error
 DROP TABLE t3;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con1
 query
@@ -114,20 +113,25 @@ SELECT i FROM t2 ORDER BY i;
 3
 
 connection con2
-statement ok
+statement error
 CREATE TABLE t2 (i integer)
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con2
-statement ok
+statement error
 INSERT INTO t2 VALUES (7), (8), (9)
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con2
-query
+statement error
 SELECT i FROM t2 ORDER BY i
 ----
-7
-8
-9
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con2
 statement ok
@@ -150,6 +154,7 @@ SELECT i FROM t2 ORDER BY i;
 3
 
 # alter/create collision
+# serened compares the changes of two transactions when they commit, so no statement fails here and both roll back
 
 connection con1
 statement ok
@@ -164,7 +169,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con2
-statement error
+statement ok
 CREATE TABLE t3 (i INTEGER)
 
 connection con1
@@ -190,7 +195,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con1
-statement error
+statement ok
 ALTER TABLE t2 RENAME TO t4
 
 connection con1
@@ -230,11 +235,11 @@ statement ok
 DROP TABLE e1
 
 connection con1
-statement error
+statement ok
 ALTER TABLE e1 RENAME TO e2
 
 connection con2
-statement error
+statement ok
 ALTER TABLE e2 RENAME TO e1
 
 connection con1

@@ -1,10 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # Always shred
+statement ok
+SET variant_minimum_shredding_size = 0;
+
 # ------------------------------ INTEGER Shredding ------------------------------
 
 skipif postgres
@@ -12,11 +14,19 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET sdb_faults = 'force_variant_shredding=INTEGER';
+
+statement ok
 create table shredded_integer (col VARIANT)
 
 # Insert values 0-99
 statement ok
 insert into shredded_integer select (i % 100)::INTEGER from range(122880) t(i)
+
+# serened shreds a VARIANT and has its exact statistics only once it writes the rows out, a few seconds after the last
+# write (https://github.com/serenedb/serenedb/issues/3745), so the file writes each table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) shredded_integer;
 
 statement ok
 checkpoint
@@ -35,6 +45,10 @@ create table nothing_is_shredded(col VARIANT);
 # Insert values true/false
 statement ok
 insert into nothing_is_shredded select (i % 2)::BOOL from range(122880) t(i)
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) nothing_is_shredded;
 
 statement ok
 checkpoint
@@ -58,6 +72,10 @@ insert into partial_primitive_shredding select 42::INTEGER from range(122880 // 
 statement ok
 insert into partial_primitive_shredding select (i % 2)::BOOL from range(122880 // 2) t(i)
 
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) partial_primitive_shredding;
+
 statement ok
 checkpoint
 
@@ -70,6 +88,9 @@ select s.partially_shredded.stats.min from (select stats(col) s from partial_pri
 # ------------------------------ Fully shredded OBJECT ------------------------------
 
 statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
+
+statement ok
 create table fully_shredded_object(col VARIANT);
 
 statement ok
@@ -78,15 +99,20 @@ insert into fully_shredded_object select {
 	'b': true
 } from range(122880) t(i)
 
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) fully_shredded_object;
+
 statement ok
 checkpoint
 
 # For both 'a' and 'b' the 'typed_value' stats have "Has Null: false"
 # Showing that for all values the fields are present and shredded
+# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
 select a_stats.min, a_stats.max, b_stats.min from (select s.fully_shredded.a.stats a_stats, s.fully_shredded.b.stats b_stats from (select stats(col) s from fully_shredded_object limit 1));
 ----
-0	99	t
+0	99	true
 
 # ------------------------------ Partially shredded OBJECT ------------------------------
 
@@ -98,6 +124,10 @@ insert into partially_shredded_object select {
 	'a': 'test',
 	'b': true
 } from range(122880) t(i)
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) partially_shredded_object;
 
 statement ok
 checkpoint
@@ -127,11 +157,23 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the restart above reset these global settings
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# as above
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
+
 statement ok
 insert into partially_shredded_object select {
 	'd': 42::INTEGER,
 	'b': true
 } from range(122880) t(i)
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) partially_shredded_object;
 
 statement ok
 checkpoint
@@ -150,16 +192,29 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # This makes the 'a' field "missing" for the newly added row, which doesn't affect shredding ('a' is still fully shredded)
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.fully_shredded.a.type from (select stats(col) s from partially_shredded_object limit 1);
 ----
-INTEGER
+"INTEGER"
+
+# the restart above reset these global settings
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+# as above
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 insert into partially_shredded_object select {
 	'a': 'not a shredded value',
 	'b': true
 } from range(1) t(i)
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) partially_shredded_object;
 
 statement ok
 checkpoint
@@ -178,12 +233,20 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # 'a' is not fully shredded anymore, because we've added a value of type VARCHAR, instead of INTEGER
+# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
 select s.fully_shredded.a, s.fully_shredded.b.stats.min from (select stats(col) s from partially_shredded_object limit 1);
 ----
-NULL	t
+NULL	true
 
 # ------------------------------ Fully shredded ARRAY ------------------------------
+
+# the restart above reset this global setting
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 statement ok
 create table fully_shredded_array(col VARIANT);
@@ -191,14 +254,19 @@ create table fully_shredded_array(col VARIANT);
 statement ok
 insert into fully_shredded_array select ['a', 'this is a long string', 'b'] from range(122880) t(i)
 
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) fully_shredded_array;
+
 statement ok
 checkpoint
 
 # typed_value does not contain any NULLs now, because all values are of type VARCHAR[]
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select s.min, s.max, s.max_string_length from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from fully_shredded_array limit 1));
 ----
-a	this is a lo	21
+"a"	"this is a lo"	21
 
 # ------------------------------ Partially shredded ARRAY ------------------------------
 
@@ -207,6 +275,10 @@ create table partially_shredded_array(col VARIANT);
 
 statement ok
 insert into partially_shredded_array select [(i % 100)::INTEGER::VARIANT, 'this is a long string', 'b' || i] from range(122880) t(i)
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) partially_shredded_array;
 
 statement ok
 checkpoint
@@ -227,6 +299,10 @@ insert into partially_shredded_array select ['hello', 'world'] from range(122880
 
 statement ok
 insert into partially_shredded_array select 42::INTEGER from range(122880 // 2) t(i)
+
+# the table is written out before it is read, as above
+statement ok
+VACUUM (FLUSH_TABLE) partially_shredded_array;
 
 statement ok
 checkpoint

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -45,7 +46,7 @@ Root::ptr MakeSubtractDisjunction(const detail::PostingClause& first,
   if (!conjunction) {
     return {};
   }
-  return memory::make_managed<Subtract>(
+  return std::make_unique<Subtract>(
     MakeSum(MakeTermCount(*rarest, ctx.partial),
             MakeTermCount(*densest, ctx.partial)),
     std::move(conjunction), ctx.partial);

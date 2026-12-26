@@ -1,0 +1,48 @@
+show-column-names false
+
+statement ok
+CREATE TABLE departments (
+    department_id INTEGER PRIMARY KEY,
+    department_name VARCHAR(100) NOT NULL
+);
+
+statement ok
+CREATE TABLE employees (
+    employee_id INTEGER PRIMARY KEY,
+    employee_name VARCHAR(100) NOT NULL,
+    department_id INT REFERENCES departments(department_id)
+);
+
+onlyif duckdb
+statement error Could not drop the table because this table is main key table of the table "employees"
+drop table departments
+
+# DUCKDB_ERROR: Could not drop the table because this table is main key table of the table "employees"
+skipif duckdb
+statement error
+drop table departments
+
+# FIXME: we would need to update the foreign key constraint of the tables that are referencing 'employees'
+# to fix this, propagating an alter down.
+# (or use Postgres's solution of using oids to add a layer of indirection so we dont need to do cleanup whenever a rename is done)
+# serened renames a table that a foreign key references, and the key follows the new name, as in PostgreSQL
+statement ok
+ALTER TABLE departments RENAME TO old_departments
+
+onlyif duckdb
+statement error Could not drop the table because this table is main key table of the table "employees"
+drop table departments
+
+# DUCKDB_ERROR: Could not drop the table because this table is main key table of the table "employees"
+# the table is old_departments after the rename above
+skipif duckdb
+statement error
+drop table old_departments
+----
+db error: ERROR: cannot drop table old_departments because other objects depend on it
+DETAIL: constraint employees_department_id_fkey on table employees depends on table old_departments
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE employees RENAME TO old_employees

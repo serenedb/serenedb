@@ -13,11 +13,11 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from . import report
+from . import gitlinks, report
 from .config import CONFIGS, Build, cpu_count, memory_gb
 from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, Unit, install_signal_handlers
 from .suites import load_skips
-from .suites import bench, drivers, fuzz, gtest, pg_regress, sqllogic
+from .suites import bench, drivers, es_regress, fuzz, gtest, pg_regress, sqllogic
 from .timing import Timing
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,8 +28,8 @@ DRIVER_DIRS = {"network": ("network:hba",), "spec": ("drivers:*",), "run.sh": ("
                "stress": ("stress:*",), "sqlsmith": ("sqlsmith",)}
 CPP_SOURCES = (".cpp", ".cc", ".h", ".hpp")
 SUITES = ("sqllogic", "recovery", "internet", "cancellation", "gtest", "iresearch", "iresearch-load",
-          "drivers", "re2", "croaring", "sqlsmith", "stress", "postgres", "duck", "pg-regress", "bench")
-DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "duck", "pg-regress", "bench"))
+          "drivers", "re2", "croaring", "sqlsmith", "stress", "postgres", "duck", "pg-regress", "es-regress", "bench")
+DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "duck", "pg-regress", "es-regress", "bench"))
 REFERENCE_SUITES = ("postgres", "duck")
 
 
@@ -43,8 +43,8 @@ def parse_args(argv):
     ap.add_argument("--suite", action="append", choices=SUITES,
                     help="suite to run (repeatable; default: every suite the build supports but "
                          "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL, duck, "
-                         "which runs the DuckDB-compatible tests on DuckDB's library, and pg-regress, "
-                         "PostgreSQL's own regression tests)")
+                         "which runs the DuckDB-compatible tests on DuckDB's library, pg-regress, "
+                         "es-regress and bench)")
     ap.add_argument("--server", metavar="HOST:PORT",
                     help="run the sqllogic or postgres units against this running server instead "
                          "of starting servers")
@@ -65,6 +65,8 @@ def parse_args(argv):
                     help="also run PostgreSQL's regression tests (tests/pg_regress): against serened, and "
                          "against PostgreSQL when the run has the postgres suite; --suite postgres "
                          "--pg-regress runs only the latter")
+    ap.add_argument("--es-regress", action="store_true",
+                    help="also compare Elasticsearch bulk requests on serened and Elasticsearch")
     ap.add_argument("--biglake", action="store_true",
                     help="run the iceberg tests against Google BigLake (needs BIGLAKE_* env)")
     ap.add_argument("--long-tests", action="store_true",
@@ -113,7 +115,19 @@ def parse_args(argv):
                                  "with origin/main)")
     bench_args.add_argument("--bench-scale", action="append", default=[], metavar="SCALE|NAME=SCALE",
                             help="dataset size of every benchmark or of one (repeatable; default: each "
-                                 "benchmark's ci scale)")
+                                 "benchmark's ci scale; with --bench-published, the dataset its driver takes)")
+    bench_args.add_argument("--bench-published", action="store_true",
+                            help="run each benchmark's published driver (its repository of serenedb) on "
+                                 "--build-dir alone instead of comparing builds, and keep its result in "
+                                 "<out>/bench/<benchmark>/result.json")
+    bench_args.add_argument("--bench-entry", default="",
+                            help="with --bench-published: the entry of the driver, such as clickbench's "
+                                 "serenedb-parquet (default: its table)")
+    bench_args.add_argument("--bench-ref", default="",
+                            help="with --bench-published: the branch of the driver's repository (default: its "
+                                 "default branch)")
+    bench_args.add_argument("--bench-machine", default="",
+                            help="with --bench-published: the machine to name in the result")
     bench_args.add_argument("--bench-pairs", type=int, default=5,
                             help="rounds every case runs on each side before the changes are confirmed")
     bench_args.add_argument("--bench-max-pairs", type=int, default=30,
@@ -182,6 +196,8 @@ def build_units(ctx, args, suites, skips):
         units += sqllogic.duck_units(ctx, args, skips)
     if "pg-regress" in suites:
         units += pg_regress.pg_regress_units(ctx, args, skips)
+    if "es-regress" in suites:
+        units += es_regress.es_regress_units(ctx, args, skips)
     if "gtest" in suites:
         units += gtest.gtest_units(ctx, args, skips)
     if "iresearch" in suites:
@@ -211,31 +227,14 @@ def build_units(ctx, args, suites, skips):
     return units
 
 
-def _git(repo, *args, check=True):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=check)
-
-
 def changed_files(base):
-    merge_base = _git(ROOT, "merge-base", base, "HEAD").stdout.strip()
-    names = _git(ROOT, "diff", "--name-only", "--diff-filter=AMR", merge_base,
-                 "HEAD").stdout.splitlines()
-    raw = _git(ROOT, "diff", "--raw", "--no-abbrev", merge_base, "HEAD", "--", "third_party")
-    for line in raw.stdout.splitlines():
-        meta, _, path = line.partition("\t")
-        fields = meta.split()
-        if len(fields) < 4 or fields[0] != ":160000" or fields[1] != "160000":
-            continue
-        old, new = fields[2], fields[3]
-        sub = ROOT / path
-        if _git(sub, "cat-file", "-e", f"{old}^{{commit}}", check=False).returncode != 0:
-            _git(sub, "fetch", "-q", "--no-tags", "--depth=1", "origin", old, check=False)
-        diff = _git(sub, "diff", "--name-only", "--diff-filter=AMR", old, new, check=False)
-        if diff.returncode != 0:
-            print(f"cannot diff {path} {old[:12]}..{new[:12]}; its changed tests are not picked",
-                  file=sys.stderr)
-            continue
-        names += [f"{path}/{n}" for n in diff.stdout.splitlines()]
+    merge_base = gitlinks.git(ROOT, "merge-base", base, "HEAD", check=True).stdout.strip()
+    names = gitlinks.git(ROOT, "diff", "--name-only", "--diff-filter=AMR", merge_base, "HEAD",
+                         check=True).stdout.splitlines()
+    for path, old, new in gitlinks.changed(ROOT, merge_base):
+        diff = gitlinks.diff(ROOT, path, old, new, "--name-only", "--diff-filter=AMR")
+        if diff is not None:
+            names += [f"{path}/{n}" for n in diff.splitlines()]
     return names
 
 
@@ -387,6 +386,8 @@ def run_suites(args):
             suites = [*suites, suite]
     if args.pg_regress and "pg-regress" not in suites and suites != ["postgres"]:
         suites = [*suites, "pg-regress"]
+    if args.es_regress and "es-regress" not in suites:
+        suites = [*suites, "es-regress"]
     return suites
 
 
@@ -400,10 +401,13 @@ def main(argv):
         raise SystemExit("--override records one of the sqllogic, postgres and duck suites")
     if args.server and "recovery" in suites:
         raise SystemExit("recovery units restart their own servers: run them without --server")
+    if args.server and "es-regress" in suites:
+        raise SystemExit("es-regress needs fresh servers: run it without --server")
     if args.server and "pg-regress" in suites:
         raise SystemExit("pg-regress units start a server per file: run them without --server, or "
                          "tests/pg_regress/regress.py against your server")
-    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse")):
+    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse",
+                                                                 "bench_published")):
         raise SystemExit("the --bench-* options apply to --suite bench")
     needs_build = [s for s in suites if s not in REFERENCE_SUITES and not (s == "sqllogic" and args.server)]
     if args.build_dir:
@@ -477,8 +481,7 @@ def main(argv):
         print(f"{len(units)} units, {sum(u.cost for u in units):.0f}s expected", file=sys.stderr)
         print(f"plan {plan}", file=sys.stderr)
         return 0
-    factories = {}
-    factories.update(sqllogic.fixture_factories(ctx, args))
+    factories = sqllogic.fixture_factories(ctx, args)
     factories.update(drivers.fixture_factories(ctx, args))
     factories.update(fuzz.fixture_factories(ctx, args))
     sched = Scheduler(ctx, units, factories)
@@ -512,6 +515,7 @@ def main(argv):
     shard_skips = ctx.skips if index == 1 else []
     report.write(out, meta, results, shard_skips)
     pg_regress.summarize(ctx)
+    es_regress.summarize(ctx)
     print(report.summary(meta, results, shard_skips))
     if sched.interrupted:
         return INTERRUPTED_EXIT

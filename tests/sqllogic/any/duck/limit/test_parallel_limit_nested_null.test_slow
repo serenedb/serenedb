@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3025
-show-column-names false
-
 control substitution on
 
 # description: Test parallel limit execution with nested types and nulls
@@ -10,7 +7,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=8
+SET threads=8
 
 statement ok
 CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 94824 UNION ALL SELECT 177979 UNION ALL SELECT 477979;
@@ -20,36 +17,45 @@ foreach table_type TABLE VIEW
 statement ok
 CREATE ${table_type} integers AS SELECT i, case when i%2=0 then [i, NULL, i + 2] else [NULL, i + 1, NULL] end AS k, {'i': case when i%2=0 then null else i end} AS l FROM range(1000000) tbl(i);
 
+# SereneDB's tables don't keep the insertion order yet (https://github.com/serenedb/serenedb/issues/2105)
+skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers LIMIT 5
 ----
+k	l
 {0,NULL,2}	()
 {2,NULL,4}	()
 {4,NULL,6}	()
 {NULL,2,NULL}	(1)
 {NULL,4,NULL}	(3)
 
+skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>197832 OR i=334 LIMIT 5
 ----
+k	l
 {197834,NULL,197836}	()
 {197836,NULL,197838}	()
 {334,NULL,336}	()
 {NULL,197834,NULL}	(197833)
 {NULL,197836,NULL}	(197835)
 
+skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>197832 LIMIT 5
 ----
+k	l
 {197834,NULL,197836}	()
 {197836,NULL,197838}	()
 {NULL,197834,NULL}	(197833)
 {NULL,197836,NULL}	(197835)
 {NULL,197838,NULL}	(197837)
 
+skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>497832 LIMIT 5
 ----
+k	l
 {497834,NULL,497836}	()
 {497836,NULL,497838}	()
 {NULL,497834,NULL}	(497833)
@@ -57,9 +63,11 @@ SELECT k, l FROM integers WHERE i>497832 LIMIT 5
 {NULL,497838,NULL}	(497837)
 
 # large offset
+skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 100000;
 ----
+k	l
 {597834,NULL,597836}	()
 {597836,NULL,597838}	()
 {NULL,597834,NULL}	(597833)
@@ -69,19 +77,23 @@ SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 100000;
 query
 SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 1000000;
 ----
+k	l
 
 # IN-clause (semi join)
 query rowsort
 SELECT k, l FROM integers WHERE i IN (SELECT * FROM other_table)
 ----
+k	l
 {94824,NULL,94826}	()
 {NULL,177980,NULL}	(177979)
 {NULL,338,NULL}	(337)
 {NULL,477980,NULL}	(477979)
 
+skipif table_type=TABLE
 query rowsort
 (SELECT k, l FROM integers WHERE i>197832 LIMIT 5) UNION ALL (SELECT k, l FROM integers WHERE i>497832 LIMIT 5)
 ----
+k	l
 {197834,NULL,197836}	()
 {197836,NULL,197838}	()
 {497834,NULL,497836}	()

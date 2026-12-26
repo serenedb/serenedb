@@ -13,7 +13,7 @@ statement ok
 CREATE DATABASE concurrent_checkpoint_wal;
 
 statement ok
-CREATE TABLE concurrent_checkpoint_wal.t1(g GEOMETRY)
+CREATE TABLE concurrent_checkpoint_wal.public.t1(g GEOMETRY)
 
 loop iteration 0 10
 
@@ -23,7 +23,7 @@ loop x 0 10
 
 onlyif threadid<>10
 statement ok
-INSERT INTO concurrent_checkpoint_wal.t1 SELECT printf('POINT(%d %d)', i, i)::GEOMETRY
+INSERT INTO concurrent_checkpoint_wal.public.t1 SELECT printf('POINT(%d %d)', i, i)::GEOMETRY
 FROM range(${threadid} * 100, (${threadid} + 1) * 100) as r(i);
 
 endloop
@@ -37,7 +37,7 @@ endloop
 endloop
 
 query
-SELECT COUNT(*) FROM concurrent_checkpoint_wal.t1
+SELECT COUNT(*) FROM concurrent_checkpoint_wal.public.t1
 ----
 190000
 
@@ -51,7 +51,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT COUNT(*) FROM concurrent_checkpoint_wal.t1
+SELECT COUNT(*) FROM concurrent_checkpoint_wal.public.t1
 ----
 190000
 

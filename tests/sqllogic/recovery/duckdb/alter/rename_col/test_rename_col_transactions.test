@@ -1,11 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
 # description: Test ALTER TABLE RENAME COLUMN with transactions
-
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
 # CREATE TABLE
 connection con1
@@ -34,9 +30,13 @@ connection con1
 statement error
 SELECT i FROM test
 
+# in serened the error above aborts con1's transaction, as in PostgreSQL
 connection con1
-statement ok
+statement error
 SELECT k FROM test
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 # second transaction should still consider old name
 connection con2
@@ -53,9 +53,13 @@ statement ok
 COMMIT
 
 # second transaction should still see old name
+# the error above aborted con2's transaction
 connection con2
-statement ok
+statement error
 SELECT i FROM test
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 connection con2
 statement error
@@ -67,9 +71,13 @@ connection con2
 statement ok
 COMMIT
 
+# con1's COMMIT ended a transaction an error aborted, so the rename rolled back
 connection con1
-statement error
+statement ok
 SELECT i FROM test
 
-statement ok
+statement error
 SELECT k FROM test
+----
+db error: ERROR: Referenced column "k" not found in FROM clause!
+Candidate bindings: "i"

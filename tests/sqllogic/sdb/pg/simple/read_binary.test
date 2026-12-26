@@ -122,3 +122,36 @@ SELECT id, name FROM read_binary('${__TEST_DIR__}/read_binary_stream.bin.gz', co
 id	name
 0	n0
 1	n1
+
+
+statement ok
+CREATE TABLE rb_bad_text (id INTEGER, b BYTEA);
+
+
+statement ok
+INSERT INTO rb_bad_text VALUES (1, '\x61'::BYTEA), (2, '\xff'::BYTEA);
+
+
+statement count 2
+COPY rb_bad_text TO '${__TEST_DIR__}/read_binary_bad_text.bin' (FORMAT binary);
+
+
+query
+SELECT id, t FROM read_binary('${__TEST_DIR__}/read_binary_bad_text.bin', columns := {'id': 'INTEGER', 't': 'TEXT'}) WHERE id = 1;
+----
+id	t
+1	a
+
+
+query
+SELECT id FROM read_binary('${__TEST_DIR__}/read_binary_bad_text.bin', columns := {'id': 'INTEGER', 't': 'TEXT'}) ORDER BY id;
+----
+id
+1
+2
+
+
+statement error
+SELECT id, t FROM read_binary('${__TEST_DIR__}/read_binary_bad_text.bin', columns := {'id': 'INTEGER', 't': 'TEXT'}) WHERE id = 2;
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

@@ -44,7 +44,7 @@
       {
         "id": 200,
         "name": "distinct_on_targets",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },
@@ -56,7 +56,7 @@
       {
         "id": 200,
         "name": "orders",
-        "type": "vector<OrderByNode>"
+        "type": "std::vector<OrderByNode>"
       }
     ]
   },
@@ -69,7 +69,7 @@
       {
         "id": 100,
         "name": "orders",
-        "type": "vector<BoundOrderByNode>"
+        "type": "std::vector<BoundOrderByNode>"
       }
     ]
   }

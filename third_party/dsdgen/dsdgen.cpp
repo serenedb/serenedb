@@ -1,0 +1,880 @@
+#include "dsdgen.hpp"
+
+#include "iresearch/utils/containers/reserve.hpp"
+#include "append_info-c.hpp"
+#include "dsdgen_helpers.hpp"
+#include "catalog/definition.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "tpcds_constants.hpp"
+#include "dsdgen_schema.hpp"
+#include "dsdgen-c/constants.h"
+#include "dsdgen-c/porting.h"
+#include "dsdgen-c/parallel.h"
+#include "dsdgen-c/tables.h"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <climits>
+#include <cmath>
+#include <optional>
+#include <thread>
+
+using namespace duckdb;
+
+namespace tpcds {
+
+static constexpr idx_t DSDGEN_MIN_ROW_BATCH_SIZE = 10000;
+static constexpr idx_t DSDGEN_MAX_ROW_BATCH_SIZE = 100000;
+static constexpr idx_t DSDGEN_TARGET_CHUNK_ROWS = 2 * DEFAULT_ROW_GROUP_SIZE;
+static constexpr idx_t DSDGEN_PROGRESS_UNIT_SCALE = 100;
+static constexpr idx_t DSDGEN_MAX_SCALE_FACTOR = 100000;
+static constexpr idx_t DSDGEN_PARALLEL_SPLIT_MIN_ROWS = 1000000;
+static constexpr idx_t DSDGEN_MIN_PARALLEL_TASK_ROWS = DSDGEN_MIN_ROW_BATCH_SIZE;
+// TPC-DS worker initialization creates large per-thread caches, so fanout is bounded.
+static constexpr idx_t DSDGEN_WORK_ITEMS_PER_THREAD = 128;
+static constexpr idx_t DSDGEN_MAX_WORK_ITEMS_PER_TABLE = 4096;
+static constexpr idx_t DSDGEN_PROGRESS_REPORT_ROW_INTERVAL = 10000;
+
+static constexpr int DSDGEN_TABLES[] = {CALL_CENTER,
+                                        CATALOG_PAGE,
+                                        CATALOG_SALES,
+                                        CUSTOMER,
+                                        CUSTOMER_ADDRESS,
+                                        CUSTOMER_DEMOGRAPHICS,
+                                        DATET,
+                                        HOUSEHOLD_DEMOGRAPHICS,
+                                        INCOME_BAND,
+                                        INVENTORY,
+                                        ITEM,
+                                        PROMOTION,
+                                        REASON,
+                                        SHIP_MODE,
+                                        STORE,
+                                        STORE_SALES,
+                                        TIME,
+                                        WAREHOUSE,
+                                        WEB_PAGE,
+                                        WEB_SALES,
+                                        WEB_SITE};
+
+struct DSDGenTableRange {
+	idx_t offset;
+	idx_t count;
+};
+
+struct DSDGenWorkItem {
+	int table_id;
+	//! The dsdgen PARALLEL and (0-based) CHILD the rows are generated as
+	int children;
+	int step;
+	//! The position of the work item in its table: the items of a table are inserted in this order
+	int order;
+	idx_t offset;
+	idx_t count;
+	idx_t progress_units_per_row;
+	idx_t progress_units;
+};
+
+static int GetDSDGenChildTable(int table_id);
+
+//! The revisions of a row of a slowly changing dimension take up to 3 rows, in a cycle of 6 rows: a revision copies
+//! fields of the previous one, so a range of such a table has to start at a whole cycle
+static constexpr idx_t DSDGEN_SCD_CYCLE_ROWS = 6;
+
+static idx_t GetDSDGenTableRangeUnit(int table_id) {
+	return GetTDefByNumber(table_id).fl_type_2 ? DSDGEN_SCD_CYCLE_ROWS : 1;
+}
+
+//! The rows of a child when splitting a table into children. With a unit of 1 these are the rows dsdgen generates
+//! for PARALLEL=children and CHILD=current_step + 1.
+static DSDGenTableRange GetDSDGenTableRange(int table_id, idx_t row_count, int children, int current_step) {
+	if (children <= 1) {
+		return DSDGenTableRange {0, row_count};
+	}
+	auto unit = GetDSDGenTableRangeUnit(table_id);
+	auto unit_count = (row_count + unit - 1) / unit;
+	auto child_count = static_cast<idx_t>(children);
+	auto step = static_cast<idx_t>(current_step);
+	auto base_count = unit_count / child_count;
+	auto extra_units = unit_count % child_count;
+	auto offset = std::min<idx_t>(((base_count * step) + std::min<idx_t>(step, extra_units)) * unit, row_count);
+	auto count = std::min<idx_t>((base_count + (step < extra_units ? 1 : 0)) * unit, row_count - offset);
+	return DSDGenTableRange {offset, count};
+}
+
+static idx_t GetDSDGenTableColumnCount(int table_id) {
+	switch (table_id) {
+	case CALL_CENTER:
+		return CallCenterInfo::ColumnCount;
+	case CATALOG_PAGE:
+		return CatalogPageInfo::ColumnCount;
+	case CATALOG_RETURNS:
+		return CatalogReturnsInfo::ColumnCount;
+	case CATALOG_SALES:
+		return CatalogSalesInfo::ColumnCount;
+	case CUSTOMER:
+		return CustomerInfo::ColumnCount;
+	case CUSTOMER_ADDRESS:
+		return CustomerAddressInfo::ColumnCount;
+	case CUSTOMER_DEMOGRAPHICS:
+		return CustomerDemographicsInfo::ColumnCount;
+	case DATET:
+		return DateDimInfo::ColumnCount;
+	case HOUSEHOLD_DEMOGRAPHICS:
+		return HouseholdDemographicsInfo::ColumnCount;
+	case INCOME_BAND:
+		return IncomeBandInfo::ColumnCount;
+	case INVENTORY:
+		return InventoryInfo::ColumnCount;
+	case ITEM:
+		return ItemInfo::ColumnCount;
+	case PROMOTION:
+		return PromotionInfo::ColumnCount;
+	case REASON:
+		return ReasonInfo::ColumnCount;
+	case SHIP_MODE:
+		return ShipModeInfo::ColumnCount;
+	case STORE:
+		return StoreInfo::ColumnCount;
+	case STORE_RETURNS:
+		return StoreReturnsInfo::ColumnCount;
+	case STORE_SALES:
+		return StoreSalesInfo::ColumnCount;
+	case TIME:
+		return TimeDimInfo::ColumnCount;
+	case WAREHOUSE:
+		return WarehouseInfo::ColumnCount;
+	case WEB_PAGE:
+		return WebPageInfo::ColumnCount;
+	case WEB_RETURNS:
+		return WebReturnsInfo::ColumnCount;
+	case WEB_SALES:
+		return WebSalesInfo::ColumnCount;
+	case WEB_SITE:
+		return WebSiteInfo::ColumnCount;
+	default:
+		throw InternalException("Unexpected TPC-DS table id");
+	}
+}
+
+static idx_t GetDSDGenTableOutputMultiplier(int table_id) {
+	switch (table_id) {
+	case CATALOG_SALES:
+		return 10;
+	case STORE_SALES:
+	case WEB_SALES:
+		return 12;
+	default:
+		return 1;
+	}
+}
+
+static idx_t GetDSDGenTableOrder(int table_id) {
+	for (idx_t i = 0; i < sizeof(DSDGEN_TABLES) / sizeof(DSDGEN_TABLES[0]); i++) {
+		if (DSDGEN_TABLES[i] == table_id) {
+			return i;
+		}
+	}
+	throw InternalException("Unexpected TPC-DS table id");
+}
+
+static idx_t GetDSDGenReturnPercent(int table_id) {
+	switch (table_id) {
+	case CATALOG_SALES:
+		return CR_RETURN_PCT;
+	case STORE_SALES:
+		return SR_RETURN_PCT;
+	case WEB_SALES:
+		return WR_RETURN_PCT;
+	default:
+		return 0;
+	}
+}
+
+static idx_t GetDSDGenTableProgressUnitsPerRow(int table_id) {
+	auto output_rows = GetDSDGenTableOutputMultiplier(table_id);
+	auto progress_units = output_rows * GetDSDGenTableColumnCount(table_id) * DSDGEN_PROGRESS_UNIT_SCALE;
+	auto child_table = GetDSDGenChildTable(table_id);
+	if (child_table != -1) {
+		progress_units +=
+		    output_rows * GetDSDGenReturnPercent(table_id) * GetDSDGenTableColumnCount(child_table) *
+		    DSDGEN_PROGRESS_UNIT_SCALE / 100;
+	}
+	return progress_units;
+}
+
+static idx_t GetDSDGenTableProgressUnits(int table_id, idx_t row_count) {
+	return row_count * GetDSDGenTableProgressUnitsPerRow(table_id);
+}
+
+static idx_t GetDSDGenTableChildCount(int table_id, idx_t row_count, idx_t thread_count) {
+	if (row_count == 0 || thread_count <= 1) {
+		return 1;
+	}
+	auto output_row_count = row_count * GetDSDGenTableOutputMultiplier(table_id);
+	auto row_count_child_count =
+	    output_row_count < DSDGEN_PARALLEL_SPLIT_MIN_ROWS
+	        ? 1
+	        : (output_row_count + DSDGEN_TARGET_CHUNK_ROWS - 1) / DSDGEN_TARGET_CHUNK_ROWS;
+	auto max_child_count =
+	    std::min<idx_t>(thread_count * DSDGEN_WORK_ITEMS_PER_THREAD, DSDGEN_MAX_WORK_ITEMS_PER_TABLE);
+	max_child_count = std::min<idx_t>(max_child_count, std::max<idx_t>(1, row_count / DSDGEN_MIN_PARALLEL_TASK_ROWS));
+	return std::min<idx_t>(row_count_child_count, max_child_count);
+}
+
+//! The work items each step of a table is split into when only one of the steps is generated. It does not depend on
+//! the threads, so that the steps of different calls tile the table.
+static idx_t GetDSDGenStepItemCount(int table_id, idx_t row_count, uint32_t steps) {
+	auto step_row_count = (row_count + steps - 1) / steps;
+	auto item_count = GetDSDGenTableChildCount(table_id, step_row_count, DSDGEN_MAX_WORK_ITEMS_PER_TABLE);
+	// dsdgen takes PARALLEL as an int
+	return std::max<idx_t>(1, std::min<idx_t>(item_count, INT_MAX / steps));
+}
+
+static int GetDSDGenChildTable(int table_id) {
+	switch (table_id) {
+	case CATALOG_SALES:
+		return CATALOG_RETURNS;
+	case STORE_SALES:
+		return STORE_RETURNS;
+	case WEB_SALES:
+		return WEB_RETURNS;
+	default:
+		return -1;
+	}
+}
+
+static bool DSDGenPhysicalTableMatches(int table_id, int physical_table_id) {
+	auto child_table = GetDSDGenChildTable(table_id);
+	if (child_table != -1) {
+		return physical_table_id == table_id || physical_table_id == child_table;
+	}
+	return physical_table_id == table_id;
+}
+
+template <class T>
+static void CreateTPCDSTable(ClientContext &context, const TpcOptions &options, OnCreateConflict on_conflict) {
+	auto table = NewTpcTable(options.TableNamed(T::Name), {T::Columns, T::ColumnCount}, {T::Types, T::ColumnCount},
+	                         on_conflict);
+	if (options.keys) {
+		table->constraints.push_back({
+		    .type = sdb::catalog::Constraint::Type::Primary,
+		    .columns = {T::PrimaryKeyColumns, T::PrimaryKeyColumns + T::PrimaryKeyCount},
+		});
+	}
+	CreateTpcTable(context, std::move(table));
+}
+
+static void CreateTPCDSSchema(ClientContext &context, const TpcOptions &options) {
+	// the steps of a partial generation append to the tables
+	const auto on_conflict = options.overwrite ? OnCreateConflict::REPLACE_ON_CONFLICT
+	                         : options.step    ? OnCreateConflict::IGNORE_ON_CONFLICT
+	                                           : OnCreateConflict::ERROR_ON_CONFLICT;
+	CreateTPCDSTable<CallCenterInfo>(context, options, on_conflict);
+	CreateTPCDSTable<CatalogPageInfo>(context, options, on_conflict);
+	CreateTPCDSTable<CatalogReturnsInfo>(context, options, on_conflict);
+	CreateTPCDSTable<CatalogSalesInfo>(context, options, on_conflict);
+	CreateTPCDSTable<CustomerInfo>(context, options, on_conflict);
+	CreateTPCDSTable<CustomerAddressInfo>(context, options, on_conflict);
+	CreateTPCDSTable<CustomerDemographicsInfo>(context, options, on_conflict);
+	CreateTPCDSTable<DateDimInfo>(context, options, on_conflict);
+	CreateTPCDSTable<HouseholdDemographicsInfo>(context, options, on_conflict);
+	CreateTPCDSTable<IncomeBandInfo>(context, options, on_conflict);
+	CreateTPCDSTable<InventoryInfo>(context, options, on_conflict);
+	CreateTPCDSTable<ItemInfo>(context, options, on_conflict);
+	CreateTPCDSTable<PromotionInfo>(context, options, on_conflict);
+	CreateTPCDSTable<ReasonInfo>(context, options, on_conflict);
+	CreateTPCDSTable<ShipModeInfo>(context, options, on_conflict);
+	CreateTPCDSTable<StoreInfo>(context, options, on_conflict);
+	CreateTPCDSTable<StoreReturnsInfo>(context, options, on_conflict);
+	CreateTPCDSTable<StoreSalesInfo>(context, options, on_conflict);
+	CreateTPCDSTable<TimeDimInfo>(context, options, on_conflict);
+	CreateTPCDSTable<WarehouseInfo>(context, options, on_conflict);
+	CreateTPCDSTable<WebPageInfo>(context, options, on_conflict);
+	CreateTPCDSTable<WebReturnsInfo>(context, options, on_conflict);
+	CreateTPCDSTable<WebSalesInfo>(context, options, on_conflict);
+	CreateTPCDSTable<WebSiteInfo>(context, options, on_conflict);
+}
+
+struct TPCDSTables {
+	TPCDSTables(ClientContext &context, const TpcOptions &options) {
+		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
+			tables[table_id].emplace(context,
+			                         TpcTableNamed(context, options.TableNamed(GetTDefByNumber(table_id).name)));
+		}
+	}
+
+	void Finish(ClientContext &context) {
+		for (auto &table : tables) {
+			table->Finish(context);
+		}
+	}
+
+	std::array<std::optional<TpcTable>, DBGEN_VERSION> tables;
+};
+
+class TPCDSDataAppender {
+public:
+	TPCDSDataAppender(ClientContext &context, TPCDSTables &tables, double scale,
+	                  std::atomic<idx_t> &generated_work_counter, int target_table)
+	    : context(context), scale(scale), generated_work_counter(generated_work_counter) {
+		append_info.resize(DBGEN_VERSION);
+		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
+			if (DSDGenPhysicalTableMatches(target_table, table_id)) {
+				append_info[table_id] =
+				    std::make_unique<tpcds_append_information>(context, *tables.tables[table_id], table_id);
+			}
+		}
+	}
+
+	void AppendTableData(const DSDGenWorkItem &work_item) {
+		if (work_item.count == 0) {
+			return;
+		}
+		InitializeDSDgen(scale, work_item.children, work_item.step + 1);
+		RefreshAppendTableDefinitions();
+		SkipToTableOffset(work_item.table_id, work_item.offset);
+
+		auto builder_func = GetTDefFunctionByNumber(work_item.table_id);
+		D_ASSERT(builder_func);
+		for (idx_t row_idx = 0; row_idx < work_item.count; row_idx++) {
+			auto row_number = static_cast<ds_key_t>(work_item.offset + row_idx + 1);
+			if (builder_func((void *)&append_info, row_number)) {
+				throw InternalException("Table generation failed");
+			}
+			row_stop(work_item.table_id);
+			if (row_idx % 1000 == 0) {
+				context.InterruptCheck();
+			}
+			if ((row_idx + 1) % DSDGEN_PROGRESS_REPORT_ROW_INTERVAL == 0) {
+				ReportGeneratedWork((row_idx + 1) * work_item.progress_units_per_row);
+			}
+		}
+		ReportGeneratedWork(work_item.progress_units);
+	}
+
+	void Flush() {
+		for (auto &append : append_info) {
+			if (append) {
+				append->Close();
+			}
+		}
+	}
+
+	void Combine() {
+		for (auto &append : append_info) {
+			if (append) {
+				append->Combine();
+			}
+		}
+	}
+
+	idx_t GeneratedWork() const {
+		return generated_work;
+	}
+
+private:
+	void ReportGeneratedWork(idx_t work) {
+		if (work <= generated_work) {
+			return;
+		}
+		generated_work_counter.fetch_add(work - generated_work);
+		generated_work = work;
+	}
+
+	void RefreshAppendTableDefinitions() {
+		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
+			if (append_info[table_id]) {
+				// Null bitmaps live in thread-local tdefs and must be read by the worker thread.
+				append_info[table_id]->table_def = GetTDefByNumber(table_id);
+			}
+		}
+	}
+
+	void SkipToTableOffset(int table_id, idx_t offset) {
+		if (offset == 0) {
+			return;
+		}
+		auto skip_count = static_cast<ds_key_t>(offset);
+		SkipTableRows(table_id, skip_count);
+		auto child_table = GetDSDGenChildTable(table_id);
+		if (child_table != -1) {
+			SkipTableRows(child_table, skip_count);
+		}
+	}
+
+private:
+	ClientContext &context;
+	double scale;
+	std::atomic<idx_t> &generated_work_counter;
+	idx_t generated_work = 0;
+	std::vector<std::unique_ptr<tpcds_append_information>> append_info;
+};
+
+struct FinishedDSDGenAppender {
+	FinishedDSDGenAppender(DSDGenWorkItem work_item, std::unique_ptr<TPCDSDataAppender> appender)
+	    : work_item(work_item), appender(std::move(appender)) {
+	}
+
+	DSDGenWorkItem work_item;
+	// Appenders own chunks and append state that must stay stable after worker tasks are scheduled.
+	std::unique_ptr<TPCDSDataAppender> appender;
+};
+
+class ParallelTPCDSAppendTask : public BaseExecutorTask {
+public:
+	ParallelTPCDSAppendTask(TaskExecutor &executor, TPCDSDataAppender &appender, DSDGenWorkItem work_item)
+	    : BaseExecutorTask(executor), appender(appender), work_item(work_item) {
+	}
+
+	void ExecuteTask() override {
+		appender.AppendTableData(work_item);
+		appender.Flush();
+	}
+
+	std::string TaskType() const override {
+		return "ParallelTPCDSAppend";
+	}
+
+private:
+	TPCDSDataAppender &appender;
+	DSDGenWorkItem work_item;
+};
+
+class TPCDSDSDGenGenerator final : public TpcGenerator {
+public:
+	TPCDSDSDGenGenerator(ClientContext &context, const TpcOptions &options)
+	    : context(context), scale(options.sf), children(options.children), step(options.step) {
+		if (Value::IsNan(scale)) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("DSDGen requires a valid scale factor"));
+		}
+
+		if (scale <= 0) {
+			Finish();
+			return;
+		}
+
+		if (scale > DSDGEN_MAX_SCALE_FACTOR) {
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			    ERR_MSG("DSDGen does not support a scale factor exceeding ", DSDGEN_MAX_SCALE_FACTOR, "."));
+		}
+
+		// a step past the last one generates nothing, as in tpch's dbgen
+		if (step && *step >= children) {
+			Finish();
+			return;
+		}
+
+#ifdef DEBUG
+		// With a scale of 778+ the following multiplication (signed int target value) during generation is:
+		// r->cc_sq_ft *= r->cc_employees overflows;
+		// 3,464,105 * 649 = 2,248,204,145 (max. signed int value: 2,147,483,647)
+		if (scale > 777) {
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			    ERR_MSG("DSDGen results in a signed integer overflow with a scale exceeding 777."));
+		}
+#endif
+
+		InitializeDSDgen(scale);
+		InitializeWork();
+		tables.emplace(context, options);
+
+		auto thread_count = TaskScheduler::QueryThreads(context);
+		parallel_thread_count = thread_count;
+		// the step of a partial generation is planned as work items, also on one thread
+		if (step || (thread_count > 1 && HasParallelWork())) {
+			mode = DSDGenMode::PARALLEL;
+			can_yield = true;
+			InitializeParallelWorkItems();
+			return;
+		}
+
+		mode = DSDGenMode::SEQUENTIAL;
+		can_yield = parallel_thread_count <= 1;
+		InitializeAppendInfo();
+	}
+
+	bool GenerateNext() final {
+		context.InterruptCheck();
+		if (finished.load()) {
+			return true;
+		}
+		if (total_work == 0) {
+			Finish();
+			return true;
+		}
+		return mode == DSDGenMode::PARALLEL ? GenerateParallel() : GenerateSequential();
+	}
+
+	double Progress() const final {
+		if (finished.load()) {
+			return 100.0;
+		}
+		if (total_work == 0) {
+			return 0.0;
+		}
+		auto current_generated_work = std::min<idx_t>(generated_work.load(), total_work);
+		auto current_flushed_work = std::min<idx_t>(flushed_work.load(), total_work);
+		auto generated_progress = static_cast<double>(current_generated_work) / static_cast<double>(total_work);
+		auto flushed_progress = static_cast<double>(current_flushed_work) / static_cast<double>(total_work);
+		auto flush_weight = mode == DSDGenMode::PARALLEL ? 0.05 : 0.0;
+		auto current_progress =
+		    100.0 * (generated_progress * (1.0 - flush_weight) + flushed_progress * flush_weight);
+		return std::min<double>(99.9, current_progress);
+	}
+
+	bool CanYield() const final {
+		return can_yield;
+	}
+
+private:
+	enum class DSDGenMode : uint8_t { SEQUENTIAL, PARALLEL };
+
+	bool GenerateSequential() {
+		EnsureSequentialThreadState();
+		idx_t generated_count = 0;
+		while (generated_count < row_batch_size || (table_started && current_table_type_2)) {
+			if (!table_started && !StartNextTable()) {
+				Finish();
+				return true;
+			}
+
+			if (current_table_remaining == 0) {
+				table_started = false;
+				table_id++;
+				continue;
+			}
+
+			if (builder_func((void *)&append_info, current_row)) {
+				throw InternalException("Table generation failed");
+			}
+			row_stop(table_id);
+
+			current_row++;
+			current_table_remaining--;
+			generated_work.fetch_add(current_table_progress_units_per_row);
+			generated_count++;
+			if (generated_count % 1000 == 0) {
+				context.InterruptCheck();
+			}
+		}
+		return false;
+	}
+
+	void EnsureSequentialThreadState() {
+		auto current_thread_id = std::this_thread::get_id();
+		if (sequential_thread_initialized && sequential_thread_id == current_thread_id) {
+			return;
+		}
+		InitializeDSDgen(scale);
+		RefreshSequentialAppendTableDefinitions();
+		if (table_started && current_row > 1) {
+			auto skip_count = current_row - 1;
+			SkipTableRows(table_id, skip_count);
+			auto child_table = GetDSDGenChildTable(table_id);
+			if (child_table != -1) {
+				SkipTableRows(child_table, skip_count);
+			}
+		}
+		sequential_thread_id = current_thread_id;
+		sequential_thread_initialized = true;
+	}
+
+	bool GenerateParallel() {
+		if (FlushNextFinishedAppender()) {
+			return false;
+		}
+		if (parallel_work_offset < parallel_work_items.size()) {
+			TaskExecutor executor(context);
+
+			std::vector<std::unique_ptr<TPCDSDataAppender>> new_appenders;
+			new_appenders.reserve(parallel_thread_count);
+			auto launched_offset = parallel_work_offset;
+			for (idx_t thread_idx = 0; thread_idx < parallel_thread_count &&
+			                           launched_offset < parallel_work_items.size();
+			     thread_idx++, launched_offset++) {
+				auto &work_item = parallel_work_items[launched_offset];
+				new_appenders.push_back(
+				    std::make_unique<TPCDSDataAppender>(context, *tables, scale, generated_work, work_item.table_id));
+			}
+			for (auto &appender : new_appenders) {
+				auto task = std::make_unique<ParallelTPCDSAppendTask>(executor, *appender,
+				                                               parallel_work_items[parallel_work_offset]);
+				executor.ScheduleTask(std::move(task));
+				parallel_work_offset++;
+			}
+			executor.WorkOnTasks();
+			irs::containers::ReserveMore(finished_appenders, new_appenders.size());
+			for (idx_t appender_idx = 0; appender_idx < new_appenders.size(); appender_idx++) {
+				auto work_item_idx = parallel_work_offset - new_appenders.size() + appender_idx;
+				finished_appenders.push_back(std::make_unique<FinishedDSDGenAppender>(
+				    parallel_work_items[work_item_idx], std::move(new_appenders[appender_idx])));
+			}
+			return false;
+		}
+		Finish();
+		return true;
+	}
+
+	void InitializeAppendInfo() {
+		append_info.reserve(DBGEN_VERSION);
+		for (int table_idx = CALL_CENTER; table_idx < DBGEN_VERSION; table_idx++) {
+			append_info.push_back(
+			    std::make_unique<tpcds_append_information>(context, *tables->tables[table_idx], table_idx));
+		}
+	}
+
+	void RefreshSequentialAppendTableDefinitions() {
+		for (auto table_idx = CALL_CENTER; table_idx < DBGEN_VERSION; table_idx++) {
+			if (append_info[table_idx]) {
+				append_info[table_idx]->table_def = GetTDefByNumber(table_idx);
+			}
+		}
+	}
+
+	void InitializeWork() {
+		total_work = 0;
+		idx_t total_row_count = 0;
+		for (auto table_idx : DSDGEN_TABLES) {
+			auto table_def = GetTDefByNumber(table_idx);
+			if (table_def.fl_child) {
+				continue;
+			}
+			auto row_count = NumericCast<idx_t>(GetRowCount(table_idx));
+			total_row_count += row_count;
+			total_work += GetDSDGenTableProgressUnits(table_idx, row_count);
+		}
+		row_batch_size =
+		    std::min<idx_t>(DSDGEN_MAX_ROW_BATCH_SIZE,
+		                    std::max<idx_t>(DSDGEN_MIN_ROW_BATCH_SIZE, total_row_count / 1000));
+	}
+
+	bool HasParallelWork() const {
+		for (auto table_idx : DSDGEN_TABLES) {
+			auto row_count = NumericCast<idx_t>(GetRowCount(table_idx));
+			if (GetDSDGenTableChildCount(table_idx, row_count, parallel_thread_count) > 1) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	//! Splits the tables into work items. A step of a partial generation is the consecutive work items
+	//! [step * n, (step + 1) * n) of a table split into children * n items, so the steps of a table, in order, are
+	//! the rows of a full generation.
+	void InitializeParallelWorkItems() {
+		total_work = 0;
+		parallel_work_items.clear();
+		for (auto table_idx : DSDGEN_TABLES) {
+			auto row_count = NumericCast<idx_t>(GetRowCount(table_idx));
+			auto progress_units_per_row = GetDSDGenTableProgressUnitsPerRow(table_idx);
+			idx_t item_count;
+			idx_t first_item = 0;
+			if (step) {
+				item_count = GetDSDGenStepItemCount(table_idx, row_count, children);
+				first_item = *step * item_count;
+			} else {
+				item_count = GetDSDGenTableChildCount(table_idx, row_count, parallel_thread_count);
+			}
+			auto dsdgen_children = NumericCast<int>(item_count * (step ? children : 1));
+			int order = 0;
+			for (idx_t item = 0; item < item_count; item++) {
+				auto dsdgen_step = NumericCast<int>(first_item + item);
+				auto range = GetDSDGenTableRange(table_idx, row_count, dsdgen_children, dsdgen_step);
+				if (range.count == 0) {
+					continue;
+				}
+				auto progress_units = range.count * progress_units_per_row;
+				parallel_work_items.push_back(DSDGenWorkItem {table_idx, dsdgen_children, dsdgen_step, order++,
+				                                              range.offset, range.count, progress_units_per_row,
+				                                              progress_units});
+				total_work += progress_units;
+			}
+		}
+		std::sort(parallel_work_items.begin(), parallel_work_items.end(),
+		          [](const DSDGenWorkItem &left, const DSDGenWorkItem &right) {
+			          // Run larger work items first; storage publication is ordered separately.
+			          if (left.progress_units != right.progress_units) {
+				          return left.progress_units > right.progress_units;
+			          }
+			          auto left_table_order = GetDSDGenTableOrder(left.table_id);
+			          auto right_table_order = GetDSDGenTableOrder(right.table_id);
+			          if (left_table_order != right_table_order) {
+				          return left_table_order < right_table_order;
+			          }
+			          return left.order < right.order;
+		          });
+		parallel_next_flush_order.assign(DBGEN_VERSION, 0);
+	}
+
+	bool StartNextTable() {
+		while (table_id < DBGEN_VERSION) {
+			auto &table_def = append_info[table_id]->table_def;
+			if (table_def.fl_child) {
+				table_id++;
+				continue;
+			}
+			current_row = 1;
+			current_table_remaining = GetRowCount(table_id);
+			current_table_progress_units_per_row = GetDSDGenTableProgressUnitsPerRow(table_id);
+			current_table_type_2 = table_def.fl_type_2;
+			InitializeDSDgen(scale);
+			RefreshSequentialAppendTableDefinitions();
+			builder_func = GetTDefFunctionByNumber(table_id);
+			D_ASSERT(builder_func);
+			table_started = true;
+			return true;
+		}
+		return false;
+	}
+
+	bool FlushNextFinishedAppender() {
+		for (idx_t appender_idx = 0; appender_idx < finished_appenders.size(); appender_idx++) {
+			auto &finished_appender = *finished_appenders[appender_idx];
+			auto table_id = finished_appender.work_item.table_id;
+			// Merge each table in generated row order, independent of task scheduling order.
+			if (finished_appender.work_item.order != parallel_next_flush_order[table_id]) {
+				continue;
+			}
+			auto flushed_count = finished_appender.appender->GeneratedWork();
+			finished_appender.appender->Combine();
+			flushed_work.fetch_add(flushed_count);
+			parallel_next_flush_order[table_id]++;
+			finished_appenders.erase(finished_appenders.begin() + UnsafeNumericCast<int64_t>(appender_idx));
+			return true;
+		}
+		return false;
+	}
+
+	void FlushAllFinishedAppenders() {
+		while (FlushNextFinishedAppender()) {
+		}
+		if (!finished_appenders.empty()) {
+			throw InternalException("Failed to flush TPC-DS dsdgen appenders in deterministic order");
+		}
+	}
+
+	void Finish() {
+		if (finished.load()) {
+			return;
+		}
+		FlushAllFinishedAppenders();
+		for (auto &append : append_info) {
+			append->Close();
+			append->Combine();
+		}
+		if (tables) {
+			tables->Finish(context);
+		}
+		generated_work.store(total_work);
+		flushed_work.store(total_work);
+		finished.store(true);
+	}
+
+private:
+	ClientContext &context;
+	double scale;
+	//! Splits every table into this many steps, of which only `step` is generated
+	uint32_t children;
+	//! The step to generate, 0-based; every step when not given
+	std::optional<uint32_t> step;
+	std::optional<TPCDSTables> tables;
+	std::vector<std::unique_ptr<tpcds_append_information>> append_info;
+	std::atomic<bool> finished {false};
+	DSDGenMode mode = DSDGenMode::SEQUENTIAL;
+	bool can_yield = true;
+	idx_t total_work = 0;
+	std::atomic<idx_t> generated_work {0};
+	std::atomic<idx_t> flushed_work {0};
+	idx_t row_batch_size = DSDGEN_MIN_ROW_BATCH_SIZE;
+
+	idx_t parallel_thread_count = 1;
+	std::vector<DSDGenWorkItem> parallel_work_items;
+	idx_t parallel_work_offset = 0;
+	std::vector<std::unique_ptr<FinishedDSDGenAppender>> finished_appenders;
+	std::vector<int> parallel_next_flush_order;
+
+	int table_id = CALL_CENTER;
+	bool table_started = false;
+	bool current_table_type_2 = false;
+	ds_key_t current_row = 1;
+	ds_key_t current_table_remaining = 0;
+	idx_t current_table_progress_units_per_row = 1;
+	tpcds_builder_func builder_func = nullptr;
+	bool sequential_thread_initialized = false;
+	std::thread::id sequential_thread_id;
+};
+
+//! Q9 compares store_sales counts against thresholds that qgen draws from a range proportional to the store_sales
+//! row count, i.e. to the scale factor; scale the stored SF 1 thresholds so the CASE branches keep their selectivity
+static std::string ScaleQ9Thresholds(std::string_view query, double sf) {
+	std::string result;
+	idx_t pos = 0;
+	idx_t scaled_count = 0;
+	while (pos < query.size()) {
+		auto start = query.find(") > ", pos);
+		if (start == std::string_view::npos) {
+			break;
+		}
+		start += 4;
+		auto end = start;
+		int64_t threshold = 0;
+		while (end < query.size() && absl::ascii_isdigit(query[end])) {
+			threshold = threshold * 10 + (query[end] - '0');
+			end++;
+		}
+		result += query.substr(pos, start - pos);
+		pos = end;
+		if (end == start || !query.substr(end).starts_with(" THEN")) {
+			result += query.substr(start, end - start);
+			continue;
+		}
+		absl::StrAppend(&result, std::max<int64_t>(1, std::llround(static_cast<double>(threshold) * sf)));
+		scaled_count++;
+	}
+	result += query.substr(pos);
+	D_ASSERT(scaled_count == 5);
+	return result;
+}
+
+static_assert(Benchmark::kQueries == TPCDS_QUERIES_COUNT);
+
+std::unique_ptr<TpcGenerator> Benchmark::Start(ClientContext &context, const TpcOptions &options) {
+	if (!options.step || *options.step < options.children) {
+		CreateTPCDSSchema(context, options);
+	}
+	return std::make_unique<TPCDSDSDGenGenerator>(context, options);
+}
+
+std::string Benchmark::Query(int number, std::optional<double> sf) {
+	if (number <= 0 || number > kQueries) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Out of range TPC-DS query number ", number));
+	}
+	if (sf && !(*sf > 0 && *sf <= DSDGEN_MAX_SCALE_FACTOR)) {
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		    ERR_MSG("TPC-DS queries require a scale factor between 0 and ", DSDGEN_MAX_SCALE_FACTOR));
+	}
+	const auto *query = TPCDS_QUERIES[number - 1];
+	return sf && number == 9 ? ScaleQ9Thresholds(query, *sf) : std::string(query);
+}
+
+std::string_view Benchmark::Answer(int number, double sf) {
+	D_ASSERT(number > 0 && number <= kQueries);
+	return (sf == kScales[0] ? TPCDS_ANSWERS_SF0_01 : TPCDS_ANSWERS_SF1)[number - 1];
+}
+
+} // namespace tpcds

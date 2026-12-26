@@ -38,6 +38,24 @@ SELECT ST_AsText(ST_MakeLine([NULL]))
 ----
 LINESTRING EMPTY
 
+query
+SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), ST_Point(2,2), NULL]))
+----
+LINESTRING (1 1, 2 2)
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_MakeLine(points)) FROM (VALUES
+    (1, [ST_GeomFromText('POINT EMPTY'), ST_Point(1,1), ST_Point(2,2)]),
+    (2, [ST_Point(1,1), ST_GeomFromText('POINT EMPTY'), ST_Point(2,2)]),
+    (3, [ST_Point(1,1), ST_Point(2,2), ST_GeomFromText('POINT EMPTY')]),
+    (4, [ST_GeomFromText('POINT EMPTY'), ST_GeomFromText('POINT EMPTY')])) t(i, points) ORDER BY i
+----
+LINESTRING (1 1, 2 2)
+LINESTRING (1 1, 2 2)
+LINESTRING (1 1, 2 2)
+LINESTRING EMPTY
+
 # Handle invalid cases (not enough points)
 statement error ST_MakeLine requires zero or two or more POINT geometries
 SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), NULL]))

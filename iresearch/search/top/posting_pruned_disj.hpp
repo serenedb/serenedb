@@ -64,9 +64,8 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
                const TermReader& field, const detail::ScoreArgs& args) {
     _masked = false;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _left_in_leaf = 0;
-      _doc = doc_limits::min() + meta.doc_delta;
-      _last = _doc;
+      _left_in_leaf = meta.docs_count - 1;
+      _doc = meta.first;
     }
   }
 
@@ -84,7 +83,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     AdvanceBlock(target);
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadLeaf(_doc);
@@ -95,19 +94,18 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       }
       _left_in_leaf = 0;
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeaf(*(std::end(_docs) - 1));
     }
   }
 
-  template<typename Visitor>
-  IRS_FORCE_INLINE void ForEachScoredBlock(doc_id_t max, Visitor&& visit) {
+  void ForEachScoredBlock(doc_id_t max, BlockVisit visit) {
     if (_doc >= max) [[unlikely]] {
       return;
     }
     Unmask(_doc);
-    Base::ForEachScoredBlock(max, std::forward<Visitor>(visit));
+    Base::ForEachScoredBlock(max, visit);
   }
 
   void Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
@@ -131,11 +129,15 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
         _doc = *it;
         return;
       }
-      detail::AddWhole<ScoreMergeType::Sum, false>(begin, end, scores, min,
-                                                   nullptr, mask, window);
+      if (end - begin != doc_limits::kBlockSize ||
+          !detail::AddBits<ScoreMergeType::Sum>(begin, scores, min, _score.bits,
+                                                mask, window)) {
+        detail::AddWhole<ScoreMergeType::Sum, false>(begin, end, scores, min,
+                                                     nullptr, mask, window);
+      }
       if (_left_in_list == 0) {
         _left_in_leaf = 0;
-        _doc = doc_limits::eof();
+        _doc = doc_limits::kEOF;
         return;
       }
       ReadLeaf(_last);
@@ -143,17 +145,11 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     }
   }
 
-  template<typename DocsBuffer, typename ScoresBuffer>
-  void ScoreCandidates(DocsBuffer& cand_docs, ScoresBuffer& cand_scores,
-                       bool required) {
-    const auto count = static_cast<uint32_t>(cand_docs.size());
+  uint32_t ScoreCandidates(doc_id_t* cand_docs, score_t* cand_scores,
+                           uint32_t count, bool required) {
     SDB_ASSERT(count != 0);
     if (_doc > cand_docs[count - 1]) {
-      if (required) {
-        cand_docs.resize(0);
-        cand_scores.resize(0);
-      }
-      return;
+      return required ? 0 : count;
     }
     Mask();
     ABSL_CACHELINE_ALIGNED doc_id_t docs[kScoreBlock];
@@ -192,10 +188,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       merge();
     }
     _provider.freq.value = _freqs.data;
-    if (required) {
-      cand_docs.resize(out);
-      cand_scores.resize(out);
-    }
+    return required ? out : count;
   }
 
  private:
@@ -204,7 +197,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       return;
     }
     _masked = true;
-    _masked_max = _needs_reposition ? doc_limits::invalid() : _last;
+    _masked_max = _needs_reposition ? doc_limits::kInvalid : _last;
     _lazy = nullptr;
     _leaf.Reset({.bitset = nullptr,
                  .words = 0,
@@ -234,6 +227,11 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       DecodeLazyFreqs();
       _len = len;
       _scored = false;
+      if constexpr (InputType::CONTIGUOUS) {
+        _score.bits = _leaf.Bits(_base);
+      } else {
+        _score.bits = {};
+      }
     }
     const auto* const it = FirstNotBelow(std::end(_docs) - len, _doc);
     _left_in_leaf = static_cast<uint32_t>(std::end(_docs) - it) - 1;
@@ -246,8 +244,11 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     return *it;
   }
 
-  doc_id_t _masked_max = doc_limits::invalid();
+  doc_id_t _masked_max = doc_limits::kInvalid;
   bool _masked = false;
 };
+
+extern template class PostingPrunedDisj<duckdb::MemoryReader>;
+extern template class PostingPrunedDisj<duckdb::InputFileReader>;
 
 }  // namespace irs::top

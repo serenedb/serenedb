@@ -1,13 +1,11 @@
 add_subdirectory(system)
-add_subdirectory(version)
 add_subdirectory(arrow)
 add_library_unity(
   duckdb_func_table
   OBJECT
   arrow.cpp
   arrow_conversion.cpp
-  checkpoint.cpp
-  direct_file_reader.cpp
+  catalog_listing.cpp
   glob.cpp
   query_function.cpp
   range.cpp
@@ -19,8 +17,11 @@ add_library_unity(
   read_file.cpp
   system_functions.cpp
   summary.cpp
-  unnest.cpp)
+  unnest.cpp
+)
 
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_table>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_func_table>
+    PARENT_SCOPE
+)

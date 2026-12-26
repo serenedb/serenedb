@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
-show-column-names false
-
 control substitution on
 
 # description: Test batch insert with small batches
@@ -34,31 +31,41 @@ CREATE TABLE integers AS FROM v1;
 ----
 
 query
-SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM v1
+SELECT SUM(i) AS sum, MIN(i) AS min, MAX(i) AS max, COUNT(i) AS count, COUNT(*) AS count FROM v1
 ----
+sum	min	max	count	count
 499999500000	0	999999	1000000	1000000
 
 query
-SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
+SELECT SUM(i) AS sum, MIN(i) AS min, MAX(i) AS max, COUNT(i) AS count, COUNT(*) AS count FROM integers
 ----
+sum	min	max	count	count
 499999500000	0	999999	1000000	1000000
 
 query
 SELECT * FROM (select i, lag(i) over () from v1) t(i, lag) WHERE i <= lag
 ----
+i	lag
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query
 SELECT * FROM (select i, lag(i) over () from integers) t(i, lag) WHERE i <= lag
 ----
 
+mode unskip
+
 query rowsort
 SELECT * FROM v1 LIMIT 5 OFFSET 99998
 ----
+i
 100000
 100001
 100002
 99998
 99999
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query rowsort
 SELECT * FROM integers LIMIT 5 OFFSET 99998
@@ -69,37 +76,49 @@ SELECT * FROM integers LIMIT 5 OFFSET 99998
 99998
 99999
 
+mode unskip
+
 # now do the same, but filter out half of the values
 query
 CREATE TABLE integers2 AS FROM v2;
 ----
 
 query
-SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM v2;
+SELECT SUM(i) AS sum, MIN(i) AS min, MAX(i) AS max, COUNT(i) AS count, COUNT(*) AS count FROM v2;
 ----
+sum	min	max	count	count
 247499750000	0	989999	500000	500000
 
 query
-SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers2
+SELECT SUM(i) AS sum, MIN(i) AS min, MAX(i) AS max, COUNT(i) AS count, COUNT(*) AS count FROM integers2
 ----
+sum	min	max	count	count
 247499750000	0	989999	500000	500000
 
 query
 SELECT * FROM (select i, lag(i) over () from v2) t(i, lag) WHERE i <= lag
 ----
+i	lag
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query
 SELECT * FROM (select i, lag(i) over () from integers2) t(i, lag) WHERE i <= lag
 ----
 
+mode unskip
+
 query rowsort
 SELECT * FROM v2 LIMIT 5 OFFSET 99998
 ----
+i
 189998
 189999
 200000
 200001
 200002
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query rowsort
 SELECT * FROM integers2 LIMIT 5 OFFSET 99998
@@ -109,6 +128,8 @@ SELECT * FROM integers2 LIMIT 5 OFFSET 99998
 200000
 200001
 200002
+
+mode unskip
 
 # do it again, but this time only filter out SOME small batches
 query
@@ -126,11 +147,14 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers3
 query rowsort
 SELECT * FROM v3 LIMIT 5 OFFSET 9999
 ----
+i
 20000
 20001
 20002
 20003
 9999
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query rowsort
 SELECT * FROM integers3 LIMIT 5 OFFSET 9999
@@ -140,6 +164,8 @@ SELECT * FROM integers3 LIMIT 5 OFFSET 9999
 20002
 20003
 9999
+
+mode unskip
 
 statement ok
 DROP VIEW v2

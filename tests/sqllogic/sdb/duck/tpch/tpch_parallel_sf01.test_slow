@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3094
 show-column-names false
 control comparemode duckdb
 
@@ -7,7 +6,7 @@ control substitution on
 # description: Test parallel TPC-H SF0.1
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 CALL dbgen(sf=0.1);

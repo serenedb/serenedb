@@ -6,7 +6,7 @@ control substitution on
 # view + inverted index), and the read_blob binary path.
 
 statement ok
-CREATE OR REPLACE SECRET read_text_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET read_text_${__DATABASE__} (
   TYPE S3,
   KEY_ID '${MINIO_ACCESS_KEY}',
   SECRET '${MINIO_SECRET_KEY}',

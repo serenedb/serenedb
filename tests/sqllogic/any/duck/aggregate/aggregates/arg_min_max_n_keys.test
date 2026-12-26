@@ -11,6 +11,11 @@ SELECT arg_max(i, k, 3), arg_min(i, k, 3) FROM h
 {99,98,97}	{0,1,2}
 
 query
+SELECT arg_max(i, k, n := 3), arg_min(i, k, n := 3) FROM h
+----
+{99,98,97}	{0,1,2}
+
+query
 SELECT arg_max(i, u, 2), arg_min(i, u, 2) FROM h
 ----
 {99,98}	{0,1}

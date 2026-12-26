@@ -249,9 +249,9 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     auto* shingle = ShingleOf(*info);
     out = {
       .id = info->field_id,
+      .bytes = TermsAreBytes(*info),
       .dict = TextOf(*info),
-      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get(),
-      .bytes = TermsAreBytes(*info)};
+      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};
     _held.push_back(std::move(*info));
     return true;
   }

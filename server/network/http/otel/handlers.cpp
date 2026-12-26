@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/handlers.h"
+#include "network/http/otel/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
@@ -45,18 +45,18 @@
 #include <type_traits>
 #include <variant>
 
-#include "connector/functions/otel.h"
-#include "network/http/common.h"
-#include "network/http/handler.h"
-#include "network/http/otel/schema.h"
-#include "network/http/prepared_source.h"
-#include "network/pg/wire_frames.h"
-#include "otel/model.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "utils/json_builder.h"
+#include "connector/functions/otel.hpp"
+#include "network/http/common.hpp"
+#include "network/http/handler.hpp"
+#include "network/http/otel/schema.hpp"
+#include "network/http/prepared_source.hpp"
+#include "network/pg/wire_frames.hpp"
+#include "otel/model.hpp"
+#include "otel/protobuf.hpp"
+#include "otel/protojson.hpp"
+#include "pg/connection_context.hpp"
+#include "pg/sql_utils.hpp"
+#include "utils/json_builder.hpp"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp
@@ -182,8 +182,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::Forbidden, kCodePermissionDenied,
             std::move(sql.errmsg)};
   }
-  char state[pg::kSqlStateSize];
-  pg::UnpackSqlState(state, sql.errcode);
+  char state[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(state, sql.errcode);
   const std::string_view sql_class{state, 2};
   if (sql_class == "22" || sql_class == "23") {
     return {HttpStatus::BadRequest, kCodeInvalidArgument,
@@ -256,11 +256,11 @@ struct LogsSignal {
     PreparedSlotId::OtelLogs};
 
   static void Decode(std::string_view raw, bool protobuf,
-                     simdjson::ondemand::parser& parser, Request& out) {
+                     utils::JsonParser& parser, Request& out) {
     if (protobuf) {
       DecodeLogsRequest(raw, out);
     } else {
-      ParseLogsRequest(raw, parser, out, /*padded=*/true);
+      ParseLogsRequest(raw, parser, out);
     }
   }
 };
@@ -276,11 +276,11 @@ struct TracesSignal {
     PreparedSlotId::OtelTraces};
 
   static void Decode(std::string_view raw, bool protobuf,
-                     simdjson::ondemand::parser& parser, Request& out) {
+                     utils::JsonParser& parser, Request& out) {
     if (protobuf) {
       DecodeTracesRequest(raw, out);
     } else {
-      ParseTracesRequest(raw, parser, out, /*padded=*/true);
+      ParseTracesRequest(raw, parser, out);
     }
   }
 };
@@ -301,11 +301,11 @@ struct MetricsSignal {
   };
 
   static void Decode(std::string_view raw, bool protobuf,
-                     simdjson::ondemand::parser& parser, Request& out) {
+                     utils::JsonParser& parser, Request& out) {
     if (protobuf) {
       DecodeMetricsRequest(raw, out);
     } else {
-      ParseMetricsRequest(raw, parser, out, /*padded=*/true);
+      ParseMetricsRequest(raw, parser, out);
     }
   }
 
@@ -355,15 +355,17 @@ class ExportHandler final : public HttpHandler {
     }
     // One copy of the body, padded so the JSON parser reads it in place. The
     // decoded model's text points into it (protobuf) or into the parser.
-    const std::string buffer = FlattenBody(request.body, kJsonPadding);
-    const std::string_view raw{buffer.data(), buffer.size() - kJsonPadding};
+    const std::string buffer =
+      FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
+    const std::string_view raw{buffer.data(),
+                               buffer.size() - simdjson::SIMDJSON_PADDING};
     if (raw.empty()) {
       WriteStatus(writer, HttpStatus::BadRequest, kCodeInvalidArgument,
                   "empty request body", protobuf);
       co_return {};
     }
 
-    simdjson::ondemand::parser parser;
+    utils::JsonParser parser;
     typename Signal::Request decoded;
     try {
       Signal::Decode(raw, protobuf, parser, decoded);

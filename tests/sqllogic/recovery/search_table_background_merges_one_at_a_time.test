@@ -1,0 +1,74 @@
+# A table runs one background merge at a time: segments written while its merge
+# runs wait for it to end, then merge with its result.
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE cbp (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+statement ok
+INSERT INTO cbp SELECT i, 'w' || (i % 13) FROM range(0, 5000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cbp;
+
+statement ok
+INSERT INTO cbp SELECT i, 'w' || (i % 13) FROM range(5000, 10000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cbp;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cbp;
+----
+segments
+2
+
+statement ok
+SET sdb_faults = 'pause_merge_unit';
+
+statement ok
+ALTER TABLE cbp SET (compaction_interval = 10);
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_merge_unit:parked';
+
+statement ok
+INSERT INTO cbp SELECT i, 'w' || (i % 13) FROM range(10000, 15000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cbp;
+
+statement ok
+INSERT INTO cbp SELECT i, 'w' || (i % 13) FROM range(15000, 20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cbp;
+
+sleep 1s
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cbp;
+----
+segments
+4
+
+statement ok
+SET sdb_faults = 'pause_merge_unit:release';
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cbp;
+----
+segments
+1
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS docs, count(*) FILTER (WHERE body = 'w3') AS w3 FROM cbp;
+----
+docs	w3
+20000	1539

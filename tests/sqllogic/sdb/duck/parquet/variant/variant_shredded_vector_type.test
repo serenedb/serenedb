@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -31,10 +30,11 @@ COPY (
 )
 
 # the values themselves round-trip correctly through the shredded vector
+# serened sends a VARIANT to the client as JSON
 query rowsort
 select a from '${__TEST_DIR__}/shredded_vector_type_struct.parquet';
 ----
 NULL
-(1,2)
-(100,200)
-(21,42)
+{"a":1,"b":2}
+{"a":100,"b":200}
+{"a":21,"b":42}

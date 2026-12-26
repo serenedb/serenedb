@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iresearch/common/helper.hpp>
 #include <span>
 #include <string>
 #include <utility>
@@ -116,7 +119,7 @@ void LocateRuns(const Values<T>& values, uint32_t count, Runs<T>& runs) {
     }
     std::memset(changed + size, 0, sizeof(uint64_t));
     for (uint32_t at = 0; at < size; at += sizeof(uint64_t)) {
-      for (auto word = duckdb::Load<uint64_t>(changed + at); word != 0;
+      for (auto word = absl::little_endian::Load64(changed + at); word != 0;
            word &= word - 1) {
         const auto i = at + static_cast<uint32_t>(std::countr_zero(word) / 8);
         run_values[run] = block[i];

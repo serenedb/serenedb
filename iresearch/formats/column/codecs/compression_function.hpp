@@ -65,11 +65,6 @@ enum class CompressionValidity : uint8_t {
 
 struct SegmentScanState {
   virtual ~SegmentScanState() = default;
-
-  template<typename T>
-  T& Cast() noexcept {
-    return utils::downCast<T>(*this);
-  }
 };
 
 struct SharedScanState {
@@ -86,7 +81,7 @@ struct ColumnSegment {
   const duckdb::LogicalType& type;
   const duckdb::BaseStatistics& stats;
   ReadContext& ctx;
-  duckdb::shared_ptr<duckdb::BlockHandle> block;
+  std::shared_ptr<duckdb::BlockHandle> block;
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
   uint64_t size = 0;
@@ -116,7 +111,7 @@ struct ColumnFetchState {
     if (!segment_state) {
       segment_state = create();
     }
-    return segment_state->template Cast<T>();
+    return utils::downCast<T>(*segment_state);
   }
 
   duckdb::BufferHandle handle;

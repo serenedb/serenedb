@@ -104,22 +104,37 @@ id	body
 10	techies mines the jungle
 
 connection after_crash
+statement ok
+REINDEX INDEX vitv_idx_a;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vitv_idx_a');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vitv_idx_a' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
 
 connection after_crash
+statement ok
+REINDEX INDEX vitv_idx_b;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vitv_idx_b');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vitv_idx_b' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
 
 connection after_crash
+statement ok
+REINDEX INDEX vitv_idx_u;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vitv_idx_u');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vitv_idx_u' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -129,15 +144,25 @@ statement count 1
 INSERT INTO vitv.${__DATABASE__}.t VALUES (4, 'fourth title', 'after the restart too');
 
 connection after_crash
+statement ok
+REINDEX INDEX vitv_idx_a;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vitv_idx_a');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vitv_idx_a' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
 
 connection after_crash
+statement ok
+REINDEX INDEX vitv_idx_b;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vitv_idx_b');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vitv_idx_b' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

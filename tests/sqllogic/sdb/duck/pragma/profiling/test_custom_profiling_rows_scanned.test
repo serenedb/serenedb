@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -6,11 +5,16 @@ control substitution on
 
 # description: Test ROWS_SCANNED metric.
 
+# serened's table scan counts the rows it returns, which the join's runtime filter cuts only in a perf
+# build (serenedb/serenedb#3164), so the joins run without that filter
 statement ok
-PRAGMA enable_profiling = 'json';
+SET disabled_optimizers = 'join_filter_pushdown';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['operator.intermediate_rows', 'operator.rows_scanned', 'query.total_intermediate_rows', 'query.total_rows_scanned'];
@@ -44,10 +48,10 @@ NULL
 # Only output the cumulative metric.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['query.total_intermediate_rows', 'query.total_rows_scanned', 'system.blocked_thread_time'];

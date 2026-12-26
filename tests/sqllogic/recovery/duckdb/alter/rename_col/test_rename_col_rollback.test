@@ -1,11 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
 # description: Test ALTER TABLE RENAME COLUMN with rollback
-
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
 # CREATE TABLE
 statement ok
@@ -22,8 +18,12 @@ ALTER TABLE test RENAME COLUMN i TO k
 statement error Referenced column "i" not found in FROM clause
 SELECT i FROM test
 
-statement ok
+# in serened the error above aborts the transaction, as in PostgreSQL
+statement error
 SELECT k FROM test
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 # rollback
 statement ok

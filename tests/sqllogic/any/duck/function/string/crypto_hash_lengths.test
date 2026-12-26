@@ -1,0 +1,41 @@
+# description: md5, sha1, sha256 and md5_number over rows crossing every padding boundary, NULLs and an all-NULL vector
+
+
+query
+SELECT md5(string_agg(md5(v), '' ORDER BY n)) AS md5, md5(string_agg(sha1(v), '' ORDER BY n)) AS sha1, md5(string_agg(sha256(v), '' ORDER BY n)) AS sha256, md5(string_agg(md5_number(v)::VARCHAR, '' ORDER BY n)) AS md5_number
+FROM (SELECT n, repeat('x', n) AS v FROM range(300) t(n))
+----
+md5	sha1	sha256	md5_number
+c8cf0aebceae3562833d06d2c1f26d10	e5f77077f021d667965b6ede42d6c8e8	d871445a348d9a335516ea30c90d2a3d	b686a25e99bae25636237f3df2626ed1
+
+
+query
+SELECT md5(string_agg(md5(v), '' ORDER BY n)) AS md5, md5(string_agg(sha1(v), '' ORDER BY n)) AS sha1, md5(string_agg(sha256(v), '' ORDER BY n)) AS sha256, md5(string_agg(md5_number(v)::VARCHAR, '' ORDER BY n)) AS md5_number
+FROM (SELECT n, left(repeat('0123456789', 30), n::INTEGER) AS v FROM range(300) t(n))
+----
+md5	sha1	sha256	md5_number
+26e2af41b00e2bd8f04b45bd25844624	2d93aedd4aaea869ec1cfa7845e22fe8	955d0a12bcca16ee385e9ef809ba618f	87629dfa133bcad3ab6bc7bb35d6e04f
+
+
+query
+SELECT count(*) FILTER (WHERE m IS NULL) AS nulls, md5(string_agg(m, '' ORDER BY n)) AS md5, md5(string_agg(s1, '' ORDER BY n)) AS sha1, md5(string_agg(s256, '' ORDER BY n)) AS sha256
+FROM (SELECT n, md5(v) AS m, sha1(v) AS s1, sha256(v) AS s256 FROM (SELECT n, CASE WHEN n % 7 = 0 THEN NULL ELSE repeat('x', n) END AS v FROM range(300) t(n)))
+----
+nulls	md5	sha1	sha256
+43	e240937ae4a2027e67f84268ff16195c	16d842b3105de7c936b7f4ccefaf6ad1	ad4e8a9496eed136580aa7fce0bde888
+
+
+query
+SELECT count(*) FILTER (WHERE m IS NULL) AS nulls, md5(string_agg(m, '' ORDER BY n)) AS md5, md5(string_agg(s1, '' ORDER BY n)) AS sha1, md5(string_agg(s256, '' ORDER BY n)) AS sha256
+FROM (SELECT n, md5(v) AS m, sha1(v) AS s1, sha256(v) AS s256 FROM (SELECT n, CASE WHEN n BETWEEN 2048 AND 4095 THEN NULL ELSE repeat('x', n % 100) END AS v FROM range(5000) t(n)))
+----
+nulls	md5	sha1	sha256
+2048	ca044b3b7065f47cc373874fc52837fa	37739ac2133261508b42496b9b08d6dd	b4f91fc0bae8cf402c2abed0e086878a
+
+
+query
+SELECT md5(string_agg(md5(v), '' ORDER BY n)) AS md5, md5(string_agg(sha1(v), '' ORDER BY n)) AS sha1, md5(string_agg(sha256(v), '' ORDER BY n)) AS sha256
+FROM (SELECT n, repeat('x', n) AS v FROM (VALUES (1000), (4095), (4096), (65536)) t(n))
+----
+md5	sha1	sha256
+79bcbfb1ef917f3a1c900edcc489fa31	32b6930b95751586d6fff3ce6e96330c	ea8f265ad666e171d406d3f01ff02c93

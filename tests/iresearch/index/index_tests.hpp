@@ -27,6 +27,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 #include "assert_format.hpp"
 #include "doc_generator.hpp"
@@ -57,11 +58,9 @@ constexpr OpenMode& operator|=(OpenMode& lhs, OpenMode rhs) noexcept {
   return lhs = lhs | rhs;
 }
 
-duckdb::FileSystem& DatabaseFileSystem();
-
 struct BlockingFileSystem : HookFileSystem {
   explicit BlockingFileSystem(const std::string& blocker)
-    : HookFileSystem{DatabaseFileSystem()}, blocker(blocker) {}
+    : HookFileSystem{irs::Runtime::Get().Files()}, blocker(blocker) {}
 
   void OnCreated(std::string_view name) final {
     if (name == blocker) {
@@ -94,7 +93,7 @@ struct CallbackFileSystem : HookFileSystem {
   using AfterCallback = std::function<void()>;
 
   explicit CallbackFileSystem(AfterCallback&& p)
-    : HookFileSystem{DatabaseFileSystem()}, after(std::move(p)) {}
+    : HookFileSystem{irs::Runtime::Get().Files()}, after(std::move(p)) {}
 
   void OnCreated(std::string_view) final { after(); }
 
@@ -113,6 +112,15 @@ inline std::unique_ptr<PostingsCursor> MaskPostings(
                                           segment.Deleted());
 }
 
+inline std::unique_ptr<PostingsCursor> MaskPostings(
+  const irs::SegmentView& segment, const irs::TermReader& field,
+  const irs::PostingMeta& meta,
+  irs::IndexFeatures features = irs::IndexFeatures::None,
+  const irs::PostingPositions& positions = {}) {
+  return MaskPostings(segment, PostingsOf(field, meta, features, positions),
+                      features);
+}
+
 class IndexTestBase : public virtual TestParamBase<index_test_context> {
  public:
   static std::string to_string(
@@ -125,7 +133,7 @@ class IndexTestBase : public virtual TestParamBase<index_test_context> {
   const index_t& index() const { return _index; }
   index_t& index() { return _index; }
 
-  irs::doc_id_t GetPostingsBlockSize() const;
+  uint32_t GetPostingsBlockSize() const;
 
   irs::SegmentSession open_writer(const IndexDir& dir,
                                   OpenMode mode = kOmCreate,

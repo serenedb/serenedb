@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -30,5 +29,5 @@ constant_false
 constant_null
 empty_table
 
-statement error PRIMARY KEY or UNIQUE constraint violation
+statement error duplicate key value violates unique constraint
 INSERT INTO t VALUES (10), (10);

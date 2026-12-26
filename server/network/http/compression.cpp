@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/compression.h"
+#include "network/http/compression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -42,7 +42,7 @@
 #include <string>
 #include <utility>
 
-#include "network/http/codecs/codec.h"
+#include "network/http/codecs/codec.hpp"
 
 namespace sdb::network::http {
 namespace {

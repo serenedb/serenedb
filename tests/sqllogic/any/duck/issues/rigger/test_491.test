@@ -6,10 +6,22 @@ show-column-names false
 statement ok
 CREATE TABLE t0(c0 INT);
 
+onlyif duckdb
 statement ok
 PRAGMA table_info('t0');
 
+onlyif duckdb
 query
 SELECT * FROM pragma_table_info('t0');
 ----
 0	c0	INTEGER	f	NULL	f
+
+skipif duckdb
+statement ok
+DESCRIBE t0;
+
+skipif duckdb
+query
+DESCRIBE t0;
+----
+c0	INTEGER	YES	NULL	NULL	NULL

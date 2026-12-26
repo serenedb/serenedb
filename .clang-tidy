@@ -1,9 +1,13 @@
 Checks: 'readability-identifier-naming,
-  bugprone-use-after-move'
+  bugprone-use-after-move,
+  performance-inefficient-vector-operation'
 
 WarningsAsErrors: '*, -readability-identifier-naming'
 
 CheckOptions:
+  - key: performance-inefficient-vector-operation.VectorLikeClasses
+    value: '::std::vector;::absl::InlinedVector;::boost::container::small_vector'
+
   - key: readability-identifier-naming.AggressiveDependentMemberLookup
     value: 0  # otherwise errors possible
 

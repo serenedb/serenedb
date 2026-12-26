@@ -1,19 +1,18 @@
-mode skip https://github.com/serenedb/serenedb/issues/3065
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-# Note: {WORKING_DIRECTORY} will be replaced with the full path to the working dir of the tests (root of duckdb repo)
+# DuckDB's runner puts the root of its repository in place of {WORKING_DIRECTORY}; here that root's data/ is in ${TEST_RESOURCES}/duckdb
 
 statement ok
-SET VARIABLE work_dir_no_host='file:/' || ltrim(replace('{WORKING_DIRECTORY}', '\', '/'), '/')
+SET VARIABLE work_dir_no_host='file:/' || ltrim(replace('${TEST_RESOURCES}/duckdb', '\', '/'), '/')
 
 statement ok
-SET VARIABLE work_dir_triple_slash='file:///' || ltrim(replace('{WORKING_DIRECTORY}', '\', '/'), '/')
+SET VARIABLE work_dir_triple_slash='file:///' || ltrim(replace('${TEST_RESOURCES}/duckdb', '\', '/'), '/')
 
 statement ok
-SET VARIABLE work_dir_localhost='file://localhost/' || ltrim(replace('{WORKING_DIRECTORY}', '\', '/'), '/')
+SET VARIABLE work_dir_localhost='file://localhost/' || ltrim(replace('${TEST_RESOURCES}/duckdb', '\', '/'), '/')
 
 # testing file:/some/path/to/duckdb/repo
 query

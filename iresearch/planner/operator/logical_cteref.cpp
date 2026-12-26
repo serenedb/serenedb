@@ -1,29 +1,40 @@
-#include "iresearch/planner/operator/logical_cteref.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/main/config.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/main/config.hpp"
+
 namespace duckdb {
 
-InsertionOrderPreservingMap<string> LogicalCTERef::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["CTE Index"] = absl::StrCat(cte_index.index);
-	SetParamsEstimatedCardinality(result);
-	return result;
+InsertionOrderPreservingMap<std::string> LogicalCTERef::ParamsToString() const {
+  InsertionOrderPreservingMap<std::string> result;
+  result["CTE Index"] = absl::StrCat(cte_index.index);
+  SetParamsEstimatedCardinality(result);
+  return result;
 }
 
-vector<TableIndex> LogicalCTERef::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalCTERef::GetTableIndex() const {
+  return std::vector<TableIndex>{table_index};
 }
 
-string LogicalCTERef::GetName() const {
+std::string LogicalCTERef::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
-		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-	}
+  if (RuntimeOptions::debug_print_bindings) {
+    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
+  }
 #endif
-	return LogicalOperator::GetName();
+  return LogicalOperator::GetName();
 }
 
-} // namespace duckdb
+}  // namespace duckdb

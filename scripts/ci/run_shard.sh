@@ -74,8 +74,12 @@ grep -q ":$(id -g):" out/group || echo "ci:x:$(id -g):" >>out/group
 
 name="sdbt-${SDB_DOCKER_OWNER//[^A-Za-z0-9_.-]/-}-$run_name"
 gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+if [[ -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]]; then
+	SDB_CORPUS_URL=$(python3 scripts/ci/ci.py link corpora/wiki_small/corpus.json.gz)
+	export SDB_CORPUS_URL
+fi
 pass=()
-for var in SEARCHBENCH_S3_KEY_ID SEARCHBENCH_S3_SECRET BIGLAKE_PROJECT BIGLAKE_CATALOG \
+for var in SDB_CORPUS_URL BIGLAKE_PROJECT BIGLAKE_CATALOG \
 	BIGLAKE_CLIENT_EMAIL BIGLAKE_PRIVATE_KEY BIGLAKE_PRIVATE_KEY_ID SDB_STORE_HOST \
 	SDB_FUZZ_SEED SDB_CANCEL_SEED RUNNER_NAME; do
 	[[ -n "${!var:-}" ]] && pass+=(-e "$var")

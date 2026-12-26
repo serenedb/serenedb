@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3047
 show-column-names false
 control comparemode duckdb
 
@@ -88,7 +87,8 @@ statement ok
 UPDATE t2 SET i = 99;
 
 # ToSQL output must reflect the new column name
+# serened prints tables with their schema
 query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'tr2';
 ----
-CREATE TRIGGER tr2 AFTER UPDATE OF k ON t2 FOR EACH STATEMENT INSERT INTO audit2 (VALUES (1));
+CREATE TRIGGER tr2 AFTER UPDATE OF k ON public.t2 FOR EACH STATEMENT INSERT INTO public.audit2 VALUES (1);

@@ -219,14 +219,16 @@ REFERENCING OLD TABLE AS o NEW TABLE AS n
 FOR EACH STATEMENT
     INSERT INTO t_di_log SELECT o.id, o.val, n.val FROM o JOIN n ON o.id = n.id;
 
+onlyif duckdb
 statement ok
-SET force_update_to_del_and_insert = true;
+SET debug_force_update_to_del_and_insert = true;
 
 statement ok
 UPDATE t_di SET val = val + 1 WHERE id >= 2;
 
+onlyif duckdb
 statement ok
-SET force_update_to_del_and_insert = false;
+SET debug_force_update_to_del_and_insert = false;
 
 query rowsort
 SELECT id, old_val, new_val FROM t_di_log;

@@ -1,12 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3011
 # description: Negative tests for alias.name resolution
 
 # forward reference should error
-statement error
+statement error (missing FROM-clause entry for table "alias"|Column "x" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined)
 SELECT alias.x + 1 AS y, 1 AS x
-----
-db error: ERROR: missing FROM-clause entry for table "alias"
-
 
 # unknown alias should error
 statement error

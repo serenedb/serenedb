@@ -15,7 +15,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES, USE_BINARY_COPY true)
 
 statement ok
 USE s1
@@ -23,7 +23,7 @@ USE s1
 foreach pg_binary true false
 
 statement ok
-SET pg_use_binary_copy=${pg_binary}
+ALTER SERVER s1 OPTIONS (SET use_binary_copy '${pg_binary}')
 
 statement ok
 CREATE OR REPLACE TABLE nullbyte_tbl(s VARCHAR);

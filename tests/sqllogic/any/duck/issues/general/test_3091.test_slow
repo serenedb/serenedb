@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 control substitution on
@@ -29,7 +28,7 @@ statement ok
 call dbgen(sf=0.1)
 
 statement ok
-pragma threads=1
+SET threads=1
 
 query rowsort q0
 select l_extendedprice, l_discount, l_tax from lineitem

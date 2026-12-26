@@ -26,6 +26,7 @@
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -35,7 +36,6 @@
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -93,7 +93,7 @@ void IvfVectorReader::Seek(uint64_t row) {
 
 const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
   SDB_ASSERT(count >= 1);
-  const uint64_t row0 = static_cast<uint64_t>(first) - doc_limits::min();
+  const uint32_t row0 = first;
   if (count > _cap) {
     _cap = count;
     _cache =
@@ -112,7 +112,7 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 const PrepareContext& ctx,
                                 const VectorFilterOptions& opts,
                                 uint32_t effort) {
-  VectorState state{ctx.memory};
+  VectorState state;
   QueryBuilder::ptr inner;
   const auto nprobe =
     effort != 0 ? effort
@@ -127,9 +127,9 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
   state.top_k = opts.top_k;
   state.rescore_width = opts.rescore_width;
 
-  auto query = memory::make_tracked<KnnVectorQuery>(
-    ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, ctx.boost,
+  auto query = std::make_unique<KnnVectorQuery>(
+    segment, std::move(state), std::span<const float>{opts.query}, opts.metric,
+    ctx.boost,
     PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
                 segment, ctx));
   query->SetStats(ctx.Record());
@@ -141,7 +141,7 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts, float radius,
                                   bool inclusive) {
-  VectorState state{ctx.memory};
+  VectorState state;
   QueryBuilder::ptr inner;
   if (!PrepareVectorState(tree, segment, ctx, opts,
                           std::numeric_limits<uint32_t>::max(), state, inner,
@@ -149,9 +149,9 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<RangeVectorQuery>(
-    ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, radius, inclusive, ctx.boost,
+  auto query = std::make_unique<RangeVectorQuery>(
+    segment, std::move(state), std::span<const float>{opts.query}, opts.metric,
+    radius, inclusive, ctx.boost,
     PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
                 segment, ctx));
   query->SetStats(ctx.Record());

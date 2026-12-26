@@ -459,6 +459,62 @@ PROJECTION (est=1) Projections: c, t
 statement ok
 DROP TABLE wdk
 
+# Terms of consecutive rows and two-row terms live in the term record: each
+# scan unit asks whether such a term has a live row in its range, also when the
+# term lies outside the range or crosses the unit's border.
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE wdu(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+statement ok
+CREATE INDEX wdu_idx ON wdu USING inverted(cat wd_kw)
+
+statement ok
+INSERT INTO wdu SELECT i, CASE
+    WHEN i < 10 THEN 'early'
+    WHEN i BETWEEN 2040 AND 2060 THEN 'span'
+    WHEN i IN (100, 5000) THEN 'pair'
+    WHEN i >= 6100 THEN 'late'
+    ELSE 'common' END
+  FROM range(0, 6144) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) wdu
+
+statement ok
+DELETE FROM wdu WHERE id IN (3, 2050, 6143)
+
+query T
+SELECT unnest(ts_dict_agg(cat)) AS term FROM wdu_idx ORDER BY term
+----
+term
+common
+early
+late
+pair
+span
+
+statement ok
+DELETE FROM wdu WHERE cat = 'span' OR id = 5000
+
+query T
+SELECT unnest(ts_dict_agg(cat)) AS term FROM wdu_idx ORDER BY term
+----
+term
+common
+early
+late
+pair
+
+statement ok
+RESET threads
+
+statement ok
+DROP TABLE wdu
+
 statement ok
 DROP TEXT SEARCH DICTIONARY wd_tx
 

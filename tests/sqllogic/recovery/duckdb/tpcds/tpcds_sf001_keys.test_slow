@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3093
 show-column-names false
 control comparemode duckdb
 
@@ -9,7 +8,7 @@ control substitution on
 # answers are generated from postgres
 # hence check with NULLS LAST flag
 statement ok
-PRAGMA default_null_order='NULLS LAST'
+SET default_null_order='NULLS LAST'
 
 statement ok
 CALL dsdgen(sf=0.01, keys=true)

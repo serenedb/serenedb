@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3050
 show-column-names false
 
 statement ok
@@ -21,6 +20,7 @@ insert into tbl VALUES
 # - conflicts only within the to-be-inserted-data
 # - conflicts only with the existing data
 # - both conflicts with the existing data as well as within the to-be-inserted-data
+onlyif duckdb
 statement ok
 insert into tbl VALUES
 	(1, 'c'),	-- conflict (existing)
@@ -33,6 +33,37 @@ insert into tbl VALUES
 	(5, 'abc'),
 	(7, 'tes'), -- conflict (inner)
 	(2, 'b')	-- conflict (existing + inner)
+ON CONFLICT (number) DO UPDATE SET str = excluded.str || 'e';
+
+skipif duckdb
+statement error
+insert into tbl VALUES
+	(1, 'c'),	-- conflict (existing)
+	(6, 'yep'),
+	(3, 'abc'),	-- conflict (existing)
+	(4, 'abc'),
+	(7, 'tes'),
+	(2, 'b'),	-- conflict (existing)
+	(1, 'c'),	-- conflict (existing + inner)
+	(5, 'abc'),
+	(7, 'tes'), -- conflict (inner)
+	(2, 'b')	-- conflict (existing + inner)
+ON CONFLICT (number) DO UPDATE SET str = excluded.str || 'e';
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
+skipif duckdb
+statement ok
+insert into tbl VALUES
+	(1, 'c'),
+	(6, 'yep'),
+	(3, 'abc'),
+	(4, 'abc'),
+	(7, 'tes'),
+	(2, 'b'),
+	(5, 'abc')
 ON CONFLICT (number) DO UPDATE SET str = excluded.str || 'e';
 
 query rowsort

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: SET NOT NULL ignores rows deleted by the current transaction
 
 statement ok
@@ -28,5 +27,5 @@ i
 statement error
 INSERT INTO t VALUES (NULL);
 ----
-<slt:ignore>db error: ERROR: null value in column "i" of relation "t" violates not-null constraint
-DETAIL: Failing row contai<slt:ignore>
+db error: ERROR: null value in column "i" of relation "t" violates not-null constraint
+DETAIL: Failing row contains (null).

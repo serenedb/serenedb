@@ -18,10 +18,6 @@ CREATE MACRO tmu_keep(x) AS x;
 
 
 statement ok
-SET enable_macro_dependencies = false;
-
-
-statement ok
 CREATE MACRO tmu_callee() AS tmu_ignore(tmu_${__DATABASE__}.public.tmu_helper());
 
 
@@ -34,11 +30,7 @@ CREATE MACRO tmu_unused() AS 1;
 
 
 statement ok
-CREATE MACRO tmu_callee_here() AS tmu_ignore(tmu_unused());
-
-
-statement ok
-RESET enable_macro_dependencies;
+CREATE FUNCTION tmu_callee_here() RETURNS int RETURN tmu_ignore(tmu_unused());
 
 
 statement ok
@@ -53,10 +45,8 @@ statement ok
 CREATE TRIGGER tmu_tr AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee());
 
 
-statement error
+statement ok
 CREATE TRIGGER tmu_tr_keep AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee_keep());
-----
-db error: ERROR: Trigger "tmu_tr_keep" cannot reference "tmu_helper" from a different catalog ("tmu_<slt:ignore>")
 
 
 statement ok
@@ -67,8 +57,14 @@ statement ok
 CREATE VIEW tmu_v AS SELECT tmu_callee_here() AS a;
 
 
-statement ok
+statement error
 DROP MACRO tmu_unused;
+----
+db error: ERROR: cannot drop function tmu_unused() because other objects depend on it
+DETAIL: function tmu_callee_here() depends on function tmu_unused()
+trigger tmu_tr_here on table tmu_t depends on function tmu_callee_here()
+view tmu_v depends on function tmu_callee_here()
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -76,9 +72,10 @@ INSERT INTO tmu_t VALUES (1);
 
 
 query
-SELECT i, count(*) AS n FROM tmu_log GROUP BY i;
+SELECT i, count(*) AS n FROM tmu_log GROUP BY i ORDER BY i;
 ----
 i	n
+1	1
 42	2
 
 
@@ -94,7 +91,7 @@ DROP VIEW tmu_v;
 
 
 statement error
-DROP MACRO tmu_callee_here;
+DROP FUNCTION tmu_callee_here;
 ----
 db error: ERROR: cannot drop function tmu_callee_here() because other objects depend on it
 DETAIL: trigger tmu_tr_here on table tmu_t depends on function tmu_callee_here()
@@ -103,6 +100,14 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 statement ok
 DROP TABLE tmu_t;
+
+
+statement ok
+DROP MACRO tmu_callee;
+
+
+statement ok
+DROP MACRO tmu_callee_keep;
 
 
 statement ok

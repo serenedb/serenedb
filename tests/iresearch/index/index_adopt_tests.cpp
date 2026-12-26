@@ -25,7 +25,7 @@
 #include <filesystem>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iterator>
 #include <limits>
@@ -48,7 +48,7 @@ class IndexAdoptTest : public TestBase {
     TestBase::SetUp();
     _path = test_dir() / "adopt";
     std::filesystem::create_directories(_path);
-    _dir.emplace(irs::DuckDBEngine::Instance().instance(), _path.string());
+    _dir.emplace(_path.string());
   }
 
   void TearDown() override {
@@ -110,7 +110,8 @@ TEST_F(IndexAdoptTest, FlushReportsEveryFlushedSegment) {
   // 3 docs at 1 doc per segment: two auto-flushes during Insert, plus the tail.
   ASSERT_EQ(3, flushed.size());
   size_t docs = 0;
-  for (const auto& [segment, deleted] : flushed) {
+  for (const auto& written : flushed) {
+    const auto& segment = written.segment;
     EXPECT_NE(0, segment->Id());
     EXPECT_NE(0, segment->Files().kinds);
     docs += segment->Docs();

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 control substitution on
@@ -16,8 +15,12 @@ statement ok
 create table schema${i}.tbl${i} (a integer);
 
 # Drop the schema for the thread - should fail
-statement error because there are entries that depend on it
+# serened words the error as PostgreSQL does
+statement error
 drop schema schema${i};
+----
+<REGEX>:.*(because there are entries that depend on it|because other objects depend on it).*
+
 
 # Insert into the table
 statement ok

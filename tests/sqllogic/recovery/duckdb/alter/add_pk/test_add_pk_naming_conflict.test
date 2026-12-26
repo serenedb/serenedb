@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -18,11 +17,9 @@ INSERT INTO tbl VALUES (1);
 statement ok
 CREATE INDEX PRIMARY_tbl_i ON tbl(i);
 
-statement error
+# serened names the key tbl_pkey, as PostgreSQL does, so it doesn't collide with the index PRIMARY_tbl_i
+statement ok
 ALTER TABLE tbl ADD PRIMARY KEY (i);
-----
-<REGEX>:.*already exists.*
-
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -33,10 +30,11 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# the key added before the restart is still there
 statement error
 ALTER TABLE tbl ADD PRIMARY KEY (i);
 ----
-<REGEX>:.*already exists.*
+db error: ERROR: multiple primary keys for table "tbl" are not allowed
 
 
 # Let's do it the other way around now.
@@ -50,7 +48,6 @@ INSERT INTO test VALUES (1);
 statement ok
 ALTER TABLE test ADD PRIMARY KEY (i);
 
-statement error
+# the key is named test_pkey, as in PostgreSQL, so the name PRIMARY_test_i is free
+statement ok
 CREATE INDEX PRIMARY_test_i ON test(i);
-----
-<REGEX>:.*index with the name PRIMARY_test_i already exists.*

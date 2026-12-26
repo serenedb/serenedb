@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -28,8 +23,11 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# information_schema.tables covers only the current database. Count each matching row from the attached catalog.
 query
-SELECT table_name,
-FROM information_schema.tables where table_name == 'show_table_duplicates' and table_schema == 'default';
+SELECT table_name
+FROM sdb_tables()
+WHERE database_name = 'my_datalake' AND schema_name = 'default_${__DATABASE__}' AND table_name = 'show_table_duplicates';
 ----
+table_name
 show_table_duplicates

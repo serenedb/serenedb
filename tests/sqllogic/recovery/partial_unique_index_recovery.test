@@ -1,0 +1,120 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE pur (id INT, email TEXT, closed BOOLEAN, n INT);
+
+
+statement count 3
+INSERT INTO pur VALUES (1, 'Ann@example.com', true, 1), (2, 'ann@example.com', true, 2), (3, 'ANN@example.com', false, 3);
+
+
+statement ok
+CREATE UNIQUE INDEX pur_open ON pur (lower(email)) WHERE NOT closed AND n > 0;
+
+
+statement ok
+FORCE CHECKPOINT;
+
+
+statement count 2
+INSERT INTO pur VALUES (4, 'bob@example.com', false, 4), (5, 'bob@example.com', false, 0);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT indexdef FROM pg_indexes WHERE tablename = 'pur';
+----
+indexdef
+CREATE UNIQUE INDEX pur_open ON public.pur USING inverted (lower(email)) WHERE ((NOT closed) AND (n > 0))
+
+
+connection after_crash
+statement error
+INSERT INTO pur VALUES (6, 'ann@example.com', false, 6);
+----
+db error: ERROR: duplicate key value violates unique constraint "pur_open"
+DETAIL: Key (lower(email))=(ann@example.com) already exists.
+
+
+connection after_crash
+statement error
+UPDATE pur SET n = 5 WHERE id = 5;
+----
+db error: ERROR: duplicate key value violates unique constraint "pur_open"
+DETAIL: Key (lower(email))=(bob@example.com) already exists.
+
+
+connection after_crash
+statement count 1
+INSERT INTO pur VALUES (6, 'ann@example.com', true, 6);
+
+
+connection after_crash
+query
+INSERT INTO pur VALUES (7, 'ann@example.com', false, 7) ON CONFLICT (lower(email)) WHERE n > 0 AND NOT closed DO UPDATE SET id = excluded.id RETURNING *;
+----
+id	email	closed	n
+7	ANN@example.com	f	3
+
+
+connection after_crash
+statement ok
+BEGIN;
+
+
+connection after_crash
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/partial_unique_index';
+
+
+connection after_crash
+statement ok
+DROP TABLE pur;
+
+
+connection after_crash
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/partial_unique_index';
+
+
+connection after_crash
+statement ok
+COMMIT;
+
+
+connection after_crash
+query
+SELECT indexdef FROM pg_indexes WHERE tablename = 'pur';
+----
+indexdef
+CREATE UNIQUE INDEX pur_open ON public.pur USING inverted (lower(email)) WHERE ((NOT closed) AND (n > 0))
+
+
+connection after_crash
+statement error
+INSERT INTO pur VALUES (8, 'ann@example.com', false, 8);
+----
+db error: ERROR: duplicate key value violates unique constraint "pur_open"
+DETAIL: Key (lower(email))=(ann@example.com) already exists.
+
+
+connection after_crash
+query
+SELECT count(*) AS n FROM pur;
+----
+n
+6
+
+
+connection after_crash
+statement ok
+DROP TABLE pur;

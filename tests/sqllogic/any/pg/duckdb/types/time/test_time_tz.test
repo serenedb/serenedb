@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Test Time With Time Zone
 
 query
@@ -61,10 +60,11 @@ statement ok
 CREATE TABLE timetzs (ttz TIMETZ);
 
 # Coverage
+# serened words this error as DuckDB does
 statement error
 SELECT '02:30:00>04'::TIMETZ;
 ----
-db error: ERROR: invalid input syntax for type time with time zone: "02:30:00>04"
+<REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "02:30:00>04".*
 
 
 query
@@ -73,37 +73,43 @@ SELECT '02:30:00+4'::TIMETZ, '02:30:00+430'::TIMETZ;
 timetz	timetz
 02:30:00+04	02:30:00+04:30
 
+# as above
 statement error
 SELECT '02:30:00+4xx'::TIMETZ;
 ----
-db error: ERROR: invalid input syntax for type time with time zone: "02:30:00+4xx"
+<REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "02:30:00\+4xx".*
 
 
+# as above
 statement error
 SELECT '02:30:00+04xx'::TIMETZ;
 ----
-db error: ERROR: invalid input syntax for type time with time zone: "02:30:00+04xx"
+<REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "02:30:00\+04xx".*
 
 
+# as above
 statement error
 SELECT '02:30:00+2000'::TIMETZ;
 ----
-db error: ERROR: time zone displacement out of range: "02:30:00+2000"
+<REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+2000".*
 
 
+# as above
 statement error
 SELECT '02:30:00+20:xx'::TIMETZ;
 ----
-db error: ERROR: time zone displacement out of range: "02:30:00+20:xx"
+<REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+20:xx".*
 
 
+# as above
 statement error
 SELECT '02:30:00+20:45:xx'::TIMETZ;
 ----
-db error: ERROR: time zone displacement out of range: "02:30:00+20:45:xx"
+<REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+20:45:xx".*
 
 
+# as above
 statement error
 SELECT 'infinity'::TIMETZ;
 ----
-db error: ERROR: invalid input syntax for type time with time zone: "infinity"
+<REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "infinity".*

@@ -18,22 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_copy_filesystem.h"
+#include "connector/duckdb_copy_filesystem.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/common/file_opener.hpp>
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "network/send_gate.h"
-#include "pg/connection_context.h"
-#include "pg/copy_in_batches.h"
-#include "pg/copy_in_stream.h"
-#include "server/utils/message_buffer.h"
+#include "network/send_gate.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -54,14 +55,14 @@ ConnectionContext& GetConnection(duckdb::FileOpener* opener,
 
 struct CopyInFileHandle final : public duckdb::FileHandle {
   CopyInFileHandle(duckdb::FileSystem& fs, ConnectionContext& state,
-                   pg::CopyInBatches& batches,
-                   duckdb::shared_ptr<duckdb::RowSource> stream)
+                   irs::pg::CopyInBatches& batches,
+                   std::shared_ptr<duckdb::RowSource> stream)
     : duckdb::FileHandle(
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
       _owned{!stream},
       _reopened{state.copy_stdin_open_count++ != 0},
-      _stream{_owned ? duckdb::make_shared_ptr<pg::CopyInStream>(
+      _stream{_owned ? std::make_shared<irs::pg::CopyInStream>(
                          batches, batches.Capacity())
                      : std::move(stream)} {}
 
@@ -87,7 +88,7 @@ struct CopyInFileHandle final : public duckdb::FileHandle {
  private:
   const bool _owned;
   const bool _reopened;
-  duckdb::shared_ptr<duckdb::RowSource> _stream;
+  std::shared_ptr<duckdb::RowSource> _stream;
   duckdb::idx_t _position = 0;
 };
 
@@ -125,19 +126,19 @@ bool SereneDBCopyFileSystem::IsPipe(
   return filename == kDevStdin || filename == kDevStdout;
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
+std::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
   const std::string& path, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (path == kDevStdin) {
     auto& connection = GetConnection(opener.get(), path);
-    auto* batches = connection.GetSideChannel<pg::CopyInBatches>();
+    auto* batches = connection.GetSideChannel<irs::pg::CopyInBatches>();
     if (!batches) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("COPY ", path,
                 " requires a PG wire connection (transport not attached)"));
     }
-    return duckdb::make_uniq<CopyInFileHandle>(
+    return std::make_unique<CopyInFileHandle>(
       *this, connection, *batches,
       duckdb::FindRowStream(
         *duckdb::FileOpener::TryGetClientContext(opener.get()), path));
@@ -147,7 +148,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
     auto* output = connection.GetSideChannel<CopyOutput>();
     auto* gate = connection.GetSendGate();
     if (output && gate) {
-      return duckdb::make_uniq<CopyOutFileHandle>(*this, *output, *gate);
+      return std::make_unique<CopyOutFileHandle>(*this, *output, *gate);
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -161,7 +162,8 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
 
 int64_t SereneDBCopyFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
                                      int64_t nr_bytes) {
-  return handle.Cast<CopyInFileHandle>().DoRead(buffer, nr_bytes);
+  return irs::utils::downCast<CopyInFileHandle>(handle).DoRead(buffer,
+                                                               nr_bytes);
 }
 
 void SereneDBCopyFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
@@ -172,7 +174,7 @@ void SereneDBCopyFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
 
 int64_t SereneDBCopyFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
                                       int64_t nr_bytes) {
-  handle.Cast<CopyOutFileHandle>().DoWrite(buffer, nr_bytes);
+  irs::utils::downCast<CopyOutFileHandle>(handle).DoWrite(buffer, nr_bytes);
   return nr_bytes;
 }
 
@@ -190,7 +192,7 @@ duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
            : duckdb::FileExistence::MISSING;
 }
 
-duckdb::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
+std::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path == kDevStdin) {
     return {{std::string{kDevStdin}}};

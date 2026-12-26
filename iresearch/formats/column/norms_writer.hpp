@@ -46,8 +46,15 @@ class SegmentNormsWriter final {
   SegmentNormsWriter(const SegmentNormsWriter&) = delete;
   SegmentNormsWriter& operator=(const SegmentNormsWriter&) = delete;
 
+  void SetDeferred(bool deferred) noexcept {
+    SDB_ASSERT(_writers.empty());
+    _deferred = deferred;
+  }
+
   NormColumnWriter& Open(field_id id, uint32_t row_group_size);
   NormColumnWriter& Stream(field_id id);
+  void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
+  uint64_t StagedBytes() const noexcept;
   WrittenNorms Commit(uint64_t rows);
 
  private:
@@ -56,6 +63,9 @@ class SegmentNormsWriter final {
   format_utils::LazyOutput _out{kNrmFile};
   std::vector<std::unique_ptr<NormColumnWriter>> _writers;
   containers::FlatHashMap<field_id, NormColumnWriter*> _by_id;
+  uint32_t _row_group_size = 0;
+  bool _deferred = false;
+  bool _reordered = false;
 };
 
 }  // namespace irs

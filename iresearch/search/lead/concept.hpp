@@ -61,6 +61,20 @@ IRS_FORCE_INLINE doc_id_t NextBelow(Node& node, doc_id_t max) {
 }
 
 template<Type Node>
+void DeferScoreArgs(Node& node) noexcept {
+  if constexpr (requires { node.DeferScoreArgs(); }) {
+    node.DeferScoreArgs();
+  }
+}
+
+template<Type Node>
+IRS_FORCE_INLINE void GatherScoreArgs(Node& node) {
+  if constexpr (requires { node.GatherScoreArgs(); }) {
+    node.GatherScoreArgs();
+  }
+}
+
+template<Type Node>
 IRS_FORCE_INLINE uint32_t Gather(Node& node, doc_id_t& doc, doc_id_t max,
                                  doc_id_t* out, uint32_t cap) {
   if constexpr (requires { node.Gather(doc, max, out, cap); }) {

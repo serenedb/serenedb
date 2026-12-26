@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -27,8 +26,9 @@ insert into bignum_comparisons values
 ('-340282366920938463463374607431768211455987'::bignum);
 
 # Basic comparisons
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query rowsort
-select a, a < '9223372036854775807'::bignum from bignum_comparisons
+select a::TEXT, a < '9223372036854775807'::bignum from bignum_comparisons
 ----
 -1	t
 -170141183460469231731687303715884105727	t
@@ -46,8 +46,9 @@ select a, a < '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	f
 
+# as above
 query rowsort
-select a, a <= '9223372036854775807'::bignum from bignum_comparisons
+select a::TEXT, a <= '9223372036854775807'::bignum from bignum_comparisons
 ----
 -1	t
 -170141183460469231731687303715884105727	t
@@ -65,8 +66,9 @@ select a, a <= '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	t
 
+# as above
 query rowsort
-select a, a = '9223372036854775807'::bignum from bignum_comparisons
+select a::TEXT, a = '9223372036854775807'::bignum from bignum_comparisons
 ----
 -1	f
 -170141183460469231731687303715884105727	f
@@ -84,8 +86,9 @@ select a, a = '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	t
 
+# as above
 query rowsort
-select a, a > '9223372036854775807'::bignum from bignum_comparisons
+select a::TEXT, a > '9223372036854775807'::bignum from bignum_comparisons
 ----
 -1	f
 -170141183460469231731687303715884105727	f
@@ -103,8 +106,9 @@ select a, a > '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	t
 9223372036854775807	f
 
+# as above
 query rowsort
-select a, a >= '9223372036854775807'::bignum from bignum_comparisons
+select a::TEXT, a >= '9223372036854775807'::bignum from bignum_comparisons
 ----
 -1	f
 -170141183460469231731687303715884105727	f
@@ -122,8 +126,9 @@ select a, a >= '9223372036854775807'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	t
 9223372036854775807	t
 
+# as above
 query rowsort
-select a, a != '9223372036854775807'::bignum from bignum_comparisons
+select a::TEXT, a != '9223372036854775807'::bignum from bignum_comparisons
 ----
 -1	t
 -170141183460469231731687303715884105727	t
@@ -142,8 +147,9 @@ select a, a != '9223372036854775807'::bignum from bignum_comparisons
 9223372036854775807	f
 
 # More comparisons with different values
+# as above
 query rowsort
-select a, a < '2147483647'::bignum from bignum_comparisons
+select a::TEXT, a < '2147483647'::bignum from bignum_comparisons
 ----
 -1	t
 -170141183460469231731687303715884105727	t
@@ -161,8 +167,9 @@ select a, a < '2147483647'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	f
 
+# as above
 query rowsort
-select a, a <= '2147483647'::bignum from bignum_comparisons
+select a::TEXT, a <= '2147483647'::bignum from bignum_comparisons
 ----
 -1	t
 -170141183460469231731687303715884105727	t
@@ -180,8 +187,9 @@ select a, a <= '2147483647'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	f
 
+# as above
 query rowsort
-select a, a = '2147483647'::bignum from bignum_comparisons
+select a::TEXT, a = '2147483647'::bignum from bignum_comparisons
 ----
 -1	f
 -170141183460469231731687303715884105727	f
@@ -199,8 +207,9 @@ select a, a = '2147483647'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	f
 9223372036854775807	f
 
+# as above
 query rowsort
-select a, a > '2147483647'::bignum from bignum_comparisons
+select a::TEXT, a > '2147483647'::bignum from bignum_comparisons
 ----
 -1	f
 -170141183460469231731687303715884105727	f
@@ -218,8 +227,9 @@ select a, a > '2147483647'::bignum from bignum_comparisons
 340282366920938463463374607431768211455987	t
 9223372036854775807	t
 
+# as above
 query rowsort
-select a, a >= '2147483647'::bignum from bignum_comparisons
+select a::TEXT, a >= '2147483647'::bignum from bignum_comparisons
 ----
 -1	f
 -170141183460469231731687303715884105727	f

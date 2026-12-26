@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: issue duckdblabs/duckdb-internal #840
+
+statement ok
+CREATE TABLE df (x NUMERIC, y NUMERIC);
+
+statement ok
+INSERT INTO df VALUES (0, 2), (1, NULL), (2, 4), (3, 5), (4, NULL);
+
+# serened computes the subquery for every row, also where y is not NULL and COALESCE doesn't need it, and its division by zero fails: https://github.com/serenedb/serenedb/issues/1899
+statement error
+SELECT
+  x,
+  COALESCE(
+	  y,
+	  (
+		  SELECT 
+			  prev.y + ( (next.y - prev.y) * (parent.x - prev.x) / (next.x - prev.x) )
+		  FROM
+			  ( SELECT x, y FROM df WHERE x <= parent.x and y is not null ORDER BY x DESC LIMIT 1 ) AS prev
+		  CROSS JOIN
+			  ( SELECT x, y FROM df WHERE x >= parent.x and y is not null ORDER BY x ASC LIMIT 1 ) AS next
+	  )
+  ) AS y
+FROM
+  df parent;
+----
+db error: ERROR: Division by zero in expression (CAST(((y - y) * (x - x)) AS DOUBLE) // CAST((x - x) AS DOUBLE)). Use TRY(...) to return NULL for this expression.

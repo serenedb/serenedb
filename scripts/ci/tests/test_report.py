@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -115,15 +116,22 @@ def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_
     assert outputs.read_text() == "earlier=1\ntests=success\nbench=failure\n"
 
 
-def test_the_coverage_comes_from_the_coverage_job_or_the_dev_results_and_never_a_test_summary(tmp_path):
-    results = tmp_path / "results" / "results-dev-linux-amd64"
-    (results / "test-dev-1of1").mkdir(parents=True)
-    (results / "test-dev-1of1" / "summary.txt").write_text("dev/x86_64 shard 1/1: 9 passed")
-    (results / "coverage-dev").mkdir()
-    (results / "coverage-dev" / "summary.txt").write_text("coverage dev/x86_64: 90% lines")
-    (results / "coverage-dev" / "coverage.json").write_text('{"uncovered": [{"kind": "line"}]}')
-    found = report.load_coverage("", str(tmp_path / "results"))
-    assert found == [{"summary": "coverage dev/x86_64: 90% lines", "uncovered": [{"kind": "line"}]}]
+def test_the_coverage_comes_from_the_coverage_job_and_never_a_test_summary(tmp_path, monkeypatch):
+    shard = tmp_path / "results" / "results-dev-linux-amd64-1of4" / "test-dev-1of4"
+    shard.mkdir(parents=True)
+    (shard / "summary.txt").write_text("dev/x86_64 shard 1/4: 9 passed")
+    job = tmp_path / "coverage" / "coverage-dev-linux-amd64" / "coverage-dev"
+    job.mkdir(parents=True)
+    (job / "summary.txt").write_text("coverage dev/x86_64: 90% lines")
+    (job / "coverage.json").write_text('{"uncovered": [{"kind": "line", "file": "a.cpp", "line": 7}]}')
+    monkeypatch.setenv("NEEDS", '{"dev": {"result": "success"}}')
+    monkeypatch.delenv("PR_NUMBER", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--results", str(tmp_path / "results"), "--coverage",
+                                      str(tmp_path / "coverage"), "--out", str(tmp_path / "report.md")])
+    report.main()
+    text = (tmp_path / "report.md").read_text()
+    assert "coverage dev/x86_64: 90% lines" in text and "`a.cpp:7`" in text and "9 passed" not in text
 
 
 GITHUB_COMMENT_LIMIT = 65536
@@ -152,3 +160,20 @@ def test_a_change_with_too_many_uncovered_files_lists_the_first_and_counts_the_r
 def test_a_change_with_few_uncovered_files_lists_them_all():
     summary, body, _ = coverage_report(3)
     assert f"```\n{summary}\n```" in body
+
+
+def size_report(outputs):
+    needs = {"prepare": {"result": "success", "outputs": outputs}}
+    return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")
+
+
+def test_the_size_of_the_change_is_a_table():
+    size = {"code": {"files": 2, "added": 1201, "removed": 2}, "tests": {"files": 0, "added": 0, "removed": 0}}
+    body, data = size_report({"size": json.dumps(size)})
+    assert "| code | 2 | 1,201 | 2 |\n| tests | 0 | 0 | 0 |\n" in body and data["size"] == size
+
+
+def test_a_run_of_main_has_no_size():
+    unchanged = json.dumps({"code": {"files": 0, "added": 0, "removed": 0}})
+    for outputs in ({}, {"size": unchanged}):
+        assert "Size of the change" not in size_report(outputs)[0]

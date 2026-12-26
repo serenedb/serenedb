@@ -630,7 +630,8 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
   auto& metadata_reader = parquet_data.GetMetadataReader(context);
   auto& children = metadata_reader.root_schema->children;
   if (idx >= children.size() || idx >= bind_data.types.size() ||
-      idx >= reader.types.size() || children[idx].repairs_text) {
+      idx >= reader.types.size() ||
+      children[idx].schema_type != ParquetColumnSchemaType::COLUMN) {
     return false;
   }
   const idx_t column_flat_idx = children[idx].column_index;

@@ -886,6 +886,8 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
     case ParquetColumnSchemaType::GEOMETRY: {
       return GeometryColumnReader::Create(*this, schema, context);
     }
+    case ParquetColumnSchemaType::REPAIRED_TEXT:
+      return ColumnReader::CreateReader(*this, schema);
     case ParquetColumnSchemaType::COLUMN: {
       if (schema.children.empty()) {
         // leaf reader
@@ -2216,7 +2218,7 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
     // row_group.columns is indexed by leaf column, so only leaf columns map to
     // a column chunk
     if (leaf_schema.schema_type != ParquetColumnSchemaType::COLUMN ||
-        !leaf_schema.children.empty() || leaf_schema.repairs_text) {
+        !leaf_schema.children.empty()) {
       return false;
     }
 

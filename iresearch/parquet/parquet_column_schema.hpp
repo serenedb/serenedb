@@ -34,6 +34,7 @@ struct ParquetOptions;
 
 enum class ParquetColumnSchemaType {
   COLUMN,
+  REPAIRED_TEXT,
   FILE_ROW_NUMBER,
   EXPRESSION,
   VARIANT,
@@ -175,7 +176,6 @@ struct ParquetColumnSchema {
     duckdb_parquet::FieldRepetitionType::OPTIONAL;
   //! Whether the column can be recognized as a GEOMETRY type
   bool allow_geometry = false;
-  bool repairs_text = false;
 };
 
 }  // namespace duckdb

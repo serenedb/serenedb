@@ -552,7 +552,7 @@ ParquetStatisticsUtils::TransformParquetStatistics(
       break;
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR: {
-      if (schema.repairs_text) {
+      if (schema.schema_type != ParquetColumnSchemaType::COLUMN) {
         break;
       }
       const bool is_varchar = type.id() == LogicalTypeId::VARCHAR;
@@ -1169,9 +1169,6 @@ std::optional<ParquetBloomFilterHashStrategy>
 ParquetStatisticsUtils::GetBloomFilterHashStrategy(
   const ParquetColumnSchema& schema,
   ParquetIntervalBloomFilterVersion interval_bloom_filter_version) {
-  if (schema.repairs_text) {
-    return std::nullopt;
-  }
   switch (schema.type.id()) {
     case LogicalTypeId::TINYINT:
     case LogicalTypeId::UTINYINT:

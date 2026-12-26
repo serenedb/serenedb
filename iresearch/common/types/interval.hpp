@@ -94,18 +94,18 @@ struct interval_t {  // NOLINT
 };
 
 template<>
-struct NumericLimits<interval_t> {
-  static constexpr interval_t Minimum() {
-    return {std::numeric_limits<int32_t>::min(),
-            std::numeric_limits<int32_t>::min(),
-            std::numeric_limits<int64_t>::min()};
-  }
-  static constexpr interval_t Maximum() {
-    return {std::numeric_limits<int32_t>::max(),
-            std::numeric_limits<int32_t>::max(),
-            std::numeric_limits<int64_t>::max()};
-  }
-};
+constexpr interval_t NumericLimits<interval_t>::Minimum() {
+  return {std::numeric_limits<int32_t>::min(),
+          std::numeric_limits<int32_t>::min(),
+          std::numeric_limits<int64_t>::min()};
+}
+
+template<>
+constexpr interval_t NumericLimits<interval_t>::Maximum() {
+  return {std::numeric_limits<int32_t>::max(),
+          std::numeric_limits<int32_t>::max(),
+          std::numeric_limits<int64_t>::max()};
+}
 
 //! The Interval class is a static class that holds helper functions for the
 //! Interval type.

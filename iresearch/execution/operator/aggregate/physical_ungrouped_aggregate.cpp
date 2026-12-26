@@ -347,12 +347,11 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
   UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate& op,
                                    const std::vector<LogicalType>& child_types,
-                                   UngroupedAggregateGlobalSinkState& gstate_p,
+                                   UngroupedAggregateGlobalSinkState& gstate,
                                    ExecutionContext& context)
     : op(op),
-      state(std::make_unique<LocalUngroupedAggregateState>(gstate_p.state)),
+      state(std::make_unique<LocalUngroupedAggregateState>(gstate.state)),
       execute_state(context.client, op.aggregates, child_types) {
-    auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
     InitializeDistinctAggregates(op, gstate, context);
   }
 

@@ -1,0 +1,135 @@
+# SET NAMES, and the scope words before SET TRANSACTION, NAMES, TIME ZONE and SCHEMA.
+statement ok
+SET NAMES 'UTF8';
+
+
+statement ok
+SET SESSION NAMES 'utf-8';
+
+
+statement ok
+SET NAMES DEFAULT;
+
+
+statement ok
+SET NAMES;
+
+
+query
+SELECT current_setting('client_encoding') AS encoding;
+----
+encoding
+UTF8
+
+
+onlyif serenedb
+statement error
+SET NAMES 'LATIN1';
+----
+db error: ERROR: parameter "client_encoding" cannot be changed from "UTF8" to "LATIN1"
+
+
+statement error
+SET names = 'x';
+----
+db error: ERROR: unrecognized configuration parameter "names"
+
+
+statement error
+SET NAMES 'UTF8', 'UTF8';
+----
+db error: ERROR: syntax error at or near ","
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL NAMES 'UTF8';
+
+
+statement ok
+SET LOCAL TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+
+query
+SELECT current_setting('transaction_isolation') AS level;
+----
+level
+read committed
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY;
+
+
+query
+SELECT current_setting('transaction_isolation') AS level, current_setting('transaction_read_only') AS read_only;
+----
+level	read_only
+repeatable read	on
+
+
+statement error
+CREATE TABLE sfo_t (i int);
+----
+db error: ERROR: cannot execute CREATE TABLE in a read-only transaction
+
+
+statement ok
+ROLLBACK;
+
+
+# The scope says nothing about later transactions.
+query
+SELECT current_setting('transaction_read_only') AS read_only;
+----
+read_only
+off
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL TIME ZONE 10.5;
+
+
+statement ok
+SET LOCAL SCHEMA 'pg_catalog';
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS local, current_schema() AS schema;
+----
+local	schema
+2024-01-01 10:30:00+10:30	pg_catalog
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+SET SESSION TIME ZONE 'UTC';
+
+
+query
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AS utc, current_schema() AS schema;
+----
+utc	schema
+2024-01-01 00:00:00+00	public
+
+
+statement ok
+RESET TIME ZONE;

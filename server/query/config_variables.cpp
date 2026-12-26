@@ -348,15 +348,16 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
   if (!ctx.TryGetCurrentSetting(kName, current)) {
     return;
   }
-  bool equal = false;
-  if (current.type().id() == duckdb::LogicalTypeId::VARCHAR &&
-      value.type().id() == duckdb::LogicalTypeId::VARCHAR &&
-      !current.IsNull() && !value.IsNull()) {
-    equal = absl::EqualsIgnoreCase(current.ToString(), value.ToString());
-  } else {
-    equal = duckdb::Value::NotDistinctFrom(current, value);
-  }
-  if (equal) {
+  const auto is = [&](const duckdb::Value& known) {
+    return known.type().id() == duckdb::LogicalTypeId::VARCHAR &&
+               value.type().id() == duckdb::LogicalTypeId::VARCHAR &&
+               !known.IsNull() && !value.IsNull()
+             ? absl::EqualsIgnoreCase(duckdb::StringValue::Get(known),
+                                      duckdb::StringValue::Get(value))
+             : duckdb::Value::NotDistinctFrom(known, value);
+  };
+  if (is(current) ||
+      is(duckdb::RuntimeConfig::GetOptionByName(kName)->initial.value)) {
     return;
   }
   ConnectionContext::Get(ctx).AddNotice(SQL_ERROR_DATA(

@@ -42,6 +42,7 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/cluster.h"
+#include "catalog/database_directory.h"
 #include "catalog/pins.h"
 #include "catalog/record.h"
 #include "iresearch/utils/log.hpp"
@@ -829,7 +830,7 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_log_truncate_before_cover");
   std::vector<search::TableSnapshot> tables;
-  const auto checkpoint = Capture(tables, !pinned, context);
+  auto checkpoint = Capture(tables, !pinned, context);
   if (!checkpoint) {
     return absl::OkStatus();
   }
@@ -842,7 +843,8 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   if (pinned) {
     (*pinned)(checkpoint->file_ids);
   }
-  RemoveParked(Pins::Get().ReplaceSnapshot(checkpoint->file_ids));
+  RetryRemovals();
+  RemoveParked(Pins::Get().ReplaceSnapshot(std::move(checkpoint->files)));
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
   _log->DropCovered();
@@ -866,8 +868,13 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
   checkpoint.oids = NextOid();
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
   checkpoint.records = search::SnapshotRecords(tables, context);
-  checkpoint.file_ids = search::SnapshotFileIds(tables);
-  Pins::Get().AddSnapshot(checkpoint.file_ids);
+  checkpoint.files = search::SnapshotFiles(tables);
+  checkpoint.file_ids.reserve(checkpoint.files.size());
+  for (const auto& [id, _] : checkpoint.files) {
+    checkpoint.file_ids.push_back(id);
+  }
+  absl::c_sort(checkpoint.file_ids);
+  Pins::Get().AddSnapshot(checkpoint.files);
   _log->Sync(checkpoint.covered);
   return checkpoint;
 }
@@ -892,23 +899,23 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
   return checkpoint;
 }
 
-bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
+bool Transactions::WriteFinalCheckpoint(Checkpoint final) {
   absl::MutexLock round{&_truncate_mutex};
-  const bool clean = tidy && _log->End() == final.covered;
-  if (final.unchanged) {
-    if (clean) {
-      _log->Clear();
-    }
-    return clean;
+  RetryRemovals();
+  const bool clean = StorageTidy() && _log->End() == final.covered;
+  if (!final.unchanged) {
+    _log->WriteSnapshot(final.covered, final.oids, final.file_ids,
+                        final.records, &CatalogPart, &CompactHistory, clean);
+    RemoveParked(Pins::Get().ReplaceSnapshot(std::move(final.files)));
   }
-  _log->WriteSnapshot(final.covered, final.oids, final.file_ids, final.records,
-                      &CatalogPart, &CompactHistory, clean);
-  if (clean) {
+  if (clean && StorageTidy()) {
     _log->Clear();
-  } else {
+    return true;
+  }
+  if (!final.unchanged) {
     _log->DropCovered();
   }
-  return clean;
+  return false;
 }
 
 Lsn Transactions::ReservedEnd() const {

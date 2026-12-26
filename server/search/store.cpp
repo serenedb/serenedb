@@ -109,15 +109,17 @@ std::vector<std::string> UnpinnedFiles(
   const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
-  std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
-    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
-    uint64_t id = 0;
-    if (irs::ParseSegmentId(segment.name, id) &&
-        pins.ParkIfHeld(root, id, names)) {
-      return true;
+  for (auto& segment : segments) {
+    if (uint64_t id = 0; irs::ParseSegmentId(segment.name, id)) {
+      segment.kinds = static_cast<uint8_t>(
+        segment.kinds & ~pins.ParkHeld(root, id, segment.kinds));
     }
+    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
+    irs::containers::ReserveMore(files, names.size());
     absl::c_move(names, std::back_inserter(files));
-    return false;
+  }
+  std::erase_if(segments, [](const irs::ReleasedSegment& segment) {
+    return segment.kinds == 0;
   });
   return files;
 }
@@ -128,23 +130,6 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   if (!irs::RemoveIndexFiles(catalog::StorageFileSystem(), root, files)) {
     released.Return(std::move(segments));
   }
-}
-
-bool RemoveSegments(const std::string& root,
-                    std::vector<irs::ReleasedSegment> segments) {
-  auto& fs = catalog::StorageFileSystem();
-  const auto files = UnpinnedFiles(root, segments);
-  SDB_IF_FAILURE("pause_removal_midway") {
-    if (!files.empty()) {
-      fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
-    }
-    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
-  }
-  SDB_IF_FAILURE("storage_removal_fails") {
-    SDB_PARK_ONCE_ON_FAILURE("pause_failed_removal");
-    return false;
-  }
-  return irs::RemoveIndexFiles(fs, root, files);
 }
 
 struct RecoveryTask final : duckdb::BaseExecutorTask {
@@ -291,10 +276,10 @@ Store::~Store() {
     catalog::BeginStorageWork();
     _released->Drop(
       [root = _root](std::vector<irs::ReleasedSegment> segments) noexcept {
-        catalog::RemoveStorage(
-          root, [root, segments = std::move(segments)] mutable {
-            return RemoveSegments(root, std::move(segments));
-          });
+        catalog::RemoveStorage(root,
+                               [root, segments = std::move(segments)] mutable {
+                                 return UnpinnedFiles(root, segments);
+                               });
       });
   } else {
     _released->Close();

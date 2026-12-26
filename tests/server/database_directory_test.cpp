@@ -26,14 +26,17 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <store/simulated_object_store.hpp>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -111,26 +114,59 @@ TEST_F(DatabaseDirectoryTest, ARemovedStorageLeavesTheFilesOfOthers) {
   std::ofstream{_root / kStoreDir / "0000000000000007.col"} << "rows";
   std::ofstream{_root / kStoreDir / "0000000000000008.col"} << "rows";
   BeginStorageWork();
-  RemoveStorage(StoreDirOf(_root.string()), [this] {
-    return std::filesystem::remove(_root / kStoreDir / "0000000000000007.col");
+  RemoveStorage(StoreDirOf(_root.string()), [] {
+    return std::vector<std::string>{"0000000000000007.col"};
   });
   EXPECT_TRUE(Gone(_root / kStoreDir / "0000000000000007.col"));
   EXPECT_TRUE(
     std::filesystem::exists(_root / kStoreDir / "0000000000000008.col"));
 }
 
-TEST_F(DatabaseDirectoryTest, AStorageWhoseFilesStayIsKept) {
-  CreateDirectory(StoreDirOf(_root.string()));
-  std::ofstream{_root / kStoreDir / "0000000000000007.col"} << "rows";
-  std::atomic_bool tried{false};
-  BeginStorageWork();
-  RemoveStorage(StoreDirOf(_root.string()), [&] {
-    tried.store(true);
-    return false;
-  });
-  EXPECT_TRUE(Eventually([&] { return tried.load(); }));
-  EXPECT_TRUE(
-    std::filesystem::exists(_root / kStoreDir / "0000000000000007.col"));
+TEST_F(DatabaseDirectoryTest, AFailedRemovalIsRetriedUntilItsFilesGo) {
+  constexpr std::string_view kFails = "storage_removal_fails";
+  if (!duckdb::FaultPoints::Arm(kFails)) {
+    GTEST_SKIP() << "this build has no fault points";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  const auto location = Path("failed");
+  const auto store = StoreDirOf(location);
+  std::filesystem::create_directories(store);
+  ClaimLocation(location);
+  const auto owner = _root / "failed" / kOwnerFile;
+  const auto file = std::filesystem::path{store} / "0000000000000007.col";
+  std::ofstream{file} << "rows";
+  auto& background = irs::Runtime::Get().Background();
+  ReleaseLocation(location, 1);
+  background.Drain();
+  const bool tidy = StorageTidy();
+
+  RemoveFiles(store, {file.filename().string()});
+  background.Drain();
+  EXPECT_FALSE(StorageTidy());
+  RetryRemovals();
+  background.Drain();
+  EXPECT_FALSE(StorageTidy());
+  EXPECT_TRUE(std::filesystem::exists(file));
+  EXPECT_TRUE(std::filesystem::exists(owner));
+
+  duckdb::FaultPoints::Disarm(kFails);
+  RetryRemovals();
+  background.Drain();
+  EXPECT_EQ(StorageTidy(), tidy);
+  EXPECT_FALSE(std::filesystem::exists(file));
+  EXPECT_FALSE(std::filesystem::exists(owner));
+}
+
+TEST_F(DatabaseDirectoryTest, WorkThatEndedUntidyStaysSoAfterARetry) {
+  EXPECT_EXIT(
+    {
+      const bool tidy = StorageTidy();
+      BeginStorageWork();
+      EndStorageWork(false);
+      RetryRemovals();
+      ::_exit(tidy && !StorageTidy() ? EXIT_SUCCESS : EXIT_FAILURE);
+    },
+    ::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST_F(DatabaseDirectoryTest, AStoreDirectoryOnAnObjectStore) {
@@ -215,8 +251,7 @@ TEST_F(DatabaseDirectoryTest, AReleasedLocationKeepsItsOwnerUntilItsFilesGo) {
   ReleaseLocation(location, 1);
   irs::Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
-  BeginStorageWork();
-  RemoveStorage(store, [&] { return std::filesystem::remove(file); });
+  RemoveFiles(store, {file.filename().string()});
   EXPECT_TRUE(Gone(owner));
   EXPECT_TRUE(std::filesystem::is_directory(store));
 }

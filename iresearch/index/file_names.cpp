@@ -35,6 +35,7 @@
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/index/segment_meta.hpp"
 #include "iresearch/index/segment_reader.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -95,6 +96,12 @@ std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
   return names;
 }
 
+void AddFileKinds(const SegmentFiles& files, FileKinds& kinds) {
+  ForEachSetBit(files.kinds, [&](uint32_t bit) {
+    kinds[files.ids[bit]] |= static_cast<uint8_t>(1U << bit);
+  });
+}
+
 std::string FileName(uint64_t id) { return absl::StrFormat("%016x", id); }
 
 std::string FileName(std::string_view name, std::string_view ext) {
@@ -115,6 +122,20 @@ bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {
   const auto* end = begin + kDigits;
   const auto [ptr, ec] = fast_float::from_chars(begin, end, id, 16);
   return ec == std::errc{} && ptr == end;
+}
+
+std::optional<uint8_t> ParseFileKind(std::string_view name) noexcept {
+  const auto dot = name.rfind('.');
+  if (dot == std::string_view::npos) {
+    return std::nullopt;
+  }
+  name.remove_prefix(dot + 1);
+  for (const auto& [kind, ext] : kSegmentFileKinds) {
+    if (name == ext) {
+      return kind;
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace irs

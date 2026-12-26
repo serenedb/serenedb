@@ -33,6 +33,11 @@
 #include "catalog/log.h"
 
 namespace sdb::catalog {
+namespace {
+
+constexpr uint8_t kAllKinds = (1U << irs::kFileKinds) - 1;
+
+}  // namespace
 
 Pins& Pins::Get() {
   static Pins gPins;
@@ -99,8 +104,7 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
     }
     _held.erase(segment);
     if (const auto parked = _parked.find(segment);
-        parked != _parked.end() && !HoldsLocked(segment)) {
-      freed.push_back(std::move(parked->second));
+        parked != _parked.end() && Free(parked->second, freed)) {
       _parked.erase(parked);
     }
   }
@@ -108,48 +112,60 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
   return freed;
 }
 
-void Pins::AddSnapshot(std::span<const uint64_t> segments) {
+void Pins::AddSnapshot(const irs::FileKinds& files) {
   absl::MutexLock lock{&_mutex};
-  _snapshot.insert(segments.begin(), segments.end());
+  for (const auto& [id, kinds] : files) {
+    _snapshot[id] |= kinds;
+  }
 }
 
-std::vector<ParkedFiles> Pins::ReplaceSnapshot(
-  std::span<const uint64_t> segments) {
-  irs::containers::FlatHashSet<uint64_t> snapshot{segments.begin(),
-                                                  segments.end()};
+std::vector<ParkedFiles> Pins::ReplaceSnapshot(irs::FileKinds files) {
   std::vector<ParkedFiles> freed;
   absl::MutexLock lock{&_mutex};
-  _snapshot.swap(snapshot);
+  _snapshot.swap(files);
   for (auto it = _parked.begin(); it != _parked.end();) {
-    if (HoldsLocked(it->first)) {
+    if (Free(it->second, freed)) {
+      _parked.erase(it++);
+    } else {
       ++it;
-      continue;
     }
-    freed.push_back(std::move(it->second));
-    _parked.erase(it++);
   }
   return freed;
 }
 
-bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
-                      std::span<const std::string> files) {
+uint8_t Pins::ParkHeld(const std::string& root, uint64_t id, uint8_t kinds) {
   absl::MutexLock lock{&_mutex};
-  if (!HoldsLocked(segment)) {
-    return false;
+  const auto held = static_cast<uint8_t>(kinds & HeldKinds(id));
+  if (held != 0) {
+    auto& parked = _parked[id];
+    parked.root = root;
+    parked.id = id;
+    parked.kinds |= held;
   }
-  auto& parked = _parked[segment];
-  parked.root = root;
-  parked.files.insert(parked.files.end(), files.begin(), files.end());
-  return true;
+  return held;
 }
 
 bool Pins::Holds(uint64_t segment) const {
   absl::ReaderMutexLock lock{&_mutex};
-  return HoldsLocked(segment);
+  return HeldKinds(segment) != 0;
 }
 
-bool Pins::HoldsLocked(uint64_t segment) const {
-  return _held.contains(segment) || _snapshot.contains(segment);
+uint8_t Pins::HeldKinds(uint64_t id) const {
+  if (_held.contains(id)) {
+    return kAllKinds;
+  }
+  const auto it = _snapshot.find(id);
+  return it == _snapshot.end() ? uint8_t{0} : it->second;
+}
+
+bool Pins::Free(ParkedFiles& parked, std::vector<ParkedFiles>& freed) const {
+  const auto held = static_cast<uint8_t>(parked.kinds & HeldKinds(parked.id));
+  if (held != parked.kinds) {
+    freed.emplace_back(parked.root, parked.id,
+                       static_cast<uint8_t>(parked.kinds & ~held));
+    parked.kinds = held;
+  }
+  return held == 0;
 }
 
 bool Pins::Contains(std::string_view name) const {
@@ -175,18 +191,16 @@ std::vector<std::string> Pins::Names() const {
   return names;
 }
 
-void RemoveParked(std::vector<ParkedFiles> parked) {
+void RemoveParked(std::span<const ParkedFiles> parked) {
   irs::containers::FlatHashMap<std::string, std::vector<std::string>> stores;
-  for (auto& [root, files] : parked) {
-    auto& all = stores[std::move(root)];
+  for (const auto& [root, id, kinds] : parked) {
+    auto files = irs::SegmentFileNames(irs::FileName(id), kinds);
+    auto& all = stores[root];
     irs::containers::ReserveMore(all, files.size());
     absl::c_move(files, std::back_inserter(all));
   }
   for (auto& [root, files] : stores) {
-    BeginStorageWork();
-    RemoveStorage(root, [root, files = std::move(files)] {
-      return irs::RemoveIndexFiles(StorageFileSystem(), root, files);
-    });
+    RemoveFiles(root, std::move(files));
   }
 }
 

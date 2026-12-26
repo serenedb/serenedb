@@ -520,18 +520,20 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
     scanned.chain.push_back(
       {.number = number, .begin = begin, .version = *version});
   }
-  scanned.clean = snapshot.clean != 0 && scanned.end == snapshot.covered;
+  SDB_ASSERT(!scanned.chain.empty() || scanned.end == snapshot.covered);
+  scanned.clean = snapshot.clean != 0 && scanned.chain.empty();
   return scanned;
 }
 
 Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
                 const std::string& snapshot_path, Log::Apply snapshot_record,
-                ApplyAt log_record) {
+                Log::Loaded snapshot_loaded, ApplyAt log_record) {
   auto past = ReadSnapshot(fs, snapshot_path);
   for (const auto record : past.records) {
     snapshot_record(record,
                     duckdb::StorageVersionFromDisk(past.header.version));
   }
+  snapshot_loaded();
   auto scanned = ScanWal(fs, dir, past.header, past.exists, log_record);
   scanned.snapshot_bytes = past.bytes.size();
   return scanned;
@@ -597,9 +599,11 @@ void Log::Read(duckdb::FileSystem& fs, const std::string& dir,
     }
     return;
   }
-  ScanLog(fs, dir, snapshot, apply,
-          [&](Lsn, Lsn, std::span<uint8_t> payload,
-              duckdb::StorageVersion version) { apply(payload, version); });
+  ScanLog(
+    fs, dir, snapshot, apply, [] {},
+    [&](Lsn, Lsn, std::span<uint8_t> payload, duckdb::StorageVersion version) {
+      apply(payload, version);
+    });
 }
 
 void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
@@ -659,7 +663,8 @@ std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
 
 void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 
-Log::Replayed Log::Replay(Closes apply, CatalogPart part) {
+Log::Replayed Log::Replay(Closes apply, CatalogPart part,
+                          Loaded snapshot_loaded) {
   absl::MutexLock files{&_files_mutex};
   std::vector<std::vector<uint8_t>> history;
   bool closed = false;
@@ -671,6 +676,7 @@ Log::Replayed Log::Replay(Closes apply, CatalogPart part) {
         history.emplace_back(payload.begin(), payload.end());
       }
     },
+    snapshot_loaded,
     [&](Lsn begin, Lsn end, std::span<uint8_t> payload,
         duckdb::StorageVersion version) {
       closed = apply(payload, version);

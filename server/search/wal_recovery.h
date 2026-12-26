@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
@@ -38,7 +39,7 @@ bool RecoverSearchStorages(
   std::span<const std::shared_ptr<duckdb::AttachedDatabase>> attached);
 void StartSearchStorageTasks();
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);
-std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables);
+irs::FileKinds SnapshotFiles(std::span<const TableSnapshot> tables);
 std::vector<catalog::RecordBuffer> SnapshotRecords(
   std::span<const TableSnapshot> tables, duckdb::ClientContext* context);
 

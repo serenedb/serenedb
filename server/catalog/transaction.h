@@ -32,6 +32,7 @@
 #include <deque>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction.hpp>
@@ -245,13 +246,14 @@ class Transactions final {
   struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
+    irs::FileKinds files;
     std::vector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
   };
 
   std::optional<Checkpoint> CaptureFinalCheckpoint();
-  bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
+  bool WriteFinalCheckpoint(Checkpoint final);
   [[nodiscard]] utils::DrainGate::Closed CloseCheckpoints(
     duckdb::ClientContext& context) {
     return _checkpoints.Close(context);

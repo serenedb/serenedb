@@ -221,6 +221,37 @@ TEST(ParseSegmentIdTest, RejectsOtherNames) {
   }
 }
 
+TEST(ParseFileKindTest, InvertsFileName) {
+  for (size_t i = 0; i != irs::kFileKinds; ++i) {
+    const auto kind = static_cast<uint8_t>(1U << i);
+    const auto name = irs::FileName(irs::FileName(5), kind);
+    EXPECT_EQ(kind, irs::ParseFileKind(name)) << name;
+  }
+  for (const auto* name :
+       {"", "col", "0000000000000005", "0000000000000005.",
+        "0000000000000005.colx", "0000000000000005.col.tmp"}) {
+    EXPECT_FALSE(irs::ParseFileKind(name)) << name;
+  }
+}
+
+TEST(FileKindsTest, CollectsTheKindsOfEachFileId) {
+  irs::SegmentFiles first;
+  first.Add(irs::kSegFile, 5, 1, {});
+  first.Add(irs::kColFile, 5, 1, {});
+  irs::SegmentFiles second;
+  second.Add(irs::kSegFile, 9, 1, {});
+  second.Add(irs::kColFile, 5, 1, {});
+  second.Add(irs::kIdxFile, 9, 1, {});
+
+  irs::FileKinds kinds;
+  irs::AddFileKinds(second, kinds);
+  EXPECT_EQ(kinds, (irs::FileKinds{{5, irs::kColFile},
+                                   {9, irs::kSegFile | irs::kIdxFile}}));
+  irs::AddFileKinds(first, kinds);
+  EXPECT_EQ(kinds, (irs::FileKinds{{5, irs::kSegFile | irs::kColFile},
+                                   {9, irs::kSegFile | irs::kIdxFile}}));
+}
+
 TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
   const std::vector<Row> rows{{5, 9}, {2, 3}, {5, 1}, {2, 3}, {5, 4}};
   const auto removal = Build(rows);

@@ -268,8 +268,7 @@ bool Storage::Close() noexcept {
           db->Close();
         }
       }
-      if (transactions.WriteFinalCheckpoint(std::move(*final),
-                                            catalog::StorageTidy())) {
+      if (transactions.WriteFinalCheckpoint(std::move(*final))) {
         catalog::ReleaseServerOwner(_layout);
       } else {
         SDB_ERROR(GENERAL,

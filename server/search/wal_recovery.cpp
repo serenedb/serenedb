@@ -37,7 +37,6 @@
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
@@ -235,21 +234,16 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
-  std::vector<uint64_t> ids;
+irs::FileKinds SnapshotFiles(std::span<const TableSnapshot> tables) {
+  irs::FileKinds files;
   for (const auto& [store, state] : tables) {
     for (const auto& entry : state->entries) {
-      if (entry->Piece()) {
-        continue;
+      if (!entry->Piece()) {
+        irs::AddFileKinds(entry->segment->Files(), files);
       }
-      const auto& files = entry->segment->Files();
-      irs::ForEachSetBit(files.kinds,
-                         [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
     }
   }
-  absl::c_sort(ids);
-  ids.erase(std::ranges::unique(ids).begin(), ids.end());
-  return ids;
+  return files;
 }
 
 std::vector<catalog::RecordBuffer> SnapshotRecords(

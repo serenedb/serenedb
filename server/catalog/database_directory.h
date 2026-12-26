@@ -51,7 +51,10 @@ std::string StoreDirOf(std::string_view tablespace_directory);
 void RequireStoreDir(const std::string& store);
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
-void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files);
+void RemoveStorage(std::string store,
+                   absl::AnyInvocable<std::vector<std::string>()> files);
+void RemoveFiles(std::string store, std::vector<std::string> files);
+void RetryRemovals();
 
 void ClaimLocation(const std::string& location);
 void ReleaseLocation(std::string location, duckdb::idx_t tablespace);

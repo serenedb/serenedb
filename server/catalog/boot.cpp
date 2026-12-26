@@ -235,10 +235,13 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
     const auto& keep = owned[listing.directory];
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
+      if (keep.contains(file)) {
+        continue;
+      }
       uint64_t id = 0;
-      if (keep.contains(file) ||
-          (irs::ParseSegmentId(file, id) &&
-           pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
+      const auto kind = irs::ParseFileKind(file);
+      if (kind && irs::ParseSegmentId(file, id) &&
+          pins.ParkHeld(listing.directory, id, *kind) != 0) {
         continue;
       }
       orphans.push_back(file);
@@ -248,6 +251,42 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
       removed;
   }
   return removed;
+}
+
+using FilesByDirectory =
+  irs::containers::FlatHashMap<std::string, irs::FileKinds>;
+
+FilesByDirectory ReplayedFiles(duckdb::DatabaseInstance& instance) {
+  FilesByDirectory files;
+  const auto add = [&](search::Store& storage) {
+    if (auto* replay = storage.Opened() ? storage.Replay() : nullptr) {
+      auto& kinds = files[storage.Path()];
+      for (const auto& [_, segment] : replay->Segments()) {
+        irs::AddFileKinds(segment.logged.files, kinds);
+      }
+    }
+  };
+  for (const auto& db :
+       SereneDBDatabases(duckdb::DatabaseManager::Get(instance))) {
+    ForEachSearchStorage(
+      db->GetCatalog().Cast<SereneDBCatalog>(),
+      [&](SearchTableEntry& table) { add(*table.Storage()); },
+      [&](InvertedIndexEntry& index) { add(*index.Storage()); });
+  }
+  return files;
+}
+
+void ParkUnused(const FilesByDirectory& snapshot, FilesByDirectory used) {
+  auto& pins = Pins::Get();
+  for (const auto& [directory, files] : snapshot) {
+    auto& in_use = used[directory];
+    for (const auto& [id, kinds] : files) {
+      if (const auto unused = static_cast<uint8_t>(kinds & ~in_use[id]);
+          unused != 0) {
+        pins.ParkHeld(directory, id, unused);
+      }
+    }
+  }
 }
 
 enum class WalStart : uint8_t {
@@ -538,6 +577,7 @@ void InitCatalog(const CatalogStart& start) {
   auto conn = irs::Runtime::Get().CreateConnection();
   auto& context = *conn->context;
   auto& transactions = Transactions::Get();
+  FilesByDirectory snapshot_files;
   bool clean = false;
   bool initialized = true;
   if (!layout.InMemory()) {
@@ -559,7 +599,13 @@ void InitCatalog(const CatalogStart& start) {
           [&] { clean = ReplayRecord(context, target, payload, version); });
         return clean;
       },
-      &CatalogPart);
+      &CatalogPart,
+      [&] {
+        snapshot_files = ReplayedFiles(instance);
+        for (const auto& [_, files] : snapshot_files) {
+          Pins::Get().AddSnapshot(files);
+        }
+      });
     if (const auto oids = log->SnapshotOids(); oids != 0) {
       duckdb::DatabaseManager::Get(instance).ClaimOid(oids - 1);
     }
@@ -662,6 +708,8 @@ void InitCatalog(const CatalogStart& start) {
   std::vector<StoreListing> listings;
   if (sweep) {
     listings = ListStores(std::move(directories));
+  } else {
+    ParkUnused(snapshot_files, ReplayedFiles(instance));
   }
   const bool recovered = search::RecoverSearchStorages(context, attached);
   const bool removed = !sweep || RemoveOrphans(listings, stores);
@@ -690,6 +738,7 @@ void InitCatalog(const CatalogStart& start) {
 
 void CloseLog() {
   auto& transactions = Transactions::Get();
+  RetryRemovals();
   if (auto* log = transactions.GetLog(); log && StorageTidy()) {
     log->Append(ShutdownRecord());
   }

@@ -27,9 +27,11 @@
 #include <bit>
 #include <cstdint>
 #include <iresearch/common/serializer/serialization_traits.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -97,6 +99,10 @@ std::vector<std::string> SegmentFileNames(std::string_view segment,
 
 std::vector<std::string> SegmentFileNames(const SegmentFiles& files);
 
+using FileKinds = containers::FlatHashMap<uint64_t, uint8_t>;
+
+void AddFileKinds(const SegmentFiles& files, FileKinds& kinds);
+
 std::string FileName(uint64_t id);
 
 std::string FileName(std::string_view name, std::string_view ext);
@@ -104,5 +110,7 @@ std::string FileName(std::string_view name, std::string_view ext);
 std::string FileName(std::string_view name, uint8_t kind);
 
 bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept;
+
+std::optional<uint8_t> ParseFileKind(std::string_view name) noexcept;
 
 }  // namespace irs

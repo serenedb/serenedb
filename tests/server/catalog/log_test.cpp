@@ -138,7 +138,8 @@ class LogTest : public ::testing::Test {
         _versions.push_back(version);
         return false;
       },
-      [](std::span<uint8_t> payload) { return payload; });
+      [](std::span<uint8_t> payload) { return payload; },
+      [&] { _snapshot_records = _records.size(); });
     return log;
   }
 
@@ -228,6 +229,7 @@ class LogTest : public ::testing::Test {
   std::filesystem::path _root;
   std::filesystem::path _dir;
   std::vector<std::string> _records;
+  size_t _snapshot_records = 0;
   std::vector<duckdb::StorageVersion> _versions;
   Log::Replayed _replayed;
 };
@@ -547,6 +549,7 @@ TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
     log->SetIdentity(identity);
     Snapshot(*log, log->End(), true);
     EXPECT_TRUE(log->SnapshotClean());
+    log->Clear();
   }
   const auto clean = Log::ReadHead(*_fs, path);
   ASSERT_TRUE(clean);
@@ -568,6 +571,7 @@ TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
   }
   EXPECT_EQ(Log::ReadSegments(*_fs, path), segments);
   Open();
+  EXPECT_EQ(_snapshot_records, 1);
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
   std::filesystem::resize_file(SnapshotPath(), 4);
   EXPECT_THROW(std::ignore = Log::ReadSegments(*_fs, path), irs::SqlException);
@@ -591,6 +595,25 @@ TEST_F(LogTest, ACleanSnapshotStartsWithoutTheLog) {
   Open();
   EXPECT_FALSE(_replayed.clean);
   EXPECT_EQ(_records, (std::vector{Half('A'), Half('B'), Payload('C')}));
+}
+
+TEST_F(LogTest, ACleanSnapshotCountsOnlyOnceItsLogIsCleared) {
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))), true);
+  }
+  {
+    auto log = Open();
+    EXPECT_FALSE(_replayed.clean);
+    EXPECT_FALSE(log->SnapshotClean());
+    EXPECT_EQ(_records, std::vector{Payload('A')});
+    Snapshot(*log, log->End(), true);
+    log->Clear();
+  }
+  const auto log = Open();
+  EXPECT_TRUE(_replayed.clean);
+  EXPECT_TRUE(log->SnapshotClean());
+  EXPECT_EQ(_records, std::vector{Payload('A')});
 }
 
 TEST_F(LogTest, ADiscardedLogContinuesAfterTheSnapshot) {

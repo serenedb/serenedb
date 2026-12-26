@@ -25,8 +25,8 @@
 
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -38,7 +38,8 @@ inline constexpr std::string_view kSessionPinPrefix = "pg_backup-";
 
 struct ParkedFiles {
   std::string root;
-  std::vector<std::string> files;
+  uint64_t id = 0;
+  uint8_t kinds = 0;
 };
 
 class Pins final {
@@ -49,28 +50,29 @@ class Pins final {
   bool Reserve(std::string name);
   void Add(std::string name, std::span<const uint64_t> segments);
   std::vector<ParkedFiles> Remove(std::string_view name);
-  void AddSnapshot(std::span<const uint64_t> segments);
-  std::vector<ParkedFiles> ReplaceSnapshot(std::span<const uint64_t> segments);
-  bool ParkIfHeld(const std::string& root, uint64_t segment,
-                  std::span<const std::string> files);
+  void AddSnapshot(const irs::FileKinds& files);
+  std::vector<ParkedFiles> ReplaceSnapshot(irs::FileKinds files);
+  uint8_t ParkHeld(const std::string& root, uint64_t id, uint8_t kinds);
   bool Holds(uint64_t segment) const;
   bool Contains(std::string_view name) const;
   bool Empty() const;
   std::vector<std::string> Names() const;
 
  private:
-  bool HoldsLocked(uint64_t segment) const ABSL_SHARED_LOCKS_REQUIRED(_mutex);
+  uint8_t HeldKinds(uint64_t id) const ABSL_SHARED_LOCKS_REQUIRED(_mutex);
+  bool Free(ParkedFiles& parked, std::vector<ParkedFiles>& freed) const
+    ABSL_SHARED_LOCKS_REQUIRED(_mutex);
 
   mutable absl::Mutex _mutex;
   irs::containers::FlatHashMap<std::string, std::vector<uint64_t>> _pins
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<uint64_t, uint32_t> _held
     ABSL_GUARDED_BY(_mutex);
-  irs::containers::FlatHashSet<uint64_t> _snapshot ABSL_GUARDED_BY(_mutex);
+  irs::FileKinds _snapshot ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<uint64_t, ParkedFiles> _parked
     ABSL_GUARDED_BY(_mutex);
 };
 
-void RemoveParked(std::vector<ParkedFiles> parked);
+void RemoveParked(std::span<const ParkedFiles> parked);
 
 }  // namespace sdb::catalog

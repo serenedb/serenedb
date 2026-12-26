@@ -20,6 +20,7 @@
 
 #include "catalog/database_directory.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
@@ -38,9 +39,12 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iterator>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -54,8 +58,13 @@ namespace {
 using Removal = absl::AnyInvocable<bool()>;
 
 struct StorageWork {
+  using Files =
+    irs::containers::FlatHashMap<std::string, std::vector<std::string>>;
+
   std::atomic<uint64_t> open{0};
   std::atomic_bool untidy{false};
+  absl::Mutex mutex;
+  Files failed ABSL_GUARDED_BY(mutex);
 };
 
 StorageWork& Work() {
@@ -150,6 +159,19 @@ void RunRemoval(Removal&& removal) {
     .Detach();
 }
 
+bool TryRemoveFiles(const std::string& store,
+                    std::span<const std::string> files) {
+  auto& fs = StorageFileSystem();
+  SDB_IF_FAILURE("pause_removal_midway") {
+    if (!files.empty()) {
+      fs.RemoveFile(fs.JoinPath(store, *absl::c_min_element(files)));
+    }
+    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
+  }
+  SDB_IF_FAILURE("storage_removal_fails") { return false; }
+  return irs::RemoveIndexFiles(fs, store, files);
+}
+
 }  // namespace
 
 void BeginStorageWork() noexcept {
@@ -168,8 +190,12 @@ void EndStorageWork(bool tidy) noexcept {
 
 bool StorageTidy() noexcept {
   auto& work = Work();
-  return work.open.load(std::memory_order_acquire) == 0 &&
-         !work.untidy.load(std::memory_order_relaxed);
+  if (work.open.load(std::memory_order_acquire) != 0 ||
+      work.untidy.load(std::memory_order_relaxed)) {
+    return false;
+  }
+  absl::MutexLock lock{&work.mutex};
+  return work.failed.empty();
 }
 
 void CreateDirectory(const std::string& path) {
@@ -258,13 +284,39 @@ bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory) {
   return held;
 }
 
-void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files) {
-  RunRemoval([store = std::move(store),
-              remove_files = std::move(remove_files)]() mutable {
-    const bool tidy = remove_files();
+void RemoveStorage(std::string store,
+                   absl::AnyInvocable<std::vector<std::string>()> files) {
+  RunRemoval([store = std::move(store), files = std::move(files)]() mutable {
+    auto names = files();
+    if (!TryRemoveFiles(store, names)) {
+      auto& work = Work();
+      absl::MutexLock lock{&work.mutex};
+      auto& failed = work.failed[store];
+      irs::containers::ReserveMore(failed, names.size());
+      absl::c_move(names, std::back_inserter(failed));
+    }
     ReleaseIfEmpty(LocationOf(store));
-    return tidy;
+    return true;
   });
+}
+
+void RemoveFiles(std::string store, std::vector<std::string> files) {
+  BeginStorageWork();
+  RemoveStorage(std::move(store), [files = std::move(files)]() mutable {
+    return std::move(files);
+  });
+}
+
+void RetryRemovals() {
+  StorageWork::Files failed;
+  {
+    auto& work = Work();
+    absl::MutexLock lock{&work.mutex};
+    failed.swap(work.failed);
+  }
+  for (auto& [store, files] : failed) {
+    RemoveFiles(store, std::move(files));
+  }
 }
 
 void ClaimLocation(const std::string& location) {

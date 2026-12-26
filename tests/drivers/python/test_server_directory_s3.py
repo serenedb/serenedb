@@ -118,17 +118,6 @@ def _wal_owner(node: Path) -> tuple[bytes, bytes]:
     return owner[:16], owner[16:]
 
 
-def _wait_parked(conn: psycopg.Connection, point: str) -> None:
-    deadline = time.monotonic() + 30
-    while True:
-        try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
-            return
-        except psycopg.Error:
-            assert time.monotonic() < deadline, f"nothing parked at {point}"
-            time.sleep(0.05)
-
-
 @pytest.mark.faults
 def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         tmp_path: Path) -> None:
@@ -270,28 +259,112 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute("VACUUM (FLUSH_ALL)")
+                kept = _segments(fake, prefix)
                 conn.execute("CREATE TABLE dropped (a INT)")
                 conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
-                conn.execute("SET sdb_faults = 'storage_removal_fails'")
-                conn.execute("SET sdb_faults = 'pause_failed_removal'")
+                fake.delete_error = "AccessDenied"
                 conn.execute("DROP TABLE dropped")
-                _wait_parked(conn, "pause_failed_removal")
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()
+            fake.delete_error = None
         assert code != 0, first.output()
         assert "the stop did not hand the server over" in first.output()
         _, first_wal = _wal_owner(tmp_path / "a")
         assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
 
+        assert kept < _segments(fake, prefix)
+
         again = _Server(url, tmp_path / "a", env, "--require_existing")
         try:
             assert again.wait_ready(), again.output()
             assert _count(again) == 1
+            _wait_segments(fake, prefix, kept)
         finally:
             assert again.stop() == 0, again.output()
+
+
+def test_files_a_stop_could_not_remove_go_at_the_next_start(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"refused-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute("VACUUM (FLUSH_ALL)")
+                kept = _segments(fake, prefix)
+                conn.execute("CREATE TABLE dropped (a INT)")
+                conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
+                conn.execute("VACUUM (FLUSH_ALL)")
+                conn.execute("CHECKPOINT")
+                fake.delete_error = "AccessDenied"
+                conn.execute("DROP TABLE dropped")
+                conn.execute("CHECKPOINT")
+        finally:
+            code = first.stop()
+            fake.delete_error = None
+        assert code == 0, first.output()
+        assert kept < _segments(fake, prefix)
+
+        again = _Server(url, tmp_path / "a", env)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _count(again) == 1
+            _wait_segments(fake, prefix, kept)
+        finally:
+            assert again.stop() == 0, again.output()
+
+
+@pytest.mark.faults
+def test_a_handover_that_died_removing_files_leaves_none_behind(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"interrupted-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        died = _Server(url, tmp_path / "a", env)
+        try:
+            assert died.wait_ready(), died.output()
+            with died.connect() as conn:
+                _store_two_segments(conn)
+                stored = _segments(fake, prefix)
+                _fail_snapshots(conn)
+                conn.execute("VACUUM (COMPACT_TABLE) t")
+                compacted = _segments(fake, prefix) - stored
+                assert compacted
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+            fake.stall("DELETE_BATCH", f"{prefix}/segments/")
+            died.proc.terminate()
+            assert fake.stalled.wait(30), died.output()
+        finally:
+            died.kill()
+            fake.release.set()
+        assert _segments(fake, prefix) == stored | compacted
+        _, wal = _wal_owner(tmp_path / "a")
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == wal
+
+        again = _Server(url, tmp_path / "a", env, "--require_existing")
+        try:
+            assert again.wait_ready(), again.output()
+            assert _rows(again) == (2000, 1999000)
+            _wait_segments(fake, prefix, compacted)
+            with again.connect() as conn:
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            assert again.stop() == 0, again.output()
+        assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
+        assert _segments(fake, prefix) == compacted
 
 
 def test_a_lost_wal_directory_is_abandoned_by_name(tmp_path: Path) -> None:
@@ -344,6 +417,13 @@ def _segments(fake: FakeS3, prefix: str) -> set[str]:
             if not key.endswith("/")}
 
 
+def _wait_segments(fake: FakeS3, prefix: str, expected: set[str]) -> None:
+    deadline = time.monotonic() + 30
+    while _segments(fake, prefix) != expected:
+        assert time.monotonic() < deadline, _segments(fake, prefix)
+        time.sleep(0.05)
+
+
 def _insert(conn: psycopg.Connection, first: int) -> None:
     conn.execute("INSERT INTO t SELECT i FROM "
                  f"range({first}, {first + 1000}) r(i)")
@@ -357,6 +437,24 @@ def _store_two_segments(conn: psycopg.Connection) -> None:
     _insert(conn, 1000)
     conn.execute("CHECKPOINT")
     conn.execute("SET sdb_faults = 'pause_checkpoint'")
+
+
+def _fail_snapshots(conn: psycopg.Connection) -> None:
+    conn.execute("SET sdb_faults = '-pause_checkpoint'")
+    conn.execute("SET sdb_faults = 'fail_log_snapshot_write'")
+
+
+def _wait_only_used(conn: psycopg.Connection, fake: FakeS3,
+                    prefix: str) -> set[str]:
+    deadline = time.monotonic() + 30
+    while True:
+        used = conn.execute("SELECT coalesce(sum(value), 0) FROM sdb_metrics "
+                            "WHERE metric = 'num_files'").fetchone()[0]
+        stored = _segments(fake, prefix)
+        if len(stored) == used:
+            return stored
+        assert time.monotonic() < deadline, (used, stored)
+        time.sleep(0.05)
 
 
 def _lose_after(fake: FakeS3, prefix: str, node: Path, env: dict[str, str],
@@ -644,6 +742,47 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
             assert again.stop() == 0, again.output()
         assert read_back > 0
         assert fetched < stored / 2, (fetched, stored)
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("replace, keeps", [
+    pytest.param("VACUUM (COMPACT_TABLE) t", False, id="compact"),
+    pytest.param("CREATE INDEX t_a ON t USING inverted (a)", True, id="index"),
+    pytest.param("DROP TABLE t", False, id="drop"),
+])
+def test_a_clean_restart_knows_the_replaced_files_without_listing(
+        tmp_path: Path, replace: str, keeps: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"known-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                _store_two_segments(conn)
+                stored = _segments(fake, prefix)
+                _fail_snapshots(conn)
+                conn.execute(replace)
+        finally:
+            assert first.stop() == 0, first.output()
+        assert stored <= _segments(fake, prefix)
+
+        fake.trace = []
+        again = _Server(url, tmp_path / "a", env)
+        try:
+            assert again.wait_ready(), again.output()
+            trace, fake.trace = fake.trace, None
+            assert not [entry for entry in trace if entry["method"] == "LIST"
+                        and "/segments" in entry["key"]], trace
+            with again.connect() as conn:
+                conn.execute("CHECKPOINT")
+                used = _wait_only_used(conn, fake, prefix)
+            assert not stored <= used
+            assert bool(stored & used) == keeps, (stored, used)
+        finally:
+            assert again.stop() == 0, again.output()
 
 
 def test_a_clean_restart_asks_for_no_directory_and_for_each_file_once(

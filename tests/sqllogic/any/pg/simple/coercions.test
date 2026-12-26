@@ -231,11 +231,11 @@ statement ok
 CREATE FUNCTION coerce_to_integer2(x INTEGER) RETURNS INTEGER AS $$ SELECT x $$ LANGUAGE sql
 
 
-statement error (function coerce_to_integer2\(oid\) does not exist|Macro coerce_to_integer2\(\) does not support the supplied arguments)
+statement error (function coerce_to_integer2\(oid\) does not exist|Function coerce_to_integer2\(\) does not support the supplied arguments)
 SELECT coerce_to_integer2(1::oid);
 
 
-statement error (function coerce_to_integer2\(regclass\) does not exist|Macro coerce_to_integer2\(\) does not support the supplied arguments)
+statement error (function coerce_to_integer2\(regclass\) does not exist|Function coerce_to_integer2\(\) does not support the supplied arguments)
 SELECT coerce_to_integer2(1259::regclass);
 
 
@@ -248,15 +248,15 @@ statement ok
 CREATE FUNCTION coerce_to_xid(x XID) RETURNS XID AS $$ SELECT x $$ LANGUAGE sql
 
 
-statement error (function coerce_to_xid\(integer\) does not exist|Macro coerce_to_xid\(\) does not support the supplied arguments)
+statement error (function coerce_to_xid\(integer\) does not exist|Function coerce_to_xid\(\) does not support the supplied arguments)
 SELECT coerce_to_xid(1::integer);
 
 
-statement error (function coerce_to_xid\(bigint\) does not exist|Macro coerce_to_xid\(\) does not support the supplied arguments)
+statement error (function coerce_to_xid\(bigint\) does not exist|Function coerce_to_xid\(\) does not support the supplied arguments)
 SELECT coerce_to_xid(1::bigint);
 
 
-statement error (function coerce_to_xid\(oid\) does not exist|Macro coerce_to_xid\(\) does not support the supplied arguments)
+statement error (function coerce_to_xid\(oid\) does not exist|Function coerce_to_xid\(\) does not support the supplied arguments)
 SELECT coerce_to_xid(1::oid);
 
 

@@ -101,10 +101,10 @@ text	float8	timestamptz	text
 
 
 query
-SELECT parameter_types FROM pg_prepared_statements WHERE name = 'foc_text';
+SELECT array_to_string(parameter_types, ', ') AS types FROM pg_prepared_statements WHERE name = 'foc_text';
 ----
-parameter_types
-{text,"double precision","timestamp with time zone",text}
+types
+text, double precision, timestamp with time zone, text
 
 
 statement ok

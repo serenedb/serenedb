@@ -11,6 +11,10 @@
 
 #include "iresearch/core_functions/scalar/enum_functions.hpp"
 
+#include <algorithm>
+
+#include "iresearch/common/vector/list_vector.hpp"
+
 namespace duckdb {
 
 static void EnumFirstFunction(DataChunk& input, ExpressionState& state,
@@ -49,34 +53,54 @@ static void EnumRangeFunction(DataChunk& input, ExpressionState& state,
   result.Reference(val, count_t(input.size()));
 }
 
+template<typename FUN>
+static void VisitPositions(const Vector& values, FUN&& fun) {
+  const auto visit = [&]<typename T>(T) {
+    idx_t row = 0;
+    for (const auto entry : values.Values<T>()) {
+      if (entry.IsValid()) {
+        fun(row, idx_t(entry.GetValue()));
+      }
+      row++;
+    }
+  };
+  if (values.GetType().id() != LogicalTypeId::ENUM) {
+    return;
+  }
+  switch (EnumType::GetPhysicalType(values.GetType())) {
+    case PhysicalType::UINT8:
+      return visit(uint8_t());
+    case PhysicalType::UINT16:
+      return visit(uint16_t());
+    default:
+      return visit(uint32_t());
+  }
+}
+
 static void EnumRangeBoundaryFunction(DataChunk& input, ExpressionState& state,
                                       Vector& result) {
-  auto types = input.GetTypes();
-  D_ASSERT(types.size() == 2);
-  idx_t start, end;
-  auto first_param = input.GetValue(0, 0);
-  auto second_param = input.GetValue(1, 0);
-
+  D_ASSERT(input.ColumnCount() == 2);
+  const auto& first = input.data[0];
+  const auto& last = input.data[1];
   // the binder guarantees that at least one of the parameters is an ENUM
-  auto& enum_type = types[0].id() == LogicalTypeId::ENUM ? types[0] : types[1];
-  auto& enum_vector = EnumType::GetValuesInsertOrder(enum_type);
+  const auto& enum_type = first.GetType().id() == LogicalTypeId::ENUM
+                            ? first.GetType()
+                            : last.GetType();
+  const auto size = EnumType::GetSize(enum_type);
 
-  if (first_param.IsNull()) {
-    start = 0;
-  } else {
-    start = first_param.GetValue<uint32_t>();
-  }
-  if (second_param.IsNull()) {
-    end = EnumType::GetSize(enum_type);
-  } else {
-    end = second_param.GetValue<uint32_t>() + 1;
-  }
-  std::vector<Value> enum_values;
-  for (idx_t i = start; i < end; i++) {
-    enum_values.emplace_back(enum_vector.GetValue(i));
-  }
-  auto val = Value::LIST(LogicalType::VARCHAR, enum_values);
-  result.Reference(val, count_t(input.size()));
+  ListVector::GetChildMutable(result).Reference(
+    EnumType::GetValuesInsertOrder(enum_type));
+  ListVector::SetListSize(result, size);
+  FlatVector::SetSize(result, input.size());
+  auto ranges = FlatVector::GetDataMutable<list_entry_t>(result);
+  std::fill_n(ranges, input.size(), list_entry_t{0, size});
+  VisitPositions(first, [&](idx_t row, idx_t position) {
+    ranges[row] = {position, size - position};
+  });
+  VisitPositions(last, [&](idx_t row, idx_t position) {
+    auto& range = ranges[row];
+    range.length = position < range.offset ? 0 : position + 1 - range.offset;
+  });
 }
 
 static void EnumCodeFunction(DataChunk& input, ExpressionState& state,
@@ -181,12 +205,16 @@ ScalarFunction EnumCodeFun::GetFunction() {
   return fun;
 }
 
-ScalarFunction EnumRangeFun::GetFunction() {
+ScalarFunctionSet EnumRangeFun::GetFunctions() {
   auto fun = ScalarFunction({}, LogicalType::LIST(LogicalType::VARCHAR),
                             EnumRangeFunction, BindEnumFunction);
   fun.GetSignature().AddParameter("enum", LogicalType::ANY);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return fun;
+
+  ScalarFunctionSet set("enum_range");
+  set.AddFunction(std::move(fun));
+  set.AddFunction(EnumRangeBoundaryFun::GetFunction());
+  return set;
 }
 
 ScalarFunction EnumRangeBoundaryFun::GetFunction() {

@@ -102,6 +102,22 @@ SELECT switch(map([true],[10]));
 ----
 10
 
+# NULL is a default, a key and a value like any other
+query
+SELECT switch(1, MAP {1: 'one'}, NULL), switch(2, MAP {1: 'one'}, NULL), switch(MAP {true: 'a'}, NULL);
+----
+one	NULL	a
+
+query
+SELECT switch(NULL::INTEGER, MAP {1: 'one'}, 'other'), switch(NULL, MAP {1: 'one'}, 'other'), switch(NULL::INTEGER, MAP {1: 'one'});
+----
+other	other	NULL
+
+query
+SELECT switch(1, MAP {1: NULL, 2: 'two'}, 'other'), switch(1, MAP {1: NULL::VARCHAR, 2: 'two'}, 'other');
+----
+NULL	NULL
+
 # a MAP-typed key is only well-typed when the cases map's key type matches it, and building such a
 # cases map needs map() calls as keys, which SWITCH does not accept - so the shape above is the only
 # reachable one. Guard that the key type is still checked rather than silently ignored.

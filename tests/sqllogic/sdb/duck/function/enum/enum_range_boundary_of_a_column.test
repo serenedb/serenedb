@@ -1,0 +1,72 @@
+# Every row has the range between its own values. DuckDB returns the first row's range in every row.
+statement ok
+CREATE TYPE erb_level AS ENUM ('low', 'medium', 'high');
+
+
+statement ok
+CREATE TABLE erb_t (id INTEGER, status erb_level);
+
+
+statement ok
+INSERT INTO erb_t VALUES (1, 'high'), (2, 'low'), (3, 'medium'), (4, NULL);
+
+
+query
+SELECT id, enum_range_boundary(status, NULL) AS from_it, enum_range_boundary(NULL, status) AS up_to_it,
+       enum_range_boundary('medium'::erb_level, status) AS from_medium, enum_range_boundary(status, status) AS itself
+FROM erb_t
+ORDER BY id;
+----
+id	from_it	up_to_it	from_medium	itself
+1	{high}	{low,medium,high}	{medium,high}	{high}
+2	{low,medium,high}	{low}	{}	{low}
+3	{medium,high}	{low,medium}	{medium}	{medium}
+4	{low,medium,high}	{low,medium,high}	{medium,high}	{low,medium,high}
+
+
+query
+SELECT r, count(*) AS rows
+FROM (SELECT enum_range_boundary(status, NULL) AS r FROM erb_t CROSS JOIN range(3000)) t
+GROUP BY r
+ORDER BY len(r);
+----
+r	rows
+{high}	3000
+{medium,high}	3000
+{low,medium,high}	6000
+
+
+query
+SELECT enum_range_boundary('high'::erb_level, 'low'::erb_level) AS none, switch(1, NULL::MAP(INTEGER, VARCHAR), 'other') AS no_map;
+----
+none	no_map
+{}	NULL
+
+
+# An enum with more than 256 values takes two bytes a value.
+statement ok
+CREATE TYPE erb_wide AS ENUM (SELECT 'v' || i FROM range(300) t(i) ORDER BY i);
+
+
+query
+SELECT i, len(enum_range_boundary(('v' || i)::erb_wide, NULL)) AS rest, enum_range_boundary(('v' || i)::erb_wide, 'v299'::erb_wide)[1] AS first
+FROM (VALUES (0), (255), (256), (299)) t(i)
+ORDER BY i;
+----
+i	rest	first
+0	300	v0
+255	45	v255
+256	44	v256
+299	1	v299
+
+
+statement ok
+DROP TABLE erb_t;
+
+
+statement ok
+DROP TYPE erb_level;
+
+
+statement ok
+DROP TYPE erb_wide;

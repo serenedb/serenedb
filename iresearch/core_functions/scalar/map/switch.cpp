@@ -55,6 +55,14 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(
   constexpr idx_t map_index = MAP_INDEX;
   D_ASSERT(map_index < arguments.size());
   auto& cases = arguments[map_index];
+  if (cases->HasParameter()) {
+    throw ParameterNotResolvedException();
+  }
+  if (cases->IsFoldable() &&
+      ExpressionExecutor::EvaluateScalar(context, *cases).IsNull()) {
+    return std::make_unique<SwitchFunctionBindData>(
+      input.GetBoundFunction().GetReturnType(), DConstants::INVALID_INDEX);
+  }
   if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     throw BinderException("SWITCH expected a constant map for the cases");
   }
@@ -68,7 +76,7 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(
 }
 
 void ExtractConstantExprFromList(
-  std::unique_ptr<Expression>& expr,
+  ClientContext& context, std::unique_ptr<Expression>& expr,
   std::vector<std::unique_ptr<Expression>>& result) {
   if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     throw BinderException("Expected a function for the cases");
@@ -81,6 +89,10 @@ void ExtractConstantExprFromList(
     throw BinderException("No values provided for SWITCH expression");
   }
   for (auto& list_child : list_function.GetChildrenMutable()) {
+    if (BoundCastExpression::IsCast(*list_child) && list_child->IsFoldable()) {
+      list_child = std::make_unique<BoundConstantExpression>(
+        ExpressionExecutor::EvaluateScalar(context, *list_child));
+    }
     if (list_child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       throw NotImplementedException(
         "Only constant expressions are supported for keys inside SWITCH");
@@ -95,6 +107,10 @@ std::unique_ptr<Expression> SwitchBindExpression(
   auto result =
     std::make_unique<BoundCaseExpression>(function_data.return_type);
   idx_t map_index = function_data.map_index;
+  if (map_index == DConstants::INVALID_INDEX) {
+    return std::make_unique<BoundConstantExpression>(
+      Value(function_data.return_type));
+  }
   std::unique_ptr<Expression> base_expr = nullptr;
   std::unique_ptr<Expression> default_expr = nullptr;
 
@@ -126,9 +142,9 @@ std::unique_ptr<Expression> SwitchBindExpression(
 
   std::vector<std::unique_ptr<Expression>> keys_unpacked;
   std::vector<std::unique_ptr<Expression>> values_unpacked;
-  ExtractConstantExprFromList(cases_func.GetChildrenMutable()[0],
+  ExtractConstantExprFromList(input.context, cases_func.GetChildrenMutable()[0],
                               keys_unpacked);
-  ExtractConstantExprFromList(cases_func.GetChildrenMutable()[1],
+  ExtractConstantExprFromList(input.context, cases_func.GetChildrenMutable()[1],
                               values_unpacked);
 
   result->CaseChecksMutable().reserve(keys_unpacked.size());
@@ -199,6 +215,7 @@ ScalarFunctionSet SwitchFun::GetFunctions() {
     for (const auto& param : variation.first) {
       switch_expression.GetSignature().AddParameter(param.first, param.second);
     }
+    switch_expression.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
     switch_expression.SetBindExpressionCallback(SwitchBindExpression);
     func_set.AddFunction(std::move(switch_expression));
   }

@@ -531,15 +531,27 @@ db error: ERROR: SWITCH expected a constant map for the cases
 
 # DOCS_TEST_END
 
-statement error
-SELECT switch(status, MAP {'shipped': 1, 'pending': 2.5})
-FROM orders;
+query
+SELECT id, switch(status, MAP {'shipped': 1, 'pending': 2.5}) AS number
+FROM orders
+ORDER BY id;
 ----
-db error: ERROR: Only constant expressions are supported for keys inside SWITCH
+id	number
+1	1.0
+2	2.5
+3	NULL
+4	NULL
+
+
+query
+SELECT switch(DATE '2024-03-05', MAP {DATE '2024-03-05': 'Tuesday'}) AS day, switch(1, MAP {1: NULL::TEXT}, 'other') AS null_result;
+----
+day	null_result
+Tuesday	NULL
 
 
 statement error
-SELECT switch(DATE '2024-03-05', MAP {DATE '2024-03-05': 'Tuesday'});
+SELECT switch(2, MAP {1 + 1: 'two'});
 ----
 db error: ERROR: Only constant expressions are supported for keys inside SWITCH
 

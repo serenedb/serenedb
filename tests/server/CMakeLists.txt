@@ -75,6 +75,18 @@ add_library(
     catalog/test_source.cpp
     catalog/transaction_test.cpp
     catalog/version_test.cpp
+    database/logging/logging_test.cpp
+    function/table/table_bind_replace_test.cpp
+    function/table/table_in_out_test.cpp
+    function/table/table_scan_test.cpp
+    optimizer/aggregate_rewrite_test.cpp
+    optimizer/column_binding_rewrite_test.cpp
+    optimizer/join_order_conflict_test.cpp
+    optimizer/optimizer_plan_test.cpp
+    optimizer/relation_statistics_test.cpp
+    optimizer/union_alls_test.cpp
+    planner/filter/table_filter_test.cpp
+    session/query_statement_test.cpp
     connector/ai_functions_test.cpp
     connector/col_filter_share_test.cpp
     connector/copy_in_batches_test.cpp

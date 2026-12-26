@@ -292,6 +292,10 @@ add_library(
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
+    types/uuid_test.cpp
+    utils/containers/insertion_order_preserving_map_test.cpp
+    utils/serializer/binary_serialization_test.cpp
+    utils/system/process_util_test.cpp
     utils/bit_utils_tests.cpp
     utils/bitpack_test.cpp
     utils/bitset_tests.cpp

@@ -688,7 +688,7 @@ std::string EsMappings(const catalog::LocalRelation& relation, bool internal) {
     sb.AppendRaw('"');
     const auto field = EsColumnMapping(column, es_type);
     for (const auto& [parameter, value] : field.parameters) {
-      if (value != kEsNoIgnoreAbove) {
+      if (parameter != "ignore_above" || value != kEsNoIgnoreAbove) {
         AppendEsParameter(sb, parameter, value);
       }
     }

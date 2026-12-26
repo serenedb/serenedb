@@ -8950,6 +8950,7 @@ def _rows(name, columns):
 
 @pytest.mark.parametrize("field, shown, stored", [
     ({"type": "long", "null_value": "7"}, 7, 7), ({"type": "integer", "null_value": 7.0}, 7, 7),
+    ({"type": "integer", "null_value": 2147483647}, 2147483647, 2147483647),
     ({"type": "double", "null_value": 2}, 2.0, 2.0), ({"type": "float", "null_value": 1.5}, 1.5, 1.5),
     ({"type": "boolean", "null_value": "false"}, False, False), ({"type": "keyword", "null_value": 5}, "5", "5"),
     ({"type": "date", "null_value": 5}, "5", datetime.datetime(1970, 1, 1, microsecond=5000)),

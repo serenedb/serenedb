@@ -35,6 +35,7 @@
 
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::codecs::numeric {
@@ -118,7 +119,8 @@ struct BlockMeasure {
 };
 
 template<bool kSigned, typename V>
-BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
+IRS_FORCE_INLINE BlockMeasure<V> MeasureValues(const V* values,
+                                               size_t count) noexcept {
   if (values[0] == values[count - 1] &&
       std::memcmp(values, values + 1, (count - 1) * sizeof(V)) == 0) {
     return {.bounds = {values[0], values[0]}};
@@ -135,6 +137,18 @@ BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
   }
   return {.bounds = {static_cast<V>(lo), static_cast<V>(hi)},
           .changes = static_cast<uint32_t>(changes)};
+}
+
+template<bool kSigned, typename V>
+IRS_TARGET_AVX512 BlockMeasure<V> MeasureValuesAvx512(const V* values,
+                                                      size_t count) noexcept {
+  return MeasureValues<kSigned>(values, count);
+}
+
+template<bool kSigned, typename V>
+BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
+  return HasAvx512() ? MeasureValuesAvx512<kSigned>(values, count)
+                     : MeasureValues<kSigned>(values, count);
 }
 
 template<typename V>

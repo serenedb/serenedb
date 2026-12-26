@@ -905,15 +905,11 @@ void FlushContainer(RoaringCompressState& state) {
   }
   Finalize(container);
   state.total_count += container.appended_count;
-  const bool has_nulls = container.null_count != 0;
-  const bool has_non_nulls = container.null_count != container.appended_count;
-  SDB_ASSERT(!container.uncompressed || (has_nulls && has_non_nulls));
-  if (has_nulls) {
-    state.stats_writer.SetHasNull();
-  }
-  if (has_non_nulls) {
-    state.stats_writer.SetHasValid();
-  }
+  SDB_ASSERT(!container.uncompressed ||
+             (container.null_count != 0 &&
+              container.null_count != container.appended_count));
+  state.stats_writer.AddNulls(container.null_count);
+  state.stats_writer.AddValid(container.appended_count - container.null_count);
   state.segment.count += container.appended_count;
   Reset(container);
 }
@@ -1739,7 +1735,7 @@ void EncodeChunks(const Codec& codec, ColumnDataCheckpointData& checkpoint_data,
           if (unified.validity.RowIsValid(idx)) {
             state.bool_stats_writer.Update(values[idx]);
           } else {
-            state.bool_stats_writer.SetHasNull();
+            state.bool_stats_writer.AddNulls();
           }
         }
       });

@@ -62,7 +62,6 @@ BaseStatistics StringStats::CreateEmpty(LogicalType type) {
   string_data.has_unicode = false;
   string_data.min_type = StringStatsType::EMPTY_STATS;
   string_data.max_type = StringStatsType::EMPTY_STATS;
-  result.SetSum(0);
   return result;
 }
 
@@ -631,9 +630,7 @@ void StringStats::Merge(BaseStatistics& stats,
   other_data.has_min_string_length = true;
   other_data.min_string_length = stats_writer.min_string_length;
   Merge(stats, other_data);
-  if (stats.has_sum) {
-    stats.sum += Hugeint::Convert(stats_writer.total_string_length);
-  }
+  stats.AddSum(Hugeint::Convert(stats_writer.total_string_length));
 }
 
 FilterPropagateResult StringStats::CheckZonemap(

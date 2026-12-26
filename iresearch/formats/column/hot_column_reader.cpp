@@ -70,7 +70,7 @@ void Collect(Writer& writer, const ChunkView& chunk) {
     if (entry.IsValid()) {
       writer.Update(entry.GetValue());
     } else {
-      writer.SetHasNull();
+      writer.AddNulls();
     }
   }
 }
@@ -111,10 +111,10 @@ struct IntervalStatsWriter {
   duckdb::BaseStatistics& stats;
 
   void Update(duckdb::interval_t value) {
-    stats.SetHasNoNull();
+    stats.AddCounts(0, 1);
     stats.UpdateNumericStats<duckdb::interval_t>(value);
   }
-  void SetHasNull() { stats.SetHasNull(); }
+  void AddNulls() { stats.AddCounts(1, 0); }
 };
 
 }  // namespace
@@ -197,7 +197,10 @@ duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
                                           const WriteChunk& chunk) {
   const auto collect = [&] {
     auto stats = ChunkStatistics(type, chunk.data, chunk.count);
-    CountNullsAndSum({{&chunk, 1}, chunk.count}, 0, chunk.count, stats);
+    if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS &&
+        duckdb::BaseStatistics::CanHaveSum(type)) {
+      stats.SetSum(duckdb::NumericStats::SumOf(chunk.data, chunk.count));
+    }
     return stats;
   };
   if (chunk.count != STANDARD_VECTOR_SIZE) {

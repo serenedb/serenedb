@@ -68,8 +68,7 @@ struct NumericStats {
   static void SetMin(BaseStatistics& stats, const Value& val);
   //! Sets the max value of the statistics
   static void SetMax(BaseStatistics& stats, const Value& val);
-  static std::optional<hugeint_t> SumOf(const Vector& rows, idx_t from,
-                                        idx_t to);
+  static std::optional<hugeint_t> SumOf(const Vector& rows, idx_t count);
 
   template<typename T>
   static void SetMax(BaseStatistics& stats, T val) {

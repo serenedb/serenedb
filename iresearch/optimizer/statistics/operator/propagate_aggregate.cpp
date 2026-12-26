@@ -246,7 +246,7 @@ StatsValue TryGetValueFromStats(const PartitionStatistics& stats,
 }
 
 bool HasAnswer(const BaseStatistics& stats, const AggregatedColumnInfo& info) {
-  if (!stats.NullCount().IsValid()) {
+  if (!stats.ValidCount().IsValid()) {
     return false;
   }
   if (info.sum_of == SumOf::NOTHING) {
@@ -275,7 +275,7 @@ std::optional<Value> TryGetCountOrSum(
     if (!stats || !HasAnswer(*stats, info)) {
       return std::nullopt;
     }
-    count += partition.count - stats->NullCount().GetIndex();
+    count += stats->ValidCount().GetIndex();
     if (info.sum_of != SumOf::NOTHING &&
         !Hugeint::TryAddInPlace(sum, *stats->Sum())) {
       return std::nullopt;

@@ -14,51 +14,50 @@
 #include <absl/base/internal/endian.h>
 
 #include <limits>
+#include <optional>
 #include <type_traits>
 
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/common/types/validity_range.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/storage/statistics/numeric_sum.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 struct BaseStatsWriter {
-  void SetHasNull() { has_null = true; }
-  void SetHasValid() { has_valid = true; }
+  void AddNulls(idx_t count = 1) { null_count += count; }
+  void AddValid(idx_t count = 1) { valid_count += count; }
 
-  bool HasStats() const { return has_null || has_valid; }
+  bool HasStats() const { return null_count != 0 || valid_count != 0; }
 
-  bool AnyValid() const { return has_valid; }
+  bool AnyValid() const { return valid_count != 0; }
 
   void ClearBase() {
-    has_null = false;
-    has_valid = false;
+    null_count = 0;
+    valid_count = 0;
   }
 
   void MergeBase(BaseStatistics& other) const {
-    if (has_null) {
-      other.SetHasNullFast();
-    }
-    if (has_valid) {
-      other.SetHasNoNullFast();
-    }
+    other.AddCounts(null_count, valid_count);
   }
 
  private:
-  bool has_null = false;
-  bool has_valid = false;
+  idx_t null_count = 0;
+  idx_t valid_count = 0;
 };
 
 template<typename T>
 struct StatsWriter : public BaseStatsWriter {
-  explicit StatsWriter() { Clear(); }
+  explicit StatsWriter(bool sums = false) : sums(sums) { Clear(); }
 
   inline void Clear() {
     ClearBase();
+    sum = sums ? std::optional<hugeint_t>(0) : std::nullopt;
     if constexpr (std::is_floating_point_v<T>) {
       min = std::numeric_limits<T>::quiet_NaN();
     } else {
@@ -68,8 +67,23 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
   void Update(T new_value) {
-    SetHasValid();
+    AddValid();
     UpdateMinMax(new_value);
+  }
+
+  void AddRows(const T* values, const ValidityMask& validity, idx_t from,
+               idx_t to) {
+    const auto valid = CountValid(validity, from, to);
+    AddValid(valid);
+    AddNulls(to - from - valid);
+    if constexpr (SUMMABLE<T>) {
+      if (sum) {
+        const auto part = SumOfValues(values, validity, from, to);
+        if (!part || !Hugeint::TryAddInPlace(*sum, *part)) {
+          sum.reset();
+        }
+      }
+    }
   }
 
   void UpdateMinMax(T new_value) {
@@ -77,6 +91,7 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
   void Merge(BaseStatistics& target) const {
+    target.AddSum(sum);
     MergeBase(target);
     if (AnyValid()) {
       target.UpdateNumericStats<T>(min);
@@ -85,6 +100,8 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
  private:
+  bool sums;
+  std::optional<hugeint_t> sum;
   T min;
   T max;
 };
@@ -147,7 +164,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   }
 
   inline void Update(const string_t& value) {
-    SetHasValid();
+    AddValid();
     if (is_geometry) {
       geometry_stats.Update(value);
       return;
@@ -207,17 +224,17 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       Update(value);
       return;
     }
-    SetHasValid();
+    AddValid();
     total_string_length += value.GetSize();
   }
 
   void Merge(BaseStatistics& other) const {
-    MergeBase(other);
     if (is_geometry) {
       GeometryStats::GetDataUnsafe(other).Merge(geometry_stats);
     } else {
       StringStats::Merge(other, *this);
     }
+    MergeBase(other);
   }
 
  private:

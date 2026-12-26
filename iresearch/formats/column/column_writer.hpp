@@ -56,9 +56,6 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes);
 
-void CountNullsAndSum(const WriteRows& rows, uint64_t begin, uint64_t end,
-                      duckdb::BaseStatistics& stats);
-
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;
@@ -236,7 +233,7 @@ class ColumnWriter final {
 
   bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
                 duckdb::CompressionType method, codecs::ColumnTuning& tuning,
-                std::vector<ColumnBlockMeta>& sink);
+                std::vector<ColumnBlockMeta>& sink, bool sums = false);
 
   bool Enabled(duckdb::CompressionType method,
                const duckdb::LogicalType& type) const noexcept;

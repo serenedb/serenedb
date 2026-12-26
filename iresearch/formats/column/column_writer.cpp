@@ -27,9 +27,7 @@
 #include <iresearch/common/bitpacking.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types.hpp>
-#include <iresearch/common/types/validity_range.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
@@ -232,9 +230,7 @@ void RestartLists(ColumnWriteState& state) noexcept {
 void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
-  if (rows != 0) {
-    m.statistics.SetHasNoNullFast();
-  }
+  m.statistics.AddCounts(0, rows);
   m.tuple_count = rows;
   m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.push_back(std::move(m));
@@ -249,39 +245,6 @@ void DropAllValidMask(WriteChunk& chunk) {
 
 }  // namespace
 
-void CountNullsAndSum(const WriteRows& rows, uint64_t begin, uint64_t end,
-                      duckdb::BaseStatistics& stats) {
-  const bool sums =
-    duckdb::BaseStatistics::CanHaveSum(stats.GetType()) && !stats.Sum();
-  if (!sums && stats.NullCount().IsValid()) {
-    return;
-  }
-  duckdb::idx_t nulls = 0;
-  std::optional<duckdb::hugeint_t> sum = 0;
-  uint64_t row = 0;
-  for (const auto& [values, count] : rows.chunks) {
-    const auto from = std::max(begin, row);
-    const auto to = std::min(end, row + count);
-    if (from < to) {
-      nulls += to - from -
-               duckdb::CountValid(duckdb::FlatVector::Validity(values),
-                                  from - row, to - row);
-      if (sums && sum) {
-        const auto part =
-          duckdb::NumericStats::SumOf(values, from - row, to - row);
-        if (!part || !duckdb::Hugeint::TryAddInPlace(*sum, *part)) {
-          sum.reset();
-        }
-      }
-    }
-    row += count;
-  }
-  stats.SetNullCount(nulls);
-  if (sums) {
-    stats.SetSum(sum);
-  }
-}
-
 WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();
 }
@@ -290,7 +253,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                             const WriteRows& rows,
                             duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
-                            std::vector<ColumnBlockMeta>& sink) {
+                            std::vector<ColumnBlockMeta>& sink, bool sums) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
                                 [](uint64_t sum, const WriteChunk& chunk) {
                                   return sum + chunk.data.size();
@@ -325,6 +288,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
+    .sums = sums,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;
@@ -558,7 +522,8 @@ void ColumnWriter::SealColumn(
   }
 
   const bool nulls_covered_by_data =
-    Compress(type, rows, _method, state.tuning, meta.data);
+    Compress(type, rows, _method, state.tuning, meta.data,
+             duckdb::BaseStatistics::CanHaveSum(type));
   if (skip_validity) {
     return;
   }
@@ -1140,14 +1105,7 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {
-  const auto sealed = _meta.data.size();
   SealColumn(_type, rows, _options.skip_validity, _meta, _state, _ingest);
-  uint64_t begin = 0;
-  for (auto& block : std::span{_meta.data}.subspan(sealed)) {
-    const auto end = begin + block.tuple_count;
-    CountNullsAndSum(rows, begin, end, block.statistics);
-    begin = end;
-  }
   _row_start += rows.count;
 }
 

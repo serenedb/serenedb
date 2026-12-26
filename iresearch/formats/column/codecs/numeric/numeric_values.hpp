@@ -58,7 +58,8 @@ class Values final : public State {
     uint8_t stored = 0;
   };
 
-  explicit Values(ColumnDataCheckpointData& data) : _chunks{data.rows.chunks} {
+  explicit Values(ColumnDataCheckpointData& data)
+    : _chunks{data.rows.chunks}, _stats{data.sums} {
     if (!ReadInPlace()) {
       Gather(data.rows.count);
     }
@@ -327,6 +328,7 @@ class Values final : public State {
       return;
     }
     const auto rows = Raw();
+    const bool in_place = _owned.empty();
     _bounds.resize(rows.Blocks());
     _first = rows[0];
     _step = _size < 2 ? U{0} : static_cast<U>(rows[1] - rows[0]);
@@ -336,6 +338,9 @@ class Values final : public State {
     for (size_t b = 0; b < rows.Blocks(); ++b) {
       const U* values = rows.Block(b);
       const size_t count = rows.BlockSize(b);
+      if (in_place) {
+        _stats.AddRows(reinterpret_cast<const T*>(values), {}, 0, count);
+      }
       const auto [bounds, changes] = MeasureBlock<kSigned>(values, count);
       _bounds[b] = bounds;
       runs += (b == 0 || values[0] != last) + changes;
@@ -363,8 +368,8 @@ class Values final : public State {
 
   void UpdateStatsBounds() {
     if constexpr (std::is_integral_v<T>) {
-      _stats.Update(std::bit_cast<T>(_lo));
-      _stats.Update(std::bit_cast<T>(_hi));
+      _stats.UpdateMinMax(std::bit_cast<T>(_lo));
+      _stats.UpdateMinMax(std::bit_cast<T>(_hi));
     }
   }
 
@@ -431,21 +436,21 @@ class Values final : public State {
       positive_zero |= bits == 0;
     }
     if (lo[0] <= hi[0]) {
-      _stats.Update(lo[0]);
-      _stats.Update(hi[0]);
+      _stats.UpdateMinMax(lo[0]);
+      _stats.UpdateMinMax(hi[0]);
     }
     if (negative_zero) {
-      _stats.Update(std::bit_cast<T>(kSign));
+      _stats.UpdateMinMax(std::bit_cast<T>(kSign));
     }
     if (positive_zero) {
-      _stats.Update(T{0});
+      _stats.UpdateMinMax(T{0});
     }
     if (nan) {
       size_t j = 0;
       while (static_cast<U>(values[j] & static_cast<U>(~kSign)) <= kInfinity) {
         ++j;
       }
-      _stats.Update(std::bit_cast<T>(values[j]));
+      _stats.UpdateMinMax(std::bit_cast<T>(values[j]));
     }
   }
 
@@ -455,6 +460,7 @@ class Values final : public State {
                count != 0);
     const T* data = duckdb::FlatVector::GetData<T>(input);
     const auto& validity = duckdb::FlatVector::Validity(input);
+    _stats.AddRows(data, validity, 0, count);
     if (validity.CheckAllValid(count)) {
       if (!_any_valid) {
         absl::c_fill(_owned, std::bit_cast<U>(data[0]));
@@ -466,7 +472,6 @@ class Values final : public State {
       _last = _owned.back();
       return;
     }
-    _stats.SetHasNull();
     if (!_any_valid) {
       size_t first = 0;
       while (first < count && !validity.RowIsValidUnsafe(first)) {

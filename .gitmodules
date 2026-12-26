@@ -157,3 +157,9 @@
 	shallow = true
 	fetchRecurseSubmodules = false
 	update = none
+[submodule "third_party/ftlc"]
+	path = third_party/ftlc
+	url = https://github.com/serenedb/ftlc.git
+	shallow = true
+	fetchRecurseSubmodules = false
+	update = none

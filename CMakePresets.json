@@ -113,6 +113,24 @@
         "SDB_GTEST": "Off",
         "SDB_ALLOC": "JE"
       }
+    },
+    {
+      "name": "ftlc",
+      "inherits": [
+        "common"
+      ],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "On",
+        "SDB_STATIC": "On",
+        "SDB_DEV": "Off",
+        "SDB_FAULT_INJECTION": "Off",
+        "SDB_GTEST": "Off",
+        "SDB_DEBUG_INFO": "NONE",
+        "SDB_ALLOC": "SYS",
+        "SDB_NO_ASSEMBLY": "On",
+        "SDB_UNITY": "Off"
+      }
     }
   ]
 }

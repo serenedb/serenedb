@@ -1,0 +1,14 @@
+--- a/third_party/s2geometry/src/s2/util/math/exactfloat/bignum.h
++++ b/third_party/s2geometry/src/s2/util/math/exactfloat/bignum.h
+@@ -36,6 +36,11 @@
+ // A digit of a bignum. A contraction of "big digit" (rhymes with the latter).
+ using Bigit = uint64_t;
+
++class Bignum;
++
++template <typename Sink>
++void AbslStringify(Sink& sink, const Bignum& b);
++
+ // A class to support arithmetic on large, arbitrary precision integers.
+ //
+ // Large integers are represented as an array of uint64_t values.

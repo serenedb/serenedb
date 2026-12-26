@@ -95,6 +95,8 @@ class PatternCache {
 
   using Entries = std::list<Entry>;
 
+  std::shared_ptr<const RegexpAcceptor> FindLocked(std::string_view key)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void EvictLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -103,6 +105,9 @@ class PatternCache {
   Entries _entries ABSL_GUARDED_BY(_mutex);
   containers::FlatHashMap<std::string_view, Entries::iterator> _index
     ABSL_GUARDED_BY(_mutex);
+  containers::FlatHashMap<std::string, std::weak_ptr<const RegexpAcceptor>>
+    _used ABSL_GUARDED_BY(_mutex);
+  size_t _sweep_at ABSL_GUARDED_BY(_mutex) = 0;
   std::atomic_size_t _capacity{kDefaultCapacity};
   size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };

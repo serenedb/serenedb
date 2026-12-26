@@ -1196,7 +1196,8 @@ constexpr NamedVariable kSettings[] = {
       "a pattern is compiled once per server rather than once per query. "
       "The least recently used patterns are dropped first; a pattern in use "
       "by a running query stays alive until it finishes. 0, the default, "
-      "keeps nothing: each query compiles its own patterns. Server-global.",
+      "keeps nothing: a pattern is compiled again once no running query uses "
+      "it. Server-global.",
       [] {
         return duckdb::Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
       },

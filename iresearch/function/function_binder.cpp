@@ -146,6 +146,11 @@ bool IsConstant(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
 }
 
+bool IsPlannerOnly(const Expression& expr) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+         downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
+}
+
 bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
   bool folded = true;
   ExpressionIterator::EnumerateChildren(
@@ -158,7 +163,7 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
         return;
       }
       Value value;
-      if (!(foldable || input->IsFoldable()) ||
+      if (IsPlannerOnly(*input) || !(foldable || input->IsFoldable()) ||
           !FoldInputs(context, *input, true) ||
           !ExpressionExecutor::TryEvaluateFoldable(context, *input, value)) {
         folded = false;
@@ -187,7 +192,7 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   const auto copy = keep ? argument.Copy() : nullptr;
   auto& probe = copy ? *copy : argument;
   Value value;
-  return FoldInputs(context, probe, true) &&
+  return FoldInputs(context, probe, true) && !IsPlannerOnly(probe) &&
          ExpressionExecutor::TryEvaluateFoldable(context, probe, value) &&
          value.IsNull();
 }

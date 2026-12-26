@@ -120,13 +120,11 @@ struct RegexpExtractAllStruct {
 struct RegexpMatchesBindData : public RegexpBaseBindData {
   RegexpMatchesBindData(re2::RE2::Options options, std::string constant_string,
                         bool constant_pattern);
-  RegexpMatchesBindData(re2::RE2::Options options, std::string constant_string,
-                        bool constant_pattern, std::string range_min,
-                        std::string range_max, bool range_success);
 
   std::string range_min;
   std::string range_max;
   bool range_success;
+  bool needs_regexp = false;
 
   std::unique_ptr<FunctionData> Copy() const override;
 };

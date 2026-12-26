@@ -233,6 +233,8 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   void SetLazyArguments(bool value) noexcept {
     properties.lazy_arguments = value;
   }
+  bool IsPlannerOnly() const noexcept { return properties.planner_only; }
+  void SetPlannerOnly(bool value) noexcept { properties.planner_only = value; }
   void SetCaptureArgumentAliases(bool value) noexcept {
     properties.capture_argument_aliases = value;
   }

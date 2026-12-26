@@ -24,7 +24,7 @@ import report  # noqa: E402
     ("third_party/croaring/src/roaring.c", ("other", "croaring", "croaring", "")),
     ("third_party/croaring/include/roaring/roaring.h", ("other", "croaring", "croaring", "roaring")),
     ("third_party/re2/third_party/fmt/format.cc", None),
-    ("generated/otel/schema_sql.h", None),
+    ("generated/otel/schema_sql.hpp", None),
 ])
 def test_components_follow_each_projects_layout(path, where):
     assert nightly.locate(path) == where

@@ -28,8 +28,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/source.h"
-#include "catalog/tree.h"
+#include "catalog/source.hpp"
+#include "catalog/tree.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/execute_job_statement.hpp"
@@ -39,7 +39,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "jobs/scheduler.h"
+#include "jobs/scheduler.hpp"
 
 namespace duckdb {
 
@@ -158,9 +158,9 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
     }
     if (const auto unseen = UnseenTables(binder, info.script);
         !unseen.empty()) {
-      notice = absl::StrCat("job \"", info.name.name,
-                            "\" will not see temporary tables of this session: ",
-                            unseen);
+      notice = absl::StrCat(
+        "job \"", info.name.name,
+        "\" will not see temporary tables of this session: ", unseen);
     }
   }
   auto definition = std::make_shared<JobDefinition>();
@@ -173,19 +173,19 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
   definition->integer_division =
     binder.context.GetParserOptions().integer_division;
   const Change change{binder.context, binder.GetRunScope().get()};
-  return BindCreate(binder, kCommand,
-                    {
-                      .object =
-                        {
-                          .header = NewHeader(change, Kind::Job,
-                                              change.NewOid(place.in.temporary),
-                                              place.in.schema,
-                                              std::string{info.name.name}),
-                          .definition = std::move(definition),
-                        },
-                      .notice = std::move(notice),
-                      .on_conflict = info.on_conflict,
-                    });
+  return BindCreate(
+    binder, kCommand,
+    {
+      .object =
+        {
+          .header =
+            NewHeader(change, Kind::Job, change.NewOid(place.in.temporary),
+                      place.in.schema, std::string{info.name.name}),
+          .definition = std::move(definition),
+        },
+      .notice = std::move(notice),
+      .on_conflict = info.on_conflict,
+    });
 }
 
 BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info) {
@@ -206,11 +206,12 @@ BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info) {
 
 BoundStatement Binder::Bind(ExecuteJobStatement& statement) {
   const ObjectName name{statement.job};
-  const auto job = FindTarget(*this, {
-                                       .type = ObjectType::Job,
-                                       .name = name,
-                                       .use = AclMode::Own,
-                                     })
+  const auto job = FindTarget(*this,
+                              {
+                                .type = ObjectType::Job,
+                                .name = name,
+                                .use = AclMode::Own,
+                              })
                      .object->header.oid;
   return BindRun(*this, "EXECUTE_JOB", [job](ClientContext& context) {
     const auto& object = context.View().Find(job);

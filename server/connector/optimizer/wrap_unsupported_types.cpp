@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/optimizer/wrap_unsupported_types.h"
+#include "connector/optimizer/wrap_unsupported_types.hpp"
 
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/bound_statement.hpp>

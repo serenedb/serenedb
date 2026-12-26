@@ -940,6 +940,9 @@ static constexpr idx_t ROWS_PER_REPEAT = 8;
 static constexpr idx_t MAX_RUN_SKIP = 64;
 
 static bool CanMarkRunStarts(const Vector &vector) {
+	if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+		return true;
+	}
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
 		return DictionaryVector::SelVector(vector).IsSet();
 	}
@@ -947,6 +950,9 @@ static bool CanMarkRunStarts(const Vector &vector) {
 }
 
 static void MarkRunStarts(Vector &vector, idx_t count, validity_t starts[]) {
+	if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+		return;
+	}
 	UnifiedVectorFormat format;
 	vector.ToUnifiedFormat(format);
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
@@ -957,8 +963,7 @@ static void MarkRunStarts(Vector &vector, idx_t count, validity_t starts[]) {
 	                         [&]<class T> IRS_FORCE_INLINE { MarkRunStarts<T>(format, count, starts); });
 }
 
-static idx_t SelectRunStarts(DataChunk &groups, validity_t starts[], SelectionVector &run_starts) {
-	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+idx_t MarkRunStarts(DataChunk &groups, validity_t starts[]) {
 	const auto count = groups.size();
 	if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
 		return count;
@@ -978,7 +983,18 @@ static idx_t SelectRunStarts(DataChunk &groups, validity_t starts[], SelectionVe
 			return count;
 		}
 	}
+	return runs;
+}
+
+static idx_t SelectRunStarts(DataChunk &groups, validity_t starts[], SelectionVector &run_starts) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	const auto count = groups.size();
+	const auto runs = MarkRunStarts(groups, starts);
+	if (runs == count) {
+		return count;
+	}
 	const auto out = run_starts.data();
+	const auto words = ValidityMask::EntryCount(count);
 	idx_t run = 0;
 	for (idx_t word = 0; word < words; word++) {
 		for (auto bits = starts[word]; bits != 0; bits &= bits - 1) {

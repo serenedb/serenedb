@@ -26,6 +26,8 @@ class RowBins;
 
 struct FlushMoveState;
 
+idx_t MarkRunStarts(DataChunk &groups, validity_t starts[]);
+
 //! GroupedAggregateHashTable is a linear probing HT that is used for computing
 //! aggregates
 /*!

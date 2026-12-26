@@ -362,7 +362,8 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
       if (column && table_backed && column_not_null(*column)) {
         column_info->nullable = false;
       }
-      if (!connector::TermsAreValues(*column_info)) {
+      if (column_info->tokenizer.analyzer->type() !=
+          irs::Type<irs::KeywordTokenizer>::id()) {
         analyzed_fields.insert(column_info->field_id);
       }
       return column_info;

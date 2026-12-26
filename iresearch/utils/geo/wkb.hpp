@@ -29,11 +29,9 @@ class ShapeContainer;
 
 // Parse a WKB (Well-Known Binary) byte string into a ShapeContainer.
 //
-// Supports 2D Point, LineString, Polygon, MultiPoint, MultiLineString,
+// Supports Point, LineString, Polygon, MultiPoint, MultiLineString,
 // MultiPolygon (OGC SFA types 1-6). Handles both plain WKB and EWKB with
 // an optional SRID prefix; if SRID is present it must equal 4326 (CRS84).
-// Z/M dimensions are not supported (the column-level CRS84 contract
-// established at CREATE INDEX time implies 2D).
 //
 // WKB coordinate order is (longitude, latitude) per OGC SFA.
 bool ParseShapeWKB(std::string_view bytes, ShapeContainer& region);

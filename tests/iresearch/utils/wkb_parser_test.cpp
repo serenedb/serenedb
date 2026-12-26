@@ -206,12 +206,32 @@ TEST(WkbParser, EwkbPoint_RejectsNonCRS84) {
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
-TEST(WkbParser, RejectsZM) {
-  WkbBuilder b;
-  b.PutU8(1).PutU32(1 | 0x80000000);  // PointZ via EWKB flag
-  b.PutXY(0.0, 0.0).PutDouble(0.0);
+TEST(WkbParser, SkipsZAndM) {
+  const auto line = [](uint32_t type, int extra) {
+    WkbBuilder b;
+    b.Header(type).PutU32(2);
+    for (const double at : {6.5, 7.5}) {
+      b.PutXY(at, 50.3);
+      for (int i = 0; i < extra; ++i) {
+        b.PutDouble(100.0);
+      }
+    }
+    return b;
+  };
+  ShapeContainer flat;
+  ASSERT_TRUE(ParseShapeWKB(line(2, 0).View(), flat));
+  for (const auto& [type, extra] :
+       {std::pair{1002u, 1}, std::pair{2002u, 1}, std::pair{3002u, 2},
+        std::pair{0x80000002u, 1}, std::pair{0x40000002u, 1},
+        std::pair{0xC0000002u, 2}}) {
+    SCOPED_TRACE(type);
+    ShapeContainer shape;
+    ASSERT_TRUE(ParseShapeWKB(line(type, extra).View(), shape));
+    EXPECT_TRUE(shape.equals(flat));
+    EXPECT_FALSE(ParseShapeWKB(line(type, extra - 1).View(), shape));
+  }
   ShapeContainer shape;
-  EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
+  EXPECT_FALSE(ParseShapeWKB(line(4002, 2).View(), shape));
 }
 
 TEST(WkbParser, RejectsGeometryCollection) {

@@ -195,10 +195,10 @@ bool ParseImpl(ondemand::value vertex_value, S2LatLng& vertex) {
       return false;
     }
   }
-  double values[2];
+  double values[3];
   size_t i = 0;
   for (auto element : pair) {
-    if (Validation && i == 2) [[unlikely]] {
+    if (Validation && !GeoJson && i == 2) [[unlikely]] {
       return false;
     }
     ondemand::value element_value;
@@ -207,14 +207,15 @@ bool ParseImpl(ondemand::value vertex_value, S2LatLng& vertex) {
         return false;
       }
     }
-    if (Validation && !ReadDouble(element_value, values[i])) [[unlikely]] {
+    auto& value = values[std::min<size_t>(i, 2)];
+    if (Validation && !ReadDouble(element_value, value)) [[unlikely]] {
       return false;
     } else if constexpr (!Validation) {
-      std::ignore = ReadDouble(element_value, values[i]);
+      std::ignore = ReadDouble(element_value, value);
     }
     ++i;
   }
-  if (Validation && i != 2) [[unlikely]] {
+  if (Validation && i < 2) [[unlikely]] {
     return false;
   }
   double lat, lon;

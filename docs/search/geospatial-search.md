@@ -21,7 +21,7 @@ Use the `encode_geojson` dictionary template on a `JSON` column holding GeoJSON.
 
 <SqlLogicTest id="search/geospatial-search/example_001" />
 
-The `encode_geojson` template indexes `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString` and `MultiPolygon` geometries. A row holding a `GeometryCollection`, or a value that is not valid GeoJSON, is stored without an error but gets no geo terms, so the spatial predicates below never find it. GeoJSON coordinates are `[longitude, latitude]`. An `encode_geopoint` template is also available for extracting a point from latitude/longitude fields of a JSON object, and the `encode_geojson` template accepts `coding := 's2point'` to store a compact [S2](http://s2geometry.io/) encoding of each geometry instead of the source value.
+The `encode_geojson` template indexes `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString` and `MultiPolygon` geometries. A row holding a `GeometryCollection`, or a value that is not valid GeoJSON, is stored without an error but gets no geo terms, so the spatial predicates below never find it. GeoJSON coordinates are `[longitude, latitude]`. Geo search is two-dimensional: it ignores an altitude after them, and the Z and M coordinates of a `GEOMETRY`. The outer ring of a GeoJSON polygon runs counterclockwise, and a clockwise ring encloses the rest of the globe. The direction of a `GEOMETRY` ring has no such meaning. An `encode_geopoint` template is also available for extracting a point from latitude/longitude fields of a JSON object, and the `encode_geojson` template accepts `coding := 's2point'` to store a compact [S2](http://s2geometry.io/) encoding of each geometry instead of the source value.
 
 ### Indexing a `GEOMETRY` column
 

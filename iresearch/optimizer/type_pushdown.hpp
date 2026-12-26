@@ -26,7 +26,7 @@ struct GetAnalysis {
 	 * or without expression in the query plan.
 	 */
 	irs::containers::NodeHashMap<ProjectionIndex, const Expression *> col_to_expr;
-	irs::containers::NodeHashSet<ProjectionIndex> every_row;
+	irs::containers::NodeHashSet<ProjectionIndex> only_nested;
 
 	idx_t StorageIndex(ProjectionIndex idx) const;
 };
@@ -126,7 +126,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::u
 				continue;
 			}
 			TableFunctionProjectionExpressionInput input {analysis.get, *expr, column_index};
-			if (analysis.every_row.contains(column_index) &&
+			if (!analysis.only_nested.contains(column_index) &&
 			    analysis.get.function.projection_expression_pushdown(context, input)) {
 				analysis.get.has_pushed_projection = true;
 				analysis.get.returned_types[analysis.StorageIndex(column_index)] = expr->GetReturnType();

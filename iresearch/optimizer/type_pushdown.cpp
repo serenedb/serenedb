@@ -186,7 +186,9 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &e
 	}
 	const auto [it, inserted] = binding->analysis.col_to_expr.emplace(binding->column_index, &expr);
 	if (top_level_casts.contains(&expr)) {
-		binding->analysis.every_row.insert(binding->column_index);
+		binding->analysis.only_nested.erase(binding->column_index);
+	} else if (inserted) {
+		binding->analysis.only_nested.insert(binding->column_index);
 	}
 	if (!inserted && (it->second == nullptr || it->second->GetReturnType() != expr.GetReturnType() ||
 	                  BoundCastExpression::IsTryCast(it->second->Cast<BoundFunctionExpression>()) !=

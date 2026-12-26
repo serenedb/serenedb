@@ -1082,6 +1082,12 @@ std::string_view CallName(std::string_view term) {
            : term;
 }
 
+bool IsTitled(std::string_view title, std::string_view name) {
+  return absl::StartsWithIgnoreCase(title, name) &&
+         (title.size() == name.size() ||
+          title.substr(name.size()).starts_with(": "));
+}
+
 std::string SiteRoute(std::string_view link) {
   const auto scheme = link.find("://");
   if (scheme == std::string_view::npos) {
@@ -1137,7 +1143,7 @@ std::vector<Entry> Lookup(std::string_view name, Content content) {
     const auto call = absl::StrCat(name, "(");
     const auto word = absl::StrCat(name, " ");
     const auto rank = [&](const Entry& entry) {
-      if (absl::EqualsIgnoreCase(entry.title, name)) {
+      if (IsTitled(entry.title, name)) {
         return 0;
       }
       if (absl::StartsWithIgnoreCase(entry.title, call)) {

@@ -1,0 +1,107 @@
+control substitution on
+
+# JOIN BY (TYPE RIGHT_SEMI) and (TYPE RIGHT_ANTI) take any condition, whichever side is larger
+foreach optimizer enable_optimizer disable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM range(3) l(i) JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i < r.i;
+----
+semi	total
+9	45
+
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i < r.i;
+----
+semi	total
+9	45
+
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM (SELECT i FROM range(100) t(i) WHERE i > 1000) l JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i < r.i;
+----
+semi	total
+0	NULL
+
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i < r.i OR l.i = r.i + 1;
+----
+semi	total
+10	45
+
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i > r.i AND l.i < r.i + 3;
+----
+semi	total
+10	45
+
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i <> r.i AND l.i + r.i = 5;
+----
+semi	total
+6	15
+
+
+query
+SELECT count(*) AS semi, sum(r.i) AS total FROM (SELECT i FROM range(100) t(i) WHERE i > 1000) l JOIN BY (TYPE RIGHT_SEMI) range(10) r(i) ON l.i < r.i OR l.i = r.i + 1;
+----
+semi	total
+0	NULL
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM range(3) l(i) JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i < r.i;
+----
+anti	total
+1	0
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i < r.i;
+----
+anti	total
+1	0
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM (SELECT i FROM range(100) t(i) WHERE i > 1000) l JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i < r.i;
+----
+anti	total
+10	45
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i < r.i OR l.i = r.i + 1;
+----
+anti	total
+0	NULL
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i > r.i AND l.i < r.i + 3;
+----
+anti	total
+0	NULL
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM range(100) l(i) JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i <> r.i AND l.i + r.i = 5;
+----
+anti	total
+4	30
+
+
+query
+SELECT count(*) AS anti, sum(r.i) AS total FROM (SELECT i FROM range(100) t(i) WHERE i > 1000) l JOIN BY (TYPE RIGHT_ANTI) range(10) r(i) ON l.i < r.i OR l.i = r.i + 1;
+----
+anti	total
+10	45
+
+
+endloop

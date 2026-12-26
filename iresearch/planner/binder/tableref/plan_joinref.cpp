@@ -17,6 +17,8 @@
 #include "iresearch/planner/operator/logical_positional_join.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //! Check if a filter can be safely pushed to the left child
@@ -245,6 +247,19 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type
                                                               std::unique_ptr<LogicalOperator> left_child,
                                                               std::unique_ptr<LogicalOperator> right_child,
                                                               std::vector<JoinCondition> conditions) {
+	const bool emits_right_only = type == JoinType::RIGHT_SEMI || type == JoinType::RIGHT_ANTI;
+	const bool has_equality =
+	    absl::c_any_of(conditions, [](const JoinCondition &condition) { return condition.IsEquality(); });
+	if (emits_right_only && !has_equality) {
+		type = InverseJoinType(type);
+		std::swap(left_child, right_child);
+		for (auto &condition : conditions) {
+			if (condition.IsComparison()) {
+				condition.Swap();
+			}
+		}
+	}
+
 	// separate comparison and non-comparison conditions for validation
 	std::vector<JoinCondition> comparison_conditions;
 	std::vector<JoinCondition> non_comparison_conditions;

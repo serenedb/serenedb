@@ -1,0 +1,63 @@
+# (t).c reads the column c of the table t
+
+statement ok
+CREATE TYPE field_of_row_pair AS (a INT, b INT)
+
+statement ok
+CREATE TABLE field_of_row (id INT, v INT, g INT GENERATED ALWAYS AS (coalesce(v, 0) + 1) VIRTUAL)
+
+statement ok
+INSERT INTO field_of_row (id, v) VALUES (1, 10), (2, NULL), (2, 30)
+
+query
+SELECT (t).id, (t).g, (field_of_row).v AS v
+FROM field_of_row t JOIN field_of_row USING (id, v) ORDER BY t.id
+----
+id	g	v
+1	11	10
+2	31	30
+
+query
+SELECT (t).id, count(*) AS n FROM field_of_row t GROUP BY t.id ORDER BY (t).id
+----
+id	n
+1	1
+2	2
+
+query
+SELECT t.id, count(*) AS n FROM field_of_row t GROUP BY (t).id HAVING (t).id > 1
+----
+id	n
+2	2
+
+query
+SELECT t.id, (SELECT (t).g + 1) AS in_a_subquery FROM field_of_row t WHERE (t).v IS NOT NULL ORDER BY t.id
+----
+id	in_a_subquery
+1	12
+2	32
+
+query
+SELECT (x).a AS of_the_column FROM (SELECT (1, 2)::field_of_row_pair AS x, 9 AS a) x
+----
+of_the_column
+1
+
+query
+SELECT (x).a AS of_the_table FROM (SELECT 9 AS a) x
+----
+of_the_table
+9
+
+skipif postgres
+query
+SELECT list_transform([{'v': 7}], lambda t: (t).v) AS of_the_parameter FROM field_of_row t WHERE t.id = 1
+----
+of_the_parameter
+{7}
+
+statement ok
+DROP TABLE field_of_row
+
+statement ok
+DROP TYPE field_of_row_pair

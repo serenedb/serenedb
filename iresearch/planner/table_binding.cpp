@@ -121,11 +121,11 @@ std::unique_ptr<ParsedExpression> ShareGenerated(
   return FunctionExpression::Builtin("invoke", std::move(arguments));
 }
 
+}  // namespace
+
 bool IsSystemColumn(column_t id) {
   return id <= COLUMN_IDENTIFIER_TABLE_OID && id >= COLUMN_IDENTIFIER_CMAX;
 }
-
-}  // namespace
 
 Binding::Binding(BindingType binding_type, QualifiedName alias,
                  std::vector<LogicalType> types, ColumnNames names,

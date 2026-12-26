@@ -465,11 +465,13 @@ static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(
 }
 
 static std::unique_ptr<ParsedExpression> WhatCountsRows(
-  BindContext& tables, const Binding& table, const ParsedExpression& row,
+  Binder& binder, const Binding& table, const ParsedExpression& row,
   ExpressionBinder* reader) {
+  binder.CheckRowRead(table);
   if (!table.IsNullExtended()) {
     return nullptr;
   }
+  auto& tables = binder.bind_context;
   auto presence = tables.PresenceOf(table, reader);
   return presence ? std::move(presence)
                   : AnyColumnNotNull(ColumnsOfRow(row, tables));
@@ -478,11 +480,11 @@ static std::unique_ptr<ParsedExpression> WhatCountsRows(
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of
 //! tbl is counted
 static std::unique_ptr<ParsedExpression> GetCountStarArgument(
-  BindContext& bind_context, const StarExpression& star,
-  ExpressionBinder* reader) {
+  Binder& binder, const StarExpression& star, ExpressionBinder* reader) {
+  auto& bind_context = binder.bind_context;
   const QualifiedName relation{star.RelationName()};
   if (const auto table = bind_context.GetBinding(relation)) {
-    return WhatCountsRows(bind_context, *table, star, reader);
+    return WhatCountsRows(binder, *table, star, reader);
   }
   // struct.*
   auto found = bind_context.FindColumn({.name = star.RelationName()},
@@ -508,8 +510,8 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   std::unique_ptr<ParsedExpression> count_argument;
   const bool is_star = IsQualifiedStar(*counted);
   if (is_star) {
-    count_argument = GetCountStarArgument(
-      bind_context, counted->Cast<StarExpression>(), reader);
+    count_argument =
+      GetCountStarArgument(*this, counted->Cast<StarExpression>(), reader);
   } else {
     const auto name = TableOfRow(*counted);
     const auto table =
@@ -517,7 +519,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
     if (!table) {
       return nullptr;
     }
-    count_argument = WhatCountsRows(bind_context, *table, *counted, reader);
+    count_argument = WhatCountsRows(*this, *table, *counted, reader);
   }
   auto result = expr.Copy();
   if (is_star && result->GetAlias().empty()) {

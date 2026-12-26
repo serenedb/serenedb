@@ -84,6 +84,7 @@ class ColumnRefExpression : public ParsedExpression {
   sdb::catalog::Oid column = 0;
   uint32_t fields = 0;
   bool resolved = false;
+  bool asks_presence = false;
 
  private:
   ColumnRefExpression();

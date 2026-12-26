@@ -269,20 +269,30 @@ ColumnQualifier::Resolved ColumnQualifier::ReferenceTo(
   const auto fields = static_cast<uint32_t>(
     written.fields + written.ColumnNames().size() - 1 - part);
   Resolved resolved{.name = name, .used_parts = part + 1};
+  bool is_system = false;
   if (table.GetBindingType() == BindingType::TABLE) {
     const auto& relation = table.Cast<TableBinding>();
     const auto position = table.GetBindingIndex(column);
     if (relation.IsVirtualGenerated(position)) {
       _binder.NoteRead(table, position, written, fields);
-      resolved.expression = relation.ExpandGeneratedColumn(position);
+      resolved.expression = BindContext::NullWithoutRow(
+        table, relation.ExpandGeneratedColumn(position));
       resolved.expression->SetAlias(name);
       return resolved;
     }
+    is_system = IsSystemColumn(position);
   }
   auto reference =
     ColumnRefExpression::Resolved(column, table.GetBindingAlias());
   reference->node = written.node;
   reference->fields = fields;
+  reference->asks_presence = written.asks_presence;
+  if (is_system && !written.resolved && table.IsNullExtended()) {
+    resolved.expression =
+      BindContext::NullWithoutRow(table, std::move(reference));
+    resolved.expression->SetAlias(name);
+    return resolved;
+  }
   if (column != name) {
     reference->SetAlias(name);
   }

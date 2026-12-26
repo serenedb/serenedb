@@ -172,6 +172,8 @@ class BindContext {
   void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
   std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,
                                                ExpressionBinder* reader);
+  static std::unique_ptr<ParsedExpression> NullWithoutRow(
+    const Binding& table, std::unique_ptr<ParsedExpression> value);
 
  private:
   auto Meant(const QualifiedNameView& table) const;

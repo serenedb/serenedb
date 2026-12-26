@@ -198,6 +198,8 @@ struct ViewBinding final : public Binding {
   std::vector<sdb::catalog::Oid> oids;
 };
 
+bool IsSystemColumn(column_t id);
+
 struct TableBinding final : public Binding {
   static constexpr auto TYPE = BindingType::TABLE;
 

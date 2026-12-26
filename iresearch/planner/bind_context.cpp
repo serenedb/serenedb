@@ -33,7 +33,9 @@
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/main/query_result.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -281,11 +283,14 @@ std::unique_ptr<ParsedExpression> RowIdOf(const Binding& binding) {
   }
   const auto& name = known->second.name;
   column_t position = 0;
-  return binding.TryGetBindingIndex(name, position) &&
-             position == row_id.GetIndex()
-           ? std::make_unique<ColumnRefExpression>(name,
-                                                   binding.GetBindingAlias())
-           : nullptr;
+  if (!binding.TryGetBindingIndex(name, position) ||
+      position != row_id.GetIndex()) {
+    return nullptr;
+  }
+  auto reference =
+    ColumnRefExpression::Resolved(name, binding.GetBindingAlias());
+  reference->asks_presence = true;
+  return reference;
 }
 
 bool Pads(const LogicalOperator& op, idx_t side) {
@@ -1199,6 +1204,20 @@ void BindContext::AddContext(BindContext other) {
   }
   plans.append_range(other.plans);
   absl::c_move(other.row_marks, std::back_inserter(row_marks));
+}
+
+std::unique_ptr<ParsedExpression> BindContext::NullWithoutRow(
+  const Binding& table, std::unique_ptr<ParsedExpression> value) {
+  auto row = table.IsNullExtended() ? RowIdOf(table) : nullptr;
+  if (!row) {
+    return value;
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.reserve(2);
+  arguments.push_back(std::move(value));
+  arguments.push_back(std::move(row));
+  return FunctionExpression::Builtin(Identifier{OfRowFun::Name},
+                                     std::move(arguments));
 }
 
 std::unique_ptr<ParsedExpression> BindContext::PresenceOf(

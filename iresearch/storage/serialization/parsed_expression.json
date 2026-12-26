@@ -229,6 +229,12 @@
         "type": "bool",
         "serialize_skip": true,
         "equals_skip": true
+      },
+      {
+        "name": "asks_presence",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ],
     "text": [

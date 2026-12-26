@@ -496,10 +496,27 @@ void Binder::RequireIndexCalls(
     });
 }
 
+void Binder::CheckRowRead(const Binding& binding) {
+  if (!binding.checks.role) {
+    return;
+  }
+  std::vector<Oid> columns;
+  columns.reserve(binding.GetColumnCount());
+  for (column_t i = 0; i < binding.GetColumnCount(); ++i) {
+    if (!binding.IsHidden(i)) {
+      columns.push_back(binding.SourceOf(i).column);
+    }
+  }
+  Deny(
+    CheckRight(*binding.checks.role, *GrantedOn(View(), *binding.GetRelation()),
+               columns, AclMode::Select),
+    binding.checks);
+}
+
 void Binder::CheckColumnRead(const Binding& binding, column_t column,
                              const ColumnRefExpression& written) {
   NoteRead(binding, column, written, written.fields);
-  if (!binding.checks.role) {
+  if (!binding.checks.role || written.asks_presence) {
     return;
   }
   const auto& relation = *GrantedOn(View(), *binding.GetRelation());

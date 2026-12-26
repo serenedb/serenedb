@@ -530,6 +530,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void RequireIndexCalls(
     const WriteTarget& target,
     optional_ptr<const std::vector<PhysicalIndex>> changed);
+  void CheckRowRead(const Binding& binding);
   void CheckColumnRead(const Binding& binding, column_t column,
                        const ColumnRefExpression& written);
   void NoteRead(const Binding& binding, column_t column);

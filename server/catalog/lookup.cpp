@@ -967,12 +967,15 @@ Functions Search::FindExactly(std::span<const duckdb::LogicalType> types) {
           }
         });
     } else {
-      in.version->ForEachFunction(schema, _name.name,
-                                  [&](const ObjectPtr& function) {
-                                    if (IsProcedureOf(*function, types)) {
-                                      found.push_back(function.get());
-                                    }
-                                  });
+      if (_context.uses) {
+        _context.uses->NoteFunctions(*in.version, schema, _name.name);
+      }
+      in.version->ForEachFunction(
+        schema, _name.name, [&](const ObjectPtr& function) {
+          if (IsProcedureOf(*function, types) && Sees(*function)) {
+            found.push_back(function.get());
+          }
+        });
     }
     return !found.empty();
   });

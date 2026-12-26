@@ -35,7 +35,9 @@
 #include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
 #include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
 
 namespace duckdb {
 namespace {
@@ -67,14 +69,20 @@ constexpr int64_t MicrosPerPart(DatePartSpecifier part) {
     case DatePartSpecifier::MILLISECONDS:
       return Interval::MICROS_PER_MSEC;
     case DatePartSpecifier::SECOND:
+    case DatePartSpecifier::EPOCH:
       return Interval::MICROS_PER_SEC;
     case DatePartSpecifier::MINUTE:
       return Interval::MICROS_PER_MINUTE;
     case DatePartSpecifier::HOUR:
       return Interval::MICROS_PER_HOUR;
     case DatePartSpecifier::DAY:
+    case DatePartSpecifier::DOW:
+    case DatePartSpecifier::ISODOW:
+    case DatePartSpecifier::DOY:
+    case DatePartSpecifier::JULIAN_DAY:
       return Interval::MICROS_PER_DAY;
     case DatePartSpecifier::WEEK:
+    case DatePartSpecifier::YEARWEEK:
       return Interval::MICROS_PER_WEEK;
     default:
       return 0;
@@ -90,6 +98,10 @@ int64_t MonthNumber(date_t date) {
   int32_t year, month, day;
   Date::Convert(date, year, month, day);
   return year * Interval::MONTHS_PER_YEAR + month - 1;
+}
+
+int64_t MonthNumber(timestamp_t timestamp) {
+  return MonthNumber(Timestamp::GetDate(timestamp));
 }
 
 // This function is an implementation of the "period-crossing" date difference
@@ -372,6 +384,56 @@ void CountParts(DataChunk& args, Vector& result, COUNT count) {
     });
 }
 
+template<typename T>
+std::unique_ptr<BaseStatistics> CompleteMonthsStatistics(
+  ClientContext&, FunctionStatisticsInput& input) {
+  const auto& part = *input.expr.GetChildren()[0];
+  const auto& starts = input.child_stats[1];
+  const auto& ends = input.child_stats[2];
+  if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
+      !NumericStats::HasMinMax(starts) || !NumericStats::HasMinMax(ends)) {
+    return nullptr;
+  }
+  const auto first_start = NumericStats::GetMin<T>(starts);
+  const auto last_start = NumericStats::GetMax<T>(starts);
+  const auto first_end = NumericStats::GetMin<T>(ends);
+  const auto last_end = NumericStats::GetMax<T>(ends);
+  if (!first_start.IsFinite() || !last_start.IsFinite() ||
+      !first_end.IsFinite() || !last_end.IsFinite()) {
+    return nullptr;
+  }
+  const auto months = MonthsPerPart(GetDatePartSpecifier(
+    StringValue::Get(part.Cast<BoundConstantExpression>().GetValue())));
+  int64_t min;
+  int64_t max;
+  CompletePartsRange(MonthNumber(first_end) - MonthNumber(last_start),
+                     MonthNumber(last_end) - MonthNumber(first_start), months,
+                     min, max);
+  auto result = BaseStatistics::CreateUnknown(LogicalType::BIGINT);
+  NumericStats::SetMin(result, Value::BIGINT(min));
+  NumericStats::SetMax(result, Value::BIGINT(max));
+  return result.ToUnique();
+}
+
+template<typename T>
+std::unique_ptr<FunctionData> BindDateSub(BindScalarFunctionInput& input) {
+  const auto name = input.TryGetConstant(0);
+  DatePartSpecifier part;
+  const bool known = name && !name->IsNull() &&
+                     TryGetDatePartSpecifier(StringValue::Get(*name), part);
+  if (known && MicrosPerPart(part) > 0) {
+    return nullptr;
+  }
+  auto& function = input.GetBoundFunction();
+  function.DropArgProperties();
+  if constexpr (!std::is_same_v<T, dtime_t>) {
+    if (known && MonthsPerPart(part) > 0) {
+      function.SetStatisticsCallback(CompleteMonthsStatistics<T>);
+    }
+  }
+  return nullptr;
+}
+
 template<typename Counter, typename T>
 void CountPartsFunction(DataChunk& args, ExpressionState&, Vector& result) {
   CountParts<Counter, T>(args, result, PlainCount());
@@ -469,6 +531,11 @@ ScalarFunction MakeCountFunction(const LogicalType& type) {
     .AddParameter("part", LogicalType::VARCHAR)
     .AddParameter("startdate", type)
     .AddParameter("enddate", type);
+  if constexpr (std::is_same_v<Counter, DateSub>) {
+    function.SetBindCallback(BindDateSub<T>);
+  }
+  function.SetArgProperties(1, ArgProperties().NonIncreasing());
+  function.SetArgProperties(2, ArgProperties().NonDecreasing());
   return function;
 }
 
@@ -481,8 +548,6 @@ ScalarFunctionSet MakeCountFunctions(Identifier name) {
   functions.AddFunction(MakeCountFunction<Counter, dtime_t>(LogicalType::TIME));
   // throws for unsupported date parts, and when the difference overflows
   functions.SetFallible();
-  functions.SetArgProperties(1, ArgProperties().NonIncreasing());
-  functions.SetArgProperties(2, ArgProperties().NonDecreasing());
   return functions;
 }
 

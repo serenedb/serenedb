@@ -15,6 +15,7 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/scalar/interval_shift.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/icu/icu_scalar_fast.hpp"
@@ -315,11 +316,22 @@ struct ICUDateAdd : public ICUDateFunc {
                           ExecuteBinary<TA, TB, TR, OP>, ICUBindIntervalMonths);
   }
 
+  template<idx_t INTERVAL>
+  static std::unique_ptr<FunctionData> BindShift(
+    BindScalarFunctionInput& input) {
+    CheckOrderUnderShift(input, INTERVAL, DayLength::ByClock);
+    return ICUBindIntervalMonths(input);
+  }
+
   template<typename TA, typename TB, typename OP>
   static ScalarFunction GetDateAddFunction(const LogicalTypeId& left_type,
                                            const LogicalTypeId& right_type) {
-    return GetBinaryDateFunction<TA, TB, timestamp_tz_t, OP>(
+    auto function = GetBinaryDateFunction<TA, TB, timestamp_tz_t, OP>(
       left_type, right_type, LogicalType::TIMESTAMP_TZ);
+    constexpr idx_t TIMESTAMP = std::is_same_v<TA, timestamp_tz_t> ? 0 : 1;
+    function.SetArgProperties(TIMESTAMP, ArgProperties().StrictlyIncreasing());
+    function.SetBindCallback(BindShift<1 - TIMESTAMP>);
+    return function;
   }
 
   static void AddDateAddOperators(const Identifier& name,

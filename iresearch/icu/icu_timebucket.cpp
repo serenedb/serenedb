@@ -22,6 +22,7 @@
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
 #include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/scalar/interval_shift.hpp"
 #include "iresearch/icu/icu_bucket.hpp"
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/icu_timebucket_fast.hpp"
@@ -763,6 +764,12 @@ struct ICUTimeBucket : public ICUDateFunc {
       });
   }
 
+  static std::unique_ptr<FunctionData> BindOffset(
+    BindScalarFunctionInput& input) {
+    CheckOrderUnderShift(input, 2, DayLength::Fixed);
+    return Bind(input);
+  }
+
   static void AddTimeBucketFunction(BuiltinFunctions& loader) {
     ScalarFunctionSet set("time_bucket");
     ScalarFunction base_fun({}, LogicalType::TIMESTAMP_TZ,
@@ -772,7 +779,7 @@ struct ICUTimeBucket : public ICUDateFunc {
       .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ);
     set.AddFunction(base_fun);
     ScalarFunction offset_fun({}, LogicalType::TIMESTAMP_TZ,
-                              ICUTimeBucketOffsetFunction, Bind);
+                              ICUTimeBucketOffsetFunction, BindOffset);
     offset_fun.GetSignature()
       .AddParameter("bucket_width", LogicalType::INTERVAL)
       .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ)

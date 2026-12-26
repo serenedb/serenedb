@@ -1,0 +1,103 @@
+show-column-names false
+
+# description: Month subtraction must preserve table rows across a leap-year month end
+
+statement ok
+CREATE TABLE ends AS SELECT * FROM (VALUES (TIMESTAMP '2023-12-30 23:30'), (TIMESTAMP '2023-12-31 06:23')) v(e)
+
+query
+SELECT date_sub('month', TIMESTAMP '2024-02-29 23:00', e) FROM ends ORDER BY e
+----
+-1
+-2
+
+statement ok
+INSERT INTO ends VALUES (TIMESTAMP '2024-01-01')
+
+query
+SELECT e FROM ends WHERE date_sub('month', TIMESTAMP '2024-02-29 23:00', e) < -1
+----
+2023-12-31 06:23:00
+
+query
+SELECT e FROM ends WHERE date_sub('month', e, TIMESTAMP '2024-02-29 23:00') > 1
+----
+2023-12-31 06:23:00
+
+statement ok
+PREPARE month_bounds AS SELECT e FROM ends WHERE date_sub($1::VARCHAR, TIMESTAMP '2024-02-29 23:00', e) < -1 ORDER BY e
+
+query
+EXECUTE month_bounds('seconds')
+----
+2023-12-30 23:30:00
+2023-12-31 06:23:00
+2024-01-01 00:00:00
+
+query
+EXECUTE month_bounds('months')
+----
+2023-12-31 06:23:00
+
+statement ok
+CREATE TABLE extreme_ends(e TIMESTAMP);
+
+statement ok
+INSERT INTO extreme_ends VALUES ('infinity'), ('-infinity'), ('2024-01-01'), (NULL);
+
+query
+SELECT count(date_sub('month', TIMESTAMP '2024-02-29', e)), count(date_sub('month', e, TIMESTAMP '2024-02-29')) FROM extreme_ends;
+----
+1	1
+
+# Two calendar boundaries can be only one complete month, in either direction.
+statement ok
+CREATE TABLE partial_months(s TIMESTAMP, e TIMESTAMP);
+
+statement ok
+INSERT INTO partial_months VALUES ('2024-01-15', '2024-03-01'), ('2024-01-16', '2024-03-02');
+
+query
+SELECT count(*) FROM partial_months WHERE date_sub('month', s, e) < 2;
+----
+2
+
+query
+SELECT count(*) FROM partial_months WHERE date_sub('month', e, s) > -2;
+----
+2
+
+# the parts that are made of months follow the months, and DATE follows TIMESTAMP
+statement ok
+CREATE TABLE year_ends(id INT, s TIMESTAMP, e TIMESTAMP);
+
+statement ok
+INSERT INTO year_ends VALUES (1, '2020-02-29 12:00', '2021-02-28 06:00'), (2, '2020-03-01 00:00', '2021-02-28 13:00'), (3, '2020-02-28 12:00', '2021-02-28 13:00');
+
+query
+SELECT id, date_sub('year', s, e), date_sub('quarter', s, e), date_sub('month', s::DATE, e::DATE), date_sub('day', s, e) FROM year_ends ORDER BY id;
+----
+1	0	3	12	364
+2	0	3	11	364
+3	1	4	12	366
+
+query
+SELECT id FROM year_ends WHERE date_sub('year', s, e) = 1;
+----
+3
+
+query
+SELECT id FROM year_ends WHERE date_sub('quarter', s, e) < 4 ORDER BY id;
+----
+1
+2
+
+query
+SELECT id FROM year_ends WHERE date_sub('month', s::DATE, e::DATE) < 12;
+----
+2
+
+query
+SELECT id FROM year_ends WHERE date_sub('day', s, e) > 364;
+----
+3

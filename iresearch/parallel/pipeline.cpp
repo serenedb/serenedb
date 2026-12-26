@@ -507,9 +507,7 @@ void Pipeline::FinishSourceAndPreventBlocking(ClientContext &context) {
 		return;
 	}
 	source->SourceFinished(context, *source_state);
-	absl::MutexLock state_guard(source_state->lock);
-	source_state->PreventBlocking();
-	source_state->UnblockTasks();
+	CallbackAll(source_state->StopBlocking());
 }
 
 void Pipeline::StopClaiming(idx_t last_batch) {
@@ -522,13 +520,9 @@ void Pipeline::StopClaiming(idx_t last_batch) {
 }
 
 void Pipeline::PreventSourceBlocking() {
-	auto source_state = GetSourceState();
-	if (!source_state) {
-		return;
+	if (const auto source_state = GetSourceState()) {
+		CallbackAll(source_state->StopBlocking());
 	}
-	absl::MutexLock state_guard(source_state->lock);
-	source_state->PreventBlocking();
-	source_state->UnblockTasks();
 }
 
 void Pipeline::PreventSinkBlocking() {
@@ -536,13 +530,14 @@ void Pipeline::PreventSinkBlocking() {
 	if (!sink) {
 		return;
 	}
-	absl::MutexLock sink_guard(sink->lock);
-	if (!sink->sink_state) {
-		return;
+	std::vector<InterruptState> blocked_tasks;
+	{
+		absl::ReaderMutexLock sink_guard(sink->lock);
+		if (sink->sink_state) {
+			blocked_tasks = sink->sink_state->StopBlocking();
+		}
 	}
-	absl::MutexLock state_guard(sink->sink_state->lock);
-	sink->sink_state->PreventBlocking();
-	sink->sink_state->UnblockTasks();
+	CallbackAll(blocked_tasks);
 }
 
 void Pipeline::PreventBlocking() {

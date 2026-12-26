@@ -223,7 +223,7 @@ private:
 	void ResetConsumerRegistrationLocked(ConsumerState &consumer) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void ResetConsumerExecutionLocked(ConsumerState &consumer) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void DeactivateConsumerLocked(ConsumerState &consumer, idx_t position) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-	PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const ABSL_SHARED_LOCKS_REQUIRED(lock);
 	AppendAdmission PrepareAppendLocked(const InterruptState &interrupt_state, std::vector<ExchangeLogEntry> &log_entries)
 	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	AppendAdmission ReserveAppendLocked(idx_t batch_index, const InterruptState &interrupt_state,

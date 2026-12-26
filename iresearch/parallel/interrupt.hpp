@@ -73,6 +73,16 @@ public:
 		can_block = false;
 	}
 
+	//! Let no task block from now on, returns the ones to wake up
+	[[nodiscard]] std::vector<InterruptState> StopBlocking() {
+		if (!can_block) {
+			return {};
+		}
+		absl::MutexLock guard(lock);
+		PreventBlocking();
+		return TakeBlockedTasks();
+	}
+
 	void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		can_block = true;
 		blocked_tasks.clear();
@@ -132,7 +142,7 @@ public:
 
 private:
 	//! Whether we can block tasks
-	bool can_block ABSL_GUARDED_BY(lock) = true;
+	std::atomic<bool> can_block = true;
 	//! Tasks that are currently blocked
 	mutable std::vector<InterruptState> blocked_tasks ABSL_GUARDED_BY(lock);
 };

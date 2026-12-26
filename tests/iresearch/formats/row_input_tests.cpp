@@ -655,7 +655,7 @@ TEST_F(RowInputTest, ReadArbitrarySpansOfCompressedPieces) {
     SCOPED_TRACE(count);
     auto out = std::make_unique_for_overwrite<char[]>(count);
     const auto got = source.Read(out.get(), count, offset);
-    ASSERT_EQ(got, std::min(count, expected.size() - offset));
+    ASSERT_EQ(got, std::min<idx_t>(count, expected.size() - offset));
     EXPECT_TRUE(SameBytes({out.get(), got},
                           std::string_view(expected).substr(offset, got)));
   }

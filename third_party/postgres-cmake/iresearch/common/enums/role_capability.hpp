@@ -38,8 +38,6 @@ constexpr RoleCapability &operator|=(RoleCapability &a, RoleCapability b) {
 	return a;
 }
 
-inline constexpr RoleCapability PREDEFINED_ROLES[] = {RoleCapability::DatabaseOwner, RoleCapability::ReadAllData, RoleCapability::WriteAllData, RoleCapability::Monitor, RoleCapability::ReadAllSettings, RoleCapability::ReadAllStats, RoleCapability::StatScanTables, RoleCapability::ReadServerFiles, RoleCapability::WriteServerFiles, RoleCapability::ExecuteServerProgram, RoleCapability::SignalBackend, RoleCapability::Checkpoint, RoleCapability::Maintain, RoleCapability::UseReservedConnections, RoleCapability::CreateSubscription, RoleCapability::SignalAutovacuumWorker};
-
 constexpr idx_t PredefinedRoleOid(RoleCapability role) {
 	switch (role) {
 	case RoleCapability::DatabaseOwner:
@@ -76,6 +74,45 @@ constexpr idx_t PredefinedRoleOid(RoleCapability role) {
 		return 6392;
 	default:
 		return 0;
+	}
+}
+
+constexpr RoleCapability PredefinedRoleOf(idx_t oid) {
+	switch (oid) {
+	case 6171:
+		return RoleCapability::DatabaseOwner;
+	case 6181:
+		return RoleCapability::ReadAllData;
+	case 6182:
+		return RoleCapability::WriteAllData;
+	case 3373:
+		return RoleCapability::Monitor;
+	case 3374:
+		return RoleCapability::ReadAllSettings;
+	case 3375:
+		return RoleCapability::ReadAllStats;
+	case 3377:
+		return RoleCapability::StatScanTables;
+	case 4569:
+		return RoleCapability::ReadServerFiles;
+	case 4570:
+		return RoleCapability::WriteServerFiles;
+	case 4571:
+		return RoleCapability::ExecuteServerProgram;
+	case 4200:
+		return RoleCapability::SignalBackend;
+	case 4544:
+		return RoleCapability::Checkpoint;
+	case 6337:
+		return RoleCapability::Maintain;
+	case 4550:
+		return RoleCapability::UseReservedConnections;
+	case 6304:
+		return RoleCapability::CreateSubscription;
+	case 6392:
+		return RoleCapability::SignalAutovacuumWorker;
+	default:
+		return RoleCapability::None;
 	}
 }
 

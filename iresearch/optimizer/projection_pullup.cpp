@@ -198,9 +198,11 @@ void ProjectionPullup::PullUpNonColrefProjection(
     // COALESCE) evaluate after the join and return non-null for unmatched rows
     // instead of null.
     if (parent_op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+        parent_op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
         parent_op.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
       auto& join = downCast<LogicalJoin>(parent_op);
-      if (join.join_type == JoinType::LEFT ||
+      if (join.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
+          join.join_type == JoinType::LEFT ||
           join.join_type == JoinType::RIGHT ||
           join.join_type == JoinType::OUTER) {
         // Recurse into child without pulling up
@@ -359,6 +361,7 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator>& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalJoin>(*op);
       if (join.join_type == JoinType::MARK ||

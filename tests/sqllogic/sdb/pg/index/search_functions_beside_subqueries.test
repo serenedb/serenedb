@@ -347,6 +347,42 @@ id	total
 
 
 query
+SELECT o.id, (SELECT sum(s.x) FROM ((WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x LIMIT 2) UNION ALL (SELECT x FROM sbs_b b WHERE b.k = o.id)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	13
+4	NULL
+6	57
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x LIMIT 3) INTERSECT (WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x DESC LIMIT 3)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	5
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (WITH RECURSIVE r(x) AS ((WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x LIMIT 1) UNION ALL SELECT x + 1 FROM r WHERE x < 5) SELECT sum(x) FROM r) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	15
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (SELECT string_agg(summary, ';' ORDER BY summary) FROM summary((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2))) AS s FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	s
+2	[1];[2]
+4	NULL
+6	[7]
+
+
+query
 SELECT o.id, (WITH c AS MATERIALIZED (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) SELECT sum(c.x * d.x) FROM c, c d) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
 ----
 id	total

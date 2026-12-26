@@ -2080,10 +2080,24 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownWindow(
   return result;
 }
 
+static bool HidesColumns(LogicalOperator& op) {
+  if (op.HasProjectionMap()) {
+    return true;
+  }
+  const auto columns = op.GetColumnBindings();
+  return absl::c_any_of(
+    op.children, [&](const std::unique_ptr<LogicalOperator>& child) {
+      const auto child_columns = child->GetColumnBindings();
+      return !child_columns.empty() &&
+             absl::c_linear_search(columns, child_columns.front()) &&
+             HidesColumns(*child);
+    });
+}
+
 void FlattenDependentJoins::FixColumnPositions(
   std::unique_ptr<LogicalOperator>& plan) const {
   if (plan->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT ||
-      plan->HasProjectionMap()) {
+      HidesColumns(*plan)) {
     plan = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
                                              std::move(plan));
   }
@@ -2199,20 +2213,28 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
   }
   auto old_child_bindings = plan->children[0]->GetColumnBindings();
   auto result =
-    PushDownCorrelatedNode(plan->children[0], true, std::move(state));
+    PushDownCorrelatedNode(plan->children[0], false, std::move(state));
+  const auto child_bindings = plan->children[0]->GetColumnBindings();
+  FixColumnPositions(plan->children[0]);
+  const auto fixed_bindings = plan->children[0]->GetColumnBindings();
+  for (idx_t i = 0; i < child_bindings.size(); i++) {
+    if (child_bindings[i] != fixed_bindings[i]) {
+      result.replacement_graph.Add(child_bindings[i], fixed_bindings[i]);
+    }
+  }
   ColumnBindingRewrite::ApplyToChild(plan, 0, std::move(old_child_bindings),
                                      result.replacement_graph);
   // find position of each correlated binding in the child's output
-  auto child_bindings = plan->children[0]->GetColumnBindings();
-  for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    auto it = absl::c_find(child_bindings, result.bindings[i]);
+  for (auto& binding : result.bindings) {
+    auto it = absl::c_find(child_bindings, binding);
     if (it == child_bindings.end()) {
       throw InternalException(
         "Flatten dependent joins - correlated binding not found in child "
         "output");
     }
-    get.projected_input.push_back(
-      NumericCast<idx_t>(it - child_bindings.begin()));
+    const auto position = NumericCast<idx_t>(it - child_bindings.begin());
+    get.projected_input.push_back(position);
+    binding = fixed_bindings[position];
   }
 
   RewriteCorrelatedBindings(*plan, result.bindings);

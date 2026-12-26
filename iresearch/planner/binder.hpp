@@ -673,6 +673,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const CopyFunction& function, CopyOptionMode mode);
 
   static bool IsQualifiedCountStar(const ParsedExpression& expr);
+  void CountRowOfOuterTable(ParsedExpression& expr);
   std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(
     const ParsedExpression& expr, ExpressionBinder* reader);
   static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(

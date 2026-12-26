@@ -49,6 +49,33 @@ SELECT v IN ('a'::ebu_e, 'z'::ebu_e) FROM ebu_t;
 db error: ERROR: Could not convert string 'z' to ebu_e
 
 
+# ANY and ALL compare in the enum's order, not in that of the texts
+statement ok
+CREATE TYPE ebu_o AS ENUM ('b', 'a', 'c');
+
+
+query
+SELECT o, o > ALL (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS above_all, o >= ALL (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS from_all, o > ANY (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS above_any, o < ANY (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS below_any, o > ANY (SELECT t FROM (VALUES ('b'), ('z')) v(t)) AS above_unknown FROM (SELECT unnest(enum_range(NULL::ebu_o)) AS o) ORDER BY o;
+----
+o	above_all	from_all	above_any	below_any	above_unknown
+b	f	f	f	t	NULL
+a	f	t	t	f	t
+c	t	t	t	f	t
+
+
+query
+SELECT id, 'c'::ebu_o > ALL (SELECT o.t FROM ebu_t o WHERE o.id = ebu_t.id) AS above, 'x' > ALL (SELECT 'b'::ebu_o) AS unknown FROM ebu_t ORDER BY id;
+----
+id	above	unknown
+1	t	NULL
+2	NULL	NULL
+3	t	NULL
+
+
+statement ok
+DROP TYPE ebu_o;
+
+
 statement ok
 DROP TABLE ebu_t;
 

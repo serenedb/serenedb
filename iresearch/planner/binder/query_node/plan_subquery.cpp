@@ -92,10 +92,14 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubq
 	    (cmp_type == ExpressionType::COMPARE_GREATERTHAN || cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
 
 	auto &compare_type = expr.GetChildTargets()[0];
-	auto collated_child = BoundComparisonExpression::CastOperand(binder, bound_colref->Copy(), compare_type);
-	const auto collated = ExpressionBinder::PushCollation(binder.context, collated_child, compare_type);
+	auto child_key = BoundComparisonExpression::CastOperand(binder, bound_colref->Copy(), compare_type);
+	const bool enum_order = child_type.id() != compare_type.id() &&
+	                        (child_type.id() == LogicalTypeId::ENUM || compare_type.id() == LogicalTypeId::ENUM);
+	auto counted_child = enum_order ? child_key->Copy() : bound_colref->Copy();
+	const bool compares_key =
+	    ExpressionBinder::PushCollation(binder.context, child_key, compare_type) || enum_order;
 	std::vector<std::unique_ptr<Expression>> min_max_children;
-	min_max_children.push_back(collated ? std::move(collated_child) : bound_colref->Copy());
+	min_max_children.push_back(compares_key ? std::move(child_key) : std::move(bound_colref));
 
 	auto extremum_fun = GetBuiltinAggregateFunction(binder.context, is_min ? MinFun::Name : MaxFun::Name,
 	                                                {min_max_children[0]->GetReturnType()});
@@ -111,7 +115,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubq
 
 	// 3. count_child = COUNT(child)
 	std::vector<std::unique_ptr<Expression>> count_child_children;
-	count_child_children.push_back(bound_colref->Copy());
+	count_child_children.push_back(std::move(counted_child));
 	auto count_fun =
 	    GetBuiltinAggregateFunction(binder.context, CountFun::Name, {count_child_children[0]->GetReturnType()});
 	auto count_child_aggr = function_binder.BindAggregateFunction(std::move(count_fun), std::move(count_child_children),
@@ -147,9 +151,9 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubq
 	    std::make_unique<BoundCaseExpression>(std::move(count_star_gt_count_child), null_val->Copy(), std::move(current_else));
 
 	// 3. WHEN X > MIN(Y) THEN TRUE
-	auto x_key = BoundCastExpression::AddCastToType(binder, x_expr.Copy(), compare_type);
+	auto x_key = BoundComparisonExpression::CastOperand(binder, x_expr.Copy(), compare_type);
 	std::unique_ptr<Expression> extremum_key = std::move(extremum_ref);
-	if (collated) {
+	if (compares_key) {
 		ExpressionBinder::PushCollation(binder.context, x_key, compare_type);
 	} else {
 		extremum_key = BoundCastExpression::AddCastToType(binder, std::move(extremum_key), compare_type);

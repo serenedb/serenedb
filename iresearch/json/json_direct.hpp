@@ -59,8 +59,6 @@ struct JsonKeyHint {
 	std::string key;
 };
 
-enum class JsonKeyUse : uint8_t { TAKE, SKIP, UNKNOWN, DUPLICATE, SECOND_SPELLING };
-
 enum class JsonFieldsEnd : uint8_t { DONE, STOPPED, SYNTAX, RETRY, TWO_SPELLINGS };
 
 enum class JsonFieldIntercept : uint8_t { NONE, NEXT, STOP };
@@ -76,23 +74,6 @@ public:
 	[[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(std::vector<JsonKeyHint> &hints, idx_t position,
 	                                                             std::string_view key) const;
 	const JsonKeyHint &Find(std::string_view key, JsonKeyHint &hint) const;
-	static JsonKeyUse Use(const JsonKeyHint &hint, uint8_t *found) {
-		if (hint.column == DConstants::INVALID_INDEX) {
-			return JsonKeyUse::UNKNOWN;
-		}
-		auto &strength = found[hint.column];
-		if (strength >= hint.strength) {
-			return strength == hint.strength ? JsonKeyUse::DUPLICATE : JsonKeyUse::SKIP;
-		}
-		return std::exchange(strength, hint.strength) == FOLDED ? JsonKeyUse::SECOND_SPELLING : JsonKeyUse::TAKE;
-	}
-	static bool TakeUnseen(const JsonKeyHint &hint, uint8_t *found) {
-		if (hint.column == DConstants::INVALID_INDEX || found[hint.column] != 0) {
-			return false;
-		}
-		found[hint.column] = hint.strength;
-		return true;
-	}
 
 private:
 	optional_ptr<const JsonKeyHint> Learn(std::vector<JsonKeyHint> &hints, idx_t position, std::string_view key) const;
@@ -312,16 +293,12 @@ public:
 	JsonDecodeStatus Failure();
 	[[gnu::noinline]] optional_ptr<const JsonKeyHint> UnescapedHint(const JsonKeyMap &keys,
 	                                                                simdjson::ondemand::field &field);
-	[[gnu::always_inline]] JsonKeyUse NoteKey(const JsonKeyHint &hint, uint8_t *found, std::string_view escaped,
-	                                          bool unknown_error, bool duplicate_error, JsonObjectError &pending,
-	                                          std::string_view &pending_key) {
-		const auto use = JsonKeyMap::Use(hint, found);
-		if (pending == JsonObjectError::NONE &&
-		    ((use == JsonKeyUse::UNKNOWN && unknown_error) || (use == JsonKeyUse::DUPLICATE && duplicate_error))) {
-			pending = use == JsonKeyUse::UNKNOWN ? JsonObjectError::UNKNOWN : JsonObjectError::DUPLICATE;
+	[[gnu::noinline]] void NoteError(JsonObjectError error, const JsonKeyHint &hint, std::string_view escaped,
+	                                 JsonObjectError &pending, std::string_view &pending_key) {
+		if (pending == JsonObjectError::NONE) {
+			pending = error;
 			pending_key = &hint == &key_scratch ? std::string_view(hint.key) : escaped;
 		}
-		return use;
 	}
 	template <bool UNESCAPE, bool RETRY_ON_PENDING, class INTERCEPT, class SKIP, class TAKE>
 	[[gnu::always_inline]] JsonFieldsEnd
@@ -354,24 +331,25 @@ public:
 					}
 				}
 			}
-			if (!JsonKeyMap::TakeUnseen(*hint, found)) {
-				const auto use = NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key);
-				if (use == JsonKeyUse::SECOND_SPELLING) {
-					return JsonFieldsEnd::TWO_SPELLINGS;
+			const auto column = hint->column;
+			const bool known = column != DConstants::INVALID_INDEX;
+			if (ABSL_PREDICT_FALSE(known ? duplicate_error && found[column] == hint->strength : unknown_error)) {
+				if constexpr (RETRY_ON_PENDING) {
+					return JsonFieldsEnd::RETRY;
 				}
-				if (use != JsonKeyUse::TAKE) {
-					if constexpr (RETRY_ON_PENDING) {
-						if (pending != JsonObjectError::NONE) {
-							return JsonFieldsEnd::RETRY;
-						}
-					}
-					if (!skip(field)) {
-						return JsonFieldsEnd::STOPPED;
-					}
-					continue;
-				}
+				NoteError(known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN, *hint, escaped, pending,
+				          pending_key);
 			}
-			if (!take(hint->column, field)) {
+			if (!known || found[column] >= hint->strength) {
+				if (!skip(field)) {
+					return JsonFieldsEnd::STOPPED;
+				}
+				continue;
+			}
+			if (ABSL_PREDICT_FALSE(std::exchange(found[column], hint->strength) == JsonKeyMap::FOLDED)) {
+				return JsonFieldsEnd::TWO_SPELLINGS;
+			}
+			if (!take(column, field)) {
 				return JsonFieldsEnd::STOPPED;
 			}
 		}

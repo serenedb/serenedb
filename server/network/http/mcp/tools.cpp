@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/mcp/tools.h"
+#include "network/http/mcp/tools.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -43,10 +43,10 @@
 #include <vector>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/docs_search.h"
-#include "network/http/common.h"
-#include "network/http/result_texts.h"
+#include "connector/functions/markdown_render.hpp"
+#include "docs/docs_search.hpp"
+#include "network/http/common.hpp"
+#include "network/http/result_texts.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {

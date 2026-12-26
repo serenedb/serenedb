@@ -48,10 +48,16 @@ class _SilentServer:
                 self.received.append(received)
                 self.waited_for.set()
 
-    def attach(self, sslmode: str) -> str:
+    def address(self, sslmode: str) -> str:
         port = self.listener.getsockname()[1]
-        return (f"ATTACH 'host=127.0.0.1 port={port} user=u dbname=d sslmode={sslmode} "
-                f"connect_timeout={CONNECT_TIMEOUT}' AS silent (TYPE postgres)")
+        return (f"host=127.0.0.1 port={port} user=u dbname=d sslmode={sslmode} "
+                f"connect_timeout={CONNECT_TIMEOUT}")
+
+    def attach(self, sslmode: str) -> str:
+        return f"ATTACH '{self.address(sslmode)}' AS silent (TYPE postgres)"
+
+    def subscribe(self, sslmode: str) -> str:
+        return f"CREATE SUBSCRIPTION silent CONNECTION '{self.address(sslmode)}' PUBLICATION p"
 
     def hang_up(self) -> None:
         for peer in self.peers:
@@ -87,9 +93,12 @@ def _silent_server(answer: bytes) -> Iterator[_SilentServer]:
 
 
 @pytest.mark.parametrize("stop", STOPS)
-@pytest.mark.parametrize("stage", STAGES)
-def test_an_attach_stops_waiting_for_a_server_that_never_answers(
-        own_server_module, stage: str, stop: str) -> None:
+@pytest.mark.parametrize("statement, stage", [
+    *((_SilentServer.attach, stage) for stage in STAGES),
+    (_SilentServer.subscribe, "startup"),
+], ids=lambda value: value if isinstance(value, str) else value.__name__)
+def test_a_statement_stops_waiting_for_a_server_that_never_answers(
+        own_server_module, statement, stage: str, stop: str) -> None:
     sslmode, answer = STAGES[stage]
     dsn = own_server_module.dsn()
     with (_silent_server(answer) as silent,
@@ -110,7 +119,7 @@ def test_an_attach_stops_waiting_for_a_server_that_never_answers(
         began = time.monotonic()
         interrupter.start()
         with pytest.raises(psycopg.OperationalError, match=STOPS[stop]):
-            conn.execute(silent.attach(sslmode))
+            conn.execute(statement(silent, sslmode))
         assert time.monotonic() - began < CONNECT_TIMEOUT / 2
         interrupter.join()
         assert len(silent.received) == 1

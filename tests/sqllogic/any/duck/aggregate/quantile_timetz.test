@@ -43,7 +43,6 @@ SELECT median(t) OVER (ORDER BY i ROWS 1 PRECEDING) FROM (VALUES (1, '10:00:00+0
 07:00:00+00
 10:00:00+00
 
-# DuckDB answers 970 days 21:41:20 and the like
 skipif duckdb
 query
 SELECT mad(t) FROM (VALUES ('10:20:30+02'::TIMETZ), ('10:20:40+02'::TIMETZ), ('10:21:30+02'::TIMETZ)) v(t);

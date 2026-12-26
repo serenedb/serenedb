@@ -20,28 +20,9 @@
 
 namespace duckdb {
 
-ArithmeticSimplificationRule::ArithmeticSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match on an OperatorExpression that has a ConstantExpression as child
-  auto op = std::make_unique<FunctionExpressionMatcher>();
-  op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-  op->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  static constexpr std::string_view kArithmeticFunctions[]{"+", "-", "*", "/",
-                                                           "//"};
-  op->function = std::make_unique<ManyFunctionMatcher>(kArithmeticFunctions);
-  // and only with numeric results
-  op->type = std::make_unique<NumericTypeMatcher>();
-  op->matchers[0]->type = std::make_unique<NumericTypeMatcher>();
-  op->matchers[1]->type = std::make_unique<NumericTypeMatcher>();
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;
@@ -92,7 +73,8 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
     } else if (constant.GetValue() == 0) {
       // multiply by zero: replace with constant or null
       return ExpressionRewriter::ConstantOrNull(
-        GetContext(), std::move(root.GetChildrenMutable()[1 - constant_child]),
+        rewriter.context,
+        std::move(root.GetChildrenMutable()[1 - constant_child]),
         Value::Numeric(root.GetReturnType(), 0));
     }
   } else if (func_name == "//") {

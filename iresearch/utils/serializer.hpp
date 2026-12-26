@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -40,6 +41,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #define BOOST_PFR_USE_STD_MAKE_INTEGRAL_SEQUENCE 1
 #include <boost/pfr.hpp>
@@ -292,11 +294,15 @@ auto FieldsOf(T& value) {
 }
 
 template<typename T>
+inline constexpr bool kIsReference =
+  kIsSpecialization<T, std::reference_wrapper>;
+
+template<typename T>
 inline constexpr bool kIsSupportedBuiltIn =
   std::is_enum_v<T> || detail::IsContainer<T> || detail::IsRange<T> ||
   detail::IsMap<T> || detail::IsSet<T> || kIsArray<T> || kIsTuple<T> ||
   kIsNullable<T> || kIsPrimitive<T> || std::is_aggregate_v<T> ||
-  kIsFieldObject<T>;
+  kIsFieldObject<T> || kIsReference<T>;
 
 template<typename T, typename F, typename A, typename Sink>
 inline constexpr bool kIsWritable = kIsSupportedBuiltIn<T> || kIsVariant<T> ||
@@ -348,43 +354,97 @@ template<typename T>
 using FieldsOfT = decltype(FieldsOf(std::declval<T&>()));
 
 template<typename T>
-bool IsDefault(const T& value, const T& expected) {
+bool IsSame(const T& value, const T& base) {
   if constexpr (kIsDeleted<T>) {
     return true;
-  } else if constexpr (kIsOptional<T> || kIsPointer<T>) {
-    if (!value || !expected) {
-      return !value && !expected;
-    }
-    return IsDefault(*value, *expected);
+  } else if constexpr (requires { value.IsSame(base); }) {
+    return value.IsSame(base);
+  } else if constexpr (kIsPointer<T>) {
+    return value == base;
+  } else if constexpr (kIsOptional<T>) {
+    return value.has_value() == base.has_value() &&
+           (!value || IsSame(*value, *base));
   } else if constexpr (kIsVariant<T>) {
-    return value.index() == expected.index() && [&]<size_t... I>(
-                                                  std::index_sequence<I...>) {
-      return ((value.index() != I || IsDefault(*std::get_if<I>(&value),
-                                               *std::get_if<I>(&expected))) &&
-              ...);
-    }(std::make_index_sequence<std::variant_size_v<T>>{});
+    return value.index() == base.index() &&
+           [&]<size_t... I>(std::index_sequence<I...>) {
+             return ((value.index() != I || IsSame(*std::get_if<I>(&value),
+                                                   *std::get_if<I>(&base))) &&
+                     ...);
+           }(std::make_index_sequence<std::variant_size_v<T>>{});
   } else if constexpr (kIsTuple<T>) {
     return [&]<size_t... I>(std::index_sequence<I...>) {
-      return (IsDefault(std::get<I>(value), std::get<I>(expected)) && ...);
+      return (IsSame(std::get<I>(value), std::get<I>(base)) && ...);
     }(std::make_index_sequence<std::tuple_size_v<T>>{});
-  } else if constexpr (IsMap<T> || IsSet<T>) {
-    return std::ranges::empty(value) && std::ranges::empty(expected);
+  } else if constexpr ((IsMap<T> || IsSet<T>) &&
+                       !requires { typename T::key_compare; }) {
+    return std::ranges::empty(value) && std::ranges::empty(base);
   } else if constexpr (IsRange<T>) {
-    return absl::c_equal(value, expected, [](const auto& lhs, const auto& rhs) {
-      return IsDefault(lhs, rhs);
-    });
+    return std::ranges::size(value) == std::ranges::size(base) &&
+           absl::c_equal(value, base, [](const auto& lhs, const auto& rhs) {
+             return IsSame(lhs, rhs);
+           });
   } else if constexpr (kIsFieldObject<T>) {
     const auto fields = FieldsOf(value);
-    const auto expected_fields = FieldsOf(expected);
+    const auto base_fields = FieldsOf(base);
     return [&]<size_t... I>(std::index_sequence<I...>) {
-      return (IsDefault(std::get<I>(fields), std::get<I>(expected_fields)) &&
-              ...);
+      return (IsSame(std::get<I>(fields), std::get<I>(base_fields)) && ...);
     }(std::make_index_sequence<std::tuple_size_v<FieldsOfT<const T>>>{});
-  } else if constexpr (requires { value == expected; }) {
-    return value == expected;
+  } else if constexpr (requires { value == base; }) {
+    return value == base;
   } else {
     return false;
   }
+}
+
+template<typename Sink, typename T, typename Write>
+void WriteFields(Sink& sink, const T& value, const T& base, Write&& write) {
+  sink.OnObjectBegin();
+  const auto fields = FieldsOf(value);
+  const auto base_fields = FieldsOf(base);
+  [&]<size_t... I>(std::index_sequence<I...>) {
+    (
+      [&] {
+        const auto& field = std::get<I>(fields);
+        if constexpr (!kIsDeleted<std::remove_cvref_t<decltype(field)>>) {
+          const auto& base_field = std::get<I>(base_fields);
+          const bool present = !IsSame(field, base_field);
+          sink.OnOptionalPropertyBegin(static_cast<duckdb::field_id_t>(I),
+                                       kFieldTag<I>.value, present);
+          if (present) {
+            write(field, base_field);
+          }
+          sink.OnOptionalPropertyEnd(present);
+        }
+      }(),
+      ...);
+  }(std::make_index_sequence<std::tuple_size_v<FieldsOfT<const T>>>{});
+  sink.OnObjectEnd();
+}
+
+template<typename Source, typename T, typename Read>
+void ReadFields(Source& source, T& value, Read&& read) {
+  source.OnObjectBegin();
+  auto fields = FieldsOf(value);
+  [&]<size_t... I>(std::index_sequence<I...>) {
+    (
+      [&] {
+        auto& field = std::get<I>(fields);
+        using F = std::remove_cvref_t<decltype(field)>;
+        const bool present = source.OnOptionalPropertyBegin(
+          static_cast<duckdb::field_id_t>(I), kFieldTag<I>.value);
+        if (present) {
+          if constexpr (kIsDeleted<F>) {
+            typename F::Type deleted{};
+            read(deleted);
+          } else {
+            read(field);
+          }
+        }
+        source.OnOptionalPropertyEnd(present);
+      }(),
+      ...);
+  }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
+  source.OnObjectEnd();
 }
 
 }  // namespace detail
@@ -472,29 +532,8 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
         THROW_SQL_ERROR(ERR_MSG("Variant index ", index, " out of range"));
       }
     } else if constexpr (kIsFieldObject<T>) {
-      src.OnObjectBegin();
       value = T{};
-      auto fields = FieldsOf(value);
-      [&]<size_t... I>(std::index_sequence<I...>) {
-        (
-          [&] {
-            auto& field = std::get<I>(fields);
-            using F = std::remove_cvref_t<decltype(field)>;
-            const bool present = src.OnOptionalPropertyBegin(
-              static_cast<duckdb::field_id_t>(I), detail::kFieldTag<I>.value);
-            if (present) {
-              if constexpr (kIsDeleted<F>) {
-                typename F::Type deleted{};
-                self(deleted, src);
-              } else {
-                self(field, src);
-              }
-            }
-            src.OnOptionalPropertyEnd(present);
-          }(),
-          ...);
-      }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
-      src.OnObjectEnd();
+      detail::ReadFields(src, value, [&](auto& field) { self(field, src); });
     } else if constexpr (!std::is_empty_v<T>) {
       const size_t count = src.OnListBegin();
       absl::Cleanup end_list = [&] { src.OnListEnd(); };
@@ -591,29 +630,11 @@ void WriteTuple(Sink& b, const U& in, const A& arg = {}) {
       b.OnObjectBegin();
       value.Serialize(b);
       b.OnObjectEnd();
+    } else if constexpr (kIsReference<T>) {
+      self(value.get());
     } else if constexpr (kIsFieldObject<T>) {
-      b.OnObjectBegin();
-      const auto fields = FieldsOf(value);
-      const auto defaults = FieldsOf(detail::DefaultValue<T>());
-      [&]<size_t... I>(std::index_sequence<I...>) {
-        (
-          [&] {
-            const auto& field = std::get<I>(fields);
-            using F = std::remove_cvref_t<decltype(field)>;
-            if constexpr (!kIsDeleted<F>) {
-              const bool present =
-                !detail::IsDefault(field, std::get<I>(defaults));
-              b.OnOptionalPropertyBegin(static_cast<duckdb::field_id_t>(I),
-                                        detail::kFieldTag<I>.value, present);
-              if (present) {
-                self(field);
-              }
-              b.OnOptionalPropertyEnd(present);
-            }
-          }(),
-          ...);
-      }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
-      b.OnObjectEnd();
+      detail::WriteFields(b, value, detail::DefaultValue<T>(),
+                          [&](const auto& field, const auto&) { self(field); });
     } else if constexpr (kIsNullable<T>) {
       bool present = false;
       if constexpr (!std::is_empty_v<T>) {
@@ -664,6 +685,112 @@ void WriteTuple(Sink& b, const U& in, const A& arg = {}) {
   };
 
   impl(in);
+}
+
+namespace detail {
+
+template<typename T>
+concept IsListByOid =
+  kIsSpecialization<T, std::vector> &&
+  requires(const typename T::value_type& element) { element.oid; };
+
+template<typename T>
+struct ListChange {
+  std::vector<uint32_t> gone;
+  std::vector<uint32_t> places;
+  std::vector<T> added;
+};
+
+template<typename T>
+ListChange<std::reference_wrapper<const T>> ChangeOf(
+  const std::vector<T>& list, const std::vector<T>& base) {
+  ListChange<std::reference_wrapper<const T>> change;
+  containers::FlatHashMap<decltype(T::oid), size_t> places;
+  size_t next = 0;
+  const auto drop_until = [&](size_t end) {
+    for (; next < end; ++next) {
+      change.gone.push_back(static_cast<uint32_t>(next));
+    }
+  };
+  for (size_t i = 0; i != list.size(); ++i) {
+    const auto& element = list[i];
+    if (next != base.size() && base[next].oid != element.oid) {
+      if (places.empty()) {
+        places.reserve(base.size());
+        for (size_t place = 0; place != base.size(); ++place) {
+          places.emplace(base[place].oid, place);
+        }
+      }
+      if (const auto it = places.find(element.oid); it != places.end()) {
+        drop_until(it->second);
+      }
+    }
+    if (next != base.size() && IsSame(element, base[next])) {
+      ++next;
+    } else {
+      change.places.push_back(static_cast<uint32_t>(i));
+      change.added.emplace_back(element);
+    }
+  }
+  drop_until(base.size());
+  return change;
+}
+
+template<typename T>
+void Apply(ListChange<T> change, std::vector<T>& list) {
+  auto& [gone, places, added] = change;
+  std::vector<T> changed;
+  changed.reserve(list.size() + added.size());
+  size_t next_gone = 0;
+  size_t next_added = 0;
+  const auto add = [&] {
+    while (next_added != std::min(places.size(), added.size()) &&
+           places[next_added] == changed.size()) {
+      changed.push_back(std::move(added[next_added++]));
+    }
+  };
+  for (size_t i = 0; i != list.size(); ++i) {
+    if (next_gone != gone.size() && gone[next_gone] == i) {
+      ++next_gone;
+      continue;
+    }
+    add();
+    changed.push_back(std::move(list[i]));
+  }
+  add();
+  if (next_gone != gone.size() || next_added != places.size() ||
+      next_added != added.size()) {
+    THROW_SQL_ERROR(ERR_MSG("Failed to read: the change of a list of ",
+                            list.size(), " element(s) does not fit it"));
+  }
+  list = std::move(changed);
+}
+
+}  // namespace detail
+
+template<typename Sink, typename T>
+void WriteTupleChange(Sink& sink, const T& value, const T& base) {
+  detail::WriteFields(sink, value, base,
+                      [&]<typename F>(const F& field, const F& base_field) {
+                        if constexpr (detail::IsListByOid<F>) {
+                          WriteTuple(sink, detail::ChangeOf(field, base_field));
+                        } else {
+                          WriteTuple(sink, field);
+                        }
+                      });
+}
+
+template<typename Source, typename T>
+void ReadTupleChange(Source& source, T& value) {
+  detail::ReadFields(source, value, [&]<typename F>(F& field) {
+    if constexpr (detail::IsListByOid<F>) {
+      detail::ListChange<typename F::value_type> change;
+      ReadTuple(source, change);
+      detail::Apply(std::move(change), field);
+    } else {
+      ReadTuple(source, field);
+    }
+  });
 }
 
 template<typename Source, typename U, typename A = detail::Empty>

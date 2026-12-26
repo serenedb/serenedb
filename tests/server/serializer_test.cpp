@@ -33,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <ranges>
 #include <set>
 #include <string>
@@ -419,5 +420,130 @@ TEST(SerializerTest, testPointer) {
 TEST(SerializerTest, testFallback) { RoundTrip(Fallback{}); }
 TEST(SerializerTest, testInvariant) { RoundTrip(Invariant{}); }
 TEST(SerializerTest, testNestedInvariant) { RoundTrip(NestedInvariant{}); }
+
+struct Item {
+  uint32_t oid = 0;
+  std::string name;
+  bool operator==(const Item&) const = default;
+};
+
+struct Items {
+  int count = 7;
+  std::string name = "initial";
+  std::vector<Item> items;
+  std::vector<int> numbers;
+  std::shared_ptr<const int> shared;
+  std::map<std::string, int> map;
+  bool operator==(const Items&) const = default;
+};
+
+size_t ChangeRoundTrip(const Items& before, const Items& after) {
+  duckdb::MemoryStream stream;
+  {
+    duckdb::BinarySerializer sink{stream};
+    irs::utils::WriteTupleChange(sink, after, before);
+  }
+  const auto written = stream.GetPosition();
+  stream.Rewind();
+  auto out = before;
+  duckdb::BinaryDeserializer source{stream};
+  irs::utils::ReadTupleChange(source, out);
+  EXPECT_EQ(out.items, after.items);
+  EXPECT_EQ(static_cast<bool>(out.shared), static_cast<bool>(after.shared));
+  if (out.shared && after.shared) {
+    EXPECT_EQ(*out.shared, *after.shared);
+    out.shared = after.shared;
+  }
+  EXPECT_EQ(out, after);
+  return written;
+}
+
+TEST(SerializerTest, testChangeOfFields) {
+  const Items before{.count = 3,
+                     .name = "some",
+                     .items = {{1, "a"}},
+                     .numbers = {1, 2},
+                     .shared = std::make_shared<const int>(5),
+                     .map = {{"key", 1}}};
+  const auto nothing = ChangeRoundTrip(before, before);
+  auto after = before;
+  after.count = 7;
+  after.name.clear();
+  after.items.clear();
+  after.numbers.clear();
+  after.shared.reset();
+  after.map.clear();
+  EXPECT_GT(ChangeRoundTrip(before, after), nothing);
+  ChangeRoundTrip(after, before);
+  ChangeRoundTrip({}, before);
+  ChangeRoundTrip(before, {});
+}
+
+TEST(SerializerTest, testChangeOfListWritesOnlyChangedElements) {
+  Items before;
+  for (uint32_t i = 0; i != 1000; ++i) {
+    before.items.emplace_back(i + 1, std::string(100, 'x'));
+  }
+  auto after = before;
+  after.items.emplace_back(5000, "added");
+  EXPECT_LT(ChangeRoundTrip(before, after), 50);
+  after.items.erase(after.items.begin() + 500);
+  EXPECT_LT(ChangeRoundTrip(before, after), 50);
+  after.items[700].name = "renamed";
+  EXPECT_LT(ChangeRoundTrip(before, after), 100);
+}
+
+TEST(SerializerTest, testChangeOfListRandom) {
+  std::mt19937 random{42};
+  const auto below = [&](size_t end) {
+    return std::uniform_int_distribution<size_t>{0, end - 1}(random);
+  };
+  for (size_t round = 0; round != 2000; ++round) {
+    const bool unique = round % 4 != 0;
+    const auto make = [&](uint32_t oid) {
+      return Item{unique ? oid : oid % 3, std::to_string(below(3))};
+    };
+    Items before;
+    const auto size = below(12);
+    for (uint32_t i = 0; i != size; ++i) {
+      before.items.push_back(make(i + 1));
+    }
+    auto after = before;
+    auto next = static_cast<uint32_t>(size) + 1;
+    for (size_t change = below(6); change != 0; --change) {
+      auto& items = after.items;
+      const auto at = items.begin() + below(items.size() + 1);
+      const auto action = below(4);
+      if (action == 0) {
+        items.insert(at, make(next++));
+      } else if (at == items.end()) {
+        continue;
+      } else if (action == 1) {
+        items.erase(at);
+      } else if (action == 2) {
+        at->name += "changed";
+      } else {
+        std::iter_swap(at, items.begin() + below(items.size()));
+      }
+    }
+    ChangeRoundTrip(before, after);
+  }
+}
+
+TEST(SerializerTest, testChangeOfAnotherList) {
+  const Items before{.items = {{1, "a"}, {2, "b"}, {3, "c"}}};
+  auto after = before;
+  after.items.erase(after.items.begin() + 2);
+  after.items.emplace_back(4, "d");
+  duckdb::MemoryStream stream;
+  {
+    duckdb::BinarySerializer sink{stream};
+    irs::utils::WriteTupleChange(sink, after, before);
+  }
+  stream.Rewind();
+  Items out{.items = {{1, "a"}}};
+  duckdb::BinaryDeserializer source{stream};
+  EXPECT_ANY_THROW(irs::utils::ReadTupleChange(source, out));
+}
 
 }  // namespace

@@ -412,8 +412,7 @@ std::string_view StatementOf(std::string_view text,
                              const remote::SqlDialect& dialect) {
   text = text.substr(0, text.find_last_not_of(" \t\n\v\f\r;") + 1);
   if (dialect.escape != remote::Escape::Double ||
-      (!text.contains(';') &&
-       (text.empty() || absl::ascii_isascii(text.back())))) {
+      (!text.contains(';') && absl::c_all_of(text, absl::ascii_isascii))) {
     return text;
   }
   std::vector<duckdb::MatcherToken> tokens;

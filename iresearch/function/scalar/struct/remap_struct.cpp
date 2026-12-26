@@ -26,10 +26,6 @@
 namespace duckdb {
 namespace {
 
-static bool IsRemappable(const LogicalType& type) {
-  return type.IsNested() && type.id() != LogicalTypeId::VARIANT;
-}
-
 struct RemapColumnInfo {
   optional_idx index;
   optional_idx default_index;
@@ -239,7 +235,7 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
                  const std::vector<RemapColumnInfo>& remap_info) {
   auto& source_type = input.GetType();
-  D_ASSERT(IsRemappable(source_type));
+  D_ASSERT(HasMappedChildren(source_type));
   switch (source_type.id()) {
     case LogicalTypeId::STRUCT:
       return RemapStruct(input, default_vector, result, result_size,
@@ -301,7 +297,7 @@ struct RemapIndex {
     RemapIndex index;
     index.index = idx;
     index.type = type;
-    if (IsRemappable(type)) {
+    if (HasMappedChildren(type)) {
       index.child_map =
         std::make_unique<identifier_map_t<RemapIndex>>(GetMap(type));
     }
@@ -371,13 +367,16 @@ struct RemapEntry {
     auto& source_type = entry->second.type;
     auto& target_type = target_entry->second.type;
 
-    bool source_is_nested = IsRemappable(source_type);
-    bool target_is_nested =
-      IsRemappable(target_type) && (source_is_nested || !target_type.IsNamed());
+    bool source_is_nested = HasMappedChildren(source_type);
+    bool target_is_nested = HasMappedChildren(target_type) &&
+                            (source_is_nested || !target_type.IsNamed());
     RemapEntry remap;
     remap.index = entry->second.index;
     remap.target_type = target_entry->second.type;
-    if (source_type.id() == LogicalTypeId::SQLNULL && struct_val.IsNull()) {
+    const bool target_is_whole =
+      target_type.IsNested() && !HasMappedChildren(target_type);
+    if (struct_val.IsNull() &&
+        (source_type.id() == LogicalTypeId::SQLNULL || target_is_whole)) {
       // NULL can be cast directly to a nested type without remapping its
       // children.
       result.emplace(remap_target, std::move(remap));
@@ -431,7 +430,7 @@ struct RemapEntry {
     remap.default_index = default_idx;
     if (default_type.id() == LogicalTypeId::STRUCT) {
       // nested remap - recurse
-      if (!IsRemappable(target_type)) {
+      if (!HasMappedChildren(target_type)) {
         throw BinderException(
           "Default value is a struct - target value should be a nested type, "
           "is '%s'",
@@ -488,7 +487,7 @@ struct RemapEntry {
       RemapColumnInfo info;
       info.index = entry->second.index;
       info.default_index = entry->second.default_index;
-      if (IsRemappable(child_type) && entry->second.child_remaps) {
+      if (HasMappedChildren(child_type) && entry->second.child_remaps) {
         // type is nested and a mapping for it is given - recurse
         info.child_remap_info =
           ConstructMap(child_type, *entry->second.child_remaps);
@@ -500,7 +499,7 @@ struct RemapEntry {
 
   static std::vector<RemapColumnInfo> ConstructMap(
     const LogicalType& type, const identifier_map_t<RemapEntry>& remap_map) {
-    D_ASSERT(IsRemappable(type));
+    D_ASSERT(HasMappedChildren(type));
     switch (type.id()) {
       case LogicalTypeId::STRUCT: {
         auto& target_children = StructType::GetChildTypes(type);
@@ -540,7 +539,7 @@ struct RemapEntry {
         auto remap_entry = remap_map.find(entry->second);
         D_ASSERT(remap_entry != remap_map.end());
         // this entry is remapped - fetch the target type
-        if (IsRemappable(child_type) && remap_entry->second.child_remaps) {
+        if (HasMappedChildren(child_type) && remap_entry->second.child_remaps) {
           // type is nested and a mapping for it is given - recurse
           new_source_children.emplace_back(
             child_name,
@@ -599,13 +598,14 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
       // remap target can be NULL
       continue;
     }
-    if (!IsRemappable(arg->GetReturnType())) {
+    if (StructType::IsStruct(arg->GetReturnType()) &&
+        StructType::IsUnnamed(arg->GetReturnType())) {
+      throw BinderException("Struct remap can only remap named structs");
+    }
+    if (!HasMappedChildren(arg->GetReturnType())) {
       throw BinderException(
         "Struct remap can only remap nested types, not '%s'",
         arg->GetReturnType().ToString());
-    } else if (StructType::IsStruct(arg->GetReturnType()) &&
-               StructType::IsUnnamed(arg->GetReturnType())) {
-      throw BinderException("Struct remap can only remap named structs");
     }
   }
   auto& from_type = arguments[0]->GetReturnType();
@@ -625,7 +625,7 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
       "struct");
   }
 
-  if ((IsRemappable(from_type) || IsRemappable(to_type)) &&
+  if ((HasMappedChildren(from_type) || HasMappedChildren(to_type)) &&
       from_type.id() != to_type.id()) {
     throw BinderException(
       "Can't change source type (%s) to target type (%s), type conversion not "

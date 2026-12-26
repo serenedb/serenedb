@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "catalog/statement/describe.hpp"
+#include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -47,9 +48,7 @@ Fields FieldsOf(const LogicalType& type) {
       return {{Identifier{"key"}, MapType::KeyType(type)},
               {Identifier{"value"}, MapType::ValueType(type)}};
     default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot change a field inside of type ", type.ToString()));
+      SDB_UNREACHABLE();
   }
 }
 
@@ -58,7 +57,7 @@ Value Nested(const Identifier& field, Value mapping) {
 }
 
 Value MappingOf(const Identifier& field, const LogicalType& type) {
-  if (!type.IsNested()) {
+  if (!HasMappedChildren(type)) {
     return Value{std::string{field}};
   }
   child_list_t<Value> mapping;
@@ -88,7 +87,7 @@ class FieldChange final {
   std::optional<ChangedStruct> In(const LogicalType& type, size_t depth) const {
     const auto& field = _path[depth + 1];
     const bool last = depth + 2 == _path.size();
-    if (!type.IsNested()) {
+    if (!HasMappedChildren(type)) {
       ThrowNotNested(_path[depth]);
     }
     if (last && type.id() != LogicalTypeId::STRUCT) {

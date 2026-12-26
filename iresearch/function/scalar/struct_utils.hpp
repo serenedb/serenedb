@@ -19,6 +19,11 @@
 
 namespace duckdb {
 
+inline bool HasMappedChildren(const LogicalType& type) {
+  return type.id() == LogicalTypeId::STRUCT ||
+         type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::MAP;
+}
+
 struct StructExtractBindData : public FunctionData {
   explicit StructExtractBindData(idx_t index) : index(index) {}
 

@@ -25,9 +25,9 @@ statement error
 DROP TABLE tmft_t;
 ----
 db error: ERROR: cannot drop table tmft_t because other objects depend on it
-DETAIL: type tmft_row depends on type tmft_t
+DETAIL: type tmft_row depends on table tmft_t
+column l of table tmft_u depends on type tmft_row
 column x of table tmft_u depends on type tmft_row
-column l of table tmft_u depends on type tmft_row[]
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -59,14 +59,17 @@ CREATE TYPE tmft_same_pair AS tmft_pair;
 
 
 query
-SELECT objid::regtype AS type, refobjid::regtype AS made_from FROM pg_depend WHERE classid = 'pg_type'::regclass AND deptype = 'n' AND objid::regtype::text LIKE 'tmft%' ORDER BY 1, 2;
+SELECT objid::regtype AS type, refclassid::regclass AS kind, refobjid::regtype AS made_from
+FROM pg_depend
+WHERE classid = 'pg_type'::regclass AND refclassid <> 'pg_namespace'::regclass AND deptype = 'n' AND objid::regtype::text LIKE 'tmft%'
+ORDER BY 1, 2;
 ----
-type	made_from
-tmft_row	tmft_t
-tmft_feeling	tmft_mood
-tmft_feelings	tmft_mood[]
-tmft_pair	tmft_mood
-tmft_same_pair	tmft_pair
+type	kind	made_from
+tmft_row	pg_type	tmft_t
+tmft_feeling	pg_type	tmft_mood
+tmft_feelings	pg_type	tmft_mood
+tmft_pair	pg_type	tmft_mood
+tmft_same_pair	pg_type	tmft_pair
 
 
 statement error
@@ -74,7 +77,7 @@ DROP TYPE tmft_mood;
 ----
 db error: ERROR: cannot drop type tmft_mood because other objects depend on it
 DETAIL: type tmft_feeling depends on type tmft_mood
-type tmft_feelings depends on type tmft_mood[]
+type tmft_feelings depends on type tmft_mood
 type tmft_pair depends on type tmft_mood
 type tmft_same_pair depends on type tmft_pair
 HINT: Use DROP ... CASCADE to drop the dependent objects too.

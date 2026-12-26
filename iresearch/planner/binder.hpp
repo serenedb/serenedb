@@ -599,6 +599,15 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<ParsedExpression> KeepBound(
     std::unique_ptr<Expression> value,
     optional_ptr<const ExpressionBinder> owner = nullptr, idx_t depth = 0);
+  size_t CountTexts() const noexcept {
+    return global_binder_state->named_texts.size();
+  }
+  void ForgetTextsAfter(size_t count) {
+    auto& texts = global_binder_state->named_texts;
+    if (count < texts.size()) {
+      texts.erase(texts.begin() + static_cast<ptrdiff_t>(count), texts.end());
+    }
+  }
   [[nodiscard]] auto TextsOfCall() {
     ++global_binder_state->open_calls;
     return absl::Cleanup{[&state = *global_binder_state] {

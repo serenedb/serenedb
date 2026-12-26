@@ -78,8 +78,12 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 			return BindResult(BinderException::Unsupported(
 			    function, "RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE"));
 		}
-		// binding a function expression requires an extra parameter for macros
-		return BindExpression(function, depth, expr);
+		const auto texts = binder.CountTexts();
+		auto result = BindExpression(function, depth, expr);
+		if (!result.HasError() && result.expression->GetReturnType().id() == LogicalTypeId::VARCHAR) {
+			binder.ForgetTextsAfter(texts);
+		}
+		return result;
 	}
 	case ExpressionClass::LAMBDA: {
 		const std::vector<LogicalType> function_child_types;

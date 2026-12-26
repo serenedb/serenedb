@@ -41,7 +41,8 @@ skipif postgres
 statement error
 ALTER ROLE arsv_r SET extra_float_digits = 'abc';
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'abc' to INT32
+db error: ERROR: invalid value for parameter "extra_float_digits": "abc"
+HINT: The parameter has the type INTEGER.
 
 
 statement ok

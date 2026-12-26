@@ -23,6 +23,7 @@
 #include <bit>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -96,6 +97,11 @@ struct Settings {
   static SetScope ScopeOf(const ConfigurationOption& option,
                           std::string_view name, SetScope scope);
   static void CheckLock(const ClientContext& context, std::string_view name);
+  static Value ValueOf(ClientContext& context, std::string_view name,
+                       const LogicalType& type, const Value& input);
+  [[noreturn]] static void ThrowNotOneOf(
+    std::string_view name, std::string_view text,
+    std::span<const std::string_view> values);
   static void Change(ClientContext& context, std::string_view name,
                      SetScope scope, const Value& value,
                      const sdb::catalog::RoleAccess* check_as = nullptr);
@@ -139,10 +145,19 @@ struct Settings {
                         std::string_view name);
 };
 
+template<typename E>
+E SettingEnum(std::string_view name, std::string_view text) {
+  if (const auto result = TryEnumFromString<E>(text)) {
+    return *result;
+  }
+  Settings::ThrowNotOneOf(name, text, magic_enum::enum_names<E>());
+}
+
 template<typename T>
-uint64_t SettingNumber(const Value& value) {
+uint64_t SettingNumber(std::string_view name, const Value& value) {
   if constexpr (std::is_enum_v<T>) {
-    return static_cast<uint64_t>(EnumFromString<T>(StringValue::Get(value)));
+    return static_cast<uint64_t>(
+      SettingEnum<T>(name, StringValue::Get(value)));
   } else if constexpr (std::is_same_v<T, double>) {
     return std::bit_cast<uint64_t>(DoubleValue::Get(value));
   } else {

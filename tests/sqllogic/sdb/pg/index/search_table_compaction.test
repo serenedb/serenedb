@@ -222,13 +222,15 @@ db error: ERROR: unrecognized parameter "bogus"
 statement error
 ALTER TABLE sc_off SET (compaction_interval = often)
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'often' to UINT32
+db error: ERROR: invalid value for parameter "compaction_interval": "often"
+HINT: The parameter has the type UINTEGER.
 
 
 statement error
 CREATE TABLE sc_word (id INT) WITH (compaction_interval = often)
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'often' to UINT32
+db error: ERROR: invalid value for parameter "compaction_interval": "often"
+HINT: The parameter has the type UINTEGER.
 
 
 statement error

@@ -313,6 +313,33 @@ void Settings::CheckLock(const ClientContext& context, std::string_view name) {
                           "\" - the configuration has been locked"));
 }
 
+Value Settings::ValueOf(ClientContext& context, std::string_view name,
+                        const LogicalType& type, const Value& input) {
+  auto value = input.TryCastAs(context, type);
+  if (value) {
+    return std::move(*value);
+  }
+  if (type.id() == LogicalTypeId::BOOLEAN) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("parameter \"", name,
+                            "\" requires a Boolean value"));
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("invalid value for parameter \"", name, "\": \"",
+            input.ToString(), "\""),
+    ERR_HINT("The parameter has the type ", type.ToString(), "."));
+}
+
+void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
+                             std::span<const std::string_view> values) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
+    ERR_HINT("Available values: ",
+             absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+}
+
 void Settings::Change(ClientContext& context, std::string_view name,
                       SetScope scope, const Value& value,
                       const sdb::catalog::RoleAccess* check_as) {
@@ -330,7 +357,7 @@ void Settings::Change(ClientContext& context, std::string_view name,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
   }
-  auto input = value.CastAs(context, option->type);
+  auto input = ValueOf(context, option->name, option->type, value);
   if (option->to_stored) {
     input = option->to_stored(input);
   }

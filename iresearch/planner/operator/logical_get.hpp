@@ -134,6 +134,7 @@ class LogicalGet : public LogicalOperator {
                     std::unique_ptr<RowGroupOrderOptions> options);
   void SetPartitionsToScan(std::vector<idx_t> partition_indices);
   bool FiltersBeforeLimit();
+  bool EmitsRowsAsRead() const;
 
   std::vector<TableIndex> GetTableIndex() const override;
   bool SupportSerialization() const final {

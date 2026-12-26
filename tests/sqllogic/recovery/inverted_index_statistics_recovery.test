@@ -1,9 +1,9 @@
 control substitution on
 
 # Column statistics persist in the segment's .seg file: per-rowgroup min/max +
-# null flags (in the rowgroup DataPointers) and the optional distinct
+# counts of NULLs and values (in the rowgroup DataPointers) and the optional distinct
 # statistics. After a serened restart they must reload identically -- the
-# merged stats the optimizer sees (min/max, null flags, approx_unique) are
+# merged stats the optimizer sees (min/max, counts, approx_unique) are
 # rebuilt at reader open from the on-disk column metadata, so a crash must not
 # lose them.
 
@@ -34,19 +34,19 @@ VACUUM (FLUSH_TABLE) stat_rec
 
 # --- pre-restart: the stats the optimizer sees ---
 
-# small: bounded [-10, 10] with NULLs (has_null true from validity stream).
+# small: bounded [-10, 10] with four NULLs.
 query
 SELECT stats(small)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -10, 'sum': -42}
+{'max': 10, 'min': -10, 'null_count': 4, 'sum': -42, 'value_count': 196}
 
 # big: 2^62 constant, no NULLs.
 query
 SELECT stats(big)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904, 'sum': 922337203685477580800}
+{'max': 4611686018427387904, 'min': 4611686018427387904, 'null_count': 0, 'sum': 922337203685477580800, 'value_count': 200}
 
 query
 SELECT (stats(s)).approx_unique::BIGINT BETWEEN 40 AND 60 AS ok
@@ -79,14 +79,14 @@ query
 SELECT stats(small)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -10, 'sum': -42}
+{'max': 10, 'min': -10, 'null_count': 4, 'sum': -42, 'value_count': 196}
 
 connection after_crash
 query
 SELECT stats(big)::VARCHAR FROM stat_rec_idx LIMIT 1;
 ----
 stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904, 'sum': 922337203685477580800}
+{'max': 4611686018427387904, 'min': 4611686018427387904, 'null_count': 0, 'sum': 922337203685477580800, 'value_count': 200}
 
 connection after_crash
 query

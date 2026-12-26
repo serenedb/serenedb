@@ -86,27 +86,27 @@ aa	zz	1
 
 
 # The exact statistics the scan serves to the optimizer, asserted
-# directly: min/max from the rowgroup stats, has_null from validity.
+# directly: min/max and the counts from the rowgroup stats.
 query
 SELECT stats(small)::VARCHAR AS small_stats FROM vedernikoff_idx LIMIT 1;
 ----
 small_stats
-{'has_no_null': true, 'has_null': true, 'max': 10, 'min': -7, 'sum': 3}
+{'max': 10, 'min': -7, 'null_count': 1, 'sum': 3, 'value_count': 2}
 
 
-# A column without NULLs must not over-claim has_null.
+# A column without NULLs has a null_count of 0.
 query
 SELECT stats(big)::VARCHAR AS big_stats FROM vedernikoff_idx LIMIT 1;
 ----
 big_stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 4611686018427387904, 'sum': 13835058055282163712}
+{'max': 4611686018427387904, 'min': 4611686018427387904, 'null_count': 0, 'sum': 13835058055282163712, 'value_count': 3}
 
 
 query
 SELECT stats(s)::VARCHAR AS s_stats FROM vedernikoff_idx LIMIT 1;
 ----
 s_stats
-{'has_no_null': true, 'has_null': true, 'has_unicode': false, 'max': zz, 'max_string_length': 2, 'min': aa, 'min_string_length': 2, 'total_string_length': 4}
+{'has_unicode': false, 'max': zz, 'max_string_length': 2, 'min': aa, 'min_string_length': 2, 'null_count': 1, 'total_string_length': 4, 'value_count': 2}
 
 
 # Second segment: the reader must merge statistics across segments.
@@ -118,14 +118,14 @@ query
 SELECT stats(small)::VARCHAR AS small_stats FROM vedernikoff_idx LIMIT 1;
 ----
 small_stats
-{'has_no_null': true, 'has_null': true, 'max': 100, 'min': -7, 'sum': 103}
+{'max': 100, 'min': -7, 'null_count': 1, 'sum': 103, 'value_count': 3}
 
 
 query
 SELECT stats(big)::VARCHAR AS big_stats FROM vedernikoff_idx LIMIT 1;
 ----
 big_stats
-{'has_no_null': true, 'has_null': false, 'max': 4611686018427387904, 'min': 1, 'sum': 13835058055282163713}
+{'max': 4611686018427387904, 'min': 1, 'null_count': 0, 'sum': 13835058055282163713, 'value_count': 4}
 
 
 statement ok
@@ -140,21 +140,21 @@ query
 SELECT stats(b)::VARCHAR AS b_stats FROM vedernikoff_kinds LIMIT 1;
 ----
 b_stats
-{'has_no_null': true, 'has_null': true, 'max': true, 'min': true}
+{'max': true, 'min': true, 'null_count': 1, 'value_count': 1}
 
 
 query
 SELECT stats(i)::VARCHAR AS i_stats FROM vedernikoff_kinds LIMIT 1;
 ----
 i_stats
-{'has_no_null': true, 'has_null': false, 'max': 1 day, 'min': '02:00:00'}
+{'max': 1 day, 'min': '02:00:00', 'null_count': 0, 'value_count': 2}
 
 
 query
 SELECT stats(g)::VARCHAR AS g_stats FROM vedernikoff_kinds LIMIT 1;
 ----
 g_stats
-{'extent': {'x_max': 30, 'x_min': 1, 'y_max': 10, 'y_min': 2}, 'has_empty_geom': false, 'has_empty_part': false, 'has_no_null': true, 'has_non_empty_geom': true, 'has_non_empty_part': true, 'has_null': false}
+{'extent': {'x_max': 30, 'x_min': 1, 'y_max': 10, 'y_min': 2}, 'has_empty_geom': false, 'has_empty_part': false, 'has_non_empty_geom': true, 'has_non_empty_part': true, 'null_count': 0, 'value_count': 2}
 
 
 # Cleanup

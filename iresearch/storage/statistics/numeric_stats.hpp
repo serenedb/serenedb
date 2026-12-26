@@ -35,10 +35,12 @@ struct NumericStatsData {
   bool has_min;
   //! Whether or not the segment has a min value
   bool has_max;
+  bool has_sum;
   //! The minimum value of the segment
   NumericValueUnion min;
   //! The maximum value of the segment
   NumericValueUnion max;
+  hugeint_t sum;
 };
 
 struct NumericStats {

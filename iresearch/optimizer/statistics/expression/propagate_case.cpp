@@ -24,7 +24,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
     if (!then_stats) {
       result_stats.reset();
     } else if (result_stats) {
-      result_stats->Merge(*then_stats, StatsMergeType::EXPAND_BOUNDS);
+      result_stats->Merge(*then_stats);
     }
   }
   return result_stats;

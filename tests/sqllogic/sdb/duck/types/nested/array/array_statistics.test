@@ -1,11 +1,10 @@
 show-column-names false
 control comparemode duckdb
 
-# serened sends a VARIANT to the client as JSON
 query
-SELECT s.child_stats.min, s.child_stats.max, s.has_no_null, s.has_null FROM (SELECT STATS(array_value(1,2)) s)
+SELECT s.child_stats.min, s.child_stats.max, s.value_count, s.null_count FROM (SELECT STATS(array_value(1,2)) s)
 ----
-1	2	true	false
+1	2	NULL	0
 
 # Trigger unknown statistics propagation
 statement ok

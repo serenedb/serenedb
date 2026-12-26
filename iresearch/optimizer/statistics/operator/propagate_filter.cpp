@@ -66,7 +66,6 @@ void StatisticsPropagator::SetStatisticsNotNull(ColumnBinding binding) {
 void StatisticsPropagator::UpdateFilterStatistics(
   BaseStatistics& stats, ExpressionType comparison_type,
   const Value& constant) {
-  stats.ResetAdditiveStatistics();
   // regular comparisons removes all null values
   if (!IsCompareDistinct(comparison_type)) {
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
@@ -106,8 +105,6 @@ void StatisticsPropagator::UpdateFilterStatistics(
 void StatisticsPropagator::UpdateFilterStatistics(
   BaseStatistics& lstats, BaseStatistics& rstats,
   ExpressionType comparison_type) {
-  lstats.ResetAdditiveStatistics();
-  rstats.ResetAdditiveStatistics();
   // regular comparisons removes all null values
   if (!IsCompareDistinct(comparison_type)) {
     lstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);

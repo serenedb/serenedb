@@ -909,7 +909,7 @@ void FlushContainer(RoaringCompressState& state) {
              (container.null_count != 0 &&
               container.null_count != container.appended_count));
   state.stats_writer.AddNulls(container.null_count);
-  state.stats_writer.AddValid(container.appended_count - container.null_count);
+  state.stats_writer.AddValues(container.appended_count - container.null_count);
   state.segment.count += container.appended_count;
   Reset(container);
 }

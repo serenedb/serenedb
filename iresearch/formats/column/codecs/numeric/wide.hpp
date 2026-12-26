@@ -193,7 +193,7 @@ template<typename W>
 struct WideValues final : State {
   static constexpr StateId kId = StateId::WideValues;
 
-  explicit WideValues(ColumnDataCheckpointData& data) : counted{data.sums} {}
+  explicit WideValues(ColumnDataCheckpointData& data) : counted{data.has_sum} {}
 
   void Sample(ColumnDataCheckpointData& data) {
     if (!started) {
@@ -584,7 +584,7 @@ template<typename W>
 struct WideEntries final : State {
   static constexpr StateId kId = StateId::WideEntries;
 
-  explicit WideEntries(ColumnDataCheckpointData& data) : counted{data.sums} {
+  explicit WideEntries(ColumnDataCheckpointData& data) : counted{data.has_sum} {
     SDB_IF_FAILURE("irs::WideDictionaryOfHalves") { return; }
     ScratchVector<uint32_t> codes;
     if (Few(data) && Collect(data, codes)) {

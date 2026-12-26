@@ -59,7 +59,7 @@ class Values final : public State {
   };
 
   explicit Values(ColumnDataCheckpointData& data)
-    : _chunks{data.rows.chunks}, _stats{data.sums} {
+    : _chunks{data.rows.chunks}, _stats{data.has_sum} {
     if (!ReadInPlace()) {
       Gather(data.rows.count);
     }

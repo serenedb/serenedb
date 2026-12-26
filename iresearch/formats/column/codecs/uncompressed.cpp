@@ -185,7 +185,7 @@ struct FixedSizeAppender {
       SegmentStats stats{segment.stats};
       Copy(stats, data, source, target, offset, copy);
     } else {
-      duckdb::StatsWriter<T> stats{checkpoint_data.sums};
+      duckdb::StatsWriter<T> stats{checkpoint_data.has_sum};
       Copy(stats, data, source, target, offset, copy);
       stats.Merge(segment.stats);
     }

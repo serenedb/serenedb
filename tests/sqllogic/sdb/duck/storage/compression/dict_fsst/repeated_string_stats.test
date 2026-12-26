@@ -47,7 +47,7 @@ CHECKPOINT
 
 # serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
-SELECT s.min_string_length, s.max_string_length, s.total_string_length, s.has_unicode, s.has_null, s.has_no_null
+SELECT s.min_string_length, s.max_string_length, s.total_string_length, s.has_unicode, s.null_count, s.value_count
 FROM (SELECT stats(value) s FROM repeated_unicode LIMIT 1)
 ----
-5	10	50000	true	true	true
+5	10	50000	true	2500	7500

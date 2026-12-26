@@ -98,7 +98,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
         // coalesce of multiple entries
         // merge the stats
         for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
-          child_stats[0]->Merge(*child_stats[i], StatsMergeType::EXPAND_BOUNDS);
+          child_stats[0]->Merge(*child_stats[i]);
         }
       }
       return std::move(child_stats[0]);

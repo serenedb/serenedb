@@ -76,12 +76,12 @@ class BaseStatistics {
 
  public:
   //! Creates a set of statistics for data that is unknown, i.e. "null_count"
-  //! and "valid_count" are unknown, etc This can be used in case nothing is
+  //! and "value_count" are unknown, etc This can be used in case nothing is
   //! known about the data - or can be used as a baseline when only a few things
   //! are known
   static BaseStatistics CreateUnknown(LogicalType type);
   //! Creates statistics for an empty database, i.e. "null_count" and
-  //! "valid_count" are 0, etc This is used when incrementally constructing
+  //! "value_count" are 0, etc This is used when incrementally constructing
   //! statistics by constantly adding new values
   static BaseStatistics CreateEmpty(LogicalType type);
 
@@ -109,29 +109,23 @@ class BaseStatistics {
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_VALID_VALUES)
   //! in the general case
-  inline void SetHasNoNullFast() { SetCanHaveValid(true); }
+  inline void SetHasNoNullFast() { SetCanHaveNoNull(true); }
   void SetHasNull();
   void SetHasNoNull();
 
   optional_idx NullCount() const { return null_count; }
-  optional_idx ValidCount() const { return valid_count; }
-  void SetCounts(idx_t nulls, idx_t valid) {
+  optional_idx ValueCount() const { return value_count; }
+  void SetCounts(idx_t nulls, idx_t values) {
     null_count = nulls;
-    valid_count = valid;
+    value_count = values;
   }
-  void AddCounts(idx_t nulls, idx_t valid);
+  void AddCounts(idx_t nulls, idx_t values);
 
   static bool CanHaveSum(const LogicalType& type);
   std::optional<hugeint_t> Sum() const {
-    if (!CanHaveNoNull()) {
-      return hugeint_t(0);
-    }
-    return has_sum ? std::optional(sum) : std::nullopt;
+    return CanHaveNoNull() ? StoredSum() : hugeint_t(0);
   }
-  void SetSum(std::optional<hugeint_t> value) {
-    has_sum = value.has_value();
-    sum = value.value_or(hugeint_t(0));
-  }
+  void SetSum(std::optional<hugeint_t> sum);
   void AddSum(std::optional<hugeint_t> part);
   void AddRows(const Vector& rows, idx_t count);
 
@@ -180,9 +174,10 @@ class BaseStatistics {
   void SetCanHaveNull(bool can_have_null) {
     null_count = can_have_null ? optional_idx() : optional_idx(0);
   }
-  void SetCanHaveValid(bool can_have_valid) {
-    valid_count = can_have_valid ? optional_idx() : optional_idx(0);
+  void SetCanHaveNoNull(bool can_have_no_null) {
+    value_count = can_have_no_null ? optional_idx() : optional_idx(0);
   }
+  std::optional<hugeint_t> StoredSum() const;
 
   static BaseStatistics CreateUnknownType(LogicalType type);
   static BaseStatistics CreateEmptyType(LogicalType type);
@@ -196,9 +191,7 @@ class BaseStatistics {
   //! The type of the logical segment
   LogicalType type = LogicalType::INVALID;
   optional_idx null_count;
-  optional_idx valid_count;
-  bool has_sum;
-  hugeint_t sum;
+  optional_idx value_count;
   //! estimate that one may have even if distinct_stats==nullptr
   idx_t distinct_count;
   //! Numeric and String stats

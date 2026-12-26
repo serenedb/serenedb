@@ -34,73 +34,136 @@ CREATE SECURE VIEW ordered_secure_view AS SELECT * FROM integers ORDER BY i;
 statement ok
 CREATE SECURE VIEW filtered_secure_view AS SELECT * FROM integers WHERE i < 10;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM filtered_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM filtered_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
+onlyif duckdb
 query
 SELECT stats(s)::VARCHAR FROM filtered_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true, 'has_unicode': true}
 
+skipif duckdb
+query
+SELECT stats(s)::VARCHAR FROM filtered_secure_view LIMIT 1
+----
+{'has_unicode': true, 'null_count': NULL, 'value_count': NULL}
+
 # the same holds for every other way of emitting fewer rows than are read
 statement ok
 CREATE SECURE VIEW limited_secure_view AS SELECT * FROM integers LIMIT 10;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM limited_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM limited_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
 statement ok
 CREATE SECURE VIEW distinct_secure_view AS SELECT DISTINCT i FROM integers;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM distinct_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM distinct_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
 statement ok
 CREATE SECURE VIEW sampled_secure_view AS SELECT * FROM integers USING SAMPLE 10 ROWS;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM sampled_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM sampled_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
 statement ok
 CREATE SECURE VIEW grouped_secure_view AS SELECT i, count(*) AS c FROM integers GROUP BY i;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM grouped_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM grouped_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
 statement ok
 CREATE SECURE VIEW joined_secure_view AS SELECT i1.i FROM integers i1 JOIN integers i2 USING (i);
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM joined_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM joined_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
 # a view that hides rows keeps hiding its statistics when it is wrapped in another view
 statement ok
 CREATE VIEW view_over_filtered_secure_view AS SELECT * FROM filtered_secure_view;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM view_over_filtered_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
 
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM view_over_filtered_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
+
 statement ok
 CREATE SECURE VIEW secure_view_over_filtered_secure_view AS SELECT * FROM filtered_secure_view;
 
+onlyif duckdb
 query
 SELECT stats(i)::VARCHAR FROM secure_view_over_filtered_secure_view LIMIT 1
 ----
 {'has_no_null': true, 'has_null': true}
+
+skipif duckdb
+query
+SELECT stats(i)::VARCHAR FROM secure_view_over_filtered_secure_view LIMIT 1
+----
+{'null_count': NULL, 'value_count': NULL}
 
 # ... and a view that does not hide any keeps exposing them
 statement ok

@@ -50,13 +50,17 @@ std::optional<hugeint_t> Subtract(std::optional<hugeint_t> whole,
            : std::nullopt;
 }
 
+Value ToValue(optional_idx count) {
+  return count.IsValid() ? Value::UBIGINT(count.GetIndex())
+                         : Value(LogicalType::UBIGINT);
+}
+
 }  // namespace
 
 BaseStatistics::BaseStatistics()
   : type(LogicalType::INVALID),
     null_count(0),
-    valid_count(0),
-    has_sum(false),
+    value_count(0),
     distinct_count(0) {
   memset(&stats_union, 0, sizeof(stats_union));
 }
@@ -79,8 +83,7 @@ BaseStatistics BaseStatistics::FromChildStats(
 
 void BaseStatistics::Construct(BaseStatistics& stats, LogicalType type) {
   stats.null_count = 0;
-  stats.valid_count = 0;
-  stats.has_sum = false;
+  stats.value_count = 0;
   stats.distinct_count = 0;
   memset(&stats.stats_union, 0, sizeof(stats.stats_union));
   stats.type = std::move(type);
@@ -107,8 +110,6 @@ BaseStatistics::~BaseStatistics() = default;
 BaseStatistics::BaseStatistics(BaseStatistics&& other) noexcept {
   std::swap(type, other.type);
   CopyBase(other);
-  has_sum = other.has_sum;
-  sum = other.sum;
   stats_union = other.stats_union;
   std::swap(extra_data, other.extra_data);
   std::swap(child_stats, other.child_stats);
@@ -117,8 +118,6 @@ BaseStatistics::BaseStatistics(BaseStatistics&& other) noexcept {
 BaseStatistics& BaseStatistics::operator=(BaseStatistics&& other) noexcept {
   std::swap(type, other.type);
   CopyBase(other);
-  has_sum = other.has_sum;
-  sum = other.sum;
   stats_union = other.stats_union;
   std::swap(extra_data, other.extra_data);
   std::swap(child_stats, other.child_stats);
@@ -171,17 +170,17 @@ StatisticsType BaseStatistics::GetStatsType() const {
 
 void BaseStatistics::InitializeUnknown() {
   SetCanHaveNull(true);
-  SetCanHaveValid(true);
+  SetCanHaveNoNull(true);
 }
 
 void BaseStatistics::InitializeEmpty() {
   SetCanHaveNull(false);
-  SetCanHaveValid(false);
+  SetCanHaveNoNull(false);
 }
 
 bool BaseStatistics::CanHaveNull() const { return null_count != 0; }
 
-bool BaseStatistics::CanHaveNoNull() const { return valid_count != 0; }
+bool BaseStatistics::CanHaveNoNull() const { return value_count != 0; }
 
 static bool IsConstantType(const PhysicalType physical_type) {
   switch (physical_type) {
@@ -232,9 +231,45 @@ bool BaseStatistics::CanHaveSum(const LogicalType& type) {
          GetStatsType(type) == StatisticsType::STRING_STATS;
 }
 
-void BaseStatistics::AddCounts(idx_t nulls, idx_t valid) {
+void BaseStatistics::AddCounts(idx_t nulls, idx_t values) {
   null_count = Add(null_count, nulls);
-  valid_count = Add(valid_count, valid);
+  value_count = Add(value_count, values);
+}
+
+std::optional<hugeint_t> BaseStatistics::StoredSum() const {
+  switch (GetStatsType()) {
+    case StatisticsType::NUMERIC_STATS: {
+      const auto& data = stats_union.numeric_data;
+      return data.has_sum ? std::optional(data.sum) : std::nullopt;
+    }
+    case StatisticsType::STRING_STATS: {
+      const auto& data = stats_union.string_data;
+      return data.has_total_string_length
+               ? std::optional(Hugeint::Convert(data.total_string_length))
+               : std::nullopt;
+    }
+    default:
+      return std::nullopt;
+  }
+}
+
+void BaseStatistics::SetSum(std::optional<hugeint_t> sum) {
+  switch (GetStatsType()) {
+    case StatisticsType::NUMERIC_STATS: {
+      auto& data = stats_union.numeric_data;
+      data.has_sum = sum.has_value();
+      data.sum = sum.value_or(hugeint_t(0));
+      break;
+    }
+    case StatisticsType::STRING_STATS: {
+      auto& data = stats_union.string_data;
+      data.has_total_string_length =
+        sum && Hugeint::TryCast(*sum, data.total_string_length);
+      break;
+    }
+    default:
+      break;
+  }
 }
 
 void BaseStatistics::AddSum(std::optional<hugeint_t> part) {
@@ -254,15 +289,15 @@ void BaseStatistics::Merge(const BaseStatistics& other,
   if (other.GetType().id() == LogicalTypeId::VALIDITY &&
       type.id() != LogicalTypeId::VALIDITY) {
     null_count = CanHaveNull() ? null_count : other.null_count;
-    valid_count = CanHaveNoNull() ? valid_count : other.valid_count;
+    value_count = CanHaveNoNull() ? value_count : other.value_count;
   } else if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
     SetCanHaveNull(CanHaveNull() || other.CanHaveNull());
-    SetCanHaveValid(CanHaveNoNull() || other.CanHaveNoNull());
-    has_sum = false;
+    SetCanHaveNoNull(CanHaveNoNull() || other.CanHaveNoNull());
+    SetSum(std::nullopt);
   } else {
     SetSum(Add(Sum(), other.Sum()));
     null_count = Add(null_count, other.null_count);
-    valid_count = Add(valid_count, other.valid_count);
+    value_count = Add(value_count, other.value_count);
   }
   switch (GetStatsType()) {
     case StatisticsType::NUMERIC_STATS:
@@ -292,13 +327,13 @@ void BaseStatistics::Merge(const BaseStatistics& other,
 }
 
 bool BaseStatistics::HasAdditiveStatistics() const {
-  return valid_count.IsValid() && (Sum() || !CanHaveSum(type));
+  return value_count.IsValid() && (Sum() || !CanHaveSum(type));
 }
 
 void BaseStatistics::ResetAdditiveStatistics() {
   SetCanHaveNull(CanHaveNull());
-  SetCanHaveValid(CanHaveNoNull());
-  has_sum = false;
+  SetCanHaveNoNull(CanHaveNoNull());
+  SetSum(std::nullopt);
   switch (GetStatsType()) {
     case StatisticsType::LIST_STATS:
     case StatisticsType::ARRAY_STATS:
@@ -324,7 +359,7 @@ void BaseStatistics::ResetAdditiveStatistics() {
 void BaseStatistics::SubtractAdditiveStatistics(const BaseStatistics& part) {
   SetSum(Subtract(Sum(), part.Sum()));
   null_count = Subtract(null_count, part.null_count);
-  valid_count = Subtract(valid_count, part.valid_count);
+  value_count = Subtract(value_count, part.value_count);
   switch (GetStatsType()) {
     case StatisticsType::LIST_STATS:
     case StatisticsType::ARRAY_STATS:
@@ -418,8 +453,6 @@ BaseStatistics BaseStatistics::CreateEmpty(LogicalType type) {
 void BaseStatistics::Copy(const BaseStatistics& other) {
   D_ASSERT(GetType() == other.GetType());
   CopyBase(other);
-  has_sum = other.has_sum;
-  sum = other.sum;
   auto stats_type = GetStatsType();
 
   stats_union = other.stats_union;
@@ -473,7 +506,7 @@ std::unique_ptr<BaseStatistics> BaseStatistics::ToUnique() const {
 
 void BaseStatistics::CopyBase(const BaseStatistics& other) {
   null_count = other.null_count;
-  valid_count = other.valid_count;
+  value_count = other.value_count;
   distinct_count = other.distinct_count;
 }
 
@@ -489,7 +522,7 @@ void BaseStatistics::Set(StatsInfo info) {
       SetHasNoNull();
       break;
     case StatsInfo::CANNOT_HAVE_VALID_VALUES:
-      SetCanHaveValid(false);
+      SetCanHaveNoNull(false);
       break;
     case StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES:
       SetHasNull();
@@ -514,7 +547,7 @@ void BaseStatistics::SetHasNull() {
 }
 
 void BaseStatistics::SetHasNoNull() {
-  SetCanHaveValid(true);
+  SetCanHaveNoNull(true);
   if (type.id() == LogicalTypeId::VARIANT) {
     VariantStats::GetUnshreddedStats(*this).SetHasNoNull();
     return;
@@ -529,12 +562,12 @@ void BaseStatistics::SetHasNoNull() {
 void BaseStatistics::CombineValidity(const BaseStatistics& left,
                                      const BaseStatistics& right) {
   SetCanHaveNull(left.CanHaveNull() || right.CanHaveNull());
-  SetCanHaveValid(left.CanHaveNoNull() || right.CanHaveNoNull());
+  SetCanHaveNoNull(left.CanHaveNoNull() || right.CanHaveNoNull());
 }
 
 void BaseStatistics::CopyValidity(const BaseStatistics& stats) {
   SetCanHaveNull(stats.CanHaveNull());
-  SetCanHaveValid(stats.CanHaveNoNull());
+  SetCanHaveNoNull(stats.CanHaveNoNull());
 }
 
 void BaseStatistics::SetDistinctCount(idx_t count) {
@@ -571,9 +604,8 @@ void BaseStatistics::Serialize(Serializer& serializer) const {
     }
   });
   serializer.WritePropertyWithDefault(104, "null_count", null_count);
-  serializer.WritePropertyWithDefault(105, "valid_count", valid_count);
-  serializer.WritePropertyWithDefault(
-    106, "sum", has_sum ? std::optional(sum) : std::nullopt);
+  serializer.WritePropertyWithDefault(105, "value_count", value_count);
+  serializer.WritePropertyWithDefault(106, "sum", StoredSum());
 }
 
 BaseStatistics BaseStatistics::Deserialize(Deserializer& deserializer) {
@@ -616,8 +648,8 @@ BaseStatistics BaseStatistics::Deserialize(Deserializer& deserializer) {
   });
   stats.null_count =
     deserializer.ReadPropertyWithDefault<optional_idx>(104, "null_count");
-  stats.valid_count =
-    deserializer.ReadPropertyWithDefault<optional_idx>(105, "valid_count");
+  stats.value_count =
+    deserializer.ReadPropertyWithDefault<optional_idx>(105, "value_count");
   stats.SetSum(
     deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(106, "sum"));
 
@@ -651,8 +683,8 @@ Value BaseStatistics::ToStruct() const {
     default:
       break;
   }
-  children.emplace_back("has_null", Value::BOOLEAN(CanHaveNull()));
-  children.emplace_back("has_no_null", Value::BOOLEAN(CanHaveNoNull()));
+  children.emplace_back("null_count", ToValue(null_count));
+  children.emplace_back("value_count", ToValue(value_count));
   if (distinct_count > 0) {
     children.emplace_back("approx_unique", Value::UBIGINT(distinct_count));
   }

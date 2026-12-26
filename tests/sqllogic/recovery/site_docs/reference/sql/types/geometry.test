@@ -89,7 +89,7 @@ SELECT stats(geom) AS geom_stats
 FROM geometries;
 ----
 geom_stats
-{"extent":{"x_max":30.0,"x_min":30.0,"y_max":10.0,"y_min":10.0,"z_max":5.0,"z_min":5.0},"has_empty_geom":false,"has_empty_part":false,"has_no_null":true,"has_non_empty_geom":true,"has_non_empty_part":true,"has_null":false}
+{"extent":{"x_max":30.0,"x_min":30.0,"y_max":10.0,"y_min":10.0,"z_max":5.0,"z_min":5.0},"has_empty_geom":false,"has_empty_part":false,"has_non_empty_geom":true,"has_non_empty_part":true,"null_count":0,"value_count":1}
 
 # DOCS_TEST: example_006
 

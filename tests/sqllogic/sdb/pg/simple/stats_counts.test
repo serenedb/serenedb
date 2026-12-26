@@ -1,0 +1,92 @@
+statement ok
+CREATE TABLE stats_counts (id INTEGER, n INTEGER, name TEXT, list INTEGER[]) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stats_counts VALUES (1, 5, 'abc', [1, 2]), (2, 7, NULL, [3]), (3, NULL, 'de', NULL), (4, 9, 'fghi', [NULL])
+
+query
+SELECT stats(n)::VARCHAR AS n, stats(name)::VARCHAR AS name FROM stats_counts LIMIT 1
+----
+n	name
+{'max': 9, 'min': 5, 'null_count': 1, 'sum': 21, 'value_count': 3}	{'has_unicode': false, 'max': fghi, 'max_string_length': 4, 'min': abc, 'min_string_length': 2, 'null_count': 1, 'total_string_length': 9, 'value_count': 3}
+
+statement ok
+VACUUM (FLUSH_TABLE) stats_counts
+
+query
+SELECT stats(n)::VARCHAR AS n, stats(name)::VARCHAR AS name FROM stats_counts LIMIT 1
+----
+n	name
+{'max': 9, 'min': 5, 'null_count': 1, 'sum': 21, 'value_count': 3}	{'has_unicode': false, 'max': fghi, 'max_string_length': 4, 'min': abc, 'min_string_length': 2, 'null_count': 1, 'total_string_length': 9, 'value_count': 3}
+
+# a column that is passed on with all of its rows keeps its counts and its sum
+query
+SELECT stats(m)::VARCHAR AS m, stats(place)::VARCHAR AS place FROM (SELECT n AS m, row_number() OVER (ORDER BY id) AS place FROM stats_counts ORDER BY id) LIMIT 1
+----
+m	place
+{'max': 9, 'min': 5, 'null_count': 1, 'sum': 21, 'value_count': 3}	{'null_count': NULL, 'value_count': NULL}
+
+# with other rows, or as part of an expression, only their absence is known
+query
+SELECT stats(n)::VARCHAR AS n, stats(name)::VARCHAR AS name, stats(id)::VARCHAR AS id FROM stats_counts WHERE id > 1 LIMIT 1
+----
+n	name	id
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'has_unicode': false, 'max': fghi, 'max_string_length': 4, 'min': abc, 'min_string_length': 2, 'null_count': NULL, 'value_count': NULL}	{'max': 4, 'min': 1, 'null_count': 0, 'value_count': NULL}
+
+query
+SELECT stats(l.n)::VARCHAR AS n, stats(r.id)::VARCHAR AS id FROM stats_counts l LEFT JOIN stats_counts r ON l.id < r.id LIMIT 1
+----
+n	id
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'max': 4, 'min': 1, 'null_count': NULL, 'value_count': NULL}
+
+query
+SELECT stats(n)::VARCHAR AS n FROM (SELECT DISTINCT n FROM stats_counts) LIMIT 1
+----
+n
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}
+
+query
+SELECT stats(n)::VARCHAR AS n FROM (SELECT n, unnest([1, 2]) FROM stats_counts) LIMIT 1
+----
+n
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}
+
+query
+SELECT stats(n)::VARCHAR AS n FROM (SELECT n FROM stats_counts EXCEPT ALL SELECT id FROM stats_counts) LIMIT 1
+----
+n
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}
+
+query
+SELECT stats(nullif(n, 5))::VARCHAR AS nulled, stats(list[1])::VARCHAR AS first, stats(CASE WHEN id > 1 THEN n ELSE id END)::VARCHAR AS either, stats(coalesce(n, id))::VARCHAR AS filled, stats(-id)::VARCHAR AS negative FROM stats_counts LIMIT 1
+----
+nulled	first	either	filled	negative
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'max': 3, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': 9, 'min': 1, 'null_count': NULL, 'value_count': NULL}	{'max': 9, 'min': 1, 'null_count': 0, 'value_count': NULL}	{'max': -1, 'min': -4, 'null_count': 0, 'value_count': NULL}
+
+query
+SELECT stats(m)::VARCHAR AS m, stats(id)::VARCHAR AS id FROM (SELECT nullif(n, 5) AS m, id FROM stats_counts) LIMIT 1
+----
+m	id
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'max': 4, 'min': 1, 'null_count': 0, 'sum': 10, 'value_count': 4}
+
+# deleted rows are still part of the stored statistics until the table is compacted
+statement ok
+DELETE FROM stats_counts WHERE id = 1
+
+query
+SELECT stats(n)::VARCHAR AS n, stats(id)::VARCHAR AS id FROM stats_counts LIMIT 1
+----
+n	id
+{'max': 9, 'min': 5, 'null_count': NULL, 'value_count': NULL}	{'max': 4, 'min': 1, 'null_count': 0, 'value_count': NULL}
+
+statement ok
+VACUUM (COMPACT_TABLE) stats_counts
+
+query
+SELECT stats(n)::VARCHAR AS n, stats(id)::VARCHAR AS id FROM stats_counts LIMIT 1
+----
+n	id
+{'max': 9, 'min': 7, 'null_count': 1, 'sum': 16, 'value_count': 2}	{'max': 4, 'min': 2, 'null_count': 0, 'sum': 9, 'value_count': 3}
+
+statement ok
+DROP TABLE stats_counts

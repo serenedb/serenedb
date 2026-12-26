@@ -57,6 +57,10 @@ struct StringStatsData {
   bool has_min_string_length;
   //! The minimum string length in bytes
   uint32_t min_string_length;
+  //! WHether or not the total string length is known
+  bool has_total_string_length;
+  //! The total (summed) length of all strings
+  uint64_t total_string_length;
   //! Min stats type
   StringStatsType min_type;
   //! Max stats type

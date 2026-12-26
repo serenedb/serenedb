@@ -39,18 +39,8 @@ static bool EmitsRowsAsRead(const LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
       break;
-    case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = downCast<LogicalGet>(op);
-      if (get.table_filters.HasFilters() || get.extra_info.sample_options ||
-          get.dynamic_filters) {
-        return false;
-      }
-      if (!get.children.empty()) {
-        // an in-out function decides itself which of the rows it reads it emits
-        return false;
-      }
-      break;
-    }
+    case LogicalOperatorType::LOGICAL_GET:
+      return downCast<LogicalGet>(op).EmitsRowsAsRead();
     default:
       return false;
   }

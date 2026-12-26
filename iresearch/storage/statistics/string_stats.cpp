@@ -450,7 +450,7 @@ void StringStats::FromConstant(BaseStatistics& stats, string_t value) {
   }
 
   // constants don't have a "total string length"
-  stats.has_sum = false;
+  stats.SetSum(std::nullopt);
 }
 
 struct StringData {

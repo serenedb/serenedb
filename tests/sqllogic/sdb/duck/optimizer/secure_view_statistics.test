@@ -24,7 +24,7 @@ CREATE SECURE VIEW secure_view AS SELECT * FROM integers;
 query
 SELECT stats(i)::VARCHAR FROM regular_view LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0, 'sum': 499500}
+{'max': 999, 'min': 0, 'null_count': 0, 'sum': 499500, 'value_count': 1000}
 
 # a secure view that emits every row it reads exposes them as well: the statistics describe values that the caller
 # can observe through the view anyway
@@ -32,7 +32,7 @@ SELECT stats(i)::VARCHAR FROM regular_view LIMIT 1
 query
 SELECT stats(i)::VARCHAR FROM secure_view LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0, 'sum': 499500}
+{'max': 999, 'min': 0, 'null_count': 0, 'sum': 499500, 'value_count': 1000}
 
 # a filter that the caller writes on top of the view is the caller's own - it does not turn the view into one that
 # hides rows, so the statistics still propagate
@@ -40,7 +40,7 @@ SELECT stats(i)::VARCHAR FROM secure_view LIMIT 1
 query
 SELECT stats(i)::VARCHAR FROM secure_view WHERE i > 500 LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 500}
+{'max': 999, 'min': 500, 'null_count': 0, 'value_count': NULL}
 
 # a view that only projects a subset of the columns exposes the statistics of the columns it emits
 statement ok
@@ -53,7 +53,7 @@ CREATE SECURE VIEW public_employees AS SELECT id, name FROM employees;
 query
 SELECT stats(id)::VARCHAR FROM public_employees LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 9, 'min': 0, 'sum': 45}
+{'max': 9, 'min': 0, 'null_count': 0, 'sum': 45, 'value_count': 10}
 
 # ordering the rows does not hide any of them either
 statement ok
@@ -63,7 +63,7 @@ CREATE SECURE VIEW ordered_secure_view AS SELECT * FROM integers ORDER BY i;
 query
 SELECT stats(i)::VARCHAR FROM ordered_secure_view LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0, 'sum': 499500}
+{'max': 999, 'min': 0, 'null_count': 0, 'sum': 499500, 'value_count': 1000}
 
 # as soon as the view hides rows, nothing is exposed: no min, no max, no distinct count, no null information.
 # statistics describe the data itself, and the statistics of the view contents also cover the rows it filters out
@@ -101,7 +101,7 @@ CREATE VIEW view_over_secure_view AS SELECT * FROM secure_view;
 query
 SELECT stats(i)::VARCHAR FROM view_over_secure_view LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0, 'sum': 499500}
+{'max': 999, 'min': 0, 'null_count': 0, 'sum': 499500, 'value_count': 1000}
 
 statement ok
 CREATE SECURE VIEW secure_view_over_secure_view AS SELECT * FROM secure_view;
@@ -110,7 +110,7 @@ CREATE SECURE VIEW secure_view_over_secure_view AS SELECT * FROM secure_view;
 query
 SELECT stats(i)::VARCHAR FROM secure_view_over_secure_view LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 0, 'sum': 499500}
+{'max': 999, 'min': 0, 'null_count': 0, 'sum': 499500, 'value_count': 1000}
 
 # statistics must not be used to prune a view that hides rows away either - otherwise the plan itself reveals whether
 # any hidden row can satisfy the predicate. The filter is pushed into the view (see secure_view_pushdown.test), but

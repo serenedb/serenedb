@@ -31,33 +31,40 @@ namespace duckdb {
 
 struct BaseStatsWriter {
   void AddNulls(idx_t count = 1) { null_count += count; }
-  void AddValid(idx_t count = 1) { valid_count += count; }
+  void AddValues(idx_t count = 1) { value_count += count; }
 
-  bool HasStats() const { return null_count != 0 || valid_count != 0; }
+  bool HasStats() const { return null_count != 0 || value_count != 0; }
 
-  bool AnyValid() const { return valid_count != 0; }
+  bool AnyValid() const { return value_count != 0; }
 
   void ClearBase() {
     null_count = 0;
-    valid_count = 0;
+    value_count = 0;
   }
 
   void MergeBase(BaseStatistics& other) const {
-    other.AddCounts(null_count, valid_count);
+    other.AddCounts(null_count, value_count);
   }
 
  private:
   idx_t null_count = 0;
-  idx_t valid_count = 0;
+  idx_t value_count = 0;
 };
 
 template<typename T>
 struct StatsWriter : public BaseStatsWriter {
-  explicit StatsWriter(bool sums = false) : sums(sums) { Clear(); }
+  explicit StatsWriter(bool has_sum = false) {
+    if (has_sum) {
+      sum = 0;
+    }
+    Clear();
+  }
 
   inline void Clear() {
     ClearBase();
-    sum = sums ? std::optional<hugeint_t>(0) : std::nullopt;
+    if (sum) {
+      sum = 0;
+    }
     if constexpr (std::is_floating_point_v<T>) {
       min = std::numeric_limits<T>::quiet_NaN();
     } else {
@@ -67,21 +74,20 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
   void Update(T new_value) {
-    AddValid();
+    AddValues();
     UpdateMinMax(new_value);
   }
 
   void AddRows(const T* values, const ValidityMask& validity, idx_t from,
                idx_t to) {
     const auto valid = CountValid(validity, from, to);
-    AddValid(valid);
+    AddValues(valid);
     AddNulls(to - from - valid);
     if constexpr (SUMMABLE<T>) {
-      if (sum) {
-        const auto part = SumOfValues(values, validity, from, to);
-        if (!part || !Hugeint::TryAddInPlace(*sum, *part)) {
-          sum.reset();
-        }
+      const auto part =
+        sum ? SumOfValues(values, validity, from, to) : std::nullopt;
+      if (!part || !Hugeint::TryAddInPlace(*sum, *part)) {
+        sum.reset();
       }
     }
   }
@@ -100,7 +106,6 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
  private:
-  bool sums;
   std::optional<hugeint_t> sum;
   T min;
   T max;
@@ -164,7 +169,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   }
 
   inline void Update(const string_t& value) {
-    AddValid();
+    AddValues();
     if (is_geometry) {
       geometry_stats.Update(value);
       return;
@@ -224,7 +229,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       Update(value);
       return;
     }
-    AddValid();
+    AddValues();
     total_string_length += value.GetSize();
   }
 

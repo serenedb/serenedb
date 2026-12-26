@@ -1454,11 +1454,10 @@ TEST_F(ColumnReaderTest, DictFsstValidityAbsorbed) {
   }
 }
 
-// An all-NULL column's merged stats must report has_no_null=false (mirror
-// DuckDB, which merges the all-null data + validity segment stats and never
-// unconditionally sets has_no_null). Regression for the over-approximation that
-// flipped it to true.
-TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
+// An all-NULL column's merged stats must hold no values (mirror DuckDB, which
+// merges the all-null data + validity segment stats and never unconditionally
+// allows values). Regression for the over-approximation that did.
+TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHoldNoValues) {
   constexpr uint64_t kRows = 5000;
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kA = 1;
@@ -1488,8 +1487,8 @@ TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
   const auto* cs = r.Column(kA);
   ASSERT_NE(cs, nullptr);
   const auto& stats = cs->MergedStatistics();
-  EXPECT_TRUE(stats.CanHaveNull());
-  EXPECT_FALSE(stats.CanHaveNoNull());
+  EXPECT_EQ(stats.NullCount(), kRows);
+  EXPECT_EQ(stats.ValueCount(), 0);
 }
 
 TEST_F(ColumnReaderTest, DictFsstReusedBatchAcrossChunks) {

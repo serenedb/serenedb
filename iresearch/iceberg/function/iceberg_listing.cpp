@@ -69,9 +69,8 @@ std::unique_ptr<FunctionData> BindListedFiles(ClientContext& context,
   auto data = ScanOf(context, input);
   const auto& scan = *data->scan;
   if (scan.snapshot_info.snapshot) {
-    data->manifests =
-      IcebergManifestList::Load(scan.location, scan.metadata,
-                                scan.snapshot_info, context, scan.options);
+    data->manifests = IcebergManifestList::Load(
+      scan.location, scan.metadata, scan.snapshot_info, context, scan.options);
   }
   return data;
 }

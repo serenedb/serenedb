@@ -41,9 +41,9 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/tree.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/tree.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -144,9 +144,9 @@ std::string RootOf(const std::string& metadata_file,
 const std::string& NameIn(const duckdb::TableFunctionBindInput& call) {
   const auto& name = call.inputs.front();
   if (name.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG(call.table_function.GetName(),
-                            ": the name must not be null"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG(call.table_function.GetName(), ": the name must not be null"));
   }
   return duckdb::StringValue::Get(name);
 }
@@ -157,8 +157,7 @@ catalog::RemoteRelation NamedIceberg(duckdb::TableFunctionBindInput& call,
   const auto relation = call.binder->GetNamedRelation(name, AclMode::Select);
   const auto* found = OfIceberg(relation);
   if (!found) {
-    ThrowNotIceberg(call,
-                    kind == catalog::RemoteKind::View ? "view" : "table");
+    ThrowNotIceberg(call, kind == catalog::RemoteKind::View ? "view" : "table");
   }
   RequireKind(*found->object, kind, name);
   if (!found->object->location.empty()) {

@@ -242,9 +242,11 @@ bool IntervalTryAddition(std::string_view input, T& target, int64_t value,
 
 namespace {
 
-bool TryConvertTime(std::string_view text, dtime_t& time) {
+bool TryConvertTime(std::string_view text, dtime_t& time,
+                    bool negative = false) {
   idx_t pos;
-  return Time::TryConvertInterval(text.data(), text.size(), pos, time) &&
+  return Time::TryConvertInterval(text.data(), text.size(), pos, time, false,
+                                  nullptr, negative) &&
          pos == text.size();
 }
 
@@ -429,14 +431,13 @@ class IntervalReader {
 
   bool ReadTime(bool negative) {
     dtime_t time;
-    if (!TryConvertTime(TakeWhile(IsNumberPart), time) ||
+    if (!TryConvertTime(TakeWhile(IsNumberPart), time, negative) ||
         !FinishNumber(DatePartSpecifier::DAY)) {
       return false;
     }
     has_time = true;
     last = Field::VALUE;
-    return IntervalTryAddition<int64_t>(input, result.micros,
-                                        negative ? -time.value : time.value, 1,
+    return IntervalTryAddition<int64_t>(input, result.micros, time.value, 1,
                                         error_message);
   }
 

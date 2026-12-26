@@ -20,7 +20,9 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -125,8 +127,9 @@ bool Time::TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
 
 bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
                               dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos) {
-  int32_t hour = -1, min = -1, sec = -1, micros = -1;
+                              optional_ptr<int32_t> nanos, bool negative) {
+  int64_t hour = -1;
+  int32_t min = -1, sec = -1, micros = -1;
   pos = 0;
   if (nanos) {
     *nanos = 0;
@@ -151,9 +154,9 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Allow up to 9 digit hours to support intervals
+  // Allow up to 10 digit hours to support intervals
   hour = 0;
-  for (int32_t digits = 9; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+  for (int32_t digits = 10; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
     if (digits-- > 0) {
       hour = hour * 10 + (buf[pos] - '0');
     } else {
@@ -235,14 +238,28 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  result = Time::FromTime(hour, min, sec, micros);
+  const auto below_hour = Time::FromTime(0, min, sec, micros).value;
+  int64_t value;
+  if (negative) {
+    if (!TryMultiplyOperator::Operation(hour, -Interval::MICROS_PER_HOUR,
+                                        value) ||
+        !TrySubtractOperator::Operation(value, below_hour, value)) {
+      return false;
+    }
+  } else if (!TryMultiplyOperator::Operation(hour, Interval::MICROS_PER_HOUR,
+                                             value) ||
+             !TryAddOperator::Operation(value, below_hour, value)) {
+    return false;
+  }
+  result = dtime_t(value);
   return true;
 }
 
 bool Time::TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
                               dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos) {
-  return Time::TryConvertInternal(buf, len, pos, result, strict, nanos);
+                              optional_ptr<int32_t> nanos, bool negative) {
+  return Time::TryConvertInternal(buf, len, pos, result, strict, nanos,
+                                  negative);
 }
 
 bool Time::TryConvertTime(const char* buf, idx_t len, idx_t& pos,

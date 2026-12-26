@@ -42,7 +42,8 @@ class Time {
   // No hour limit
   static bool TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
                                  dtime_t& result, bool strict = false,
-                                 optional_ptr<int32_t> nanos = nullptr);
+                                 optional_ptr<int32_t> nanos = nullptr,
+                                 bool negative = false);
   static bool TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
                                dtime_t& time);
   static idx_t FieldsEnd(const char* buf, idx_t len);
@@ -88,7 +89,8 @@ class Time {
  private:
   static bool TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
                                  dtime_t& result, bool strict,
-                                 optional_ptr<int32_t> nanos = nullptr);
+                                 optional_ptr<int32_t> nanos = nullptr,
+                                 bool negative = false);
 };
 
 }  // namespace duckdb

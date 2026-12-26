@@ -55,13 +55,14 @@ struct Argument {
 };
 
 struct ListedType {
-  const LogicalType* type = nullptr;
-  uint32_t oid = 0;
+  bool HasType() const noexcept { return type.id() != LogicalTypeId::INVALID; }
+
+  LogicalType type;
   char category = 0;
   bool preferred = false;
 };
 
-using ListedTypes = absl::InlinedVector<ListedType, 8>;
+using ListedTypes = absl::InlinedVector<ListedType, 4>;
 
 struct Candidate {
   const catalog::Object* function = nullptr;
@@ -91,8 +92,7 @@ ListedType ListedTypeOf(const LogicalType& type) {
     }
   }();
   return {
-    .type = &type,
-    .oid = irs::pg::CatalogTypeOid(type),
+    .type = WithoutModifiers(type),
     .category = category,
     .preferred = row && row->preferred && !type.HasBase(),
   };
@@ -117,16 +117,13 @@ void KeepLowest(Candidates& candidates, const Key& key) {
 
 void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
                     Candidates& candidates) {
-  std::vector<LogicalType> bases;
-  bases.reserve(types.size());
   ListedTypes given(types.size());
   for (size_t i = 0; i < types.size(); ++i) {
     const auto& type = types[i];
     if (!HasNoType(type)) {
-      given[i] = ListedTypeOf(
-        bases.emplace_back(type.id() == LogicalTypeId::INTEGER_LITERAL
-                             ? IntegerLiteral::GetType(type)
-                             : type.Base()));
+      given[i] = ListedTypeOf(type.id() == LogicalTypeId::INTEGER_LITERAL
+                                ? IntegerLiteral::GetType(type)
+                                : type.Base());
     }
   }
   for (auto& candidate : candidates) {
@@ -149,7 +146,7 @@ void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
     return result;
   };
   const auto is_converted = [](const ListedType& from, const ListedType& to) {
-    return from.type && from.oid != to.oid;
+    return from.HasType() && from.type != to.type;
   };
   KeepLowest(candidates, [&](const Candidate& candidate) {
     return count(candidate, is_converted);
@@ -160,13 +157,13 @@ void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
              !(to.preferred && to.category == from.category);
     });
   });
-  if (bases.size() == types.size() || candidates.size() == 1) {
+  if (candidates.size() == 1 || absl::c_none_of(types, HasNoType)) {
     return;
   }
 
   bool agree = true;
   for (size_t i = 0; i < given.size(); ++i) {
-    if (given[i].type) {
+    if (given[i].HasType()) {
       continue;
     }
     const auto any_of = [&](char category, bool preferred) {
@@ -188,7 +185,7 @@ void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
   const auto keep_if_any = [&](const auto& takes) {
     const auto fits = [&](const Candidate& candidate) {
       return count(candidate, [&](const ListedType& from, const ListedType& to) {
-               return !from.type && !takes(from, to);
+               return !from.HasType() && !takes(from, to);
              }) == 0;
     };
     if (absl::c_any_of(candidates, fits)) {
@@ -201,13 +198,13 @@ void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
     });
   }
   const auto known = absl::c_find_if(
-    given, [](const ListedType& type) { return type.type != nullptr; });
+    given, [](const ListedType& type) { return type.HasType(); });
   if (known != given.end() &&
       absl::c_all_of(given, [&](const ListedType& type) {
-        return !type.type || type.oid == known->oid;
+        return !type.HasType() || type.type == known->type;
       })) {
     keep_if_any([&](const ListedType&, const ListedType& to) {
-      return to.type && casts.ImplicitCastCost(*known->type, *to.type) >= 0;
+      return to.HasType() && casts.ImplicitCastCost(known->type, to.type) >= 0;
     });
   }
 }

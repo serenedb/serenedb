@@ -28,6 +28,7 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/json/json_geojson.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -157,12 +158,24 @@ static bool HasOwnJSONCast(const CastFunctionSet &casts, const LogicalType &type
 	return type.Base().IsNamed() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
 }
 
+static bool IsWrittenAsText(const LogicalType &type) {
+	if (type.id() == LogicalTypeId::BLOB) {
+		return true;
+	}
+	const auto &base = type.Base();
+	return base.IsNamed() && sdb::catalog::IsBuiltin(base.Oid()) && !irs::pg::IsCatalogVector(base) &&
+	       !irs::pg::IsCardinalNumber(base) && !irs::pg::IsTimeStamp(base);
+}
+
 static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &type) {
 	if (type.IsJSONType()) {
 		return type;
 	}
 	if (HasOwnJSONCast(casts, type)) {
 		return LogicalType::JSON();
+	}
+	if (IsWrittenAsText(type)) {
+		return LogicalType::VARCHAR;
 	}
 
 	switch (type.id()) {
@@ -182,7 +195,6 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 	case LogicalTypeId::FLOAT:
 	case LogicalTypeId::DOUBLE:
 	case LogicalTypeId::BIT:
-	case LogicalTypeId::BLOB:
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM:
 	case LogicalTypeId::DATE:

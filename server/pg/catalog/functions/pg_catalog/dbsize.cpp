@@ -476,7 +476,7 @@ SystemScalar SizeByName(std::string_view name) {
     .name = name,
     .function = Scalar<&SizeOf<Size, std::string_view>>(
       {duckdb::LogicalType::VARCHAR}, duckdb::LogicalType::BIGINT),
-    .stability = duckdb::FunctionStability::VOLATILE,
+    .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
     .fallible = true,
   };
 }
@@ -487,7 +487,7 @@ SystemScalar SizeByOid(std::string_view name, duckdb::LogicalType oid) {
     .name = name,
     .function = Scalar<&SizeOf<Size, int64_t>>({std::move(oid)},
                                                duckdb::LogicalType::BIGINT),
-    .stability = duckdb::FunctionStability::VOLATILE,
+    .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
     .fallible = true,
   };
 }

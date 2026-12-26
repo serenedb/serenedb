@@ -264,55 +264,30 @@ OwnType FindOwnType(const Session& session, uint64_t oid) {
 
 std::string ArrayTypeName(const catalog::CatalogVersion& version,
                           const Object& element) {
-  const std::string_view name = element.header.name;
   const auto schema = version.SchemaOf(element);
-  const auto find = [&](std::string_view text) {
-    return version.Find(NameView{schema, NameSet::Types, text});
+  const auto find = [&](std::string_view name) {
+    return version.Find(NameView{schema, NameSet::Types, name});
   };
-  auto array = absl::StrCat("_", name);
-  if (!name.starts_with('_') && find(array) == 0) {
+  const auto name_of = [&](this const auto& self, std::string_view name,
+                           Oid type) -> std::string {
+    const auto is_taken = [&](std::string_view array) {
+      const auto by_array_of = [&](std::string_view other) {
+        const auto oid = find(other);
+        return oid != 0 && oid < type && self(other, oid) == array;
+      };
+      const auto rest = array.substr(1);
+      const auto end = rest.find_last_not_of("0123456789");
+      return find(array) != 0 || by_array_of(rest) ||
+             (end != std::string_view::npos && end + 1 < rest.size() &&
+              rest[end] == '_' && by_array_of(rest.substr(0, end)));
+    };
+    auto array = absl::StrCat("_", name);
+    for (size_t number = 1; is_taken(array); ++number) {
+      array = absl::StrCat("_", name, "_", number);
+    }
     return array;
-  }
-  const auto stem = [](std::string_view text) {
-    const auto first = text.find_first_not_of('_');
-    return first == std::string_view::npos ? std::string_view{}
-                                           : text.substr(first);
   };
-  struct Member {
-    Oid oid = 0;
-    std::string_view name;
-  };
-  std::vector<Member> family;
-  if (const auto oid = find(stem(name))) {
-    family.emplace_back(oid, stem(name));
-  }
-  version.ForEachStartingWith(schema, NameSet::Types, "_", [&](Oid oid) {
-    const auto& own = version.Find(oid);
-    const std::string_view other =
-      (own ? own : version.Find(version.ObjectOfPart(oid)))->header.name;
-    if (stem(other) == stem(name)) {
-      family.emplace_back(oid, other);
-    }
-  });
-  absl::c_sort(family, [](const Member& left, const Member& right) {
-    return left.oid < right.oid;
-  });
-  irs::containers::FlatHashSet<std::string> names;
-  names.reserve(2 * family.size());
-  for (const auto& member : family) {
-    names.emplace(member.name);
-  }
-  for (const auto& member : family) {
-    auto candidate = absl::StrCat("_", member.name);
-    while (names.contains(candidate)) {
-      candidate.insert(0, "_");
-    }
-    names.insert(candidate);
-    if (member.oid == TypeOidOf(element)) {
-      return candidate;
-    }
-  }
-  return array;
+  return name_of(element.header.name, TypeOidOf(element));
 }
 
 SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,

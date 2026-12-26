@@ -264,9 +264,12 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
    "list_transform(arr, lambda x: CASE WHEN x IS NOT DISTINCT FROM old_elem THEN new_elem ELSE x END)"},
 
   {"array_lower", {{"arr"}, {"dim"}},
-   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 END"},
+   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL "
+   "WHEN typeof(arr) IN ('int2vector', 'oidvector') THEN 0 ELSE 1 END"},
 
-  {"array_upper", {{"arr"}, {"dim"}}, "array_length(arr, dim)"},
+  {"array_upper", {{"arr"}, {"dim"}},
+   "array_length(arr, dim) - "
+   "CASE WHEN typeof(arr) IN ('int2vector', 'oidvector') THEN 1 ELSE 0 END"},
 
   // PG datetime functions missing from DuckDB
   {"clock_timestamp", {}, "now()"},

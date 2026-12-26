@@ -1,4 +1,6 @@
 #include "iresearch/planner/operator/logical_explain.hpp"
+#include "catalog/lookup.h"
+#include "catalog/print.h"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -60,7 +62,8 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &
 		if (keyed) {
 			chunk.data[0].Append(Value("sql"));
 		}
-		chunk.data.back().Append(Value(exported.GetValue().query->ToString()));
+		const auto names = sdb::catalog::SessionLookup(context);
+		chunk.data.back().Append(Value(sdb::catalog::Printer {names}.Query(*exported.GetValue().query)));
 		collection->Append(chunk);
 	}
 	return std::make_unique<LogicalColumnDataGet>(table_index, std::move(result_types), std::move(collection));

@@ -23,14 +23,34 @@ static bool HaveSameKind(const LogicalType &left, const LogicalType &right) {
 	return left.id() == right.id() || (StructType::IsStruct(left.id()) && StructType::IsStruct(right.id()));
 }
 
+static bool HasNoTypeYet(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::SQLNULL:
+	case LogicalTypeId::UNKNOWN:
+	case LogicalTypeId::STRING_LITERAL:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool ReadsAsText(const LogicalType &type, const LogicalType &other) {
+	return type.id() == LogicalTypeId::ENUM && !HasNoTypeYet(other);
+}
+
 static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                               const LogicalType &right, LogicalType &result) {
-	if (left == right || !HaveSameKind(left, right) || !(IsUserDefined(left) || IsUserDefined(right))) {
+	const bool same_kind = HaveSameKind(left, right);
+	const bool as_text = !same_kind && (ReadsAsText(left, right) || ReadsAsText(right, left));
+	if (left == right || !(same_kind || as_text) || !(IsUserDefined(left) || IsUserDefined(right))) {
 		result = left.IsNamed() ? left : right;
 		return true;
 	}
 	if (!logical_type_resolver.Operation(left.WithoutName(), right.WithoutName(), result)) {
 		return false;
+	}
+	if (as_text) {
+		return true;
 	}
 	for (const auto *type : {&left, &right}) {
 		if (type->IsNamed() && type->WithoutName() == result) {
@@ -183,15 +203,32 @@ static bool CombineEqualMap(LogicalTypeResolver &logical_type_resolver, const Lo
 }
 static bool CombineEqualUnion(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                               const LogicalType &right, LogicalType &result) {
-	auto left_member_count = UnionType::GetMemberCount(left);
-	auto right_member_count = UnionType::GetMemberCount(right);
-	if (left_member_count != right_member_count) {
-		// return the "larger" type, with the most members
-		result = left_member_count > right_member_count ? left : right;
-		return true;
+	const auto left_count = UnionType::GetMemberCount(left);
+	const auto right_count = UnionType::GetMemberCount(right);
+	const auto matches = MatchFields(left, right);
+	child_list_t<LogicalType> members;
+	members.reserve(left_count + right_count);
+	for (idx_t i = 0; i < left_count; i++) {
+		members.emplace_back(UnionType::GetMemberName(left, i), UnionType::GetMemberType(left, i));
 	}
-	// otherwise, keep left, don't try to meld the two together.
-	result = left;
+	for (idx_t i = 0; i < right_count; i++) {
+		const auto &match = matches[i + 1];
+		const auto &type = UnionType::GetMemberType(right, i);
+		if (!match.IsValid()) {
+			members.emplace_back(UnionType::GetMemberName(right, i), type);
+			continue;
+		}
+		LogicalType common;
+		auto &member = members[match.GetIndex() - 1].second;
+		if (!logical_type_resolver.Operation(member, type, common)) {
+			return false;
+		}
+		member = std::move(common);
+	}
+	if (members.size() > UnionType::MAX_UNION_MEMBERS) {
+		return false;
+	}
+	result = LogicalType::UNION(std::move(members));
 	return true;
 }
 

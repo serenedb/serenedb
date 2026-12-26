@@ -135,7 +135,7 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
 }
 
 void ResetOption(ClientContext& context, const ConfigurationOption& option,
-                 SetScope scope) {
+                 SetScope scope, bool with_all = false) {
   if (scope == SetScope::GLOBAL) {
     Settings::CheckLock(context, option.name);
     irs::Runtime::Get().Config().ResetOption(option, &context);
@@ -150,7 +150,7 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     has_default &&
     Value::NotDistinctFrom(OwnValue(context, option), kept->second);
   if (!is_set || (is_default && !option.set_callback)) {
-    if (context.Session().InTransactionBlock()) {
+    if (!with_all && context.Session().InTransactionBlock()) {
       NoteChange(context, option, scope);
     }
     return;
@@ -388,13 +388,20 @@ void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
       option.no_reset_all && !(discard && option.access.session_identity);
     if (!skipped && !option.to_stored &&
         option.scope != SettingScopeTarget::GLOBAL_ONLY) {
-      ResetOption(context, option, scope);
+      ResetOption(context, option, scope, /*with_all=*/true);
     }
   }
+  const auto& session = context.config;
   std::vector<std::string> names;
-  names.reserve(context.config.custom_settings.size());
-  for (const auto& [name, value] : context.config.custom_settings) {
-    names.push_back(name);
+  names.reserve(session.custom_settings.size());
+  for (const auto& [name, value] : session.custom_settings) {
+    const auto kept = session.custom_defaults.find(name);
+    const bool is_default = kept == session.custom_defaults.end()
+                              ? StringValue::Get(value).empty()
+                              : Value::NotDistinctFrom(value, kept->second);
+    if (!is_default) {
+      names.push_back(name);
+    }
   }
   for (const auto& name : names) {
     Reset(context, name, scope);

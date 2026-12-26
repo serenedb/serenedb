@@ -56,6 +56,7 @@ namespace sdb::catalog {
 class Session;
 
 enum class Isolation : uint8_t {
+  ReadUncommitted,
   ReadCommitted,
   RepeatableRead,
 };

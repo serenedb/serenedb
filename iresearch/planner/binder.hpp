@@ -330,6 +330,7 @@ struct WriteTarget {
   bool KeepsGivenType(uint32_t column) const;
   [[noreturn]] void RefuseInsert(uint32_t column) const;
   [[noreturn]] void RefuseValues(size_t expected, size_t given) const;
+  void RequireStoredColumn() const;
   std::vector<uint32_t> Writable() const;
   std::vector<ColumnIndex> RowColumns() const;
   bool IsGenerated(uint32_t column) const {

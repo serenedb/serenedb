@@ -959,10 +959,14 @@ Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
     if (!context.Session().HasTransaction()) {
       return Settings::Get<DefaultTransactionIsolationSetting>(context);
     }
-    return context.Transaction().GetIsolation() ==
-               sdb::catalog::Isolation::RepeatableRead
-             ? TransactionIsolationLevel::REPEATABLE_READ
-             : TransactionIsolationLevel::READ_COMMITTED;
+    switch (context.Transaction().GetIsolation()) {
+      case sdb::catalog::Isolation::ReadUncommitted:
+        return TransactionIsolationLevel::READ_UNCOMMITTED;
+      case sdb::catalog::Isolation::ReadCommitted:
+        return TransactionIsolationLevel::READ_COMMITTED;
+      case sdb::catalog::Isolation::RepeatableRead:
+        return TransactionIsolationLevel::REPEATABLE_READ;
+    }
   }();
   return Value{magic_enum::enum_name(level)};
 }

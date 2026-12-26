@@ -174,6 +174,7 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
 void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
                              BoundMergeIntoAction& result) {
   const auto& target = rows.target;
+  target.RequireStoredColumn();
   RequireIndexCalls(target, nullptr);
   if (rows.inserts_checked && !target.source) {
     SDB_ASSERT(rows.source.size() == target.rows.size());

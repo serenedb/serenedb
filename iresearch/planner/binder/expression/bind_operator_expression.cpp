@@ -1,7 +1,9 @@
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
@@ -47,40 +49,22 @@ LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, std::vector
 
 LogicalType ExpressionBinder::ResolveCoalesceType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	if (children.empty()) {
-		throw InternalException("IN requires at least a single child node");
+		throw InternalException("COALESCE requires at least a single child node");
 	}
 	// get the maximum type from the children
 	LogicalType max_type = ExpressionBinder::GetExpressionReturnType(*children[0]);
-	bool is_in_operator = (op.GetExpressionType() == ExpressionType::COMPARE_IN ||
-	                       op.GetExpressionType() == ExpressionType::COMPARE_NOT_IN);
 	for (idx_t i = 1; i < children.size(); i++) {
 		auto child_return = ExpressionBinder::GetExpressionReturnType(*children[i]);
-		if (is_in_operator) {
-			// If it's IN/NOT_IN operator, adjust DECIMAL and VARCHAR returned type.
-			if (!BoundComparisonExpression::TryBindComparison(context, max_type, child_return, max_type,
-			                                                  op.GetExpressionType())) {
-				throw BinderException(op,
-				                      "Cannot mix values of type %s and %s in %s clause - an explicit cast is required",
-				                      max_type.ToString(), child_return.ToString(),
-				                      op.GetExpressionType() == ExpressionType::COMPARE_IN ? "IN" : "NOT IN");
-			}
-		} else {
-			// If it's COALESCE operator, don't do extra adjustment.
-			if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return, max_type)) {
-				throw BinderException(
-				    op, "Cannot mix values of type %s and %s in COALESCE operator - an explicit cast is required",
-				    max_type.ToString(), child_return.ToString());
-			}
+		if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return, max_type)) {
+			throw BinderException(
+			    op, "Cannot mix values of type %s and %s in COALESCE operator - an explicit cast is required",
+			    max_type.ToString(), child_return.ToString());
 		}
 	}
 
 	// cast all children to the same type
 	for (auto &child : children) {
 		child = BoundCastExpression::AddCastToType(binder, std::move(child), max_type);
-		if (is_in_operator) {
-			// If it's IN/NOT_IN operator, push collation functions.
-			ExpressionBinder::PushCollation(context, child, max_type, CollationType::EQUALITY_COLLATIONS);
-		}
 	}
 	return max_type;
 }
@@ -96,7 +80,8 @@ LogicalType ExpressionBinder::ResolveOperatorType(OperatorExpression &op, std::v
 		return LogicalType::BOOLEAN;
 	case ExpressionType::COMPARE_IN:
 	case ExpressionType::COMPARE_NOT_IN:
-		ResolveCoalesceType(op, children);
+		CompareAsOneType(op, children, op.GetExpressionType() == ExpressionType::COMPARE_IN ? "IN" : "NOT IN",
+		                 CollationType::EQUALITY_COLLATIONS);
 		// (NOT) IN always returns a boolean
 		return LogicalType::BOOLEAN;
 	case ExpressionType::OPERATOR_COALESCE: {
@@ -228,6 +213,12 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 				}
 			}
 		} else {
+			if (irs::pg::IsCatalogVector(b_exp_type)) {
+				std::vector<std::unique_ptr<Expression>> place;
+				place.push_back(std::move(children[1]));
+				place.push_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(1)));
+				children[1] = BindBuiltinScalarFunction(context, "+", std::move(place));
+			}
 			function_name = "array_extract";
 		}
 		break;

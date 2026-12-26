@@ -57,8 +57,8 @@ constexpr BuiltinMacro kMacros[] = {
     {.name = "dim", .default_value = "1"},
     {.name = "reverse", .default_value = "false"}},
    "unnest(CASE WHEN reverse "
-   "THEN generate_series(array_length(arr, dim), 1, -1) "
-   "ELSE generate_series(1, array_length(arr, dim)) END)"},
+   "THEN generate_series(array_upper(arr, dim), array_lower(arr, dim), -1) "
+   "ELSE generate_series(array_lower(arr, dim), array_upper(arr, dim)) END)"},
   {"list_reverse", {{"l"}}, "l[:-:-1]"},
   {"array_reverse", {{"l"}}, "list_reverse(l)"},
 

@@ -1064,11 +1064,7 @@ BoundStatement Binder::BindNode(InsertQueryNode& node) {
 }
 
 BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
-  if (node.default_values && target.rows.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cannot insert into table \"", target.name,
-                            "\" with no columns"));
-  }
+  target.RequireStoredColumn();
   if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
   }

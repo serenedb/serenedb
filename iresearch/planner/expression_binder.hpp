@@ -217,6 +217,8 @@ public:
 	                                             std::unique_ptr<Expression> right, ErrorData &error);
 	bool PrepareComparison(ExpressionType comparison_type, std::unique_ptr<Expression> &left, std::unique_ptr<Expression> &right,
 	                       ErrorData &error);
+	void CompareAsOneType(const ParsedExpression &expr, std::span<std::unique_ptr<Expression>> sides,
+	                      std::string_view clause, CollationType collations = CollationType::ALL_COLLATIONS);
 
 	static bool PushCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &sql_type,
 	                          CollationType type = CollationType::ALL_COLLATIONS);

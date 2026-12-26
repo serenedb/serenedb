@@ -260,6 +260,15 @@ void WriteTarget::RefuseValues(size_t expected, size_t given) const {
                           " columns but ", given, " values were supplied"));
 }
 
+void WriteTarget::RequireStoredColumn() const {
+  if (rows.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot insert into table \"", name, "\" with no ",
+              columns.empty() ? "columns" : "stored columns"));
+  }
+}
+
 std::vector<uint32_t> WriteTarget::Writable() const {
   return listed | std::views::filter([&](uint32_t column) {
            return !columns[column].generated;

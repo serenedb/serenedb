@@ -70,6 +70,10 @@ BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const 
 		}
 	}
 
+	if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() && !source.IsJSONType()) {
+		return DefaultCasts::Reinterpreting(GetCastFunction(source.WithoutName(), target, get_input));
+	}
+
 	// Built-in casts inherit generic propagation unless they provide a more specific callback.
 	auto result = bind_cast(default_bind_function);
 	if (result.HasFunction()) {

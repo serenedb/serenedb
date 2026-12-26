@@ -1963,7 +1963,6 @@ class TextArrayDecoder {
       return false;
     }
     ElementSlots slots{sink.vec, sink.row};
-    std::string scratch;
     const bool nested = inner_lists != 0 || _element_is_array;
     return duckdb::SplitPostgresArray(
              text, _delim,
@@ -1973,15 +1972,16 @@ class TextArrayDecoder {
                }
                bool is_null = false;
                if (!nested || !group) {
-                 element = ResolveArrayLeaf(element, scratch, is_null);
+                 element = ResolveArrayLeaf(element, _scratch, is_null);
                }
                VectorSink slot{slots.Child(), slots.Last()};
                if (is_null) {
                  duckdb::FlatVector::SetNull(slot.vec, slot.row, true);
                  return true;
                }
-               return inner_lists != 0 ? Decode(element, slot, inner_lists - 1)
-                                       : _decode(_ctx, element, slot);
+               return inner_lists == 0
+                        ? _decode(_ctx, element, slot)
+                        : group && Decode(element, slot, inner_lists - 1);
              }) &&
            slots.Finish();
   }
@@ -1991,6 +1991,7 @@ class TextArrayDecoder {
   size_t _inner_lists = 0;
   bool _element_is_array;
   DeserializationFunction<VectorSink> _decode;
+  mutable std::string _scratch;
 };
 
 bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,

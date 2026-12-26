@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_pg_text_copy.h"
+#include "connector/duckdb_pg_text_copy.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -36,10 +36,10 @@
 #include <utility>
 #include <vector>
 
-#include "connector/copy_to_file.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "connector/copy_to_file.hpp"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {

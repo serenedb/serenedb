@@ -1,9 +1,6 @@
-#!/usr/bin/env python3
-"""Auto-fix namespace formatting. Run manually, not a pre-commit hook."""
+"""Put exactly one blank line inside a namespace's braces, and none between the braces of nested ones."""
 
 import re
-import sys
-from pathlib import Path
 
 NS_OPEN = re.compile(r"^\s*(?:inline\s+)?namespace(?:\s+[\w:]+)?\s*\{\s*$")
 NS_CLOSE = re.compile(r"^\s*\}\s*//\s*namespace")
@@ -15,7 +12,7 @@ def needs_blank_before(prev_line: str | None) -> bool:
             and not NS_CLOSE.match(prev_line) and not COMMENT_END.search(prev_line))
 
 
-def fix(lines: list[str]) -> list[str]:
+def spaced(lines: list[str]) -> list[str]:
     # Pass 0: ensure blank line before NS_OPEN, but NOT after another namespace line or a comment
     result = []
     for line in lines:
@@ -92,26 +89,8 @@ def fix(lines: list[str]) -> list[str]:
     return result
 
 
-def fix_file(path: str) -> bool:
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
-    lines = text.splitlines()
-    fixed = fix(lines)
-    if fixed == lines:
-        return False
-    Path(path).write_text("\n".join(fixed) + ("\n" if text.endswith("\n") else ""), encoding="utf-8")
-    return True
-
-
-def main():
-    files = sys.argv[1:]
-    changed = 0
-    for path in files:
-        if fix_file(path):
-            print(f"fixed: {path}")
-            changed += 1
-    if changed:
-        print(f"\n{changed} file(s) fixed.")
-
-
-if __name__ == "__main__":
-    main()
+def fix(source):
+    if "namespace" not in source.text:
+        return None
+    lines = spaced(source.lines)
+    return None if lines == source.lines else ("\n".join(lines), "fixed the blank lines around namespaces")

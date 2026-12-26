@@ -30,7 +30,7 @@ pg_temp	v2	t
 public	v1	f
 
 query
-SELECT database_name = current_database() OR database_name = 'temp'
+SELECT database_name = current_database() OR database_name = 'pg_temp'
 FROM sdb_views() WHERE NOT internal ORDER BY view_name;
 ----
 t
@@ -47,7 +47,7 @@ pg_temp	v2	t
 public	v1	f
 
 query
-SELECT database_name = current_database() OR database_name = 'temp'
+SELECT database_name = current_database() OR database_name = 'pg_temp'
 FROM sdb_views ORDER BY view_name;
 ----
 t

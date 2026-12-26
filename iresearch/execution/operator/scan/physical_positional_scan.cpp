@@ -1,11 +1,9 @@
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/transaction/transaction.hpp"
 
 #include <utility>
 #include "iresearch/common/vector_operations/vector_operations.hpp"

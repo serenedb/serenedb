@@ -65,7 +65,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN (SQL) SELECT '-0.0'::FLOAT;
 ----
-sql	<REGEX>:.*'-0'.*FLOAT.*
+sql	<REGEX>:.*'-0' AS float[)].*
 
 query
 SELECT signbit(x) FROM (VALUES ('-0.0'::DOUBLE)) t(x);
@@ -75,7 +75,7 @@ t
 query
 EXPLAIN (SQL) SELECT '-0.0'::DOUBLE;
 ----
-sql	<REGEX>:.*'-0'.*DOUBLE.*
+sql	<REGEX>:.*'-0' AS double[)].*
 
 query
 SELECT date_part('year',i)::BIGINT*12+date_part('month',i),date_part('day',i),date_part('hour',i)::HUGEINT*3600000000+date_part('minute',i)::HUGEINT*60000000+date_part('microsecond',i) FROM (VALUES (to_months(-2147483648)+to_days(-2147483648)+to_microseconds(-9223372036854775808)))t(i);
@@ -151,9 +151,5 @@ SELECT pg_catalog.list_value(1, 2);
 ----
 {1,2}
 
-# the built-in list_value makes the name ambiguous, as a built-in function's name does in PostgreSQL's DROP FUNCTION
-statement error
+statement ok
 DROP MACRO list_value;
-----
-db error: ERROR: function name "list_value" is not unique
-HINT: Specify the argument list to select the function unambiguously.

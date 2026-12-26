@@ -183,7 +183,7 @@ BlockAllocator::BlockAllocator(const idx_t block_size_p, const idx_t virtual_mem
 
 BlockAllocator &BlockAllocator::Get() {
 	static absl::NoDestructor<BlockAllocator> allocator(
-	    DEFAULT_BLOCK_ALLOC_SIZE, DBConfig::GetSystemAvailableMemory() * 8 / 10);
+	    DEFAULT_BLOCK_ALLOC_SIZE, RuntimeConfig::GetSystemAvailableMemory() * 8 / 10);
 	return *allocator;
 }
 

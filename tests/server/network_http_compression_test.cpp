@@ -156,7 +156,7 @@ class EchoHandler final : public network::HttpHandler {
 
 class Harness {
  public:
-  Harness() : _context{_router} {
+  Harness() : _context{.router = _router, .login = false} {
     _router.Add(network::HttpMethod::Get, "/large",
                 std::make_unique<FixedHandler>(kLarge));
     _router.Add(network::HttpMethod::Head, "/large",

@@ -98,8 +98,8 @@ bool TryGetMinMaxColumnInfo(const Expression &expr, MinMaxColumnInfo &info) {
 	if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 		const auto &col_ref = expr.Cast<BoundColumnRefExpression>();
 		info.binding = col_ref.Binding();
-		info.input_type = col_ref.GetReturnType();
-		info.result_type = col_ref.GetReturnType();
+		info.input_type = col_ref.GetReturnType().Base();
+		info.result_type = info.input_type;
 		return true;
 	}
 	if (!BoundCastExpression::IsCast(expr)) {
@@ -111,11 +111,12 @@ bool TryGetMinMaxColumnInfo(const Expression &expr, MinMaxColumnInfo &info) {
 		return false;
 	}
 	const auto &col_ref = cast_child.Cast<BoundColumnRefExpression>();
-	if (!IsSafeMinMaxCast(col_ref.GetReturnType(), BoundCastExpression::TargetType(cast))) {
+	auto input_type = col_ref.GetReturnType().Base();
+	if (!IsSafeMinMaxCast(input_type, BoundCastExpression::TargetType(cast))) {
 		return false;
 	}
 	info.binding = col_ref.Binding();
-	info.input_type = col_ref.GetReturnType();
+	info.input_type = std::move(input_type);
 	info.result_type = BoundCastExpression::TargetType(cast);
 	return true;
 }
@@ -153,6 +154,9 @@ StatsValue TryGetValueFromStats(const PartitionStatistics &stats, const StorageI
 		}
 	}
 	result = comparator.GetVal(*column_stats);
+	if (result.type().HasBase()) {
+		result = result.WithType(result.type().Base());
+	}
 	if (result.type() == result_type) {
 		return StatsValue::FOUND;
 	}
@@ -428,8 +432,8 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 				// For min: COALESCE(least(pre_min, agg_min), pre_min)
 				// For max: COALESCE(greatest(pre_max, agg_max), pre_max)
 				auto &pre_val_expr = agg_results[i];
-				Identifier merge_func((fun_name == "min") ? "least" : "greatest");
-				auto merged = optimizer.BindScalarFunction(merge_func, pre_val_expr->Copy(), std::move(agg_col_ref));
+				auto merged = optimizer.BindScalarFunction(fun_name == "min" ? "least" : "greatest", pre_val_expr->Copy(),
+				                                           std::move(agg_col_ref));
 				auto coalesce =
 				    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
 				coalesce->GetChildrenMutable().push_back(std::move(merged));

@@ -21,11 +21,10 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <string>
 #include <utility>
 
-#include "catalog/entry/search_table.h"
-#include "catalog/entry/tokenizer.h"
 #include "connector/column_id.h"
 
 namespace sdb::connector::highlight {
@@ -35,7 +34,7 @@ using HitRange = std::pair<uint32_t, uint32_t>;
 struct Field {
   ColumnId column_id{};
   std::string field_name;
-  catalog::Tokenizer::TokenizerWrapper* analyzer = nullptr;
+  irs::analysis::TokenizerPool::Lease* analyzer = nullptr;
   size_t limit = 0;
 };
 

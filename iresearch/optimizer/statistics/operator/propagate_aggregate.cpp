@@ -184,7 +184,11 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate &aggr, idx_t group_idx) 
 } // namespace
 
 void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::unique_ptr<LogicalOperator> &node_ptr) {
-	if (!aggr.ReturnsOneRow() || aggr.expressions.empty()) {
+	if (!aggr.groups.empty()) {
+		// not possible with groups
+		return;
+	}
+	if (aggr.expressions.empty()) {
 		return;
 	}
 	// check if all aggregates are COUNT(*), MIN or MAX
@@ -540,7 +544,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	aggr.distinct_validity = distinct_validity;
 
 	const auto is_ungrouped = aggr.groups.empty();
-	const auto grouping_set_count = aggr.GroupingSetCount();
+	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);
 	const auto empty_set_count = NumericCast<idx_t>(
 	    absl::c_count_if(aggr.grouping_sets, [](const GroupingSet &grouping_set) { return grouping_set.empty(); }));
 	// after we propagate statistics - try to directly execute aggregates using statistics

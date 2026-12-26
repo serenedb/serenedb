@@ -163,10 +163,8 @@ bool LogicalOperator::ReturnsOneRow(const std::vector<TableIndex> &one_row_ctes)
 	switch (type) {
 	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
 		return true;
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-		auto &aggregate = Cast<LogicalAggregate>();
-		return aggregate.groups.empty() && aggregate.GroupingSetCount() == 1;
-	}
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return Cast<LogicalAggregate>().groups.empty();
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 		return children[0]->ReturnsOneRow(one_row_ctes);
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:

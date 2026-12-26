@@ -71,7 +71,8 @@ InsertionOrderPreservingMap<std::string> LogicalAggregate::ParamsToString() cons
 
 idx_t LogicalAggregate::EstimateCardinality(ClientContext &context) {
 	if (groups.empty()) {
-		return GroupingSetCount();
+		// ungrouped aggregate
+		return 1;
 	}
 	return LogicalOperator::EstimateCardinality(context);
 }

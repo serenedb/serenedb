@@ -1046,6 +1046,9 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode &node, bool from_parameter
 	                   [&](const std::unique_ptr<ParsedExpression> &item) { return HasSetReturningFunction(*item); })) {
 		return false;
 	}
+	if (node.groups.grouping_sets.size() > 1) {
+		return false;
+	}
 	if (from_parameters_only) {
 		return true;
 	}

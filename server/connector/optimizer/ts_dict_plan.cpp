@@ -566,7 +566,7 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
     return;
   }
   auto& agg = plan->children[0]->Cast<duckdb::LogicalAggregate>();
-  if (!agg.ReturnsOneRow() || agg.children.size() != 1 ||
+  if (!agg.groups.empty() || agg.children.size() != 1 ||
       ReadsTable(root, *plan, agg.aggregate_index)) {
     return;
   }

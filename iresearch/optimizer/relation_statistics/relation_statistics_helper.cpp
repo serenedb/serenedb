@@ -138,8 +138,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 
 	RelationStats result;
 	result.cardinality =
-	    aggregate.groups.empty() ? aggregate.GroupingSetCount()
-	                             : EstimateDistinctCardinality(cardinality_counts, child_stats.cardinality);
+	    aggregate.groups.empty() ? 1 : EstimateDistinctCardinality(cardinality_counts, child_stats.cardinality);
 	result.table_name = Identifier(aggregate.GetName());
 	result.stats_initialized = true;
 	auto bindings = aggregate.GetColumnBindings();
@@ -162,7 +161,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 		                            ColumnStatsName(*expression, binding));
 	}
 	for (idx_t grouping_idx = 0; grouping_idx < aggregate.grouping_functions.size(); grouping_idx++) {
-		auto grouping_count = std::min<idx_t>(result.cardinality, aggregate.GroupingSetCount());
+		auto grouping_count = std::min<idx_t>(result.cardinality, std::max<idx_t>(aggregate.grouping_sets.size(), 1));
 		result.columns.emplace_back(bindings[result.columns.size()],
 		                            DistinctCount(grouping_count, DistinctCountSource::CARDINALITY),
 		                            Identifier("grouping"));

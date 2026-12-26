@@ -55,6 +55,7 @@ class TopNWindowElimination : public BaseColumnPruner {
 
  private:
   bool CanOptimize(LogicalOperator& op);
+  void SplitLimitFilter(LogicalOperator& op);
   std::unique_ptr<LogicalOperator> OptimizeInternal(
     std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer);
 

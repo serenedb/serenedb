@@ -205,8 +205,11 @@ bool WindowSelfJoinOptimizer::CanOptimize(const LogicalOperator& op) {
 std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer) {
   StackDepth::Check();
-  for (auto& child : op->children) {
-    child = OptimizeInternal(std::move(child), replacer);
+  for (idx_t i = 0; i < op->children.size(); i++) {
+    LogicalOperatorVisitor::RewriteChild(
+      *op, i, [&](std::unique_ptr<LogicalOperator>& child) {
+        child = OptimizeInternal(std::move(child), replacer);
+      });
   }
   if (!replacer.replacement_bindings.empty()) {
     replacer.VisitOperatorBindings(*op);

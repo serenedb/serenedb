@@ -228,15 +228,19 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::Optimize(
 std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
   std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer) {
   StackDepth::Check();
+  SplitLimitFilter(*op);
   if (!CanOptimize(*op)) {
     // Traverse through query plan to find grouped top-n pattern
     if (op->children.size() > 1) {
       // If an operator has multiple children, we do not want them to overwrite
       // each other's stop operator. Thus, first update only the column binding
       // in op, then set op as the new stop operator.
-      for (auto& child : op->children) {
+      for (idx_t i = 0; i < op->children.size(); i++) {
         ColumnBindingReplacer r2;
-        child = OptimizeInternal(std::move(child), r2);
+        LogicalOperatorVisitor::RewriteChild(
+          *op, i, [&](std::unique_ptr<LogicalOperator>& child) {
+            child = OptimizeInternal(std::move(child), r2);
+          });
 
         if (!r2.replacement_bindings.empty()) {
           r2.VisitOperator(*op);
@@ -247,7 +251,10 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
         }
       }
     } else if (!op->children.empty()) {
-      op->children[0] = OptimizeInternal(std::move(op->children[0]), replacer);
+      LogicalOperatorVisitor::RewriteChild(
+        *op, 0, [&](std::unique_ptr<LogicalOperator>& child) {
+          child = OptimizeInternal(std::move(child), replacer);
+        });
     }
 
     return op;
@@ -573,6 +580,32 @@ TopNWindowElimination::CreateProjectionOperator(
   logical_projection->ResolveOperatorTypes();
 
   return std::unique_ptr<LogicalOperator>(std::move(logical_projection));
+}
+
+void TopNWindowElimination::SplitLimitFilter(LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_FILTER ||
+      op.expressions.size() < 2) {
+    return;
+  }
+  auto limit = std::make_unique<LogicalFilter>();
+  limit->children.push_back(std::move(op.children[0]));
+  const auto bound =
+    absl::c_find_if(op.expressions, [&](std::unique_ptr<Expression>& expr) {
+      limit->expressions.clear();
+      limit->expressions.push_back(std::move(expr));
+      const bool is_bound = CanOptimize(*limit);
+      if (!is_bound) {
+        expr = std::move(limit->expressions[0]);
+      }
+      return is_bound;
+    });
+  if (bound == op.expressions.end()) {
+    op.children[0] = std::move(limit->children[0]);
+    return;
+  }
+  op.expressions.erase(bound);
+  limit->ResolveOperatorTypes();
+  op.children[0] = std::move(limit);
 }
 
 bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {

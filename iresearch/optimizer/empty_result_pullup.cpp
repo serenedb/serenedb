@@ -114,6 +114,9 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(
       return op;
     case LogicalOperatorType::LOGICAL_PROJECTION:
     case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_TOP_N:
+    case LogicalOperatorType::LOGICAL_UNNEST:
     case LogicalOperatorType::LOGICAL_WINDOW:
     case LogicalOperatorType::LOGICAL_GET:
     case LogicalOperatorType::LOGICAL_INTERSECT:

@@ -31,11 +31,11 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin_text.h"
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/builtin_text.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -246,28 +246,28 @@ bool Writes(const QueryNode& body) {
 
 RoutineBody::RoutineBody(const FunctionDefinition& definition,
                          bool is_builtin) {
-  std::visit(
-    absl::Overload{
-      [&](const std::string& text) {
-        const ParserOptions options{
-          .integer_division = definition.integer_division,
-        };
-        if (definition.type == FunctionDefinition::Type::ScalarMacro) {
-          expression = is_builtin ? sdb::catalog::ParseBuiltinExpression(text)
+  std::visit(absl::Overload{
+               [&](const std::string& text) {
+                 const ParserOptions options{
+                   .integer_division = definition.integer_division,
+                 };
+                 if (definition.type == FunctionDefinition::Type::ScalarMacro) {
+                   expression = is_builtin
+                                  ? sdb::catalog::ParseBuiltinExpression(text)
                                   : ParseValue(text, options);
-        } else {
-          query = is_builtin ? sdb::catalog::ParseBuiltinQuery(text)
-                             : ParseBody(text, options);
-        }
-      },
-      [&](const sdb::catalog::StoredExpression& tree) {
-        expression = tree->Copy();
-      },
-      [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
-        query = queries.back()->Copy();
-      },
-    },
-    definition.body);
+                 } else {
+                   query = is_builtin ? sdb::catalog::ParseBuiltinQuery(text)
+                                      : ParseBody(text, options);
+                 }
+               },
+               [&](const sdb::catalog::StoredExpression& tree) {
+                 expression = tree->Copy();
+               },
+               [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
+                 query = queries.back()->Copy();
+               },
+             },
+             definition.body);
 
   const auto names = InputNamesOf(definition);
   const std::span<const Identifier> positions =
@@ -345,10 +345,9 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
 }
 
 void ThrowNoParameter(const ParameterExpression& parameter) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
-    ERR_MSG("there is no parameter $", parameter.Identifier()),
-    CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+                  ERR_MSG("there is no parameter $", parameter.Identifier()),
+                  CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
 }
 
 }  // namespace duckdb

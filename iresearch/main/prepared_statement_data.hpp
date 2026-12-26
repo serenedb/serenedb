@@ -23,7 +23,7 @@
 #include <memory>
 #include <vector>
 
-#include "catalog/plan_uses.h"
+#include "catalog/plan_uses.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
@@ -31,7 +31,7 @@
 #include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 #include "iresearch/planner/planning_reads.hpp"
-#include "pg/column_origin.h"
+#include "pg/column_origin.hpp"
 
 namespace duckdb {
 

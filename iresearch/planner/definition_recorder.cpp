@@ -26,10 +26,10 @@
 #include <algorithm>
 #include <span>
 
-#include "catalog/builtin.h"
-#include "catalog/names.h"
-#include "catalog/source.h"
-#include "catalog/tree.h"
+#include "catalog/builtin.hpp"
+#include "catalog/names.hpp"
+#include "catalog/source.hpp"
+#include "catalog/tree.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -38,9 +38,9 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 #include "iresearch/parser/query_node/query_outputs.hpp"
@@ -249,8 +249,7 @@ void DefinitionRecorder::FoundInTree(uint32_t node, uint32_t rows_of) {
   answer.rows_of = rows_of;
 }
 
-void DefinitionRecorder::Mark(uint32_t node,
-                              const sdb::catalog::Object& object,
+void DefinitionRecorder::Mark(uint32_t node, const sdb::catalog::Object& object,
                               sdb::catalog::Oid oid) {
   const auto& reference = _answers[node].reference;
   auto found = ReferenceTo(object);
@@ -482,9 +481,8 @@ void DefinitionRecorder::Share() {
 void DefinitionRecorder::TakeColumnsOfRow(
   std::unique_ptr<ParsedExpression>& tree) const {
   ParsedExpressionIterator::EnumerateChildren(
-    *tree, [&](std::unique_ptr<ParsedExpression>& child) {
-      TakeColumnsOfRow(child);
-    });
+    *tree,
+    [&](std::unique_ptr<ParsedExpression>& child) { TakeColumnsOfRow(child); });
   if (_rows_of == 0 ||
       tree->GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
     return;
@@ -533,9 +531,8 @@ void DefinitionRecorder::WriteFields(
   column.ClearAlias();
   for (const auto& name : fields) {
     --count;
-    const auto field = absl::c_find_if(known, [&](const RowField& other) {
-      return other.parts_after == count;
-    });
+    const auto field = absl::c_find_if(
+      known, [&](const RowField& other) { return other.parts_after == count; });
     node = StructField(std::move(node), name,
                        field == known.end() ? 0 : field->column);
   }
@@ -545,10 +542,9 @@ void DefinitionRecorder::WriteFields(
 void DefinitionRecorder::WriteStar(
   const ParsedExpression& output,
   std::vector<std::unique_ptr<ParsedExpression>>& written) const {
-  const auto* star =
-    output.GetExpressionClass() == ExpressionClass::STAR
-      ? &output.Cast<StarExpression>()
-      : nullptr;
+  const auto* star = output.GetExpressionClass() == ExpressionClass::STAR
+                       ? &output.Cast<StarExpression>()
+                       : nullptr;
   const auto value = [&] -> std::unique_ptr<ParsedExpression> {
     if (!star) {
       const auto& call = output.Cast<FunctionExpression>();

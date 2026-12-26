@@ -35,6 +35,7 @@
 #include "catalog/transaction.h"
 #include "catalog/view.h"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/opener_file_system.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
@@ -393,7 +394,7 @@ sdb::catalog::SecretsOf ClientContext::SecretsFor(std::string_view path) const {
 
 void ClientContext::CheckFileAccess(const std::string& requested,
                                     RoleCapability sufficient) {
-  if (requested == "/dev/stdin" || requested == "/dev/stdout") {
+  if (OpenerFileSystem::IsClientStream(requested)) {
     return;
   }
   const auto holds = [&](const sdb::catalog::RoleAccess& role) {

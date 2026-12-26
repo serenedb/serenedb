@@ -145,20 +145,32 @@ LogicalType ExpressionBinder::GetExpressionReturnType(const Expression &expr) {
 void ExpressionBinder::CompareAsOneType(const ParsedExpression &expr, std::span<std::unique_ptr<Expression>> sides,
                                         std::string_view clause, CollationType collations) {
 	LogicalType common(LogicalTypeId::INVALID);
-	for (const bool enums : {true, false}) {
-		for (const auto &side : sides) {
-			if ((side->GetReturnType().id() == LogicalTypeId::ENUM) != enums) {
-				continue;
-			}
-			const auto type = GetExpressionReturnType(*side);
-			if (common.id() == LogicalTypeId::INVALID) {
-				common = type;
-			} else if (!BoundComparisonExpression::TryBindComparison(context, common, type, common,
-			                                                         expr.GetExpressionType())) {
-				throw BinderException(expr,
-				                      "Cannot mix values of type %s and %s in %s clause - an explicit cast is required",
-				                      common.ToString(), type.ToString(), clause);
-			}
+	for (const auto &side : sides) {
+		if (side->GetReturnType().id() != LogicalTypeId::ENUM) {
+			continue;
+		}
+		const auto type = side->GetReturnType().Base();
+		if (type == common) {
+			continue;
+		}
+		if (common.id() == LogicalTypeId::ENUM) {
+			common = LogicalType::VARCHAR;
+			break;
+		}
+		common = type;
+	}
+	for (const auto &side : sides) {
+		if (side->GetReturnType().id() == LogicalTypeId::ENUM) {
+			continue;
+		}
+		const auto type = GetExpressionReturnType(*side);
+		if (common.id() == LogicalTypeId::INVALID) {
+			common = type;
+		} else if (!BoundComparisonExpression::TryBindComparison(context, common, type, common,
+		                                                         expr.GetExpressionType())) {
+			throw BinderException(expr,
+			                      "Cannot mix values of type %s and %s in %s clause - an explicit cast is required",
+			                      common.ToString(), type.ToString(), clause);
 		}
 	}
 	for (auto &side : sides) {

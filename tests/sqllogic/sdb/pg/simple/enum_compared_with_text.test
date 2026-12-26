@@ -51,7 +51,8 @@ CREATE TYPE ect_other AS ENUM ('high', 'low');
 
 query
 SELECT 'high'::ect_level IN ('low'::ect_other, 'high'::ect_level) AS among, 'high'::ect_level BETWEEN 'high'::ect_other AND 'low'::ect_other AS between_others,
-       'medium'::ect_level NOT IN ('low'::ect_other, 'none') AS beside;
+       'medium'::ect_level NOT IN ('low'::ect_other, 'none') AS beside, 'medium'::ect_level BETWEEN 'high'::ect_other AND 'low'::ect_other AS not_between,
+       'medium'::ect_level IN ('low'::ect_other, 'high'::ect_other) AS not_among;
 ----
-among	between_others	beside
-t	t	t
+among	between_others	beside	not_between	not_among
+t	t	t	f	f

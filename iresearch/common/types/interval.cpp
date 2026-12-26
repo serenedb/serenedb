@@ -193,18 +193,24 @@ static bool AddIntervalPart(std::string_view input, interval_t &result, DatePart
 
 namespace {
 
+bool TryConvertTime(std::string_view text, dtime_t &time) {
+	idx_t pos;
+	return Time::TryConvertInterval(text.data(), text.size(), pos, time) && pos == text.size();
+}
+
 class IntervalReader {
 public:
 	IntervalReader(std::string_view input_p, interval_t &result_p, std::string *error_message_p)
-	    : input(input_p), rest(input_p), result(result_p), error_message(error_message_p) {
+	    : input(input_p), at(input_p.data()), end(input_p.data() + input_p.size()), result(result_p),
+	      error_message(error_message_p) {
 	}
 
 	bool Read() {
 		if (Next() != 'P') {
 			return ReadWords();
 		}
-		rest.remove_prefix(1);
-		return !rest.empty() && ReadDesignators();
+		at++;
+		return at != end && ReadDesignators();
 	}
 
 private:
@@ -224,43 +230,48 @@ private:
 	enum class Field : uint8_t { NONE, NUMBER, VALUE, UNIT };
 
 	char Next() const {
-		return rest.empty() ? '\0' : absl::ascii_toupper(rest[0]);
+		return at == end ? '\0' : absl::ascii_toupper(*at);
 	}
 
-	std::string_view TakeFirst(idx_t size) {
-		const auto first = rest.substr(0, size);
-		rest.remove_prefix(size);
-		return first;
+	template <class IS_PART>
+	std::string_view TakeWhile(IS_PART &&is_part) {
+		const char *const first = at;
+		const char *next = at;
+		while (next != end && is_part(*next)) {
+			next++;
+		}
+		at = next;
+		return {first, next};
 	}
 
 	bool TakeSign() {
-		if (rest.empty() || (rest[0] != '-' && rest[0] != '+')) {
-			return false;
-		}
-		return TakeFirst(1) == "-";
+		return at != end && (*at == '-' || *at == '+') && *at++ == '-';
 	}
 
 	bool TakeDigits(int64_t &value, idx_t &count) {
-		value = 0;
-		for (count = 0; count < rest.size() && absl::ascii_isdigit(rest[count]); count++) {
-			const int64_t digit = rest[count] - '0';
-			if (count >= std::numeric_limits<int64_t>::digits10 &&
-			    value > (std::numeric_limits<int64_t>::max() - digit) / 10) {
+		constexpr idx_t always_fits = std::numeric_limits<int64_t>::digits10;
+		const char *const first = at;
+		const char *next = at;
+		int64_t taken = 0;
+		for (; next != end && absl::ascii_isdigit(*next); next++) {
+			const int64_t digit = *next - '0';
+			if (static_cast<idx_t>(next - first) >= always_fits &&
+			    taken > (std::numeric_limits<int64_t>::max() - digit) / 10) {
 				AssignFieldOverflowErrorOrThrow(input, error_message);
 				return false;
 			}
-			value = value * 10 + digit;
+			taken = taken * 10 + digit;
 		}
-		rest.remove_prefix(count);
+		at = next;
+		value = taken;
+		count = static_cast<idx_t>(next - first);
 		return true;
 	}
 
 	std::string_view TakeFraction() {
-		idx_t size = 1;
-		while (size < rest.size() && absl::ascii_isdigit(rest[size])) {
-			size++;
-		}
-		return TakeFirst(size);
+		const char *const point = at++;
+		TakeWhile(absl::ascii_isdigit);
+		return {point, at};
 	}
 
 	static double FractionOf(std::string_view point_and_digits) {
@@ -271,26 +282,26 @@ private:
 		return absl::ascii_isdigit(c) || c == '.' || c == ':' || c == '-';
 	}
 
+	bool AtNumberPart() const {
+		return at != end && IsNumberPart(*at);
+	}
+
 	bool AddPart(DatePartSpecifier part, int64_t whole, double fraction = 0, std::string_view name = {}) {
 		return AddIntervalPart(input, result, part, name, whole, fraction, error_message);
 	}
 
 	bool ReadWords() {
 		while (SkipSeparators()) {
-			if (IsNumberPart(rest[0]) || rest[0] == '+') {
+			if (IsNumberPart(*at) || *at == '+') {
 				if (!ReadNumber()) {
 					return false;
 				}
 				continue;
 			}
-			idx_t size = 0;
-			while (size < rest.size() && absl::ascii_isalpha(rest[size])) {
-				size++;
-			}
-			if (size == 0) {
+			const auto word = TakeWhile(absl::ascii_isalpha);
+			if (word.empty()) {
 				return false;
 			}
-			const auto word = TakeFirst(size);
 			if (absl::EqualsIgnoreCase(word, "ago")) {
 				return (last == Field::VALUE || last == Field::UNIT) && !SkipSeparators() && Negate();
 			}
@@ -305,44 +316,38 @@ private:
 	}
 
 	bool SkipSeparators() {
-		idx_t size = 0;
-		while (size < rest.size() && (absl::ascii_isspace(rest[size]) || IsSeparator(rest[size]))) {
-			size++;
-		}
-		rest.remove_prefix(size);
-		return !rest.empty();
-	}
-
-	static bool IsSeparator(char c) {
-		return absl::ascii_ispunct(c) && c != '.' && c != '+' && c != '-';
+		TakeWhile([](char c) {
+			return absl::ascii_isspace(c) || (absl::ascii_ispunct(c) && c != '.' && c != '+' && c != '-');
+		});
+		return at != end;
 	}
 
 	bool ReadNumber() {
-		const auto signed_text = rest;
+		const char sign = *at;
 		const bool negative = TakeSign();
-		if (rest.size() < signed_text.size()) {
-			rest = absl::StripLeadingAsciiWhitespace(rest);
+		if (sign == '-' || sign == '+') {
+			TakeWhile(absl::ascii_isspace);
 		}
-		const auto text = rest;
+		const char *const first = at;
 		Number next;
 		idx_t digits;
 		if (!TakeDigits(next.whole, digits)) {
 			return false;
 		}
-		const char end = rest.empty() ? '\0' : rest[0];
-		if (end == ':') {
-			rest = text;
+		const char after = at == end ? '\0' : *at;
+		if (after == ':') {
+			at = first;
 			return ReadTime(negative);
 		}
-		if (end == '-' && digits != 0) {
+		if (after == '-' && digits != 0) {
 			return ReadMonths(next.whole, negative);
 		}
-		if (end == '.') {
+		if (after == '.') {
 			const auto fraction = TakeFraction();
 			digits += fraction.size();
 			next.fraction = FractionOf(fraction);
 		}
-		if (digits == 0 || (!rest.empty() && IsNumberPart(rest[0])) || number_before) {
+		if (digits == 0 || AtNumberPart() || number_before) {
 			return false;
 		}
 		if (negative) {
@@ -359,18 +364,7 @@ private:
 
 	bool ReadTime(bool negative) {
 		dtime_t time;
-		if (!ConvertTime(rest, time)) {
-			idx_t size = 0;
-			while (size < rest.size() && IsNumberPart(rest[size])) {
-				size++;
-			}
-			if (size == rest.size() || !ConvertTime(TakeFirst(size), time)) {
-				return false;
-			}
-		} else {
-			rest = {};
-		}
-		if (!FinishNumber(DatePartSpecifier::DAY)) {
+		if (!TryConvertTime(TakeWhile(IsNumberPart), time) || !FinishNumber(DatePartSpecifier::DAY)) {
 			return false;
 		}
 		has_time = true;
@@ -378,17 +372,12 @@ private:
 		return IntervalTryAddition<int64_t>(input, result.micros, negative ? -time.value : time.value, 1, error_message);
 	}
 
-	static bool ConvertTime(std::string_view text, dtime_t &time) {
-		idx_t pos;
-		return Time::TryConvertInterval(text.data(), text.size(), pos, time) && pos == text.size();
-	}
-
 	bool ReadMonths(int64_t years, bool negative) {
-		rest.remove_prefix(1);
+		at++;
 		int64_t months;
 		idx_t digits;
 		if (last == Field::NUMBER || !TakeDigits(months, digits) || months >= Interval::MONTHS_PER_YEAR ||
-		    (!rest.empty() && IsNumberPart(rest[0]))) {
+		    AtNumberPart()) {
 			return false;
 		}
 		last = Field::VALUE;
@@ -462,14 +451,14 @@ private:
 	bool ReadDesignators() {
 		bool in_time = false;
 		bool found = false;
-		while (!rest.empty()) {
+		while (at != end) {
 			if (Next() == 'T') {
-				rest.remove_prefix(1);
+				at++;
 				in_time = true;
 				found = false;
 				continue;
 			}
-			const auto text = rest;
+			const char *const first = at;
 			const bool negative = TakeSign();
 			int64_t whole;
 			idx_t digits;
@@ -482,7 +471,7 @@ private:
 					return false;
 				}
 			} else {
-				rest = text;
+				at = first;
 				IsoNumber next;
 				if (!TakeIsoNumber(next)) {
 					return false;
@@ -498,7 +487,7 @@ private:
 					return false;
 				}
 			}
-			rest.remove_prefix(1);
+			at++;
 			found = true;
 		}
 		return true;
@@ -539,7 +528,7 @@ private:
 	}
 
 	bool TakeIsoNumber(IsoNumber &next) {
-		const auto text = rest;
+		const char *const first = at;
 		const bool negative = TakeSign();
 		if (!TakeDigits(next.whole, next.whole_digits)) {
 			return false;
@@ -557,12 +546,10 @@ private:
 			return false;
 		}
 		if (Next() == 'E') {
-			rest.remove_prefix(1);
+			at++;
 			TakeSign();
-			while (!rest.empty() && absl::ascii_isdigit(rest[0])) {
-				rest.remove_prefix(1);
-			}
-			return ReadScientific(text.substr(0, text.size() - rest.size()), next);
+			TakeWhile(absl::ascii_isdigit);
+			return ReadScientific({first, at}, next);
 		}
 		if (negative) {
 			next.whole = -next.whole;
@@ -605,7 +592,7 @@ private:
 			if (Next() != separator) {
 				break;
 			}
-			rest.remove_prefix(1);
+			at++;
 			IsoNumber following;
 			if (!TakeIsoNumber(following) || !AddIso(part, following)) {
 				return false;
@@ -621,23 +608,24 @@ private:
 			       AddPart(DatePartSpecifier::MONTH, date / 100 % 100) && AddIso(DatePartSpecifier::DAY, next);
 		}
 		return AddIsoParts(DatePartSpecifier::YEAR, DatePartSpecifier::MONTH, DatePartSpecifier::DAY, next, '-') &&
-		       (rest.empty() || Next() == 'T');
+		       (at == end || Next() == 'T');
 	}
 
 	bool AddIsoTime(IsoNumber next) {
-		if (next.whole_digits == 6 && rest.empty()) {
+		if (next.whole_digits == 6 && at == end) {
 			const auto time = std::exchange(next.whole, next.whole % 100);
 			return AddPart(DatePartSpecifier::HOUR, time / 10000) &&
 			       AddPart(DatePartSpecifier::MINUTE, time / 100 % 100) && AddIso(DatePartSpecifier::SECOND, next);
 		}
 		return AddIsoParts(DatePartSpecifier::HOUR, DatePartSpecifier::MINUTE, DatePartSpecifier::SECOND, next, ':') &&
-		       rest.empty();
+		       at == end;
 	}
 
 	static constexpr double MAX_SCIENTIFIC = 1e15;
 
 	const std::string_view input;
-	std::string_view rest;
+	const char *at;
+	const char *const end;
 	interval_t &result;
 	std::string *error_message;
 	Number number;
@@ -649,10 +637,16 @@ private:
 } // namespace
 
 bool Interval::FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict) {
+	const std::string_view input(str, len);
 	result.days = 0;
 	result.micros = 0;
 	result.months = 0;
-	return IntervalReader(std::string_view(str, len), result, error_message).Read();
+	dtime_t time;
+	if (TryConvertTime(input, time)) {
+		result.micros = time.value;
+		return true;
+	}
+	return IntervalReader(input, result, error_message).Read();
 }
 
 std::string Interval::ToString(const interval_t &interval) {

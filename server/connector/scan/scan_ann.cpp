@@ -26,8 +26,8 @@
 #include <iresearch/search/queries/vector_similarity_query.hpp>
 #include <iterator>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {

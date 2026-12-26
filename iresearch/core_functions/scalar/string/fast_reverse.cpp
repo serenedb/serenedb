@@ -20,52 +20,54 @@
 
 #include "iresearch/core_functions/scalar/fast_reverse.hpp"
 
+#include <cstring>
+#include <utility>
+
 #include "iresearch/common/helper.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
-#include <cstring>
-#include <utility>
-
 namespace duckdb {
 namespace {
 
-template <typename Lane>
-void ReverseLanes(const char *input, idx_t size, char *output) {
-	D_ASSERT(size >= sizeof(Lane));
-	const auto reverse = [&](idx_t at) {
-		const auto lane = irs::simd::Load<Lane>(input + at);
-		irs::simd::Store(output + size - at - sizeof(Lane), [&]<size_t... I>(std::index_sequence<I...>) {
-			return __builtin_shufflevector(lane, lane, (sizeof(Lane) - 1 - I)...);
-		}(std::make_index_sequence<sizeof(Lane)> {}));
-	};
-	for (idx_t at = 0; at + sizeof(Lane) < size; at += sizeof(Lane)) {
-		reverse(at);
-	}
-	reverse(size - sizeof(Lane));
+template<typename Lane>
+void ReverseLanes(const char* input, idx_t size, char* output) {
+  D_ASSERT(size >= sizeof(Lane));
+  const auto reverse = [&](idx_t at) {
+    const auto lane = irs::simd::Load<Lane>(input + at);
+    irs::simd::Store(output + size - at - sizeof(Lane),
+                     [&]<size_t... I>(std::index_sequence<I...>) {
+                       return __builtin_shufflevector(
+                         lane, lane, (sizeof(Lane) - 1 - I)...);
+                     }(std::make_index_sequence<sizeof(Lane)>{}));
+  };
+  for (idx_t at = 0; at + sizeof(Lane) < size; at += sizeof(Lane)) {
+    reverse(at);
+  }
+  reverse(size - sizeof(Lane));
 }
 
-} // namespace
+}  // namespace
 
-void FastReverse::Reverse(const char *input, idx_t size, char *output) {
-	if (irs::utf8_utils::IsAscii(input, size)) {
-		if (size >= sizeof(irs::simd::U8x32)) {
-			ReverseLanes<irs::simd::U8x32>(input, size, output);
-		} else if (size >= sizeof(irs::simd::U8x16)) {
-			ReverseLanes<irs::simd::U8x16>(input, size, output);
-		} else {
-			ReverseLanes<irs::simd::U8x8>(input, size, output);
-		}
-		return;
-	}
-	irs::utf8_utils::ForEachGrapheme(input, size, [&](size_t begin, size_t end) {
-		if (end - begin == 1) {
-			output[size - end] = input[begin];
-		} else {
-			memcpy(output + size - end, input + begin, end - begin);
-		}
-	});
+void FastReverse::Reverse(const char* input, idx_t size, char* output) {
+  if (irs::utf8_utils::IsAscii(input, size)) {
+    if (size >= sizeof(irs::simd::U8x32)) {
+      ReverseLanes<irs::simd::U8x32>(input, size, output);
+    } else if (size >= sizeof(irs::simd::U8x16)) {
+      ReverseLanes<irs::simd::U8x16>(input, size, output);
+    } else {
+      ReverseLanes<irs::simd::U8x8>(input, size, output);
+    }
+    return;
+  }
+  irs::utf8_utils::ForEachGrapheme(input, size, [&](size_t begin, size_t end) {
+    if (end - begin == 1) {
+      output[size - end] = input[begin];
+    } else {
+      memcpy(output + size - end, input + begin, end - begin);
+    }
+  });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

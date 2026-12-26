@@ -692,6 +692,7 @@ TableFunctionMultiFileSettings ParquetScanFunction::GetMultiFileSettings() {
   settings.prepare_batch = ReadSingleParquetFilePrepareBatch;
   settings.finish_batch = ReadSingleParquetFileFinishBatch;
   settings.scans_partitions = true;
+  settings.supports_expression_map = true;
   settings.supports_read_ahead = ReadSingleParquetFileSupportsReadAhead;
   settings.schedule_io = ReadSingleParquetFileScheduleIO;
   settings.prepare_read_ahead = ReadSingleParquetFilePrepareReadAhead;

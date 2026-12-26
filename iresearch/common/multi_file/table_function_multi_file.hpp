@@ -310,6 +310,7 @@ struct TableFunctionMultiFileSettings {
   //! them - see TableFunctionFileInitInput::cast_map. The function then reports
   //! the schema of its own file, and still produces the types of the scan
   bool supports_cast_map = false;
+  bool supports_expression_map = false;
   //! Whether the function reads the partitions it is given in
   //! TableFunctionFileInitInput::partitions, in that order - together with the
   //! per-partition get_partition_stats of the function, this lets the scan
@@ -388,6 +389,7 @@ class TableFunctionFileReader : public BaseFileReader {
  public:
   std::string GetReaderType() const override;
   bool UseCastMap() const override;
+  bool UseExpressionMap() const override;
   std::shared_ptr<BaseUnionData> GetUnionData(idx_t file_idx) override;
   std::unique_ptr<BaseStatistics> GetStatistics(
     ClientContext& context, const Identifier& name) override;

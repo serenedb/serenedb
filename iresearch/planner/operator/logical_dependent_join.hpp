@@ -33,6 +33,7 @@ public:
 	bool any_join = false;
 	bool propagate_null_values = true;
 	bool left_per_outer_row = false;
+	bool right_per_outer_row = false;
 
 	TableIndex domain_index;
 	std::vector<std::unique_ptr<Expression>> domain_columns;

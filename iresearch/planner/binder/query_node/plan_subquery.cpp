@@ -392,8 +392,9 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, Boun
 static std::unique_ptr<LogicalDependentJoin> CreateDependentJoin(const CorrelatedColumns &correlated_columns,
                                                                  JoinType join_type,
                                                                  std::unique_ptr<LogicalOperator> original_plan,
-                                                                 bool deduplicate) {
+                                                                 bool deduplicate, bool per_outer_row = true) {
 	auto dependent_join = std::make_unique<LogicalDependentJoin>(join_type);
+	dependent_join->right_per_outer_row = per_outer_row;
 	dependent_join->correlated_columns = correlated_columns;
 	dependent_join->deduplicate = deduplicate;
 	dependent_join->AddChild(std::move(original_plan));
@@ -1457,7 +1458,7 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 	    *this, correlated,
 	    HasVolatileExpressionsIgnoringError(*right) || (condition && condition->IsVolatile()) ||
 	        TellsEqualValuesApart(context, correlated, *right, condition.get()));
-	auto dependent_join = CreateDependentJoin(correlated, join_type, std::move(left), deduplicate);
+	auto dependent_join = CreateDependentJoin(correlated, join_type, std::move(left), deduplicate, false);
 
 	// Store all information required to perform UNNESTING later.
 	dependent_join->deduplicate = deduplicate;

@@ -402,6 +402,7 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(std::unique_ptr<LogicalOperato
 		NarrowStructKeys(op, outer_state);
 		// Phase 2: push the active correlated state through the right subtree in a child flattener.
 		FlattenDependentJoins child_flatten(binder, op.correlated_columns, op.deduplicate, op.any_join, this);
+		child_flatten.per_outer_row = per_outer_row || op.right_per_outer_row;
 		child_flatten.AddReplacementAliases(outer_state.replacement_graph);
 
 		std::unique_ptr<LogicalOperator> detached_cte = nullptr;
@@ -483,7 +484,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PrepareDependentJoi
 		// only push the dependent join to the left side, if there is correlation.
 		if (RequiresDomain(op)) {
 			auto old_left_bindings = op.children[0]->GetColumnBindings();
-			if (op.left_per_outer_row ? RequiresDomain(*op.children[0]) : GetSubtreeAccess(*op.children[0]).correlated) {
+			if (per_outer_row || op.left_per_outer_row ? RequiresDomain(*op.children[0])
+			                                           : GetSubtreeAccess(*op.children[0]).correlated) {
 				result = PushDownCorrelatedNode(op.children[0], propagate_null_values, std::move(result.bindings));
 			} else {
 				result = AttachDomainToIndependentSubtree(op.children[0], propagate_null_values);

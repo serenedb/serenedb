@@ -13,6 +13,7 @@
 
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -66,7 +67,7 @@ std::unique_ptr<ResultFormatLocalState> ChunkFormat::InitLocal(
 void ChunkFormat::AppendToUnit(ResultFormatGlobalState& gstate,
                                ResultFormatLocalState& lstate_p,
                                DataChunk& chunk) {
-  auto& lstate = lstate_p.Cast<ChunkFormatLocalState>();
+  auto& lstate = downCast<ChunkFormatLocalState>(lstate_p);
   D_ASSERT(!lstate.unit);
   // Copied outside the buffer's lock, so parallel producers copy concurrently
   lstate.unit =
@@ -74,13 +75,13 @@ void ChunkFormat::AppendToUnit(ResultFormatGlobalState& gstate,
 }
 
 bool ChunkFormat::IsUnitFinished(ResultFormatLocalState& lstate_p) {
-  auto& lstate = lstate_p.Cast<ChunkFormatLocalState>();
+  auto& lstate = downCast<ChunkFormatLocalState>(lstate_p);
   return lstate.unit != nullptr;
 }
 
 std::unique_ptr<ResultUnit> ChunkFormat::FinishUnit(
   ResultFormatGlobalState& gstate, ResultFormatLocalState& lstate_p) {
-  auto& lstate = lstate_p.Cast<ChunkFormatLocalState>();
+  auto& lstate = downCast<ChunkFormatLocalState>(lstate_p);
   return std::move(lstate.unit);
 }
 
@@ -98,7 +99,7 @@ std::unique_ptr<DataChunk> ChunkFormat::UnpackUnit(
   if (!unit) {
     return nullptr;
   }
-  auto& chunk_unit = unit->Cast<ChunkUnit>();
+  auto& chunk_unit = downCast<ChunkUnit>(*unit);
   for (idx_t i = 0; i < chunk_unit.chunk->ColumnCount(); i++) {
     // CopyForBuffering copies into a freshly initialized chunk, so every column
     // is already flat

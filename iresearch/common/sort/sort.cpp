@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -93,7 +94,7 @@ Sort::Sort(ClientContext& client_context_p,
     const auto& key_order_expr = *orders[key_idx].expression;
     if (key_order_expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
       input_column_to_key.emplace(
-        key_order_expr.Cast<BoundReferenceExpression>().Index(), key_idx);
+        downCast<BoundReferenceExpression>(key_order_expr).Index(), key_idx);
     }
   }
 
@@ -292,8 +293,8 @@ static bool TryFinishSink(SortGlobalSinkState& gstate,
 
 SinkResultType Sort::Sink(ExecutionContext& context, DataChunk& chunk,
                           OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<SortLocalSinkState>();
+  auto& gstate = downCast<SortGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<SortLocalSinkState>(input.local_state);
 
   if (!lstate.sorted_run) {
     lstate.InitializeSortedRun(*this, context.client);
@@ -339,8 +340,8 @@ SinkResultType Sort::Sink(ExecutionContext& context, DataChunk& chunk,
 
 SinkCombineResultType Sort::Combine(ExecutionContext& context,
                                     OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<SortLocalSinkState>();
+  auto& gstate = downCast<SortGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<SortLocalSinkState>(input.local_state);
 
   if (!lstate.sorted_run) {
     return SinkCombineResultType::FINISHED;
@@ -362,7 +363,7 @@ SinkCombineResultType Sort::Combine(ExecutionContext& context,
 
 SinkFinalizeType Sort::Finalize(ClientContext& context,
                                 OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSinkState>();
+  auto& gstate = downCast<SortGlobalSinkState>(input.global_state);
   if (gstate.sorted_runs.empty()) {
     return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
   }
@@ -385,13 +386,13 @@ SinkFinalizeType Sort::Finalize(ClientContext& context,
 ProgressData Sort::GetSinkProgress(ClientContext& context,
                                    GlobalSinkState& gstate_p,
                                    const ProgressData source_progress) const {
-  auto& gstate = gstate_p.Cast<SortGlobalSinkState>();
+  auto& gstate = downCast<SortGlobalSinkState>(gstate_p);
   return GetSinkProgress(source_progress, gstate.sorted_tuples,
                          gstate.sunk_tuples, gstate.sink_progress);
 }
 
 idx_t Sort::GetSortedCount(GlobalSinkState& gstate) const {
-  return gstate.Cast<SortGlobalSinkState>().sorted_tuples;
+  return downCast<SortGlobalSinkState>(gstate).sorted_tuples;
 }
 
 ProgressData Sort::GetSinkProgress(const ProgressData& source_progress,
@@ -483,22 +484,22 @@ class SortLocalSourceState : public LocalSourceState {
 std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<SortLocalSourceState>(
-    *this, context, gstate.Cast<SortGlobalSourceState>());
+    *this, context, downCast<SortGlobalSourceState>(gstate));
 }
 
 std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(
   ClientContext& context, GlobalSinkState& sink) const {
   return std::make_unique<SortGlobalSourceState>(
-    *this, context, sink.Cast<SortGlobalSinkState>());
+    *this, context, downCast<SortGlobalSinkState>(sink));
 }
 
 SourceResultType Sort::GetData(ExecutionContext& context, DataChunk& chunk,
                                OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(input.global_state);
   if (gstate.merger.total_count == 0) {
     return SourceResultType::FINISHED;
   }
-  auto& lstate = input.local_state.Cast<SortLocalSourceState>();
+  auto& lstate = downCast<SortLocalSourceState>(input.local_state);
   OperatorSourceInput merger_input{*gstate.merger_global_state,
                                    *lstate.merger_local_state,
                                    input.interrupt_state};
@@ -514,7 +515,7 @@ SourceResultType Sort::GetData(ExecutionContext& context, DataChunk& chunk,
 
 ProgressData Sort::GetProgress(ClientContext& context,
                                GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<SortGlobalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(gstate_p);
   if (gstate.merger.total_count == 0) {
     return ProgressData{};
   }
@@ -525,8 +526,8 @@ OperatorPartitionData Sort::GetPartitionData(
   ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate_p,
   LocalSourceState& lstate_p,
   const OperatorPartitionInfo& partition_info) const {
-  auto& gstate = gstate_p.Cast<SortGlobalSourceState>();
-  auto& lstate = lstate_p.Cast<SortLocalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(gstate_p);
+  auto& lstate = downCast<SortLocalSourceState>(lstate_p);
   return gstate.merger.GetPartitionData(
     context, chunk, *gstate.merger_global_state, *lstate.merger_local_state,
     partition_info);
@@ -537,7 +538,7 @@ OperatorPartitionData Sort::GetPartitionData(
 //===--------------------------------------------------------------------===//
 SourceResultType Sort::MaterializeColumnData(ExecutionContext& context,
                                              OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(input.global_state);
 
   // Derive output types
   std::vector<LogicalType> types;
@@ -586,7 +587,7 @@ SourceResultType Sort::MaterializeColumnData(ExecutionContext& context,
   }
 
   // Destroy local state before returning
-  input.local_state.Cast<SortLocalSourceState>().merger_local_state.reset();
+  downCast<SortLocalSourceState>(input.local_state).merger_local_state.reset();
 
   // Return type indicates whether materialization is done
   if (gstate.merger.total_count == 0 ||
@@ -600,18 +601,18 @@ SourceResultType Sort::MaterializeColumnData(ExecutionContext& context,
 
 std::unique_ptr<ColumnDataCollection> Sort::GetColumnData(
   OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(input.global_state);
   const absl::MutexLock guard{gstate.lock};
   return gstate.column_data->FetchCollection();
 }
 
 SourceResultType Sort::MaterializeSortedRun(ExecutionContext& context,
                                             OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<SortGlobalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(input.global_state);
   if (gstate.merger.total_count == 0) {
     return SourceResultType::FINISHED;
   }
-  auto& lstate = input.local_state.Cast<SortLocalSourceState>();
+  auto& lstate = downCast<SortLocalSourceState>(input.local_state);
   OperatorSourceInput merger_input{*gstate.merger_global_state,
                                    *lstate.merger_local_state,
                                    input.interrupt_state};
@@ -619,7 +620,7 @@ SourceResultType Sort::MaterializeSortedRun(ExecutionContext& context,
 }
 
 std::unique_ptr<SortedRun> Sort::GetSortedRun(GlobalSourceState& global_state) {
-  auto& gstate = global_state.Cast<SortGlobalSourceState>();
+  auto& gstate = downCast<SortGlobalSourceState>(global_state);
   if (gstate.merger.total_count == 0) {
     return nullptr;
   }

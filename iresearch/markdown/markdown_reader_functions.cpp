@@ -30,6 +30,7 @@
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -363,7 +364,7 @@ static std::unique_ptr<FunctionData> MarkdownFileBind(
 
 static std::unique_ptr<GlobalTableFunctionState> MarkdownFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind = input.bind_data->Cast<MarkdownFileBindData>();
+  auto& bind = downCast<MarkdownFileBindData>(*input.bind_data);
   auto& file_input = TableFunctionFileInitInput::Get(input);
   auto result = std::make_unique<MarkdownFileGlobalState>();
   result->outputs.resize(bind.names.size());
@@ -641,12 +642,12 @@ static void WriteRow(const MarkdownFileBindData& bind,
 template<MarkdownReadKind KIND>
 static MarkdownFileGlobalState& LoadedState(ClientContext& context,
                                             TableFunctionInput& input) {
-  auto& state = input.global_state->Cast<MarkdownFileGlobalState>();
+  auto& state = downCast<MarkdownFileGlobalState>(*input.global_state);
   if (!state.loaded.load(std::memory_order_acquire)) {
     absl::MutexLock guard(state.load_lock);
     if (!state.loaded.load(std::memory_order_relaxed)) {
       LoadMarkdownFile<KIND>(
-        context, input.bind_data->Cast<MarkdownFileBindData>(), state);
+        context, downCast<MarkdownFileBindData>(*input.bind_data), state);
       state.loaded.store(true, std::memory_order_release);
     }
   }
@@ -687,7 +688,7 @@ static idx_t WriteRows(const MarkdownFileBindData& bind,
 template<MarkdownReadKind KIND>
 static void MarkdownFileScan(ClientContext& context, TableFunctionInput& input,
                              DataChunk& output) {
-  auto& bind = input.bind_data->Cast<MarkdownFileBindData>();
+  auto& bind = downCast<MarkdownFileBindData>(*input.bind_data);
   auto& state = LoadedState<KIND>(context, input);
   if (!state.filters_ready) {
     state.filters_ready = true;
@@ -715,7 +716,7 @@ static void MarkdownFileScan(ClientContext& context, TableFunctionInput& input,
 template<MarkdownReadKind KIND>
 static void MarkdownFileLookup(ClientContext& context,
                                TableFunctionInput& input, DataChunk& output) {
-  auto& bind = input.bind_data->Cast<MarkdownFileBindData>();
+  auto& bind = downCast<MarkdownFileBindData>(*input.bind_data);
   auto& state = LoadedState<KIND>(context, input);
   idx_t found = 0;
   for (idx_t i = 0; i < input.pk_lookups.size(); i++) {
@@ -767,7 +768,7 @@ static TableFunction MarkdownKindFunction(
   function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
   function.cardinality = [](ClientContext& context,
                             const FunctionData* bind_data) {
-    auto& bind = bind_data->Cast<MarkdownFileBindData>();
+    auto& bind = downCast<MarkdownFileBindData>(*bind_data);
     if (bind.bytes_per_row == 0) {
       return std::make_unique<NodeStatistics>(1);
     }
@@ -791,7 +792,7 @@ static TableFunction MarkdownKindFunction(
     if (!state) {
       return 0.0;
     }
-    auto& file = state->Cast<MarkdownFileGlobalState>();
+    auto& file = downCast<MarkdownFileGlobalState>(*state);
     const idx_t rows = file.rows.load(std::memory_order_relaxed);
     return rows == 0
              ? (file.loaded.load(std::memory_order_relaxed) ? 100.0 : 0.0)

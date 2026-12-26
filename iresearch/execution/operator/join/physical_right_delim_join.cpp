@@ -19,6 +19,7 @@
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -126,7 +127,7 @@ std::unique_ptr<LocalSinkState> PhysicalRightDelimJoin::GetLocalSinkState(
 SinkResultType PhysicalRightDelimJoin::Sink(ExecutionContext& context,
                                             DataChunk& chunk,
                                             OperatorSinkInput& input) const {
-  auto& lstate = input.local_state.Cast<RightDelimJoinLocalState>();
+  auto& lstate = downCast<RightDelimJoinLocalState>(input.local_state);
 
   OperatorSinkInput join_sink_input{*join.sink_state, *lstate.join_state,
                                     input.interrupt_state};
@@ -141,7 +142,7 @@ SinkResultType PhysicalRightDelimJoin::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalRightDelimJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& lstate = input.local_state.Cast<RightDelimJoinLocalState>();
+  auto& lstate = downCast<RightDelimJoinLocalState>(input.local_state);
 
   OperatorSinkCombineInput join_combine_input{
     *join.sink_state, *lstate.join_state, input.interrupt_state};

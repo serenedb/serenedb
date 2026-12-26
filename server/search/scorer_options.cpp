@@ -34,6 +34,7 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -49,7 +50,8 @@ const duckdb::Value* TryGetConstantValue(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  return &expr.Cast<duckdb::BoundConstantExpression>().GetValue();
+  return &irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
+            .GetValue();
 }
 
 std::optional<irs::ScorerOptions> ExtractScorer(
@@ -235,7 +237,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_HINT("Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'"));
   }
 
-  auto& fn = fn_expr->Cast<FunctionExpression>();
+  auto& fn = irs::utils::downCast<FunctionExpression>(*fn_expr);
   std::string name = fn.FunctionName().GetIdentifierName();
   absl::AsciiStrToLower(&name);
 
@@ -250,7 +252,8 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
           ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"),
           ERR_HINT("Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'"));
       }
-      values.push_back(expr.Cast<ConstantExpression>().GetLiteral().ToValue());
+      values.push_back(
+        irs::utils::downCast<ConstantExpression>(expr).GetLiteral().ToValue());
     }
     std::vector<const Value*> literals;
     literals.reserve(values.size());
@@ -275,7 +278,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_MSG("'", what, "' did not bind to a scorer function: '", input, "'"));
   }
 
-  auto& bound_fn = bound->Cast<BoundFunctionExpression>();
+  auto& bound_fn = irs::utils::downCast<BoundFunctionExpression>(*bound);
   for (auto& child : bound_fn.GetChildrenMutable()) {
     if (child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT &&
         child->IsFoldable()) {

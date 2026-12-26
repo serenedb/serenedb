@@ -27,6 +27,7 @@
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -496,8 +497,8 @@ void WindowSlidingAggregator::Finalize(ExecutionContext& context,
                                        OperatorSinkInput& sink) {
   WindowAggregator::Finalize(context, collection, stats, sink);
 
-  auto& gstate = sink.global_state.Cast<WindowSlidingGlobalState>();
-  auto& lstate = sink.local_state.Cast<WindowSlidingLocalState>();
+  auto& gstate = downCast<WindowSlidingGlobalState>(sink.global_state);
+  auto& lstate = downCast<WindowSlidingLocalState>(sink.local_state);
   const auto widest = std::min(stats[1].end - stats[0].begin + 1,
                                NumericCast<int64_t>(collection->size()));
   if (widest > int64_t(WindowSlidingGlobalState::MAX_SUFFIXES)) {
@@ -509,8 +510,8 @@ void WindowSlidingAggregator::Evaluate(ExecutionContext& context,
                                        const DataChunk& bounds, Vector& result,
                                        idx_t count, idx_t row_idx,
                                        OperatorSinkInput& sink) const {
-  const auto& gstate = sink.global_state.Cast<WindowSlidingGlobalState>();
-  auto& lstate = sink.local_state.Cast<WindowSlidingLocalState>();
+  const auto& gstate = downCast<WindowSlidingGlobalState>(sink.global_state);
+  auto& lstate = downCast<WindowSlidingLocalState>(sink.local_state);
   lstate.Evaluate(gstate, bounds, result, count, row_idx);
 }
 

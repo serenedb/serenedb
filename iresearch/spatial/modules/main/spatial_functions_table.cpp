@@ -16,6 +16,7 @@
 #include "iresearch/spatial/modules/main/spatial_functions.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -83,7 +84,7 @@ struct ST_GeneratePoints {
 
   static std::unique_ptr<GlobalTableFunctionState> Init(
     ClientContext& context, TableFunctionInitInput& input) {
-    auto& bind_data = input.bind_data->Cast<GeneratePointsBindData>();
+    auto& bind_data = downCast<GeneratePointsBindData>(*input.bind_data);
     auto result = std::make_unique<GeneratePointsState>(bind_data.seed);
     return std::move(result);
   }
@@ -93,8 +94,8 @@ struct ST_GeneratePoints {
   //------------------------------------------------------------------------------------------------------------------
   static void Execute(ClientContext& context, TableFunctionInput& data_p,
                       DataChunk& output) {
-    auto& bind_data = data_p.bind_data->Cast<GeneratePointsBindData>();
-    auto& state = data_p.global_state->Cast<GeneratePointsState>();
+    auto& bind_data = downCast<GeneratePointsBindData>(*data_p.bind_data);
+    auto& state = downCast<GeneratePointsState>(*data_p.global_state);
 
     auto& point_vec = StructVector::GetEntries(output.data[0]);
     auto x_data = FlatVector::GetDataMutable<double>(point_vec[0]);
@@ -119,7 +120,7 @@ struct ST_GeneratePoints {
   //------------------------------------------------------------------------------------------------------------------
   static std::unique_ptr<NodeStatistics> Cardinality(
     ClientContext& context, const FunctionData* bind_data_p) {
-    auto& bind_data = bind_data_p->Cast<GeneratePointsBindData>();
+    auto& bind_data = downCast<GeneratePointsBindData>(*bind_data_p);
     return std::make_unique<NodeStatistics>(bind_data.count, bind_data.count);
   }
 

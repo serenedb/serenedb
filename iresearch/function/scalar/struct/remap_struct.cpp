@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -50,7 +51,7 @@ struct RemapStructBindData : public FunctionData {
   };
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<RemapStructBindData>();
+    auto& other = downCast<RemapStructBindData>(other_p);
     return remap_info == other.remap_info;
   }
 };
@@ -256,8 +257,8 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
 
 void RemapStructFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<RemapStructBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<RemapStructBindData>(*func_expr.BindInfo());
 
   auto& input = args.data[0];
 

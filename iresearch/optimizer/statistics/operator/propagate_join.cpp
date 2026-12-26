@@ -22,6 +22,7 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,7 +55,7 @@ bool StatisticsPropagator::HandleJoinNeverMatches(
       auto& child = join.children[join.join_type == JoinType::LEFT ? 1 : 0];
       ReplaceWithEmptyResult(child);
       // Every output value from the pruned side is a typed NULL.
-      auto& empty = child->Cast<LogicalEmptyResult>();
+      auto& empty = downCast<LogicalEmptyResult>(*child);
       for (idx_t i = 0; i < empty.bindings.size(); i++) {
         statistics_map[empty.bindings[i]] =
           BaseStatistics::FromConstant(Value(empty.return_types[i])).ToUnique();
@@ -344,10 +345,10 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-      PropagateStatistics(join.Cast<LogicalComparisonJoin>(), node_ptr);
+      PropagateStatistics(downCast<LogicalComparisonJoin>(join), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      PropagateStatistics(join.Cast<LogicalAnyJoin>(), node_ptr);
+      PropagateStatistics(downCast<LogicalAnyJoin>(join), node_ptr);
       break;
     default:
       break;

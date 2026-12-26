@@ -26,6 +26,7 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -63,11 +64,11 @@ std::unique_ptr<AsyncFileWriter> OpenCopyFile(
 void GetWrittenStatistics(ClientContext&, FunctionData&,
                           GlobalFunctionData& gstate,
                           CopyFunctionFileStatistics& statistics) {
-  gstate.Cast<CopyFileGlobalState>().SetWrittenStatistics(statistics);
+  downCast<CopyFileGlobalState>(gstate).SetWrittenStatistics(statistics);
 }
 
 idx_t FileSizeBytes(GlobalFunctionData& gstate) {
-  return gstate.Cast<CopyFileGlobalState>().File().FileSize();
+  return downCast<CopyFileGlobalState>(gstate).File().FileSize();
 }
 
 }  // namespace

@@ -28,6 +28,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -67,7 +68,7 @@ BindResult BaseSelectBinder::BindExpression(
       return BindResult(BinderException::Unsupported(
         expr, "SELECT clause cannot contain DEFAULT clause"));
     case ExpressionClass::WINDOW:
-      return BindWindowExpression(expr.Cast<WindowExpression>(), depth);
+      return BindWindowExpression(downCast<WindowExpression>(expr), depth);
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
   }
@@ -99,7 +100,7 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
   }
   // first check the group alias map, if expr is a ColumnRefExpression
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    auto& colref = expr.Cast<ColumnRefExpression>();
+    auto& colref = downCast<ColumnRefExpression>(expr);
     if (!colref.IsQualified() && !colref.MacroParameter().IsValid() &&
         !IsLambdaParameter(colref.ColumnNames()[0])) {
       const auto alias =
@@ -191,7 +192,7 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression& expr, idx_t depth,
     // aggregate
     const auto& aggr_index = it->second;
     const auto& uncollated_first =
-      node.aggregates[aggr_index]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*node.aggregates[aggr_index]);
     const auto return_type = uncollated_first.GetReturnType();
     auto uncollated_first_expression =
       std::make_unique<BoundColumnRefExpression>(

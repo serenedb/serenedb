@@ -29,19 +29,6 @@ class ResultUnit {
   virtual ~ResultUnit();
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
- public:
   //! The rows in this unit
   const idx_t row_count;
   //! The bytes this unit counts against the buffer's cap

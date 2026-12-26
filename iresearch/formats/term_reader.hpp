@@ -24,6 +24,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
@@ -54,10 +55,13 @@ struct TermReader {
   virtual ~TermReader() = default;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
   using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
+  using RecordVisitor = absl::FunctionRef<void(const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
   using PositionsOf = absl::FunctionRef<PostingPositions()>;
   using FoundTerm =
     absl::FunctionRef<void(size_t, const PostingMeta&, PositionsOf)>;
+
+  static constexpr size_t kSampledRun = 16;
 
   // Returns an iterator over terms for a field.
   virtual SeekTermIterator::ptr iterator() const = 0;
@@ -94,11 +98,21 @@ struct TermReader {
 
   virtual bool Prefetch(bytes_view term) const { return false; }
 
+  virtual bool PrefetchRange(bytes_view from, bytes_view to) const {
+    return false;
+  }
+
   virtual void LookupBatch(size_t count, TermAt term,
                            FoundTerm found) const = 0;
 
   virtual bool CoverRange(bytes_view from, bytes_view to,
                           TermVisitor visit) const = 0;
+
+  virtual void VisitRecords(RecordVisitor visit) const {
+    for (const auto it = iterator(); it->next();) {
+      visit(it->cookie());
+    }
+  }
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpAcceptor& acceptor) const = 0;
@@ -138,8 +152,26 @@ struct TermReader {
   // Returns the most significant term.
   virtual bytes_view max() const = 0;
 
-  virtual void SampleTerms(
-    uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+  virtual uint64_t CountTerms(bytes_view, bytes_view) const { return size(); }
+
+  virtual void SampleRuns(
+    bytes_view, bytes_view, uint64_t,
+    absl::FunctionRef<bool(std::span<const bytes_view>)>) const {}
+
+  void SampleTerms(
+    uint64_t bytes,
+    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
+    constexpr uint64_t kRunBytes = 256;
+    uint64_t taken = 0;
+    SampleRuns({}, {}, std::max<uint64_t>(1, bytes / kRunBytes),
+               [&](std::span<const bytes_view> run) {
+                 visit(run);
+                 for (const auto term : run) {
+                   taken += term.size();
+                 }
+                 return taken < bytes;
+               });
+  }
 
   virtual void SampleKeys(
     uint64_t, uint64_t,

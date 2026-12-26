@@ -41,6 +41,7 @@
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/search/filters/nested_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -57,22 +58,19 @@
 namespace sdb::connector {
 namespace {
 
-void PrefetchTerms(const irs::Filter& filter,
-                   std::span<const irs::SegmentView> reader) {
-  const auto count = reader.size();
-  if (count == 0) {
-    return;
-  }
-  bool fetching = filter.Prefetch(reader[0]);
-  if (count > 1) {
-    fetching = filter.Prefetch(reader[count - 1]) || fetching;
-  }
-  if (!fetching) {
-    return;
-  }
-  for (size_t i = 1; i + 1 < count; ++i) {
-    filter.Prefetch(reader[i]);
-  }
+void PrefetchTerms(const ScanGlobalState& state) {
+  const auto& facets = state.Bind().ts_dict.requests;
+  irs::PrefetchSegments(
+    state.reader, [&](const irs::SegmentView& segment, bool wait) {
+      bool fetching = state.filter && state.filter->Prefetch(segment, wait);
+      for (const auto& facet : facets) {
+        if (fetching && !wait) {
+          break;
+        }
+        fetching |= irs::PrefetchFields(segment, facet.field, wait);
+      }
+      return fetching;
+    });
 }
 
 bool HasNested(const irs::Filter& filter) {
@@ -347,18 +345,21 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
         return !req.having_filter && req.term_uses != TsDictTermUses::None &&
                (req.term_uses & TsDictTermUses::Full) == TsDictTermUses::None;
       });
-    state->splittable =
-      !seeks_one_term && (ss.search.filter || !state->col_filters.empty() ||
-                          absl::c_any_of(state->reader, [](const auto& seg) {
-                            return seg.HasDeletes();
-                          }));
     OpenSegmentFiles(*state, true);
+    if (state->remote) {
+      PrefetchTerms(*state);
+    }
     BuildTsDictFields(*state);
+    BuildTsDictSegments(*state);
+    state->splittable =
+      !seeks_one_term &&
+      (ss.search.filter || !state->col_filters.empty() ||
+       absl::c_any_of(state->reader,
+                      [](const auto& seg) { return seg.HasDeletes(); }) ||
+       absl::c_any_of(state->ts_dict_segments,
+                      &ScanGlobalState::TsDictSegment::rows_only));
     ClassifySegments(*state);
     BuildClaimPlan(*state, context);
-    if (state->splittable) {
-      BuildTsDictCounts(*state);
-    }
     return state;
   }
 
@@ -396,7 +397,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   }
   OpenSegmentFiles(*state, state->filter != &MatchAllFilter());
   if (state->remote) {
-    PrefetchTerms(*state->filter, state->reader);
+    PrefetchTerms(*state);
   }
   state->queries.resize(state->total_segments);
 
@@ -656,7 +657,8 @@ void IResearchSetScanOrder(
   }
   const auto col_id = bd.columns.ids[order_col];
   if (col_id != kInvertedIndexScoreId) {
-    if (bd.relation.Stores(col_id) && !bd.scan_order) {
+    if (bd.relation.Stores(col_id) && !options->column_idx.HasChildren() &&
+        !bd.scan_order) {
       bd.scan_order = order();
     }
     return;

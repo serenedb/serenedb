@@ -152,6 +152,7 @@ add_library(
     formats/csv_encoder_tests.cpp
     formats/docs_slack_test.cpp
     formats/copy_from_tests.cpp
+    formats/field_groups_test.cpp
     formats/formats_10_tests.cpp
     formats/formats_11_tests.cpp
     formats/formats_12_tests.cpp
@@ -194,6 +195,7 @@ add_library(
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
+    index/json_paths_test.cpp
     index/merge/merge_ann_tests.cpp
     index/merge/merge_characterization_tests.cpp
     index/merge/merge_executor_tests.cpp
@@ -211,7 +213,10 @@ add_library(
     index/norm_column_test.cpp
     index/norm_test.cpp
     index/object_store_index_tests.cpp
+    index/path_field_tests.cpp
+    index/path_tree_test.cpp
     index/piece_tests.cpp
+    index/rows_ahead_test.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp
@@ -229,7 +234,9 @@ add_library(
     search/boolean_window_test.cpp
     search/boost_attribute_test.cpp
     search/boost_query_test.cpp
+    search/cast_filter_test.cpp
     search/col_filter_leaf_test.cpp
+    search/collected_union_test.cpp
     search/conjunction_leaves_test.cpp
     search/count_single_valued_test.cpp
     search/count_subtract_test.cpp
@@ -255,6 +262,7 @@ add_library(
     search/nested_filter_test.cpp
     search/ngram_similarity_filter_tests.cpp
     search/optimizer_scorer_test.cpp
+    search/path_filter_test.cpp
     search/pattern_cache_test.cpp
     search/per_node_scorer_test.cpp
     search/phrase_filter_tests.cpp

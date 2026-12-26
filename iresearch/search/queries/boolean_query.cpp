@@ -489,6 +489,13 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
       if (auto only = lone(should)) {
         return only;
       }
+      if (_workers > 1 && !KeepsTerms() && should.filters.empty()) {
+        const auto rows = SumEstimate(should);
+        if (MultiTermQuery::CollectsOnce(_segment, should.postings.size(),
+                                         rows)) {
+          return MultiTermQuery::Collected(_segment, should.postings, rows);
+        }
+      }
     }
   }
 

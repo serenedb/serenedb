@@ -86,3 +86,708 @@ id
 
 statement ok
 DROP TABLE sparse_norm;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sn_text AS split_text() WITH (frequency, norm);
+
+
+statement ok
+CREATE TABLE sn_docs (id INTEGER PRIMARY KEY, grp INTEGER, doc JSON)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX sn_docs_idx ON sn_docs USING inverted(id, doc sn_text);
+
+
+statement ok
+INSERT INTO sn_docs
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(0, 19999) t(i);
+
+
+statement ok
+INSERT INTO sn_docs
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(20000, 20099) t(i);
+
+
+statement ok
+INSERT INTO sn_docs
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(20100, 29999) t(i);
+
+
+query
+SELECT key, count(*) AS docs, count(*) FILTER (WHERE length <> words) AS wrong FROM (
+  SELECT 'title' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'title', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'title') @@ 'fox'
+  UNION ALL
+  SELECT 'note' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'note', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'note') @@ 'fox'
+  UNION ALL
+  SELECT 'long' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'long', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'long') @@ 'fox'
+  UNION ALL
+  SELECT 'rare' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'rare', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'rare') @@ 'fox'
+  UNION ALL
+  SELECT 'same' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'same', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'same') @@ 'fox'
+  UNION ALL
+  SELECT 'some' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'some', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'some') @@ 'fox'
+) lengths
+GROUP BY key ORDER BY key;
+----
+key	docs	wrong
+long	375	0
+note	300	0
+rare	10	0
+same	150	0
+some	1000	0
+title	30000	0
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'note') @@ 'n'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+807	0.09808
+1707	0.09808
+2607	0.09808
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'long') @@ 'l'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+12003	0.13040
+83	0.12228
+643	0.12228
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'some') @@ 's'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+99	0.18229
+219	0.18229
+339	0.18229
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'rare') @@ 'r'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+27011	0.12065
+24011	0.12001
+21011	0.11920
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'note') @@ 'n' OR (doc->'long') @@ 'l' OR (doc->'title') @@ 't'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 5;
+----
+id	score
+12003	0.27917
+83	0.27105
+643	0.27105
+1203	0.27105
+1763	0.27105
+
+
+statement ok
+DELETE FROM sn_docs WHERE id % 300 = 7 OR id % 3000 = 11 AND id < 20000;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sn_docs;
+
+
+query
+SELECT key, count(*) AS docs, count(*) FILTER (WHERE length <> words) AS wrong FROM (
+  SELECT 'title' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'title', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'title') @@ 'fox'
+  UNION ALL
+  SELECT 'note' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'note', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'note') @@ 'fox'
+  UNION ALL
+  SELECT 'long' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'long', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'long') @@ 'fox'
+  UNION ALL
+  SELECT 'rare' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'rare', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'rare') @@ 'fox'
+  UNION ALL
+  SELECT 'same' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'same', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'same') @@ 'fox'
+  UNION ALL
+  SELECT 'some' AS key, raw_dl(sn_docs_idx.tableoid) AS length, len(string_split(doc->>'some', ' ')) AS words
+  FROM sn_docs_idx WHERE (doc->'some') @@ 'fox'
+) lengths
+GROUP BY key ORDER BY key;
+----
+key	docs	wrong
+long	375	0
+note	200	0
+rare	3	0
+same	150	0
+some	1000	0
+title	29893	0
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'note') @@ 'n'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+807	0.00204
+1707	0.00204
+2607	0.00204
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'long') @@ 'l'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+12003	0.13040
+83	0.12228
+643	0.12228
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'some') @@ 's'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+99	0.18229
+219	0.18229
+339	0.18229
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'rare') @@ 'r'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+27011	0.11668
+24011	0.11611
+21011	0.11540
+
+
+query
+SELECT id, round(BM25(sn_docs_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_docs_idx WHERE (doc->'note') @@ 'n' OR (doc->'long') @@ 'l' OR (doc->'title') @@ 't'
+ORDER BY BM25(sn_docs_idx.tableoid) DESC, id LIMIT 5;
+----
+id	score
+12003	0.27977
+83	0.27165
+643	0.27165
+1203	0.27165
+1763	0.27165
+
+
+statement ok
+DROP TABLE sn_docs;
+
+
+statement ok
+CREATE TABLE sn_reversed (id INTEGER PRIMARY KEY, grp INTEGER, doc JSON)
+  SORTED BY (id DESC)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX sn_reversed_idx ON sn_reversed USING inverted(id, doc sn_text);
+
+
+statement ok
+INSERT INTO sn_reversed
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(0, 19999) t(i);
+
+
+statement ok
+INSERT INTO sn_reversed
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(20000, 20099) t(i);
+
+
+statement ok
+INSERT INTO sn_reversed
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(20100, 29999) t(i);
+
+
+query
+SELECT key, count(*) AS docs, count(*) FILTER (WHERE length <> words) AS wrong FROM (
+  SELECT 'title' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'title', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'title') @@ 'fox'
+  UNION ALL
+  SELECT 'note' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'note', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'note') @@ 'fox'
+  UNION ALL
+  SELECT 'long' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'long', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'long') @@ 'fox'
+  UNION ALL
+  SELECT 'rare' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'rare', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'rare') @@ 'fox'
+  UNION ALL
+  SELECT 'same' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'same', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'same') @@ 'fox'
+  UNION ALL
+  SELECT 'some' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'some', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'some') @@ 'fox'
+) lengths
+GROUP BY key ORDER BY key;
+----
+key	docs	wrong
+long	375	0
+note	300	0
+rare	10	0
+same	150	0
+some	1000	0
+title	30000	0
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'note') @@ 'n'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+807	0.09808
+1707	0.09808
+2607	0.09808
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'long') @@ 'l'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+12003	0.13040
+83	0.12228
+643	0.12228
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'some') @@ 's'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+99	0.18229
+219	0.18229
+339	0.18229
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'rare') @@ 'r'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+27011	0.12065
+24011	0.12001
+21011	0.11920
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'note') @@ 'n' OR (doc->'long') @@ 'l' OR (doc->'title') @@ 't'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 5;
+----
+id	score
+12003	0.27917
+83	0.27105
+643	0.27105
+1203	0.27105
+1763	0.27105
+
+
+statement ok
+DELETE FROM sn_reversed WHERE id % 300 = 7 OR id % 3000 = 11 AND id < 20000;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sn_reversed;
+
+
+query
+SELECT key, count(*) AS docs, count(*) FILTER (WHERE length <> words) AS wrong FROM (
+  SELECT 'title' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'title', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'title') @@ 'fox'
+  UNION ALL
+  SELECT 'note' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'note', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'note') @@ 'fox'
+  UNION ALL
+  SELECT 'long' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'long', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'long') @@ 'fox'
+  UNION ALL
+  SELECT 'rare' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'rare', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'rare') @@ 'fox'
+  UNION ALL
+  SELECT 'same' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'same', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'same') @@ 'fox'
+  UNION ALL
+  SELECT 'some' AS key, raw_dl(sn_reversed_idx.tableoid) AS length, len(string_split(doc->>'some', ' ')) AS words
+  FROM sn_reversed_idx WHERE (doc->'some') @@ 'fox'
+) lengths
+GROUP BY key ORDER BY key;
+----
+key	docs	wrong
+long	375	0
+note	200	0
+rare	3	0
+same	150	0
+some	1000	0
+title	29893	0
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'note') @@ 'n'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+807	0.00204
+1707	0.00204
+2607	0.00204
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'long') @@ 'l'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+12003	0.13040
+83	0.12228
+643	0.12228
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'some') @@ 's'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+99	0.18229
+219	0.18229
+339	0.18229
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'rare') @@ 'r'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+27011	0.11668
+24011	0.11611
+21011	0.11540
+
+
+query
+SELECT id, round(BM25(sn_reversed_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_reversed_idx WHERE (doc->'note') @@ 'n' OR (doc->'long') @@ 'l' OR (doc->'title') @@ 't'
+ORDER BY BM25(sn_reversed_idx.tableoid) DESC, id LIMIT 5;
+----
+id	score
+12003	0.27977
+83	0.27165
+643	0.27165
+1203	0.27165
+1763	0.27165
+
+
+statement ok
+DROP TABLE sn_reversed;
+
+
+statement ok
+CREATE TABLE sn_grouped (id INTEGER PRIMARY KEY, grp INTEGER, doc JSON)
+  SORTED BY (grp)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX sn_grouped_idx ON sn_grouped USING inverted(id, doc sn_text);
+
+
+statement ok
+INSERT INTO sn_grouped
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(0, 19999) t(i);
+
+
+statement ok
+INSERT INTO sn_grouped
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(20000, 20099) t(i);
+
+
+statement ok
+INSERT INTO sn_grouped
+SELECT i, i % 7, concat('{"title": "fox', repeat(' t', i % 5), '"',
+         CASE WHEN i % 100 = 7 THEN concat(', "note": "fox', repeat(' n', i / 100 % 9), '"') END,
+         CASE WHEN i % 80 = 3 THEN concat(', "long": "fox', repeat(' l', CASE WHEN i = 12003 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 30 = 9 THEN concat(', "some": "fox', repeat(' s', i / 30 % 4), '"') END,
+         CASE WHEN i % 3000 = 11 THEN concat(', "rare": "fox', repeat(' r', i / 3000), '"') END,
+         CASE WHEN i % 200 = 0 THEN ', "same": "fox den"' END,
+         '}')::JSON
+FROM generate_series(20100, 29999) t(i);
+
+
+query
+SELECT key, count(*) AS docs, count(*) FILTER (WHERE length <> words) AS wrong FROM (
+  SELECT 'title' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'title', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'title') @@ 'fox'
+  UNION ALL
+  SELECT 'note' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'note', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'note') @@ 'fox'
+  UNION ALL
+  SELECT 'long' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'long', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'long') @@ 'fox'
+  UNION ALL
+  SELECT 'rare' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'rare', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'rare') @@ 'fox'
+  UNION ALL
+  SELECT 'same' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'same', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'same') @@ 'fox'
+  UNION ALL
+  SELECT 'some' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'some', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'some') @@ 'fox'
+) lengths
+GROUP BY key ORDER BY key;
+----
+key	docs	wrong
+long	375	0
+note	300	0
+rare	10	0
+same	150	0
+some	1000	0
+title	30000	0
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'note') @@ 'n'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+807	0.09808
+1707	0.09808
+2607	0.09808
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'long') @@ 'l'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+12003	0.13040
+83	0.12228
+643	0.12228
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'some') @@ 's'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+99	0.18229
+219	0.18229
+339	0.18229
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'rare') @@ 'r'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+27011	0.12065
+24011	0.12001
+21011	0.11920
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'note') @@ 'n' OR (doc->'long') @@ 'l' OR (doc->'title') @@ 't'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 5;
+----
+id	score
+12003	0.27917
+83	0.27105
+643	0.27105
+1203	0.27105
+1763	0.27105
+
+
+statement ok
+DELETE FROM sn_grouped WHERE id % 300 = 7 OR id % 3000 = 11 AND id < 20000;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sn_grouped;
+
+
+query
+SELECT key, count(*) AS docs, count(*) FILTER (WHERE length <> words) AS wrong FROM (
+  SELECT 'title' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'title', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'title') @@ 'fox'
+  UNION ALL
+  SELECT 'note' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'note', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'note') @@ 'fox'
+  UNION ALL
+  SELECT 'long' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'long', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'long') @@ 'fox'
+  UNION ALL
+  SELECT 'rare' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'rare', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'rare') @@ 'fox'
+  UNION ALL
+  SELECT 'same' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'same', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'same') @@ 'fox'
+  UNION ALL
+  SELECT 'some' AS key, raw_dl(sn_grouped_idx.tableoid) AS length, len(string_split(doc->>'some', ' ')) AS words
+  FROM sn_grouped_idx WHERE (doc->'some') @@ 'fox'
+) lengths
+GROUP BY key ORDER BY key;
+----
+key	docs	wrong
+long	375	0
+note	200	0
+rare	3	0
+same	150	0
+some	1000	0
+title	29893	0
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'note') @@ 'n'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+807	0.00204
+1707	0.00204
+2607	0.00204
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'long') @@ 'l'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+12003	0.13040
+83	0.12228
+643	0.12228
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'some') @@ 's'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+99	0.18229
+219	0.18229
+339	0.18229
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'rare') @@ 'r'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 3;
+----
+id	score
+27011	0.11668
+24011	0.11611
+21011	0.11540
+
+
+query
+SELECT id, round(BM25(sn_grouped_idx.tableoid)::NUMERIC, 5) AS score
+FROM sn_grouped_idx WHERE (doc->'note') @@ 'n' OR (doc->'long') @@ 'l' OR (doc->'title') @@ 't'
+ORDER BY BM25(sn_grouped_idx.tableoid) DESC, id LIMIT 5;
+----
+id	score
+12003	0.27977
+83	0.27165
+643	0.27165
+1203	0.27165
+1763	0.27165
+
+
+statement ok
+DROP TABLE sn_grouped;

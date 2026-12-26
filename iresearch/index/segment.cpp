@@ -21,6 +21,7 @@
 #include "iresearch/index/segment.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -32,8 +33,10 @@
 #include <vector>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
+#include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/group_commit.hpp"
@@ -41,6 +44,14 @@
 
 namespace irs {
 namespace {
+
+using PathKey = absl::InlinedVector<byte_type, 128>;
+
+PathKey MakePathKey(field_id root, bytes_view path) {
+  PathKey key;
+  AppendPathKey(key, root, path);
+  return key;
+}
 
 struct SyncFiles {
   duckdb::FileSystem* fs;
@@ -108,11 +119,20 @@ Segment::Parts MakeParts(const SegmentDirectory& directory, uint8_t kinds) {
   return parts;
 }
 
+SegmentMeta ReadMeta(
+  const SegmentDirectory& directory, const SegmentFiles& files,
+  std::optional<duckdb::RenumberType> renumber = std::nullopt) {
+  return ReadSegment(
+    files, OpenSegmentFile(directory.Fs(), directory.Root(), files, kSegFile),
+    renumber);
+}
+
 std::shared_ptr<const SegmentReader> OpenReader(
   const SegmentDirectory& directory, const SegmentFiles& files,
-  SegmentMeta&& meta) {
+  std::optional<duckdb::RenumberType> renumber = std::nullopt) {
   return std::make_shared<const SegmentReader>(
-    directory.Fs(), directory.Root(), files, std::move(meta), directory.Hnsw());
+    directory.Fs(), directory.Root(), files,
+    ReadMeta(directory, files, renumber), directory.Hnsw());
 }
 
 }  // namespace
@@ -129,14 +149,20 @@ std::shared_ptr<const Segment> OpenWritten(
              (kept.from->Entry().version == BuildVersions().written &&
               (kept.from->Files().kinds & kept_kinds) != 0 &&
               (tracker.Kinds() & kept_kinds) == 0));
-  SegmentMeta kept_index;
+  auto groups = format_utils::View(index.groups);
+  duckdb::FilePin kept_groups;
   if (keep_index) {
-    const auto& from = kept.from->Directory();
-    kept_index = ReadSegment(from.Fs(), from.Root(), kept.from->Files());
+    index.meta = ReadMeta(kept.from->Directory(), kept.from->Files());
+    if (const auto& file = index.meta.file) {
+      kept_groups =
+        file->Pin(index.meta.groups, file->GetSize() - index.meta.groups);
+      groups = {reinterpret_cast<const char*>(kept_groups.Ptr()),
+                static_cast<size_t>(kept_groups.Size())};
+    }
   }
-  const auto bytes = WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+  auto seg = WriteSegment(tracker, groups, [&](duckdb::BinarySerializer& out) {
     WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
-    WriteSegmentIndex(out, keep_index ? kept_index : index.meta);
+    WriteSegmentIndex(out, index.meta);
   });
   const auto written = tracker.Kinds();
   auto files = tracker.Written(id);
@@ -149,14 +175,18 @@ std::shared_ptr<const Segment> OpenWritten(
   }
   std::shared_ptr<const SegmentReader> reader;
   if (directory->Pack() || kept.from) {
+    seg.reset();
     columns.reset();
     index = {};
     if (directory->Pack()) {
       CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
     }
-    reader = OpenReader(*directory, files,
-                        ParseSegmentBody(files, format_utils::View(bytes)));
+    reader = OpenReader(*directory, files);
   } else {
+    if (!groups.empty()) {
+      index.meta.groups = seg->GetSize() - groups.size();
+      index.meta.file = std::move(seg);
+    }
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);
   }
@@ -248,9 +278,7 @@ std::shared_ptr<const Segment> Segment::Reopen() const {
 const SegmentReader& Segment::Reader() const {
   return *_reader.Get([&] {
     const auto& directory = Directory();
-    return OpenReader(directory, _entry.files,
-                      ReadSegment(directory.Fs(), directory.Root(),
-                                  _entry.files, directory.Renumber()));
+    return OpenReader(directory, _entry.files, directory.Renumber());
   });
 }
 
@@ -261,6 +289,60 @@ const TermReader* Segment::Field(field_id field, DictRef dict) const {
     }
   }
   return nullptr;
+}
+
+bool Segment::PrefetchPaths(field_id root, bytes_view prefix) const {
+  const auto* paths = Field(field_limits::kPaths);
+  if (!paths) {
+    return false;
+  }
+  const auto key = MakePathKey(root, prefix);
+  const bytes_view from{key.data(), key.size()};
+  return paths->PrefetchRange(from, UpperBoundOf(from));
+}
+
+field_id Segment::PathField(field_id root, bytes_view path) const {
+  const auto* paths = Field(field_limits::kPaths);
+  if (!paths) {
+    return field_limits::invalid();
+  }
+  const auto key = MakePathKey(root, path);
+  const auto meta = paths->Lookup({key.data(), key.size()});
+  if (meta.docs_count == 0) {
+    return field_limits::invalid();
+  }
+  return ReadPathField(root, meta);
+}
+
+void Segment::VisitPathFields(
+  field_id root, bytes_view prefix,
+  absl::FunctionRef<void(field_id field, bytes_view path)> visit) const {
+  const auto* paths = Field(field_limits::kPaths);
+  if (!paths) {
+    return;
+  }
+  const auto from = MakePathKey(root, prefix);
+  const bytes_view keys{from.data(), from.size()};
+  const auto it = paths->iterator();
+  for (bool more = it->seek_ge(keys) != SeekResult::End;
+       more && it->value().starts_with(keys); more = it->next()) {
+    visit(ReadPathField(root, it->cookie()), PathKeyPath(it->value()));
+  }
+}
+
+bstring Segment::PathKeyOf(field_id field) const {
+  SDB_ASSERT(field_limits::IsPath(field));
+  if (const auto* paths = Field(field_limits::kPaths)) {
+    for (auto it = paths->iterator(); it->next();) {
+      const auto key = it->value();
+      if (ReadPathField(PathKeyRoot(key), it->cookie()) == field) {
+        return bstring{key};
+      }
+    }
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+    ERR_MSG("path field ", PathNumberOf(field), " of a segment has no path"));
 }
 
 }  // namespace irs

@@ -166,7 +166,7 @@ std::pair<S2Cap, bool> GetBound(BoundType type, S2Point origin,
 BooleanFilter ExcludeCentre(const GeoDistanceFilter& filter) {
   BooleanFilter root;
   auto excl = std::make_unique<GeoDistanceFilter>();
-  *excl->mutable_field_id() = filter.field_id();
+  *excl->mutable_field() = filter.field();
   *excl->mutable_dict() = filter.dict();
   auto& opts = *excl->mutable_options();
   opts = filter.options();
@@ -377,8 +377,8 @@ std::shared_ptr<const GeoPlan> PlanGeo(
 
 QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                                             const PrepareContext& ctx) const {
-  return MakeQuery(segment, ctx, segment.Field(field_id(), dict()),
-                   ctx.boost * GetBoost(), options(), *PlanGeo(options()));
+  return MakeQuery(segment, ctx, Reader(segment), ctx.boost * GetBoost(),
+                   options(), *PlanGeo(options()));
 }
 
 PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
@@ -399,8 +399,8 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
       return ExcludeCentre(*this).PrepareSegment(segment, sub_ctx);
     case GeoPlan::Kind::Empty:
     case GeoPlan::Kind::Cells:
-      return MakeQuery(segment, sub_ctx, segment.Field(field_id(), dict()),
-                       sub_ctx.boost, options(), *plan);
+      return MakeQuery(segment, sub_ctx, Reader(segment), sub_ctx.boost,
+                       options(), *plan);
   }
   SDB_ASSERT(false);
   return QueryBuilder::Empty();

@@ -96,7 +96,7 @@ Filter::ptr MergeSameBounds(const Range& lhs, const Range& rhs, bool min,
     (RangeBound(lhs, min) < RangeBound(rhs, min)) == min ? rhs : lhs;
   const auto& looser = &tighter == &lhs ? rhs : lhs;
   auto merged = std::make_unique<Range>();
-  *merged->mutable_field_id() = lhs.field_id();
+  *merged->mutable_field() = lhs.field();
   *merged->mutable_dict() = lhs.dict();
   *merged->mutable_options() = tighter.options();
   if (RangeBound(lhs, min) == RangeBound(rhs, min)) {
@@ -125,7 +125,7 @@ Filter::ptr MergeRangeBounds(const Range& lo, const Range& hi,
     if (lo.options().range.min_type == BoundType::Inclusive &&
         hi.options().range.max_type == BoundType::Inclusive) {
       auto by_term = std::make_unique<ByTerm>();
-      *by_term->mutable_field_id() = lo.field_id();
+      *by_term->mutable_field() = lo.field();
       *by_term->mutable_dict() = lo.dict();
       by_term->mutable_options()->term = RangeBound(lo, true);
       by_term->SetBoost(boost);
@@ -134,7 +134,7 @@ Filter::ptr MergeRangeBounds(const Range& lo, const Range& hi,
     return std::make_unique<Empty>();
   }
   auto merged = std::make_unique<Range>();
-  *merged->mutable_field_id() = lo.field_id();
+  *merged->mutable_field() = lo.field();
   *merged->mutable_dict() = lo.dict();
   auto& options = *merged->mutable_options();
   options = lo.options();
@@ -169,14 +169,14 @@ bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
       auto& hi = irs::utils::downCast<Range>(*children[j]);
       const bool same = min_only ? IsMinOnly(hi) : IsMaxOnly(hi);
       const bool complementary = min_only ? IsMaxOnly(hi) : IsMinOnly(hi);
-      if ((!same && !complementary) || hi.field_id() != lo.field_id() ||
+      if ((!same && !complementary) || hi.field() != lo.field() ||
           hi.dict() != lo.dict()) {
         continue;
       }
       if (scores && children[i]->GetScorer() != children[j]->GetScorer()) {
         continue;
       }
-      if (ctx.HasAnalyzer(lo.field_id())) {
+      if (!ctx.HasOneTermPerRow(lo.field(), lo.dict())) {
         continue;
       }
       const auto* scorer = children[i]->GetScorer();
@@ -254,30 +254,36 @@ bool AtDistanceZero(const ByEditDistanceOptions& options,
 }
 
 struct FieldKey {
-  field_id field = field_limits::invalid();
+  const FieldRef* field = nullptr;
   DictRef dict;
 
-  bool operator==(const FieldKey&) const = default;
+  bool operator==(const FieldKey& other) const noexcept {
+    return dict == other.dict &&
+           (field == other.field ||
+            (field && other.field && *field == *other.field));
+  }
 };
+
+template<typename Node>
+FieldKey KeyOfNode(const Node& node) noexcept {
+  return {.field = &node.field(), .dict = node.dict()};
+}
 
 FieldKey KeyOf(const Filter& child) noexcept {
   if (AsPrefix(child) != nullptr) {
-    const auto& prefix = irs::utils::downCast<ByPrefix>(child);
-    return {.field = prefix.field_id(), .dict = prefix.dict()};
+    return KeyOfNode(irs::utils::downCast<ByPrefix>(child));
   }
   if (AsRange(child) != nullptr) {
-    const auto& range = irs::utils::downCast<ByRange>(child);
-    return {.field = range.field_id(), .dict = range.dict()};
+    return KeyOfNode(irs::utils::downCast<ByRange>(child));
   }
   if (IsFuzzy(child)) {
-    const auto& fuzzy = irs::utils::downCast<ByEditDistance>(child);
-    return {.field = fuzzy.field_id(), .dict = fuzzy.dict()};
+    return KeyOfNode(irs::utils::downCast<ByEditDistance>(child));
   }
   return {};
 }
 
 bool CoversTerm(const Filter& child, const TermClause& clause) noexcept {
-  if (KeyOf(child) != FieldKey{.field = clause.field, .dict = clause.dict}) {
+  if (KeyOf(child) != FieldKey{.field = &clause.field, .dict = clause.dict}) {
     return false;
   }
   if (const auto* prefix = AsPrefix(child); prefix != nullptr) {
@@ -348,6 +354,19 @@ bool CoveredTerm(std::span<const Filter::ptr> filters,
     filters, [&](const Filter& child) { return CoversTerm(child, clause); });
 }
 
+struct PrefixKey {
+  FieldKey key;
+  bytes_view term;
+
+  bool operator==(const PrefixKey&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const PrefixKey& prefix) {
+  return H::combine(std::move(h), *prefix.key.field, prefix.key.dict,
+                    prefix.term);
+}
+
 class PrefixIndex {
  public:
   bool Build(std::span<const Filter::ptr> filters, size_t min_count) {
@@ -361,14 +380,14 @@ class PrefixIndex {
     _map.reserve(count);
     for (const auto& child : filters) {
       if (const auto* prefix = AsPrefix(*child); prefix != nullptr) {
-        const auto [field, dict] = KeyOf(*child);
-        _map.try_emplace(Key{field, dict, prefix->term}, Entry{child.get()});
+        _map.try_emplace(PrefixKey{KeyOf(*child), prefix->term},
+                         Entry{child.get()});
       }
     }
-    for (auto& [key, entry] : _map) {
-      const auto& [field, dict, term] = key;
+    for (auto& [prefix, entry] : _map) {
+      const auto& [key, term] = prefix;
       for (size_t size = 0; size < term.size(); ++size) {
-        const auto it = _map.find(Key{field, dict, term.substr(0, size)});
+        const auto it = _map.find(PrefixKey{key, term.substr(0, size)});
         if (it != _map.end()) {
           entry.has_wider = true;
           it->second.has_narrower = true;
@@ -383,8 +402,7 @@ class PrefixIndex {
     if (prefix == nullptr) {
       return false;
     }
-    const auto [field, dict] = KeyOf(child);
-    const auto it = _map.find(Key{field, dict, prefix->term});
+    const auto it = _map.find(PrefixKey{KeyOf(child), prefix->term});
     SDB_ASSERT(it != _map.end());
     const auto& entry = it->second;
     return entry.first != &child ||
@@ -397,9 +415,9 @@ class PrefixIndex {
       return false;
     }
     const bytes_view term{prefix->term};
-    const auto [field, dict] = KeyOf(child);
+    const auto key = KeyOf(child);
     for (size_t size = 0; size <= term.size(); ++size) {
-      if (_map.contains(Key{field, dict, term.substr(0, size)})) {
+      if (_map.contains(PrefixKey{key, term.substr(0, size)})) {
         return true;
       }
     }
@@ -412,9 +430,8 @@ class PrefixIndex {
     bool has_wider{false};
     bool has_narrower{false};
   };
-  using Key = std::tuple<field_id, DictRef, bytes_view>;
 
-  containers::FlatHashMap<Key, Entry> _map;
+  containers::FlatHashMap<PrefixKey, Entry> _map;
 };
 
 bool DropSubsumed(BooleanFilter& node, const OptimizeContext& ctx,
@@ -504,7 +521,7 @@ bool Degenerate(Filter::ptr& slot) {
   if (rng.min_type == BoundType::Inclusive &&
       rng.max_type == BoundType::Inclusive) {
     auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field_id() = node.field_id();
+    *by_term->mutable_field() = node.field();
     *by_term->mutable_dict() = node.dict();
     by_term->mutable_options()->term = rng.min;
     by_term->SetBoost(node.GetBoost());

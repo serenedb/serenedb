@@ -68,7 +68,7 @@ void BlockStore::Bind(const TermsMeta& terms) {
                       BlockOffset(blocks - 1) >= _blocks_end)) {
     Corrupted("block directory");
   }
-  Account(_pages.capacity() * sizeof(uint32_t));
+  _reservation.Resize(_pages.capacity() * sizeof(uint32_t));
 }
 
 }  // namespace irs::term_dict

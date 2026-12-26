@@ -71,8 +71,9 @@ void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
   }
 }
 
-void AddTokenGroup(BoolTarget parent, irs::field_id field, irs::DictRef dict,
-                   std::span<irs::bstring> group, const irs::Scorer* scorer) {
+void AddTokenGroup(BoolTarget parent, const irs::FieldRef& field,
+                   irs::DictRef dict, std::span<irs::bstring> group,
+                   const irs::Scorer* scorer) {
   SDB_ASSERT(!group.empty());
   if (group.size() == 1) {
     AddTerm(parent, field, dict, group.front(), irs::kNoBoost, scorer);
@@ -104,9 +105,9 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
   }
 }
 
-void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
-                    TokenGroups& groups, size_t min_match, irs::score_t boost,
-                    const irs::Scorer* scorer) {
+void AddTokenGroups(BoolTarget parent, const irs::FieldRef& field,
+                    irs::DictRef dict, TokenGroups& groups, size_t min_match,
+                    irs::score_t boost, const irs::Scorer* scorer) {
   SDB_ASSERT(!groups.empty());
   std::sort(groups.begin(), groups.end());
   groups.erase(std::unique(groups.begin(), groups.end()), groups.end());
@@ -167,7 +168,7 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
   const auto min_match = require_all
                            ? groups.size()
                            : size_t{std::max(value_min_match, uint32_t{1})};
-  AddTokenGroups(MaybeNegated(parent, ctx, column_info), column_info.field_id,
+  AddTokenGroups(MaybeNegated(parent, ctx, column_info), FieldOf(column_info),
                  TextOf(column_info), groups, min_match, ctx.boost);
 }
 

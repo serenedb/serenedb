@@ -54,20 +54,21 @@ field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().source);
-  const auto* reader = segment.Field(field_id(), dict());
-  if (!reader) {
-    return QueryBuilder::Empty();
-  }
-
-  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * GetBoost(),
-                                                options().merge);
-  MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader);
-  SDB_ASSERT(terms);
-  if (terms->next()) {
-    VisitTerms(*terms, mtv);
-  }
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return PrepareField(segment, ctx,
+                      [&](const TermReader* reader) -> QueryBuilder::ptr {
+                        if (!reader) {
+                          return QueryBuilder::Empty();
+                        }
+                        auto query = std::make_unique<MultiTermQuery>(
+                          segment, ctx.boost * GetBoost(), options().merge);
+                        MultiTermVisitor mtv{ctx, query->State(), *reader};
+                        auto terms = options().source->Iterator(*reader);
+                        SDB_ASSERT(terms);
+                        if (terms->next()) {
+                          VisitTerms(*terms, mtv);
+                        }
+                        return MultiTermQuery::Finish(std::move(query), ctx);
+                      });
 }
 
 PrepareCollector::ptr AutomatonFilter::MakeCollectorImpl(
@@ -90,6 +91,17 @@ TermIterator::ptr AutomatonFilter::CompileTermIterator(
   auto it = options().source->Iterator(reader);
   SDB_ASSERT(it);
   return it;
+}
+
+uint64_t AutomatonFilter::TermsToRead(const TermReader& reader) const {
+  return options().source->TermsToRead(reader);
+}
+
+void AutomatonFilter::AccountTerms(const SegmentView& segment,
+                                   TermBudget& budget) const {
+  if (const auto* reader = Reader(segment)) {
+    options().source->AccountTerms(*reader, budget);
+  }
 }
 
 }  // namespace irs

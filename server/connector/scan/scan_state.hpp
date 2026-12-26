@@ -328,10 +328,10 @@ struct ScanOrderBound {
 };
 
 struct TsDictField {
-  irs::field_id field_id = irs::field_limits::invalid();
+  irs::FieldRef field;
   irs::DictLayout layout = irs::DictLayout::String;
-  bool nulls = false;
   TsDictTermUses term_uses = TsDictTermUses::None;
+  std::span<const TsDictGroup> groups;
   const irs::Filter* having_filter = nullptr;
   TsDictColumns slots;
   std::vector<duckdb::idx_t> foreign_slots;
@@ -353,6 +353,7 @@ struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
+  uint32_t workers = 1;
   bool skips = false;
   bool split = false;
 };
@@ -523,22 +524,36 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool Ordered() const noexcept { return ordered; }
 
   struct TsDictCounts {
+    irs::BlockingOnce opened;
     std::unique_ptr<std::atomic_uint64_t[]> slots;
     uint32_t terms = 0;
 
-    void Reset(uint32_t n) {
-      slots = std::make_unique<std::atomic_uint64_t[]>(n + 1);
-      terms = n;
-      for (uint32_t i = 0; i <= n; ++i) {
-        slots[i].store(0, std::memory_order_relaxed);
-      }
+    void Open(uint32_t n, size_t groups) {
+      opened.Call([&] {
+        slots = std::make_unique<std::atomic_uint64_t[]>(n + groups);
+        terms = n;
+      });
     }
 
     std::atomic_uint64_t& Term(uint32_t i) const noexcept { return slots[i]; }
-    std::atomic_uint64_t& Nulls() const noexcept { return slots[terms]; }
+    std::atomic_uint64_t& Group(size_t i) const noexcept {
+      return slots[terms + i];
+    }
   };
 
-  std::vector<std::vector<TsDictCounts>> ts_dict_counts;
+  struct TsDictSegment {
+    std::vector<TsDictCounts> counts;
+    bool rows_only = false;
+  };
+  std::vector<TsDictSegment> ts_dict_segments;
+
+  struct TsDictRows {
+    std::vector<irs::ColumnstoreProjection> projections;
+    std::vector<ColumnId> columns;
+    std::vector<duckdb::LogicalType> types;
+    std::vector<uint32_t> uses;
+  };
+  TsDictRows ts_dict_rows;
 
   struct TopKState {
     std::atomic<irs::score_t> global_kth_score{
@@ -754,6 +769,7 @@ struct AnnLocalState final : public RankedLocalState {
 
 struct TsDictLocalState;
 
+uint64_t RowsWanted(const ScanGlobalState& g);
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);
@@ -780,6 +796,8 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);
 void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row);
+irs::RowsToCome FoundRows(const ScanGlobalState& g, const ScanLocalState& l,
+                          const irs::QueryBuilder& query);
 
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
@@ -889,8 +907,8 @@ void RunAnnScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
 void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& context);
 void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l);
 
-void BuildTsDictCounts(ScanGlobalState& g);
 void BuildTsDictFields(ScanGlobalState& g);
+void BuildTsDictSegments(ScanGlobalState& g);
 
 std::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
   const ScanGlobalState& g);

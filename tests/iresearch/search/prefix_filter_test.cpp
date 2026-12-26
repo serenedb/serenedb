@@ -302,7 +302,7 @@ TEST(by_prefix_test, ctor) {
   irs::ByPrefix q;
   ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), q.type());
   ASSERT_EQ(irs::ByPrefixOptions{}, q.options());
-  ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
+  ASSERT_EQ(irs::field_limits::invalid(), q.field().id);
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 

@@ -304,31 +304,40 @@ struct BitsetNode;
 
 template<>
 struct BitsetNode<FillNode::ptr> {
+  static FillNode::ptr Of(BitsetStorage&& docs) {
+    return std::make_unique<fill::Impl<fill::BitsetDocs>>(std::move(docs));
+  }
+
   static FillNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return std::make_unique<fill::Impl<fill::BitsetDocs>>(
-      BuildBitset(buckets, doc, docs_count));
+    return Of(BuildBitset(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct BitsetNode<ProbeNode::ptr> {
+  static ProbeNode::ptr Of(BitsetStorage&& docs) {
+    return std::make_unique<probe::Impl<probe::BitsetDocs>>(std::move(docs));
+  }
+
   static ProbeNode::ptr Make(BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              TableFilter*) {
-    return std::make_unique<probe::Impl<probe::BitsetDocs>>(
-      BuildBitset(buckets, doc, docs_count));
+    return Of(BuildBitset(buckets, doc, docs_count));
   }
 };
 
 template<>
 struct BitsetNode<LeadNode::ptr> {
+  static LeadNode::ptr Of(BitsetStorage&& docs) {
+    return std::make_unique<lead::Impl<lead::BitsetDocs>>(std::move(docs));
+  }
+
   static LeadNode::ptr Make(BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return std::make_unique<lead::Impl<lead::BitsetDocs>>(
-      BuildBitset(buckets, doc, docs_count));
+    return Of(BuildBitset(buckets, doc, docs_count));
   }
 };
 

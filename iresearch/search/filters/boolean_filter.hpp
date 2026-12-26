@@ -63,7 +63,7 @@ inline void MergeBoost(score_t& boost, score_t other,
 }
 
 struct TermClause {
-  field_id field = field_limits::invalid();
+  FieldRef field;
   DictRef dict;
   const Scorer* scorer = nullptr;
   bstring term;
@@ -180,6 +180,10 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
+  uint64_t TermsToRead(const TermReader& reader) const final;
+
+  void AccountTerms(const SegmentView& segment, TermBudget& budget) const final;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -189,7 +193,7 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   void ExplainTerms(const SegmentView& segment,
                     explain::TermNames& out) const final;
 
-  bool Prefetch(const SegmentView& segment) const final;
+  bool Prefetch(const SegmentView& segment, bool wait) const final;
 
  protected:
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -199,6 +203,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   bool equals(const Filter& rhs) const noexcept final;
 
  private:
+  bool ListsTerms() const noexcept;
+
   Clauses _must;
   Clauses _should;
   Clauses _must_not;

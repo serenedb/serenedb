@@ -224,7 +224,8 @@ std::vector<GeneratedDoc> GenerateDocs(Generator& gen,
     if (shape.has_tag && gen.Coin(0.7)) {
       doc.tag = absl::StrCat("tag", gen.Uniform(0, 5));
     }
-    if (shape.has_norm_field) {
+    if (shape.has_norm_field &&
+        (shape.norm_ratio == 1 || gen.Coin(shape.norm_ratio))) {
       doc.normed = gen.Text(30);
     }
     doc.mixed = kWords[gen.Uniform(0, 4)];
@@ -342,6 +343,12 @@ SegmentShape RandomShape(Generator& gen) {
   return shape;
 }
 
+SegmentShape RandomShape(Generator& gen, uint64_t seed) {
+  auto shape = RandomShape(gen);
+  shape.norm_ratio = seed % 3 == 0 ? 0.005 : 1;
+  return shape;
+}
+
 irs::ColumnOptions SketchedColumns(irs::field_id id) {
   return irs::ColumnOptions{.distinct =
                               id == kFirstColumn || id == kFirstColumn + 2
@@ -423,7 +430,9 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       const auto& base = source.Base();
       const auto& directory = base.Directory();
       auto files = base.Files();
-      auto meta = irs::ReadSegment(directory.Fs(), directory.Root(), files);
+      auto meta = irs::ReadSegment(
+        files, irs::OpenSegmentFile(directory.Fs(), directory.Root(), files,
+                                    irs::kSegFile));
       meta.columns.clear();
       meta.row_group_starts.clear();
       files.kinds &= ~irs::kColFile;

@@ -21,6 +21,7 @@
 #include "iresearch/search/filters/boolean_rules.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -482,7 +483,7 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
 namespace {
 
 struct LeafField {
-  field_id field = field_limits::invalid();
+  FieldRef field;
   DictRef dict;
 };
 
@@ -490,7 +491,7 @@ template<typename... Ts>
 LeafField AnyFieldOf(const Filter& node) {
   LeafField leaf;
   (void)((node.type() == Type<Ts>::id()
-            ? (leaf = {.field = irs::utils::downCast<Ts>(node).field_id(),
+            ? (leaf = {.field = irs::utils::downCast<Ts>(node).field(),
                        .dict = irs::utils::downCast<Ts>(node).dict()},
                true)
             : false) ||
@@ -499,27 +500,28 @@ LeafField AnyFieldOf(const Filter& node) {
 }
 
 LeafField RequiringLeafFieldOf(const Filter& node) {
-  return AnyFieldOf<ByTerm, ByPrefix, ByPrefixes, ByRange, ByGranularRange,
-                    ByPhrase, AutomatonFilter, LevenshteinAutomatonFilter>(
-    node);
+  return AnyFieldOf<ByPrefix, ByPrefixes, ByRange, ByGranularRange, ByPhrase,
+                    AutomatonFilter, LevenshteinAutomatonFilter>(node);
 }
 
-bool IsNullMarker(DictRef dict) noexcept {
-  return dict.member == DictMember::Nulls;
-}
+using Anchors = absl::btree_set<FieldRef>;
 
-void AddAnchor(field_id field, DictRef dict,
-               irs::containers::FlatHashSet<field_id>& out) {
-  if (field_limits::valid(field) && !IsNullMarker(dict)) {
+void AddAnchor(const FieldRef& field, DictRef dict, Anchors& out) {
+  if (field_limits::valid(field.id) && dict.member != DictMember::Nulls &&
+      dict.member != DictMember::Present) {
     out.insert(field);
   }
 }
 
-void CollectAnchors(const Filter& node,
-                    irs::containers::FlatHashSet<field_id>& out);
+bool AnchoredWithin(const Anchors& anchors, const FieldRef& field) {
+  const auto it = anchors.lower_bound(field);
+  return it != anchors.end() && it->id == field.id &&
+         it->path.starts_with(field.path);
+}
 
-void CollectBucketAnchors(const BooleanFilter& node,
-                          irs::containers::FlatHashSet<field_id>& out) {
+void CollectAnchors(const Filter& node, Anchors& out);
+
+void CollectBucketAnchors(const BooleanFilter& node, Anchors& out) {
   const auto& must = node.Bucket(Occur::Must);
   for (const auto& term : must.terms) {
     AddAnchor(term.field, term.dict, out);
@@ -532,8 +534,8 @@ void CollectBucketAnchors(const BooleanFilter& node,
   if (node.MinShouldMatch() < 1 || should.empty()) {
     return;
   }
-  irs::containers::FlatHashSet<field_id> common;
-  irs::containers::FlatHashSet<field_id> branch;
+  Anchors common;
+  Anchors branch;
   bool first = true;
   const auto fold = [&](auto&& collect) {
     if (!first && common.empty()) {
@@ -547,7 +549,7 @@ void CollectBucketAnchors(const BooleanFilter& node,
       return;
     }
     absl::erase_if(
-      common, [&](const field_id field) { return !branch.contains(field); });
+      common, [&](const FieldRef& field) { return !branch.contains(field); });
   };
   for (const auto& term : should.terms) {
     fold([&](auto& b) { AddAnchor(term.field, term.dict, b); });
@@ -558,8 +560,7 @@ void CollectBucketAnchors(const BooleanFilter& node,
   out.insert(common.begin(), common.end());
 }
 
-void CollectAnchors(const Filter& node,
-                    irs::containers::FlatHashSet<field_id>& out) {
+void CollectAnchors(const Filter& node, Anchors& out) {
   if (node.type() == Type<BooleanFilter>::id()) {
     CollectBucketAnchors(irs::utils::downCast<BooleanFilter>(node), out);
     return;
@@ -572,32 +573,29 @@ void CollectAnchors(const Filter& node,
 
 bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   auto& node = irs::utils::downCast<BooleanFilter>(*slot);
-  auto& excluded = node.Bucket(Occur::MustNot);
-  if (excluded.empty()) {
-    return false;
-  }
-  irs::containers::FlatHashSet<field_id> anchors;
+  Anchors anchors;
   bool ready = false;
-  const auto vacuous = [&](field_id field, DictRef dict) {
-    if (!IsNullMarker(dict) || !field_limits::valid(field)) {
+  const auto implied = [&](const FieldRef& field) {
+    if (!field_limits::valid(field.id)) {
       return false;
     }
     if (!ready) {
       ready = true;
       CollectBucketAnchors(node, anchors);
     }
-    return anchors.contains(field);
+    return AnchoredWithin(anchors, field);
   };
-
-  const auto before = excluded.size();
-  std::erase_if(excluded.terms, [&](const TermClause& clause) {
-    return vacuous(clause.field, clause.dict);
-  });
-  std::erase_if(excluded.filters, [&](const Filter::ptr& child) {
-    const auto leaf = RequiringLeafFieldOf(*child);
-    return vacuous(leaf.field, leaf.dict);
-  });
-  return excluded.size() != before;
+  const auto drop = [&](Occur occur, DictMember member) {
+    auto& bucket = node.Bucket(occur);
+    const auto before = bucket.size();
+    std::erase_if(bucket.terms, [&](const TermClause& clause) {
+      return clause.dict.member == member && implied(clause.field);
+    });
+    return bucket.size() != before;
+  };
+  const bool nulls = drop(Occur::MustNot, DictMember::Nulls);
+  const bool presence = drop(Occur::Must, DictMember::Present);
+  return nulls || presence;
 }
 
 bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
@@ -684,7 +682,7 @@ bool BooleanSingleClauseRule::Apply(Filter::ptr& slot,
   if (!bucket.terms.empty()) {
     auto& clause = bucket.terms.front();
     auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field_id() = clause.field;
+    *by_term->mutable_field() = std::move(clause.field);
     *by_term->mutable_dict() = clause.dict;
     by_term->mutable_options()->term = std::move(clause.term);
     by_term->SetBoost(node.GetBoost() * clause.boost);
@@ -710,7 +708,7 @@ struct OrAcceptorFusionRule {
 
  private:
   struct AcceptorInfo {
-    field_id field;
+    FieldRef field;
     DictRef dict;
     score_t boost;
     std::optional<ScoreMergeType> merge;
@@ -725,7 +723,7 @@ struct AndAcceptorFusionRule {
 
  private:
   struct Operand {
-    field_id field;
+    FieldRef field;
     DictRef dict;
     bstring pattern;
     TermBounds bounds;
@@ -777,7 +775,7 @@ std::optional<OrAcceptorFusionRule::AcceptorInfo> OrAcceptorFusionRule::InfoOf(
     if constexpr (requires { filter.options().merge; }) {
       merge = filter.options().merge;
     }
-    return AcceptorInfo{filter.field_id(), filter.dict(), filter.GetBoost(),
+    return AcceptorInfo{filter.field(), filter.dict(), filter.GetBoost(),
                         merge};
   };
   const auto type = child.type();
@@ -869,7 +867,7 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
   const auto terms = node.Terms(Occur::Should);
   const auto filters = node.Filters(Occur::Should);
 
-  field_id field;
+  FieldRef field;
   DictRef dict;
   score_t boost;
   const Scorer* scorer;
@@ -933,7 +931,7 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
     options.merge = node.MergeType();
   }
   auto fused = std::make_unique<AutomatonFilter>();
-  *fused->mutable_field_id() = field;
+  *fused->mutable_field() = std::move(field);
   *fused->mutable_dict() = dict;
   *fused->mutable_options() = std::move(options);
   fused->SetBoost(scores ? node.GetBoost() * boost : node.GetBoost());
@@ -952,18 +950,12 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
   const Filter& child) {
   const auto leaf = RequiringLeafFieldOf(child);
   const auto type = child.type();
-  if (type == Type<ByTerm>::id()) {
-    const auto& filter = irs::utils::downCast<ByTerm>(child);
-    const auto& term = filter.options().term;
-    return Operand{filter.field_id(), leaf.dict, term,
-                   TermBounds{term, AfterKey(term)}, nullptr};
-  }
   if (type == Type<ByPrefix>::id()) {
     const auto& filter = irs::utils::downCast<ByPrefix>(child);
     const auto& prefix = filter.options().term;
     auto pattern = prefix;
     pattern += static_cast<byte_type>('%');
-    return Operand{filter.field_id(), leaf.dict, std::move(pattern),
+    return Operand{filter.field(), leaf.dict, std::move(pattern),
                    TermBounds{prefix, UpperBoundOf(prefix)}, nullptr};
   }
   if (type == Type<ByRange>::id()) {
@@ -988,7 +980,7 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
         bounds.upper += byte_type{0};
       }
     }
-    return Operand{filter.field_id(), leaf.dict, std::move(pattern),
+    return Operand{filter.field(), leaf.dict, std::move(pattern),
                    std::move(bounds), nullptr};
   }
   if (type == Type<AutomatonFilter>::id()) {
@@ -997,7 +989,7 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     if (!options.source) {
       return std::nullopt;
     }
-    return Operand{filter.field_id(), leaf.dict, options.pattern, TermBounds{},
+    return Operand{filter.field(), leaf.dict, options.pattern, TermBounds{},
                    options.source};
   }
   if (type == Type<LevenshteinAutomatonFilter>::id()) {
@@ -1011,7 +1003,7 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     auto pattern = options.target;
     pattern += static_cast<byte_type>('~');
     const auto prefix = options.parametric->LowerBound();
-    return Operand{filter.field_id(),
+    return Operand{filter.field(),
                    leaf.dict,
                    std::move(pattern),
                    TermBounds{bstring{prefix}, UpperBoundOf(prefix)},
@@ -1137,7 +1129,7 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
   }
 
   auto fused_filter = std::make_unique<AutomatonFilter>();
-  *fused_filter->mutable_field_id() = driver->field;
+  *fused_filter->mutable_field() = driver->field;
   *fused_filter->mutable_dict() = driver->dict;
   *fused_filter->mutable_options() = AutomatonOptions{
     pattern, MakeConjunctionSource(std::move(exact), std::move(bounds),

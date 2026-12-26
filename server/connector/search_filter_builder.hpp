@@ -48,6 +48,11 @@ using FieldSetGetter =
 
 struct SearchColumnInfo {
   irs::field_id field_id = irs::field_limits::invalid();
+  irs::bstring path;
+  size_t null_path = 0;
+  bool paths = false;
+  bool json_null = false;
+  bool try_cast = false;
   // Set iff NULL rows can exist here: producers clear it when a table
   // constraint proves the column NOT NULL (or the surface has no NULLs, e.g.
   // term columns). Negation claims exclude the NULL rows so SQL three-valued
@@ -132,14 +137,18 @@ inline irs::DictRef TextOf(const SearchColumnInfo& info) {
 
 inline irs::DictRef ValuesOf(const SearchColumnInfo& info,
                              duckdb::LogicalTypeId type_id) {
-  return RefOf(info, term_dict::IsNumeric(type_id) ? irs::DictMember::Numbers
-                                                   : irs::DictMember::Strings);
+  return term_dict::IsNumeric(type_id) ? irs::NumbersOf(info.layout)
+                                       : TextOf(info);
+}
+
+inline irs::FieldRef FieldOf(const SearchColumnInfo& info) {
+  return {.id = info.field_id, .path = info.path};
 }
 
 template<typename Filter>
 Filter& SetField(Filter& filter, const SearchColumnInfo& info,
                  irs::DictRef dict) {
-  *filter.mutable_field_id() = info.field_id;
+  *filter.mutable_field() = FieldOf(info);
   *filter.mutable_dict() = dict;
   return filter;
 }
@@ -150,11 +159,11 @@ Filter& SetField(Filter& filter, const SearchColumnInfo& info) {
 }
 
 // A term clause, which the node stores rather than the `ByTerm` it came as.
-inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
+inline void AddTerm(BoolTarget parent, irs::FieldRef field, irs::DictRef dict,
                     irs::bytes_view term, irs::score_t boost = irs::kNoBoost,
                     const irs::Scorer* scorer = nullptr) {
   parent.Add(irs::TermClause{
-    .field = field,
+    .field = std::move(field),
     .dict = dict,
     .scorer = scorer,
     .term = irs::bstring{term},
@@ -182,9 +191,11 @@ inline BoolTarget AddGroup(BoolTarget parent, irs::Occur occur) {
 }
 
 struct NullMarker {
-  irs::field_id field = irs::field_limits::invalid();
+  irs::FieldRef field;
   irs::DictLayout layout = irs::DictLayout::String;
   bool json_null = false;
+  bool absent = false;
+  irs::bstring elements;
 
   auto operator<=>(const NullMarker&) const = default;
 };
@@ -200,7 +211,7 @@ void AddNullMarkers(BoolTarget parent, const NullMarker& marker);
 // `ByTerms{field, terms, mm=k}`: one node holding the terms of a single
 // field. Every term required is the `Must` bucket and no threshold at all;
 // anything less is `Should` counted to `k`.
-irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
+irs::BooleanFilter& AddTermSet(BoolTarget parent, const irs::FieldRef& field,
                                irs::DictRef dict, std::span<irs::bstring> terms,
                                size_t min_match);
 
@@ -245,8 +256,13 @@ inline void EnsureIncludeSides(irs::Filter& filter) {
   }
 }
 
+[[noreturn]] void ThrowNegatedTryCast();
+
 inline BoolTarget NegateScoped(BoolTarget parent,
                                const SearchColumnInfo& info) {
+  if (info.try_cast) {
+    ThrowNegatedTryCast();
+  }
   const auto target = Negate(parent);
   if (info.nullable) {
     AddNullMarkers(target, NullMarkerOf(info));
@@ -267,6 +283,12 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
   const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
+
+bool MatchesJsonText(const duckdb::Expression& expr);
+
+std::unique_ptr<irs::BooleanFilter> MakeNarrowingFilter(
+  const duckdb::Expression& conjunct, const ColumnGetter& column_getter,
+  duckdb::ClientContext& context, const ExpressionGetter& expr_getter);
 
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.

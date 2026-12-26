@@ -49,9 +49,9 @@ class PhraseUnionMember : public UnionMember,
                     const irs::detail::ScoreArgs& args, bool stored,
                     Args&&... slots)
     : Base{segment, field, args, std::forward<Args>(slots)...},
-      _bound{segment, field, args, stored},
-      _fetcher{*args.fetcher} {
-    _func = Base::PrepareScore();
+      _bound{segment, field, args, stored} {
+    _own.score = Base::PrepareScore();
+    _own.norms = args.fetcher->Find(field.meta().norm);
   }
 
   bool Bounded() const noexcept { return _bound.Bounded(); }
@@ -85,9 +85,9 @@ class PhraseUnionMember : public UnionMember,
         Settle(_slots.Next(_doc));
       } while (len != kScoreBlock && _doc < max);
       if (len == kScoreBlock) {
-        FetchAndScoreBlock(_fetcher, _func, docs, scores);
+        _own.ScoreBlock(docs, scores);
       } else {
-        FetchAndScore(_fetcher, _func, docs, scores, len);
+        _own.Score(docs, scores, static_cast<scores_size_t>(len));
       }
       visit(docs, len, scores);
     }
@@ -124,12 +124,12 @@ class PhraseUnionMember : public UnionMember,
       FetchScoreArgs(hits);
       slots[hits] = i;
       if (++hits == kScoreBlock) {
-        FetchAndScoreBlock(_fetcher, _func, hit_docs, hit_scores);
+        _own.ScoreBlock(hit_docs, hit_scores);
         merge();
       }
     }
     if (hits != 0) {
-      FetchAndScore(_fetcher, _func, hit_docs, hit_scores, hits);
+      _own.Score(hit_docs, hit_scores, static_cast<scores_size_t>(hits));
       merge();
     }
     return required ? out : count;
@@ -144,8 +144,7 @@ class PhraseUnionMember : public UnionMember,
   }
 
   PhraseBound _bound;
-  ScoreFunction _func;
-  ColumnArgsFetcher& _fetcher;
+  FieldScore _own;
 };
 
 }  // namespace irs::top

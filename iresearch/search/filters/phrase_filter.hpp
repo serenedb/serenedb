@@ -210,7 +210,7 @@ class ByPhrase : public FilterWithField<ByPhraseOptions> {
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
-  bool Prefetch(const SegmentView& segment) const final;
+  bool Prefetch(const SegmentView& segment, bool wait) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
@@ -223,7 +223,7 @@ class ByPhrase : public FilterWithField<ByPhraseOptions> {
                     explain::TermNames& out) const final;
 };
 
-Filter::ptr PartFilter(field_id field, DictRef dict,
+Filter::ptr PartFilter(const FieldRef& field, DictRef dict,
                        ByPhraseOptions::PhrasePart part, bool max_synonyms);
 
 }  // namespace irs

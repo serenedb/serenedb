@@ -1,7 +1,6 @@
-# A cast of an indexed JSON path is answered by the index only for the types
-# its leaves are stored as: ::DOUBLE for numbers, ::BOOLEAN for booleans, each
-# matching leaves of that kind only. Any other cast is checked on the rows, so
-# it returns the table's answer (issue #2051).
+# The index answers ::DOUBLE and ::BOOLEAN of an indexed JSON path, and any
+# other cast is checked on the rows; both return the table's answer (issue
+# #2051).
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY jc_kw AS keyword() WITH (frequency);
@@ -181,14 +180,15 @@ id
 4
 12
 
-# ::DOUBLE and ::BOOLEAN stay on the index and match number and boolean
-# leaves only: the string "42" is not a number leaf.
+# ::DOUBLE and ::BOOLEAN stay on the index and match every value that converts:
+# "42" and true are numbers, and a number but 0 is true.
 
 query
 SELECT id FROM jc_idx WHERE (doc->'v')::DOUBLE = 42 ORDER BY id;
 ----
 id
 1
+8
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::DOUBLE = 42;
@@ -196,13 +196,16 @@ EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::DOUBLE = 42;
 QUERY PLAN
 IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: (doc -> 'v')(numeric); Value: 42}
+    Or
+      Terms {Field: (doc -> 'v')(numeric); Values: 42}
+      Terms {Field: (doc -> 'v')(text numeric); Values: 42}
 
 query
 SELECT id FROM jcs WHERE (doc->'v')::DOUBLE = 42 ORDER BY id;
 ----
 id
 1
+8
 
 query
 SELECT id FROM jc_idx WHERE (doc->'v')::DOUBLE = 0 ORDER BY id;
@@ -227,6 +230,8 @@ id
 5
 6
 7
+8
+9
 12
 13
 
@@ -241,7 +246,14 @@ query
 SELECT id FROM jc_idx WHERE (doc->'v')::BOOLEAN = true ORDER BY id;
 ----
 id
+1
+2
+3
+4
+5
 9
+12
+13
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::BOOLEAN = true;
@@ -249,7 +261,190 @@ EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::BOOLEAN = true;
 QUERY PLAN
 IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: (doc -> 'v')(bool); Value: true}
+    Or
+      Terms {Field: (doc -> 'v')(bool); Values: true}
+      Terms {Field: (doc -> 'v')(text bool); Values: true}
+      Granular Range {Field: (doc -> 'v')(numeric); Range: <0}
+      Granular Range {Field: (doc -> 'v')(numeric); Range: >0}
+
+# A TRY_CAST is NULL where it fails, so a negation and IS NULL are checked on the
+# rows; a comparison is still answered by the index.
+statement ok
+CREATE TABLE jct (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jct_idx ON jct USING inverted (id, (doc->'v') jc_kw);
+
+statement ok
+INSERT INTO jct VALUES
+  (1, '{"v": "abc"}'), (2, '{"v": 5}'), (3, '{"v": 7}'), (4, '{"w": 1}'),
+  (5, NULL), (6, '{"v": null}'), (7, '{"v": "5"}'), (8, '{"v": true}');
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) <> 5 ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jct_idx WHERE NOT (TRY_CAST(doc->'v' AS DOUBLE) = 5) ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) NOT IN (5, 6) ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jct_idx WHERE NOT (TRY_CAST(doc->'v' AS DOUBLE) = 5 OR id IN (3, 4)) ORDER BY id;
+----
+id
+8
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) IS NULL ORDER BY id;
+----
+id
+1
+4
+5
+6
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) IS NOT NULL ORDER BY id;
+----
+id
+2
+3
+7
+8
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) = 5 ORDER BY id;
+----
+id
+2
+7
+
+query
+SELECT id FROM jct_idx WHERE (doc->'v') @@ 'abc' OR TRY_CAST(doc->'v' AS DOUBLE) = 5 ORDER BY id;
+----
+id
+1
+2
+7
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) @@ ts_ge(6) ORDER BY id;
+----
+id
+3
+
+statement error
+SELECT id FROM jct_idx WHERE NOT (TRY_CAST(doc->'v' AS DOUBLE) @@ ts_ge(6));
+----
+db error: ERROR: negations are not supported in @@ conditions on a TRY_CAST, which is NULL where it fails
+HINT: Cast the value instead, as in (doc -> 'key')::DOUBLE: a value of another kind then matches the negation.
+
+
+query
+SELECT id FROM jct_idx WHERE NOT ((doc->'v')::DOUBLE @@ ts_ge(6)) ORDER BY id;
+----
+id
+1
+2
+7
+8
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) <> 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jct_idx; Lookup: search; Projections: id; Column Filter: (TRY_CAST(json_extract(doc, 'v') AS DOUBLE) != 5)
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) = 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jct_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: (doc -> 'v')(numeric); Values: 5}
+      Terms {Field: (doc -> 'v')(text numeric); Values: 5}
+
+# A boost or a scorer on IS NULL and on a negation shows in the plan.
+query
+SELECT id FROM jc_idx WHERE ((doc->'v') IS NULL)::boost(2) OR (doc->'v')::DOUBLE = 42 ORDER BY id;
+----
+id
+1
+8
+11
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE ((doc->'v') IS NULL)::boost(2) OR (doc->'v')::DOUBLE = 42;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: (doc -> 'v')(numeric); Values: 42}
+      Terms {Field: (doc -> 'v')(null); Values: (2)}
+      Terms {Field: (doc -> 'v')(text numeric); Values: 42}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE ((doc->'v') IS NULL)::score('constant(2)') OR (doc->'v')::DOUBLE = 42;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: (doc -> 'v')(numeric); Values: 42}
+      Terms {Field: (doc -> 'v')(null); Values: [constant(value=2)]}
+      Terms {Field: (doc -> 'v')(text numeric); Values: 42}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE (NOT ((doc->'v')::DOUBLE = 42))::score('constant(2)');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        All {Score: constant(value=2)}
+      Must Not
+        Terms {Field: (doc -> 'v')(numeric); Values: 42}
+        Terms {Field: (doc -> 'v')(null)}
+        Terms {Field: (doc -> 'v')(json null)}
+        Terms {Field: (doc -> 'v')(text numeric); Values: 42}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE ((doc->'v') @@ ts_between(NULL::VARCHAR, NULL::VARCHAR, true, true))::boost(2)
+  AND NOT ((doc->'v')::DOUBLE = 42);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        All {Boost: 2}
+      Must Not
+        Terms {Field: (doc -> 'v')(numeric); Values: 42}
+        Terms {Field: (doc -> 'v')(null)}
+        Terms {Field: (doc -> 'v')(json null)}
+        Terms {Field: (doc -> 'v')(text numeric); Values: 42}
 
 # An index that also holds the cast expression answers that cast from it.
 

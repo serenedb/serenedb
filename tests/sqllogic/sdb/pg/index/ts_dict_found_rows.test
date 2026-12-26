@@ -1,0 +1,479 @@
+# A GROUP BY under a WHERE counts the rows of every value in the dictionary, or
+# reads the values of the found rows where that takes less work: the scan then
+# returns a row for each of them and not one for each value.
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tfr_whole AS keyword();
+
+statement ok
+CREATE TABLE tfr (id INTEGER PRIMARY KEY, x INTEGER, kind VARCHAR NOT NULL,
+                  title VARCHAR NOT NULL, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX tfr_idx ON tfr
+  USING inverted (id, kind, title, doc tfr_whole) INCLUDE (x);
+
+# 5 kinds, 10,000 titles of 2 rows each.
+statement ok
+INSERT INTO tfr
+SELECT i, i, 'k' || (i % 5), 'Title ' || (i // 2),
+       ('{"kind": "k' || (i % 5) || '", "title": "Title ' || (i // 2) ||
+        '", "mixed": "Title ' || (i // 2) || '"}')::JSON
+FROM range(20000) r(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) tfr;
+
+# 100 rows found: 50 titles.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, count(*) FROM tfr_idx WHERE id < 100 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=6321, rows=50, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=6321, rows=50, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=10000, rows=100, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Granular Range {Field: id(numeric); Range: <100; Posting Lists: 37; Estimated Matches: 100; Postings: 100; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 100
+            fill::Impl<fill::BitsetDocs> {Plans: 1; Calls: 0; Plan: 0µs; Time: 0µs; Rows: 100}
+
+query
+SELECT title, count(*) AS n FROM tfr_idx WHERE id < 6 GROUP BY 1 ORDER BY 1;
+----
+title	n
+Title 0	2
+Title 1	2
+Title 2	2
+
+# The same rows by kind: 5 values are faster to count.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT kind, count(*) FROM tfr_idx WHERE id < 100 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=5, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=3, rows=5, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Granular Range {Field: id(numeric); Range: <100; Posting Lists: 37; Estimated Matches: 100; Postings: 100; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 100
+            fill::Impl<fill::BitsetDocs> {Plans: 1; Calls: 0; Plan: 0µs; Time: 0µs; Rows: 100}
+
+# A path of the documents: the found rows for many titles, the values for 5 kinds.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT doc->>'title', count(*) FROM tfr_idx WHERE id < 100 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=6321, rows=50, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=6321, rows=50, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=10000, rows=100, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: doc$.title; Projections: sdb_inverted_index_term$doc$.title, sdb_inverted_index_term_count$doc$.title
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Granular Range {Field: id(numeric); Range: <100; Posting Lists: 37; Estimated Matches: 100; Postings: 100; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 100
+            fill::Impl<fill::BitsetDocs> {Plans: 1; Calls: 0; Plan: 0µs; Time: 0µs; Rows: 100}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT doc->>'kind', count(*) FROM tfr_idx WHERE id < 19000 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=5, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=3, rows=5, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Granular Range {Field: id(numeric); Range: <19000; Posting Lists: 16; Estimated Matches: 19,000; Postings: 1,000; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 19,000
+            fill::Impl<fill::BooleanWindow> {Plans: 1; Calls: 5; Plan: 0µs; Time: 0µs; Rows: 19,000}
+
+# A condition on an included column.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, count(*) FROM tfr_idx WHERE x < 100 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=1264, rows=50, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=1264, rows=50, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=2000, rows=100, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: x; Check: x < 100}
+
+query
+SELECT title, count(*) AS n FROM tfr_idx WHERE x < 5 GROUP BY 1 ORDER BY 1;
+----
+title	n
+Title 0	2
+Title 1	2
+Title 2	1
+
+# A condition on the groups joins one the index answers: 10 rows are left.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, count(*) FROM tfr_idx WHERE id < 100
+GROUP BY 1 HAVING title LIKE '%7%';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=1264, rows=5, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=1264, rows=5, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=2000, rows=10, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            And {Estimated Matches: 34; Total: 0µs; Time: 0µs}
+              Granular Range {Field: id(numeric); Range: <100; Posting Lists: 37; Estimated Matches: 100; Postings: 100; Time: 0µs}
+              Automaton {Field: title(string); Pattern: %7%; Posting Lists: 3,439; Estimated Matches: 6,878; Postings: 6,878; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 10
+            fill::Impl<fill::BitsetDocs> {Plans: 1; Calls: 0; Plan: 0µs; Time: 0µs; Rows: 10}
+
+query
+SELECT title, count(*) AS n FROM tfr_idx WHERE id < 40
+GROUP BY 1 HAVING title LIKE '%7%' ORDER BY 1;
+----
+title	n
+Title 17	2
+Title 7	2
+
+# Next to a condition on an included column, the condition on the groups decides
+# how many values there are to read: one,
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, count(*) FROM tfr_idx WHERE x < 5000
+GROUP BY 1 HAVING title = 'Title 7';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=252, rows=1, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=252, rows=1, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=400, rows=1, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
+          Index Filter:
+            Term {Field: title(string); Value: Title 7}
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: x; Check: x < 5000}
+
+# the few near a word,
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, count(*) FROM tfr_idx WHERE x < 5000
+GROUP BY 1 HAVING title @@ ts_levenshtein('Title 7', 1);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=252, rows=28, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=252, rows=28, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=400, rows=28, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
+          Index Filter:
+            Levenshtein {Field: title(string); Target: Title 7; Max Terms: 0}
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: x; Check: x < 5000}
+
+query
+SELECT title, count(*) AS n FROM tfr_idx WHERE x < 39
+GROUP BY 1 HAVING title @@ ts_levenshtein('Title 7', 1) ORDER BY 1;
+----
+title	n
+Title 0	2
+Title 1	2
+Title 17	2
+Title 2	2
+Title 3	2
+Title 4	2
+Title 5	2
+Title 6	2
+Title 7	2
+Title 8	2
+Title 9	2
+
+# or all of them, which takes longer than the found rows.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, count(*) FROM tfr_idx WHERE x < 5000
+GROUP BY 1 HAVING title LIKE '%7%';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=252, rows=637, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=252, rows=637, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=400, rows=1274, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
+          Index Filter:
+            Automaton {Field: title(string); Pattern: %7%}
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: x; Check: x < 5000}
+
+query
+SELECT title, count(*) AS n FROM tfr_idx WHERE x < 35
+GROUP BY 1 HAVING title LIKE '%7%' ORDER BY 1;
+----
+title	n
+Title 17	1
+Title 7	2
+
+# The same in a segment that is read in parts, with the scores.
+statement ok
+CREATE TABLE tfr_parts (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+CREATE INDEX tfr_parts_idx ON tfr_parts USING inverted (id, title);
+
+statement ok
+INSERT INTO tfr_parts SELECT i, 'Title ' || (i // 2) FROM range(20000) r(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) tfr_parts;
+
+query
+SELECT unnest(ts_dict_agg(title)) AS title, unnest(ts_dict_score(title)) AS score,
+       unnest(ts_dict_count(title)) AS n
+FROM tfr_parts_idx
+WHERE title @@ ts_levenshtein('Title 77', 1) AND id < 15501
+ORDER BY score DESC, title DESC LIMIT 5;
+----
+title	score	n
+Title 77	1	2
+Title 977	0.875	2
+Title 97	0.875	2
+Title 877	0.875	2
+Title 87	0.875	2
+
+query
+SELECT count(*) AS groups, round(sum(score), 3) AS score, sum(n) AS n
+FROM (SELECT unnest(ts_dict_agg(title)) AS title,
+             unnest(ts_dict_score(title)) AS score,
+             unnest(ts_dict_count(title)) AS n
+      FROM tfr_parts_idx
+      WHERE title @@ ts_levenshtein('Title 77', 1) AND id < 1551);
+----
+groups	score	n
+38	33.357	75
+
+query
+SELECT title, count(*) AS n FROM tfr_parts_idx WHERE id < 15501
+GROUP BY 1 HAVING title @@ ts_levenshtein('Title 7750', 1)
+ORDER BY 2, 1 LIMIT 3;
+----
+title	n
+Title 7750	1
+Title 1750	2
+Title 2750	2
+
+query
+SELECT title, count(*) AS n FROM tfr_parts_idx WHERE id < 15501
+GROUP BY 1 HAVING title LIKE '%775%' ORDER BY 1;
+----
+title	n
+Title 1775	2
+Title 2775	2
+Title 3775	2
+Title 4775	2
+Title 5775	2
+Title 6775	2
+Title 775	2
+Title 7750	1
+
+query
+SELECT count(*) AS groups, sum(n) AS n
+FROM (SELECT title, count(*) AS n FROM tfr_parts_idx WHERE id < 15501
+      GROUP BY 1 HAVING title NOT LIKE '%775%');
+----
+groups	n
+7743	15486
+
+# Several keys at once.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT title, kind, count(*) FROM tfr_idx WHERE id < 100
+GROUP BY GROUPING SETS ((title), (kind));
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=10004, rows=55, time=0.000000s) Projections: title, kind, CAST(#2 AS BIGINT)
+      HASH_GROUP_BY (est=10004, rows=55, time=0.000000s) Groups: #0, #1; Aggregates: sum(#2)
+        PROJECTION (est=10005, rows=200, time=0.000000s) Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$kind, COALESCE(sdb_inverted_index_term_count$title, sdb_inverted_index_term_count$kind)
+          TABLE_SCAN (est=10005, rows=200, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title, kind; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title, sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Granular Range {Field: id(numeric); Range: <100; Posting Lists: 37; Estimated Matches: 100; Postings: 100; Time: 0µs}
+            Index Filter Execute: Total: 0µs; Rows: 100
+              fill::Impl<fill::BitsetDocs> {Plans: 1; Calls: 0; Plan: 0µs; Time: 0µs; Rows: 100}
+
+query
+SELECT title, kind, count(*) AS n FROM tfr_idx WHERE id < 4
+GROUP BY GROUPING SETS ((title), (kind)) ORDER BY 1, 2;
+----
+title	kind	n
+Title 0	NULL	2
+Title 1	NULL	2
+NULL	k0	1
+NULL	k1	1
+NULL	k2	1
+NULL	k3	1
+
+# Where a path also holds a number, a segment is read from the documents.
+statement ok
+INSERT INTO tfr SELECT i, i, 'k', 'Title', '{"mixed": 7}' FROM range(20000, 20003) r(i);
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT doc->>'mixed', count(*) FROM tfr_idx WHERE id >= 19000 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=6321, rows=501, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+      HASH_GROUP_BY (est=6321, rows=501, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        TABLE_SCAN (est=10001, rows=1003, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: doc$.mixed; Projections: sdb_inverted_index_term$doc$.mixed, sdb_inverted_index_term_count$doc$.mixed
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+            Granular Range {Field: id(numeric); Range: >=19000; Posting Lists: 19; Estimated Matches: 1,003; Postings: 1,003; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 1,003
+            fill::Impl<fill::BitsetDocs> {Plans: 2; Calls: 0; Plan: 0µs; Time: 0µs; Rows: 1,003}
+
+query
+SELECT doc->>'mixed' AS mixed, count(*) AS n FROM tfr_idx WHERE id >= 19997
+GROUP BY 1 ORDER BY 1;
+----
+mixed	n
+7	3
+Title 9998	1
+Title 9999	2
+
+query
+SELECT doc->>'mixed' AS mixed, count(*) AS n FROM tfr_idx WHERE id >= 19997
+GROUP BY 1 HAVING doc->>'mixed' = '7';
+----
+mixed	n
+7	3
+
+# One value named by the condition on the groups, next to a condition on an
+# included column: 7 and "7" have the same text.
+statement ok
+CREATE TABLE tfr_mixed (id INTEGER PRIMARY KEY, x INTEGER, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX tfr_mixed_idx ON tfr_mixed
+  USING inverted (id, doc tfr_whole) INCLUDE (x);
+
+statement ok
+INSERT INTO tfr_mixed SELECT i, i, '{"size": "7"}' FROM range(1000) r(i);
+
+statement ok
+INSERT INTO tfr_mixed
+SELECT i, i, CASE WHEN i % 2 = 0 THEN '{"size": 7}' ELSE '{"size": "7"}' END
+FROM range(1000, 2000) r(i);
+
+query
+SELECT doc->>'size' AS size, count(*) AS n FROM tfr_mixed_idx WHERE x < 1500
+GROUP BY 1 HAVING doc->>'size' = '7';
+----
+size	n
+7	1500
+
+query
+SELECT doc->>'size' AS size, count(*) AS n FROM tfr_mixed_idx
+WHERE x >= 999 AND x % 2 = 0 GROUP BY 1 HAVING doc->>'size' IN ('6', '7');
+----
+size	n
+7	500
+
+# In one segment with a number, no part of the index counts it, and the query
+# reads the documents as for any other expression.
+statement ok
+VACUUM (COMPACT_TABLE) tfr;
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT doc->>'mixed', count(*) FROM tfr_idx WHERE id >= 19000 GROUP BY 1;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=2000, rows=501, time=0.000000s) Groups: #0; Aggregates: count_star()
+      PROJECTION (est=4000, rows=1003, time=0.000000s) Projections: (doc ->> 'mixed')
+        TABLE_SCAN (est=4000, rows=1003, time=0.000000s) Index: tfr_idx; Lookup: search; Projections: doc
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Granular Range {Field: id(numeric); Range: >=19000; Posting Lists: 16; Estimated Matches: 1,003; Postings: 1,003; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 1,003
+            docs::BooleanBitset {Plans: 1; Calls: 10; Plan: 0µs; Time: 0µs; Rows: 1,003}
+
+# Parts of one segment where many or few rows are found. The thread that reads
+# the last rows is done first and takes over earlier parts: it counts one in the
+# dictionary and reads the rows of the next.
+statement ok
+CREATE TABLE tfr_turns_plain AS
+SELECT i AS id, 'k' || (i // 3 % 500) AS kind,
+       CASE WHEN i // 2048 < 32 AND i // 2048 % 5 <> 4
+              OR i // 2048 <= 32 AND i % 40 = 0
+            THEN 'yes' ELSE 'no' END AS found
+FROM range(131072) r(i);
+
+statement ok
+CREATE TABLE tfr_turns (id INTEGER PRIMARY KEY, kind VARCHAR NOT NULL,
+                        found VARCHAR)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+CREATE INDEX tfr_turns_idx ON tfr_turns USING inverted (id, kind, found);
+
+statement ok
+INSERT INTO tfr_turns SELECT * FROM tfr_turns_plain;
+
+statement ok
+VACUUM (COMPACT_TABLE) tfr_turns;
+
+statement ok
+CREATE TABLE tfr_turns_counts AS
+SELECT kind, count(*) AS n FROM tfr_turns_plain WHERE found = 'yes'
+GROUP BY 1;
+
+statement ok
+SET threads = 2;
+
+loop run 0 10
+
+query
+SELECT count(*) AS groups, count(*) FILTER (i.n IS DISTINCT FROM c.n) AS wrong
+FROM (SELECT kind, count(*) AS n FROM tfr_turns_idx WHERE found = 'yes'
+      GROUP BY 1) i
+FULL JOIN tfr_turns_counts c USING (kind);
+----
+groups	wrong
+500	0
+
+endloop

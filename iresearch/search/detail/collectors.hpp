@@ -178,7 +178,7 @@ class PrepareCollector {
 
   virtual void Finish(StatsArena& stats) = 0;
 
-  virtual void Describe(field_id field, TermAt term,
+  virtual void Describe(const FieldRef& field, TermAt term,
                         explain::StatsIndex& out) const;
 
   virtual CompoundCollector* AsCompound() noexcept { return nullptr; }
@@ -240,7 +240,7 @@ class ByTermsCollector final : public FieldPrepareCollector {
 
   void Finish(StatsArena& stats) final;
 
-  void Describe(field_id field, TermAt term,
+  void Describe(const FieldRef& field, TermAt term,
                 explain::StatsIndex& out) const final;
 
  private:
@@ -260,7 +260,7 @@ class SlotsCollector : public FieldPrepareCollector {
 
   void Finish(StatsArena& stats) override;
 
-  void Describe(field_id field, TermAt term,
+  void Describe(const FieldRef& field, TermAt term,
                 explain::StatsIndex& out) const override;
 };
 
@@ -286,7 +286,7 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 
   void Finish(StatsArena& stats) final;
 
-  void Describe(field_id field, TermAt term,
+  void Describe(const FieldRef& field, TermAt term,
                 explain::StatsIndex& out) const final;
 
  private:

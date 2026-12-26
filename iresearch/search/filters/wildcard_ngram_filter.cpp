@@ -53,10 +53,10 @@ namespace {
 
 constexpr auto kBoundary = analysis::WildcardTokenizer::kBoundary;
 
-ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
+ByPhrase MakePhraseFilter(const FieldRef& field, DictRef dict,
                           const ByPhraseOptions& part) {
   ByPhrase phrase;
-  *phrase.mutable_field_id() = field;
+  *phrase.mutable_field() = field;
   *phrase.mutable_dict() = dict;
   *phrase.mutable_options() = part;
   return phrase;
@@ -178,7 +178,7 @@ class GramQueryPreparer {
                     const PrepareContext& ctx, const PrepareContext& sub_ctx)
     : _filter{filter},
       _segment{segment},
-      _reader{segment.Field(filter.field_id(), filter.dict())},
+      _reader{filter.Reader(segment)},
       _ctx{ctx},
       _sub_ctx{sub_ctx} {}
 
@@ -232,7 +232,7 @@ class GramQueryPreparer {
                                     std::get<ByTermOptions>(part).term);
     }
     if (_filter.options().has_pos) {
-      return MakePhraseFilter(_filter.field_id(), _filter.dict(), grams)
+      return MakePhraseFilter(_filter.field(), _filter.dict(), grams)
         .PrepareSegment(_segment, _sub_ctx);
     }
     auto builder = MakeBuilder(0);
@@ -251,8 +251,11 @@ class GramQueryPreparer {
 
   BooleanBuilder MakeBuilder(uint32_t min_should_match) const {
     return {
-      _segment, min_should_match, _sub_ctx.boost, ScoreMergeType::Sum,
-      nullptr,  _ctx.needs_terms,
+      _segment,
+      min_should_match,
+      _sub_ctx.boost,
+      ScoreMergeType::Sum,
+      {.needs_terms = _ctx.needs_terms},
     };
   }
 

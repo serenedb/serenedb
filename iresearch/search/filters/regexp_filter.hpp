@@ -75,11 +75,12 @@ struct ByRegexpOptions : ByRegexpFilterOptions {
   bool operator==(const ByRegexpOptions& rhs) const noexcept = default;
 };
 
-Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
+Filter::ptr CreateByRegexp(const FieldRef& field, DictRef dict,
+                           bytes_view pattern,
                            RegexpSyntax syntax = RegexpSyntax::Perl,
                            score_t boost = kNoBoost, bool bytes = false);
 
-Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
+Filter::ptr LowerRegexp(const FieldRef& field, DictRef dict,
                         const ByRegexpOptions& options, score_t boost);
 
 class ByRegexp final : public FilterWithField<ByRegexpOptions> {

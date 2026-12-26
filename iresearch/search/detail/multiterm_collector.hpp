@@ -88,7 +88,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
     }
   }
 
-  void Describe(field_id field, TermAt term,
+  void Describe(const FieldRef& field, TermAt term,
                 explain::StatsIndex& out) const final;
 
   template<typename Visitor>
@@ -151,7 +151,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
     _scorer->collect(const_cast<byte_type*>(_stats), &field, &blended, stats);
   }
 
-  void Describe(field_id field, TermAt term,
+  void Describe(const FieldRef& field, TermAt term,
                 explain::StatsIndex& out) const final;
 
   TermCollector Blended() const {

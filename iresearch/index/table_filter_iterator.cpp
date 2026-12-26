@@ -67,6 +67,16 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
+bool GathersText(const ColFilterChain::Col& column, duckdb::idx_t span,
+                 duckdb::idx_t asked) noexcept {
+  if (asked * 2 > span || column.reader->InMemory() ||
+      column.reader->Type().InternalType() != duckdb::PhysicalType::VARCHAR) {
+    return false;
+  }
+  const auto& block = column.reader->DataBlocks()[column.checked.block];
+  return column.state->can_throw || !block.codec->decompression.filter;
+}
+
 }  // namespace
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
@@ -163,6 +173,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _col_reader = &segment.Base().Reader();
   _cols.clear();
   _rows.clear();
+  _ahead.Reset();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -181,6 +192,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                                    : irs::ColumnReader::ScanState{});
       }
       row.points.resize(row.readers.size());
+      row.asked.resize(row.readers.size());
       row.leaves.reserve(spec.row_leaves.size());
       for (const auto& leaf : spec.row_leaves) {
         row.leaves.emplace_back(*leaf, segment);
@@ -248,8 +260,6 @@ void ColFilterChain::FinishBind() {
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
-    } else if (c.nested) {
-      c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
   }
   if (!Empty() && !_sel_data) {
@@ -321,6 +331,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row));
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
+    AskForBlocks(row, {}, n);
     if (row >= f.checked.end || row < f.checked.begin) {
       f.checked = f.reader->Locate(row, f.checked);
       const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
@@ -361,6 +372,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  AskForBlocks(anchor, sel, survivors);
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -372,6 +384,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       break;
     }
     f.deferred = false;
+    f.compact = f.nested;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound
     // only tightens -- every dynamic filter is advisory (prune-only), so a
@@ -396,7 +409,14 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       f.deferred = !f.output_slots.empty();
       continue;
     }
-    if (f.nested) {
+    // The validity-only null-check evaluation produces no values, so it is
+    // for filter-only columns; a projected null-check column decodes into its
+    // output slot like any other filter column (it must materialize anyway).
+    const bool projected = !f.output_slots.empty();
+    const auto null_check = projected ? irs::NullCheckKind::None : f.null_check;
+    f.compact = f.nested || (null_check == irs::NullCheckKind::None &&
+                             GathersText(f, span, survivors));
+    if (f.compact) {
       if (survivors == span) {
         ListEveryRow(sel, span);
       }
@@ -412,9 +432,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
         }
         gather_span = sel.get_index(survivors - 1) + 1;
       }
-      const bool projected = !f.output_slots.empty();
       if (projected) {
-        std::memcpy(f.gathered.data(), sel.data(),
+        std::memcpy(column_internal::Allocated(f.gathered).data(), sel.data(),
                     survivors * sizeof(duckdb::sel_t));
         f.gathered_count = survivors;
       }
@@ -428,25 +447,20 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
         f.extract->MaterializeSelected(anchor, rows, survivors, values);
       } else {
         column_internal::GatherSelected(*f.reader, f.scan, anchor, rows,
-                                        survivors, gather_span, values);
+                                        survivors, gather_span, values, 0,
+                                        f.nested);
       }
-      duckdb::SelectionVector compact;
+      duckdb::SelectionVector approved_rows;
       duckdb::idx_t approved = survivors;
-      FilterSelection(compact, values, *f.state, survivors, approved);
+      codecs::FilterRows(approved_rows, values, *f.state, survivors, approved);
       if (approved != survivors) {
-        sel.SliceInPlace(compact, approved);
+        sel.SliceInPlace(approved_rows, approved);
       }
       survivors = approved;
       continue;
     }
-    // The validity-only null-check evaluation produces no values, so it is
-    // for filter-only columns; a projected null-check column decodes into its
-    // output slot like any other filter column (it must materialize anyway).
-    const bool filter_only = f.output_slots.empty();
-    const auto null_check =
-      filter_only ? f.null_check : irs::NullCheckKind::None;
     auto& target =
-      filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
+      projected ? output->data[f.output_slots.front()] : f.scratch->Reset();
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.filter, *f.state, null_check, target);
   }
@@ -777,6 +791,46 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   }
 }
 
+void ColFilterChain::AskForBlocks(uint64_t anchor,
+                                  const duckdb::SelectionVector& sel,
+                                  duckdb::idx_t rows) {
+  if (_ahead.Passed(anchor + sel.get_index(rows - 1))) [[unlikely]] {
+    _ahead.Ask(anchor, sel, rows,
+               [&](uint64_t row, std::vector<duckdb::FileRange>& out) {
+                 return CollectBlocks(row, out);
+               });
+  }
+}
+
+uint64_t ColFilterChain::CollectBlocks(uint64_t row,
+                                       std::vector<duckdb::FileRange>& out) {
+  if (const auto dead = DeadUntil(row); dead != 0) {
+    return dead;
+  }
+  auto end = std::numeric_limits<uint64_t>::max();
+  for (auto& f : _cols) {
+    if (row >= f.asked) {
+      const bool unread =
+        f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE &&
+        row < f.checked.end && f.output_slots.empty();
+      f.asked = unread ? f.checked.end : f.reader->CollectBlocks(row, row, out);
+    }
+    end = std::min(end, f.asked);
+  }
+  for (auto& r : _rows) {
+    for (size_t j = 0; j != r.readers.size(); ++j) {
+      if (!r.readers[j]) {
+        continue;
+      }
+      if (row >= r.asked[j]) {
+        r.asked[j] = r.readers[j]->CollectBlocks(row, row, out);
+      }
+      end = std::min(end, r.asked[j]);
+    }
+  }
+  return end;
+}
+
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
   for (auto& f : _cols) {
@@ -807,7 +861,7 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
       continue;
     }
     auto& first = output.data[f.output_slots.front()];
-    if (f.nested) {
+    if (f.compact) {
       if (survivors != 0 && survivors != f.gathered_count) {
         duckdb::SelectionVector map{survivors};
         for (duckdb::idx_t k = 0, j = 0; k < survivors; ++k, ++j) {

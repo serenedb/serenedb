@@ -34,6 +34,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/iterator.hpp>
+#include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
 #include "index_dir.hpp"
@@ -57,8 +58,8 @@ namespace tests {
 //
 // Ids below the FNV fallback range are stable per-name and small (so they
 // stay distinct from catalog-allocated ids when both coexist). `NextId()`
-// never returns these literal values. Unknown names are hashed via FNV-1a;
-// the hash is biased away from `field_limits::invalid()`.
+// never returns these literal values. Unknown names are hashed via FNV-1a
+// into ids above the literal ones and below `field_limits::kFirstPath`.
 //
 // Two flavors are provided:
 //   - `FieldIdFor`: constexpr; folds at compile time for string-literal call
@@ -194,14 +195,25 @@ inline constexpr irs::field_id FieldIdFor(std::string_view name) noexcept {
     h ^= static_cast<uint64_t>(static_cast<unsigned char>(c));
     h *= 1099511628211ull;
   }
-  // Set bit 63 so the result is disjoint from literal ids (1..35). A name
-  // whose lower 63 bits are all-ones would still hash to all-ones after
-  // the OR (= field_limits::invalid()); guard against that explicitly.
-  h |= (1ull << 63);
-  if (h == std::numeric_limits<uint64_t>::max()) {
-    h -= 1;
+  constexpr auto kHashed = irs::field_limits::kFirstPath >> 1;
+  return kHashed | ((h & (irs::field_limits::kFirstPath - 1)) >> 1);
+}
+
+inline constexpr irs::field_id kPathRoot = FieldIdFor("path_root");
+
+irs::field_id FieldOrPath(const auto& source, bool paths, irs::field_id id,
+                          std::string_view path) {
+  if (!paths) {
+    return id;
   }
-  return h;
+  if constexpr (requires { source.Paths(); }) {
+    auto& tree = source.Paths();
+    return irs::PathFieldOf(tree.Member(tree.Root(kPathRoot), path));
+  } else {
+    irs::bstring step;
+    irs::AppendKeyStep(step, path);
+    return source.PathField(kPathRoot, step);
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////

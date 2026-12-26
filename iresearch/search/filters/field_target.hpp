@@ -29,7 +29,7 @@
 namespace irs {
 
 struct FieldTarget {
-  field_id id;
+  FieldRef field;
   DictRef dict;
   score_t boost;
   const Scorer* scorer = nullptr;
@@ -38,7 +38,7 @@ struct FieldTarget {
   template<typename Filter>
   std::unique_ptr<Filter> Make() const {
     auto filter = std::make_unique<Filter>();
-    *filter->mutable_field_id() = id;
+    *filter->mutable_field() = field;
     *filter->mutable_dict() = dict;
     filter->SetBoost(boost);
     if (scorer != nullptr) {
@@ -71,7 +71,7 @@ struct FieldTarget {
 template<typename Node>
 FieldTarget TargetOf(const Node& node) noexcept {
   return {
-    .id = node.field_id(),
+    .field = node.field(),
     .dict = node.dict(),
     .boost = node.GetBoost(),
     .scorer = node.GetScorer(),

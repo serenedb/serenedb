@@ -31,12 +31,14 @@
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/index/json_paths.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <iresearch/utils/json_leaf.hpp>
 #include <memory>
 #include <optional>
@@ -97,7 +99,8 @@ class SearchSinkInsertBaseImpl {
   void InitImpl(size_t batch_size, const duckdb::Vector* pk = nullptr);
 
   void SwitchFieldImpl(irs::field_id field_id, const duckdb::LogicalType& type,
-                       const duckdb::Vector& vec, duckdb::idx_t count);
+                       const duckdb::Vector& vec, duckdb::idx_t count,
+                       bool paths);
 
   void SwitchExpressionImpl(irs::field_id field_id,
                             const duckdb::LogicalType& type,
@@ -212,11 +215,53 @@ class SearchSinkInsertBaseImpl {
   bool DispatchListBatch(duckdb::LogicalTypeId child_kind, const Field& field,
                          duckdb::idx_t count, duckdb::idx_t array_size);
 
+  struct JsonNumber {
+    double value;
+    irs::doc_id_t doc;
+  };
+
   bool InvertJsonLeaf(irs::MemberDocs& members, irs::TokenSink& sink,
                       irs::TokenLayout layout, irs::doc_id_t doc,
                       std::string_view json, irs::ColumnWriter* store_writer);
-  void InvertJsonNumbers();
+  void AddTextScalar(irs::MemberDocs& members, irs::doc_id_t doc,
+                     std::string_view text);
+  template<typename ForEach>
+  void InvertNumbers(irs::DictMember member, ForEach&& for_each);
+  void InvertJsonNumbers(irs::DictMember member,
+                         std::span<const JsonNumber> numbers);
+  template<bool Paths>
   void WriteJsonBatch(const duckdb::Vector& vec, duckdb::idx_t count);
+
+  struct PathDocument {
+    irs::doc_id_t doc;
+    std::string_view json;
+  };
+
+  struct PathGroup {
+    uint32_t node;
+    uint32_t end = 0;
+    uint16_t kinds = 0;
+  };
+
+  struct PathBatch {
+    irs::JsonPaths walker;
+    std::vector<PathDocument> documents;
+    std::vector<irs::JsonPathLeaf> leaves;
+    std::vector<uint32_t> group_of_node;
+    std::vector<PathGroup> groups;
+    irs::ScratchVector<uint32_t> order;
+    irs::ScratchVector<duckdb::string_t> values;
+    irs::ScratchVector<duckdb::validity_t> valid;
+  };
+
+  void WritePaths(duckdb::idx_t count);
+  void GroupPathLeaves(const irs::PathTree& tree);
+  void WritePathField(const PathGroup& group, bool elements,
+                      std::span<const uint32_t> order);
+  template<typename ForEach>
+  void InvertPathElements(const Field& field, ForEach&& for_each);
+  template<typename ForEach>
+  void InvertPathStrings(const Field& field, ForEach&& for_each);
   void WriteJsonListBatch(duckdb::idx_t count, duckdb::idx_t array_size);
   void RejectJsonComposites(const duckdb::Vector& vec, duckdb::idx_t count);
 
@@ -294,8 +339,10 @@ class SearchSinkInsertBaseImpl {
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 
-  std::vector<double> _json_nums;
-  std::vector<irs::doc_id_t> _json_num_docs;
+  std::vector<JsonNumber> _json_numbers;
+  std::vector<JsonNumber> _json_text_numbers;
+
+  std::unique_ptr<PathBatch> _paths;
 };
 
 class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
@@ -317,7 +364,7 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
   bool SwitchColumn(const ColumnDescriptor& col, const duckdb::Vector& vec,
                     duckdb::idx_t count) final {
     if (_indexed.contains(col.id)) {
-      SwitchFieldImpl(col.id, col.type, vec, count);
+      SwitchFieldImpl(col.id, col.type, vec, count, true);
     }
     return false;
   }

@@ -34,12 +34,14 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/rows_ahead.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
@@ -155,6 +157,7 @@ class ColFilterChain {
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
+    bool compact = false;
     // A dynamic filter's bound tightens while the scan runs; its verdict is
     // re-evaluated per window instead of cached (duckdb's segment_checked).
     bool is_dynamic = false;
@@ -187,6 +190,7 @@ class ColFilterChain {
     std::span<const std::string_view> extract_path;
     const duckdb::LogicalType* extract_type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
+    uint64_t asked = 0;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };
@@ -242,6 +246,10 @@ class ColFilterChain {
   // forward, so a caller that walks one segment more than once -- a pass per
   // dictionary term -- rewinds between passes.
   void Rewind(irs::ReadContext& ctx);
+
+  void ReadAhead(const duckdb::InputFile& file, RowsToCome rows) {
+    _ahead.Start(file, std::move(rows));
+  }
 
   // Zonemap skip: when some filter's block verdict at `row` is a definite
   // FALSE, no row before that block's end can survive -- returns the furthest
@@ -325,6 +333,7 @@ class ColFilterChain {
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
     std::vector<ColFilterLeaf> leaves;
+    std::vector<uint64_t> asked;
   };
 
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
@@ -333,9 +342,13 @@ class ColFilterChain {
                            duckdb::idx_t survivors);
   bool AdmitRows(uint64_t row);
   detail::PointRead ClassifyPointReads() const noexcept;
+  void AskForBlocks(uint64_t anchor, const duckdb::SelectionVector& sel,
+                    duckdb::idx_t rows);
+  uint64_t CollectBlocks(uint64_t row, std::vector<duckdb::FileRange>& out);
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
+  RowsAhead _ahead;
   duckdb::ExpressionFilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};

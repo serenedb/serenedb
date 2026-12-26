@@ -487,7 +487,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
 
 QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                                        const PrepareContext& ctx,
-                                       irs::field_id field, DictRef dict,
+                                       const TermReader* reader,
                                        const ByPhraseOptions& options) {
   const auto phrase_size = options.size();
   auto* collector = ctx.collector
@@ -496,7 +496,6 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
   PhraseState state;
-  const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
   if (!detail::ResolvePhrase(reader, state.handles)) {
@@ -675,32 +674,33 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
-  if (IsEmpty(field_id(), options())) {
+  if (IsEmpty(field().id, options())) {
     return QueryBuilder::Empty();
   }
   SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
-  return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
+  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
+    return PhrasePrepareSegment(segment, sub_ctx, reader, options());
+  });
 }
 
-bool ByPhrase::Prefetch(const SegmentView& segment) const {
-  const auto* reader = segment.Field(field_id());
-  if (!reader) {
-    return false;
-  }
-  bool fetching = false;
-  for (const auto& info : options()) {
-    if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
-      fetching |= reader->Prefetch(ByPhraseOptions::TermOf(info.part));
-    }
-  }
-  return fetching;
+bool ByPhrase::Prefetch(const SegmentView& segment, bool wait) const {
+  return PrefetchReaders(
+    segment, field(), dict(), wait, [&](const TermReader& reader) {
+      bool fetching = false;
+      for (const auto& info : options()) {
+        if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
+          fetching |= reader.Prefetch(ByPhraseOptions::TermOf(info.part));
+        }
+      }
+      return fetching;
+    });
 }
 
 PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
                                                   StatsArena& stats,
                                                   uint32_t threads) const {
-  if (IsEmpty(field_id(), options())) {
+  if (IsEmpty(field().id, options())) {
     return nullptr;
   }
   const auto counts = CountSlots(options());
@@ -734,18 +734,17 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         break;
     }
   }
-  collector->Describe(field_id(), [&](size_t i) { return terms[i]; }, out);
+  collector->Describe(field(), [&](size_t i) { return terms[i]; }, out);
 }
 
 void ByPhrase::ExplainTerms(const SegmentView& segment,
                             explain::TermNames& out) const {
   for (const auto& word : options()) {
-    PartFilter(field_id(), dict(), word.part, false)
-      ->ExplainTerms(segment, out);
+    PartFilter(field(), dict(), word.part, false)->ExplainTerms(segment, out);
   }
 }
 
-Filter::ptr PartFilter(field_id field, DictRef dict,
+Filter::ptr PartFilter(const FieldRef& field, DictRef dict,
                        ByPhraseOptions::PhrasePart part, bool max_synonyms) {
   return std::visit(
     [&]<typename Options>(Options& options) -> Filter::ptr {
@@ -765,13 +764,13 @@ Filter::ptr PartFilter(field_id field, DictRef dict,
         return node;
       } else if constexpr (std::is_same_v<Options, ShingleOptions>) {
         auto node = std::make_unique<ByTerm>();
-        *node->mutable_field_id() = field;
+        *node->mutable_field() = field;
         *node->mutable_dict() = dict;
         node->mutable_options()->term = std::move(options.term);
         return node;
       } else {
         auto node = std::make_unique<typename Options::FilterType>();
-        *node->mutable_field_id() = field;
+        *node->mutable_field() = field;
         *node->mutable_dict() = dict;
         *node->mutable_options() = std::move(options);
         return node;

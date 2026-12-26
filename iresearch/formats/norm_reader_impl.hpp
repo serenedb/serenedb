@@ -204,6 +204,124 @@ IRS_FORCE_INLINE inline bool ReadNormBits(
 #endif
 }
 
+IRS_FORCE_INLINE inline void PatchNorms(const NormRegion& region,
+                                        const doc_id_t* IRS_RESTRICT docs,
+                                        uint32_t* IRS_RESTRICT values,
+                                        size_t n) {
+  if (region.exceptions) {
+    PatchNormSlots(
+      region,
+      [docs, first = region.first_doc](size_t i)
+        IRS_FORCE_INLINE { return static_cast<uint32_t>(docs[i] - first); },
+      values, n);
+  }
+}
+
+template<uint32_t Bytes>
+IRS_NO_INLINE void ReadNormWindowOf(const NormWindow window, uint32_t value,
+                                    const doc_id_t* IRS_RESTRICT docs,
+                                    uint32_t* IRS_RESTRICT values,
+                                    size_t n) noexcept {
+  uint32_t from = 0;
+  for (size_t i = 0; i != n; ++i) {
+    const auto hit = FindNormSlot(window, docs[i], from);
+    from = hit.slot;
+    if constexpr (Bytes == 0) {
+      values[i] = value & -hit.present;
+    } else {
+      values[i] = LoadNormSlot<Bytes>(window.slots, hit.slot) & -hit.present;
+    }
+  }
+}
+
+#ifdef __AVX2__
+inline constexpr size_t kNormGroupRows = 32;
+
+template<uint32_t Bytes, size_t Group>
+IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 size_t ReadNormGroups(
+  const NormWindow& window, uint32_t value, const doc_id_t* IRS_RESTRICT docs,
+  uint32_t* IRS_RESTRICT values, size_t n) noexcept {
+  const auto base = _mm512_set1_epi16(static_cast<int16_t>(window.first_doc));
+  size_t i = 0;
+  for (; i + Group <= n; i += Group) {
+    const auto first = NormBucketStart(window, docs[i] - window.first_doc);
+    const auto held = static_cast<__mmask32>(
+      LowBits(std::min<size_t>(window.count - first, kNormGroupRows)));
+    const auto rows =
+      _mm512_add_epi16(_mm512_maskz_loadu_epi16(
+                         held, window.rows + size_t{first} * sizeof(uint16_t)),
+                       base);
+    __mmask32 found = 0;
+    for (size_t k = 0; k != Group; ++k) {
+      found |= _mm512_cmpeq_epi16_mask(
+        rows, _mm512_set1_epi16(static_cast<int16_t>(docs[i + k])));
+    }
+    found &= held;
+    if (std::popcount(found) != Group) [[unlikely]] {
+      ReadNormWindowOf<Bytes>(window, value, docs + i, values + i, Group);
+      continue;
+    }
+    if constexpr (Bytes == 0) {
+      std::fill_n(values + i, Group, value);
+    } else if constexpr (Bytes == sizeof(uint32_t)) {
+      for (size_t k = 0; k != Group; ++k) {
+        values[i + k] =
+          LoadNormSlot<Bytes>(window.slots, first + std::countr_zero(found));
+        found &= found - 1;
+      }
+    } else {
+      const auto* const slots = window.slots + size_t{first} * Bytes;
+      __m256i picked;
+      if constexpr (Bytes == sizeof(uint8_t)) {
+        picked = _mm256_cvtepu8_epi32(
+          _mm256_castsi256_si128(_mm256_maskz_compress_epi8(
+            found, _mm256_maskz_loadu_epi8(held, slots))));
+      } else {
+        picked = _mm256_cvtepu16_epi32(
+          _mm512_castsi512_si128(_mm512_maskz_compress_epi16(
+            found, _mm512_maskz_loadu_epi16(held, slots))));
+      }
+      std::memcpy(values + i, &picked, Group * sizeof(uint32_t));
+    }
+  }
+  return i;
+}
+
+template<uint32_t Bytes>
+IRS_TARGET_AVX512_VBMI2 void ReadNormWindowInGroups(
+  const NormWindow window, uint32_t value, const doc_id_t* IRS_RESTRICT docs,
+  uint32_t* IRS_RESTRICT values, size_t n) noexcept {
+  const size_t rows = NormBucketStart(window, docs[n - 1] - window.first_doc) -
+                      NormBucketStart(window, docs[0] - window.first_doc) + 1;
+  size_t i = 0;
+  if (rows * 2 <= n * 5) {
+    i = ReadNormGroups<Bytes, 8>(window, value, docs, values, n);
+  }
+  if (rows <= n * 5) {
+    i += ReadNormGroups<Bytes, 4>(window, value, docs + i, values + i, n - i);
+  }
+  ReadNormWindowOf<Bytes>(window, value, docs + i, values + i, n - i);
+}
+#endif
+
+IRS_FORCE_INLINE inline void ReadNormWindow(const NormRegion& region,
+                                            const NormWindow& window,
+                                            const doc_id_t* docs,
+                                            uint32_t* values, size_t n) {
+  SDB_ASSERT(docs[0] >= window.first_doc && docs[n - 1] < window.end_doc);
+  Resolve<NormSlotBytesAxis>(
+    region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+#ifdef __AVX2__
+      if (HasAvx512Vbmi2()) {
+        ReadNormWindowInGroups<Bytes>(window, region.value, docs, values, n);
+        return;
+      }
+#endif
+      ReadNormWindowOf<Bytes>(window, region.value, docs, values, n);
+    });
+  PatchNorms(region, docs, values, n);
+}
+
 class NormReaderBase : public NormReader {
  public:
   score_t GetAvg() const noexcept final { return _avg; }
@@ -256,11 +374,32 @@ class NormReaderBase : public NormReader {
   IRS_NO_INLINE void HintPages(doc_id_t first, doc_id_t last) noexcept {
     const auto* const from = At(first);
     const auto* const to = End(last);
-    const auto begin = PageAt(from);
-    const auto end = PageAt(to - 1);
-    if (end - begin >= kHintPages) {
+    if (PageAt(to - 1) - PageAt(from) < kHintPages) {
+      HintBytes(from, to);
+    }
+  }
+
+  IRS_NO_INLINE void HintWindows(const NormWindow& window) noexcept {
+    if (_seen.empty()) {
+      Init();
+    }
+    const auto first =
+      _region->window + static_cast<size_t>(&window - _region->sparse.data());
+    if (Test(first)) {
       return;
     }
+    _probe = first == _probe_end ? std::min(_probe * 2, kMaxProbe) : 1;
+    _probe_end = std::min(first + _probe, _region->window + _region->windows);
+    const auto last = _column->Window(_probe_end - 1);
+    HintBytes(_column->Window(first).data(), last.data() + last.size());
+    for (auto at = first; at != _probe_end; ++at) {
+      Set(at);
+    }
+  }
+
+  void HintBytes(const byte_type* from, const byte_type* to) noexcept {
+    const auto begin = PageAt(from);
+    const auto end = PageAt(to - 1);
     const auto epoch = duckdb::PageResidency::Epoch();
     const bool valid = _column->Residency().Valid(epoch);
     if (valid && AllWarm(begin, end)) {
@@ -544,11 +683,7 @@ class NormReaderBase : public NormReader {
     if (!ReadNormBits(*_region, bits, values)) {
       ReadNormSlots(*_region, docs, values, n);
     }
-    if (_region->exceptions) {
-      PatchNormSlots(
-        *_region, [docs](size_t i) IRS_FORCE_INLINE { return docs[i]; }, values,
-        n);
-    }
+    PatchNorms(*_region, docs, values, n);
   }
 
   IRS_FORCE_INLINE void Prefetch(doc_id_t doc, doc_id_t last) const noexcept {
@@ -566,13 +701,15 @@ class NormReaderBase : public NormReader {
   IRS_FORCE_INLINE uint32_t ReadOne(doc_id_t doc) const {
     const auto value = _region->Slot(doc);
     return _region->exceptions && value >= _region->first_code
-             ? _region->Exception(doc, value)
+             ? _region->Exception(
+                 static_cast<uint32_t>(doc - _region->first_doc), value)
              : value;
   }
 
   void Position(const NormRegion& region) noexcept {
     _region = &region;
-    _bytes = region.bits / 8;
+    _sparse = region.sparse.data();
+    _bytes = _sparse ? 0 : region.bits / 8;
     _window_first = 0;
     _window_end = 0;
     _window_done = false;
@@ -580,6 +717,7 @@ class NormReaderBase : public NormReader {
 
   const NormColumnReader* _column;
   const NormRegion* _region = nullptr;
+  const NormWindow* _sparse = nullptr;
   uint32_t _bytes = 0;
   bool _window_done = false;
   bool _dense = false;
@@ -596,13 +734,16 @@ class NormReaderBase : public NormReader {
   score_t _avg;
 };
 
-template<bool Multi, bool Paged>
+template<bool Multi, bool Paged, bool Sparse>
 class PersistedNormReader : public NormReaderBase {
+  static_assert(Multi || !Sparse);
+
  public:
   explicit PersistedNormReader(const NormColumnReader& column) noexcept
     : NormReaderBase{column} {
     SDB_ASSERT(Multi || column.RegionCount() == 1);
     SDB_ASSERT(Paged == column.Paged());
+    SDB_ASSERT(Sparse == column.Sparse());
     Position(column.Region(0));
   }
 
@@ -619,6 +760,13 @@ class PersistedNormReader : public NormReaderBase {
     if constexpr (Multi) {
       if (doc < _region->first_doc || doc >= _region->end_doc) [[unlikely]] {
         Position(_column->Locate(doc));
+      }
+    }
+    if constexpr (Sparse) {
+      if (_sparse) {
+        uint32_t value = 0;
+        FetchSparse(&doc, &value, 1);
+        return value;
       }
     }
     Track(&doc, 1);
@@ -675,8 +823,61 @@ class PersistedNormReader : public NormReaderBase {
         return;
       }
     }
+    FetchRegion(docs, values, n, bits);
+  }
+
+  IRS_FORCE_INLINE void FetchRegion(const doc_id_t* docs, uint32_t* values,
+                                    size_t n, PostingBits bits = {}) {
+    if constexpr (Sparse) {
+      if (_sparse) {
+        FetchSparse(docs, values, n);
+        return;
+      }
+    }
     Track(docs, n);
     Read(docs, values, n, bits);
+  }
+
+  IRS_FORCE_INLINE void FetchSparse(const doc_id_t* docs, uint32_t* values,
+                                    size_t n) {
+    if (docs[0] >= _window_first && docs[n - 1] < _window_end) [[likely]] {
+      ReadNormWindow(*_region, *_sparse, docs, values, n);
+      return;
+    }
+    SplitSparse(docs, values, n);
+  }
+
+  IRS_NO_INLINE void SplitSparse(const doc_id_t* IRS_RESTRICT docs,
+                                 uint32_t* IRS_RESTRICT values, size_t n) {
+    const auto windows = _region->sparse;
+    for (size_t i = 0; i != n;) {
+      const auto window = FindNormWindow(windows, docs[i]);
+      const auto first =
+        window == windows.end() ? _region->end_doc : window->first_doc;
+      auto j = i;
+      while (j != n && docs[j] < first) {
+        ++j;
+      }
+      std::memset(values + i, 0, (j - i) * sizeof(uint32_t));
+      i = j;
+      if (i == n) {
+        return;
+      }
+      while (j != n && docs[j] < window->end_doc) {
+        ++j;
+      }
+      if (i == j) {
+        continue;
+      }
+      _sparse = &*window;
+      _window_first = window->first_doc;
+      _window_end = window->end_doc;
+      if constexpr (Paged) {
+        HintWindows(*window);
+      }
+      ReadNormWindow(*_region, *window, docs + i, values + i, j - i);
+      i = j;
+    }
   }
 
   void Split(const doc_id_t* IRS_RESTRICT docs, uint32_t* IRS_RESTRICT values,
@@ -689,8 +890,7 @@ class PersistedNormReader : public NormReaderBase {
       while (j != n && docs[j] < _region->end_doc) {
         ++j;
       }
-      Track(docs + i, j - i);
-      Read(docs + i, values + i, j - i);
+      FetchRegion(docs + i, values + i, j - i);
       i = j;
     }
   }
@@ -700,10 +900,13 @@ inline std::unique_ptr<NormReader> MakePersistedNormReader(
   const NormColumnReader& column) {
   SDB_ASSERT(column.RegionCount() > 0);
   const auto make = [&]<bool Paged> -> std::unique_ptr<NormReader> {
-    if (column.RegionCount() == 1) {
-      return std::make_unique<PersistedNormReader<false, Paged>>(column);
+    if (column.Sparse()) {
+      return std::make_unique<PersistedNormReader<true, Paged, true>>(column);
     }
-    return std::make_unique<PersistedNormReader<true, Paged>>(column);
+    if (column.RegionCount() == 1) {
+      return std::make_unique<PersistedNormReader<false, Paged, false>>(column);
+    }
+    return std::make_unique<PersistedNormReader<true, Paged, false>>(column);
   };
   return column.Paged() ? make.template operator()<true>()
                         : make.template operator()<false>();

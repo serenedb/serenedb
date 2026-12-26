@@ -590,7 +590,7 @@ class ScorePruneScoringTestCase : public IndexTestBase {
                                    : irs::Occur::Should;
       root->Add(
         irs::TermClause{
-          .field = field_id,
+          .field = {.id = field_id},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
         },
         occur);
@@ -841,14 +841,14 @@ TEST_P(ScorePruneScoringTestCase, PruningIsTaken) {
     filter.SetMergeType(irs::ScoreMergeType::Sum);
     filter.Add(
       irs::TermClause{
-        .field = ColumnIdFor("content"),
+        .field = {.id = ColumnIdFor("content")},
         .term = irs::bstring{irs::ViewCast<irs::byte_type>(
           std::string_view{"index"})},
       },
       irs::Occur::Should);
     filter.Add(
       irs::TermClause{
-        .field = ColumnIdFor("content"),
+        .field = {.id = ColumnIdFor("content")},
         .term = irs::bstring{irs::ViewCast<irs::byte_type>(
           std::string_view{"search"})},
       },
@@ -884,14 +884,14 @@ TEST_P(ScorePruneScoringTestCase, MaxMergePrunedVsBaseline) {
   filter.SetMergeType(irs::ScoreMergeType::Max);
   filter.Add(
     irs::TermClause{
-      .field = ColumnIdFor("content"),
+      .field = {.id = ColumnIdFor("content")},
       .term =
         irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"index"})},
     },
     irs::Occur::Should);
   filter.Add(
     irs::TermClause{
-      .field = ColumnIdFor("content"),
+      .field = {.id = ColumnIdFor("content")},
       .term =
         irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"search"})},
     },
@@ -1104,7 +1104,7 @@ TEST_P(ScorePruneScoringTestCase, ScoredRunPastAGapMatchesAContiguousRun) {
       for (const auto term : terms) {
         root->Add(
           irs::TermClause{
-            .field = kContentId,
+            .field = {.id = kContentId},
             .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
           },
           irs::Occur::Should);
@@ -1275,7 +1275,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
     for (const std::string_view term : {"database", "physics", "search"}) {
       root->Add(
         irs::TermClause{
-          .field = kTopicId,
+          .field = {.id = kTopicId},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
         },
         irs::Occur::Should);
@@ -1283,7 +1283,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
     for (const std::string_view term : {"quantum", "index"}) {
       root->Add(
         irs::TermClause{
-          .field = kContentId,
+          .field = {.id = kContentId},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
         },
         irs::Occur::Should);

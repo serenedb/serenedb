@@ -371,7 +371,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     writer.prepare(state, 1);
     writer.write(irs::StringLayout::kStrings, term_reader);
     writer.end();
-    dir().Seal("segment_name", idx.Commit({}, {}).meta);
+    dir().Seal("segment_name", idx.Commit({}, {}));
   }
 
   // read field
@@ -739,14 +739,10 @@ irs::SegmentFiles WriteSeg(const IndexDir& dir, uint64_t id,
                            irs::SegmentMeta columns = {}) {
   auto& tracker = dir.Tracker(irs::FileName(id));
   const irs::SegmentReader reader{nullptr, std::move(columns)};
-  irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+  irs::WriteSegment(tracker, {}, [&](duckdb::BinarySerializer& out) {
     irs::WriteSegmentColumns(out, reader);
   });
   return tracker.Written(id);
-}
-
-irs::SegmentMeta ReadSeg(const IndexDir& dir, const irs::SegmentFiles& files) {
-  return irs::ReadSegment(dir.Fs(), dir.Root(), files);
 }
 
 std::string SegBytes(const IndexDir& dir, uint64_t id) {
@@ -766,7 +762,7 @@ std::string Refusal(const IndexDir& dir, std::string_view bytes,
   constexpr uint64_t kId = 1;
   ReplaceSeg(dir, kId, bytes);
   try {
-    ReadSeg(dir, SegFiles(kId, bytes.size()));
+    dir.ReadMeta(SegFiles(kId, bytes.size()));
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, errcode);
     return e.what();
@@ -776,13 +772,16 @@ std::string Refusal(const IndexDir& dir, std::string_view bytes,
 }
 
 std::string Sealed(irs::format_utils::MetaWriter write) {
-  std::string body{
-    irs::format_utils::View(irs::format_utils::Serialized(write))};
-  const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));
-  body.resize(body.size() + sizeof(checksum));
-  absl::little_endian::Store32(body.data() + body.size() - sizeof(checksum),
+  const auto body = irs::format_utils::Serialized(write);
+  const auto bytes = irs::format_utils::View(body);
+  std::string sealed(sizeof(uint64_t), '\0');
+  absl::little_endian::Store64(sealed.data(), bytes.size());
+  sealed += bytes;
+  const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(bytes));
+  sealed.resize(sealed.size() + sizeof(checksum));
+  absl::little_endian::Store32(sealed.data() + sealed.size() - sizeof(checksum),
                                checksum);
-  return body;
+  return sealed;
 }
 
 }  // namespace
@@ -793,15 +792,16 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   ASSERT_EQ(irs::kSegFile, files.kinds);
   ASSERT_EQ(SegBytes(dir(), kId).size(), files.Size(irs::kSegFile));
 
-  const auto meta = ReadSeg(dir(), files);
+  const auto meta = dir().ReadMeta(files);
   EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.row_group_starts);
   EXPECT_TRUE(meta.columns.empty());
-  EXPECT_TRUE(meta.terms.fields.empty());
+  EXPECT_TRUE(meta.terms.fields.ids.empty());
+  EXPECT_FALSE(meta.file);
 
   for (const auto size :
        {files.Size(irs::kSegFile) - 1, files.Size(irs::kSegFile) + 1}) {
     try {
-      ReadSeg(dir(), SegFiles(kId, size));
+      dir().ReadMeta(SegFiles(kId, size));
       ADD_FAILURE() << "read a segment file of another size";
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
@@ -833,7 +833,7 @@ TEST_P(FormatTestCase, segment_files_are_named_by_their_ids) {
 TEST_P(FormatTestCase, segment_file_damaged) {
   const auto files = WriteSeg(dir(), 1, {.row_group_starts = {0}});
   const auto bytes = SegBytes(dir(), 1);
-  ReadSeg(dir(), files);
+  dir().ReadMeta(files);
 
   for (size_t i = 0; i != bytes.size(); ++i) {
     SCOPED_TRACE(absl::StrCat("byte ", i));

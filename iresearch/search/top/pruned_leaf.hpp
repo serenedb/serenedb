@@ -376,8 +376,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
                                len, least, kept_docs, kept_freqs);
     if (kept != 0) {
       _provider.freq.value = kept_freqs;
-      FetchAndScore(*_score.fetcher, _score.score, kept_docs, kept_scores,
-                    kept);
+      _score.Score(kept_docs, kept_scores, static_cast<scores_size_t>(kept));
       _provider.freq.value = _freqs.data;
     }
     return kept;

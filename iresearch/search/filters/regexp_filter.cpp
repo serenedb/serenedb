@@ -33,10 +33,10 @@ QueryBuilder::ptr ByRegexp::PrepareSegment(const SegmentView&,
     ERR_MSG("ByRegexp must be lowered by the optimizer before prepare"));
 }
 
-Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
+Filter::ptr LowerRegexp(const FieldRef& field, DictRef dict,
                         const ByRegexpOptions& options, score_t boost) {
   const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = options.merge};
+    .field = field, .dict = dict, .boost = boost, .merge = options.merge};
   bstring buf;
   return ExecuteRegexp(
     buf, options.pattern, options.syntax,
@@ -48,10 +48,11 @@ Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
     });
 }
 
-Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
-                           RegexpSyntax syntax, score_t boost, bool bytes) {
+Filter::ptr CreateByRegexp(const FieldRef& field, DictRef dict,
+                           bytes_view pattern, RegexpSyntax syntax,
+                           score_t boost, bool bytes) {
   auto filter = std::make_unique<ByRegexp>();
-  *filter->mutable_field_id() = id;
+  *filter->mutable_field() = field;
   *filter->mutable_dict() = dict;
   filter->mutable_options()->pattern = pattern;
   filter->mutable_options()->syntax = syntax;

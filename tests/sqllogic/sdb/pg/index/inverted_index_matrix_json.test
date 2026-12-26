@@ -35,9 +35,9 @@ CREATE INDEX m_j_col_src_st  ON m_j USING inverted(pk, j geo_src_dict) INCLUDE (
 statement ok
 CREATE INDEX m_j_expr_type_ns ON m_j USING inverted(pk, (j->>'type') kw_dict);
 
-# JSON column with a text tokenizer takes the same primitive-only dispatch
-# path as JSON expressions (catalog synthesizes bool/numeric sub-fields and
-# the sink routes through WriteJsonBatch).
+# JSON column with a text tokenizer takes the same leaf dispatch as JSON
+# expressions for a document that is one scalar (catalog synthesizes
+# bool/numeric sub-fields and the sink routes through WriteJsonBatch).
 statement ok
 CREATE TABLE m_j_prim(pk INTEGER PRIMARY KEY, j JSON);
 
@@ -53,16 +53,19 @@ SELECT pk FROM m_j_prim_col_kw WHERE j @@ ts_like('alpha') ORDER BY pk;
 pk
 1
 
-# Storing a JSON object via a text tokenizer is rejected at insert time
-# (no per-leaf path exists for objects/arrays under the text dispatch).
-statement error
+# A JSON object in such a column indexes each of its paths.
+statement ok
 INSERT INTO m_j_prim VALUES (99, '{"obj":1}');
+
+query
+SELECT pk FROM m_j_prim_col_kw WHERE (j->'obj')::DOUBLE = 1 ORDER BY pk;
 ----
-db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
+pk
+99
 
-
-# JSON column under a wildcard dictionary: LIKE patterns match its string
-# leaves, also the ones after numbers, booleans, JSON nulls and SQL NULLs.
+# JSON expression under a wildcard dictionary: LIKE patterns match its string
+# leaves, also the ones after numbers, booleans, JSON nulls and SQL NULLs. The
+# column itself takes no patterns there: it holds every string of a document.
 statement ok
 CREATE TEXT SEARCH DICTIONARY wild_dict AS generate_wildcard_ngrams(keyword(), 3);
 
@@ -70,23 +73,32 @@ statement ok
 CREATE TABLE m_j_wild(pk INTEGER PRIMARY KEY, j JSON);
 
 statement ok
+CREATE INDEX m_j_wild_expr ON m_j_wild USING inverted(pk, (j->'v') wild_dict);
+
+statement ok
 CREATE INDEX m_j_wild_col ON m_j_wild USING inverted(pk, j wild_dict);
 
 statement ok
-INSERT INTO m_j_wild VALUES (1, '"alpha"'), (2, '42'), (3, 'true'), (4, 'null'), (5, NULL), (6, '"alphabet"');
+INSERT INTO m_j_wild VALUES (1, '{"v":"alpha"}'), (2, '{"v":42}'), (3, '{"v":true}'), (4, '{"v":null}'), (5, NULL), (6, '{"v":"alphabet"}');
 
 query
-SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('alpha%') ORDER BY pk;
+SELECT pk FROM m_j_wild_expr WHERE (j->'v') @@ ts_like('alpha%') ORDER BY pk;
 ----
 pk
 1
 6
 
 query
-SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('%bet') ORDER BY pk;
+SELECT pk FROM m_j_wild_expr WHERE (j->'v') @@ ts_like('%bet') ORDER BY pk;
 ----
 pk
 6
+
+statement error
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('alpha%') ORDER BY pk;
+----
+db error: ERROR: ts_like is not supported on a JSON column with a wildcard dictionary
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
 
 
 statement ok
@@ -154,6 +166,7 @@ query
 SELECT pk FROM m_jv_expr_kw WHERE (j->'val')::bool = true;
 ----
 pk
+2
 3
 
 # Expression source: a JSON null leaf is the JSON value null, not SQL NULL

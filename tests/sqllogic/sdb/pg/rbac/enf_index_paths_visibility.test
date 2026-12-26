@@ -1,0 +1,71 @@
+# The keys of a table's JSON documents are its data: sdb_index_paths() shows
+# them only to a role that may read the column they come from.
+
+statement ok
+DROP ROLE IF EXISTS eipv_reader;
+
+statement ok
+CREATE ROLE eipv_reader LOGIN PASSWORD 'eipv_pw';
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY eipv_kw AS keyword();
+
+statement ok
+CREATE TABLE eipv (id INTEGER PRIMARY KEY, open JSON, closed JSON);
+
+statement ok
+CREATE INDEX eipv_idx ON eipv USING inverted (id, open eipv_kw, closed eipv_kw);
+
+statement ok
+INSERT INTO eipv VALUES (1, '{"hello": "x"}', '{"patient_4711": "x"}');
+
+query
+SELECT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'eipv_idx'
+ORDER BY column_name;
+----
+column_name	path
+closed	$.patient_4711
+open	$.hello
+
+connection c_eipv user=eipv_reader password=eipv_pw
+query
+SELECT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'eipv_idx'
+ORDER BY column_name;
+----
+column_name	path
+
+statement ok
+GRANT SELECT (id, open) ON eipv TO eipv_reader;
+
+connection c_eipv user=eipv_reader password=eipv_pw
+query
+SELECT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'eipv_idx'
+ORDER BY column_name;
+----
+column_name	path
+open	$.hello
+
+statement ok
+GRANT SELECT ON eipv TO eipv_reader;
+
+connection c_eipv user=eipv_reader password=eipv_pw
+query
+SELECT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'eipv_idx'
+ORDER BY column_name;
+----
+column_name	path
+closed	$.patient_4711
+open	$.hello
+
+statement ok
+DROP TABLE eipv;
+
+statement ok
+DROP OWNED BY eipv_reader;
+
+statement ok
+DROP ROLE eipv_reader;

@@ -132,7 +132,7 @@ TEST(by_edit_distance_test, ctor) {
   irs::ByEditDistance q;
   ASSERT_EQ(irs::Type<irs::ByEditDistance>::id(), q.type());
   ASSERT_EQ(irs::ByEditDistanceOptions{}, q.options());
-  ASSERT_FALSE(irs::field_limits::valid(q.field_id()));
+  ASSERT_FALSE(irs::field_limits::valid(q.field().id));
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 
@@ -206,7 +206,7 @@ TEST(by_edit_distance_test, starts_with_lowering) {
   auto opts = MakeFilter("field", "ar", 0, 0, true, "b").options();
   {
     const auto lowered =
-      irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+      irs::LowerLevenshtein({.id = kFieldId}, {}, opts, irs::kNoBoost);
     ASSERT_NE(nullptr, lowered);
     ASSERT_EQ(irs::Type<irs::ByTerm>::id(), lowered->type());
     ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
@@ -215,7 +215,7 @@ TEST(by_edit_distance_test, starts_with_lowering) {
   opts.starts_with = true;
   {
     const auto lowered =
-      irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+      irs::LowerLevenshtein({.id = kFieldId}, {}, opts, irs::kNoBoost);
     ASSERT_NE(nullptr, lowered);
     ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), lowered->type());
     ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
@@ -228,7 +228,8 @@ TEST(by_edit_distance_test, starts_with_lowering) {
     ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), lowered->type());
   }
   opts.max_distance = 1;
-  const auto lowered = irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+  const auto lowered =
+    irs::LowerLevenshtein({.id = kFieldId}, {}, opts, irs::kNoBoost);
   ASSERT_NE(nullptr, lowered);
   ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), lowered->type());
   const auto& automaton =

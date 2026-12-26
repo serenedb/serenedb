@@ -27,6 +27,7 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
+#include "iresearch/search/detail/term_budget.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
@@ -78,8 +79,9 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                        options());
+  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
+    return PrepareSegment(segment, sub_ctx, reader, options());
+  });
 }
 
 QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
@@ -123,6 +125,21 @@ TermPredicate::ptr ByRange::CompileTermPredicate() const {
 
 TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
   return std::make_unique<ByRangeIterator>(reader, options().range);
+}
+
+uint64_t ByRange::TermsToRead(const TermReader& reader) const {
+  const auto& range = options().range;
+  return reader.CountTerms(RangeLower(range.min, range.min_type),
+                           RangeUpper(range.max, range.max_type));
+}
+
+void ByRange::AccountTerms(const SegmentView& segment,
+                           TermBudget& budget) const {
+  if (const auto* reader = Reader(segment)) {
+    const auto& range = options().range;
+    budget.Read(*reader, RangeLower(range.min, range.min_type),
+                RangeUpper(range.max, range.max_type), nullptr);
+  }
 }
 
 }  // namespace irs

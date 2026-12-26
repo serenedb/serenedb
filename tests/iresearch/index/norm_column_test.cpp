@@ -21,8 +21,13 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstring>
+#include <functional>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -33,7 +38,12 @@
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/flush_order.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <random>
+#include <span>
+#include <string_view>
+#include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/merge/support/live_bytes.hpp"
@@ -53,19 +63,44 @@ void AssertNormReads(const irs::NormColumnReader& col,
                      const std::vector<uint32_t>& expected) {
   ASSERT_EQ(col.RowCount(), expected.size());
   uint64_t sum = 0;
+  uint64_t non_zero = 0;
   for (const auto value : expected) {
     sum += value;
+    non_zero += value != 0;
   }
   EXPECT_EQ(col.Sum(), sum);
+  EXPECT_EQ(col.NonZeroCount(), non_zero);
 
   std::vector<uint32_t> decoded;
+  std::vector<irs::NormEntry> entries;
+  const auto assert_range = [&](irs::doc_id_t first, size_t n) {
+    decoded.assign(n, 1);
+    col.Decode(first, n, decoded.data());
+    for (size_t i = 0; i < n; ++i) {
+      ASSERT_EQ(decoded[i], expected[first + i])
+        << "first=" << first << " i=" << i;
+    }
+    entries.clear();
+    col.Collect(first, n, entries);
+    size_t at = 0;
+    for (size_t i = 0; i < n; ++i) {
+      if (expected[first + i] != 0) {
+        ASSERT_LT(at, entries.size());
+        ASSERT_EQ(entries[at].row, first + i);
+        ASSERT_EQ(entries[at].value, expected[first + i]);
+        ++at;
+      }
+    }
+    ASSERT_EQ(at, entries.size()) << "first=" << first << " n=" << n;
+  };
   for (size_t r = 0; r < col.RegionCount(); ++r) {
     const auto& region = col.Region(r);
-    const auto first = region.first_doc;
-    decoded.assign(region.end_doc - region.first_doc, 0);
-    col.Decode(region.first_doc, decoded.size(), decoded.data());
-    for (size_t i = 0; i < decoded.size(); ++i) {
-      ASSERT_EQ(decoded[i], expected[first + i]) << "r=" << r << " i=" << i;
+    const size_t rows = region.end_doc - region.first_doc;
+    assert_range(region.first_doc, rows);
+    for (size_t at = 0; at < rows; at += 1 + rows / 5) {
+      for (const size_t n : {size_t{1}, size_t{61}, size_t{5000}}) {
+        assert_range(region.first_doc + at, std::min(n, rows - at));
+      }
     }
   }
 
@@ -74,6 +109,9 @@ void AssertNormReads(const irs::NormColumnReader& col,
   ASSERT_NE(nullptr, reader);
   for (uint64_t i = 0; i < expected.size(); ++i) {
     ASSERT_EQ(reader->Get(doc(i)), expected[i]) << "i=" << i;
+  }
+  for (uint64_t i = expected.size(); i > 7; i -= 7) {
+    ASSERT_EQ(reader->Get(doc(i - 1)), expected[i - 1]) << "i=" << i;
   }
 
   std::array<irs::doc_id_t, irs::kPostingBlock> block_docs;
@@ -164,18 +202,130 @@ void AssertNormReads(const irs::NormColumnReader& col,
     }
   }
 
-  std::vector<irs::doc_id_t> sparse_docs;
-  for (uint64_t i = 0; i < expected.size(); ++i) {
-    if (expected[i] > 255 || i % 97 == 0) {
-      sparse_docs.push_back(doc(i));
+  const auto assert_picked = [&](auto&& picked) {
+    std::vector<irs::doc_id_t> docs;
+    for (uint64_t i = 0; i < expected.size(); ++i) {
+      if (picked(i)) {
+        docs.push_back(doc(i));
+      }
     }
+    std::vector<uint32_t> values(docs.size(), 1);
+    reader->Get(docs, values);
+    for (size_t i = 0; i < docs.size(); ++i) {
+      ASSERT_EQ(values[i], expected[docs[i]]) << "doc=" << docs[i];
+    }
+    for (size_t first = 0; first + block_docs.size() <= docs.size();
+         first += block_docs.size()) {
+      std::copy_n(docs.begin() + first, block_docs.size(), block_docs.begin());
+      reader->GetPostingBlock(block_docs, block_values,
+                              irs::doc_limits::kInvalid, {});
+      for (size_t i = 0; i < block_docs.size(); ++i) {
+        ASSERT_EQ(block_values[i], expected[block_docs[i]])
+          << "doc=" << block_docs[i];
+      }
+    }
+  };
+  assert_picked([&](uint64_t i) { return expected[i] > 255 || i % 97 == 0; });
+  assert_picked([&](uint64_t i) { return expected[i] != 0; });
+  assert_picked([&](uint64_t i) { return expected[i] != 0 && i % 3 != 0; });
+  assert_picked([&](uint64_t i) { return i % 40000 == 39999; });
+  assert_picked(
+    [&](uint64_t i) { return i % (2 * irs::kNormWindowDocs) == 10; });
+  for (const size_t every : {2, 4, 12}) {
+    assert_picked([&, present = size_t{0}](uint64_t i) mutable {
+      return expected[i] != 0 && present++ % every == 0;
+    });
   }
-  std::vector<uint32_t> sparse_values(sparse_docs.size());
-  reader->Get(sparse_docs, sparse_values);
-  for (size_t i = 0; i < sparse_docs.size(); ++i) {
-    ASSERT_EQ(sparse_values[i], expected[sparse_docs[i]])
-      << "doc=" << sparse_docs[i];
+  assert_picked([&, present = size_t{0}](uint64_t i) mutable {
+    if (expected[i] != 0) {
+      ++present;
+      return true;
+    }
+    return i != 0 && expected[i - 1] != 0 && present % 9 == 0;
+  });
+}
+
+struct NormShape {
+  std::string_view name;
+  uint32_t bits;
+  size_t regions;
+  size_t windows;
+  uint64_t bytes;
+  size_t grouped_regions;
+  std::function<uint32_t(uint64_t)> value;
+};
+
+constexpr uint64_t kShapeRows = 300'000;
+constexpr uint32_t kShapeRowGroup = 8192;
+constexpr size_t kShapeGroups = (kShapeRows - 1) / kShapeRowGroup + 1;
+
+const std::vector<NormShape>& NormShapes() {
+  static const std::vector<NormShape> kShapes{
+    {"one row in 20", 8, 1, 0, kShapeRows, kShapeGroups,
+     [](uint64_t i) { return i % 20 == 7 ? 1 + i % 50 : 0; }},
+    {"one row in 70", 8, 1, 5, 15'300, 2,
+     [](uint64_t i) { return i % 70 == 7 ? 1 + i % 50 : 0; }},
+    {"one row in 100", 8, 1, 5, 11'500, 1,
+     [](uint64_t i) { return i % 100 == 99 ? 1 + i % 70 : 0; }},
+    {"uneven gaps", 8, 1, 5, 11'300, 1,
+     [](uint64_t i) { return i * 2654435761 % 4096 < 40 ? 1 + i % 11 : 0; }},
+    {"one value for one row in 30", 8, 1, 0, kShapeRows, kShapeGroups,
+     [](uint64_t i) { return i % 30 == 0 ? 2 : 0; }},
+    {"one value for one row in 300", 0, 1, 5, 2'700, 1,
+     [](uint64_t i) { return i % 300 == 0 ? 2 : 0; }},
+    {"two bytes, one row in 40", 16, 1, 0, 2 * kShapeRows, kShapeGroups,
+     [](uint64_t i) { return i % 40 == 3 ? 300 + i % 1000 : 0; }},
+    {"two bytes, one row in 90", 16, 1, 5, 15'800, 1,
+     [](uint64_t i) { return i % 90 == 3 ? 300 + i % 1000 : 0; }},
+    {"two bytes, one row in 400", 16, 1, 5, 3'700, 1,
+     [](uint64_t i) { return i % 400 == 3 ? 300 + i % 1000 : 0; }},
+    {"four bytes, one row in 25", 32, 1, 0, 4 * kShapeRows, kShapeGroups,
+     [](uint64_t i) { return i % 25 == 24 ? 70'000 + i : 0; }},
+    {"four bytes, one row in 250", 32, 1, 5, 8'500, 1,
+     [](uint64_t i) { return i % 250 == 249 ? 70'000 + i : 0; }},
+    {"rare large values", 8, 1, 5, 11'500, 6,
+     [](uint64_t i) {
+       return i % 100 != 1 ? 0 : i % 30'000 == 1 ? 1000 + i : 1 + i % 60;
+     }},
+    {"crowded large values", 8, 1, 5, 15'400, 3,
+     [](uint64_t i) {
+       return i % 70 != 1 ? 0 : i > 150'000 && i < 151'100 ? 500 + i : 5;
+     }},
+    {"a run of rows", 8, 1, 1, 3'300, 1,
+     [](uint64_t i) { return i >= 70'000 && i < 70'900 ? 1 + i % 9 : 0; }},
+    {"a run over a window's end", 8, 3, 1, 69'900, 3,
+     [](uint64_t i) { return i >= 130'000 && i < 133'000 ? 1 + i % 9 : 0; }},
+    {"a run at the start", 8, 2, 0, irs::kNormWindowDocs, 2,
+     [](uint64_t i) { return i < 4000 ? 1 + i % 9 : 0; }},
+    {"windows of every kind", 8, 4, 1, 169'400, 11,
+     [](uint64_t i) {
+       constexpr uint64_t kEvery[] = {40, kShapeRows, 700, 50, 45};
+       const auto window = i >> irs::kNormWindowShift;
+       return window != 1 && i % kEvery[window] == 5 ? 1 + i % 40 : 0;
+     }},
+    {"the first row", 0, 1, 1, 36, 1,
+     [](uint64_t i) { return i == 0 ? 9 : 0; }},
+    {"the last row", 0, 1, 1, 36, 1,
+     [](uint64_t i) { return i == kShapeRows - 1 ? 9 : 0; }},
+  };
+  return kShapes;
+}
+
+std::vector<uint32_t> ValuesOf(const NormShape& shape, uint64_t rows) {
+  std::vector<uint32_t> values(rows);
+  for (uint64_t i = 0; i != rows; ++i) {
+    values[i] = shape.value(i);
   }
+  return values;
+}
+
+uint64_t StoredBytes(const irs::NormColumnMeta& meta) {
+  uint64_t bytes = 0;
+  for (const auto& region : meta.regions) {
+    bytes += irs::NormDataSize(region);
+    bytes += region.exceptions == 0 ? 0 : irs::NormTableSize(region);
+  }
+  return bytes;
 }
 
 }  // namespace
@@ -235,7 +385,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
       w.Commit(/*target_row=*/1);
       irs::IndexWriter idx{dir.Tracker("flush_empty_typed")};
       dir.Seal("flush_empty_typed", *w.TakeReader(),
-               idx.Commit({}, norms.Commit(1)).meta);
+               idx.Commit({}, norms.Commit(1)));
       index = dir.OpenIndex("flush_empty_typed");
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, "flush_empty_typed");
@@ -551,6 +701,273 @@ TEST_F(NormColumnTest, AnInOrderSortedFlushPadsOneRowGroupAtATime) {
 #endif
 }
 
+TEST_F(NormColumnTest, RareValuesTakeSpaceOnlyWhereTheyAre) {
+  for (const auto& shape : NormShapes()) {
+    SCOPED_TRACE(shape.name);
+    const auto expected = ValuesOf(shape, kShapeRows);
+    for (const bool gaps : {false, true}) {
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      irs::SegmentNormsWriter w{dir.Tracker("sparse")};
+      auto& nw = w.Open(9, gaps ? kShapeRows : DEFAULT_ROW_GROUP_SIZE);
+      for (uint64_t i = 0; i != kShapeRows; ++i) {
+        if (!gaps || expected[i] != 0 || i % 1000 == 999) {
+          nw.Append(i, expected[i]);
+        }
+      }
+      auto written = w.Commit(kShapeRows);
+      ASSERT_EQ(written.specs.size(), 1u);
+      const auto& meta = written.specs[0].meta;
+      if (gaps) {
+        EXPECT_EQ(meta.regions.size(), shape.regions);
+        size_t windows = 0;
+        for (const auto& region : meta.regions) {
+          EXPECT_TRUE(region.bits == shape.bits || region.stats.max == 0);
+          windows += region.windows;
+        }
+        EXPECT_EQ(windows, shape.windows);
+        EXPECT_LE(StoredBytes(meta), shape.bytes);
+      }
+      const auto index = dir.CommitNorms("sparse", std::move(written));
+      const auto* col = index->Norms().Column(9);
+      ASSERT_NE(col, nullptr);
+      if (gaps) {
+        EXPECT_EQ(col->Sparse(), shape.windows != 0);
+      }
+      ASSERT_NO_FATAL_FAILURE(AssertNormReads(*col, expected));
+    }
+  }
+}
+
+TEST_F(NormColumnTest, CorruptWindowsOfTheMetadataThrow) {
+  constexpr uint64_t kRowCount = 150'000;
+  const auto regions = [&](auto&& change) {
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    irs::SegmentNormsWriter w{dir.Tracker("windows")};
+    auto& nw = w.Open(9, kRowCount);
+    for (uint64_t row = 0; row < kRowCount; row += 100) {
+      nw.Append(row, 1 + row % 7);
+    }
+    auto written = w.Commit(kRowCount);
+    change(written.specs[0].meta.regions[0]);
+    const auto index = dir.CommitNorms("windows", std::move(written));
+    return index->Norms().Column(9)->RegionCount();
+  };
+  EXPECT_EQ(1, regions([](auto& region) { EXPECT_EQ(3, region.windows); }));
+  EXPECT_ANY_THROW(regions([](auto& region) { ++region.windows; }));
+}
+
+TEST_F(NormColumnTest, SmallRowGroupsShareASparseRegion) {
+  for (const auto& shape : NormShapes()) {
+    SCOPED_TRACE(shape.name);
+    const auto expected = ValuesOf(shape, kShapeRows);
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    irs::SegmentNormsWriter w{dir.Tracker("groups")};
+    auto& nw = w.Open(9, kShapeRowGroup);
+    for (uint64_t i = 0; i != kShapeRows; ++i) {
+      if (expected[i] != 0) {
+        nw.Append(i, expected[i]);
+      }
+    }
+    const auto index = dir.CommitNorms("groups", w.Commit(kShapeRows));
+    const auto* col = index->Norms().Column(9);
+    ASSERT_NE(col, nullptr);
+    EXPECT_EQ(col->RegionCount(), shape.grouped_regions);
+    ASSERT_NO_FATAL_FAILURE(AssertNormReads(*col, expected));
+  }
+}
+
+TEST_F(NormColumnTest, DenseAndRareStretchesGetRegionsOfTheirOwn) {
+  constexpr uint32_t kRowGroupSize = 8192;
+  constexpr uint64_t kRowCount = 12 * kRowGroupSize + 100;
+  const auto value = [](uint64_t i) -> uint32_t {
+    switch (i / kRowGroupSize) {
+      case 0:
+      case 1:
+        return 1 + i % 30;
+      case 5:
+        return i % 3 == 0 ? 1 + i % 20 : 0;
+      case 9:
+        return 6;
+      case 11:
+        return 1 + i % 5;
+      default:
+        return i % 200 == 0 ? 1 + i % 7 : 0;
+    }
+  };
+  std::vector<uint32_t> expected(kRowCount);
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter w{dir.Tracker("mixed")};
+  auto& nw = w.Open(9, kRowGroupSize);
+  for (uint64_t i = 0; i != kRowCount; ++i) {
+    expected[i] = value(i);
+    if (expected[i] != 0) {
+      nw.Append(i, expected[i]);
+    }
+  }
+  const auto index = dir.CommitNorms("mixed", w.Commit(kRowCount));
+  const auto* col = index->Norms().Column(9);
+  ASSERT_NE(col, nullptr);
+  const struct {
+    uint32_t bits;
+    bool sparse;
+  } regions[] = {{8, false}, {8, false}, {8, true},  {8, false}, {8, true},
+                 {0, false}, {8, true},  {8, false}, {8, false}};
+  ASSERT_EQ(col->RegionCount(), std::size(regions));
+  for (size_t r = 0; r != std::size(regions); ++r) {
+    EXPECT_EQ(col->Region(r).bits, regions[r].bits) << "r=" << r;
+    EXPECT_EQ(!col->Region(r).sparse.empty(), regions[r].sparse) << "r=" << r;
+  }
+  AssertNormReads(*col, expected);
+}
+
+TEST_F(NormColumnTest, ASortedFlushMovesRareValuesToTheirRows) {
+  constexpr uint32_t kRowGroupSize = 8192;
+  constexpr uint64_t kRowCount = 70'001;
+  std::vector<uint32_t> new2old(kRowCount);
+  absl::c_iota(new2old, 0);
+  std::shuffle(new2old.begin(), new2old.end(), std::mt19937{3});
+  const auto order = irs::MakeDocOrder(std::move(new2old));
+  for (const uint64_t every : {5, 40, 100, 1000}) {
+    for (const bool sorted : {false, true}) {
+      SCOPED_TRACE(absl::StrCat("every ", every, " sorted ", sorted));
+      std::vector<uint32_t> expected(kRowCount);
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      irs::SegmentNormsWriter w{dir.Tracker("sorted")};
+      w.SetDeferred(true);
+      auto& nw = w.Open(9, kRowGroupSize);
+      for (uint64_t i = 0; i < kRowCount; i += every) {
+        const auto value = static_cast<uint32_t>(1 + i % 90);
+        nw.Append(i, value);
+        expected[sorted ? order.NewDoc(i) : i] = value;
+      }
+      w.Reorder(kRowCount, sorted ? order : irs::DocOrder{});
+      const auto index = dir.CommitNorms("sorted", w.Commit(kRowCount));
+      const auto* col = index->Norms().Column(9);
+      ASSERT_NE(col, nullptr);
+      EXPECT_EQ(col->Sparse(), every > 40);
+      ASSERT_NO_FATAL_FAILURE(AssertNormReads(*col, expected));
+    }
+  }
+}
+
+TEST_F(NormColumnTest, StreamedRareValues) {
+  constexpr uint64_t kRowCount = 100'000;
+  const auto stats = [](uint64_t rows, uint64_t values, uint32_t max) {
+    irs::NormStats planned;
+    planned.AddRepeated(rows - values, 0);
+    planned.AddRepeated(values - 1, 1);
+    planned.AddRepeated(1, max);
+    return planned;
+  };
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter w{dir.Tracker("streamed")};
+  auto& nw = w.Stream(9);
+  std::vector<uint32_t> expected;
+  const auto rows_of = [&](uint64_t rows, auto&& value) {
+    const auto first = expected.size();
+    std::vector<irs::NormEntry> entries;
+    for (uint64_t i = 0; i != rows; ++i) {
+      const uint32_t v = value(i);
+      expected.push_back(v);
+      if (v != 0) {
+        entries.emplace_back(static_cast<uint32_t>(first + i), v);
+      }
+    }
+    return entries;
+  };
+
+  nw.OpenRegion(stats(kRowCount, 1000, 200));
+  ASSERT_TRUE(nw.Sparse());
+  nw.Write(rows_of(70'000, [](uint64_t i) { return i % 90 == 0 ? 200 : 0; }),
+           70'000);
+  const auto from = expected.size();
+  rows_of(10'000, [](uint64_t i) { return i % 100 == 1 ? 3 : 0; });
+  nw.Write(std::span<const uint32_t>{expected}.subspan(from));
+  nw.WriteRepeated(5000, 0);
+  expected.resize(expected.size() + 5000, 0);
+  nw.WriteRepeated(50, 4);
+  expected.resize(expected.size() + 50, 4);
+  nw.CloseRegion();
+
+  nw.OpenRegion(stats(kRowCount, 1000, 1));
+  ASSERT_TRUE(nw.Sparse());
+  nw.Write(std::span<const irs::NormEntry>{}, 9000);
+  expected.resize(expected.size() + 9000, 0);
+  nw.CloseRegion();
+
+  nw.OpenRegion(stats(kRowCount, 50'000, 200));
+  ASSERT_FALSE(nw.Sparse());
+  nw.Write(rows_of(9000, [](uint64_t i) { return i % 2 == 0 ? 6 : 0; }), 9000);
+  nw.WriteRepeated(300, 9);
+  expected.resize(expected.size() + 300, 9);
+  nw.CloseRegion();
+
+  nw.OpenRegion(stats(20 * kRowCount, 25'000, 200));
+  ASSERT_TRUE(nw.Sparse());
+  nw.WriteRepeated(irs::kNormWindowDocs + 100, 0);
+  expected.resize(expected.size() + irs::kNormWindowDocs + 100, 0);
+  nw.Write(rows_of(60'000, [](uint64_t i) { return i % 3 == 0 ? 7 : 0; }),
+           60'000);
+  nw.Write(rows_of(20'000, [](uint64_t i) { return i % 500 == 9 ? 8 : 0; }),
+           20'000);
+  nw.CloseRegion();
+  nw.Finalize();
+
+  const auto index = dir.CommitNorms("streamed", w.Commit(expected.size()));
+  const auto* col = index->Norms().Column(9);
+  ASSERT_NE(col, nullptr);
+  const struct {
+    uint32_t bits;
+    size_t windows;
+  } regions[] = {{8, 2}, {0, 0}, {8, 0}, {0, 0}, {8, 0}, {8, 1}};
+  ASSERT_EQ(col->RegionCount(), std::size(regions));
+  for (size_t r = 0; r != std::size(regions); ++r) {
+    EXPECT_EQ(col->Region(r).bits, regions[r].bits) << "r=" << r;
+    EXPECT_EQ(col->Region(r).value, 0u) << "r=" << r;
+    EXPECT_EQ(col->Region(r).sparse.size(), regions[r].windows) << "r=" << r;
+  }
+  AssertNormReads(*col, expected);
+}
+
+TEST_F(NormColumnTest, ColumnsWithoutValuesWriteNoFile) {
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter w{dir.Tracker("empty")};
+  auto& nw = w.Stream(9);
+  for (const uint32_t max : {1U, 100U}) {
+    for (const uint64_t rows : {20U, 2000U}) {
+      irs::NormStats planned;
+      planned.AddRepeated(rows, 0);
+      planned.AddRepeated(1, 1);
+      planned.AddRepeated(1, max);
+      nw.OpenRegion(planned);
+      nw.CloseRegion();
+      nw.OpenRegion(planned);
+      nw.Write(std::span<const irs::NormEntry>{}, nw.Sparse() ? 10 : 0);
+      nw.CloseRegion();
+    }
+  }
+  nw.Finalize();
+  const auto rows = nw.RowCount();
+  ASSERT_NE(rows, 0u);
+  const auto index = dir.CommitNorms("empty", w.Commit(rows));
+  EXPECT_FALSE(HasNormFile(dir, "empty"));
+  AssertNormReads(*index->Norms().Column(9), std::vector<uint32_t>(rows, 0));
+}
+
+TEST_F(NormColumnTest, StagingRareValuesTakesNoSpaceForOtherRows) {
+  constexpr uint64_t kRowCount = 1'000'000;
+  for (const bool deferred : {false, true}) {
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    irs::SegmentNormsWriter w{dir.Tracker("staged_rare")};
+    w.SetDeferred(deferred);
+    auto& nw = w.Open(9, DEFAULT_ROW_GROUP_SIZE);
+    for (uint64_t row = 9999; row < kRowCount; row += 10'000) {
+      nw.Append(row, 1 + row % 5);
+      ASSERT_LE(nw.StagedBytes(), 4096u);
+    }
+  }
+}
+
 TEST_F(NormColumnTest, StagedNormsCountEverythingTheirValuesHold) {
 #ifndef SERENEDB_HAVE_JEMALLOC
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
@@ -601,4 +1018,126 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   std::array<irs::doc_id_t, 2> docs{1, kWideEvery};
   std::array<uint32_t, 2> values{};
   EXPECT_ANY_THROW(reader->Get(docs, values));
+
+  absl::little_endian::Store32(bytes.data() + region.table_offset,
+                               region.exceptions + 1);
+  const auto changed = tests::OpenBytes(bytes);
+  EXPECT_ANY_THROW((irs::NormColumnReader{1, meta, changed.get()}));
+
+  ASSERT_LT(1, irs::NormBuckets(region));
+  absl::little_endian::Store32(bytes.data() + region.table_offset,
+                               region.exceptions);
+  absl::little_endian::Store32(bytes.data() + region.table_offset + 4, 0);
+  const auto unordered = tests::OpenBytes(bytes);
+  EXPECT_ANY_THROW((irs::NormColumnReader{1, meta, unordered.get()}));
+}
+
+TEST(NormColumnReaderTest, CorruptOverflowThrows) {
+  constexpr uint32_t kRows = 200'000;
+  duckdb::MemoryStream written;
+  irs::NormColumnMeta meta;
+  {
+    irs::NormColumnWriter writer{
+      1, kRows, [&]() -> duckdb::WriteStream& { return written; }};
+    for (uint32_t i = 0; i != kRows; ++i) {
+      writer.Append(i, i >= 5000 && i < 5600 ? 70000 + i : 1 + i % 3);
+    }
+    writer.Finalize();
+    meta = writer.Meta();
+  }
+  ASSERT_EQ(meta.regions.size(), 1u);
+  const auto& region = meta.regions[0];
+  ASSERT_GT(region.overflow, 1u);
+
+  auto bytes = tests::Bytes(written);
+  const auto rows = region.table_offset + irs::NormBuckets(region) * 4;
+  for (const uint32_t row : {uint32_t{0}, kRows}) {
+    absl::little_endian::Store32(bytes.data() + rows + 4, row);
+    const auto file = tests::OpenBytes(bytes);
+    EXPECT_ANY_THROW((irs::NormColumnReader{1, meta, file.get()})) << row;
+  }
+
+  bytes = tests::Bytes(written);
+  auto* const last = bytes.data() + rows + (region.overflow - 1) * 4;
+  const auto row = absl::little_endian::Load32(last);
+  absl::little_endian::Store32(last, row + 1);
+  const auto file = tests::OpenBytes(bytes);
+  const irs::NormColumnReader column{1, meta, file.get()};
+  const auto reader = irs::MakePersistedNormReader(column);
+  EXPECT_EQ(70000 + row - 1, reader->Get(row - 1));
+  EXPECT_ANY_THROW(reader->Get(row));
+}
+
+TEST(NormColumnReaderTest, CorruptWindowsThrow) {
+  constexpr uint32_t kRows = 150'000;
+  const auto value = [](uint32_t i) -> uint32_t {
+    return i % (i < irs::kNormWindowDocs ? 100 : 900) == 0 ? 1 + i % 7 : 0;
+  };
+  duckdb::MemoryStream written;
+  irs::NormColumnMeta meta;
+  {
+    irs::NormColumnWriter writer{
+      1, kRows, [&]() -> duckdb::WriteStream& { return written; }};
+    for (uint32_t i = 0; i != kRows; ++i) {
+      if (value(i) != 0) {
+        writer.Append(i, value(i));
+      }
+    }
+    writer.PadTo(kRows);
+    writer.Finalize();
+    meta = writer.Meta();
+  }
+  ASSERT_EQ(meta.regions.size(), 1u);
+  const auto& region = meta.regions[0];
+  ASSERT_EQ(region.windows, 3u);
+  const auto bytes = tests::Bytes(written);
+  const auto open = [&](const irs::NormColumnMeta& meta, auto&& change) {
+    auto changed = bytes;
+    change(changed);
+    const auto file = tests::OpenBytes(changed);
+    const irs::NormColumnReader column{1, meta, file.get()};
+    std::vector<uint32_t> values(kRows);
+    column.Decode(0, kRows, values.data());
+    const auto reader = irs::MakePersistedNormReader(column);
+    for (irs::doc_id_t doc = 0; doc != kRows; ++doc) {
+      reader->Get(doc);
+    }
+  };
+  EXPECT_NO_THROW(open(meta, [](auto&) {}));
+
+  const auto store = [](auto& to, uint64_t at, uint16_t v) {
+    absl::little_endian::Store16(to.data() + at, v);
+  };
+  const auto window = [&](uint32_t k) {
+    return region.window_offset + k * irs::kNormWindowBytes;
+  };
+  const struct {
+    uint32_t window;
+    uint32_t field;
+    uint16_t value;
+  } changes[] = {{0, 0, 1},      {1, 0, 0},  {2, 0, 3},  {0, 2, 0},
+                 {2, 2, 0xffff}, {1, 4, 17}, {1, 4, 16}, {2, 4, 0}};
+  for (const auto& c : changes) {
+    EXPECT_ANY_THROW(open(
+      meta, [&](auto& b) { store(b, window(c.window) + c.field, c.value); }))
+      << c.window << " " << c.field << " " << c.value;
+  }
+  auto fewer = meta;
+  fewer.regions[0].windows = 2;
+  EXPECT_ANY_THROW(open(fewer, [](auto&) {}));
+  auto more = meta;
+  ++more.regions[0].stats.non_zero;
+  EXPECT_ANY_THROW(open(more, [](auto&) {}));
+
+  const auto starts = region.file_offset;
+  const auto rows =
+    starts +
+    sizeof(uint16_t) * irs::NormWindowBuckets(
+                         irs::kNormWindowDocs,
+                         absl::little_endian::Load16(bytes.data() + window(0) +
+                                                     2 * sizeof(uint16_t)));
+  EXPECT_ANY_THROW(open(meta, [&](auto& b) { store(b, rows + 2, 0); }));
+  EXPECT_NO_THROW(open(meta, [&](auto& b) {
+    std::memset(b.data() + starts, 0xff, rows - starts);
+  }));
 }

@@ -2467,6 +2467,50 @@ TEST_F(RegexpUtilsTest, required_infix) {
   EXPECT_EQ("ab", std::string{irs::ViewCast<char>(wildcard.RequiredInfix())});
 }
 
+TEST_F(RegexpUtilsTest, required_infix_matches_like_the_automaton) {
+  std::mt19937 rng{4038};
+  std::vector<std::string> keys{""};
+  for (size_t i = 0; i != 4000; ++i) {
+    std::string key(1 + rng() % 40, 'a');
+    for (auto& c : key) {
+      c = "abc"[rng() % 3];
+    }
+    keys.emplace_back(std::move(key));
+  }
+  const auto check = [&](const irs::RegexpAcceptor& a, bool by_literal) {
+    ASSERT_TRUE(a.ok());
+    ASSERT_FALSE(a.RequiredInfix().empty());
+    ASSERT_EQ(by_literal, a.MatchesByLiteral());
+    size_t matched = 0;
+    for (const auto& key : keys) {
+      auto state = a.Start();
+      for (const auto c : key) {
+        state = a.Step(state, static_cast<irs::byte_type>(c));
+      }
+      ASSERT_FALSE(irs::RegexpAcceptor::Unknown(state));
+      irs::byte_type payload{};
+      const bool expected =
+        irs::RegexpAcceptor::Alive(state) && a.Accept(state, payload);
+      matched += expected;
+      EXPECT_EQ(expected, Accepts(a, key)) << key;
+    }
+    EXPECT_NE(0, matched);
+    EXPECT_NE(keys.size(), matched);
+  };
+  for (const auto* pattern : {"%b%", "%abca%", "%abcabcab%"}) {
+    SCOPED_TRACE(pattern);
+    check({irs::RegexpAcceptor::WildcardTag{}, ToBytesView(pattern)}, true);
+  }
+  for (const auto* pattern : {"%ab_c%", "a%bca%", "%abc%cb%", "%ab%c_"}) {
+    SCOPED_TRACE(pattern);
+    check({irs::RegexpAcceptor::WildcardTag{}, ToBytesView(pattern)}, false);
+  }
+  for (const auto* pattern : {".*abca.*", "a.*bc[ab]+.*", ".+cab(a|b).*"}) {
+    SCOPED_TRACE(pattern);
+    check(FromPerl(pattern), false);
+  }
+}
+
 TEST_F(RegexpUtilsTest, required_suffix) {
   const auto suffix = [](const irs::RegexpAcceptor& a) {
     std::vector<std::string> suffixes;

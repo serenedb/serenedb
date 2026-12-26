@@ -1,0 +1,180 @@
+# 100 keys: the index reads what it keeps about a key when a query first uses
+# it, a few keys at a time, and a statement that rewrites only other columns
+# keeps the index files.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpm_words AS split_text(case := 'lower')
+  WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE jpm (id INTEGER PRIMARY KEY, n INTEGER, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpm_idx ON jpm USING inverted (id, doc jpm_words);
+
+# Every document has 5 of the keys, every key is in 15 documents.
+statement ok
+INSERT INTO jpm
+SELECT i, i,
+       ('{' || string_agg('"k' || ((i * 7 + j * 20) % 100) || '": "word' || (i % 3)
+                          || repeat(' more', i // 100) || '"', ', '
+                          ORDER BY j) || '}')::JSON
+FROM range(300) a(i), range(5) b(j) GROUP BY i;
+
+query
+SELECT count(DISTINCT path) AS paths, min(path) AS first, max(path) AS last
+FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpm_idx';
+----
+paths	first	last
+100	$.k0	$.k99
+
+query
+SELECT id FROM jpm_idx WHERE (doc->'k0') @@ 'word1' ORDER BY id;
+----
+id
+40
+100
+160
+220
+280
+
+query
+SELECT id FROM jpm_idx WHERE (doc->'k99') @@ 'word1' ORDER BY id;
+----
+id
+37
+97
+157
+217
+277
+
+query
+SELECT count(*) AS n FROM jpm_idx WHERE doc @@ 'word1';
+----
+n
+100
+
+query
+SELECT count(*) AS n FROM jpm_idx WHERE (doc->'k100') @@ 'word1';
+----
+n
+0
+
+query
+SELECT id, round(BM25(jpm_idx.tableoid)::DOUBLE, 4) AS score FROM jpm_idx
+WHERE (doc->'k50') @@ ts_any(['word2', 'more']) ORDER BY 2 DESC, 1 LIMIT 5;
+----
+id	score
+110	0.6768
+170	0.6768
+230	0.6338
+290	0.6338
+50	0.6102
+
+# The index files stay, the ones of the columns are written again.
+statement ok
+ALTER TABLE jpm ALTER COLUMN n TYPE BIGINT;
+
+query
+SELECT count(DISTINCT path) AS paths, min(path) AS first, max(path) AS last
+FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpm_idx';
+----
+paths	first	last
+100	$.k0	$.k99
+
+query
+SELECT id, n FROM jpm_idx WHERE (doc->'k99') @@ 'word1' ORDER BY id;
+----
+id	n
+37	37
+97	97
+157	157
+217	217
+277	277
+
+query
+SELECT id, round(BM25(jpm_idx.tableoid)::DOUBLE, 4) AS score FROM jpm_idx
+WHERE (doc->'k50') @@ ts_any(['word2', 'more']) ORDER BY 2 DESC, 1 LIMIT 5;
+----
+id	score
+110	0.6768
+170	0.6768
+230	0.6338
+290	0.6338
+50	0.6102
+
+statement ok
+ALTER TABLE jpm ADD COLUMN m INTEGER DEFAULT 7;
+
+query
+SELECT id, m FROM jpm_idx WHERE (doc->'k3') @@ 'word0' ORDER BY id;
+----
+id	m
+9	7
+69	7
+129	7
+189	7
+249	7
+
+# A second segment with other keys, and both merged.
+statement ok
+INSERT INTO jpm (id, n, doc)
+SELECT 1000 + i, i, ('{"k' || (i % 40) || '": "word1", "z' || (i % 40) || '": "last"}')::JSON
+FROM range(80) a(i);
+
+query
+SELECT id FROM jpm_idx WHERE (doc->'k0') @@ 'word1' ORDER BY id;
+----
+id
+40
+100
+160
+220
+280
+1000
+1040
+
+query
+SELECT id FROM jpm_idx WHERE (doc->'z39') @@ 'last' ORDER BY id;
+----
+id
+1039
+1079
+
+statement ok
+VACUUM (COMPACT_TABLE) jpm;
+
+query
+SELECT count(DISTINCT path) AS paths, min(path) AS first, max(path) AS last
+FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpm_idx';
+----
+paths	first	last
+140	$.k0	$.z9
+
+query
+SELECT id FROM jpm_idx WHERE (doc->'k0') @@ 'word1' ORDER BY id;
+----
+id
+40
+100
+160
+220
+280
+1000
+1040
+
+query
+SELECT id FROM jpm_idx WHERE (doc->'z39') @@ 'last' ORDER BY id;
+----
+id
+1039
+1079
+
+query
+SELECT count(*) AS n FROM jpm_idx WHERE doc @@ ts_any(['word1', 'last']);
+----
+n
+180

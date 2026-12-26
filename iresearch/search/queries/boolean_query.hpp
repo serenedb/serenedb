@@ -141,14 +141,14 @@ class BooleanBuilder {
  public:
   BooleanBuilder(const SegmentView& segment, uint32_t min_should_match,
                  score_t boost, ScoreMergeType merge_type,
-                 PrepareCollector* collector = nullptr,
-                 bool needs_terms = false)
+                 const PrepareContext& ctx = {})
     : _segment{segment},
-      _collector{collector},
+      _collector{ctx.collector},
       _msm{min_should_match},
       _boost{boost},
       _merge_type{merge_type},
-      _needs_terms{needs_terms} {}
+      _workers{ctx.workers},
+      _needs_terms{ctx.needs_terms} {}
 
   void Add(QueryBuilder::ptr query, Occur occur);
 
@@ -204,8 +204,16 @@ class BooleanBuilder {
   score_t _boost;
   ScoreMergeType _merge_type;
   uint32_t _groups = 0;
-  bool _needs_terms = false;
+  uint32_t _workers;
+  bool _needs_terms;
   bool _empty = false;
 };
+
+inline BooleanBuilder AnyFieldBuilder(const SegmentView& segment,
+                                      const PrepareContext& ctx) {
+  const auto merge = IsConstantScore(ctx.Record().scorer) ? ScoreMergeType::Max
+                                                          : ScoreMergeType::Sum;
+  return {segment, 1, kNoBoost, merge, ctx};
+}
 
 }  // namespace irs

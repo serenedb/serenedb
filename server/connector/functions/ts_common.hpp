@@ -60,6 +60,10 @@ namespace sdb::connector {
 
 struct ExprCacheKey {
   irs::field_id field;
+  irs::bstring path;
+  size_t null_path;
+  bool json_null;
+  bool try_cast;
   duckdb::LogicalTypeId type;
 
   bool operator==(const ExprCacheKey&) const = default;
@@ -67,7 +71,9 @@ struct ExprCacheKey {
 
 template<typename H>
 H AbslHashValue(H h, const ExprCacheKey& key) {
-  return H::combine(std::move(h), key.field, key.type);
+  return H::combine(std::move(h), key.field,
+                    irs::ViewCast<char>(irs::bytes_view{key.path}),
+                    key.null_path, key.json_null, key.try_cast, key.type);
 }
 
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
@@ -182,6 +188,11 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 
+const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr);
+
+const duckdb::BoundColumnRefExpression* TryGetColumnRef(
+  const duckdb::Expression& expr);
+
 inline size_t PositionalArgumentCount(
   const duckdb::BoundFunctionExpression& call) {
   return call.GetChildren().size() - call.Function().GetNamedArguments().size();
@@ -253,9 +264,9 @@ using TokenGroups = std::vector<std::vector<irs::bstring>>;
 
 void AppendTokenGroups(std::span<const duckdb::string_t> terms,
                        std::span<const uint32_t> pos, TokenGroups& groups);
-void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
-                    TokenGroups& groups, size_t min_match, irs::score_t boost,
-                    const irs::Scorer* scorer = nullptr);
+void AddTokenGroups(BoolTarget parent, const irs::FieldRef& field,
+                    irs::DictRef dict, TokenGroups& groups, size_t min_match,
+                    irs::score_t boost, const irs::Scorer* scorer = nullptr);
 
 const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
                                               const duckdb::Expression& expr);

@@ -109,7 +109,7 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 
 }  // namespace
 
-SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
+SingleTermReader::SingleTermReader(const SegmentReader& owner, FieldHead&& head)
   : _owner{&owner},
     _meta{head.id, head.features},
     _term{std::move(head.min)},

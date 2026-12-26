@@ -31,6 +31,7 @@
 #include <optional>
 #include <vector>
 
+#include "connector/json_filter_builder.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -246,9 +247,11 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     if (!info) {
       return false;
     }
+    SearchEveryPath(*info);
     auto* shingle = ShingleOf(*info);
     out = {
       .id = info->field_id,
+      .path = info->path,
       .bytes = TermsAreBytes(*info),
       .dict = TextOf(*info),
       .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};
@@ -283,6 +286,7 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
   root.SetBoost(ctx.boost);
   irs::ParserContext parser_ctx{root, column_info.field_id, TextOf(column_info),
                                 PhraseAnalyzer(ctx, column_info)};
+  parser_ctx.default_path = column_info.path;
   std::optional<IndexFields> provider;
   if (column_info.index_fields) {
     provider.emplace(*column_info.index_fields);

@@ -357,10 +357,11 @@ void SetConstScorer(irs::Filter& filter, BoolTarget parent) {
 
 template<typename T, typename Filter>
 TermRef AddTermFilter(Filter&& root, uint64_t column, const T& value) {
-  return {ToTarget(root), irs::TermClause{.field = ExpectedFieldId(column),
-                                          .dict = ExpectedDict(value),
-                                          .scorer = ExpectedScorer<T>(),
-                                          .term = ExpectedTerm(value)}};
+  return {ToTarget(root),
+          irs::TermClause{.field = {.id = ExpectedFieldId(column)},
+                          .dict = ExpectedDict(value),
+                          .scorer = ExpectedScorer<T>(),
+                          .term = ExpectedTerm(value)}};
 }
 
 template<typename T, typename Filter>
@@ -419,9 +420,10 @@ irs::Filter& AddRangeFilter(Filter&& root, uint64_t column,
 template<typename Filter>
 TermRef AddNullFilter(Filter&& root, uint64_t column,
                       irs::DictRef nulls = irs::NumericLayout::kNulls) {
-  return {ToTarget(root), irs::TermClause{.field = ExpectedFieldId(column),
-                                          .dict = nulls,
-                                          .scorer = &irs::ForceConstScore()}};
+  return {ToTarget(root),
+          irs::TermClause{.field = {.id = ExpectedFieldId(column)},
+                          .dict = nulls,
+                          .scorer = &irs::ForceConstScore()}};
 }
 
 template<typename Filter>
@@ -635,7 +637,7 @@ irs::BooleanFilter& AddTermsFilter(Filter&& root, uint64_t column,
     terms.emplace_back(ExpectedTerm(value));
   }
   auto& node =
-    sdb::connector::AddTermSet(ToTarget(root), ExpectedFieldId(column),
+    sdb::connector::AddTermSet(ToTarget(root), {.id = ExpectedFieldId(column)},
                                ExpectedDict(values.front()), terms, min_match);
   if (ExpectedScorer<T>()) {
     SetConstScorer(node, ToTarget(root));
@@ -845,13 +847,13 @@ class SearchFilterBuilderTest : public ::testing::Test {
           }
           if (type == irs::Type<irs::ByRange>::id()) {
             return absl::StrCat(
-              "ByRange(f=", irs::utils::downCast<irs::ByRange>(f).field_id(),
+              "ByRange(f=", irs::utils::downCast<irs::ByRange>(f).field().id,
               ")");
           }
           if (type == irs::Type<irs::ByGranularRange>::id()) {
             return absl::StrCat(
               "ByGranularRange(f=",
-              irs::utils::downCast<irs::ByGranularRange>(f).field_id(), ")");
+              irs::utils::downCast<irs::ByGranularRange>(f).field().id, ")");
           }
           return std::string{f.type()().name()};
         }();
@@ -863,7 +865,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
             for (const auto& clause : node.Terms(occur)) {
               out.append((depth + 1) * 2, ' ');
               absl::StrAppend(&out, "Term(occur=", irs::OccurIndex(occur),
-                              ", f=", clause.field, ", boost=", clause.boost,
+                              ", f=", clause.field.id, ", boost=", clause.boost,
                               ", scorer=", ScorerName(clause.scorer), ")\n");
             }
             for (const auto& child : node.Filters(occur)) {
@@ -1245,7 +1247,7 @@ void AddInetRange(BoolTarget target, irs::bstring min, irs::BoundType min_type,
 }
 
 void AddInetTerm(BoolTarget target, irs::bstring term) {
-  sdb::connector::AddTerm(target, ExpectedFieldId(1),
+  sdb::connector::AddTerm(target, {.id = ExpectedFieldId(1)},
                           irs::StringLayout::kStrings, term, irs::kNoBoost,
                           &irs::ForceConstScore());
 }
@@ -4523,7 +4525,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpUnderNot) {
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
   irs::BooleanFilter expected;
   expected.Add(irs::CreateByRegexp(
-                 ExpectedFieldId(1), irs::StringLayout::kStrings,
+                 {.id = ExpectedFieldId(1)}, irs::StringLayout::kStrings,
                  irs::ViewCast<irs::byte_type>(std::string_view{"foo.*"})),
                irs::Occur::MustNot);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ !!ts_regexp('foo.*')",

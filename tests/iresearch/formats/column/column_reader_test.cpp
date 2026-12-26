@@ -124,17 +124,16 @@ class ColumnReaderTest : public ::testing::Test {
 std::unique_ptr<const irs::SegmentReader> OpenNorms(duckdb::FileSystem& fs,
                                                     const tests::IndexDir& dir,
                                                     std::string_view segment) {
-  auto meta = dir.ReadMeta(segment);
-  auto norms =
-    irs::SegmentNorms{irs::format_utils::OpenInput(
-                        fs, dir.Root(), irs::FileName(segment, irs::kNrmFile),
-                        dir.Written(segment).Size(irs::kNrmFile), {},
-                        duckdb::MappedFileAccess::RANDOM),
-                      meta.norms};
   auto reader = std::make_unique<irs::SegmentReader>(
     std::vector<std::unique_ptr<irs::ColumnReader>>{});
   reader->OpenIndex(
-    irs::IndexInputs{.meta = std::move(meta), .norms = std::move(norms)},
+    {
+      .meta = dir.ReadMeta(segment),
+      .norms = irs::format_utils::OpenInput(
+        fs, dir.Root(), irs::FileName(segment, irs::kNrmFile),
+        dir.Written(segment).Size(irs::kNrmFile), {},
+        duckdb::MappedFileAccess::RANDOM),
+    },
     dir.Directory()->Hnsw());
   return reader;
 }
@@ -5673,7 +5672,7 @@ void OpenWithCorruptedFooter(tests::IndexDir& dir, const char* error,
   auto metas = dir.ReadMeta("fseg").columns;
   ASSERT_EQ(metas.size(), 1);
   corrupt(metas.front());
-  dir.Seal("fseg", irs::SegmentMeta{.columns = std::move(metas)});
+  dir.Seal("fseg", {.meta = {.columns = std::move(metas)}});
   try {
     irs::tests::OpenColReader(dir, "fseg");
     ADD_FAILURE() << "a footer with " << error << " was accepted";
@@ -5745,7 +5744,7 @@ void FetchWithCorruptedFooter(const duckdb::LogicalType& type,
     duckdb::CompressionTypeToString(metas.front().data.front().codec->type),
     duckdb::CompressionTypeToString(codec));
   corrupt(metas.front());
-  dir.Seal("cseg", irs::SegmentMeta{.columns = std::move(metas)});
+  dir.Seal("cseg", {.meta = {.columns = std::move(metas)}});
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "cseg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
@@ -5839,11 +5838,17 @@ void WriteNormRegion(duckdb::BinarySerializer& s,
   s.WriteProperty(5, "min", r.stats.min);
   s.WriteProperty(6, "max", r.stats.max);
   s.WriteProperty(7, "bits", r.bits);
+  s.WritePropertyWithDefault<uint32_t>(15, "windows", r.windows, 0);
   if (r.bits == 0) {
     s.WriteProperty(8, "value", r.value);
-    return;
+    if (r.windows == 0) {
+      return;
+    }
   }
   s.WriteProperty(9, "file_offset", r.file_offset);
+  if (r.windows != 0) {
+    s.WriteProperty(16, "window_offset", r.window_offset);
+  }
   s.WritePropertyWithDefault<uint32_t>(10, "exceptions", r.exceptions, 0);
   if (r.exceptions != 0) {
     s.WriteProperty(11, "overflow", r.overflow);
@@ -5855,7 +5860,7 @@ void WriteNormRegion(duckdb::BinarySerializer& s,
 
 void OpenWithFooter(std::string_view error,
                     const std::vector<irs::NormColumnSpec>& norms,
-                    const std::vector<uint64_t>& starts) {
+                    const std::vector<uint64_t>& starts, size_t fields = 1) {
   constexpr size_t kData = 8192;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   const std::string data(kData, '\0');
@@ -5876,27 +5881,40 @@ void OpenWithFooter(std::string_view error,
     tracker.Closed(irs::kNrmFile, out->Position(), {});
     out->Close();
   }
-  dir.Seal("nseg", [&](duckdb::BinarySerializer& meta) {
-    meta.WriteOptionalList(
-      irs::kSegRowGroupStarts, "row_group_starts", starts.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteElement(starts[i]);
-      });
-    meta.WriteOptionalList(
-      irs::kSegNorms, "norms", norms.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteObject([&](duckdb::BinarySerializer& obj) {
-          obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
-          obj.WriteList(
-            1, "regions", norms[i].meta.regions.size(),
-            [&](duckdb::BinarySerializer::List& regions, duckdb::idx_t k) {
-              regions.WriteObject([&](duckdb::BinarySerializer& region) {
-                WriteNormRegion(region, norms[i].meta.regions[k]);
+  irs::FieldIds ids;
+  ASSERT_TRUE(ids.Add(norms.front().id, fields));
+  duckdb::MemoryStream groups;
+  const auto norm_groups = irs::WriteFieldGroups(
+    groups, std::move(ids), [&](duckdb::BinarySerializer& group, size_t) {
+      group.WriteList(
+        irs::kNormGroupColumns, "columns", norms.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
+            obj.WriteList(
+              1, "regions", norms[i].meta.regions.size(),
+              [&](duckdb::BinarySerializer::List& regions, duckdb::idx_t k) {
+                regions.WriteObject([&](duckdb::BinarySerializer& region) {
+                  WriteNormRegion(region, norms[i].meta.regions[k]);
+                });
               });
-            });
+          });
         });
-      });
-  });
+    });
+  dir.Seal(
+    "nseg",
+    [&](duckdb::BinarySerializer& meta) {
+      meta.WriteOptionalList(
+        irs::kSegRowGroupStarts, "row_group_starts", starts.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteElement(starts[i]);
+        });
+      meta.WriteObject(irs::kSegNormGroups, "norm_groups",
+                       [&](duckdb::BinarySerializer& object) {
+                         irs::WriteFieldGroupsMeta(object, norm_groups);
+                       });
+    },
+    irs::format_utils::View(groups));
   if (error.empty()) {
     irs::tests::OpenColReader(dir, "nseg");
     const auto index = dir.OpenIndex("nseg");
@@ -5907,7 +5925,10 @@ void OpenWithFooter(std::string_view error,
   }
   try {
     irs::tests::OpenColReader(dir, "nseg");
-    dir.OpenIndex("nseg");
+    const auto index = dir.OpenIndex("nseg");
+    for (const auto& norm : norms) {
+      index->Norms().Column(norm.id);
+    }
     ADD_FAILURE() << "a footer with " << error << " was accepted";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
@@ -5983,6 +6004,46 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
   OpenWithFooter("norm exceptions on field id 7 out of range", norm({r}), {});
   OpenWithFooter("norms of field id 7 hold 0 rows across 0 regions", norm({}),
                  {});
+  const auto sparse = [&](uint8_t bits) {
+    auto r = region(bits);
+    r.stats.rows = 1000;
+    r.stats.non_zero = 1;
+    r.stats.min = 0;
+    r.windows = 1;
+    r.window_offset = (1000 + 1) * sizeof(uint16_t) + bits / 8;
+    return r;
+  };
+  for (const uint8_t bits : {0, 8, 16, 32}) {
+    SCOPED_TRACE(static_cast<int>(bits));
+    OpenWithFooter("", norm({sparse(bits)}), {});
+  }
+  constexpr std::string_view kWindows =
+    "norm windows on field id 7 are corrupt";
+  r = sparse(8);
+  r.windows = 2;
+  OpenWithFooter(kWindows, norm({r}), {});
+  r.stats.rows = 100'000;
+  r.stats.non_zero = 1;
+  OpenWithFooter(kWindows, norm({r}), {});
+  r = sparse(8);
+  r.stats.non_zero = 1001;
+  OpenWithFooter(kWindows, norm({r}), {});
+  r = sparse(0);
+  r.file_offset = r.window_offset + 1;
+  OpenWithFooter(kWindows, norm({r}), {});
+  r = sparse(8);
+  r.window_offset = 8193;
+  OpenWithFooter(kWindows, norm({r}), {});
+  r = sparse(8);
+  r.window_offset = 8190;
+  OpenWithFooter("norm data on field id 7 out of range", norm({r}), {});
+  r = sparse(8);
+  r.exceptions = 1001;
+  r.exception_bytes = 2;
+  r.table_offset = 1024;
+  OpenWithFooter(kExceptions, norm({r}), {});
+  OpenWithFooter("norms of field id 7 hold 0 rows across 0 regions", norm({}),
+                 {});
   r = region(0);
   r.stats.rows = irs::doc_limits::kMaxDocs;
   OpenWithFooter("norms of field id 7 hold", norm({r, r}), {});
@@ -5992,7 +6053,10 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
   OpenWithFooter(kStarts, norm({region(0)}), {0, 0});
   auto twice = norm({region(0)});
   twice.push_back(twice.front());
-  OpenWithFooter("duplicate norms of field id 7", twice, {});
+  for (const size_t fields : {1, 2}) {
+    OpenWithFooter("norms of field id 7 are out of order", twice, {}, fields);
+  }
+  OpenWithFooter("no norms of field id 8", norm({region(0)}), {}, 2);
 }
 
 TEST_F(ColumnReaderTest, ListsTurningRepetitiveAreDeduplicatedAgain) {
@@ -6622,6 +6686,66 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   for (uint64_t d = 30000; d != 30128; ++d) {
     EXPECT_EQ(reader->Get(doc(d)), kNorm) << "doc " << d;
   }
+}
+
+TEST_F(ColumnReaderTest, ANormReaderHintsTheSparseWindowsItEnters) {
+  constexpr uint64_t kWindows = 9;
+  constexpr uint64_t kDocs = kWindows * irs::kNormWindowDocs;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return d % 70 == 0 ? static_cast<uint32_t>(70'000 + d) : 0;
+  };
+  const auto doc = [](uint64_t window, uint64_t d) -> irs::doc_id_t {
+    return window * irs::kNormWindowDocs + d;
+  };
+
+  tests::IndexDir mem{TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter w{mem.Tracker("seg")};
+  auto& nw = w.Open(kN, kDocs);
+  for (uint64_t d = 0; d < kDocs; d += 70) {
+    nw.Append(d, norm_val(d));
+  }
+  mem.CommitNorms("seg", w.Commit(kDocs));
+
+  ScriptedFileSystem fs{mem.Fs()};
+  const auto opened = OpenNorms(fs, mem, "seg");
+  const auto& index = *opened;
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = index.Norms().Column(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_TRUE(nr->Sparse());
+  ASSERT_EQ(nr->WindowCount(), kWindows);
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto hints_of = [&](irs::NormReader& reader, uint64_t window) {
+    prefetched.clear();
+    for (uint64_t d = 100; d != 300; ++d) {
+      const auto at = doc(window, d);
+      EXPECT_EQ(reader.Get(at), norm_val(at)) << "doc " << at;
+    }
+    return prefetched.size();
+  };
+
+  const auto reader = irs::MakePersistedNormReader(*nr);
+  reader->Hint(doc(0, 100), doc(0, 227));
+  EXPECT_TRUE(prefetched.empty());
+  const size_t in_order[kWindows] = {1, 1, 0, 1, 0, 0, 0, 1, 0};
+  for (uint64_t window = 0; window != kWindows; ++window) {
+    EXPECT_EQ(hints_of(*reader, window), in_order[window]) << window;
+  }
+  EXPECT_EQ(hints_of(*reader, 0), 0);
+
+  const auto warm = irs::MakePersistedNormReader(*nr);
+  EXPECT_EQ(hints_of(*warm, 4), 0);
+
+  duckdb::PageResidency::Invalidate();
+  const auto jumping = irs::MakePersistedNormReader(*nr);
+  EXPECT_EQ(hints_of(*jumping, 5), 1);
+  EXPECT_EQ(hints_of(*jumping, 2), 1);
+  EXPECT_EQ(hints_of(*jumping, 5), 0);
 }
 
 TEST_F(ColumnReaderTest,
@@ -9305,7 +9429,7 @@ std::string ReadWithCorruptedFooter(
     return {};
   }
   corrupt(metas.front());
-  dir.Seal("fseg", irs::SegmentMeta{.columns = std::move(metas)});
+  dir.Seal("fseg", {.meta = {.columns = std::move(metas)}});
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "fseg");
   const auto* col = r.Column(kId);
   EXPECT_NE(col, nullptr);

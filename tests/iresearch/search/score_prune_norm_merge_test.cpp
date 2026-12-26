@@ -816,7 +816,7 @@ TEST_P(ScorePruneNormMergeCase, NonEssentialSingleBlockTermInLaterSegment) {
   for (const std::string_view term : {std::string_view{"f"}, kTerm}) {
     filter.Add(
       irs::TermClause{
-        .field = kBody,
+        .field = {.id = kBody},
         .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
       irs::Occur::Should);
   }

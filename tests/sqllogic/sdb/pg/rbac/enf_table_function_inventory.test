@@ -144,6 +144,7 @@ sdb_dependencies
 sdb_eviction_queues
 sdb_external_file_cache
 sdb_functions
+sdb_index_paths
 sdb_indexes
 sdb_job_runs
 sdb_jobs

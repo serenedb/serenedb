@@ -206,7 +206,7 @@ class EveryThirdOut final : public irs::detail::TableFilter {
 };
 
 irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
+  return {.field = {.id = kBodyId},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
 }
 

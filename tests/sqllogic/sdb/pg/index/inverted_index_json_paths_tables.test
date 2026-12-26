@@ -1,0 +1,377 @@
+control substitution on
+
+# The paths of a JSON column follow the table through everything that changes
+# its rows, its columns or its indexes.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpt_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpt_en AS split_text(case := 'lower')
+  WITH (frequency, position);
+
+# An index over rows the table already holds.
+statement ok
+CREATE TABLE jpt (id INTEGER PRIMARY KEY, spare INTEGER, doc JSON, meta JSON);
+
+statement ok
+INSERT INTO jpt
+SELECT i, i, json_object('user', json_object('name', 'u' || i % 100),
+                         'n', i, 'tags', json_array('t' || i % 3, 't' || i % 5)),
+       json_object('user', json_object('name', 'm' || i % 10))
+FROM range(5000) t(i);
+
+statement ok
+CREATE INDEX jpt_idx ON jpt USING inverted (id, doc jpt_kw, meta jpt_kw);
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (doc->'user'->'name') @@ 'u42';
+----
+n
+50
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (doc->'tags')::JSON[] @@ 't4';
+----
+n
+1000
+
+# Two JSON columns with the same path stay apart.
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (meta->'user'->'name') @@ 'm2';
+----
+n
+500
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (meta->'user'->'name') @@ 'u42';
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM jpt_idx
+WHERE (doc->'user'->'name') @@ 'u42' AND (meta->'user'->'name') @@ 'm2';
+----
+n
+50
+
+query
+SELECT count(*) AS n FROM jpt_idx
+WHERE (doc->'user'->'name') @@ 'u42' OR (meta->'user'->'name') @@ 'm3';
+----
+n
+550
+
+query
+SELECT DISTINCT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpt_idx'
+ORDER BY column_name, path;
+----
+column_name	path
+doc	$.n
+doc	$.tags
+doc	$.tags[*]
+doc	$.user
+doc	$.user.name
+meta	$.user
+meta	$.user.name
+
+# The table answers like the index relation.
+query
+SELECT count(*) AS n FROM jpt WHERE (doc->'user'->'name') @@ 'u42';
+----
+n
+50
+
+query
+SELECT id FROM jpt WHERE (doc->'n')::DOUBLE = 4999;
+----
+id
+4999
+
+# A second index on the same column, with a dictionary of its own.
+statement ok
+CREATE INDEX jpt_text_idx ON jpt USING inverted (id, doc jpt_en);
+
+query
+SELECT count(*) AS n FROM jpt_text_idx WHERE (doc->'user'->'name') @@ 'U42';
+----
+n
+50
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (doc->'user'->'name') @@ 'U42';
+----
+n
+0
+
+# A statement sees the paths its own transaction wrote, and only it does.
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO jpt VALUES (5000, 0, '{"mine": {"key": "own"}}', NULL);
+
+query
+SELECT id FROM jpt_idx WHERE (doc->'mine'->'key') @@ 'own';
+----
+id
+5000
+
+connection other
+query
+SELECT id FROM jpt_idx WHERE (doc->'mine'->'key') @@ 'own';
+----
+id
+
+statement ok
+ROLLBACK;
+
+query
+SELECT id FROM jpt_idx WHERE (doc->'mine'->'key') @@ 'own';
+----
+id
+
+query
+SELECT count(*) AS n FROM sdb_index_paths()
+WHERE database_name = current_database() AND path = '$.mine.key';
+----
+n
+0
+
+# An upsert replaces the paths of the row it updates.
+statement ok
+INSERT INTO jpt VALUES (7, 0, '{"fresh": "seven"}', NULL)
+ON CONFLICT (id) DO UPDATE SET doc = excluded.doc;
+
+query
+SELECT id FROM jpt_idx WHERE (doc->'fresh') @@ 'seven';
+----
+id
+7
+
+query
+SELECT id FROM jpt_idx WHERE (doc->'n')::DOUBLE = 7;
+----
+id
+
+statement ok
+DELETE FROM jpt WHERE id = 7;
+
+query
+SELECT id FROM jpt_idx WHERE (doc->'fresh') @@ 'seven';
+----
+id
+
+# A prepared statement finds a path that appears after it was prepared.
+statement ok
+PREPARE jpt_later AS SELECT id FROM jpt_idx WHERE (doc->'later'->'on') @@ 'yes';
+
+query
+EXECUTE jpt_later;
+----
+id
+
+statement ok
+INSERT INTO jpt VALUES (6000, 0, '{"later": {"on": "yes"}}', NULL);
+
+query
+EXECUTE jpt_later;
+----
+id
+6000
+
+statement ok
+PREPARE jpt_param AS
+SELECT id FROM jpt_idx WHERE (doc->'later'->'on') @@ $1::TSQUERY;
+
+query
+EXECUTE jpt_param('yes');
+----
+id
+6000
+
+query
+EXECUTE jpt_param('no');
+----
+id
+
+statement ok
+PREPARE jpt_number AS
+SELECT count(*) AS n FROM jpt_idx WHERE (doc->'n')::DOUBLE < $1;
+
+query
+EXECUTE jpt_number(10);
+----
+n
+9
+
+# Renaming and dropping columns.
+statement ok
+ALTER TABLE jpt RENAME COLUMN doc TO body;
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (body->'user'->'name') @@ 'u42';
+----
+n
+50
+
+query
+SELECT DISTINCT column_name FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpt_idx'
+ORDER BY column_name;
+----
+column_name
+body
+meta
+
+statement ok
+ALTER TABLE jpt DROP COLUMN spare;
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (body->'user'->'name') @@ 'u42';
+----
+n
+50
+
+statement ok
+INSERT INTO jpt VALUES (6001, '{"user": {"name": "u42"}}', NULL);
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (body->'user'->'name') @@ 'u42';
+----
+n
+51
+
+statement ok
+VACUUM (COMPACT_TABLE) jpt;
+
+query
+SELECT count(*) AS n FROM jpt_idx WHERE (body->'user'->'name') @@ 'u42';
+----
+n
+51
+
+statement ok
+TRUNCATE jpt;
+
+query
+SELECT count(*) AS n FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpt_idx';
+----
+n
+0
+
+# An index on a view over files.
+statement count 3
+COPY (SELECT * FROM (VALUES
+  (1, '{"user": {"name": "ann"}, "tags": ["red"]}'),
+  (2, '{"user": {"name": "bob"}, "n": 5}'),
+  (3, '{"n": 7}')) t(id, doc))
+TO '${__TEST_DIR__}/jpt.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW jpt_view AS
+SELECT id, doc::JSON AS doc FROM read_parquet('${__TEST_DIR__}/jpt.parquet');
+
+statement ok
+CREATE INDEX jpt_view_idx ON jpt_view USING inverted (id, doc jpt_kw);
+
+query
+SELECT id FROM jpt_view_idx WHERE (doc->'user'->'name') @@ 'bob';
+----
+id
+2
+
+query
+SELECT id FROM jpt_view_idx WHERE (doc->'n')::DOUBLE >= 5 ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM jpt_view_idx WHERE (doc->'tags')::JSON[] @@ 'red';
+----
+id
+1
+
+query
+SELECT DISTINCT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpt_view_idx'
+ORDER BY path;
+----
+column_name	path
+doc	$.n
+doc	$.tags
+doc	$.tags[*]
+doc	$.user
+doc	$.user.name
+
+# A sorted table writes its segments in key order, and the rows of each path
+# move with them: a path in every row, in some of them and in none.
+statement ok
+CREATE TABLE jpt_sorted (id INTEGER, doc JSON)
+  SORTED BY (id DESC)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpt_sorted_idx ON jpt_sorted USING inverted (id, doc jpt_kw);
+
+statement ok
+INSERT INTO jpt_sorted
+SELECT i, CASE WHEN i % 5 = 0 THEN json_object('all', 'x', 'some', 'v' || i)
+               WHEN i % 7 = 0 THEN json_object('all', 'x', 'some', NULL)
+               ELSE json_object('all', 'x') END
+FROM range(3000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jpt_sorted;
+
+query
+SELECT count(*) FILTER ((doc->'all') IS NOT NULL) AS all_rows,
+       (SELECT count(*) FROM jpt_sorted_idx WHERE (doc->'all') IS NOT NULL) AS found,
+       (SELECT count(*) FROM jpt_sorted_idx WHERE (doc->'some') IS NULL) AS missing
+FROM jpt_sorted;
+----
+all_rows	found	missing
+3000	3000	2057
+
+query
+SELECT id FROM jpt_sorted_idx
+WHERE (doc->'some') IS NOT NULL AND id < 25 ORDER BY id;
+----
+id
+0
+5
+7
+10
+14
+15
+20
+21
+
+query
+SELECT id FROM jpt_sorted_idx
+WHERE NOT ((doc->'some') @@ 'v10') AND id < 25 ORDER BY id;
+----
+id
+0
+5
+7
+14
+15
+20
+21
+
+query
+SELECT id FROM jpt_sorted_idx
+WHERE doc->>'some' IS NULL AND id BETWEEN 5 AND 11 ORDER BY id;
+----
+id
+6
+7
+8
+9
+11

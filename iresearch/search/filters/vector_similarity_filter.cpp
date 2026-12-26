@@ -39,7 +39,7 @@ QueryBuilder::ptr ByVectorSimilarity::PrepareSegment(
     return PrepareIvfKnn(*tree, segment, sub_ctx, opts, opts.nprobe);
   }
   return PrepareExactVectors(
-    segment, ctx, field_id(), opts.query, opts.ann_id, opts.metric, opts.inner,
+    segment, ctx, field().id, opts.query, opts.ann_id, opts.metric, opts.inner,
     opts.index_part, opts.has_column_part, std::numeric_limits<float>::max(),
     false, GetBoost());
 }

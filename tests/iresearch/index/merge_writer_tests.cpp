@@ -2456,241 +2456,281 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     return absl::StrCat("s", segment, "-", i);
   };
 
-  tests::IndexDir data_dir{TestEnv::MemoryRoot()};
-  {
-    auto writer = data_dir.Session();
-    for (size_t segment = 0; segment != 2; ++segment) {
-      auto& trx = writer;
-      {
-        auto doc = trx.Insert(kDocs);
-        ASSERT_TRUE(doc);
-        const auto d = doc.DocId();
-        ASSERT_TRUE(doc.WithMemberDocs(
-          kField, irs::DictLayout::Json, [&](irs::MemberDocs& docs) {
-            docs.Push(irs::DictMember::Nulls, d);
-            if (segment == 0) {
-              docs.Push(irs::DictMember::JsonNulls, d + 1);
-            } else {
-              docs.Push(irs::DictMember::False, d + 2);
-            }
-            docs.Push(irs::DictMember::True, d + 3);
-          }));
-        ASSERT_TRUE(doc.WithMemberDocs(
-          kList, irs::DictLayout::StringList, [&](irs::MemberDocs& docs) {
-            docs.Push(irs::DictMember::NullElements, d);
-          }));
-        ASSERT_TRUE(doc.WithField(
-          kField, irs::JsonLayout::kNumbers, irs::IndexFeatures::Ranges,
-          [&](irs::FieldInverter& fld) {
-            return fld.InvertNumerics<int64_t>([&](auto&& emit) {
-              for (uint32_t i = 1; i != kDocs; ++i) {
-                emit(static_cast<int64_t>(segment * 10 + i), d + i);
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    tests::IndexDir data_dir{TestEnv::MemoryRoot()};
+    {
+      auto writer = data_dir.Session();
+      for (size_t segment = 0; segment != 2; ++segment) {
+        auto& trx = writer;
+        {
+          auto doc = trx.Insert(kDocs);
+          ASSERT_TRUE(doc);
+          const auto d = doc.DocId();
+          const auto field = tests::FieldOrPath(doc, paths, kField, "field");
+          const auto list = tests::FieldOrPath(doc, paths, kList, "list");
+          ASSERT_TRUE(doc.WithMemberDocs(
+            field, irs::DictLayout::Json, [&](irs::MemberDocs& docs) {
+              docs.Push(irs::DictMember::Nulls, d);
+              if (segment == 0) {
+                docs.Push(irs::DictMember::JsonNulls, d + 1);
+              } else {
+                docs.Push(irs::DictMember::False, d + 2);
               }
-            });
-          }));
-        std::vector<std::string> values;
-        for (uint32_t i = 0; i != kDocs; ++i) {
-          values.push_back(keyword(segment, i));
-        }
-        for (const auto id : {kField, kOther}) {
+              docs.Push(irs::DictMember::True, d + 3);
+              docs.PushAll(irs::DictMember::Present, kDocs - 1, d + 1);
+            }));
+          ASSERT_TRUE(doc.WithMemberDocs(
+            list, irs::DictLayout::StringList, [&](irs::MemberDocs& docs) {
+              docs.Push(irs::DictMember::NullElements, d);
+            }));
           ASSERT_TRUE(doc.WithField(
-            id,
-            id == kField ? irs::JsonLayout::kStrings
-                         : irs::StringLayout::kStrings,
-            irs::IndexFeatures::None, [&](irs::FieldInverter& fld) {
-              return fld.InvertKeywords([&](auto&& emit) {
-                for (uint32_t i = 0; i != kDocs; ++i) {
-                  emit(duckdb::string_t{values[i].data(), static_cast<uint32_t>(
-                                                            values[i].size())},
-                       d + i);
+            field, irs::JsonLayout::kNumbers, irs::IndexFeatures::Ranges,
+            [&](irs::FieldInverter& fld) {
+              return fld.InvertNumerics<int64_t>([&](auto&& emit) {
+                for (uint32_t i = 1; i != kDocs; ++i) {
+                  emit(static_cast<int64_t>(segment * 10 + i), d + i);
                 }
               });
             }));
+          std::vector<std::string> values;
+          for (uint32_t i = 0; i != kDocs; ++i) {
+            values.push_back(keyword(segment, i));
+          }
+          for (const auto id : {field, kOther}) {
+            ASSERT_TRUE(doc.WithField(
+              id,
+              id == field ? irs::JsonLayout::kStrings
+                          : irs::StringLayout::kStrings,
+              irs::IndexFeatures::None, [&](irs::FieldInverter& fld) {
+                return fld.InvertKeywords([&](auto&& emit) {
+                  for (uint32_t i = 0; i != kDocs; ++i) {
+                    emit(
+                      duckdb::string_t{values[i].data(),
+                                       static_cast<uint32_t>(values[i].size())},
+                      d + i);
+                  }
+                });
+              }));
+          }
         }
+        data_dir.Commit(writer);
       }
+      tests::Remove(data_dir,
+                    tests::Terms{.field = kOther, .values = {keyword(1, 1)}});
       data_dir.Commit(writer);
     }
-    tests::Remove(data_dir,
-                  tests::Terms{.field = kOther, .values = {keyword(1, 1)}});
-    data_dir.Commit(writer);
-  }
 
-  auto reader = data_dir.Read();
-  ASSERT_EQ(2, reader.size());
+    auto reader = data_dir.Read();
+    ASSERT_EQ(2, reader.size());
 
-  tests::IndexDir dir{TestEnv::MemoryRoot()};
-  const irs::SegmentWriterOptions options{};
-  irs::MergeWriter writer(dir.Directory(), options);
-  writer.Reset(reader);
-  const auto merged_segment = FlushInto(writer, dir);
-  ASSERT_NE(nullptr, merged_segment.segment);
-  const auto segment_view = merged_segment.View();
-  const auto* segment = &segment_view;
-  ASSERT_EQ(2 * kDocs - 1, segment->Docs());
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(reader);
+    const auto merged_segment = FlushInto(writer, dir);
+    ASSERT_NE(nullptr, merged_segment.segment);
+    const auto segment_view = merged_segment.View();
+    const auto* segment = &segment_view;
+    ASSERT_EQ(2 * kDocs - 1, segment->Docs());
+    const auto field =
+      tests::FieldOrPath(segment->Base(), paths, kField, "field");
+    const auto list = tests::FieldOrPath(segment->Base(), paths, kList, "list");
+    ASSERT_EQ(paths, irs::field_limits::IsPath(field));
+    ASSERT_EQ(paths, irs::field_limits::IsPath(list));
 
-  const auto docs_of = [&](irs::field_id id, irs::DictRef dict) {
-    std::vector<irs::doc_id_t> docs;
-    const auto* terms = segment->Field(id, dict);
-    EXPECT_NE(nullptr, terms);
-    if (!terms) {
-      return docs;
-    }
-    auto it = terms->iterator();
-    while (it->next()) {
-      auto postings =
-        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
-      for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
-           doc = postings->Next()) {
-        docs.push_back(doc);
+    const auto docs_of = [&](irs::field_id id, irs::DictRef dict) {
+      std::vector<irs::doc_id_t> docs;
+      const auto* terms = segment->Field(id, dict);
+      EXPECT_NE(nullptr, terms);
+      if (!terms) {
+        return docs;
       }
-    }
-    absl::c_sort(docs);
-    return docs;
-  };
-  using Docs = std::vector<irs::doc_id_t>;
-  const auto layout_of = [&](irs::field_id id) {
-    return segment->Fields(id).front()->meta().dict.layout;
-  };
-  EXPECT_EQ(irs::DictLayout::Json, layout_of(kField));
-  EXPECT_EQ(irs::DictLayout::String, layout_of(kOther));
-  EXPECT_EQ(irs::DictLayout::StringList, layout_of(kList));
-  EXPECT_EQ((Docs{0, 4}), docs_of(kField, irs::JsonLayout::kNulls));
-  EXPECT_EQ((Docs{1}), docs_of(kField, irs::JsonLayout::kJsonNulls));
-  EXPECT_EQ((Docs{5}), docs_of(kField, irs::JsonLayout::kFalse));
-  EXPECT_EQ((Docs{3, 6}), docs_of(kField, irs::JsonLayout::kTrue));
-  EXPECT_EQ((Docs{1, 2, 3, 5, 6}), docs_of(kField, irs::JsonLayout::kNumbers));
-  EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
-            docs_of(kField, irs::JsonLayout::kStrings));
-  EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
-            docs_of(kOther, irs::StringLayout::kStrings));
-  EXPECT_EQ((Docs{0, 4}), docs_of(kList, irs::StringListLayout::kNullElements));
-  EXPECT_EQ(nullptr, segment->Field(kOther, irs::StringLayout::kNulls));
-  EXPECT_EQ(nullptr, segment->Field(kList, irs::StringListLayout::kNulls));
-  EXPECT_EQ(nullptr, segment->Field(kList, irs::StringListLayout::kStrings));
-  EXPECT_EQ(
-    irs::IndexFeatures::Ranges,
-    segment->Field(kField, irs::JsonLayout::kNumbers)->meta().index_features);
+      auto it = terms->iterator();
+      while (it->next()) {
+        auto postings =
+          ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
+        for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
+             doc = postings->Next()) {
+          docs.push_back(doc);
+        }
+      }
+      absl::c_sort(docs);
+      return docs;
+    };
+    using Docs = std::vector<irs::doc_id_t>;
+    const auto layout_of = [&](irs::field_id id) {
+      return segment->Fields(id).front()->meta().dict.layout;
+    };
+    EXPECT_EQ(irs::DictLayout::Json, layout_of(field));
+    EXPECT_EQ(irs::DictLayout::String, layout_of(kOther));
+    EXPECT_EQ(irs::DictLayout::StringList, layout_of(list));
+    EXPECT_EQ((Docs{0, 4}), docs_of(field, irs::JsonLayout::kNulls));
+    EXPECT_EQ((Docs{1}), docs_of(field, irs::JsonLayout::kJsonNulls));
+    EXPECT_EQ((Docs{5}), docs_of(field, irs::JsonLayout::kFalse));
+    EXPECT_EQ((Docs{3, 6}), docs_of(field, irs::JsonLayout::kTrue));
+    EXPECT_EQ((Docs{1, 2, 3, 5, 6}), docs_of(field, irs::JsonLayout::kPresent));
+    EXPECT_EQ((Docs{1, 2, 3, 5, 6}), docs_of(field, irs::JsonLayout::kNumbers));
+    EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
+              docs_of(field, irs::JsonLayout::kStrings));
+    EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
+              docs_of(kOther, irs::StringLayout::kStrings));
+    EXPECT_EQ((Docs{0, 4}),
+              docs_of(list, irs::StringListLayout::kNullElements));
+    EXPECT_EQ(nullptr, segment->Field(kOther, irs::StringLayout::kNulls));
+    EXPECT_EQ(nullptr, segment->Field(list, irs::StringListLayout::kNulls));
+    EXPECT_EQ(nullptr, segment->Field(list, irs::StringListLayout::kStrings));
+    EXPECT_EQ(
+      irs::IndexFeatures::Ranges,
+      segment->Field(field, irs::JsonLayout::kNumbers)->meta().index_features);
+  }
 }
 
 TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   constexpr irs::field_id kField = 1;
   constexpr uint32_t kDocs = 3;
 
-  tests::IndexDir data_dir{TestEnv::MemoryRoot()};
-  {
-    auto writer = data_dir.Session();
-    for (size_t segment = 0; segment != 2; ++segment) {
-      auto& trx = writer;
-      {
-        auto doc = trx.Insert(kDocs);
-        ASSERT_TRUE(doc);
-        const auto d = doc.DocId();
-        ASSERT_TRUE(doc.WithMemberDocs(
-          kField, irs::DictLayout::JsonList, [&](irs::MemberDocs& docs) {
-            if (segment == 0) {
-              docs.Push(irs::DictMember::Nulls, d);
-              docs.Push(irs::DictMember::False, d + 1);
-              docs.Push(irs::DictMember::JsonNulls, d + 2);
-            } else {
-              docs.Push(irs::DictMember::NullElements, d);
-              docs.Push(irs::DictMember::True, d + 1);
-              docs.Push(irs::DictMember::JsonNulls, d + 1);
-            }
-          }));
-        ASSERT_TRUE(doc.WithField(
-          kField, irs::JsonListLayout::kNumbers, irs::IndexFeatures::Ranges,
-          [&](irs::FieldInverter& fld) {
-            return fld.InvertNumerics<int64_t>(
-              [&](auto&& emit) { emit(static_cast<int64_t>(segment), d + 1); });
-          }));
-        const auto value = absl::StrCat("s", segment);
-        ASSERT_TRUE(doc.WithField(
-          kField, irs::JsonListLayout::kStrings, irs::IndexFeatures::None,
-          [&](irs::FieldInverter& fld) {
-            return fld.InvertKeywords([&](auto&& emit) {
-              emit(duckdb::string_t{value.data(),
-                                    static_cast<uint32_t>(value.size())},
-                   d + 2);
-            });
-          }));
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    tests::IndexDir data_dir{TestEnv::MemoryRoot()};
+    {
+      auto writer = data_dir.Session();
+      for (size_t segment = 0; segment != 2; ++segment) {
+        auto& trx = writer;
+        {
+          auto doc = trx.Insert(kDocs);
+          ASSERT_TRUE(doc);
+          const auto d = doc.DocId();
+          const auto field = tests::FieldOrPath(doc, paths, kField, "tags");
+          ASSERT_TRUE(doc.WithMemberDocs(
+            field, irs::DictLayout::JsonList, [&](irs::MemberDocs& docs) {
+              if (segment == 0) {
+                docs.Push(irs::DictMember::Nulls, d);
+                docs.Push(irs::DictMember::False, d + 1);
+                docs.Push(irs::DictMember::JsonNulls, d + 2);
+              } else {
+                docs.Push(irs::DictMember::NullElements, d);
+                docs.Push(irs::DictMember::True, d + 1);
+                docs.Push(irs::DictMember::JsonNulls, d + 1);
+                docs.Push(irs::DictMember::TextFalse, d);
+                docs.Push(irs::DictMember::TextFalse, d + 2);
+              }
+              docs.Push(irs::DictMember::TextTrue, d + segment);
+            }));
+          for (const auto member :
+               {irs::DictMember::Numbers, irs::DictMember::TextNumbers}) {
+            const auto row = d + (member == irs::DictMember::Numbers ? 1 : 2);
+            ASSERT_TRUE(doc.WithField(
+              field, irs::JsonListLayout::Of(member),
+              irs::IndexFeatures::Ranges, [&](irs::FieldInverter& fld) {
+                return fld.InvertNumerics<int64_t>([&](auto&& emit) {
+                  emit(static_cast<int64_t>(segment), row);
+                });
+              }));
+          }
+          const auto value = absl::StrCat("s", segment);
+          ASSERT_TRUE(doc.WithField(
+            field, irs::JsonListLayout::kStrings, irs::IndexFeatures::None,
+            [&](irs::FieldInverter& fld) {
+              return fld.InvertKeywords([&](auto&& emit) {
+                emit(duckdb::string_t{value.data(),
+                                      static_cast<uint32_t>(value.size())},
+                     d + 2);
+              });
+            }));
+        }
+        data_dir.Commit(writer);
       }
-      data_dir.Commit(writer);
     }
-  }
 
-  auto reader = data_dir.Read();
-  ASSERT_EQ(2, reader.size());
+    auto reader = data_dir.Read();
+    ASSERT_EQ(2, reader.size());
 
-  tests::IndexDir dir{TestEnv::MemoryRoot()};
-  const irs::SegmentWriterOptions options{};
-  irs::MergeWriter writer(dir.Directory(), options);
-  writer.Reset(reader);
-  const auto merged_segment = FlushInto(writer, dir);
-  ASSERT_NE(nullptr, merged_segment.segment);
-  const auto segment_view = merged_segment.View();
-  const auto* segment = &segment_view;
-  ASSERT_EQ(2 * kDocs, segment->Docs());
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(reader);
+    const auto merged_segment = FlushInto(writer, dir);
+    ASSERT_NE(nullptr, merged_segment.segment);
+    const auto segment_view = merged_segment.View();
+    const auto* segment = &segment_view;
+    ASSERT_EQ(2 * kDocs, segment->Docs());
+    const auto field =
+      tests::FieldOrPath(segment->Base(), paths, kField, "tags");
+    ASSERT_EQ(paths, irs::field_limits::IsPath(field));
 
-  const auto dicts = segment->Fields(kField);
-  ASSERT_EQ(irs::kDictMembers, dicts.size());
-  for (const auto* dict : dicts) {
-    EXPECT_EQ(irs::DictLayout::JsonList, dict->meta().dict.layout);
-  }
-  const auto docs_of = [&](irs::DictRef dict) {
-    std::vector<irs::doc_id_t> docs;
-    const auto* terms = segment->Field(kField, dict);
-    EXPECT_NE(nullptr, terms);
-    if (!terms) {
+    const auto dicts = segment->Fields(field);
+    ASSERT_EQ(irs::LayoutMembers(irs::DictLayout::JsonList).size(),
+              dicts.size());
+    for (const auto* dict : dicts) {
+      EXPECT_EQ(irs::DictLayout::JsonList, dict->meta().dict.layout);
+    }
+    const auto docs_of = [&](irs::DictRef dict) {
+      std::vector<irs::doc_id_t> docs;
+      const auto* terms = segment->Field(field, dict);
+      EXPECT_NE(nullptr, terms);
+      if (!terms) {
+        return docs;
+      }
+      auto it = terms->iterator();
+      while (it->next()) {
+        auto postings =
+          ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
+        for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
+             doc = postings->Next()) {
+          docs.push_back(doc);
+        }
+      }
+      absl::c_sort(docs);
       return docs;
-    }
-    auto it = terms->iterator();
-    while (it->next()) {
-      auto postings =
-        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
-      for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
-           doc = postings->Next()) {
-        docs.push_back(doc);
-      }
-    }
-    absl::c_sort(docs);
-    return docs;
-  };
-  using Docs = std::vector<irs::doc_id_t>;
-  EXPECT_EQ((Docs{0}), docs_of(irs::JsonListLayout::kNulls));
-  EXPECT_EQ((Docs{3}), docs_of(irs::JsonListLayout::kNullElements));
-  EXPECT_EQ((Docs{2, 4}), docs_of(irs::JsonListLayout::kJsonNulls));
-  EXPECT_EQ((Docs{1}), docs_of(irs::JsonListLayout::kFalse));
-  EXPECT_EQ((Docs{4}), docs_of(irs::JsonListLayout::kTrue));
-  EXPECT_EQ((Docs{1, 4}), docs_of(irs::JsonListLayout::kNumbers));
-  EXPECT_EQ((Docs{2, 5}), docs_of(irs::JsonListLayout::kStrings));
+    };
+    using Docs = std::vector<irs::doc_id_t>;
+    EXPECT_EQ((Docs{0}), docs_of(irs::JsonListLayout::kNulls));
+    EXPECT_EQ((Docs{3}), docs_of(irs::JsonListLayout::kNullElements));
+    EXPECT_EQ((Docs{2, 4}), docs_of(irs::JsonListLayout::kJsonNulls));
+    EXPECT_EQ((Docs{1}), docs_of(irs::JsonListLayout::kFalse));
+    EXPECT_EQ((Docs{4}), docs_of(irs::JsonListLayout::kTrue));
+    EXPECT_EQ((Docs{1, 4}), docs_of(irs::JsonListLayout::kNumbers));
+    EXPECT_EQ((Docs{2, 5}), docs_of(irs::JsonListLayout::kStrings));
+    EXPECT_EQ((Docs{2, 5}),
+              docs_of(irs::JsonListLayout::Of(irs::DictMember::TextNumbers)));
+    EXPECT_EQ((Docs{3, 5}),
+              docs_of(irs::JsonListLayout::Of(irs::DictMember::TextFalse)));
+    EXPECT_EQ((Docs{0, 4}),
+              docs_of(irs::JsonListLayout::Of(irs::DictMember::TextTrue)));
+  }
 }
 
 TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   constexpr irs::field_id kField = 1;
-  tests::IndexDir data_dir{TestEnv::MemoryRoot()};
-  for (const auto layout : {irs::DictLayout::Bool, irs::DictLayout::Json}) {
-    auto writer = data_dir.Session();
-    {
-      auto& trx = writer;
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    tests::IndexDir data_dir{TestEnv::MemoryRoot()};
+    for (const auto layout : {irs::DictLayout::Bool, irs::DictLayout::Json}) {
+      auto writer = data_dir.Session();
       {
-        auto doc = trx.Insert(1);
-        ASSERT_TRUE(doc);
-        ASSERT_TRUE(
-          doc.WithMemberDocs(kField, layout, [&](irs::MemberDocs& docs) {
-            docs.Push(irs::DictMember::True, doc.DocId());
-          }));
+        auto& trx = writer;
+        {
+          auto doc = trx.Insert(1);
+          ASSERT_TRUE(doc);
+          ASSERT_TRUE(
+            doc.WithMemberDocs(tests::FieldOrPath(doc, paths, kField, "flag"),
+                               layout, [&](irs::MemberDocs& docs) {
+                                 docs.Push(irs::DictMember::True, doc.DocId());
+                               }));
+        }
+        data_dir.Commit(writer);
       }
-      data_dir.Commit(writer);
     }
-  }
-  auto reader = data_dir.Read();
-  ASSERT_EQ(2, reader.size());
+    auto reader = data_dir.Read();
+    ASSERT_EQ(2, reader.size());
 
-  tests::IndexDir dir{TestEnv::MemoryRoot()};
-  const irs::SegmentWriterOptions options{};
-  irs::MergeWriter writer(dir.Directory(), options);
-  writer.Reset(reader);
-  ASSERT_SQL_ERROR(FlushInto(writer, dir), ERRCODE_INDEX_CORRUPTED);
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(reader);
+    ASSERT_SQL_ERROR(FlushInto(writer, dir), ERRCODE_INDEX_CORRUPTED);
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(

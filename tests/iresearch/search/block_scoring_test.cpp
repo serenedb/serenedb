@@ -365,7 +365,7 @@ class BlockScoringTestCase : public IndexTestBase {
                                    : irs::Occur::Should;
       root->Add(
         irs::TermClause{
-          .field = field_id,
+          .field = {.id = field_id},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
         },
         occur);

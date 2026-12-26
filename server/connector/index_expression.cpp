@@ -88,15 +88,17 @@ std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
         auto& cref = irs::utils::downCast<duckdb::BoundColumnRefExpression>(e);
         const auto idx = cref.Binding().column_index.GetIndex();
         SDB_ASSERT(idx < col_index_to_id.size());
-        const auto col_id = col_index_to_id[idx];
-        cref.BindingMutable() = duckdb::ColumnBinding(
-          kRow, duckdb::ProjectionIndex(static_cast<duckdb::idx_t>(col_id)));
+        cref.BindingMutable() = RowBinding(col_index_to_id[idx]);
       }
     });
   return copy;
 }
 
 }  // namespace
+
+duckdb::ColumnBinding RowBinding(ColumnId column) {
+  return {kRow, duckdb::ProjectionIndex{column}};
+}
 
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& normalized, const duckdb::DataChunk& chunk,
@@ -107,7 +109,7 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   bindings.reserve(slot_to_col_id.size());
   types.reserve(slot_to_col_id.size());
   for (duckdb::idx_t slot = 0; slot < slot_to_col_id.size(); ++slot) {
-    bindings.emplace_back(kRow, duckdb::ProjectionIndex(slot_to_col_id[slot]));
+    bindings.push_back(RowBinding(slot_to_col_id[slot]));
     types.emplace_back(chunk.data[slot].GetType());
   }
   duckdb::ColumnBindingResolver resolver{std::move(bindings), std::move(types)};
@@ -209,8 +211,7 @@ std::unique_ptr<duckdb::Expression> OverColumns(
     over_row, [](const duckdb::BoundReferenceExpression& column,
                  std::unique_ptr<duckdb::Expression>& reference) {
       reference = std::make_unique<duckdb::BoundColumnRefExpression>(
-        column.GetReturnType(),
-        duckdb::ColumnBinding{kRow, duckdb::ProjectionIndex{column.Index()}});
+        column.GetReturnType(), RowBinding(column.Index()));
     });
   return over_row;
 }

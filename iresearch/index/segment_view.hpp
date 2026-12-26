@@ -66,7 +66,7 @@ class SegmentView {
   NormReader::ptr Norms(field_id field) const {
     return _segment->Reader().Norms().Reader(field);
   }
-  std::span<const field_id> FieldIds() const { return _segment->FieldIds(); }
+  const irs::FieldIds& FieldIds() const { return _segment->FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
     return _segment->Fields(field);
   }

@@ -70,6 +70,7 @@ enum class Modifier {
 struct ParserContext {
   struct Field {
     irs::field_id id{irs::field_limits::invalid()};
+    irs::bstring path;
     bool bytes{false};
     irs::DictRef dict;
     irs::analysis::Tokenizer* tokenizer{nullptr};
@@ -83,6 +84,7 @@ struct ParserContext {
   };
 
   irs::field_id default_field_id{irs::field_limits::invalid()};
+  irs::bstring default_path;
   irs::DictRef default_dict;
   bool default_bytes{false};
   bool has_gap{false};
@@ -169,7 +171,7 @@ struct ParserContext {
       return several;
     }
     auto& f = Build<irs::ByTerm>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     f.mutable_options()->term =
       tokens.empty() ? irs::bytes_view{text} : tokens.front().AsBytesView();
@@ -178,7 +180,7 @@ struct ParserContext {
 
   irs::ByRegexp& AddRegex(std::string_view value) {
     auto& f = Build<irs::ByRegexp>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     f.mutable_options()->pattern = irs::ViewCast<irs::byte_type>(value);
     f.mutable_options()->bytes = Bytes();
@@ -230,9 +232,9 @@ struct ParserContext {
     return group == groups.end() ? Field{} : group->outer.field;
   }
 
-  irs::field_id FieldId() {
-    if (const auto field = CurrentField(); irs::field_limits::valid(field.id)) {
-      return field.id;
+  irs::FieldRef TargetField() {
+    if (auto field = CurrentField(); irs::field_limits::valid(field.id)) {
+      return {.id = field.id, .path = std::move(field.path)};
     }
     if (!irs::field_limits::valid(default_field_id)) {
       THROW_SQL_ERROR(
@@ -240,7 +242,7 @@ struct ParserContext {
         ERR_MSG("every term must name a field: there is no default field"),
         ERR_HINT("Write field:term, e.g. title:foo OR body:bar."));
     }
-    return default_field_id;
+    return {.id = default_field_id, .path = default_path};
   }
 
   irs::DictRef Dict() const noexcept {
@@ -264,7 +266,7 @@ struct ParserContext {
 
   void BeginPhrase() {
     auto& f = Build<irs::ByPhrase>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     phrase = &f;
     has_gap = false;
@@ -439,7 +441,7 @@ struct ParserContext {
 
   void BeginNGram(float threshold) {
     auto& f = Build<irs::ByNGramSimilarity>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     f.mutable_options()->threshold = threshold;
     ngram = &f;
@@ -459,7 +461,7 @@ struct ParserContext {
 
   irs::ByPrefix& AddPrefix(std::string_view value) {
     auto& f = Build<irs::ByPrefix>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     SDB_ASSERT(!value.empty() && value.back() == '*');
     value.remove_suffix(1);
@@ -469,7 +471,7 @@ struct ParserContext {
 
   irs::ByWildcard& AddWildcard(std::string_view value) {
     auto& f = Build<irs::ByWildcard>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     const auto wildcard = FindPattern(value);
     *f.mutable_options() = irs::ByWildcardOptions{
@@ -481,7 +483,7 @@ struct ParserContext {
   irs::ByRange& AddRange(std::string_view min_val, std::string_view max_val,
                          bool inc_min, bool inc_max) {
     auto& f = Build<irs::ByRange>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     auto& range = f.mutable_options()->range;
     if (min_val == "*") {
@@ -621,7 +623,7 @@ struct ParserContext {
                  irs::bytes_view word) {
     node.Add(
       irs::TermClause{
-        .field = FieldId(), .dict = Dict(), .term = irs::bstring{word}},
+        .field = TargetField(), .dict = Dict(), .term = irs::bstring{word}},
       occur);
   }
 
@@ -803,7 +805,7 @@ struct ParserContext {
 
   irs::ByEditDistance& AddFuzzyTerm(irs::bstring value, int distance) {
     auto& f = Build<irs::ByEditDistance>();
-    *f.mutable_field_id() = FieldId();
+    *f.mutable_field() = TargetField();
     *f.mutable_dict() = Dict();
     f.mutable_options()->term = std::move(value);
     f.mutable_options()->max_distance = static_cast<uint8_t>(distance);

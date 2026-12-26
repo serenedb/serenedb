@@ -43,6 +43,7 @@
 #include "iresearch/index/merge/merged_terms_impl.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -54,8 +55,7 @@ namespace {
 const MergeWriter::FlushProgress kProgressNoop = [] { return true; };
 
 uint32_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
-                       IndexFeatures& index_features,
-                       const IndexFieldOptions* field_options) {
+                       IndexFeatures& index_features) {
   uint32_t docs = 0;
   for (auto& input : inputs) {
     const auto& reader = *input.reader;
@@ -69,7 +69,7 @@ uint32_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
       }
     }
     docs += reader.LiveDocs();
-    ComputeFieldMeta(fields, index_features, reader, field_options);
+    ComputeFieldMeta(fields, index_features, input);
   }
   return docs;
 }
@@ -88,7 +88,7 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
         !HasNormColumn(sources, id)) {
       continue;
     }
-    const auto out_id = field_options->GetNormColumnId(id);
+    const auto out_id = NormColumnOf(*field_options, id);
     SDB_ENSURE(field_limits::valid(out_id),
                "MergeNorms: GetNormColumnId did not mint a valid id for field ",
                id);
@@ -103,7 +103,8 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
 
 void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
                  CompoundFieldIterator<CompoundPostings>& fields,
-                 const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts) {
+                 const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
+                 const SegmentReader& written, const PathKeys& paths) {
   field_writer.prepare(flush_state, keyed_dicts);
   while (fields.Next()) {
     const auto& meta = fields.Meta();
@@ -117,6 +118,14 @@ void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
     fields.SetProperties(
       MergedFieldProperties(meta.id, meta.index_features, merged_norm_ids));
     field_writer.write(meta.dict, fields);
+  }
+  WrittenPaths written_paths{paths};
+  for (const auto id : written.FieldIds()) {
+    written_paths.Add(id);
+  }
+  if (!written_paths.Keys().Empty()) {
+    const PathsReader reader{written_paths.Keys()};
+    field_writer.write(StringLayout::kStrings, reader);
   }
   field_writer.end();
   SDB_ASSERT(!fields.Aborted());
@@ -162,8 +171,11 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto* field_options = _options.field_options;
   MergedFieldMap fields;
   IndexFeatures index_features{IndexFeatures::None};
-  const auto docs =
-    PrepareInputs(_readers, fields, index_features, field_options);
+  PathKeys paths;
+  const auto ids = MergeFieldIds(_readers, field_options, paths);
+  while (ids->Step()) {
+  }
+  const auto docs = PrepareInputs(_readers, fields, index_features);
   if (docs == 0) {
     return {};
   }
@@ -179,12 +191,12 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const FlushState state{
     .tracker = tracker,
     .doc_count = docs,
+    .paths = static_cast<uint32_t>(paths.Size()),
     .index_features = index_features,
   };
-  CompoundFieldIterator<CompoundPostings> field_itr{_readers, kProgressNoop,
-                                                    field_options};
+  CompoundFieldIterator<CompoundPostings> field_itr{_readers, kProgressNoop};
   WriteFields(field_writer, state, field_itr, merged_norm_ids,
-              KeyedDicts(fields));
+              KeyedDicts(fields, paths.Size()), *reader, paths);
   return MakePiece(tracker, id, docs, std::move(reader), std::move(norms.norms),
                    field_writer.TakePostings(), nullptr);
 }

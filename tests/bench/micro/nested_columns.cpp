@@ -190,11 +190,11 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   w.Commit(row);
   if (meta) {
     const auto reader = w.TakeReader();
-    *meta = irs::ParseSegmentBody(
-      tracker.Written(0), irs::format_utils::View(irs::WriteSegment(
-                            tracker, [&](duckdb::BinarySerializer& out) {
-                              irs::WriteSegmentColumns(out, *reader);
-                            })));
+    auto seg_file =
+      irs::WriteSegment(tracker, {}, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, *reader);
+      });
+    *meta = irs::ReadSegment(tracker.Written(0), std::move(seg_file));
   }
 }
 

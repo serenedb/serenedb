@@ -80,6 +80,7 @@ struct SegmentShape {
   irs::IndexFeatures mixed = irs::IndexFeatures::None;
   bool has_tag = true;
   bool has_norm_field = true;
+  double norm_ratio = 1;
 };
 
 struct GeneratedDoc {
@@ -160,6 +161,7 @@ void WriteSegment(const Writer& writer, Generator& gen,
                   const std::vector<irs::SortKey>* sort = nullptr);
 
 SegmentShape RandomShape(Generator& gen);
+SegmentShape RandomShape(Generator& gen, uint64_t seed);
 
 irs::ColumnOptions SketchedColumns(irs::field_id id);
 

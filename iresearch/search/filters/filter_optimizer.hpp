@@ -47,8 +47,9 @@ struct OptimizeContext {
   const Scorer* scorer = nullptr;
   Deferral* deferral = nullptr;
 
-  bool HasAnalyzer(irs::field_id field) const noexcept {
-    return analyzed_fields.contains(field);
+  bool HasOneTermPerRow(const FieldRef& field, DictRef dict) const noexcept {
+    return !IsList(dict.layout) && (dict.member != DictMember::Strings ||
+                                    !analyzed_fields.contains(field.id));
   }
 };
 

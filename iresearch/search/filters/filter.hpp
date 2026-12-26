@@ -42,6 +42,8 @@
 #include "iresearch/search/explain/names.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/fill/node.hpp"
+#include "iresearch/search/filters/field_ref.hpp"
+#include "iresearch/search/filters/resolve_field.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/probe/node.hpp"
@@ -58,13 +60,17 @@ namespace irs {
 
 struct PreparedStateVisitor;
 class QueryProfile;
+class TermBudget;
 
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   const AttributeProvider* ctx = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
+  uint32_t workers = 1;
   bool needs_terms = false;
+  uint64_t rows_to_check = std::numeric_limits<uint64_t>::max();
+  uint64_t rows_wanted = std::numeric_limits<uint64_t>::max();
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
 
@@ -85,6 +91,7 @@ enum class QueryKind : uint32_t {
   All,
   Term,
   Terms,
+  CollectedTerms,
   Boolean,
   Phrase,
   NGram,
@@ -216,7 +223,9 @@ class Filter {
   virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const = 0;
 
-  virtual bool Prefetch(const SegmentView& segment) const { return false; }
+  virtual bool Prefetch(const SegmentView& segment, bool wait) const {
+    return false;
+  }
 
   const Scorer* GetScorer() const noexcept { return _scorer; }
 
@@ -251,6 +260,10 @@ class Filter {
 
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
 
+  virtual uint64_t TermsToRead(const TermReader& reader) const;
+
+  virtual void AccountTerms(const SegmentView&, TermBudget&) const {}
+
   static Filter::ptr empty();
 
  protected:
@@ -266,6 +279,11 @@ class Filter {
   const Scorer* _scorer = nullptr;
   score_t _boost = kNoBoost;
 };
+
+QueryBuilder::ptr PrepareAnyField(
+  const SegmentView& segment, const FieldRef& field, DictRef dict,
+  const PrepareContext& ctx,
+  absl::FunctionRef<QueryBuilder::ptr(const TermReader*)> prepare);
 
 class PreparedCollector {
  public:
@@ -325,40 +343,56 @@ class FilterWithField : public FilterWithOptions<Options> {
   using options_type = typename FilterWithOptions<Options>::options_type;
   using FilterType = typename options_type::FilterType;
 
-  irs::field_id field_id() const noexcept { return _field_id; }
-  irs::field_id* mutable_field_id() noexcept { return &_field_id; }
+  const FieldRef& field() const noexcept { return _field; }
+  FieldRef* mutable_field() noexcept { return &_field; }
+  irs::field_id* mutable_field_id() noexcept { return &_field.id; }
   DictRef dict() const noexcept { return _dict; }
   DictRef* mutable_dict() noexcept { return &_dict; }
+
+  const TermReader* Reader(const SegmentView& segment) const {
+    return segment.Field(ResolveField(segment, _field), _dict);
+  }
+
+  bool Prefetch(const SegmentView& segment, bool wait) const override {
+    return PrefetchFields(segment, _field, wait);
+  }
 
   void ExplainStats(const PrepareCollector* collector,
                     explain::StatsIndex& out) const override {
     if (collector) {
-      collector->Describe(_field_id, [](size_t) { return bytes_view{}; }, out);
+      collector->Describe(_field, [](size_t) { return bytes_view{}; }, out);
     }
   }
 
   void ExplainTerms(const SegmentView& segment,
                     explain::TermNames& out) const override {
-    const auto* reader = segment.Field(_field_id, _dict);
-    if (!reader) {
-      return;
-    }
-    if (auto terms = this->CompileTermIterator(*reader)) {
-      out.AddAll(*reader, *terms);
-    }
+    VisitReaders(segment, _field, _dict, [&](const TermReader& reader) {
+      if (auto terms = this->CompileTermIterator(reader)) {
+        out.AddAll(reader, *terms);
+      }
+    });
   }
 
  protected:
+  template<typename Prepare>
+  QueryBuilder::ptr PrepareField(const SegmentView& segment,
+                                 const PrepareContext& ctx,
+                                 Prepare&& prepare) const {
+    return NamesManyFields(_field)
+             ? PrepareAnyField(segment, _field, _dict, ctx, prepare)
+             : prepare(Reader(segment));
+  }
+
   bool equals(const Filter& rhs) const noexcept final {
     if (!FilterWithOptions<options_type>::equals(rhs)) {
       return false;
     }
     const auto& r = irs::utils::downCast<FilterType>(rhs);
-    return _field_id == r._field_id && _dict == r._dict;
+    return _field == r._field && _dict == r._dict;
   }
 
  private:
-  irs::field_id _field_id{irs::field_limits::invalid()};
+  FieldRef _field;
   DictRef _dict;
 };
 

@@ -47,7 +47,7 @@ struct LevenshteinPrefixFusionRule {
 
 struct PrefixEntry {
   const Filter* node;
-  field_id field;
+  const FieldRef* field;
   bytes_view term;
   const Scorer* scorer;
   score_t boost;
@@ -63,10 +63,10 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
   for (size_t i = 0; i < children.size(); ++i) {
     if (children[i]->type() == Type<ByPrefix>::id()) {
       auto& prefix = irs::utils::downCast<ByPrefix>(*children[i]);
-      if (ctx.HasAnalyzer(prefix.field_id())) {
+      if (!ctx.HasOneTermPerRow(prefix.field(), prefix.dict())) {
         continue;
       }
-      prefixes.emplace_back(children[i].get(), prefix.field_id(),
+      prefixes.emplace_back(children[i].get(), &prefix.field(),
                             prefix.options().term, children[i]->GetScorer(),
                             prefix.GetBoost());
     }
@@ -82,7 +82,7 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
       continue;
     }
     auto& filter = irs::utils::downCast<ByEditDistance>(*child);
-    if (ctx.HasAnalyzer(filter.field_id())) {
+    if (!ctx.HasOneTermPerRow(filter.field(), filter.dict())) {
       continue;
     }
     auto& opts = *filter.mutable_options();
@@ -92,7 +92,7 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
 
     const PrefixEntry* best = nullptr;
     for (const auto& entry : prefixes) {
-      if (entry.field != filter.field_id() ||
+      if (*entry.field != filter.field() ||
           (scores && entry.scorer != child->GetScorer()) ||
           !bytes_view{target}.starts_with(entry.term) ||
           (entry.term.size() > opts.prefix.size() &&

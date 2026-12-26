@@ -48,18 +48,34 @@ class BitsetStorage {
     : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique<uint64_t[]>(_alloc + 1)} {}
+      _bits{std::make_unique<uint64_t[]>(_alloc + 1)},
+      _data{_bits.get() + 1} {}
 
   BitsetStorage(doc_id_t docs_count, memory::AllocateOnlyTag)
     : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)} {
+      _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)},
+      _data{_bits.get() + 1} {
     _bits[0] = 0;
   }
 
-  uint64_t* Words() noexcept { return _bits.get() + 1; }
-  const uint64_t* Words() const noexcept { return _bits.get() + 1; }
+  BitsetStorage Borrow() const noexcept {
+    BitsetStorage set;
+    set._end = _end;
+    set._words = _words;
+    set._alloc = _alloc;
+    set._data = _data;
+    return set;
+  }
+
+  bool Owned() const noexcept { return _bits != nullptr; }
+
+  uint64_t* Words() noexcept {
+    SDB_ASSERT(Owned());
+    return _data;
+  }
+  const uint64_t* Words() const noexcept { return _data; }
 
   uint32_t WordCount() const noexcept { return _words; }
   uint32_t Alloc() const noexcept { return _alloc; }
@@ -79,6 +95,7 @@ class BitsetStorage {
   uint32_t _words = 0;
   uint32_t _alloc = 0;
   std::unique_ptr<uint64_t[]> _bits;
+  uint64_t* _data = nullptr;
 };
 
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {

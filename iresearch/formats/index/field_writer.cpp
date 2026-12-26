@@ -397,22 +397,10 @@ void FieldWriter::Begin(field_id id, DictRef dict) noexcept {
   _dict = dict;
 }
 
-void FieldWriter::WriteSlot(field_id id, DictRef dict,
-                            std::span<const doc_id_t> docs) {
-  SDB_ASSERT(_phase == Phase::Idle && !_ending);
-  QueueClustersBefore(id, dict.member);
-  Drain();
-  BeginSlot(id, dict);
-  PostingRecord record;
-  _pw.WritePostings(
-    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, record);
-  EndSlot(id, record);
-}
-
 void FieldWriter::BeginSlot(field_id id, DictRef dict) {
   SDB_ASSERT(!IsTermMember(dict.member));
   Begin(id, dict);
-  BeginPostings(_pw, {}, nullptr, 0);
+  BeginPostings(_pw, {}, nullptr, PostingsWriter::kCountedByTerm);
 }
 
 void FieldWriter::EndSlot(field_id id, const PostingRecord& posting) {
@@ -801,15 +789,15 @@ bool FieldWriter::StepIndexes(uint64_t& budget) {
 void FieldWriter::EndIndexes() {
   if (!_heads.empty()) {
     SDB_ASSERT(_indexes.gated == _sections.size());
-    TermsMeta terms{
-      .blocks = _blocks,
-      .first_page = _first_page,
-      .spans = std::move(_spans),
-      .blocks_end = _indexes.blocks_end,
-      .fields = std::move(_heads),
-      .ordinal_bytes = _ordinal_bytes,
-    };
-    _idx->SetTerms(std::move(terms));
+    _idx->SetTerms(
+      {
+        .blocks = _blocks,
+        .first_page = _first_page,
+        .spans = std::move(_spans),
+        .blocks_end = _indexes.blocks_end,
+        .ordinal_bytes = _ordinal_bytes,
+      },
+      _heads);
   }
   Reset();
   _idx = nullptr;

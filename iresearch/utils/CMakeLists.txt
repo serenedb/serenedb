@@ -14,6 +14,7 @@ target_sources(
         fsst12.cpp
         huge_page_allocator.cpp
         index_utils.cpp
+        json_leaf.cpp
         number_of_cores.cpp
         levenshtein_acceptor.cpp
         levenshtein_default_pdp.cpp

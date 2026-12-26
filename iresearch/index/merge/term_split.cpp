@@ -253,7 +253,7 @@ std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,
     state, *part.terms, Stride(_key_width), _fsst, _docs, ordinal_bytes,
     index == 0);
   return MakeFunctionItem([this, index, &writer = *part.writer] {
-    if (writer.Step(PostingsStepBudget())) {
+    if (writer.Step(MergeStepBudget())) {
       return true;
     }
     HoldPart(index);

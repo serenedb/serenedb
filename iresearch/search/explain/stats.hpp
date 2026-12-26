@@ -23,8 +23,9 @@
 #include <cstdint>
 #include <vector>
 
+#include "iresearch/search/filters/field_ref.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -37,13 +38,13 @@ struct TermStats {
 };
 
 struct SlotStats {
-  field_id field = field_limits::invalid();
+  FieldRef field;
   uint64_t docs_with_field = 0;
   uint64_t total_term_freq = 0;
   std::vector<TermStats> terms;
   bool blended = false;
 };
 
-using StatsIndex = containers::FlatHashMap<const byte_type*, SlotStats>;
+using StatsIndex = containers::NodeHashMap<const byte_type*, SlotStats>;
 
 }  // namespace irs::explain

@@ -308,7 +308,6 @@ std::vector<std::string> SplitSegmentKeys(
   std::span<const KeyProbe::Segment> segments, irs::field_id field,
   std::span<const duckdb::string_t> keys, size_t parts) {
   constexpr uint64_t kSamplesPerPart = 64;
-  constexpr uint64_t kSampleRunBytes = 256;
   const auto total = SegmentKeyCount(segments, field) + keys.size();
   const auto wanted = parts * kSamplesPerPart;
   std::vector<std::string> samples;
@@ -319,13 +318,14 @@ std::vector<std::string> SplitSegmentKeys(
       continue;
     }
     const auto share = std::max<uint64_t>(1, wanted * reader->size() / total);
-    reader->SampleTerms(share * kSampleRunBytes,
-                        [&](std::span<const irs::bytes_view> run) {
-                          irs::containers::ReserveMore(samples, run.size());
-                          for (const auto term : run) {
-                            samples.emplace_back(Chars(term));
-                          }
-                        });
+    reader->SampleRuns({}, {}, share,
+                       [&](std::span<const irs::bytes_view> run) {
+                         irs::containers::ReserveMore(samples, run.size());
+                         for (const auto term : run) {
+                           samples.emplace_back(Chars(term));
+                         }
+                         return true;
+                       });
   }
   if (!keys.empty()) {
     const auto share = std::max<uint64_t>(1, wanted * keys.size() / total);

@@ -192,7 +192,7 @@ WrittenSegment SegmentWriter::Flush() {
     _col_writer.reset();
   }
   if (!order.Empty()) {
-    _norms_writer->Reorder(Docs(), order.new2old);
+    _norms_writer->Reorder(Docs(), order);
   }
 
   IndexInputs index;

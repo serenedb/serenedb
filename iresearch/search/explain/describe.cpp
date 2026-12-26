@@ -27,7 +27,7 @@ namespace irs {
 namespace {
 
 explain::SlotStats FieldTotalOf(const FieldPrepareCollector& collector,
-                                field_id field) {
+                                const FieldRef& field) {
   const auto total = collector.FieldTotal();
   return {
     .field = field,
@@ -46,7 +46,7 @@ explain::TermStats TermOf(bytes_view term, const TermCollector& counts) {
 
 }  // namespace
 
-void ByTermsCollector::Describe(field_id field, TermAt term,
+void ByTermsCollector::Describe(const FieldRef& field, TermAt term,
                                 explain::StatsIndex& out) const {
   const auto base = FieldTotalOf(*this, field);
   for (size_t i = 0; i != _size; ++i) {
@@ -56,7 +56,7 @@ void ByTermsCollector::Describe(field_id field, TermAt term,
   }
 }
 
-void SlotsCollector::Describe(field_id field, TermAt term,
+void SlotsCollector::Describe(const FieldRef& field, TermAt term,
                               explain::StatsIndex& out) const {
   auto stats = FieldTotalOf(*this, field);
   for (size_t i = 0; i != _counters.Terms(); ++i) {
@@ -68,7 +68,7 @@ void SlotsCollector::Describe(field_id field, TermAt term,
   out.insert_or_assign(Record().stats, std::move(stats));
 }
 
-void ExpandedSlotsCollector::Describe(field_id field, TermAt term,
+void ExpandedSlotsCollector::Describe(const FieldRef& field, TermAt term,
                                       explain::StatsIndex& out) const {
   SlotsCollector::Describe(field, term, out);
   auto& terms = out[Record().stats].terms;
@@ -77,12 +77,12 @@ void ExpandedSlotsCollector::Describe(field_id field, TermAt term,
   });
 }
 
-void PrepareCollector::Describe(field_id field, TermAt,
+void PrepareCollector::Describe(const FieldRef& field, TermAt,
                                 explain::StatsIndex& out) const {
   out.insert_or_assign(Record().stats, explain::SlotStats{.field = field});
 }
 
-void MultiTermCollector::Describe(field_id field, TermAt,
+void MultiTermCollector::Describe(const FieldRef& field, TermAt,
                                   explain::StatsIndex& out) const {
   const auto base = FieldTotalOf(*this, field);
   VisitTerms(
@@ -93,7 +93,7 @@ void MultiTermCollector::Describe(field_id field, TermAt,
     });
 }
 
-void BlendedTermsCollector::Describe(field_id field, TermAt,
+void BlendedTermsCollector::Describe(const FieldRef& field, TermAt,
                                      explain::StatsIndex& out) const {
   auto stats = FieldTotalOf(*this, field);
   stats.blended = true;

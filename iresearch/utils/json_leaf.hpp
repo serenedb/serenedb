@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
 #include <simdjson.h>
 
 #include <cstdint>
@@ -37,6 +38,7 @@ enum class JsonLeafKind : uint8_t {
   Bool,
   Null,
   Composite,
+  RawNumber,
 };
 
 struct JsonLeaf {
@@ -48,6 +50,10 @@ struct JsonLeaf {
   };
 };
 
+JsonLeafKind ScalarKindOf(std::string_view text) noexcept;
+
+JsonLeaf ScalarOfText(std::string_view text);
+
 class JsonLeafReader {
  public:
   explicit JsonLeafReader(duckdb::ArenaAllocator& strings) noexcept
@@ -57,7 +63,6 @@ class JsonLeafReader {
     if (json.size() > 1 && json.front() == '"' && json.back() == '"') {
       return StringOf(json.substr(1, json.size() - 2));
     }
-    constexpr std::string_view kSpace = " \t\n\r";
     const auto first = json.find_first_not_of(kSpace);
     if (first == std::string_view::npos || json[first] != '"') {
       return ValueOf(json);
@@ -70,6 +75,25 @@ class JsonLeafReader {
   }
 
  private:
+  static constexpr std::string_view kSpace = " \t\n\r";
+
+  static JsonLeaf NumberOf(std::string_view json) {
+    const auto first = json.find_first_not_of(kSpace);
+    if (first == std::string_view::npos) {
+      return {};
+    }
+    const auto last = json.find_last_not_of(kSpace);
+    const auto token = json.substr(first, last - first + 1);
+    auto leaf = ScalarOfText(token);
+    if (leaf.kind != JsonLeafKind::Number) {
+      return {};
+    }
+    if (absl::ascii_isdigit(token.back())) {
+      leaf.kind = JsonLeafKind::RawNumber;
+    }
+    return leaf;
+  }
+
   JsonLeaf StringOf(std::string_view body) {
     if (body.find('\\') == std::string_view::npos) {
       return {.kind = JsonLeafKind::String, .string = body};
@@ -114,14 +138,15 @@ class JsonLeafReader {
     if (_parser.iterate(simdjson::padded_string_view{padded, json.size(), size})
             .get(doc) != simdjson::SUCCESS ||
         doc.type().get(type) != simdjson::SUCCESS) {
-      return {};
+      return NumberOf(json);
     }
     switch (type) {
       case simdjson::ondemand::json_type::number:
-        if (double number; doc.get_double().get(number) == simdjson::SUCCESS) {
-          return {.kind = JsonLeafKind::Number, .number = number};
+        if (simdjson::ondemand::number number;
+            doc.get_number().get(number) == simdjson::SUCCESS) {
+          return {.kind = JsonLeafKind::Number, .number = number.as_double()};
         }
-        break;
+        return NumberOf(json);
       case simdjson::ondemand::json_type::boolean:
         if (bool boolean; doc.get_bool().get(boolean) == simdjson::SUCCESS) {
           return {.kind = JsonLeafKind::Bool, .boolean = boolean};
@@ -133,7 +158,7 @@ class JsonLeafReader {
       case simdjson::ondemand::json_type::array:
         return {.kind = JsonLeafKind::Composite};
       default:
-        break;
+        return NumberOf(json);
     }
     return {};
   }

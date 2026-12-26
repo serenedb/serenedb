@@ -23,6 +23,7 @@
 #include "filter.hpp"
 
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/queries/query_builder_plans.hpp"
 #include "iresearch/utils/singleton.hpp"
 
@@ -52,6 +53,17 @@ PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
   return nullptr;
 }
 
+QueryBuilder::ptr PrepareAnyField(
+  const SegmentView& segment, const FieldRef& field, DictRef dict,
+  const PrepareContext& ctx,
+  absl::FunctionRef<QueryBuilder::ptr(const TermReader*)> prepare) {
+  auto builder = AnyFieldBuilder(segment, ctx);
+  VisitReaders(segment, field, dict, [&](const TermReader& reader) {
+    builder.Add(prepare(&reader), Occur::Should);
+  });
+  return builder.Finish();
+}
+
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }
 
 TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
@@ -63,6 +75,10 @@ TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
   SDB_ASSERT(it);
   return std::make_unique<FilteredTermIterator>(std::move(it),
                                                 std::move(predicate));
+}
+
+uint64_t Filter::TermsToRead(const TermReader& reader) const {
+  return reader.size();
 }
 
 QueryBuilder::ptr Empty::PrepareSegment(const SegmentView&,

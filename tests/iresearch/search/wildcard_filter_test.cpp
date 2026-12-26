@@ -76,16 +76,18 @@ Filter MakeFilter(irs::field_id field, std::string_view term) {
 // (ByTerm / ByPrefix / AutomatonFilter), mirroring how callers build and
 // optimize wildcard filters in production.
 irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term) {
-  auto filter = irs::CreateByWildcard(field, irs::StringLayout::kStrings,
-                                      irs::ViewCast<irs::byte_type>(term));
+  auto filter =
+    irs::CreateByWildcard({.id = field}, irs::StringLayout::kStrings,
+                          irs::ViewCast<irs::byte_type>(term));
   irs::Optimize(filter);
   return filter;
 }
 
 irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term,
                               const irs::Scorer* scorer) {
-  auto filter = irs::CreateByWildcard(field, irs::StringLayout::kStrings,
-                                      irs::ViewCast<irs::byte_type>(term));
+  auto filter =
+    irs::CreateByWildcard({.id = field}, irs::StringLayout::kStrings,
+                          irs::ViewCast<irs::byte_type>(term));
   filter->SetScorer(scorer);
   irs::Optimize(filter, {.scored = true});
   return filter;
@@ -102,7 +104,7 @@ TEST(by_wildcard_test, ctor) {
   irs::ByWildcard q;
   ASSERT_EQ(irs::Type<irs::ByWildcard>::id(), q.type());
   ASSERT_EQ(irs::ByWildcardOptions{}, q.options());
-  ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
+  ASSERT_EQ(irs::field_limits::invalid(), q.field().id);
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 
@@ -129,7 +131,7 @@ TEST(by_wildcard_test, boost) {
     irs::score_t boost = 1.5f;
 
     irs::Filter::ptr q = irs::CreateByWildcard(
-      kFieldId, irs::StringLayout::kStrings,
+      {.id = kFieldId}, irs::StringLayout::kStrings,
       irs::ViewCast<irs::byte_type>(std::string_view("bar*")), boost);
     irs::Optimize(q);
     ASSERT_EQ(boost, q->GetBoost());

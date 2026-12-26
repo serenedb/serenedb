@@ -69,9 +69,10 @@ class PieceTermReader final : public TermReader {
   uint64_t docs_count() const noexcept final { return _docs; }
   bytes_view min() const noexcept final { return TermOf(0); }
   bytes_view max() const noexcept final { return TermOf(_entries.size() - 1); }
-  void SampleTerms(
-    uint64_t bytes,
-    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  uint64_t CountTerms(bytes_view from, bytes_view to) const final;
+  void SampleRuns(
+    bytes_view from, bytes_view to, uint64_t runs,
+    absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const final;
   void SampleKeys(uint64_t step, uint64_t offset,
                   absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
                     visit) const final;
@@ -104,6 +105,13 @@ class PieceTermReader final : public TermReader {
     PostingRecord record;
   };
 
+  struct Range {
+    size_t begin;
+    size_t end;
+  };
+
+  Range RangeOf(bytes_view from, bytes_view to) const noexcept;
+
   const SegmentReader* _owner;
   FieldMeta _meta;
   bstring _terms;
@@ -119,8 +127,6 @@ class PieceFieldWriter final : public FieldSink {
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
   void write(DictRef dict, const BasicTermReader& reader) final;
-  void WriteSlot(field_id id, DictRef dict,
-                 std::span<const doc_id_t> docs) final;
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
   void end() final;
 

@@ -34,7 +34,9 @@ class BitsetDocs {
   static constexpr auto kBits = detail::BitsetStorage::kBits;
 
   explicit BitsetDocs(detail::BitsetStorage&& set) noexcept
-    : _set{std::move(set)}, _words{_set.Words()}, _count{_set.WordCount()} {}
+    : _set{std::move(set)},
+      _words{std::as_const(_set).Words()},
+      _count{_set.WordCount()} {}
 
   const uint64_t* Words() const noexcept { return _words; }
 

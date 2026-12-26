@@ -139,7 +139,7 @@ TEST(GeoFilterTest, options) {
 TEST(GeoFilterTest, ctor) {
   GeoFilter q;
   ASSERT_EQ(irs::Type<GeoFilter>::id(), q.type());
-  ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
+  ASSERT_EQ(irs::field_limits::invalid(), q.field().id);
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 #ifndef SDB_DEV
   ASSERT_EQ(GeoFilterOptions{}, q.options());

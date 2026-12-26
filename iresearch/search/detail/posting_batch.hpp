@@ -183,15 +183,14 @@ class PostingBatch
                                    PostingBits bits) {
     static_assert(Scored);
     block_io::ReadBlock<block_io::kFreqBias>(In(), Enc(), _freqs.data);
-    FetchAndScorePostingBlock(*_score.fetcher, _score.score, docs, scores,
-                              this->NextLast(), bits);
+    _score.ScorePostingBlock(docs, scores, this->NextLast(), bits);
   }
 
   void ScoreTail(const doc_id_t* docs, score_t* scores, uint32_t len) {
     static_assert(Scored);
     block_io::ReadTail<block_io::kFreqBias>(len, In(), Enc(), _freqs.data);
     _provider.freq.value = _freqs.data + (kBlock - len);
-    FetchAndScore(*_score.fetcher, _score.score, docs, scores, len);
+    _score.Score(docs, scores, static_cast<scores_size_t>(len));
     _provider.freq.value = _freqs.data;
   }
 };

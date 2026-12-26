@@ -131,12 +131,9 @@ bool CompoundTermIterator<Postings>::next() {
 template<typename Postings>
 const TermReader* CompoundFieldIterator<Postings>::Current(
   FieldIteratorImpl& it) const {
-  for (; it.pos < it.ids.size(); ++it.pos, it.at = 0) {
-    const auto id = it.ids[it.pos];
-    if (!IsIndexField(_field_options, id)) {
-      continue;
-    }
-    if (const auto fields = it.reader->Fields(id); it.at < fields.size()) {
+  for (; it.pos < it.fields.size(); ++it.pos, it.at = 0) {
+    if (const auto fields = it.reader->Fields(it.fields[it.pos].source);
+        it.at < fields.size()) {
       return fields[it.at];
     }
   }
@@ -164,7 +161,7 @@ bool CompoundFieldIterator<Postings>::Next() {
       continue;
     }
     const auto& meta = field_terms->meta();
-    const DictKey key{.id = field_itr.ids[field_itr.pos],
+    const DictKey key{.id = field_itr.fields[field_itr.pos].merged,
                       .member = meta.dict.member};
     if (_field_iterator_mask.empty() || key < Key()) {
       _field_iterator_mask.clear();

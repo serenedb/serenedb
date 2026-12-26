@@ -137,7 +137,7 @@ class BuildIndex final : public duckdb::PhysicalOperator {
     sink.InitImpl(rows, KeyOf(part, keys));
     for (size_t i = 0; i != _input.columns.size(); ++i) {
       sink.SwitchFieldImpl(_input.columns[i], values[i].GetType(), values[i],
-                           rows);
+                           rows, true);
     }
     for (size_t i = 0; i != computed.size(); ++i) {
       sink.SwitchExpressionImpl(_input.expressions[i], computed[i].GetType(),

@@ -24,6 +24,7 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/deserializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <optional>
 #include <string_view>
@@ -32,6 +33,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/index/field_groups.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/file_names.hpp"
@@ -45,33 +47,34 @@ struct SegmentMeta {
   std::vector<ColumnMeta> columns;
   std::vector<uint64_t> row_group_starts;
   term_dict::TermsMeta terms;
-  std::vector<NormColumnSpec> norms;
+  FieldGroupsMeta norms;
   std::vector<HnswEntry> hnsw;
   std::vector<IvfEntry> ivf;
+  std::shared_ptr<const duckdb::InputFile> file;
+  uint64_t groups = 0;
 };
 
 struct IndexInputs {
   std::shared_ptr<duckdb::InputFile> file;
   SegmentMeta meta;
+  duckdb::MemoryStream groups{};
   PostingsInputs postings;
-  SegmentNorms norms;
+  std::shared_ptr<duckdb::InputFile> norms;
 };
 
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
-SegmentMeta ParseSegmentBody(
-  const SegmentFiles& files, std::string_view body,
-  std::optional<duckdb::RenumberType> renumber = std::nullopt);
+std::shared_ptr<duckdb::InputFile> WriteSegment(FileTracker& tracker,
+                                                std::string_view groups,
+                                                format_utils::MetaWriter parts);
 
-SegmentMeta ParseSegmentMeta(
-  const SegmentFiles& files, std::string_view bytes,
-  std::optional<duckdb::RenumberType> renumber = std::nullopt);
-
-duckdb::MemoryStream WriteSegment(FileTracker& tracker,
-                                  format_utils::MetaWriter parts);
+std::shared_ptr<duckdb::InputFile> OpenSegmentFile(duckdb::FileSystem& fs,
+                                                   std::string_view root,
+                                                   const SegmentFiles& files,
+                                                   uint8_t kind);
 
 SegmentMeta ReadSegment(
-  duckdb::FileSystem& fs, std::string_view root, const SegmentFiles& files,
+  const SegmentFiles& files, std::shared_ptr<duckdb::InputFile> file,
   std::optional<duckdb::RenumberType> renumber = std::nullopt);
 
 }  // namespace irs

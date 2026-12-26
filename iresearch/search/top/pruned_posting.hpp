@@ -202,8 +202,11 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
 
   IRS_NO_INLINE void HintNorms(const BlockIndex& index,
                                std::span<const uint32_t> blocks) noexcept {
+    if (!_score.norms) {
+      return;
+    }
     for (const auto b : blocks) {
-      _score.fetcher->Hint(index.First(b), index.Last(b));
+      _score.norms->Hint(index.First(b), index.Last(b));
     }
   }
 

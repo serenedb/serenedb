@@ -37,6 +37,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "re2/literal_finder.h"
 #include "re2/prog.h"
 
 namespace irs {
@@ -251,6 +252,7 @@ class RegexpAcceptor {
   std::vector<bstring> _suffixes;
   std::vector<ExemptKey> _exempt;
   bstring _infix;
+  re2::LiteralFinder _finder;
   std::vector<bstring> _literals;
   KeyBytes _bytes;
   std::string _error;

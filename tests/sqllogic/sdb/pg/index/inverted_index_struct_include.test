@@ -1,3 +1,5 @@
+control substitution on
+
 hash-threshold 100
 
 # End-to-end: INCLUDE'd STRUCT column round-trips through new cs.
@@ -137,3 +139,70 @@ pk
 1
 3
 4
+
+
+# The first rows by a field of the struct.
+statement ok
+CREATE TABLE struct_order (
+  id INTEGER PRIMARY KEY, kind VARCHAR,
+  payload STRUCT(name VARCHAR, score INTEGER, deep STRUCT(level INTEGER)));
+
+statement ok
+CREATE INDEX struct_order_idx ON struct_order
+  USING inverted (id, kind) INCLUDE (payload);
+
+statement count 5000
+INSERT INTO struct_order
+SELECT i, 'k' || i % 3,
+  CASE WHEN i % 100 = 50 THEN NULL ELSE {
+    'name': 'n' || lpad((i * 7919 % 5000)::VARCHAR, 4, '0'),
+    'score': CASE WHEN i % 10 <> 0 THEN i * 7919 % 5000 END,
+    'deep': {'level': (i * 31 % 5000)}} END
+FROM range(5000) t(i);
+
+foreach rel struct_order_idx struct_order
+
+query
+SELECT id, payload.score FROM ${rel} ORDER BY payload.score LIMIT 3;
+----
+id	score
+2679	1
+358	2
+3037	3
+
+query
+SELECT id, payload.score FROM ${rel}
+ORDER BY payload.score DESC NULLS LAST LIMIT 3 OFFSET 2;
+----
+id	score
+1963	4997
+4284	4996
+1605	4995
+
+query
+SELECT id, payload.name FROM ${rel} WHERE kind = 'k1'
+ORDER BY payload.name NULLS LAST LIMIT 3;
+----
+id	name
+358	n0002
+3037	n0003
+1432	n0008
+
+query
+SELECT id, payload.deep.level FROM ${rel} WHERE kind = 'k2' AND id > 1000
+ORDER BY payload.deep.level DESC NULLS LAST LIMIT 3;
+----
+id	level
+2258	4998
+2903	4993
+3548	4988
+
+query
+SELECT count(*), count(score) FROM (
+  SELECT payload.score FROM ${rel}
+  ORDER BY payload.score NULLS FIRST LIMIT 600);
+----
+count	count
+600	100
+
+endloop

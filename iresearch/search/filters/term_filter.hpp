@@ -51,15 +51,16 @@ class ByTerm : public FilterWithField<ByTermOptions> {
                                    const PrepareContext& ctx) const final {
     auto sub_ctx = ctx;
     sub_ctx.boost *= GetBoost();
-    return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                          options().term);
+    return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
+      return PrepareSegment(segment, sub_ctx, reader, options().term);
+    });
   }
   static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
                                           const bytes_view term);
 
-  bool Prefetch(const SegmentView& segment) const final;
+  bool Prefetch(const SegmentView& segment, bool wait) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
@@ -71,6 +72,8 @@ class ByTerm : public FilterWithField<ByTermOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  uint64_t TermsToRead(const TermReader&) const final { return 1; }
 };
 
 }  // namespace irs

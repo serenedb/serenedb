@@ -88,6 +88,7 @@ using I8x32 = Vec<int8_t, 32>;
 using I8x64 = Vec<int8_t, 64>;
 using I16x8 = Vec<int16_t, 8>;
 using I16x16 = Vec<int16_t, 16>;
+using U16x8 = Vec<uint16_t, 8>;
 using U32x4 = Vec<uint32_t, 4>;
 using U32x8 = Vec<uint32_t, 8>;
 using U32x16 = Vec<uint32_t, 16>;

@@ -44,7 +44,7 @@ namespace irs::hits {
 template<typename InputType>
 class BoostTerm {
  public:
-  explicit BoostTerm(ColumnArgsFetcher& fetcher) noexcept : _fetcher{fetcher} {}
+  BoostTerm() = default;
 
   BoostTerm(BoostTerm&&) = delete;
   BoostTerm& operator=(BoostTerm&&) = delete;
@@ -53,7 +53,8 @@ class BoostTerm {
                const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args) {
     _leaf.Prepare(meta, doc_in, segment, field, args);
-    _score = _leaf.PrepareScore();
+    _score.score = _leaf.PrepareScore();
+    _score.norms = args.fetcher->Find(field.meta().norm);
     _doc = doc_limits::kInvalid;
   }
 
@@ -101,16 +102,15 @@ class BoostTerm {
  private:
   void Flush(score_t* IRS_RESTRICT scores, uint32_t held) {
     std::fill(_cand + held, _cand + kScoreBlock, _cand[held - 1]);
-    FetchAndScoreBlock(_fetcher, _score, _cand, _boosts);
+    _score.ScoreBlock(_cand, _boosts);
     for (uint32_t i = 0; i != held; ++i) {
       scores[_pos[i]] += _boosts[i];
     }
   }
 
-  ColumnArgsFetcher& _fetcher;
   irs::detail::PostingLeadScored<InputType> _leaf;
   doc_id_t _doc = doc_limits::kInvalid;
-  ScoreFunction _score;
+  FieldScore _score;
   ABSL_CACHELINE_ALIGNED doc_id_t _cand[kScoreBlock];
   ABSL_CACHELINE_ALIGNED score_t _boosts[kScoreBlock];
   uint32_t _pos[kScoreBlock];

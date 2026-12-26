@@ -32,6 +32,26 @@ uint64_t FoldReadClause(std::span<const PostingClause> terms,
   return cost;
 }
 
+ClauseCost BitsetClauseCost(uint64_t docs, doc_id_t docs_count) noexcept {
+  const auto d = static_cast<double>(docs);
+  const auto fill =
+    kFoldWordCost * static_cast<double>(SegmentWords(docs_count));
+  return {
+    .docs = docs,
+    .matches = d,
+    .sparse = d,
+    .fill = fill,
+    .lazy_fill = fill,
+    .probe = kMaskWordProbeCost,
+    .block_probe = kMaskBlockProbeCost,
+    .hit = 0.0,
+    .leaves = 1,
+    .exact = false,
+    .nested = false,
+    .mask = true,
+  };
+}
+
 }  // namespace
 
 ClauseCost MaskClauseCost(const SegmentView& segment,
@@ -103,6 +123,8 @@ ClauseCost ChildClauseCost(const QueryBuilder& child,
               .leaves = leaves,
               .exact = true,
               .nested = false};
+    case QueryKind::CollectedTerms:
+      return BitsetClauseCost(docs, docs_count);
     case QueryKind::DocsMask:
       return MaskClauseCost(child.Segment(), docs_count);
     case QueryKind::Phrase: {

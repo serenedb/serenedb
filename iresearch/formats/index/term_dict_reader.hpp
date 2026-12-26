@@ -51,7 +51,8 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
+  TermReaderImpl(const SegmentReader& owner, FieldHead&& head,
+                 bytes_view prefix,
                  std::span<const TermReaderImpl> levels = {});
 
   using TermReader::iterator;
@@ -70,8 +71,10 @@ class TermReaderImpl final : public TermReader {
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
   bool CoverRange(bytes_view from, bytes_view to,
                   TermVisitor visit) const final;
+  void VisitRecords(RecordVisitor visit) const final;
 
   bool Prefetch(bytes_view term) const final;
+  bool PrefetchRange(bytes_view from, bytes_view to) const final;
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
@@ -80,9 +83,10 @@ class TermReaderImpl final : public TermReader {
   uint64_t total_term_freq() const noexcept final { return _total_term_freq; }
   bytes_view min() const noexcept final { return _index.MinTerm(); }
   bytes_view max() const noexcept final { return _index.MaxTerm(); }
-  void SampleTerms(
-    uint64_t bytes,
-    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  uint64_t CountTerms(bytes_view from, bytes_view to) const final;
+  void SampleRuns(
+    bytes_view from, bytes_view to, uint64_t runs,
+    absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const final;
   void SampleKeys(uint64_t step, uint64_t offset,
                   absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
                     visit) const final;
@@ -90,6 +94,7 @@ class TermReaderImpl final : public TermReader {
 
   const BlockStore& Store() const noexcept;
   const DictIndex& Index() const noexcept { return _index; }
+  uint64_t MemoryBytes() const noexcept;
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
@@ -106,6 +111,7 @@ class TermReaderImpl final : public TermReader {
 
  private:
   bool Excludes(bytes_view term) const noexcept;
+  bool PrefetchBlocks(uint32_t begin, uint32_t end) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
   const SegmentReader* _owner;

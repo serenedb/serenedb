@@ -1,0 +1,473 @@
+# `@@` on a JSON column whose documents are indexed by path searches every
+# string of a document.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpw_words AS split_text(case := 'lower')
+  WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE jpw (id INTEGER PRIMARY KEY, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpw_idx ON jpw USING inverted (id, doc jpw_words);
+
+statement ok
+INSERT INTO jpw VALUES
+  (1, '"quick fox"'),
+  (2, '{"title": "Quick brown fox"}'),
+  (3, '{"title": "quick", "body": "brown fox"}'),
+  (4, '{"tags": ["quick", "brown"], "user": {"name": "fox"}}'),
+  (5, '{"fox": 7, "sku": "8"}'),
+  (6, 'null'),
+  (7, NULL),
+  (8, '{}');
+
+statement ok
+VACUUM (FLUSH_TABLE) jpw;
+
+statement ok
+INSERT INTO jpw VALUES
+  (9, '7'),
+  (10, '{"items": [{"name": "brown fox"}, {"name": "quick"}]}'),
+  (11, '[["fox"], {"deep": [{"er": "slow fox"}]}]');
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id
+1
+2
+3
+4
+10
+11
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jpw_idx WHERE doc @@ 'fox';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jpw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.**; Value: fox}
+
+# Words may stand in different strings, a phrase in one: the strings of one
+# array follow each other.
+query
+SELECT id FROM jpw_idx WHERE doc @@ 'quick' AND doc @@ 'brown' ORDER BY id;
+----
+id
+2
+3
+4
+10
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_all(['quick', 'brown']) ORDER BY id;
+----
+id
+2
+3
+4
+10
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_phrase('quick brown') ORDER BY id;
+----
+id
+2
+4
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_phrase('fox quick') ORDER BY id;
+----
+id
+10
+
+# Keys and other values than strings are not searched.
+query
+SELECT id FROM jpw_idx
+WHERE doc @@ 'title' OR doc @@ '7' OR doc @@ 'null' ORDER BY id;
+----
+id
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ '8' ORDER BY id;
+----
+id
+5
+
+# A negation keeps every document without a match, and leaves out the rows
+# without a document.
+query
+SELECT id FROM jpw_idx WHERE NOT (doc @@ 'fox') ORDER BY id;
+----
+id
+5
+6
+8
+9
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ to_tsquery('quick AND NOT brown') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jpw_idx WHERE doc IS NULL ORDER BY id;
+----
+id
+7
+
+# Patterns, ranges and fuzzy words.
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_starts_with('bro') ORDER BY id;
+----
+id
+2
+3
+4
+10
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_like('%ick') ORDER BY id;
+----
+id
+1
+2
+3
+4
+10
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_regexp('s(lo|no)w') ORDER BY id;
+----
+id
+11
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_ge('quick') ORDER BY id;
+----
+id
+1
+2
+3
+4
+10
+11
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ ts_levenshtein('brawn', 1) ORDER BY id;
+----
+id
+2
+3
+4
+10
+
+query
+SELECT id FROM jpw_idx
+WHERE doc @@ ts_any(['quick', 'brown', 'slow'], 2) ORDER BY id;
+----
+id
+2
+3
+4
+10
+
+# Together with a condition on one path, on another column and on the column
+# named in a query string.
+query
+SELECT id FROM jpw_idx
+WHERE doc @@ 'fox' AND (doc->'title') @@ 'quick' ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ 'fox' AND id @@ ts_le(3) ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM jpw_idx
+WHERE jpw_idx.tableoid @@ to_tsquery('doc:quick AND doc:fox') ORDER BY id;
+----
+id
+1
+2
+3
+4
+10
+
+statement ok
+PREPARE jpw_find AS SELECT count(*) AS found FROM jpw_idx WHERE doc @@ $1;
+
+query
+EXECUTE jpw_find('quick');
+----
+found
+5
+
+query
+EXECUTE jpw_find('slow');
+----
+found
+1
+
+# Each path counts like a text of its own, and a row adds them up.
+statement ok
+CREATE TABLE jpw_rank (id INTEGER PRIMARY KEY, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpw_rank_idx ON jpw_rank USING inverted (id, doc jpw_words);
+
+statement ok
+INSERT INTO jpw_rank VALUES
+  (1, '{"title": "fox"}'),
+  (2, '{"title": "fox", "body": "fox"}'),
+  (3, '{"title": "dog", "body": "a fox in a longer text"}'),
+  (4, '{"title": "dog"}');
+
+query
+SELECT id FROM jpw_rank_idx WHERE doc @@ 'fox'
+ORDER BY BM25(jpw_rank_idx.tableoid) DESC, id;
+----
+id
+2
+1
+3
+
+query
+SELECT id FROM jpw_rank_idx WHERE doc @@ 'fox'
+ORDER BY BM25(jpw_rank_idx.tableoid) DESC LIMIT 1;
+----
+id
+2
+
+query
+SELECT id, abs(ts_explain(jpw_rank_idx.tableoid).value::FLOAT
+               - BM25(jpw_rank_idx.tableoid)) < 1e-5 AS same,
+       array_length(ts_explain(jpw_rank_idx.tableoid).clauses::JSON[]) AS paths
+FROM jpw_rank_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id	same	paths
+1	t	1
+2	t	2
+3	t	1
+
+# A pattern scores a row once, however many paths match.
+query
+SELECT id, BM25(jpw_rank_idx.tableoid) AS score
+FROM jpw_rank_idx WHERE doc @@ ts_like('f%') ORDER BY id;
+----
+id	score
+1	1
+2	1
+3	1
+
+# Deleted, changed and merged rows.
+statement ok
+DELETE FROM jpw WHERE id = 2;
+
+statement ok
+UPDATE jpw SET doc = '{"new": {"path": "red fox"}}' WHERE id = 3;
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id
+1
+3
+4
+10
+11
+
+statement ok
+VACUUM (COMPACT_TABLE) jpw;
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id
+1
+3
+4
+10
+11
+
+query
+SELECT id FROM jpw_idx WHERE doc @@ 'quick' AND doc @@ 'brown' ORDER BY id;
+----
+id
+4
+10
+
+query
+SELECT id FROM jpw_idx WHERE NOT (doc @@ 'fox') ORDER BY id;
+----
+id
+5
+6
+8
+9
+
+# A phrase needs a dictionary with positions.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpw_plain AS split_text(case := 'lower');
+
+statement ok
+CREATE TABLE jpw_flat (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpw_flat_idx ON jpw_flat USING inverted (id, doc jpw_plain);
+
+statement ok
+INSERT INTO jpw_flat VALUES (1, '{"title": "quick brown fox"}'), (2, '"fox"');
+
+query
+SELECT id FROM jpw_flat_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jpw_flat_idx WHERE doc @@ ts_phrase('fox') ORDER BY id;
+----
+id
+1
+2
+
+statement error
+SELECT id FROM jpw_flat_idx WHERE doc @@ ts_phrase('quick brown');
+----
+db error: ERROR: ts_phrase on a JSON column needs positions
+HINT: Add `position` to the dictionary, or query with a single-term ts_phrase / ts_like.
+
+
+# A column that keeps its text next to the search terms.
+statement ok
+CREATE INDEX jpw_text_idx ON jpw_flat
+  USING inverted (id, doc jpw_plain) INCLUDE (doc);
+
+query
+SELECT id, doc FROM jpw_text_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id	doc
+1	{"title": "quick brown fox"}
+2	"fox"
+
+# Two columns, each with documents of its own.
+statement ok
+CREATE TABLE jpw_two (id INTEGER PRIMARY KEY, doc JSON, meta JSON);
+
+statement ok
+CREATE INDEX jpw_two_idx ON jpw_two
+  USING inverted (id, doc jpw_words, meta jpw_words);
+
+statement ok
+INSERT INTO jpw_two VALUES
+  (1, '{"a": "fox"}', '{"a": "dog"}'),
+  (2, '{"a": "dog"}', '{"b": "fox"}'),
+  (3, '{"a": "fox"}', '"fox"');
+
+query
+SELECT id FROM jpw_two_idx WHERE doc @@ 'fox' ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM jpw_two_idx WHERE meta @@ 'fox' ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM jpw_two_idx WHERE doc @@ 'fox' AND NOT (meta @@ 'fox') ORDER BY id;
+----
+id
+1
+
+# Documents with more keys than one block of the path dictionary holds.
+statement ok
+CREATE TABLE jpw_many (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpw_many_idx ON jpw_many USING inverted (id, doc jpw_words);
+
+statement ok
+INSERT INTO jpw_many
+SELECT g, ('{"key_' || g || '": "word' || (g % 7) || ' tail", "n": ' || g || '}')::JSON
+FROM generate_series(1, 5000) g;
+
+query
+SELECT count(*) AS found, min(id) AS first, max(id) AS last
+FROM jpw_many_idx WHERE doc @@ 'word3';
+----
+found	first	last
+714	3	4994
+
+query
+SELECT count(*) AS found FROM jpw_many_idx WHERE doc @@ 'tail';
+----
+found
+5000
+
+query
+SELECT count(*) AS found FROM jpw_many_idx WHERE NOT (doc @@ 'word3');
+----
+found
+4286
+
+# Offsets are those of a document that is one string.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpw_places AS split_text(case := 'lower')
+  WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE jpw_marked (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpw_marked_idx ON jpw_marked USING inverted (id, doc jpw_places);
+
+statement ok
+INSERT INTO jpw_marked VALUES
+  (1, '"the red fox"'),
+  (2, '{"kind": "red fox"}'),
+  (3, '"a dog"'),
+  (4, '"fox, red fox"');
+
+query
+SELECT id, ts_offsets(doc) AS offsets FROM jpw_marked_idx
+WHERE doc @@ 'fox' ORDER BY id;
+----
+id	offsets
+1	{8,11}
+2	{}
+4	{0,3,9,12}
+
+query
+SELECT id, ts_offsets(doc) AS offsets FROM jpw_many_idx
+WHERE doc @@ 'word3' AND doc @@ 'tail' AND id < 20 ORDER BY id;
+----
+id	offsets
+3	{}
+10	{}
+17	{}
+
+query
+SELECT id, ts_highlight(doc) AS marked FROM jpw_marked_idx
+WHERE doc @@ 'fox' AND doc @@ 'red' AND id <> 2 ORDER BY id;
+----
+id	marked
+1	the <b>red fox</b>
+4	<b>fox, red fox</b>

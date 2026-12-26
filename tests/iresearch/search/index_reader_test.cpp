@@ -79,11 +79,6 @@ void CommitNames(const tests::IndexDir& dir,
   dir.Commit(session);
 }
 
-irs::SegmentMeta MetaOf(const tests::IndexDir& dir,
-                        const irs::SegmentView& segment) {
-  return irs::ReadSegment(dir.Fs(), dir.Root(), segment.Base().Files());
-}
-
 std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
                                                      duckdb::FileSystem& fs) {
   return std::make_shared<const irs::SegmentDirectory>(
@@ -113,7 +108,7 @@ TEST(segment_test, open_segment_without_files) {
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   auto& tracker = dir.Tracker(irs::FileName(id));
-  irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
+  irs::WriteSegment(tracker, {}, [](duckdb::BinarySerializer&) {});
   const irs::Segment segment{dir.Directory(),
                              {.files = tracker.Written(id),
                               .rows = 0,
@@ -257,7 +252,7 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
               files.Size(kind))
       << name;
   }
-  EXPECT_NO_THROW(MetaOf(dir, segment));
+  EXPECT_NO_THROW(dir.ReadMeta(segment.Base().Files()));
   EXPECT_EQ("", CorruptionOf(dir, segment));
 
   for (const auto kind : {irs::kColFile, irs::kSegFile}) {

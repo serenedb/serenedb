@@ -107,8 +107,9 @@ void AddIdf(Node& out, score_t idf, const SlotStats* stats,
   }
   node.expression = "sum";
   for (const auto& term : stats->terms) {
-    auto& one =
-      AddPart(node, {.field = stats->field, .terms = std::span{&term.term, 1}});
+    auto& one = AddPart(node, {.field = stats->field.id,
+                               .path = stats->field.path,
+                               .terms = std::span{&term.term, 1}});
     one.value = per_term(stats->docs_with_field, term.docs_with_term);
     one.expression = expression;
     add_counts(one, term);
@@ -145,8 +146,9 @@ void ExplainParts(const SlotStats* stats, Node& out, ExplainPart describe) {
     return;
   }
   for (const auto& term : stats->terms) {
-    auto& part =
-      AddPart(out, {.field = stats->field, .terms = std::span{&term.term, 1}});
+    auto& part = AddPart(out, {.field = stats->field.id,
+                               .path = stats->field.path,
+                               .terms = std::span{&term.term, 1}});
     describe(part, term,
              CollectionShareOf(term.total_term_freq, stats->total_term_freq));
   }

@@ -26,6 +26,7 @@
 #include <cmath>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/planner/binder.hpp>
@@ -34,6 +35,8 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
+#include <iresearch/search/filters/candidates_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
@@ -129,7 +132,8 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
 std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
                                       const FieldSet& unique) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
-    if (unique.contains(irs::utils::downCast<irs::ByTerm>(filter).field_id())) {
+    if (const auto& field = irs::utils::downCast<irs::ByTerm>(filter).field();
+        field.path.empty() && unique.contains(field.id)) {
       return 1;
     }
     return std::nullopt;
@@ -143,7 +147,7 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
     bound = bound ? std::min(*bound, rows) : rows;
   };
   for (const auto& term : node.Terms(irs::Occur::Must)) {
-    if (unique.contains(term.field)) {
+    if (term.field.path.empty() && unique.contains(term.field.id)) {
       tighten(1);
     }
   }
@@ -158,7 +162,7 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
   }
   uint64_t rows = 0;
   for (const auto& term : node.Terms(irs::Occur::Should)) {
-    if (!unique.contains(term.field)) {
+    if (!term.field.path.empty() || !unique.contains(term.field.id)) {
       return std::nullopt;
     }
     ++rows;
@@ -250,7 +254,6 @@ uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
 
 std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   duckdb::ClientContext& context, const ScanBindData& bind) {
-  const auto reader = bind.Read(context).version->Segments();
   uint64_t estimate = 0;
   for (const auto& req : bind.ts_dict.requests) {
     const uint64_t rows = [&] -> uint64_t {
@@ -262,11 +265,14 @@ std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
         return 1;
       }
       uint64_t terms = 0;
-      for (const auto& segment : reader) {
-        if (const auto* field = segment.Field(
-              req.field_id,
-              {.layout = req.layout, .member = irs::DictMember::Strings})) {
-          terms += field->size();
+      for (const auto& segment : FacetSegments(context, bind, req.field)) {
+        const auto field = irs::ResolveField(segment, req.field);
+        for (const auto member :
+             {irs::DictMember::Strings, irs::DictMember::Numbers}) {
+          if (const auto* values = segment.Field(
+                field, {.layout = req.layout, .member = member})) {
+            terms += values->size();
+          }
         }
       }
       return std::max<uint64_t>(terms, 1);
@@ -467,15 +473,14 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
   vs.rescore_width = AnnRescoreWidth(context, vs);
 }
 
-TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
+TsDictRequest& TsDictSpec::For(const irs::FieldRef& field) {
   const auto it = absl::c_find_if(
-    requests,
-    [field_id](const TsDictRequest& req) { return req.field_id == field_id; });
+    requests, [&](const TsDictRequest& req) { return req.field == field; });
   if (it != requests.end()) {
     return *it;
   }
   return requests.emplace_back(
-    TsDictRequest{.field_id = field_id, .display_id = field_id});
+    TsDictRequest{.field = field, .display_id = field.id});
 }
 
 bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
@@ -566,6 +571,14 @@ std::string ScanBindData::DisplayColumnName(ColumnId col_id) const {
   return name.empty() ? absl::StrCat("col", col_id) : std::string{name};
 }
 
+std::string ScanBindData::DisplayName(const TsDictRequest& request) const {
+  auto name = DisplayColumnName(request.display_id);
+  if (!request.field.path.empty()) {
+    absl::StrAppend(&name, irs::PathText(request.field.path));
+  }
+  return name;
+}
+
 bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
   if (view) {
     return false;
@@ -587,7 +600,7 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
     return std::make_unique<duckdb::NodeStatistics>(1, 1);
   }
   const auto live = Read(context).version->LiveDocs();
-  const auto* filter = search.filter.get();
+  const auto* filter = search.narrows_only ? nullptr : search.filter.get();
   const auto estimate =
     filter ? EstimateFilterMatchCount(*filter, live,
                                       KeyTermFields(*this, KeyKinds::Unique))
@@ -617,8 +630,32 @@ std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
   return bind.view->fast_path->pk_spec;
 }
 
+std::span<const irs::SegmentView> FacetSegments(duckdb::ClientContext& context,
+                                                const ScanBindData& bind,
+                                                const irs::FieldRef& field) {
+  const auto& version = *bind.Read(context).version;
+  version.Open();
+  const auto segments = version.Segments();
+  if (bind.relation.store->Remote()) {
+    irs::PrefetchSegments(segments,
+                          [&](const irs::SegmentView& segment, bool wait) {
+                            return irs::PrefetchFields(segment, field, wait);
+                          });
+  }
+  return segments;
+}
+
 bool RowsOnlySegment(const irs::SegmentView& segment) {
   return segment.FieldIds().empty();
+}
+
+bool HoldsOnlyTexts(const irs::SegmentView& segment,
+                    const irs::FieldRef& path) {
+  using enum irs::DictMember;
+  static constexpr irs::DictMember kTexts[]{Strings, False, True, JsonNulls};
+  const auto* present =
+    segment.Field(irs::ResolveField(segment, path), irs::JsonLayout::kPresent);
+  return !present || irs::HoldsOnly(segment, *present, kTexts);
 }
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
@@ -701,6 +738,11 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   if (!status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(status.message()));
+  }
+  for (const auto& e : claim.narrowing) {
+    if (auto node = MakeNarrowingFilter(*e, getter, context, expr_getter)) {
+      root->Add(std::move(node), irs::Occur::Must);
+    }
   }
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);

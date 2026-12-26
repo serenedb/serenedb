@@ -26,6 +26,7 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/pattern_cache.hpp"
+#include "iresearch/search/detail/term_budget.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/filter.hpp"
@@ -44,6 +45,13 @@ class TermAcceptorSource {
   virtual SeekTermIterator::ptr Iterator(const TermReader& reader) const = 0;
 
   virtual TermPredicate::ptr Predicate() const = 0;
+
+  virtual uint64_t TermsToRead(const TermReader& reader) const = 0;
+
+  virtual void AccountTerms(const TermReader& reader,
+                            TermBudget& budget) const {
+    budget.Read(reader, {}, {}, Predicate().get());
+  }
 
   virtual std::shared_ptr<const RegexpAcceptor> Automaton() const {
     return nullptr;

@@ -109,6 +109,7 @@ class SegmentWriter {
     bool WithEntryTokens(Args&&... args) const {
       return _writer->WithEntryTokens(std::forward<Args>(args)...);
     }
+    PathTree& Paths() const noexcept { return _writer->Paths(); }
     ColWriter* Columns() const noexcept { return _writer->Columns(); }
 
    private:
@@ -163,6 +164,8 @@ class SegmentWriter {
     return WithTarget<EntriesTarget>(id, dict, index_features, nullptr,
                                      std::forward<Func>(func));
   }
+
+  PathTree& Paths() noexcept { return _fields.Paths(); }
 
   void CopyRows(const SegmentView& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);

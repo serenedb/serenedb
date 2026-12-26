@@ -57,13 +57,34 @@ enum class DictMember : uint8_t {
   Nulls = 4,
   JsonNulls = 5,
   NullElements = 6,
+  Present = 7,
+  TextNumbers = 8,
+  TextFalse = 9,
+  TextTrue = 10,
+  CastNumbers = 11,
+  CastFalse = 12,
+  CastTrue = 13,
 };
 
-inline constexpr size_t kDictMembers = 7;
+inline constexpr size_t kDictMembers = 11;
 
 constexpr DictMember BoolMember(bool value) noexcept {
   return value ? DictMember::True : DictMember::False;
 }
+
+constexpr DictMember TextBoolMember(bool value) noexcept {
+  return value ? DictMember::TextTrue : DictMember::TextFalse;
+}
+
+constexpr DictMember CastBoolMember(bool value) noexcept {
+  return value ? DictMember::CastTrue : DictMember::CastFalse;
+}
+
+constexpr bool IsCastMember(DictMember member) noexcept {
+  return member >= DictMember::CastNumbers;
+}
+
+static_assert(static_cast<size_t>(DictMember::CastNumbers) == kDictMembers);
 
 constexpr bool IsJson(DictLayout layout) noexcept {
   return layout == DictLayout::Json || layout == DictLayout::JsonList;
@@ -80,6 +101,17 @@ struct DictRef {
 
   auto operator<=>(const DictRef&) const = default;
 };
+
+constexpr DictRef NumbersOf(DictLayout layout) noexcept {
+  return {
+    .layout = layout,
+    .member = IsJson(layout) ? DictMember::CastNumbers : DictMember::Numbers};
+}
+
+constexpr DictRef BoolsOf(DictLayout layout, bool value) noexcept {
+  return {.layout = layout,
+          .member = IsJson(layout) ? CastBoolMember(value) : BoolMember(value)};
+}
 
 template<typename H>
 H AbslHashValue(H h, DictRef ref) {
@@ -135,6 +167,7 @@ struct JsonLayout : LayoutRefs<DictLayout::Json> {
   static constexpr DictRef kTrue = Of(DictMember::True);
   static constexpr DictRef kNulls = Of(DictMember::Nulls);
   static constexpr DictRef kJsonNulls = Of(DictMember::JsonNulls);
+  static constexpr DictRef kPresent = Of(DictMember::Present);
 };
 
 struct JsonListLayout : LayoutRefs<DictLayout::JsonList> {
@@ -176,13 +209,15 @@ constexpr std::span<const DictMember> LayoutMembers(
       return kMembers;
     }
     case DictLayout::Json: {
-      static constexpr DictMember kMembers[]{Strings, Numbers, False,
-                                             True,    Nulls,   JsonNulls};
+      static constexpr DictMember kMembers[]{
+        Strings,   Numbers, False,       True,      Nulls,
+        JsonNulls, Present, TextNumbers, TextFalse, TextTrue};
       return kMembers;
     }
     case DictLayout::JsonList: {
       static constexpr DictMember kMembers[]{
-        Strings, Numbers, False, True, Nulls, JsonNulls, NullElements};
+        Strings,   Numbers,      False,       True,      Nulls,
+        JsonNulls, NullElements, TextNumbers, TextFalse, TextTrue};
       return kMembers;
     }
   }
@@ -198,8 +233,12 @@ constexpr bool Contains(DictRef ref) noexcept {
   return false;
 }
 
+constexpr bool IsNumberMember(DictMember member) noexcept {
+  return member == DictMember::Numbers || member == DictMember::TextNumbers;
+}
+
 constexpr bool IsTermMember(DictMember member) noexcept {
-  return member == DictMember::Strings || member == DictMember::Numbers;
+  return member == DictMember::Strings || IsNumberMember(member);
 }
 
 static_assert(Contains(BoolLayout::kNulls) && Contains(NumericLayout::kNulls) &&
@@ -208,8 +247,11 @@ static_assert(Contains(BoolLayout::kNulls) && Contains(NumericLayout::kNulls) &&
               Contains(NumericListLayout::kNullElements) &&
               Contains(StringListLayout::kNullElements) &&
               Contains(JsonLayout::kJsonNulls) &&
+              Contains(JsonLayout::kPresent) &&
+              !Contains(JsonListLayout::Of(DictMember::Present)) &&
               Contains(JsonListLayout::kNullElements) &&
-              !Contains(NumericLayout::Of(DictMember::False)));
+              !Contains(NumericLayout::Of(DictMember::False)) &&
+              !Contains(NumbersOf(DictLayout::Json)));
 
 inline constexpr bytes_view kSlotTerm{};
 

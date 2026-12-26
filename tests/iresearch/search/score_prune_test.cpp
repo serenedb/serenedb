@@ -314,13 +314,13 @@ void ScorePruneTestCase::AssertConjunctionFilter(const irs::Scorer& scorer,
     auto terms = field->iterator();
     irs::BooleanFilter conjunction;
     ASSERT_TRUE(terms->next());
-    conjunction.Add(
-      irs::TermClause{.field = kFieldId, .term = irs::bstring{terms->value()}},
-      irs::Occur::Must);
+    conjunction.Add(irs::TermClause{.field = {.id = kFieldId},
+                                    .term = irs::bstring{terms->value()}},
+                    irs::Occur::Must);
     ASSERT_TRUE(terms->next());
-    conjunction.Add(
-      irs::TermClause{.field = kFieldId, .term = irs::bstring{terms->value()}},
-      irs::Occur::Must);
+    conjunction.Add(irs::TermClause{.field = {.id = kFieldId},
+                                    .term = irs::bstring{terms->value()}},
+                    irs::Occur::Must);
 
     AssertResults(reader, conjunction, &scorer, score_prune, can_prune, 10);
     AssertResults(reader, conjunction, &scorer, score_prune, can_prune, 100);
@@ -345,7 +345,7 @@ void ScorePruneTestCase::AssertDisjunctionFilter(const irs::Scorer& scorer,
     irs::BooleanFilter disjunction;
     for (size_t i = 0; i != 3; ++i) {
       ASSERT_TRUE(terms->next());
-      disjunction.Add(irs::TermClause{.field = kFieldId,
+      disjunction.Add(irs::TermClause{.field = {.id = kFieldId},
                                       .term = irs::bstring{terms->value()}},
                       irs::Occur::Should);
     }

@@ -1,0 +1,811 @@
+# The documents a JSON column accepts are all indexed by path: whatever their
+# shape, their numbers, their keys and their depth.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpd_kw AS keyword() WITH (frequency);
+
+# A first row, and a whole first chunk, without a document.
+statement ok
+CREATE TABLE jpd_null (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_null_idx ON jpd_null USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_null
+SELECT i, CASE WHEN i < 3000 THEN NULL
+               ELSE json_object('n', i, 's', 'v' || i % 7) END
+FROM range(6000) t(i);
+
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi
+FROM jpd_null_idx WHERE (doc->'s') @@ 'v3';
+----
+n	lo	hi
+428	3006	5995
+
+query
+SELECT count(*) AS n FROM jpd_null WHERE doc->>'s' = 'v3';
+----
+n
+428
+
+query
+SELECT id FROM jpd_null_idx WHERE (doc->'n')::DOUBLE BETWEEN 4094 AND 4098
+ORDER BY id;
+----
+id
+4094
+4095
+4096
+4097
+4098
+
+# What the JSON type accepts beyond strict JSON, and numbers of any size.
+statement ok
+CREATE TABLE jpd_odd (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_odd_idx ON jpd_odd USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_odd VALUES
+  (1, '{"n": [1, 2,], "s": "trailing",}'),
+  (2, '{"n": NaN}'),
+  (3, '{"n": Infinity}'),
+  (4, '{"n": -Infinity}'),
+  (5, '{"n": 1e400}'),
+  (6, '{"n": 123456789012345678901234567890}'),
+  (7, '{"n": 18446744073709551615}'),
+  (8, '{"n": -9223372036854775808}'),
+  (9, '{"n": -0.0}'),
+  (10, '{"n": 1E2}'),
+  (11, E' \n {\t"n" :\r 5 } \n');
+
+query
+SELECT id FROM jpd_odd_idx WHERE (doc->'s') @@ 'trailing';
+----
+id
+1
+
+query
+SELECT id FROM jpd_odd_idx WHERE (doc->'n')::DOUBLE > 1e30 ORDER BY id;
+----
+id
+2
+3
+5
+
+query
+SELECT id FROM jpd_odd WHERE id > 1 AND (doc->'n')::DOUBLE > 1e30 ORDER BY id;
+----
+id
+2
+3
+5
+
+query
+SELECT id FROM jpd_odd_idx WHERE (doc->'n')::DOUBLE = 'NaN'::DOUBLE;
+----
+id
+2
+
+query
+SELECT id FROM jpd_odd_idx
+WHERE (doc->'n')::DOUBLE = 123456789012345678901234567890::DOUBLE;
+----
+id
+6
+
+query
+SELECT id FROM jpd_odd_idx
+WHERE (doc->'n')::DOUBLE = 18446744073709551615::DOUBLE;
+----
+id
+7
+
+query
+SELECT id FROM jpd_odd_idx
+WHERE (doc->'n')::DOUBLE < -9e18 ORDER BY id;
+----
+id
+4
+8
+
+query
+SELECT id FROM jpd_odd_idx WHERE (doc->'n')::DOUBLE = 0;
+----
+id
+9
+
+query
+SELECT id FROM jpd_odd_idx WHERE (doc->'n')::DOUBLE IN (5, 100) ORDER BY id;
+----
+id
+10
+11
+
+# Keys and strings with escapes, other scripts, and more bytes than fit inline.
+statement ok
+CREATE TABLE jpd_text (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_text_idx ON jpd_text USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_text VALUES
+  (1, '{"été": "déjà vu"}'),
+  (2, '{"\u00e9t\u00e9": "d\u00e9j\u00e0 vu"}'),
+  (3, '{"名前": "東京"}'),
+  (4, '{"a key of more than twelve bytes": "a string of more than twelve bytes"}'),
+  (5, '{"tab\there": "line\nbreak"}'),
+  (6, '{"$": {"[*]": "path signs"}}'),
+  (7, '{"a": {"b": "nested"}, "a.b": "dotted"}'),
+  (8, '{"emoji": "\ud83d\ude00"}');
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'été') @@ 'déjà vu' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'名前') @@ '東京';
+----
+id
+3
+
+query
+SELECT id FROM jpd_text_idx
+WHERE (doc->'a key of more than twelve bytes')
+      @@ 'a string of more than twelve bytes';
+----
+id
+4
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->E'tab\there') @@ E'line\nbreak';
+----
+id
+5
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'$'->'[*]') @@ 'path signs';
+----
+id
+6
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'a'->'b') @@ 'nested';
+----
+id
+7
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'a.b') @@ 'dotted';
+----
+id
+7
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'a.b') @@ 'nested';
+----
+id
+
+query
+SELECT id FROM jpd_text_idx
+WHERE json_extract(doc::VARCHAR, '$."a.b"') @@ 'dotted';
+----
+id
+7
+
+query
+SELECT id FROM jpd_text_idx WHERE (doc->'emoji') @@ '😀';
+----
+id
+8
+
+query
+SELECT path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpd_text_idx'
+  AND path LIKE '%été%';
+----
+path
+$."été"
+
+# One key holding every kind of value: a cast finds each one it converts.
+statement ok
+CREATE TABLE jpd_kinds (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_kinds_idx ON jpd_kinds USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_kinds VALUES
+  (1, '{"v": "7"}'), (2, '{"v": 7}'), (3, '{"v": true}'), (4, '{"v": null}'),
+  (5, '{"v": {"v": 7}}'), (6, '{"v": [7, "7", [7]]}'), (7, '{"v": {}}'),
+  (8, '{"v": []}'), (9, '{"w": 7}'), (10, '7'), (11, '"7"'), (12, 'null'),
+  (13, 'true'), (14, NULL), (15, '[7]');
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') @@ '7' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE = 7 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::BOOLEAN = true ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v'->'v')::DOUBLE = 7 ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::JSON[] @@ '7' ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM jpd_kinds_idx
+WHERE ((doc->'v')::JSON[])::DOUBLE[] @@ ts_ge(7) ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM jpd_kinds_idx WHERE doc @@ '7' ORDER BY id;
+----
+id
+1
+6
+11
+
+query
+SELECT id FROM jpd_kinds_idx
+WHERE json_extract(doc::VARCHAR, '$[*]')::DOUBLE[] @@ ts_ge(7) ORDER BY id;
+----
+id
+15
+
+# IS NULL and negations tell a missing key from a null, an empty object and an
+# empty array.
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') IS NULL ORDER BY id;
+----
+id
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE doc->>'v' IS NULL ORDER BY id;
+----
+id
+4
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE doc->>'v' IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v'->'v') IS NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE NOT ((doc->'v') @@ '7') ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') @@ !!'7'::TSQUERY ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+8
+
+# A value the cast fails on differs from the number; a null compares as NULL.
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE <> 7 ORDER BY id;
+----
+id
+3
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE NOT IN (7, 8) ORDER BY id;
+----
+id
+3
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE IS NULL ORDER BY id;
+----
+id
+4
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::BOOLEAN <> true ORDER BY id;
+----
+id
+1
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE NOT ((doc->'v')::JSON[] @@ '7') ORDER BY id;
+----
+id
+1
+2
+3
+5
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::JSON[] IS NULL ORDER BY id;
+----
+id
+4
+9
+10
+11
+12
+13
+14
+15
+
+# A wildcard path is NULL only for a NULL document.
+query
+SELECT id FROM jpd_kinds_idx WHERE json_extract(doc::VARCHAR, '$.v[*]') IS NULL ORDER BY id;
+----
+id
+14
+
+query
+SELECT id FROM jpd_kinds_idx WHERE NOT (json_extract(doc::VARCHAR, '$.v[*]') @@ '7') ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+7
+8
+9
+10
+11
+12
+13
+15
+
+# The rows that have a path and the rows with a value there are counted once.
+query
+SELECT count(*) AS n FROM jpd_kinds_idx
+WHERE (doc->'v') IS NOT NULL OR (doc->'v') @@ '7';
+----
+n
+8
+
+query
+SELECT count(*) AS n FROM jpd_kinds_idx
+WHERE (doc->'v') IS NOT NULL OR (doc->'v')::DOUBLE = 7 OR (doc->'v') IS NULL;
+----
+n
+15
+
+# A value at a path already means that the paths above it are there.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpd_kinds_idx
+WHERE (doc->'v') IS NOT NULL AND (doc->'v'->'v')::DOUBLE = 7;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Index: jpd_kinds_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.v.v(numeric); Values: 7}
+      Terms {Field: doc$.v.v(text numeric); Values: 7}
+
+query
+SELECT path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpd_kinds_idx'
+ORDER BY path;
+----
+path
+$.v
+$.v.v
+$.v[*]
+$.v[*][*]
+$.w
+$[*]
+
+# A null among the elements leaves a negation unknown where no other element
+# matches: for a comparison with numbers, and for a cast to JSON[], which reads
+# it as NULL.
+statement ok
+CREATE TABLE jpd_elements (id INTEGER PRIMARY KEY, doc JSON NOT NULL);
+
+statement ok
+CREATE INDEX jpd_elements_idx ON jpd_elements USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_elements VALUES
+  (1, '{"v": [5, null]}'), (2, '{"v": [5]}'), (3, '{"v": [9, null]}'),
+  (4, '{"v": []}'), (5, '{}'), (6, '{"v": null}'), (7, '{"v": ["a", null]}'),
+  (8, '{"v": ["a"]}');
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT (json_extract(doc::VARCHAR, '$.v[*]')::DOUBLE[] @@ ts_ge(7)) ORDER BY id;
+----
+id
+2
+4
+5
+6
+8
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT (((doc->'v')::JSON[])::DOUBLE[] @@ ts_ge(7)) ORDER BY id;
+----
+id
+2
+4
+8
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT ((doc->'v')::JSON[] @@ 'a') ORDER BY id;
+----
+id
+2
+4
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT (json_extract(doc::VARCHAR, '$.v[*]') @@ 'a') ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+6
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT ((doc->'v')::JSON[] @@ 'a' OR id = 2) ORDER BY id;
+----
+id
+4
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT ((doc->'v')::JSON[] @@ 'a' AND id < 8) ORDER BY id;
+----
+id
+2
+4
+8
+
+query
+SELECT id FROM jpd_elements_idx WHERE (doc->'v')::JSON[] IS NULL ORDER BY id;
+----
+id
+5
+6
+
+query
+SELECT id FROM jpd_elements_idx WHERE (doc->'v')::JSON[] IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+7
+8
+
+# Deep nesting, through objects and through arrays.
+statement ok
+CREATE TABLE jpd_deep (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_deep_idx ON jpd_deep USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_deep VALUES
+  (1, (repeat('{"a":', 1000) || '"bottom"' || repeat('}', 1000))::JSON),
+  (2, (repeat('[', 1000) || '"bottom"' || repeat(']', 1000))::JSON),
+  (3, '{"a": {"a": {"a": "third"}}}');
+
+query
+SELECT id FROM jpd_deep_idx WHERE (doc->'a'->'a'->'a') @@ 'third';
+----
+id
+3
+
+query
+SELECT count(*) AS paths, max(length(path)) AS longest FROM (
+  SELECT DISTINCT path FROM sdb_index_paths()
+  WHERE database_name = current_database() AND index_name = 'jpd_deep_idx');
+----
+paths	longest
+1001	3001
+
+# A path longer than 4096 bytes is refused, and the table takes other rows.
+statement ok
+INSERT INTO jpd_deep VALUES
+  (4, (repeat('[', 2048) || '"longest"' || repeat(']', 2048))::JSON);
+
+statement error
+INSERT INTO jpd_deep VALUES
+  (5, (repeat('[', 2049) || '"too long"' || repeat(']', 2049))::JSON);
+----
+db error: ERROR: a JSON path of 4098 bytes exceeds the maximum of 4096 bytes in an inverted index
+HINT: Index the keys you search as expressions instead of the whole column, as in USING inverted ((doc -> 'key') dict).
+
+
+statement error
+INSERT INTO jpd_deep VALUES
+  (6, '{"a": {"a": {"a": "third"}}}'),
+  (7, json_object(repeat('k', 4096), 1));
+----
+db error: ERROR: a JSON path of 4097 bytes exceeds the maximum of 4096 bytes in an inverted index
+HINT: Index the keys you search as expressions instead of the whole column, as in USING inverted ((doc -> 'key') dict).
+
+
+statement ok
+INSERT INTO jpd_deep VALUES
+  (8, '{"a": {"a": {"a": "third"}}}'), (9, json_object(repeat('k', 4095), 1));
+
+query
+SELECT id FROM jpd_deep ORDER BY id;
+----
+id
+1
+2
+3
+4
+8
+9
+
+query
+SELECT id FROM jpd_deep_idx WHERE (doc->'a'->'a'->'a') @@ 'third' ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jpd_deep_idx WHERE (doc->repeat('k', 4095))::DOUBLE = 1;
+----
+id
+9
+
+statement ok
+CREATE TABLE jpd_unindexed (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+INSERT INTO jpd_unindexed VALUES
+  (1, (repeat('[', 100000) || '1' || repeat(']', 100000))::JSON);
+
+statement error
+CREATE INDEX jpd_unindexed_idx ON jpd_unindexed USING inverted (id, doc jpd_kw);
+----
+db error: ERROR: a JSON path of 4098 bytes exceeds the maximum of 4096 bytes in an inverted index
+HINT: Index the keys you search as expressions instead of the whole column, as in USING inverted ((doc -> 'key') dict).
+
+
+statement ok
+CREATE INDEX jpd_unindexed_idx ON jpd_unindexed
+  USING inverted (id, (json_extract(doc::VARCHAR, '$[0][0][0].no')) jpd_kw);
+
+# More documents than a chunk holds, each with a path of its own.
+statement ok
+CREATE TABLE jpd_many (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_many_idx ON jpd_many USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_many
+SELECT i, ('{"all": "x", "k' || i || '": "v' || i || '"}')::JSON
+FROM range(5000) t(i);
+
+query
+SELECT count(DISTINCT path) AS n FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpd_many_idx';
+----
+n
+5001
+
+query
+SELECT count(*) AS n FROM jpd_many_idx WHERE (doc->'all') @@ 'x';
+----
+n
+5000
+
+query
+SELECT id FROM jpd_many_idx WHERE (doc->'k4321') @@ 'v4321';
+----
+id
+4321
+
+query
+SELECT id FROM jpd_many_idx WHERE (doc->'k4321') @@ 'v4320';
+----
+id
+
+statement ok
+VACUUM (COMPACT_INDEX) jpd_many_idx;
+
+query
+SELECT id FROM jpd_many_idx
+WHERE (doc->'k0') @@ 'v0' OR (doc->'k2048') @@ 'v2048' OR (doc->'k4999') @@ 'v4999'
+ORDER BY id;
+----
+id
+0
+2048
+4999
+
+# More values in one chunk than the index takes at once.
+statement ok
+CREATE TABLE jpd_wide (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpd_wide_idx ON jpd_wide USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_wide
+SELECT i, json_group_object('k' || j, 'v' || (i + j) % 10)
+FROM range(2100) t(i), range(50) r(j) GROUP BY i;
+
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi
+FROM jpd_wide_idx WHERE (doc->'k0') @@ 'v3';
+----
+n	lo	hi
+210	3	2093
+
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi
+FROM jpd_wide_idx WHERE (doc->'k49') @@ 'v3';
+----
+n	lo	hi
+210	4	2094
+
+query
+SELECT count(*) AS n FROM jpd_wide_idx
+WHERE (doc->'k0') @@ 'v3' AND (doc->'k49') @@ 'v2';
+----
+n
+210
+
+# One document with more values than that.
+statement ok
+INSERT INTO jpd_wide
+SELECT 5000, json_object('list', to_json(range(150000)), 'k0', 'v3');
+
+query
+SELECT id FROM jpd_wide_idx
+WHERE json_extract(doc::VARCHAR, '$.list[*]')::DOUBLE[] @@ ts_ge(149999);
+----
+id
+5000
+
+query
+SELECT count(*) AS n FROM jpd_wide_idx WHERE (doc->'k0') @@ 'v3';
+----
+n
+211
+
+# One document in every row of a chunk.
+statement ok
+INSERT INTO jpd_wide
+SELECT 10000 + i, '{"same": "short"}'::JSON FROM range(4000) t(i);
+
+query
+SELECT count(*) AS n FROM jpd_wide_idx WHERE (doc->'same') @@ 'short';
+----
+n
+4000
+
+statement ok
+INSERT INTO jpd_wide
+SELECT 20000 + i, '{"a":1}'::JSON FROM range(4000) t(i);
+
+query
+SELECT count(*) AS n FROM jpd_wide_idx WHERE (doc->'a')::DOUBLE = 1;
+----
+n
+4000

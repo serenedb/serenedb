@@ -27,6 +27,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
@@ -79,21 +80,20 @@ class TermIteratorImpl : public SeekTermIterator {
   bytes_view value() const noexcept final { return _term.value; }
 
   bool next() final {
-    switch (_position) {
-      case Position::After:
-        return false;
-      case Position::Before:
-        _cursor.First();
-        break;
-      case Position::At:
-        if (!_cursor.Advance()) {
-          return End();
-        }
-        break;
+    if (!Step([&] { return _cursor.Advance(); })) {
+      return false;
     }
-    _position = Position::At;
     _term.value = _cursor.Term();
     return true;
+  }
+
+  bool skip() final {
+    return Step([&] { return _cursor.Skip(); });
+  }
+
+  void read() final {
+    _cursor.Entries().Materialize();
+    _term.value = _cursor.Term();
   }
 
   SeekResult seek_ge(bytes_view term) final { return Seek(term); }
@@ -105,6 +105,24 @@ class TermIteratorImpl : public SeekTermIterator {
   PostingPositions positions() const final { return _cursor.Positions(); }
 
  private:
+  template<typename Advance>
+  bool Step(Advance&& advance) {
+    switch (_position) {
+      case Position::After:
+        return false;
+      case Position::Before:
+        _cursor.First();
+        break;
+      case Position::At:
+        if (!advance()) {
+          return End();
+        }
+        break;
+    }
+    _position = Position::At;
+    return true;
+  }
+
   SeekResult Seek(bytes_view term) {
     const auto result = _cursor.SeekGe(term);
     if (result == SeekResult::End) {
@@ -129,7 +147,7 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
+TermReaderImpl::TermReaderImpl(const SegmentReader& owner, FieldHead&& head,
                                bytes_view prefix,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
@@ -148,15 +166,12 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
 
-  auto& store = owner.Store();
-  const auto corrupted = [&] { Corrupted("record", head.id); };
   SDB_ASSERT(head.term_count > 1);
   if (head.width > kMaxStride) {
-    corrupted();
+    Corrupted("record", head.id);
   }
   key_width = head.width;
   single_valued = head.single_valued;
-  uint64_t bytes = _index.MemoryBytes();
   _first_block = head.first_block;
   _first_entry = head.first_entry;
   _first_record = head.first_record;
@@ -168,36 +183,95 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
     if (consumed != table.size()) {
       Corrupted("FSST table", head.id);
     }
-    bytes += sizeof(fsst::Decoder);
   }
-  store.Account(bytes);
 }
 
-void TermReaderImpl::SampleTerms(
-  uint64_t bytes,
-  absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
-  constexpr size_t kRun = 16;
-  constexpr uint64_t kRunBytes = 256;
-  const uint64_t runs = std::max<uint64_t>(1, bytes / kRunBytes);
-  const uint32_t step =
-    std::max<uint32_t>(1, static_cast<uint32_t>(Blocks() / runs));
+uint64_t TermReaderImpl::MemoryBytes() const noexcept {
+  return sizeof(TermReaderImpl) + _index.MemoryBytes() +
+         (_fsst ? sizeof(fsst::Decoder) : 0);
+}
+
+uint64_t TermReaderImpl::CountTerms(bytes_view from, bytes_view to) const {
+  if (max() < from || (!to.empty() && to <= min())) {
+    return 0;
+  }
+  if (from <= min() && (to.empty() || max() < to)) {
+    return _terms;
+  }
+  struct Place {
+    uint32_t block;
+    uint32_t entry;
+  };
+  const Place end{.block = Blocks() - 1, .entry = LastEntry() + 1};
   Cursor cursor{*this};
-  std::array<bstring, kRun> keys;
-  std::array<bytes_view, kRun> run;
-  uint64_t taken = 0;
-  for (uint32_t block = 0; block < Blocks() && taken < bytes; block += step) {
-    cursor.Start(block);
+  const auto place_of = [&](bytes_view term) -> Place {
+    if (cursor.SeekGe(term) == SeekResult::End) {
+      return end;
+    }
+    return {.block = cursor.BlockIndex(), .entry = cursor.Entries().Entry()};
+  };
+  const auto first =
+    from <= min() ? Place{.block = 0, .entry = FirstEntry()} : place_of(from);
+  const auto last = to.empty() ? end : place_of(to);
+  if (last.block <= first.block) {
+    return last.block == first.block && first.entry < last.entry
+             ? last.entry - first.entry
+             : 0;
+  }
+  PinnedRange pinned;
+  const uint64_t head = BlockEntries(Block(first.block, pinned)) - first.entry;
+  const uint64_t between = last.block - first.block - 1;
+  return std::min(_terms, head + _terms * between / Blocks() + last.entry);
+}
+
+void TermReaderImpl::SampleRuns(
+  bytes_view from, bytes_view to, uint64_t runs,
+  absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const {
+  if (max() < from || (!to.empty() && to <= min())) {
+    return;
+  }
+  Cursor cursor{*this};
+  if (from <= min()) {
+    cursor.Start(0);
+  } else {
+    cursor.SeekGe(from);
+  }
+  const uint32_t begin = cursor.BlockIndex();
+  const uint32_t end = _index.BlockEnd(to);
+  if (end <= begin) {
+    return;
+  }
+  const uint64_t blocks = end - begin;
+  const auto step = std::max<uint64_t>(1, blocks / runs);
+  if (blocks > 1) {
+    std::vector<duckdb::FileRange> sampled;
+    sampled.reserve(blocks / step + 1);
+    for (uint64_t block = begin; block < end; block += step) {
+      const uint64_t offset = BlockOffset(block);
+      sampled.push_back(
+        {.offset = offset, .size = BlockOffset(block + 1) - offset});
+    }
+    Store().Input().Hint(sampled);
+  }
+  std::array<bstring, kSampledRun> keys;
+  std::array<bytes_view, kSampledRun> run;
+  for (uint64_t block = begin; block < end; block += step) {
+    if (block != begin) {
+      cursor.Start(static_cast<uint32_t>(block));
+    }
+    const bool below = to.empty() || block + 1 != end;
     size_t n = 0;
-    for (;;) {
+    while (below || cursor.Term() < to) {
       keys[n].assign(cursor.Term());
       run[n] = keys[n];
-      taken += keys[n].size();
-      if (++n == kRun || cursor.AtBlockEnd()) {
+      if (++n == kSampledRun || cursor.AtBlockEnd()) {
         break;
       }
       cursor.Advance();
     }
-    visit({run.data(), n});
+    if (n == 0 || !visit({run.data(), n})) {
+      return;
+    }
   }
 }
 
@@ -280,8 +354,22 @@ bool TermReaderImpl::Prefetch(bytes_view term) const {
   }
   PaddedKey padded;
   const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
-  const uint64_t offset = BlockOffset(block);
-  return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
+  return PrefetchBlocks(block, block + 1);
+}
+
+bool TermReaderImpl::PrefetchRange(bytes_view from, bytes_view to) const {
+  if (max() < from || (!to.empty() && to <= min())) {
+    return false;
+  }
+  PaddedKey padded;
+  return PrefetchBlocks(_index.BlockOf(padded.Assign(KeyPrefix(), from)),
+                        _index.BlockEnd(to));
+}
+
+bool TermReaderImpl::PrefetchBlocks(uint32_t begin,
+                                    uint32_t end) const noexcept {
+  const uint64_t offset = BlockOffset(begin);
+  return Store().Input().Hint(offset, BlockOffset(end) - offset);
 }
 
 const byte_type* TermReaderImpl::PinBlock(size_t block,
@@ -309,6 +397,22 @@ SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }
   return it;
+}
+
+void TermReaderImpl::VisitRecords(RecordVisitor visit) const {
+  BlockStream stream{Blocks()};
+  RecordCursor records{_meta.index_features};
+  PinnedRange pinned;
+  for (uint32_t from = kNoBlock, block = 0; block != Blocks(); from = block++) {
+    stream.Enter(*this, from, block);
+    const auto view = Parse(Block(block, pinned), Fsst());
+    const uint32_t end = block + 1 == Blocks() ? _last_entry + 1 : view.count;
+    records.Reset();
+    for (uint32_t entry = block == 0 ? _first_entry : 0; entry != end;
+         ++entry) {
+      visit(records.Read(*this, view, block, entry));
+    }
+  }
 }
 
 bool TermReaderImpl::Excludes(bytes_view term) const noexcept {

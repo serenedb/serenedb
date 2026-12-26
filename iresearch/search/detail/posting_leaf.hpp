@@ -142,9 +142,7 @@ struct BlockRun {
 
 inline constexpr size_t kMostSpans = 2 * BlockIndex::kRun;
 
-struct LeafScore {
-  ColumnArgsFetcher* fetcher = nullptr;
-  ScoreFunction score;
+struct LeafScore : FieldScore {
   doc_id_t next_last = doc_limits::kInvalid;
   PostingBits bits;
 };
@@ -491,9 +489,9 @@ class PostingLeaf {
   void MakeScore(const SegmentView& segment, const TermReader& field,
                  const ScoreArgs& args) {
     static_assert(Shape.scored && Shape.freqs);
-    _score.fetcher = args.fetcher;
     _provider.freq.value = _freqs.data;
     _score.score = PrepareScore(args, segment, field.meta(), _provider);
+    _score.norms = args.fetcher->Find(field.meta().norm);
   }
 
   IRS_FORCE_INLINE void SetRecipe(const SegmentView& segment,
@@ -560,12 +558,11 @@ class PostingLeaf {
     static_assert(Shape.scored && Shape.freqs && Shape.enc);
     const auto* const docs = _docs + offset;
     if (len == kBlock) {
-      FetchAndScorePostingBlock(*_score.fetcher, _score.score, docs, Scores(),
-                                _score.next_last, _score.bits);
+      _score.ScorePostingBlock(docs, Scores(), _score.next_last, _score.bits);
       return;
     }
     _provider.freq.value = _freqs.data + offset;
-    FetchAndScore(*_score.fetcher, _score.score, docs, Scores() + offset, len);
+    _score.Score(docs, Scores() + offset, static_cast<scores_size_t>(len));
     _provider.freq.value = _freqs.data;
   }
 
@@ -591,7 +588,7 @@ class PostingLeaf {
     if (hits != 0) {
       score_t scores[kBlock];
       _provider.freq.value = freqs;
-      FetchAndScore(*_score.fetcher, _score.score, docs, scores, hits);
+      _score.Score(docs, scores, static_cast<scores_size_t>(hits));
       _provider.freq.value = _freqs.data;
       for (uint32_t i = 0; i != hits; ++i) {
         irs::Merge<MergeType>(window[offsets[i]], scores[i]);

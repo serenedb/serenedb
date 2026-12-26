@@ -41,6 +41,7 @@
 #include <utility>
 
 #include "connector/functions/ts_query_codec.hpp"
+#include "connector/json_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "search.hpp"
 #include "ts_common.hpp"
@@ -152,13 +153,13 @@ void AppendTokenSlots(irs::ByPhraseOptions& options,
 void AddPhrase(BoolTarget parent, const FilterContext& ctx,
                const SearchColumnInfo& column_info,
                irs::ByPhraseOptions&& options) {
-  const auto field_id = column_info.field_id;
   if (options.size() == 1) {
     if (const auto* set =
           std::get_if<irs::TermSetOptions>(&options.begin()->part)) {
       std::vector<irs::bstring> terms(set->terms.begin(), set->terms.end());
-      auto& node = AddTermSet(MaybeNegated(parent, ctx, column_info), field_id,
-                              TextOf(column_info), terms, 1);
+      auto& node =
+        AddTermSet(MaybeNegated(parent, ctx, column_info), FieldOf(column_info),
+                   TextOf(column_info), terms, 1);
       node.SetMergeType(irs::ScoreMergeType::Max);
       node.SetBoost(ctx.boost);
       return;
@@ -190,10 +191,11 @@ void CheckTokens(const SearchColumnInfo& column_info,
       ERR_HINT("Index the column with a text search dictionary, ", hint, "."));
   }
   if (!MatchesPhrases(column_info)) {
-    if (column_info.layout == irs::DictLayout::JsonList) {
+    if (!column_info.path.empty() ||
+        column_info.layout == irs::DictLayout::JsonList) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(label, " on a list of JSON values needs positions"),
+        ERR_MSG(label, " on ", JsonPlaceOf(column_info), " needs positions"),
         ERR_HINT("Add `position` to the dictionary, ", hint, "."));
     }
     THROW_SQL_ERROR(
@@ -294,7 +296,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
   options.CheckWidth();
   if (auto term = PlanPhrase(QueryShingle(ctx, column_info), column_info,
                              options, label, hint, ctx.client_context)) {
-    AddTerm(MaybeNegated(parent, ctx, column_info), column_info.field_id,
+    AddTerm(MaybeNegated(parent, ctx, column_info), FieldOf(column_info),
             TextOf(column_info), *term, ctx.boost);
     return;
   }
@@ -324,7 +326,7 @@ void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
       return;
     }
     auto& phrase = irs::utils::downCast<irs::ByPhrase>(*child);
-    const auto [column_info, shingle] = field_of(phrase.field_id());
+    const auto [column_info, shingle] = field_of(phrase.field().id);
     auto& options = *phrase.mutable_options();
     if (!column_info || options.empty()) {
       return;
@@ -333,10 +335,10 @@ void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
     if (auto term = PlanPhrase(shingle, *column_info, options, "to_tsquery",
                                "or search for single words", context)) {
       lowered =
-        irs::PartFilter(phrase.field_id(), phrase.dict(),
+        irs::PartFilter(phrase.field(), phrase.dict(),
                         irs::ByTermOptions{.term = std::move(*term)}, true);
     } else if (options.size() == 1 && options.word_separator().empty()) {
-      lowered = irs::PartFilter(phrase.field_id(), phrase.dict(),
+      lowered = irs::PartFilter(phrase.field(), phrase.dict(),
                                 options.begin()->part, true);
     } else {
       return;

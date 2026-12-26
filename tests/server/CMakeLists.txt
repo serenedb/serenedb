@@ -98,6 +98,7 @@ add_library(
     connector/vector_explain_test.cpp
     search/compaction/merge_executor_test.cpp
     search/index_config_test.cpp
+    search/table_keys_test.cpp
 )
 
 target_link_libraries(

@@ -86,10 +86,11 @@ struct ByWildcardOptions : ByWildcardFilterOptions {
   bool operator==(const ByWildcardOptions& rhs) const noexcept = default;
 };
 
-Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
-                             score_t boost = kNoBoost, bool bytes = false);
+Filter::ptr CreateByWildcard(const FieldRef& field, DictRef dict,
+                             bytes_view term, score_t boost = kNoBoost,
+                             bool bytes = false);
 
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
+Filter::ptr LowerWildcard(const FieldRef& field, DictRef dict,
                           const ByWildcardOptions& options, score_t boost);
 
 class ByWildcard final : public FilterWithField<ByWildcardOptions> {

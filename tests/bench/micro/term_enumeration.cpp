@@ -551,7 +551,7 @@ void FusedSourceBuild(benchmark::State& state) {
   for (auto _ : state) {
     auto source = irs::MakeConjunctionSource(
       PrefixDriverSource(), PrefixDriverBounds(),
-      irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
+      irs::CreateByRegexp({.id = kKwFieldId}, irs::StringLayout::kStrings,
                           AsBytes(kRegexpPattern)));
     benchmark::DoNotOptimize(source->ok());
   }
@@ -563,7 +563,7 @@ void FusedSourceWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto source = irs::MakeConjunctionSource(
     PrefixDriverSource(), PrefixDriverBounds(),
-    irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
+    irs::CreateByRegexp({.id = kKwFieldId}, irs::StringLayout::kStrings,
                         AsBytes(kRegexpPattern)));
   size_t produced = 0;
   for (auto _ : state) {
@@ -577,7 +577,7 @@ void FusedBoundsOnlyWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto source = irs::MakeConjunctionSource(
     nullptr, PrefixDriverBounds(),
-    irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
+    irs::CreateByRegexp({.id = kKwFieldId}, irs::StringLayout::kStrings,
                         AsBytes(kRegexpPattern)));
   size_t produced = 0;
   for (auto _ : state) {

@@ -66,7 +66,7 @@ const irs::Clauses& SubExcluded(const irs::Filter& f) {
 
 void AssertTerm(const irs::TermClause& clause, irs::field_id field,
                 std::string_view value, float boost = 0.0f) {
-  EXPECT_EQ(field, clause.field);
+  EXPECT_EQ(field, clause.field.id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{clause.term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, clause.boost);
@@ -76,7 +76,7 @@ void AssertTerm(const irs::TermClause& clause, irs::field_id field,
 void AssertPhrase(const irs::Filter& f, irs::field_id field, float boost = 0.0f,
                   irs::PosAttr::value_t slop = 0) {
   const auto& phrase = irs::utils::downCast<irs::ByPhrase>(f);
-  EXPECT_EQ(field, phrase.field_id());
+  EXPECT_EQ(field, phrase.field().id);
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, phrase.GetBoost());
   }
@@ -86,7 +86,7 @@ void AssertPhrase(const irs::Filter& f, irs::field_id field, float boost = 0.0f,
 void AssertPrefix(const irs::Filter& f, irs::field_id field,
                   std::string_view value, float boost = 0.0f) {
   const auto& prefix = irs::utils::downCast<irs::ByPrefix>(f);
-  EXPECT_EQ(field, prefix.field_id());
+  EXPECT_EQ(field, prefix.field().id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{prefix.options().term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, prefix.GetBoost());
@@ -96,7 +96,7 @@ void AssertPrefix(const irs::Filter& f, irs::field_id field,
 void AssertWildcard(const irs::Filter& f, irs::field_id field,
                     std::string_view value, float boost = 0.0f) {
   const auto& wc = irs::utils::downCast<irs::ByWildcard>(f);
-  EXPECT_EQ(field, wc.field_id());
+  EXPECT_EQ(field, wc.field().id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{wc.options().term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, wc.GetBoost());
@@ -106,7 +106,7 @@ void AssertWildcard(const irs::Filter& f, irs::field_id field,
 void AssertFuzzy(const irs::Filter& f, irs::field_id field,
                  std::string_view value, int distance, float boost = 0.0f) {
   const auto& fuzzy = irs::utils::downCast<irs::ByEditDistance>(f);
-  EXPECT_EQ(field, fuzzy.field_id());
+  EXPECT_EQ(field, fuzzy.field().id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{fuzzy.options().term}));
   EXPECT_EQ(distance, fuzzy.options().max_distance);
   EXPECT_EQ(50, fuzzy.options().max_terms);
@@ -129,7 +129,7 @@ void AssertRange(const irs::Filter& f, irs::field_id field,
                  std::string_view max, irs::BoundType max_type,
                  float boost = 0.0f) {
   const auto& range = irs::utils::downCast<irs::ByRange>(f);
-  EXPECT_EQ(field, range.field_id());
+  EXPECT_EQ(field, range.field().id);
   EXPECT_EQ(min_type, range.options().range.min_type);
   if (min_type != irs::BoundType::Unbounded) {
     EXPECT_EQ(min,
@@ -301,7 +301,8 @@ irs::field_id FieldOf(const irs::Clauses& clauses, std::string_view term) {
   const auto it = absl::c_find_if(clauses.terms, [&](const auto& clause) {
     return irs::ViewCast<char>(irs::bytes_view{clause.term}) == term;
   });
-  return it == clauses.terms.end() ? irs::field_limits::invalid() : it->field;
+  return it == clauses.terms.end() ? irs::field_limits::invalid()
+                                   : it->field.id;
 }
 
 TEST_F(LuceneParserTest, NestedFieldRestoresTheGroupField) {
@@ -2213,7 +2214,7 @@ TEST_F(LuceneParserTest, RegexKeepsItsPattern) {
   ASSERT_EQ(1, Optional().filters.size());
   const auto& regex =
     irs::utils::downCast<irs::ByRegexp>(*Optional().filters[0]);
-  EXPECT_EQ(kFieldId, regex.field_id());
+  EXPECT_EQ(kFieldId, regex.field().id);
   EXPECT_EQ("hel.o",
             irs::ViewCast<char>(irs::bytes_view{regex.options().pattern}));
 }
@@ -2599,7 +2600,7 @@ TEST_F(LuceneParserTest, NGram) {
   ASSERT_EQ(1, Optional().filters.size());
   const auto& ngram =
     irs::utils::downCast<irs::ByNGramSimilarity>(*Optional().filters[0]);
-  EXPECT_EQ(kFieldId, ngram.field_id());
+  EXPECT_EQ(kFieldId, ngram.field().id);
   EXPECT_FLOAT_EQ(0.6f, ngram.options().threshold);
   EXPECT_EQ(3, ngram.options().ngrams.size());
 }

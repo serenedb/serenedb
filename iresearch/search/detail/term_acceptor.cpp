@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
+#include "iresearch/utils/acceptor_bounds.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/lazy.hpp"
@@ -114,9 +115,32 @@ class LiteralSetSource final : public TermAcceptorSource {
     });
   }
 
+  uint64_t TermsToRead(const TermReader&) const final {
+    return _acceptor->Literals().size();
+  }
+
+  void AccountTerms(const TermReader& reader, TermBudget& budget) const final {
+    const auto literals = static_cast<double>(_acceptor->Literals().size());
+    budget.Spend(reader, literals, literals);
+  }
+
  private:
   std::shared_ptr<const RegexpAcceptor> _acceptor;
 };
+
+constexpr uint64_t kNearTerms = 64;
+
+template<typename A>
+uint64_t WalkedTerms(const A& acceptor, const TermReader& reader) {
+  const auto bounded =
+    reader.CountTerms(acceptor.LowerBound(), UpperBound(acceptor));
+  if constexpr (std::is_same_v<A, RegexpAcceptor> ||
+                std::is_same_v<A, RegexpConjunction>) {
+    return bounded;
+  } else {
+    return std::min(kNearTerms, bounded);
+  }
+}
 
 class PatternSource final : public TermAcceptorSource {
  public:
@@ -136,6 +160,17 @@ class PatternSource final : public TermAcceptorSource {
     return MakeTermPredicate([acceptor = _acceptor](bytes_view term) {
       return acceptor->Matches(term);
     });
+  }
+
+  uint64_t TermsToRead(const TermReader& reader) const final {
+    return _acceptor->ok() ? WalkedTerms(*_acceptor, reader) : 0;
+  }
+
+  void AccountTerms(const TermReader& reader, TermBudget& budget) const final {
+    if (_acceptor->ok()) {
+      budget.Read(reader, _acceptor->LowerBound(), UpperBound(*_acceptor),
+                  Predicate().get());
+    }
   }
 
   std::shared_ptr<const RegexpAcceptor> Automaton() const final {
@@ -162,6 +197,10 @@ class WalkSource final : public TermAcceptorSource {
     return MakeTermPredicate([acceptor = _acceptor](bytes_view term) {
       return acceptor->Matches(term);
     });
+  }
+
+  uint64_t TermsToRead(const TermReader& reader) const final {
+    return WalkedTerms(*_acceptor, reader);
   }
 
  private:
@@ -203,6 +242,11 @@ class FuzzySource final : public TermAcceptorSource {
         [acceptor = std::shared_ptr<const A>{_acceptor, &typed}](
           bytes_view term) { return acceptor->Matches(term); });
     });
+  }
+
+  uint64_t TermsToRead(const TermReader& reader) const final {
+    return _acceptor->Visit(
+      [&](const auto& typed) { return WalkedTerms(typed, reader); });
   }
 
  private:
@@ -281,6 +325,11 @@ class ConjunctionSource final : public TermAcceptorSource {
     }
     return std::make_unique<BothPredicate>(_driver->Predicate(),
                                            std::move(checked));
+  }
+
+  uint64_t TermsToRead(const TermReader& reader) const final {
+    const auto bounded = reader.CountTerms(_bounds.lower, _bounds.upper);
+    return _driver ? std::min(bounded, _driver->TermsToRead(reader)) : bounded;
   }
 
  private:

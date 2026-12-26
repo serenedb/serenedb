@@ -26,11 +26,13 @@
 
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/uuid.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/candidates_filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
@@ -65,8 +67,16 @@ using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
 using irs::utils::downCast;
 
-const Scorer* Explicit(const Scorer* scorer) noexcept {
-  return IsConstScoreSingleton(scorer) ? nullptr : scorer;
+const Scorer* Explicit(const Scorer* scorer, DictRef dict = {}) noexcept {
+  return IsConstScoreSingleton(scorer) || dict.member == DictMember::Present
+           ? nullptr
+           : scorer;
+}
+
+const Scorer* ExplicitScorer(const Filter& filter) noexcept {
+  return filter.type() == Type<ByTerm>::id()
+           ? Explicit(filter.GetScorer(), downCast<const ByTerm>(filter).dict())
+           : Explicit(filter.GetScorer());
 }
 
 void AddMergeAttribute(ExplainNode& node, ScoreMergeType merge) {
@@ -165,8 +175,12 @@ std::string DictTermValue(DictRef dict, bytes_view term,
                           const LogicalType& type) {
   switch (dict.member) {
     case DictMember::False:
+    case DictMember::TextFalse:
+    case DictMember::CastFalse:
       return "false";
     case DictMember::True:
+    case DictMember::TextTrue:
+    case DictMember::CastTrue:
       return "true";
     default:
       return TermValue(term, type);
@@ -320,15 +334,15 @@ struct FilterPrinter {
   const FieldTypeResolver& type_of;
   const FieldKeyResolver& key_of;
 
-  std::string FieldName(field_id fid, DictRef dict) const {
-    return name_of(sdb::connector::ColumnId{fid}, dict);
+  std::string FieldName(const FieldRef& field, DictRef dict) const {
+    return name_of(sdb::connector::ColumnId{field.id}, field.path, dict);
   }
-  LogicalType FieldType(field_id fid, DictRef dict) const {
-    return type_of(sdb::connector::ColumnId{fid}, dict);
+  LogicalType FieldType(const FieldRef& field, DictRef dict) const {
+    return type_of(sdb::connector::ColumnId{field.id}, dict);
   }
-  std::string FieldValue(field_id fid, DictRef dict, bytes_view term,
+  std::string FieldValue(const FieldRef& field, DictRef dict, bytes_view term,
                          const LogicalType& type) const {
-    if (key_of(sdb::connector::ColumnId{fid})) {
+    if (key_of(sdb::connector::ColumnId{field.id})) {
       return sdb::connector::KeyValueText(ViewCast<char>(term), type);
     }
     return DictTermValue(dict, term, type);
@@ -372,7 +386,7 @@ struct FilterPrinter {
 
   ExplainNode Build(const Filter& filter) const {
     auto node = BuildImpl(filter);
-    if (const auto* scorer = Explicit(filter.GetScorer())) {
+    if (const auto* scorer = ExplicitScorer(filter)) {
       node.attributes["Score"] = scorer->ToString();
     }
     return node;
@@ -403,14 +417,14 @@ struct FilterPrinter {
       const auto run = terms.subspan(i, j - i);
       i = j;
       ExplainNode leaves{"Terms"};
-      const auto field = run.front().field;
+      const auto& field = run.front().field;
       const auto dict = run.front().dict;
       leaves.attributes["Field"] = FieldName(field, dict);
       const auto type = FieldType(field, dict);
       const bool null = type.id() == LogicalTypeId::SQLNULL;
       SDB_ASSERT(!null || run.size() == 1);
       if (!null || run.front().boost != kNoBoost ||
-          Explicit(run.front().scorer)) {
+          Explicit(run.front().scorer, dict)) {
         const std::string_view quote = IsString(type) ? "'" : "";
         leaves.attributes["Values"] = absl::StrJoin(
           run, ", ", [&](std::string* o, const TermClause& clause) {
@@ -422,7 +436,7 @@ struct FilterPrinter {
             if (clause.boost != kNoBoost) {
               absl::StrAppend(o, pad(), "(", clause.boost, ")");
             }
-            if (const auto* own = Explicit(clause.scorer)) {
+            if (const auto* own = Explicit(clause.scorer, dict)) {
               absl::StrAppend(o, pad(), "[", own->ToString(), "]");
             }
           });
@@ -443,7 +457,7 @@ struct FilterPrinter {
     }
     const auto& child = *filters.front();
     return child.type() == Type<All>::id() && child.GetBoost() == kNoBoost &&
-           !child.GetScorer();
+           !Explicit(child.GetScorer());
   }
 
   ExplainNode BuildBool(const BooleanFilter& filter) const {
@@ -493,33 +507,32 @@ struct FilterPrinter {
     if (type == Type<ByTerm>::id()) {
       const auto& f = downCast<const ByTerm>(filter);
       ExplainNode node{"Term"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      node.attributes["Value"] =
-        FieldValue(f.field_id(), f.dict(), f.options().term,
-                   FieldType(f.field_id(), f.dict()));
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
+      node.attributes["Value"] = FieldValue(
+        f.field(), f.dict(), f.options().term, FieldType(f.field(), f.dict()));
       return node;
     }
     if (type == Type<ByRange>::id()) {
       const auto& f = downCast<const ByRange>(filter);
       ExplainNode node{"Range"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Range"] =
-        RangeValue(f.options().range, FieldType(f.field_id(), f.dict()));
+        RangeValue(f.options().range, FieldType(f.field(), f.dict()));
       AddWordsMergeAttribute(node, f.options().merge);
       return node;
     }
     if (type == Type<ByGranularRange>::id()) {
       const auto& f = downCast<const ByGranularRange>(filter);
       ExplainNode node{"Granular Range"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Range"] =
-        RangeValue(f.options().range, FieldType(f.field_id(), f.dict()));
+        RangeValue(f.options().range, FieldType(f.field(), f.dict()));
       return node;
     }
     if (type == Type<ByNGramSimilarity>::id()) {
       const auto& f = downCast<const ByNGramSimilarity>(filter);
       ExplainNode node{"NGram Similarity"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["NGrams"] = NGramList(f);
       node.attributes["Threshold"] = absl::StrCat(f.options().threshold);
       return node;
@@ -533,7 +546,7 @@ struct FilterPrinter {
       const auto& f = downCast<const LevenshteinAutomatonFilter>(filter);
       const auto& o = f.options();
       ExplainNode node{"Levenshtein"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Target"] = TermToString(o.target);
       if (o.starts_with) {
         node.attributes["Starts With"] = "true";
@@ -547,17 +560,17 @@ struct FilterPrinter {
     if (type == Type<ByPrefix>::id()) {
       const auto& f = downCast<const ByPrefix>(filter);
       ExplainNode node{"Starts With"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Prefix"] =
-        PrefixValue(f.options().term, FieldType(f.field_id(), f.dict()));
+        PrefixValue(f.options().term, FieldType(f.field(), f.dict()));
       AddWordsMergeAttribute(node, f.options().merge);
       return node;
     }
     if (type == Type<ByPrefixes>::id()) {
       const auto& f = downCast<const ByPrefixes>(filter);
       ExplainNode node{"Starts With Any"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      const auto field_type = FieldType(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
+      const auto field_type = FieldType(f.field(), f.dict());
       const auto prefixes = f.options().Prefixes();
       node.attributes["Prefixes"] =
         prefixes.empty()
@@ -565,6 +578,19 @@ struct FilterPrinter {
           : absl::StrCat(prefixes.size(), ", ",
                          PrefixValue(prefixes.front(), field_type), " .. ",
                          PrefixValue(prefixes.back(), field_type));
+      return node;
+    }
+    if (type == Type<Candidates>::id()) {
+      const auto& f = downCast<const Candidates>(filter);
+      ExplainNode node{"Candidates"};
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
+      if (const auto& kinds = f.options().kinds; !kinds.empty()) {
+        node.attributes["Kinds"] =
+          absl::StrJoin(kinds, ", ", [](std::string* out, DictMember kind) {
+            absl::StrAppend(out, magic_enum::enum_name(kind));
+          });
+      }
+      node.children.push_back(Build(*f.options().condition));
       return node;
     }
     if (type == Type<ByNestedFilter>::id()) {
@@ -594,7 +620,7 @@ struct FilterPrinter {
     if (type == Type<AutomatonFilter>::id()) {
       const auto& f = downCast<const AutomatonFilter>(filter);
       ExplainNode node{"Automaton"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       const auto& options = f.options();
       node.attributes["Pattern"] =
         options.kind == PatternKind::Union
@@ -607,7 +633,7 @@ struct FilterPrinter {
       const auto& f = downCast<const ByWildcardNGram>(filter);
       const auto& options = f.options();
       ExplainNode node{"Wildcard NGram"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Pattern"] = TermToString(options.pattern);
       node.attributes["Syntax"] =
         options.syntax == RegexpSyntax::Perl ? "perl" : "posix";
@@ -625,7 +651,7 @@ struct FilterPrinter {
     if (type == Type<ByPhrase>::id()) {
       const auto& f = downCast<const ByPhrase>(filter);
       ExplainNode node{"Phrase"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Parts"] = PhraseParts(f.options());
       if (const auto separator = f.options().word_separator();
           !separator.empty()) {
@@ -643,7 +669,7 @@ struct FilterPrinter {
     if (type == Type<GeoFilter>::id()) {
       const auto& f = downCast<const GeoFilter>(filter);
       ExplainNode node{"Geo"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Op"] = std::string{GeoFilterTypeName(f.options().type)};
       node.attributes["Shape"] =
         std::string{GeoShapeTypeName(f.options().shape.type())};
@@ -653,7 +679,7 @@ struct FilterPrinter {
     if (type == Type<GeoDistanceFilter>::id()) {
       const auto& f = downCast<const GeoDistanceFilter>(filter);
       ExplainNode node{"Geo Distance"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Range"] = GeoDistanceRange(f);
       node.attributes["Verify"] = std::string{GeoVerify(f.options())};
       return node;
@@ -662,7 +688,7 @@ struct FilterPrinter {
       const auto& f = downCast<const ByRadius>(filter);
       const auto& o = f.options();
       ExplainNode node{"Vector Range"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Metric"] = std::string{VectorMetricName(o.metric)};
       node.attributes["Radius"] =
         absl::StrCat(o.inclusive ? "<= " : "< ", o.radius);
@@ -675,7 +701,7 @@ struct FilterPrinter {
       const auto& f = downCast<const ByVectorExact>(filter);
       const auto& o = f.options();
       ExplainNode node{"Vector Range"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Metric"] = std::string{VectorMetricName(o.metric)};
       node.attributes["Radius"] =
         absl::StrCat(o.inclusive ? "<= " : "< ", o.radius);
@@ -689,7 +715,7 @@ struct FilterPrinter {
       const auto& f = downCast<const ByVectorSimilarity>(filter);
       const auto& o = f.options();
       ExplainNode node{"Vector Similarity"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
+      node.attributes["Field"] = FieldName(f.field(), f.dict());
       node.attributes["Metric"] = std::string{VectorMetricName(o.metric)};
       node.attributes["Top"] = absl::StrCat(o.top_k);
       if (o.inner) {
@@ -703,11 +729,16 @@ struct FilterPrinter {
   }
 };
 
-std::string IdentityField(sdb::connector::ColumnId id, DictRef dict) {
-  if (dict.member == DictMember::Strings) {
-    return absl::StrCat(id);
+std::string IdentityField(sdb::connector::ColumnId id, bytes_view path,
+                          DictRef dict) {
+  auto name = absl::StrCat(id);
+  if (!path.empty()) {
+    name += PathText(path);
   }
-  return absl::StrCat(id, "(", magic_enum::enum_name(dict.member), ")");
+  if (dict.member == DictMember::Strings) {
+    return name;
+  }
+  return absl::StrCat(name, "(", magic_enum::enum_name(dict.member), ")");
 }
 
 LogicalType UnknownType(sdb::connector::ColumnId, DictRef) { return {}; }
@@ -724,6 +755,9 @@ const Filter* InnerOf(const Filter& filter) {
   }
   if (type == Type<ByVectorExact>::id()) {
     return downCast<const ByVectorExact>(filter).options().inner.get();
+  }
+  if (type == Type<Candidates>::id()) {
+    return downCast<const Candidates>(filter).options().condition.get();
   }
   return nullptr;
 }

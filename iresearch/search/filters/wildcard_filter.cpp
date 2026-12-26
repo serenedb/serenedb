@@ -35,10 +35,10 @@ QueryBuilder::ptr ByWildcard::PrepareSegment(const SegmentView&,
     ERR_MSG("ByWildcard must be lowered by the optimizer before prepare"));
 }
 
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
+Filter::ptr LowerWildcard(const FieldRef& field, DictRef dict,
                           const ByWildcardOptions& options, score_t boost) {
   const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = options.merge};
+    .field = field, .dict = dict, .boost = boost, .merge = options.merge};
   bstring buf;
   return ExecuteWildcard(
     buf, options.term, options.bytes,
@@ -49,10 +49,10 @@ Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
     });
 }
 
-Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
-                             score_t boost, bool bytes) {
+Filter::ptr CreateByWildcard(const FieldRef& field, DictRef dict,
+                             bytes_view term, score_t boost, bool bytes) {
   auto filter = std::make_unique<ByWildcard>();
-  *filter->mutable_field_id() = id;
+  *filter->mutable_field() = field;
   *filter->mutable_dict() = dict;
   filter->mutable_options()->term = term;
   filter->mutable_options()->bytes = bytes;

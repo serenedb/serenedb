@@ -307,41 +307,57 @@ irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
 }
 
 void IndexDir::Seal(std::string_view segment,
-                    irs::format_utils::MetaWriter parts) const {
-  irs::WriteSegment(Tracker(segment), parts);
+                    irs::format_utils::MetaWriter parts,
+                    std::string_view groups) const {
+  irs::WriteSegment(Tracker(segment), groups, parts);
 }
 
 void IndexDir::Seal(std::string_view segment, const irs::SegmentReader& columns,
-                    const irs::SegmentMeta& index) const {
-  Seal(segment, [&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentColumns(out, columns);
-    irs::WriteSegmentIndex(out, index);
-  });
+                    const irs::IndexInputs& index) const {
+  Seal(
+    segment,
+    [&](duckdb::BinarySerializer& out) {
+      irs::WriteSegmentColumns(out, columns);
+      irs::WriteSegmentIndex(out, index.meta);
+    },
+    irs::format_utils::View(index.groups));
 }
 
 void IndexDir::Seal(std::string_view segment,
-                    const irs::SegmentMeta& meta) const {
-  Seal(segment, [&](duckdb::BinarySerializer& out) {
-    out.WriteOptionalList(
-      irs::kSegColumns, "columns", meta.columns.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteObject([&](duckdb::BinarySerializer& obj) {
-          irs::SerializeColumnMeta(obj, meta.columns[i]);
+                    const irs::IndexInputs& index) const {
+  const auto& meta = index.meta;
+  Seal(
+    segment,
+    [&](duckdb::BinarySerializer& out) {
+      out.WriteOptionalList(
+        irs::kSegColumns, "columns", meta.columns.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            irs::SerializeColumnMeta(obj, meta.columns[i]);
+          });
         });
-      });
-    out.WriteOptionalList(
-      irs::kSegRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteElement(meta.row_group_starts[i]);
-      });
-    irs::WriteSegmentIndex(out, meta);
-  });
+      out.WriteOptionalList(
+        irs::kSegRowGroupStarts, "row_group_starts",
+        meta.row_group_starts.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteElement(meta.row_group_starts[i]);
+        });
+      irs::WriteSegmentIndex(out, meta);
+    },
+    irs::format_utils::View(index.groups));
 }
 
 irs::SegmentMeta IndexDir::ReadMeta(std::string_view segment) const {
-  const auto bytes = ReadWhole(irs::FileName(segment, irs::kSegFile));
-  return irs::ParseSegmentMeta(Written(segment),
-                               irs::ViewCast<char>(irs::bytes_view{bytes}));
+  const auto files = Written(segment);
+  return irs::ReadSegment(
+    files, irs::format_utils::OpenInput(
+             Fs(), Root(), irs::FileName(segment, irs::kSegFile),
+             files.Size(irs::kSegFile), {}, duckdb::MappedFileAccess::RANDOM));
+}
+
+irs::SegmentMeta IndexDir::ReadMeta(const irs::SegmentFiles& files) const {
+  return irs::ReadSegment(
+    files, irs::OpenSegmentFile(Fs(), Root(), files, irs::kSegFile));
 }
 
 std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
@@ -361,8 +377,8 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
         .pos = open(irs::kPosFile),
         .pay = open(irs::kPayFile),
       },
+    .norms = open(irs::kNrmFile),
   };
-  inputs.norms = irs::SegmentNorms{open(irs::kNrmFile), inputs.meta.norms};
   auto reader = std::make_unique<irs::SegmentReader>(
     std::vector<std::unique_ptr<irs::ColumnReader>>{});
   reader->OpenIndex(std::move(inputs), Directory()->Hnsw());
@@ -372,7 +388,7 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
 std::unique_ptr<irs::SegmentReader> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
   irs::IndexWriter idx{Tracker(segment)};
-  Seal(segment, idx.Commit({}, std::move(norms)).meta);
+  Seal(segment, idx.Commit({}, std::move(norms)));
   return OpenIndex(segment);
 }
 

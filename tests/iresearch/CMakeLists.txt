@@ -300,6 +300,7 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/down_cast_test.cpp
     utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp

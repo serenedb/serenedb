@@ -39,12 +39,6 @@ std::string_view ParseResult::Name() const {
   }
 }
 
-void ParseResult::ThrowCastError(ParseResultType target) const {
-  throw InternalException(
-    "Failed to cast parse result of type %s to type %s for rule %s",
-    ParseResultToString(type), ParseResultToString(target), Name());
-}
-
 void ParseResult::ThrowChildIndexError() {
   throw InternalException("Child index out of bounds");
 }

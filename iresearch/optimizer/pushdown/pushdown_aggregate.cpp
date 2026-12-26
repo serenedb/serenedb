@@ -1,5 +1,6 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -13,13 +14,24 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static std::unique_ptr<Expression> ReplaceGroupBindings(LogicalAggregate &aggr, std::unique_ptr<Expression> root_expr) {
+struct AggregateInputs {
+	const LogicalAggregate &aggr;
+
+	const Expression &GetExpression(ColumnBinding binding) const {
+		auto &expr = aggr.GetExpression(binding);
+		return binding.table_index == aggr.aggregate_index ? *expr.Cast<BoundAggregateExpression>().GetChildren()[0]
+		                                                   : expr;
+	}
+};
+
+static std::unique_ptr<Expression> ReplaceOutputs(const AggregateInputs &inputs, std::unique_ptr<Expression> root_expr) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
 	    root_expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &expr) {
 		    D_ASSERT(colref.Depth() == 0);
 		    // replace the binding with a copy to the expression at the referenced index
-		    expr = aggr.GetExpression(colref.Binding()).Copy();
+		    expr = inputs.GetExpression(colref.Binding()).Copy();
 	    });
+	CMUtils::RemoveCompression(root_expr);
 	return root_expr;
 }
 
@@ -77,13 +89,15 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 	// pushdown into AGGREGATE and GROUP BY
 	// we cannot push expressions that refer to the aggregate
 	FilterPushdown child_pushdown(optimizer, options);
+	const AggregateInputs inputs {aggr};
+	const bool keeps_any_row = aggr.KeepsAnyRow();
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto &f = *filters[i];
 		if (aggr.grouping_sets.size() <= 1 && f.bindings.contains(aggr.aggregate_index)) {
 			ReadGroupsOfFirstValues(aggr, f.filter);
 			f.ExtractBindings();
 		}
-		if (f.bindings.find(aggr.aggregate_index) != f.bindings.end()) {
+		if (f.bindings.contains(aggr.aggregate_index) && (!keeps_any_row || f.filter->IsVolatile())) {
 			// filter on aggregate: cannot pushdown
 			continue;
 		}
@@ -110,7 +124,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 		for (auto &grp : aggr.grouping_sets) {
 			// check for each of the grouping sets if they contain all groups
 			for (auto &binding : bindings) {
-				if (grp.find(binding.column_index) == grp.end()) {
+				if (binding.table_index == aggr.group_index && grp.find(binding.column_index) == grp.end()) {
 					can_pushdown_filter = false;
 					break;
 				}
@@ -123,8 +137,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 			continue;
 		}
 		const bool throwing_group =
-		    ReferencesExpression(aggr, *f.filter, [](const Expression &group_expr) { return group_expr.CanThrow(); });
-		if (ReferencesVolatileExpression(aggr, *f.filter) ||
+		    ReferencesExpression(inputs, *f.filter, [](const Expression &expr) { return expr.CanThrow(); });
+		if (ReferencesVolatileExpression(inputs, *f.filter) ||
 		    (throwing_group && options.projection_mode != ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
 			// Keep volatile evaluation counts and the rows seen by throwing group expressions unchanged.
 			continue;
@@ -132,8 +146,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 		// no aggregate! we can push this down
 		// rewrite any group bindings within the filter
 		bool composes_group = options.projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
-		                      ReferencesComputedExpression(aggr, *f.filter);
-		auto composed = ReplaceGroupBindings(aggr, throwing_group ? f.filter->Copy() : std::move(f.filter));
+		                      ReferencesComputedExpression(inputs, *f.filter);
+		auto composed = ReplaceOutputs(inputs, throwing_group ? f.filter->Copy() : std::move(f.filter));
 		// add the filter to the child node
 		auto result = composes_group ? child_pushdown.RewriteAndAddFilter(std::move(composed), throwing_group)
 		                             : child_pushdown.AddFilter(std::move(composed));

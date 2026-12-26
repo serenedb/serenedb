@@ -18,23 +18,16 @@ statement ok
 CREATE TABLE crp_repeated AS SELECT i AS id, (i % 50)::INT AS k FROM range(2000) r(i);
 
 
-# Few outer rows search the inner side once per distinct pair of values.
+# Few outer rows are built on, and the inner rows with one of their keys look for a match.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM crp_outer o WHERE EXISTS (SELECT 1 FROM crp_inner i WHERE i.k = o.k AND i.v <> o.w);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=10) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  HASH_JOIN (est=10) Join Type: RIGHT_SEMI; Conditions: k = k, w != w
+    IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: v, k; Column Filter: (k <= 98)
     IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: k, w
-    PROJECTION (est=10) Projections: 42
-      HASH_JOIN (est=10) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM #0, k IS NOT DISTINCT FROM #1
-        CTE_SCAN (est=50) CTE Index: 17
-        HASH_JOIN (est=12) Join Type: RIGHT_SEMI; Conditions: k = #1, w != #0
-          IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: v, k; Column Filter: (k <= 98)
-          PERFECT_HASH_GROUP_BY (est=25) Groups: #0, #1
-            PROJECTION (est=50) Projections: w, k
-              CTE_SCAN (est=50) CTE Index: 17
 
 
 query
@@ -128,10 +121,10 @@ CTE (est=50) CTE Name: __correlated_rows_21; Table Index: 21; Execution Mode: PI
         CTE_SCAN (est=50) CTE Index: 21
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: price IS NOT DISTINCT FROM price
       CTE_SCAN (est=50) CTE Index: 21
-      PROJECTION (est=1842) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, price
+      PROJECTION (est=25) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, price
         CROSS_PRODUCT
-          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price
-            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
+          HASH_JOIN (est=25) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price
+            HASH_GROUP_BY (est=25) Groups: #0; Aggregates: count_star()
               PROJECTION (est=3684) Projections: price
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: CAST(k AS DOUBLE) > (price * 1.2)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
@@ -153,10 +146,10 @@ CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PI
         CTE_SCAN (est=50) CTE Index: 22
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv
       CTE_SCAN (est=50) CTE Index: 22
-      PROJECTION (est=1842) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, iv
+      PROJECTION (est=25) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, iv
         CROSS_PRODUCT
-          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv
-            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
+          HASH_JOIN (est=25) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv
+            HASH_GROUP_BY (est=25) Groups: #0; Aggregates: count_star()
               PROJECTION (est=3684) Projections: iv
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: normalized_interval((('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > iv
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
@@ -179,10 +172,10 @@ CTE (est=50) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PI
         CTE_SCAN (est=50) CTE Index: 23
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv, ts IS NOT DISTINCT FROM ts, representation IS NOT DISTINCT FROM representation
       CTE_SCAN (est=50) CTE Index: 23
-      PROJECTION (est=1842) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
+      PROJECTION (est=563) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
         CROSS_PRODUCT
-          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
-            HASH_GROUP_BY (est=1842) Groups: #0, #1, #2; Aggregates: count_star()
+          HASH_JOIN (est=563) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
+            HASH_GROUP_BY (est=563) Groups: #0, #1, #2; Aggregates: count_star()
               PROJECTION (est=3684) Projections: iv, ts, representation
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: ('2024-02-02 00:00:00'::TIMESTAMP + (('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > (ts + iv)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k

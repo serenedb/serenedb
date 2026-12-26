@@ -13,8 +13,11 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
+#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
+#include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -31,6 +34,9 @@ struct JoinFilterBuildSideHeuristics {
 	static constexpr idx_t MAX_BUILD_TO_TARGET_RATIO = 64;
 	static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
 	static constexpr idx_t MAX_ANTI_JOIN_BUILD_CARDINALITY = 65536;
+	static constexpr idx_t MIN_GROUPED_ROWS_PER_FILTERED_ROW = 2;
+	static constexpr idx_t MIN_GROUPED_ROWS_PER_ROW = 8;
+	static constexpr idx_t MIN_SCANNED_ROWS_PER_KEPT_ROW = 8;
 };
 
 static void GetRowidBindings(LogicalOperator &op, std::vector<ColumnBinding> &bindings) {
@@ -113,14 +119,21 @@ static inline idx_t ComputeOverlappingBindings(const std::vector<ColumnBinding> 
 	return result;
 }
 
-static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, const idx_t probe_idx) {
+static bool IsEqualComparison(ExpressionType comparison) {
+	return comparison == ExpressionType::COMPARE_EQUAL;
+}
+
+static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, const idx_t probe_idx,
+                                               bool (*uses_comparison)(ExpressionType) = IsEqualComparison) {
 	std::vector<JoinFilterPushdownColumn> columns;
 	columns.reserve(join.conditions.size());
 	for (auto &cond : join.conditions) {
-		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
+		if (!cond.IsComparison() || !uses_comparison(cond.GetComparisonType())) {
 			continue;
 		}
 		JoinFilterPushdownColumn column;
+		column.comparison =
+		    probe_idx == 0 ? cond.GetComparisonType() : FlipComparisonExpression(cond.GetComparisonType());
 		if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(probe_idx == 0 ? cond.GetLHS() : cond.GetRHS(),
 		                                                         column)) {
 			columns.push_back(std::move(column));
@@ -166,6 +179,61 @@ static bool InnerSideIsUniquePerKey(LogicalComparisonJoin &join) {
 		}
 	}
 	return !keys.empty() && KeysAreUnique(*join.children[1], std::move(keys));
+}
+
+bool BuildProbeSideOptimizer::ComparesRepeatedKeys(LogicalComparisonJoin &join) const {
+	return absl::c_any_of(join.conditions, [](const JoinCondition &cond) { return !cond.IsEquality(); }) &&
+	       !CTEInlining::EndsInAggregate(*join.children[1]) && SubqueryJoinOptimizer::RepeatsOuterKeys(context, join);
+}
+
+static idx_t EstimateGroupedRows(LogicalOperator &groups, ClientContext &context) {
+	idx_t result = 0;
+	std::reference_wrapper<LogicalOperator> op = groups;
+	while (op.get().children.size() == 1) {
+		const bool groups_rows = op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+		op = *op.get().children[0];
+		if (groups_rows) {
+			result = std::max(result, RelationStatisticsHelper::EstimateRowsKept(op, context));
+		}
+	}
+	return result;
+}
+
+static idx_t MaxScannedRows(LogicalOperator &op, ClientContext &context) {
+	idx_t result = op.type == LogicalOperatorType::LOGICAL_GET ? op.EstimateCardinality(context) : 0;
+	for (auto &child : op.children) {
+		result = std::max(result, MaxScannedRows(*child, context));
+	}
+	return result;
+}
+
+bool BuildProbeSideOptimizer::FiltersGroups(LogicalComparisonJoin &join, const idx_t side) {
+	auto &groups = *join.children[1 - side];
+	const auto join_type = side == 1 ? join.join_type : InverseJoinType(join.join_type);
+	if (!active_recursive_cte_indexes.empty() || !CTEInlining::EndsInAggregate(groups) ||
+	    (join_type != JoinType::RIGHT_ANTI && !JoinFilterPushdownUtil::JoinTypeIsSupported(join_type)) ||
+	    JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(join, cte_definitions)) {
+		return false;
+	}
+	const auto bounded_rows = MaxDynamicFilterTargetCardinality(join, 1 - side, JoinFilterPushdownUtil::IsRangeComparison);
+	const auto filtered_rows = std::max(bounded_rows, MaxDynamicFilterTargetCardinality(join, 1 - side, IsEqualityComparison));
+	const auto grouped_rows = std::min(filtered_rows, EstimateGroupedRows(groups, context));
+	const auto rows = RelationStatisticsHelper::EstimateRowsKept(*join.children[side], context);
+	const auto outer_is_small = [&](idx_t min_grouped_rows_per_row) {
+		return GetBuildSize(join.children[side]->types, rows) <=
+		       GetBuildSize(groups.types, grouped_rows / min_grouped_rows_per_row);
+	};
+	if (outer_is_small(JoinFilterBuildSideHeuristics::MAX_BUILD_TO_TARGET_RATIO)) {
+		return true;
+	}
+	const bool keeps_few_rows = rows <= MaxScannedRows(*join.children[side], context) /
+	                                        JoinFilterBuildSideHeuristics::MIN_SCANNED_ROWS_PER_KEPT_ROW;
+	if (bounded_rows > 0 || keeps_few_rows ||
+	    JoinFilterPushdownOptimizer::IsFiltering(*join.children[side], filtering)) {
+		return outer_is_small(JoinFilterBuildSideHeuristics::MIN_GROUPED_ROWS_PER_FILTERED_ROW);
+	}
+	return outer_is_small(JoinFilterBuildSideHeuristics::MIN_GROUPED_ROWS_PER_ROW) &&
+	       SubqueryJoinOptimizer::HoldsFewKeys(context, join, side);
 }
 
 BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, const idx_t lhs_cardinality,
@@ -248,10 +316,15 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator &op) {
 
 	auto &left_child = *op.children[0];
 	auto &right_child = *op.children[1];
-	const auto lhs_cardinality = left_child.has_estimated_cardinality ? left_child.estimated_cardinality
-	                                                                  : left_child.EstimateCardinality(context);
-	const auto rhs_cardinality = right_child.has_estimated_cardinality ? right_child.estimated_cardinality
-	                                                                   : right_child.EstimateCardinality(context);
+	const bool keeps_left_rows = op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+	                             (op.Cast<LogicalComparisonJoin>().join_type == JoinType::SEMI ||
+	                              op.Cast<LogicalComparisonJoin>().join_type == JoinType::ANTI);
+	const auto estimate_rows = [&](LogicalOperator &child) {
+		return keeps_left_rows ? RelationStatisticsHelper::EstimateRowsKept(child, context)
+		                       : child.EstimateCardinality(context);
+	};
+	const auto lhs_cardinality = estimate_rows(left_child);
+	const auto rhs_cardinality = estimate_rows(right_child);
 
 	auto build_sizes = GetBuildSizes(op, lhs_cardinality, rhs_cardinality);
 	auto &left_side_build_cost = build_sizes.left_side;
@@ -298,6 +371,14 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator &op) {
 	// than the lhs. So we swap
 	if (right_side_build_cost > left_side_build_cost) {
 		swap = true;
+	}
+	if (swap && keeps_left_rows &&
+	    (JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(op.Cast<LogicalComparisonJoin>(), cte_definitions) ||
+	     ComparesRepeatedKeys(op.Cast<LogicalComparisonJoin>()))) {
+		swap = false;
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN && FiltersGroups(op.Cast<LogicalComparisonJoin>(), swap)) {
+		swap = !swap;
 	}
 
 	// swap for preferred on probe side
@@ -441,6 +522,9 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator &op) {
 		VisitOperator(*op.children[1]);
 		active_recursive_cte_indexes.pop_back();
 		return;
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+		cte_definitions.emplace(op.Cast<LogicalCTE>().table_index, op.children[0].get());
 	}
 
 	VisitOperatorChildren(op);

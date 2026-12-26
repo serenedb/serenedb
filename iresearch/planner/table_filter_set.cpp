@@ -156,12 +156,11 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFi
 
 void TableFilterSet::RemoveRepeatedConjuncts() {
 	for (auto &[column, filter] : filters) {
-		auto &conjunction =
-		    *ExpressionFilter::GetExpressionFilter(*filter, "TableFilterSet::RemoveRepeatedConjuncts").expr;
-		if (!IsConjunctionAnd(conjunction)) {
+		auto &expr = ExpressionFilter::GetExpressionFilter(*filter, "TableFilterSet::RemoveRepeatedConjuncts").expr;
+		if (!IsConjunctionAnd(*expr)) {
 			continue;
 		}
-		auto &children = conjunction.Cast<BoundConjunctionExpression>().GetChildrenMutable();
+		auto &children = expr->Cast<BoundConjunctionExpression>().GetChildrenMutable();
 		std::vector<std::unique_ptr<Expression>> conjuncts;
 		expression_set_t found;
 		for (auto &child : children) {
@@ -169,7 +168,11 @@ void TableFilterSet::RemoveRepeatedConjuncts() {
 				conjuncts.push_back(std::move(child));
 			}
 		}
-		children = std::move(conjuncts);
+		if (conjuncts.size() == 1) {
+			expr = std::move(conjuncts[0]);
+		} else {
+			children = std::move(conjuncts);
+		}
 	}
 }
 

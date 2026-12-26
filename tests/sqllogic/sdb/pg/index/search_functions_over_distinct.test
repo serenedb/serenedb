@@ -148,8 +148,119 @@ SELECT ts_highlight(q.body) FROM (SELECT body, count(*) FROM sfd_idx WHERE body 
 db error: ERROR: ts_offsets(body) requires an inverted index scan in the same sub-query
 
 
+
+# Offsets that the index does not store come from the rows DISTINCT keeps.
+
 statement ok
-DROP TABLE sfd_a, sfd_t, sfd;
+CREATE TEXT SEARCH DICTIONARY sfn_txt AS split_text() | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position);
+
+statement ok
+CREATE TABLE sfn(id INT PRIMARY KEY, author INT, body VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO sfn SELECT i, i % 3, CASE i % 4 WHEN 0 THEN 'the quick fox number ' WHEN 1 THEN 'a slow dog and one fox jumped ' WHEN 2 THEN 'quick fox and a dog and quick again ' ELSE 'nothing here ' END || i FROM generate_series(1, 12) x(i);
+
+statement ok
+CREATE INDEX sfn_idx ON sfn USING inverted(id, body sfn_txt);
+
+statement ok
+VACUUM (FLUSH_TABLE) sfn;
+
+
+query
+SELECT count(h), min(h) FROM (SELECT ts_highlight(q.body) AS h FROM (SELECT DISTINCT id, body FROM sfn_idx WHERE body @@ ts_phrase('fox')) q) z;
+----
+count	min
+9	a slow dog and one <b>fox</b> jumped 1
+
+
+query
+SELECT q.author, ts_highlight(q.body) FROM (SELECT DISTINCT ON (author) author, id, body FROM sfn_idx WHERE body @@ ts_phrase('fox') ORDER BY author, id DESC) q ORDER BY 1;
+----
+author	ts_highlight
+0	the quick <b>fox</b> number 12
+1	quick <b>fox</b> and a dog and quick again 10
+2	the quick <b>fox</b> number 8
+
+
+query
+SELECT count(ts_highlight(q.body)) FROM (SELECT DISTINCT ON (author) author, body FROM sfn_idx WHERE body @@ ts_phrase('fox')) q;
+----
+count
+3
+
+
+query
+SELECT count(ts_offsets(b.body)) FROM (SELECT DISTINCT body FROM (SELECT DISTINCT id, body FROM sfn_idx WHERE body @@ ts_phrase('fox')) a) b;
+----
+count
+9
+
+
+query
+SELECT count(*) FROM (SELECT ts_highlight(body) FROM (SELECT DISTINCT body FROM sfn_idx WHERE body @@ ts_phrase('fox')) a UNION ALL SELECT ts_highlight(body) FROM (SELECT DISTINCT body FROM sfn_idx WHERE body @@ ts_phrase('dog')) b) z;
+----
+count
+15
+
+
+query
+SELECT ts_highlight(q.body) FROM (SELECT DISTINCT id, body FROM sfn_idx WHERE false) q;
+----
+ts_highlight
+
+
+query
+SELECT count(BM25(q.tableoid)) FROM (SELECT DISTINCT id, tableoid FROM sfn_idx WHERE false) q;
+----
+count
+0
+
+
+
+# DISTINCT changes neither a score nor where a condition on it is checked.
+
+query
+SELECT count(*), count(DISTINCT x.s) FROM (SELECT b.id, BM25(b.tableoid) AS s FROM (SELECT DISTINCT id, body, tableoid FROM sfn_idx) b WHERE (b.body @@ ts_phrase('fox') AND b.body @@ ts_phrase('quick')) OR (b.body @@ ts_phrase('fox') AND b.body @@ ts_phrase('dog'))) x JOIN (SELECT b.id, BM25(b.tableoid) AS s FROM sfn_idx b WHERE (b.body @@ ts_phrase('fox') AND b.body @@ ts_phrase('quick')) OR (b.body @@ ts_phrase('fox') AND b.body @@ ts_phrase('dog'))) y ON y.id = x.id AND y.s = x.s;
+----
+count	count
+9	2
+
+
+query
+EXPLAIN (FORMAT compact) SELECT q.id FROM (SELECT DISTINCT id, body, tableoid FROM sfn_idx) q WHERE q.body @@ ts_phrase('quick') AND BM25(q.tableoid) > 0.9;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: id
+  HASH_GROUP_BY (est=1) Groups: #0, #1, #2
+    IRESEARCH_SCAN (est=1) Index: sfn_idx; Lookup: search; Column Filter: (sdb_inverted_index_score > 0.9); Score: bm25(k1=1.2, b=0.75); Min Score: 0.9; Projections: id, body, tableoid
+      Index Filter:
+        Term {Field: body(string); Value: quick}
+
+
+query
+SELECT q.id FROM (SELECT DISTINCT id, body, tableoid FROM sfn_idx) q WHERE q.body @@ ts_phrase('quick') AND BM25(q.tableoid) > 0.5 ORDER BY 1;
+----
+id
+2
+6
+10
+
+
+query
+SELECT q.id FROM (SELECT DISTINCT id, body, tableoid FROM sfn_idx) q WHERE q.body @@ ts_phrase('quick') ORDER BY BM25(q.tableoid) DESC, q.id LIMIT 3;
+----
+id
+2
+6
+10
+
+
+statement ok
+DROP TABLE sfd_a, sfd_t, sfd, sfn;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY sfd_txt;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sfn_txt;

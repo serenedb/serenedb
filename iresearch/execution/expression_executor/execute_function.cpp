@@ -105,9 +105,17 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(const BoundFunctionExp
 		const auto chunk_fill_ratio = static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
 		if (input_dictionary_size > STANDARD_VECTOR_SIZE && chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD) {
 			// If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the optimization
-			// If it's greater, we only do the optimization if the chunk is more than 50% full
+			// If it's greater, we only do the optimization if the chunk is more than 50% full,
+			// or once the emptier chunks of this dictionary have had as many rows as it has entries
 			// This protects the optimization against selective filters
-			return false;
+			if (sparse_dictionary_id != input_dictionary_id) {
+				sparse_dictionary_id = input_dictionary_id;
+				sparse_dictionary_rows = 0;
+			}
+			sparse_dictionary_rows += args.size();
+			if (sparse_dictionary_rows < input_dictionary_size) {
+				return false;
+			}
 		}
 
 		// We can do dictionary optimization! Re-initialize
@@ -163,6 +171,7 @@ void ExecuteFunctionState::ResetDictionaryStates() {
 	// Clear the cached dictionary information
 	current_input_dictionary_id.clear();
 	failed_input_dictionary_id.clear();
+	sparse_dictionary_id.clear();
 	output_dictionary.reset();
 
 	for (const auto &child_state : child_states) {

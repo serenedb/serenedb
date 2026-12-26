@@ -1,5 +1,6 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
@@ -47,6 +48,14 @@ bool LogicalAggregate::IgnoresDuplicates() const {
 		       return aggregate.IsDistinct() ||
 		              (function.GetDistinctDependent() == AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
 		               function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	       });
+}
+
+bool LogicalAggregate::KeepsAnyRow() const {
+	return removes_duplicates && grouping_sets.size() <= 1 &&
+	       absl::c_all_of(expressions, [](const std::unique_ptr<Expression> &expr) {
+		       auto &value = expr->Cast<BoundAggregateExpression>();
+		       return value.Function().GetName() == FirstFun::Name && !value.GetOrderBys();
 	       });
 }
 

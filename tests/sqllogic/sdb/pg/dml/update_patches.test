@@ -11,8 +11,8 @@ EXPLAIN (FORMAT compact) UPDATE up SET a = a + 100 WHERE id % 7 = 0;
 ----
 QUERY PLAN
 UPDATE Table: up; Row Ids: ASSUME_UNIQUE; Patched Columns: a
-  PROJECTION (est=1) Projections: (a + 100), rowid
-    IRESEARCH_SCAN (est=1) Table: up; Projections: a, rowid; Column Filter: ((id % 7) = 0)
+  PROJECTION (est=1000) Projections: (a + 100), rowid
+    IRESEARCH_SCAN (est=1000) Table: up; Projections: a, rowid; Column Filter: ((id % 7) = 0)
 
 
 query

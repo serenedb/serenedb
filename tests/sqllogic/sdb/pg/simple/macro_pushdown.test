@@ -228,7 +228,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=1000) Join Type: LEFT; Conditions: (a + 1) = b, true
     IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
-    IRESEARCH_SCAN (est=1000) Table: mp; Projections: b
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: b; Column Filter: (b >= 2)
 
 query
 SELECT count(*) AS c FROM mp p LEFT JOIN mp q ON mp_eq(p.a + 1, q.b)

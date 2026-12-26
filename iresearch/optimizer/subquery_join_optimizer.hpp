@@ -40,6 +40,8 @@ public:
 	void Optimize();
 
 	static bool BoundsDecideInequality(ClientContext &context, const LogicalType &type);
+	static bool HoldsFewKeys(ClientContext &context, LogicalComparisonJoin &join, idx_t side);
+	static bool RepeatsOuterKeys(ClientContext &context, LogicalComparisonJoin &join);
 
 private:
 	class JoinEstimates;
@@ -66,7 +68,7 @@ private:
 	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t key_count, bool only_null_safe_keys = false);
 	void RestrictByNullSafeKeys(std::unique_ptr<LogicalOperator> &op);
 	void RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op);
-	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op);
+	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op, idx_t inequality);
 
 	Optimizer &optimizer;
 	std::unique_ptr<LogicalOperator> &root;

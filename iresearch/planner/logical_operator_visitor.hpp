@@ -69,6 +69,7 @@ public:
 	                                 const std::function<void(const std::unique_ptr<Expression> *child)> &callback);
 	//! Return the projection map owned by an operator for the given child, if any
 	static optional_ptr<std::vector<ProjectionIndex>> GetProjectionMap(LogicalOperator &op, idx_t child_index);
+	static void ClearProjectionMaps(LogicalOperator &op);
 	//! Preserve the selected binding identities after a child rewrite changes its output layout
 	static void RemapProjectionMap(std::vector<ProjectionIndex> &projection_map,
 	                               const std::vector<ColumnBinding> &child_bindings_before,

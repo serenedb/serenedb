@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include <vector>
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -27,6 +27,8 @@ struct BuildSize {
 
 enum class RecursiveProbeSidePreference : uint8_t { NONE, KEEP, SWAP };
 
+class LogicalComparisonJoin;
+
 class BuildProbeSideOptimizer : LogicalOperatorVisitor {
 private:
 	static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
@@ -41,6 +43,8 @@ public:
 private:
 	bool TryFlipJoinChildren(LogicalOperator &op);
 	static bool ChildHasJoins(LogicalOperator &op);
+	bool ComparesRepeatedKeys(LogicalComparisonJoin &join) const;
+	bool FiltersGroups(LogicalComparisonJoin &join, idx_t side);
 	bool ContainsActiveRecursiveReference(const LogicalOperator &op) const;
 	RecursiveProbeSidePreference GetRecursiveProbeSidePreference(const LogicalOperator &op) const;
 
@@ -50,6 +54,7 @@ private:
 	ClientContext &context;
 	std::vector<ColumnBinding> preferred_on_probe_side;
 	std::vector<TableIndex> active_recursive_cte_indexes;
+	cte_definitions_t cte_definitions;
 	reference_map_t<const LogicalOperator, bool> filtering;
 };
 

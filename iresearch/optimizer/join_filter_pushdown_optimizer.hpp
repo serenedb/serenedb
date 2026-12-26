@@ -13,11 +13,14 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 class Optimizer;
 
 enum class EqualityPropagation : uint8_t { DISABLED, ENABLED };
+
+using cte_definitions_t = irs::containers::FlatHashMap<TableIndex, const LogicalOperator *>;
 
 //! The JoinFilterPushdownOptimizer links comparison joins to data sources to enable dynamic execution-time filter
 //! pushdown
@@ -43,6 +46,7 @@ public:
 	                                                               bool for_scan_order = false);
 
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
+	static bool JoinsRowsWithTheirKeys(const LogicalComparisonJoin &join, const cte_definitions_t &cte_definitions);
 
 private:
 	void CollectCTEFilters(LogicalOperator &op);
@@ -55,6 +59,7 @@ private:
 private:
 	Optimizer &optimizer;
 	reference_map_t<const LogicalOperator, bool> filtering;
+	cte_definitions_t cte_definitions;
 	reference_map_t<LogicalComparisonJoin, std::vector<JoinFilterPushdownFilter>> cte_filters;
 };
 } // namespace duckdb

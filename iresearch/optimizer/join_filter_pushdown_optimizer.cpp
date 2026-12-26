@@ -7,7 +7,9 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
+#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
+#include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -105,7 +107,10 @@ static bool PushdownJoinFilterExpressionInternal(const Expression &expr, JoinFil
 				}
 				path.has_struct_extract = true;
 			} else {
-				if (function.Function().GetName() != "variant_normalize" || function.GetChildren().size() != 1 ||
+				const bool changes_form = CMUtils::GetExpressionType(function) != CMExpressionType::NONE ||
+				                          (function.Function().GetName() == "variant_normalize" &&
+				                           function.GetChildren().size() == 1);
+				if (!changes_form ||
 				    !PushdownJoinFilterExpressionInternal(*function.GetChildren()[0], path)) {
 					return false;
 				}
@@ -141,6 +146,15 @@ static bool RuntimeFilterInputMatchesType(const Expression &expr, const LogicalT
 	return found_reference && matches;
 }
 
+static bool RuntimeFilterInputIsCompressed(const Expression &expr) {
+	bool result = false;
+	ExpressionIterator::VisitExpressionClass(expr, ExpressionClass::BOUND_FUNCTION, [&](const Expression &child) {
+		const auto type = CMUtils::GetExpressionType(child);
+		result |= type == CMExpressionType::COMPRESS || type == CMExpressionType::DECOMPRESS;
+	});
+	return result;
+}
+
 static bool RuntimeFilterInputHasStructExtract(const Expression &expr) {
 	bool result = false;
 	ExpressionIterator::VisitExpressionClass(expr, ExpressionClass::BOUND_FUNCTION, [&](const Expression &child) {
@@ -173,6 +187,7 @@ bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(const Expression &expr
 	if (filter.input_expression) {
 		auto combined = filter.input_expression->Copy();
 		ExpressionFilter::ReplaceExpressionRecursive(combined, *path.input_expression);
+		CMUtils::RemoveCompression(combined);
 		filter.input_expression = std::move(combined);
 	} else {
 		filter.input_expression = std::move(path.input_expression);
@@ -197,6 +212,18 @@ bool JoinFilterPushdownUtil::JoinTypeIsSupported(JoinType join_type) {
 		return false;
 	default:
 		return true;
+	}
+}
+
+bool JoinFilterPushdownUtil::IsRangeComparison(ExpressionType comparison) {
+	switch (comparison) {
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+	case ExpressionType::COMPARE_GREATERTHAN:
+	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+		return true;
+	default:
+		return false;
 	}
 }
 
@@ -304,10 +331,31 @@ void FilterTargetFinder::PushdownProjectionColumns(LogicalProjection &proj,
 	}
 }
 
+static optional_ptr<const Expression> FindBoundedInput(const LogicalAggregate &aggr,
+                                                       const JoinFilterPushdownColumn &filter) {
+	if (filter.probe_column_index.table_index != aggr.aggregate_index || aggr.expressions.size() != 1 ||
+	    aggr.grouping_sets.size() > 1 || !JoinFilterPushdownUtil::IsRangeComparison(filter.comparison)) {
+		return nullptr;
+	}
+	const bool has_upper_bound = filter.comparison == ExpressionType::COMPARE_LESSTHAN ||
+	                             filter.comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+	auto &value = aggr.expressions[0]->Cast<BoundAggregateExpression>();
+	const auto matches = value.Function().GetName() == (has_upper_bound ? MinFun::Name : MaxFun::Name) &&
+	                     value.GetChildren().size() == 1 && !value.GetFilter();
+	return matches ? value.GetChildren()[0].get() : nullptr;
+}
+
 void FilterTargetFinder::PushdownAggregateColumns(LogicalAggregate &aggr,
                                                   const std::vector<JoinFilterPushdownColumn> &columns,
                                                   std::vector<JoinFilterPushdownColumn> &group_columns) {
 	for (auto &filter : columns) {
+		if (auto input = FindBoundedInput(aggr, filter)) {
+			auto candidate = filter.Copy();
+			if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(*input, candidate)) {
+				group_columns.push_back(std::move(candidate));
+			}
+			continue;
+		}
 		if (filter.probe_column_index.table_index != aggr.group_index) {
 			continue;
 		}
@@ -381,7 +429,8 @@ void FilterTargetFinder::FindScanFilterTargets(LogicalGet &get, const std::vecto
 			continue;
 		}
 		const auto &storage_type = get.GetColumnType(column_index);
-		if (column.input_expression && !RuntimeFilterInputMatchesType(*column.input_expression, storage_type)) {
+		if (column.input_expression && (!RuntimeFilterInputMatchesType(*column.input_expression, storage_type) ||
+		                                RuntimeFilterInputIsCompressed(*column.input_expression))) {
 			continue;
 		}
 		AcceptColumn(column, storage_type, accepted_columns);
@@ -822,6 +871,35 @@ bool JoinFilterPushdownOptimizer::IsFiltering(const LogicalOperator &op,
 	return result;
 }
 
+static void CollectReadCTEs(const LogicalOperator &op, const cte_definitions_t &cte_definitions,
+                            irs::containers::FlatHashSet<TableIndex> &ctes) {
+	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+		const auto cte_index = op.Cast<LogicalCTERef>().cte_index;
+		const auto definition = cte_definitions.find(cte_index);
+		if (ctes.insert(cte_index).second && definition != cte_definitions.end()) {
+			CollectReadCTEs(*definition->second, cte_definitions, ctes);
+		}
+	}
+	for (auto &child : op.children) {
+		CollectReadCTEs(*child, cte_definitions, ctes);
+	}
+}
+
+bool JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(const LogicalComparisonJoin &join,
+                                                         const cte_definitions_t &cte_definitions) {
+	if (cte_definitions.empty() || absl::c_none_of(join.conditions, [](const JoinCondition &condition) {
+		    return condition.IsComparison() &&
+		           condition.GetComparisonType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+	    })) {
+		return false;
+	}
+	irs::containers::FlatHashSet<TableIndex> left_ctes;
+	irs::containers::FlatHashSet<TableIndex> right_ctes;
+	CollectReadCTEs(*join.children[0], cte_definitions, left_ctes);
+	CollectReadCTEs(*join.children[1], cte_definitions, right_ctes);
+	return absl::c_any_of(left_ctes, [&](TableIndex cte_index) { return right_ctes.contains(cte_index); });
+}
+
 static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn &column, ExpressionType comparison) {
 	if (comparison != ExpressionType::COMPARE_EQUAL || column.mode != JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION ||
 	    !IsJoinFilterPushdownIntegralType(column.storage_type) || !column.input_expression) {
@@ -842,7 +920,8 @@ static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn &column, Expres
 		cast_count++;
 		current = BoundCastExpression::Child(cast);
 	}
-	if (cast_count < 2 || current->GetExpressionClass() != ExpressionClass::BOUND_REF ||
+	const bool is_compressed = CMUtils::GetExpressionType(*column.input_expression) == CMExpressionType::CAST;
+	if ((cast_count < 2 && !is_compressed) || current->GetExpressionClass() != ExpressionClass::BOUND_REF ||
 	    cast_functions.CanOverrideDefaultCast(column.storage_type, column.input_expression->GetReturnType())) {
 		return;
 	}
@@ -886,6 +965,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 	PhysicalComparisonJoin::ReorderConditions(join.conditions);
 	auto pushdown_info = std::make_unique<JoinFilterPushdownInfo>();
 
+	const bool probe_has_build_keys = JoinsRowsWithTheirKeys(join, cte_definitions);
 	std::vector<JoinFilterPushdownColumn> pushdown_columns;
 	for (idx_t cond_idx = 0; cond_idx < join.conditions.size(); cond_idx++) {
 		auto &cond = join.conditions[cond_idx];
@@ -898,7 +978,11 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 		case ExpressionType::COMPARE_GREATERTHAN:
 		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+			break;
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+			if (probe_has_build_keys) {
+				continue;
+			}
 			break;
 		default:
 			continue;
@@ -910,6 +994,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 				continue;
 			}
 			pushdown_col.join_filter_idx = pushdown_info->join_condition.size();
+			pushdown_col.comparison = cond.GetComparisonType();
 			pushdown_columns.push_back(std::move(pushdown_col));
 		}
 		pushdown_info->join_condition.push_back(cond_idx);
@@ -999,7 +1084,8 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 			pushdown_info->min_max_aggregates.push_back(std::move(aggr_expr));
 		}
 	}
-	pushdown_info->build_side_has_filter = IsFiltering(*join.children[1], filtering);
+	pushdown_info->build_side_has_filter =
+	    IsFiltering(*join.children[1], filtering) || CTEInlining::EndsInAggregate(*join.children[0]);
 
 	// set up the filter pushdown in the join itself
 	join.filter_pushdown = std::move(pushdown_info);
@@ -1010,6 +1096,9 @@ void JoinFilterPushdownOptimizer::VisitOperator(LogicalOperator &op) {
 		// Runtime filters disable build-side reuse across recursive iterations.
 		VisitOperator(*op.children[0]);
 		return;
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+		cte_definitions.emplace(op.Cast<LogicalCTE>().table_index, op.children[0].get());
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		// comparison join - try to generate join filters (if possible)

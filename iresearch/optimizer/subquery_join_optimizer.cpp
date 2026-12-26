@@ -62,8 +62,10 @@ namespace duckdb {
 namespace {
 
 constexpr idx_t MIN_ROWS_PER_KEY = 1024;
-constexpr idx_t MIN_ROWS_PER_KEY_FOR_MANY_OUTER_ROWS = 48;
+constexpr idx_t MIN_INNER_ROWS_PER_JOINED_KEY = 4;
+constexpr idx_t MIN_OUTER_ROWS_PER_JOINED_KEY = 3;
 constexpr idx_t MIN_INNER_KEYS_PER_OUTER_KEY = 4;
+constexpr idx_t MIN_KEYS_PER_HELD_KEY = 2;
 constexpr idx_t MIN_INNER_ROWS_PER_MATCHING_ROW = 8;
 constexpr idx_t MAX_OUTER_ROWS_PER_KEY = 32;
 constexpr idx_t ROWS_PER_UNCOUNTED_KEY = 8;
@@ -102,6 +104,10 @@ std::optional<idx_t> CountKeys(const LogicalComparisonJoin &join, idx_t side, co
 	return RelationStatisticsHelper::EstimateDistinctCardinality(distinct_counts, stats.cardinality);
 }
 
+bool IsRangeComparison(const JoinCondition &condition) {
+	return JoinFilterPushdownUtil::IsRangeComparison(condition.GetComparisonType());
+}
+
 bool HasManyOuterRows(ClientContext &context, LogicalComparisonJoin &join, idx_t inner_rows_per_outer_row) {
 	return join.children[0]->EstimateCardinality(context) >=
 	       join.children[1]->EstimateCardinality(context) / inner_rows_per_outer_row;
@@ -116,7 +122,7 @@ public:
 	}
 
 	idx_t Rows(idx_t side) const {
-		return join.children[side]->EstimateCardinality(context);
+		return RelationStatisticsHelper::EstimateRowsKept(*join.children[side], context);
 	}
 
 	idx_t RowsRead(idx_t side) const {
@@ -169,6 +175,13 @@ public:
 			           MaxDistinctCount(side == 0 ? condition.GetLHS() : condition.GetRHS(), *stats);
 			       return distinct_count && distinct_count->source >= DistinctCountSource::HLL;
 		       });
+	}
+
+	std::optional<bool> RepeatsKeys(idx_t side, idx_t rows_per_key) {
+		if (Keys(side) <= Rows(side) / rows_per_key) {
+			return true;
+		}
+		return HasCountedKeys(side) ? std::optional(false) : std::nullopt;
 	}
 
 	idx_t MatchingOuterRows() {
@@ -391,12 +404,7 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 	case JoinType::SEMI:
 	case JoinType::ANTI:
 		if (const auto key_count = count_repeated_keys(!has_keys); key_count.IsValid()) {
-			auto &condition = join.conditions[inequality.GetIndex()];
-			if (has_keys && !outer_can_throw && HasFewMatchingOuterRows(join, estimates)) {
-				SearchDistinctOuterKeys(op);
-			} else if (condition.GetComparisonType() != ExpressionType::COMPARE_DISTINCT_FROM) {
-				ReduceInnerSide(join, condition, key_count.GetIndex());
-			}
+			ReduceInnerSide(join, join.conditions[inequality.GetIndex()], key_count.GetIndex());
 		}
 		break;
 	case JoinType::SINGLE:
@@ -425,8 +433,10 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 		if (!key_count.IsValid() && !has_keys) {
 			break;
 		}
-		if (inequality.IsValid() && has_keys && !outer_can_throw && HasFewMatchingOuterRows(join, estimates)) {
-			SearchDistinctOuterKeys(op);
+		if (inequality.IsValid() && has_keys && !outer_can_throw && HasFewMatchingOuterRows(join, estimates) &&
+		    (IsRangeComparison(join.conditions[inequality.GetIndex()]) ||
+		     estimates.MatchingOuterRows() <= estimates.Keys(1) / MIN_KEYS_PER_HELD_KEY)) {
+			SearchDistinctOuterKeys(op, inequality.GetIndex());
 		} else if (key_count.IsValid()) {
 			GroupInnerSide(op, inequality.GetIndex(), key_count.GetIndex());
 		} else if (!outer_can_throw && HasSmallerOuterSide(join, estimates)) {
@@ -483,6 +493,15 @@ bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin &join) {
 	return KeysAreUnique(*join.children[1], keys);
 }
 
+bool SubqueryJoinOptimizer::HoldsFewKeys(ClientContext &context, LogicalComparisonJoin &join, idx_t side) {
+	JoinEstimates estimates(context, join);
+	return estimates.Keys(side) <= estimates.Rows(1 - side) / MIN_KEYS_PER_HELD_KEY;
+}
+
+bool SubqueryJoinOptimizer::RepeatsOuterKeys(ClientContext &context, LogicalComparisonJoin &join) {
+	return JoinEstimates(context, join).RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY).value_or(false);
+}
+
 bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join, JoinEstimates &estimates) {
 	const auto inner_rows = estimates.RowsRead(1);
 	const auto min_rows = estimates.GroupsInnerRows() ? MIN_RESTRICTED_GROUPED_ROWS : MIN_RESTRICTED_ROWS;
@@ -501,7 +520,8 @@ bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join, Joi
 	auto outer_keys = estimates.Keys(0);
 	if (outer.get().type == LogicalOperatorType::LOGICAL_GET) {
 		outer_keys = std::min(outer_keys, RelationStatisticsHelper::EstimateRowsInRange(outer.get().Cast<LogicalGet>(),
-		                                                                                optimizer.context));
+		                                                                                optimizer.context)
+		                                      .rows);
 	}
 	auto inner_keys = estimates.Keys(1);
 	if (!estimates.HasCountedKeys(1)) {
@@ -542,11 +562,26 @@ bool SubqueryJoinOptimizer::IsNeverNull(LogicalComparisonJoin &join) {
 
 optional_idx SubqueryJoinOptimizer::CountRepeatedKeys(LogicalComparisonJoin &join, const JoinCondition &inequality,
                                                       JoinEstimates &estimates) {
-	if (!BoundsDecideInequality(optimizer.context, inequality.GetRHS().GetReturnType())) {
+	const bool filters_outer_rows = join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI;
+	if (!BoundsDecideInequality(optimizer.context, inequality.GetRHS().GetReturnType()) ||
+	    (filters_outer_rows && inequality.GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM)) {
 		return {};
 	}
 	if (join.conditions.size() == 1) {
 		return 1;
+	}
+	if (filters_outer_rows) {
+		const bool compares_range = IsRangeComparison(inequality);
+		const auto outer_rows = estimates.Rows(0);
+		const auto inner_rows = estimates.Rows(1);
+		const bool outer_is_smaller =
+		    outer_rows < inner_rows && estimates.Size(0, outer_rows) < estimates.Size(1, inner_rows);
+		if (inner_rows < STANDARD_VECTOR_SIZE || (!compares_range && !outer_is_smaller) || HasUniqueKeys(join) ||
+		    !estimates.RepeatsKeys(1, MIN_INNER_ROWS_PER_JOINED_KEY).value_or(compares_range) ||
+		    !estimates.RepeatsKeys(0, MIN_OUTER_ROWS_PER_JOINED_KEY).value_or(compares_range)) {
+			return {};
+		}
+		return estimates.Keys(1);
 	}
 	const auto stats = estimates.Statistics(1);
 	if (!stats || stats->cardinality < STANDARD_VECTOR_SIZE) {
@@ -556,10 +591,7 @@ optional_idx SubqueryJoinOptimizer::CountRepeatedKeys(LogicalComparisonJoin &joi
 	if (!key_count) {
 		return {};
 	}
-	const bool has_many_outer_rows = (join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI) &&
-	                                 HasManyOuterRows(optimizer.context, join, 8);
-	const auto min_rows_per_key = has_many_outer_rows ? MIN_ROWS_PER_KEY_FOR_MANY_OUTER_ROWS : MIN_ROWS_PER_KEY;
-	return stats->cardinality / min_rows_per_key >= *key_count ? optional_idx(*key_count) : optional_idx();
+	return stats->cardinality / MIN_ROWS_PER_KEY >= *key_count ? optional_idx(*key_count) : optional_idx();
 }
 
 void SubqueryJoinOptimizer::ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count) {
@@ -733,9 +765,18 @@ void SubqueryJoinOptimizer::RestrictByNullSafeKeys(std::unique_ptr<LogicalOperat
 }
 
 void SubqueryJoinOptimizer::RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op) {
-	const JoinEstimates estimates(optimizer.context, op->Cast<LogicalComparisonJoin>());
-	if (estimates.GroupsInnerRows() && FindGroupedKeys(op->Cast<LogicalComparisonJoin>(), true).aggregate &&
-	    estimates.Size(0, estimates.Rows(0)) > estimates.Size(1, estimates.Rows(1))) {
+	auto &join = op->Cast<LogicalComparisonJoin>();
+	const JoinEstimates estimates(optimizer.context, join);
+	if (!estimates.GroupsInnerRows() ||
+	    estimates.Size(0, estimates.Rows(0)) <= estimates.Size(1, estimates.Rows(1))) {
+		return;
+	}
+	const auto aggregate = FindGroupedKeys(join, true).aggregate;
+	if (!aggregate) {
+		return;
+	}
+	const bool only_lists_keys = aggregate->expressions.empty() && join.conditions.size() >= aggregate->groups.size();
+	if (!only_lists_keys) {
 		RestrictByNullSafeKeys(op);
 	}
 }
@@ -828,7 +869,7 @@ void SubqueryJoinOptimizer::RestrictInnerSide(std::unique_ptr<LogicalOperator> &
 	outer.Attach(op);
 }
 
-void SubqueryJoinOptimizer::SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op) {
+void SubqueryJoinOptimizer::SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op, idx_t inequality) {
 	auto &join = op->Cast<LogicalComparisonJoin>();
 	const auto comparisons = ComparisonsOfKeys(join);
 	OuterRows outer(*this, join);
@@ -853,6 +894,10 @@ void SubqueryJoinOptimizer::SearchDistinctOuterKeys(std::unique_ptr<LogicalOpera
 	found->children.push_back(std::move(distinct_keys));
 	found->children.push_back(std::move(join.children[1]));
 	found->SetEstimatedCardinality(outer.Count() / 4);
+	JoinEstimates estimates(optimizer.context, *found);
+	if (const auto key_count = CountRepeatedKeys(*found, found->conditions[inequality], estimates); key_count.IsValid()) {
+		ReduceInnerSide(*found, found->conditions[inequality], key_count.GetIndex());
+	}
 	join.conditions = std::move(conditions);
 	join.mark_types.clear();
 	join.children[1] = std::move(found);

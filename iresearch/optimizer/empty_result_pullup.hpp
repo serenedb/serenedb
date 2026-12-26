@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -22,6 +23,8 @@ public:
 
 private:
 	std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(std::unique_ptr<LogicalOperator> op);
+
+	irs::containers::NodeHashSet<TableIndex> empty_ctes;
 };
 
 } // namespace duckdb

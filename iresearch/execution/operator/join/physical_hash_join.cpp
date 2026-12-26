@@ -1465,6 +1465,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 		filter_pushdown->FinalizeFilters(context, *this, *filter_min_max, ht, !use_perfect_hash, true,
 		                                 *sink.global_filter_state);
+	} else if (sink.global_filter_state) {
+		filter_pushdown->RejectProbeRows(*this);
 	}
 	if (!use_perfect_hash && (!filter_pushdown || filter_pushdown->probe_info.empty())) {
 		ht.InitializeProbeFilter(children[0].get().estimated_cardinality, min, max);

@@ -166,6 +166,23 @@ ClientContext &FilterPushdown::GetContext() {
 	return optimizer.GetContext();
 }
 
+std::unique_ptr<LogicalOperator>
+FilterPushdown::PushdownFlippedJoin(std::unique_ptr<LogicalOperator> op,
+                                    irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                    irs::containers::NodeHashSet<TableIndex> &right_bindings) {
+	FilterPushdown left_pushdown(optimizer, options);
+	FilterPushdown right_pushdown(optimizer, options);
+	const auto right_filters = std::ranges::stable_partition(filters, [&](const std::unique_ptr<Filter> &filter) {
+		return JoinSide::GetJoinSide(filter->bindings, left_bindings, right_bindings) != JoinSide::RIGHT;
+	});
+	right_pushdown.filters.assign(std::make_move_iterator(right_filters.begin()),
+	                              std::make_move_iterator(right_filters.end()));
+	filters.erase(right_filters.begin(), right_filters.end());
+	left_pushdown.RewriteChild(*op, 0);
+	right_pushdown.RewriteChild(*op, 1);
+	return PushFinalFilters(std::move(op));
+}
+
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN);
@@ -193,6 +210,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(std::unique_ptr<Lo
 	case JoinType::SEMI:
 	case JoinType::ANTI:
 		return PushdownSemiAntiJoin(std::move(op));
+	case JoinType::RIGHT:
+	case JoinType::RIGHT_SEMI:
+	case JoinType::RIGHT_ANTI:
+		if (op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
+			return FinishPushdown(std::move(op));
+		}
+		return PushdownFlippedJoin(std::move(op), left_bindings, right_bindings);
 	default:
 		// unsupported join type: stop pushing down
 		return FinishPushdown(std::move(op));

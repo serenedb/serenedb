@@ -10,7 +10,7 @@ statement ok
 SET default_null_order='nulls_first';
 
 statement ok
-CALL dbgen(sf=0.0001);
+CALL dbgen(sf=0.01);
 
 statement ok
 SET explain_output = OPTIMIZED_ONLY
@@ -497,7 +497,7 @@ EXPLAIN SELECT x, z,
 FROM range(1000000) o(x), range(1000000) p(z)
 WHERE x < 10 AND z < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __correlated.*CTE Name: __correlated.*Join Type: RIGHT_SEMI.*Join Type: RIGHT_SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*
 
 query
 EXPLAIN SELECT x, z,
@@ -507,7 +507,7 @@ EXPLAIN SELECT x, z,
 FROM range(1000000) o(x), range(1000000) p(z)
 WHERE x < 10 AND z < 10;
 ----
-logical_opt	<!REGEX>:.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
+logical_opt	<!REGEX>:.*Join Type: SEMI.*Conditions: y = x,.*y = z.*
 
 # Simple filter markers remain subject to the single-equality guard
 query

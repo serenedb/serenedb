@@ -30,7 +30,6 @@ public:
 
 	struct Options {
 		bool convert_mark_joins = true;
-		bool extend_scan_filters = true;
 		ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS;
 	};
 
@@ -116,6 +115,9 @@ private:
 	                                              irs::containers::NodeHashSet<TableIndex> &left_bindings,
 	                                              irs::containers::NodeHashSet<TableIndex> &right_bindings);
 	std::unique_ptr<LogicalOperator> PushdownSemiAntiJoin(std::unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> PushdownFlippedJoin(std::unique_ptr<LogicalOperator> op,
+	                                                irs::containers::NodeHashSet<TableIndex> &left_bindings,
+	                                                irs::containers::NodeHashSet<TableIndex> &right_bindings);
 	// Pushdown a mark join
 	std::unique_ptr<LogicalOperator> PushdownMarkJoin(std::unique_ptr<LogicalOperator> op,
 	                                             irs::containers::NodeHashSet<TableIndex> &left_bindings,

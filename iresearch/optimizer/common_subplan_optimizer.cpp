@@ -963,7 +963,7 @@ public:
 				// subsets of the same work, widen the materialized producer just enough to make
 				// every referenced output available, then project each reader back to its original
 				// schema below.
-				ClearProjectionMaps(*primary_subplan.op.get());
+				LogicalOperatorVisitor::ClearProjectionMaps(*primary_subplan.op.get());
 				primary_subplan.op.get()->ResolveOperatorTypes();
 			}
 
@@ -1106,7 +1106,7 @@ public:
 		if (converted_subplans) {
 			// Subplan replacement changes child output bindings under existing positional projection maps.
 			// Invalidate them here; column lifetime runs again later and rebuilds the maps.
-			ClearProjectionMaps(*op);
+			LogicalOperatorVisitor::ClearProjectionMaps(*op);
 		}
 	}
 
@@ -1244,30 +1244,6 @@ private:
 		}
 		std::swap(subplan_info.subplans[0], subplan_info.subplans[primary_subplan_idx.GetIndex()]);
 		return true;
-	}
-
-	static void ClearProjectionMaps(LogicalOperator &op) {
-		switch (op.type) {
-		case LogicalOperatorType::LOGICAL_ANY_JOIN:
-		case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-		case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-			auto &join = op.Cast<LogicalJoin>();
-			join.left_projection_map.clear();
-			join.right_projection_map.clear();
-			break;
-		}
-		case LogicalOperatorType::LOGICAL_FILTER:
-			op.Cast<LogicalFilter>().projection_map.clear();
-			break;
-		case LogicalOperatorType::LOGICAL_ORDER_BY:
-			op.Cast<LogicalOrder>().projection_map.clear();
-			break;
-		default:
-			break;
-		}
-		for (auto &child : op.children) {
-			ClearProjectionMaps(*child);
-		}
 	}
 
 	bool ShouldMaterialize(const SubplanInfo &subplan_info) const {

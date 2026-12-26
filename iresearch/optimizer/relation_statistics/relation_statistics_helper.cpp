@@ -171,7 +171,16 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
                                                                           const RelationStats &child_stats) {
 	std::vector<DistinctCount> cardinality_counts;
 	RelationColumnLookup child_columns(child_stats);
-	for (auto &grouping_set : aggregate.grouping_sets) {
+	auto grouping_sets = aggregate.grouping_sets;
+	auto max_groups = child_stats.cardinality;
+	if (grouping_sets.empty()) {
+		max_groups = EstimateDistinctCardinality({}, child_stats.cardinality);
+		auto &all_groups = grouping_sets.emplace_back();
+		for (auto group_idx : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
+			all_groups.insert(group_idx);
+		}
+	}
+	for (auto &grouping_set : grouping_sets) {
 		std::vector<DistinctCount> set_counts;
 		for (auto group_idx : grouping_set) {
 			auto &group = aggregate.GetGroupExpression(group_idx);
@@ -193,7 +202,9 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 
 	RelationStats result;
 	result.cardinality =
-	    aggregate.groups.empty() ? 1 : EstimateDistinctCardinality(cardinality_counts, child_stats.cardinality);
+	    aggregate.groups.empty()
+	        ? 1
+	        : std::min(max_groups, EstimateDistinctCardinality(cardinality_counts, child_stats.cardinality));
 	result.table_name = Identifier(aggregate.GetName());
 	result.stats_initialized = true;
 	auto bindings = aggregate.GetColumnBindings();
@@ -206,7 +217,9 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 				return {};
 			}
 			distinct_count = child_column->distinct_count;
-			distinct_count.distinct_count = std::min(distinct_count.distinct_count, result.cardinality);
+			if (distinct_count.source != DistinctCountSource::CARDINALITY) {
+				distinct_count.distinct_count = std::min(distinct_count.distinct_count, result.cardinality);
+			}
 		}
 		auto &binding = bindings[result.columns.size()];
 		result.columns.emplace_back(binding, distinct_count, ColumnStatsName(group, binding));

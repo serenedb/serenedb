@@ -816,7 +816,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                           bool continues_chain);
   BoundStatement FinishCTE(BoundCTEData& bound_cte, BoundStatement&& child_data);
   std::unique_ptr<LogicalOperator> WithOpenCTEs(
-    std::unique_ptr<LogicalOperator> plan, idx_t column_count);
+    std::unique_ptr<LogicalOperator> plan);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
   template<typename Read>

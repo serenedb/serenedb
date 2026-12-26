@@ -687,7 +687,7 @@ std::vector<PivotColumnEntry> Binder::ValuesOfQuery(QueryNode &query) {
 		                 PlanningRead read;
 		                 auto labels = CastLogicalOperatorToTypes(values.types, {LogicalType::VARCHAR},
 		                                                          std::move(values.plan));
-		                 labels = child_binder->WithOpenCTEs(std::move(labels), 1);
+		                 labels = child_binder->WithOpenCTEs(std::move(labels));
 		                 context.RunBound(*child_binder, PlanCommand(std::make_unique<PivotLabels>(read.values),
 		                                                             std::move(labels)));
 		                 return read;
@@ -715,7 +715,7 @@ std::vector<PivotColumnEntry> Binder::ValuesInRows(BoundStatement &rows, const s
 	auto query = child_binder->BindNode(select);
 	return EntriesOf(ReadNow([&] {
 		                 PlanningRead read;
-		                 query.plan = child_binder->WithOpenCTEs(std::move(query.plan), query.types.size());
+		                 query.plan = child_binder->WithOpenCTEs(std::move(query.plan));
 		                 const auto found = context.RunBound(*child_binder, std::move(query))->TakeCollection();
 		                 read.values.reserve(found->Count());
 		                 for (auto &chunk : found->Chunks()) {

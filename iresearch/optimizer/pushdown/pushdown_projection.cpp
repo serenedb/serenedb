@@ -1,4 +1,5 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
+#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -32,6 +33,7 @@ static std::unique_ptr<Expression> ReplaceProjectionBindings(LogicalProjection &
 		    }
 		    expr = std::move(copy);
 	    });
+	CMUtils::RemoveCompression(root_expr);
 	return root_expr;
 }
 
@@ -125,7 +127,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(std::unique_ptr
 	return op;
 }
 
-static bool ReadsOnlyDistinctKeys(const LogicalProjection &proj, const Expression &filter) {
+static bool CrossesDistinct(const LogicalProjection &proj, const Expression &filter) {
 	if (proj.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return false;
 	}
@@ -133,13 +135,15 @@ static bool ReadsOnlyDistinctKeys(const LogicalProjection &proj, const Expressio
 	if (!aggregate.removes_duplicates) {
 		return false;
 	}
-	bool reads_keys = true;
+	const bool values_cross = !filter.IsVolatile() && aggregate.KeepsAnyRow();
+	bool crosses = true;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(filter, [&](const BoundColumnRefExpression &column) {
 		auto &source = *proj.expressions[column.Binding().column_index];
-		reads_keys = reads_keys && source.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-		             source.Cast<BoundColumnRefExpression>().Binding().table_index == aggregate.group_index;
+		crosses = crosses && source.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+		          (values_cross ||
+		           source.Cast<BoundColumnRefExpression>().Binding().table_index == aggregate.group_index);
 	});
-	return reads_keys;
+	return crosses;
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_ptr<LogicalOperator> op) {
@@ -153,11 +157,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 	// and add an extra filter operator.
 	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	std::vector<std::unique_ptr<Expression>> split_expressions;
-	const bool only_distinct_keys =
-	    absl::c_all_of(filters, [&](const auto &filter) { return ReadsOnlyDistinctKeys(proj, *filter->filter); });
+	const bool crosses_distinct =
+	    absl::c_all_of(filters, [&](const auto &filter) { return CrossesDistinct(proj, *filter->filter); });
 	auto stays_on_top = [&](const Filter &f) {
 		return ReferencesVolatileExpression(proj, *f.filter) ||
-		       (f.filter->CanThrow() && !f.has_barrier && !only_distinct_keys);
+		       (f.filter->CanThrow() && !f.has_barrier && !crosses_distinct);
 	};
 	auto splits_off = [&](const Filter &f) {
 		const bool splits_throwing = !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);

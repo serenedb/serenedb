@@ -44,7 +44,6 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(std::uniqu
 	}
 	// TODO: if semi/anti join is created from a intersect/except statement, then we can
 	//  push filters down into both children.
-	// filter pushdown happens before join order optimization, so right_anti and right_semi are not possible yet here
 	if (left_empty) {
 		// left child is empty result
 		switch (join.join_type) {

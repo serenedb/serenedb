@@ -1,4 +1,5 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
+#include "connector/search_filter_builder.hpp"
 #include "iresearch/optimizer/in_clause_rewriter.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -168,8 +169,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	const bool requires_partial_pushdown = !get.children.empty() && get.function.supports_pushdown_type;
 	// WITH ORDINALITY numbers the rows the function emits, so pushing a filter into the function would renumber the
 	// surviving rows rather than report their original positions
-	const bool keeps_scan_filters = get.table_filters.HasFilters() && !options.extend_scan_filters;
-	if (keeps_scan_filters || !get.function.filter_pushdown || requires_partial_pushdown || assigns_ordinality) {
+	if (!get.function.filter_pushdown || requires_partial_pushdown || assigns_ordinality) {
 		// these filters cannot be pushed into the scan: push a LogicalFilter on top
 		push_remaining_filters();
 		return FinishPushdown(std::move(op));
@@ -200,7 +200,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 			continue;
 		}
 		auto &expr = *filters[i]->filter;
-		if (expr.IsVolatile()) {
+		if (expr.IsVolatile() || sdb::connector::ContainsIndexOnlyPredicate(expr)) {
 			continue;
 		}
 		// Keep expressions owned by InClauseRewriter in the logical plan so they can become hash joins.

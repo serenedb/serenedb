@@ -264,14 +264,14 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=4000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=20000) Table: visits; Projections: cust, id
     PROJECTION (est=4000) Projections: 42
-      HASH_JOIN (est=4000) Join Type: RIGHT_SEMI; Conditions: id IS NOT DISTINCT FROM id, cust IS NOT DISTINCT FROM cust
+      HASH_JOIN (est=4000) Join Type: SEMI; Conditions: id IS NOT DISTINCT FROM id, cust IS NOT DISTINCT FROM cust
+        CTE_SCAN (est=20000) CTE Index: 18
         PROJECTION (est=271441) Projections: id, cust
           HASH_JOIN (est=271441) Join Type: INNER; Conditions: cust = cust, id != id, qty < (100 // cust)
             IRESEARCH_SCAN (est=20000) Table: visits; Projections: cust, id, qty
             HASH_GROUP_BY (est=10000) Groups: #0, #1
               PROJECTION (est=20000) Projections: #[0.1], #[0.0]
                 CTE_SCAN (est=20000) CTE Index: 18
-        CTE_SCAN (est=20000) CTE Index: 18
 
 
 # As a value, EXISTS is false for a NULL on the outer side, so a nullable column needs no join of every pair either.

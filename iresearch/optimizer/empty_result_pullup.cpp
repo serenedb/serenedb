@@ -2,8 +2,10 @@
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 
 #include <absl/algorithm/container.h>
@@ -35,6 +37,7 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(std:
 
 	switch (join_type) {
 	case JoinType::SEMI:
+	case JoinType::RIGHT_SEMI:
 	case JoinType::INNER: {
 		for (auto &child : op->children) {
 			if (child->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
@@ -44,23 +47,26 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(std:
 		}
 		break;
 	}
-	// For ANTI joins, if the right child is empty, the whole join collapses to the left child
+	// For ANTI joins, if the side that only filters is empty, the whole join collapses to the other child
+	case JoinType::RIGHT_ANTI:
 	case JoinType::ANTI: {
-		if (op->children[1]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
+		const idx_t kept = join_type == JoinType::ANTI ? 0 : 1;
+		if (op->children[1 - kept]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
 		    op->type != LogicalOperatorType::LOGICAL_EXCEPT) {
 			const auto columns = op->GetColumnBindings();
-			op = LogicalFilter::SelectColumns(std::move(op->children[0]), columns);
+			op = LogicalFilter::SelectColumns(std::move(op->children[kept]), columns);
 			break;
 		}
-		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+		if (op->children[kept]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
 			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		break;
 	}
 	case JoinType::MARK:
 	case JoinType::SINGLE:
-	case JoinType::LEFT: {
-		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+	case JoinType::LEFT:
+	case JoinType::RIGHT: {
+		if (op->children[join_type == JoinType::RIGHT]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
 			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		break;
@@ -74,8 +80,17 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(std:
 std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(std::unique_ptr<LogicalOperator> op) {
 	for (idx_t i = 0; i < op->children.size(); i++) {
 		op->children[i] = Optimize(std::move(op->children[i]));
+		if (i == 0 && op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
+		    op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+			empty_ctes.insert(op->Cast<LogicalMaterializedCTE>().table_index);
+		}
 	}
 	switch (op->type) {
+	case LogicalOperatorType::LOGICAL_CTE_REF:
+		if (empty_ctes.contains(op->Cast<LogicalCTERef>().cte_index)) {
+			op = std::make_unique<LogicalEmptyResult>(std::move(op));
+		}
+		return op;
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 	case LogicalOperatorType::LOGICAL_FILTER:
 	case LogicalOperatorType::LOGICAL_WINDOW:

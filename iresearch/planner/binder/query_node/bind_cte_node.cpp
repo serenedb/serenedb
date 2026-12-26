@@ -267,7 +267,7 @@ BoundCTEData Binder::PrepareCTE(const Identifier& ctename,
 }
 
 std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
-  std::unique_ptr<LogicalOperator> plan, idx_t column_count) {
+  std::unique_ptr<LogicalOperator> plan) {
   RecursiveDependentJoinPlanner::Plan(*this, plan);
   absl::btree_set<idx_t> references;
   CollectReferences(*plan, references);
@@ -294,8 +294,8 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
       state.query, materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
     CollectReferences(*definition, references);
     plan = std::make_unique<LogicalMaterializedCTE>(
-      name, index, column_count, std::move(definition), std::move(plan),
-      materialized);
+      name, index, state.query.types.size(), std::move(definition),
+      std::move(plan), materialized);
   }
   if (HasParameter(*plan)) {
     THROW_SQL_ERROR(
@@ -344,8 +344,7 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
   const auto found = ReadNow([&] -> PlanningRead {
                        const auto result = context.RunBound(
                          *this, {
-                                  .plan = WithOpenCTEs(std::move(rows.plan),
-                                                       rows.types.size()),
+                                  .plan = WithOpenCTEs(std::move(rows.plan)),
                                   .types = rows.types,
                                   .names = rows.names,
                                 });
@@ -380,7 +379,7 @@ BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement&& child) {
   MoveCorrelatedExpressions(*cte.child_binder);
   MoveCorrelatedExpressions(*state.query_binder);
   result.plan = std::make_unique<LogicalMaterializedCTE>(
-    cte.name, cte.index, result.types.size(), std::move(state.query.plan),
+    cte.name, cte.index, state.query.types.size(), std::move(state.query.plan),
     std::move(child.plan), cte.materialized);
   return result;
 }

@@ -193,7 +193,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE r IN (3, 17, 41);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (r IN (3, 17, 41))
+  IRESEARCH_SCAN (est=2950) Table: inl; Output: row-count only; Column Filter: (r IN (3, 17, 41))
 
 
 query

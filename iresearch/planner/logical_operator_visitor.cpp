@@ -49,6 +49,15 @@ optional_ptr<std::vector<ProjectionIndex>> LogicalOperatorVisitor::GetProjection
 	}
 }
 
+void LogicalOperatorVisitor::ClearProjectionMaps(LogicalOperator &op) {
+	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
+		if (auto projection_map = GetProjectionMap(op, child_index)) {
+			projection_map->clear();
+		}
+		ClearProjectionMaps(*op.children[child_index]);
+	}
+}
+
 void LogicalOperatorVisitor::RemapProjectionMap(std::vector<ProjectionIndex> &projection_map,
                                                 const std::vector<ColumnBinding> &child_bindings_before,
                                                 const std::vector<ColumnBinding> &child_bindings_after) {

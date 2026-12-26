@@ -99,6 +99,16 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, std:
 		auto &condition = join.conditions[i];
 		if (!condition.IsComparison()) {
 			PropagateExpression(condition.JoinExpressionReference());
+			switch (ClassifyFilter(condition.GetJoinExpression())) {
+			case FilterPropagateResult::FILTER_ALWAYS_FALSE:
+			case FilterPropagateResult::FILTER_FALSE_OR_NULL:
+				if (HandleJoinNeverMatches(join, node_ptr)) {
+					return;
+				}
+				break;
+			default:
+				break;
+			}
 			continue;
 		}
 
@@ -170,16 +180,19 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, std:
 		// anti joins have inverse statistics propagation
 		// (i.e. if we have an anti join on i: [0, 100] and j: [0, 25], the resulting stats are i:[25,100])
 		// for now we don't handle anti joins
-		if (condition.GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-		    condition.GetComparisonType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-			// skip update when null values are equal (for now?)
+		auto comparison = condition.GetComparisonType();
+		if (comparison == ExpressionType::COMPARE_NOT_DISTINCT_FROM && stats_left && stats_right) {
+			comparison = ExpressionType::COMPARE_EQUAL;
+		}
+		if (comparison == ExpressionType::COMPARE_DISTINCT_FROM ||
+		    comparison == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 			continue;
 		}
 		switch (join.join_type) {
 		case JoinType::INNER:
 		case JoinType::SEMI:
 		case JoinType::RIGHT_SEMI: {
-			UpdateFilterStatistics(condition.GetLHS(), condition.GetRHS(), condition.GetComparisonType());
+			UpdateFilterStatistics(condition.GetLHS(), condition.GetRHS(), comparison);
 			auto updated_stats_left = PropagateExpression(condition.LeftReference());
 			auto updated_stats_right = PropagateExpression(condition.RightReference());
 
@@ -198,6 +211,29 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, std:
 			}
 			break;
 		}
+		case JoinType::MARK:
+			if (!stats_left || !stats_right || stats_left->CanHaveNull() || stats_right->CanHaveNull()) {
+				break;
+			}
+			[[fallthrough]];
+		case JoinType::ANTI:
+		case JoinType::LEFT:
+		case JoinType::SINGLE:
+		case JoinType::RIGHT_ANTI:
+		case JoinType::RIGHT:
+			if (stats_left && stats_right && join.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+				const bool filters_left = join.join_type == JoinType::RIGHT_ANTI || join.join_type == JoinType::RIGHT;
+				auto matching_left = stats_left->ToUnique();
+				auto matching_right = stats_right->ToUnique();
+				UpdateFilterStatistics(*matching_left, *matching_right, comparison);
+				if (filters_left) {
+					CreateFilterFromJoinStats(join.children[0], condition.LeftReference(), *stats_left, *matching_left);
+				} else {
+					CreateFilterFromJoinStats(join.children[1], condition.RightReference(), *stats_right,
+					                          *matching_right);
+				}
+			}
+			break;
 		default:
 			break;
 		}
@@ -417,7 +453,9 @@ void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOper
 
 	// not allowed to let filter pushdown change mark joins to semi joins.
 	// semi joins are potentially slower AND the conversion can ruin column binding information
-	FilterPushdown filter_pushdown(optimizer, {.convert_mark_joins = false, .extend_scan_filters = false});
+	FilterPushdown filter_pushdown(optimizer,
+	                               {.convert_mark_joins = false,
+	                                .projection_mode = FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
 	child = filter_pushdown.Rewrite(std::move(child));
 	types_resolved = false;
 	PropagateExpression(expr);

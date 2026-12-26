@@ -38,6 +38,7 @@ StatisticsPropagator::StatisticsPropagator(Optimizer &optimizer_p, std::unique_p
 void StatisticsPropagator::ReplaceWithEmptyResult(std::unique_ptr<LogicalOperator> &node) {
 	node = std::make_unique<LogicalEmptyResult>(std::move(node));
 	node->ResolveOperatorTypes();
+	emptied_operators = true;
 }
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(LogicalOperator &node,

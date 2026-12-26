@@ -40,6 +40,7 @@ struct JoinFilterPushdownColumn {
 	JoinFilterPushdownColumn Copy() const {
 		JoinFilterPushdownColumn result;
 		result.join_filter_idx = join_filter_idx;
+		result.comparison = comparison;
 		result.probe_column_index = probe_column_index;
 		result.storage_type = storage_type;
 		result.mode = mode;
@@ -49,6 +50,7 @@ struct JoinFilterPushdownColumn {
 
 	//! Index into JoinFilterPushdownInfo::join_condition for this pushed column
 	idx_t join_filter_idx = DConstants::INVALID_INDEX;
+	ExpressionType comparison = ExpressionType::COMPARE_EQUAL;
 	//! The probe column index to which this filter should be applied
 	ColumnBinding probe_column_index;
 	//! The type of the value in storage (LogicalGet)
@@ -109,6 +111,7 @@ struct PushdownFilterTarget {
 struct JoinFilterPushdownUtil {
 	static bool PushdownJoinFilterExpression(const Expression &expr, JoinFilterPushdownColumn &filter);
 	static bool JoinTypeIsSupported(JoinType join_type);
+	static bool IsRangeComparison(ExpressionType comparison);
 	//! Shared size guard for collecting probe-filter min/max and constructing the filter at finalization.
 	static bool CanBuildProbeFilter(idx_t build_count, idx_t probe_count) {
 		// Tiny pointer tables are cheap to probe; larger filters need enough probes to amortize construction.
@@ -144,6 +147,7 @@ public:
 	void Finalize(ClientContext &context, JoinFilterGlobalState &gstate, const PhysicalComparisonJoin &op) const;
 
 	std::unique_ptr<DataChunk> FinalizeMinMax(JoinFilterGlobalState &gstate) const;
+	void RejectProbeRows(const PhysicalOperator &op) const;
 	void FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op, DataChunk &final_min_max,
 	                     optional_ptr<JoinHashTable> ht, bool allow_bloom_filters, bool allow_prefix_range_filters,
 	                     JoinFilterGlobalState &gstate) const;

@@ -756,6 +756,23 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(const JoinFilter
 	}
 }
 
+void JoinFilterPushdownInfo::RejectProbeRows(const PhysicalOperator &op) const {
+	for (auto &info : probe_info) {
+		const auto column = absl::c_find_if(info.columns, [](const JoinFilterPushdownColumn &entry) {
+			return entry.storage_type.IsValid() && !entry.storage_type.IsNested();
+		});
+		if (column == info.columns.end()) {
+			continue;
+		}
+		std::vector<Value> no_match;
+		no_match.emplace_back(column->storage_type);
+		info.dynamic_filters->PushFilter(
+		    op, column->probe_column_index.column_index,
+		    std::make_unique<ExpressionFilter>(ExpressionFilter::CreateInExpression(
+		        std::make_unique<BoundReferenceExpression>(column->storage_type, idx_t(0)), std::move(no_match))));
+	}
+}
+
 void JoinFilterPushdownInfo::FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op,
                                              DataChunk &final_min_max, optional_ptr<JoinHashTable> ht,
                                              bool allow_bloom_filters, bool allow_prefix_range_filters,

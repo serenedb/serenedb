@@ -206,17 +206,6 @@ void Optimizer::Verify(LogicalOperator &op) {
 	LogicalPlanVerifier::Verify(op);
 }
 
-// RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a stale binding to a
-// different column rather than dropping it
-static void ClearProjectionMaps(LogicalOperator &op) {
-	for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
-		if (auto projection_map = LogicalOperatorVisitor::GetProjectionMap(op, child_index)) {
-			projection_map->clear();
-		}
-		ClearProjectionMaps(*op.children[child_index]);
-	}
-}
-
 static bool ContainsDML(const LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_INSERT:
@@ -366,8 +355,6 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = filter_pushdown.Rewrite(std::move(plan));
 	});
 
-	RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH, [&]() { FinishSearchScans(input, plan); });
-
 	if (!CTEContainsDML(*plan)) {
 		FilterStatisticsOptimizer filter_statistics(*this);
 		filter_statistics.Optimize(plan);
@@ -379,6 +366,8 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = cte_filter_pusher.Optimize(std::move(plan));
 	});
 	CTEFilterPusher::ClearDependencies(*plan);
+
+	RunOptimizer(OptimizerType::SEARCH_SCAN_FINISH, [&]() { FinishSearchScans(input, plan); });
 
 	RunOptimizer(OptimizerType::REGEX_RANGE, [&]() {
 		RegexRangeFilter regex_opt;
@@ -401,17 +390,19 @@ void Optimizer::RunBuiltInOptimizers() {
 	                                               !OptimizerDisabled(OptimizerType::DISTINCT_AGGREGATE_REWRITE));
 	aggregate_rewriter.VisitOperator(plan);
 
-	// try to inline CTEs instead of materialization
-	RunOptimizer(OptimizerType::CTE_INLINING, [&]() {
+	const auto inline_ctes = [&]() {
 		CTEInlining cte_inlining(*this);
 		plan = cte_inlining.Optimize(std::move(plan));
-	});
-
-	// Pulls up empty results
-	RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, [&]() {
+	};
+	const auto pull_up_empty_results = [&]() {
 		EmptyResultPullup empty_result_pullup;
 		plan = empty_result_pullup.Optimize(std::move(plan));
-	});
+	};
+	// try to inline CTEs instead of materialization
+	RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
+
+	// Pulls up empty results
+	RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, pull_up_empty_results);
 
 	// Replaces some window computations with self-joins
 	RunOptimizer(OptimizerType::WINDOW_SELF_JOIN, [&]() {
@@ -554,6 +545,7 @@ void Optimizer::RunBuiltInOptimizers() {
 	column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
 	bool propagated_statistics = false;
 	bool removed_expressions = false;
+	bool emptied_operators = false;
 	if (!CTEContainsDML(*plan)) {
 		RunOptimizer(OptimizerType::STATISTICS_PROPAGATION, [&]() {
 			StatisticsPropagator propagator(*this, plan);
@@ -561,7 +553,13 @@ void Optimizer::RunBuiltInOptimizers() {
 			statistics_map = propagator.GetStatisticsMap();
 			propagated_statistics = true;
 			removed_expressions = propagator.HasRemovedExpressions();
+			emptied_operators = propagator.HasEmptiedOperators();
 		});
+	}
+	if (emptied_operators) {
+		RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, pull_up_empty_results);
+		RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
+		removed_expressions = true;
 	}
 	if (propagated_statistics) {
 		MultiStageAggregateRewriter costed_rewriter(*this, AggregateRewritePolicy::COST_BASED, false, statistics_map);
@@ -594,7 +592,9 @@ void Optimizer::RunBuiltInOptimizers() {
 	// this can leave columns in a scan that nothing references any more - prune them again
 	if (removed_expressions) {
 		RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&]() {
-			ClearProjectionMaps(*plan);
+			// RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a stale binding to a
+			// different column rather than dropping it
+			LogicalOperatorVisitor::ClearProjectionMaps(*plan);
 			RemoveUnusedColumns unused(*this);
 			unused.VisitOperator(plan);
 		});

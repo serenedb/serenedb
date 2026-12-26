@@ -1,0 +1,61 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/functional/function_ref.h>
+
+#include <compare>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/parser/query_node.hpp>
+#include <memory>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+
+namespace sdb::catalog {
+
+struct Use {
+  Oid referenced = 0;
+  Oid part = 0;
+
+  auto operator<=>(const Use&) const = default;
+};
+
+std::vector<Use> UsesOf(const Object& object);
+std::vector<Oid> UsesInTrees(const Object& object);
+std::vector<Oid> PartsOf(const Object& object);
+
+bool HoldsType(const duckdb::LogicalType& type, Oid part);
+std::shared_ptr<const Definition> Retyped(const Object& object,
+                                          const duckdb::LogicalType& row);
+
+std::vector<Oid> UsesOf(const duckdb::ParsedExpression& expression);
+std::vector<Oid> UsesOf(const duckdb::QueryNode& query);
+std::vector<Oid> UsesOf(const duckdb::LogicalType& type);
+std::vector<Oid> ColumnsIn(const TableDefinition& table,
+                           const duckdb::ParsedExpression& expression);
+
+ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number);
+
+}  // namespace sdb::catalog

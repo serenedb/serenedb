@@ -12,13 +12,13 @@ statement error
 CREATE DATABASE persistent_attach;
 
 statement ok
-CREATE TABLE persistent_attach.integers(i INTEGER)
+CREATE TABLE persistent_attach.public.integers(i INTEGER)
 
 statement ok
-INSERT INTO persistent_attach.integers VALUES (42)
+INSERT INTO persistent_attach.public.integers VALUES (42)
 
 query
-SELECT SUM(i) FROM persistent_attach.integers
+SELECT SUM(i) FROM persistent_attach.public.integers
 ----
 42
 
@@ -32,6 +32,6 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT SUM(i) FROM persistent_attach.integers
+SELECT SUM(i) FROM persistent_attach.public.integers
 ----
 42

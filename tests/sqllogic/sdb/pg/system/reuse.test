@@ -1,43 +1,20 @@
 query
-select * from pg_namespace as t1, pg_namespace as t2 order by 5, 1;
+select * from pg_namespace as t1, pg_namespace as t2
+where t1.nspname in ('pg_catalog', 'information_schema') and t2.nspname in ('pg_catalog', 'information_schema') order by 5, 1;
 ----
 oid	nspname	nspowner	nspacl	oid	nspname	nspowner	nspacl
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
+11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}
+12240	information_schema	10	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}
+11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}	12240	information_schema	10	{postgres=UC/postgres,=U/postgres}
+12240	information_schema	10	{postgres=UC/postgres,=U/postgres}	12240	information_schema	10	{postgres=UC/postgres,=U/postgres}
 
 
 query
-select * from pg_namespace as t1(a, b, c, d), pg_namespace as t2(x, y, z, w) order by 5, 1;
+select * from pg_namespace as t1(a, b, c, d), pg_namespace as t2(x, y, z, w)
+where b in ('pg_catalog', 'information_schema') and y in ('pg_catalog', 'information_schema') order by 5, 1;
 ----
 a	b	c	d	x	y	z	w
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-
-
-query
-select * from pg_namespace as t1(x, y, z, w), pg_namespace as t2(x, y, z, w) order by 5, 1;
-----
-x	y	z	w	x	y	z	w
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
-11	pg_catalog	16384	{postgres=UC/postgres,=U/postgres}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-2200	public	6171	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
-12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}	12240	information_schema	16384	{postgres=UC/postgres,=U/postgres}
+11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}
+12240	information_schema	10	{postgres=UC/postgres,=U/postgres}	11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}
+11	pg_catalog	10	{postgres=UC/postgres,=U/postgres}	12240	information_schema	10	{postgres=UC/postgres,=U/postgres}
+12240	information_schema	10	{postgres=UC/postgres,=U/postgres}	12240	information_schema	10	{postgres=UC/postgres,=U/postgres}

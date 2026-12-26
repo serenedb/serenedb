@@ -172,7 +172,8 @@ id	payload
 statement error
 INSERT INTO clickclack_dashboard (payload) VALUES ('after');
 ----
-db error: ERROR: NOT NULL constraint failed: clickclack_dashboard.id
+db error: ERROR: null value in column "id" of relation "clickclack_dashboard" violates not-null constraint
+DETAIL: Failing row contains (null, after).
 
 
 statement count 1

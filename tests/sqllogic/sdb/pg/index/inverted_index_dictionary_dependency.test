@@ -25,8 +25,8 @@ CREATE INDEX idd_i ON idd_s.idd_t USING inverted (id, body idd_d);
 statement error
 DROP TEXT SEARCH DICTIONARY idd_s.idd_d;
 ----
-db error: ERROR: cannot drop text search dictionary idd_d because other objects depend on it
-DETAIL: index idd_s.idd_i depends on text search dictionary idd_d
+db error: ERROR: cannot drop text search dictionary idd_s.idd_d because other objects depend on it
+DETAIL: index idd_s.idd_i depends on text search dictionary idd_s.idd_d
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -79,8 +79,8 @@ t
 statement error
 DROP TEXT SEARCH DICTIONARY es.standard;
 ----
-db error: ERROR: cannot drop text search dictionary standard because other objects depend on it
-DETAIL: index es."idd_es$text" depends on text search dictionary standard
+db error: ERROR: cannot drop text search dictionary es.standard because other objects depend on it
+DETAIL: index es."idd_es$text" depends on text search dictionary es.standard
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 

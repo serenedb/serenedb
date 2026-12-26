@@ -50,7 +50,7 @@
 #include <thread>
 #include <vector>
 
-#include "test_functions.h"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 
 namespace {

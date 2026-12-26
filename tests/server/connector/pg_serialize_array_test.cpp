@@ -54,7 +54,7 @@
 #include <string>
 #include <vector>
 
-#include "server/utils/message_buffer.h"
+#include "server/utils/message_buffer.hpp"
 
 namespace {
 

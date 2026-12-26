@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "commands.h"
+#include "commands.hpp"
 
 #include <iresearch/utils/command.hpp>
 

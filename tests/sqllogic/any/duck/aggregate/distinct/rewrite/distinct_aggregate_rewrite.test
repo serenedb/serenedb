@@ -207,7 +207,7 @@ skipif duckdb
 statement error
 SELECT currval('distinct_rewrite_seq_filtered_arg');
 ----
-db error: ERROR: currval: sequence is not yet defined in this session
+db error: ERROR: currval of sequence "distinct_rewrite_seq_filtered_arg" is not yet defined in this session
 
 
 statement ok

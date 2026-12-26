@@ -33,7 +33,7 @@ FROM query(repeat('WITH a AS (', 40) || 'UPDATE t SET x = 1' || repeat(') UPDATE
 statement error
 FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM t' || repeat(') MERGE INTO t USING t AS s ON t.x = s.x WHEN MATCHED THEN DELETE', 40));
 ----
-<REGEX>:.*A CTE body must be a SELECT, INSERT, UPDATE, DELETE, or COPY TO statement.*
+<REGEX>:.*Expected a single SELECT statement.*
 
 
 statement error

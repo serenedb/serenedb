@@ -15,10 +15,9 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -74,8 +73,7 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, std::un
 		finalize_expressions.push_back(std::move(group_ref));
 		final_group_expressions.push_back(std::move(final_group_ref));
 	}
-	ErrorData error;
-	FunctionBinder function_binder(context);
+	FunctionBinder function_binder(*this);
 	for (idx_t aggr_idx = 0; aggr_idx < statement.aggregates.size(); aggr_idx++) {
 		auto &aggr = statement.aggregates[aggr_idx];
 		auto aggr_expr = irs::utils::downCast<BoundAggregateExpression>(std::move(aggr));
@@ -88,22 +86,14 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, std::un
 		// create the "finalize" expression
 		std::vector<std::unique_ptr<Expression>> finalize_children;
 		finalize_children.push_back(std::move(aggr_state_ref));
-		auto &finalize_function = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("finalize"));
-		auto result =
-		    function_binder.BindScalarFunction(finalize_function, std::move(finalize_children), error, false, *this);
-		if (!result) {
-			throw InternalException("Failed to bind finalize during debug verification - %s", error.Message());
-		}
+		auto result = function_binder.BindScalarFunction("finalize", std::move(finalize_children));
 
 		// create the "first" expression
-		auto &first_function = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier("first"));
-		auto finalize_ref = std::make_unique<BoundColumnRefExpression>(
+		std::vector<std::unique_ptr<Expression>> first_children;
+		first_children.push_back(std::make_unique<BoundColumnRefExpression>(
 		    result->GetReturnType(),
-		    ColumnBinding(intermediate_proj_index, ProjectionIndex(finalize_expressions.size())));
-
-		std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> first_children;
-		first_children.emplace_back(Identifier(), std::move(finalize_ref));
-		auto first_fun = function_binder.BindAggregateFunction(first_function, std::move(first_children), error);
+		    ColumnBinding(intermediate_proj_index, ProjectionIndex(finalize_expressions.size()))));
+		auto first_fun = BindBuiltinAggregate(context, "first", std::move(first_children));
 
 		finalize_expressions.push_back(std::move(result));
 		final_aggregates.push_back(std::move(first_fun));

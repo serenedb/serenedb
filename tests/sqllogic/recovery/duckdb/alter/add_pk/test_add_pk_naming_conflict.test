@@ -34,7 +34,7 @@ SELECT 1;
 statement error
 ALTER TABLE tbl ADD PRIMARY KEY (i);
 ----
-db error: ERROR: table "tbl" can have only one primary key: PRIMARY KEY(i)
+db error: ERROR: multiple primary keys for table "tbl" are not allowed
 
 
 # Let's do it the other way around now.

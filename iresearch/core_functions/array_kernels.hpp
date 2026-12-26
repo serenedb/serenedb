@@ -1,6 +1,6 @@
 #pragma once
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/index/vector_kernels.hpp"
 #include <cmath>
 #include <type_traits>

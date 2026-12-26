@@ -29,7 +29,7 @@
 #include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <memory>
 #include <string>
@@ -83,8 +83,7 @@ void CheckPartitionedRows(duckdb::PartitionedTupleData& data,
 }  // namespace
 
 TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
-  auto db = duckdb::DuckDB::CreateEmpty();
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto& buffer_manager = irs::Runtime::Get().Buffers();
   auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize({duckdb::LogicalType::VARCHAR},
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
@@ -139,8 +138,7 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
 }
 
 TEST(TupleDataCollection, ResetAfterCombineLeavesTheArenaOfTheOtherDataAlone) {
-  auto db = duckdb::DuckDB::CreateEmpty();
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto& buffer_manager = irs::Runtime::Get().Buffers();
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::HASH};
   auto layout = std::make_shared<duckdb::TupleDataLayout>();
@@ -187,9 +185,8 @@ TEST(TupleDataCollection, ResetAfterCombineLeavesTheArenaOfTheOtherDataAlone) {
 
 TEST(TupleDataCollection,
      PartitionedAppendsAndRepartitionsPutEveryRowIntoItsPartition) {
-  auto db = duckdb::DuckDB::CreateEmpty();
-  duckdb::Connection connection{*db};
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  duckdb::Connection connection;
+  auto& buffer_manager = irs::Runtime::Get().Buffers();
 
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::VARCHAR,

@@ -30,44 +30,44 @@ CREATE DATABASE dfz WITH (ROW_GROUP_SIZE = 1048576);
 
 
 statement ok
-CREATE TABLE dfz.ramp_card AS
+CREATE TABLE dfz.public.ramp_card AS
   SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR AS s
   FROM range(0, 100000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO dfz.ramp_card
+INSERT INTO dfz.public.ramp_card
   SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
   FROM range(100000, 200000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO dfz.ramp_card
+INSERT INTO dfz.public.ramp_card
   SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
   FROM range(200000, 300000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO dfz.ramp_card
+INSERT INTO dfz.public.ramp_card
   SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
   FROM range(300000, 400000) t(ord) ORDER BY ord;
 
 
 statement ok
-INSERT INTO dfz.ramp_card
+INSERT INTO dfz.public.ramp_card
   SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
   FROM range(400000, 500000) t(ord) ORDER BY ord;
 
 
 statement ok
-CREATE TABLE dfz.flip_blocks AS
+CREATE TABLE dfz.public.flip_blocks AS
   SELECT ord, CASE WHEN (ord // 35000) % 2 = 0 THEN 'u' || md5(ord::VARCHAR)
                    ELSE 'd' || (hash(ord) % 97)::VARCHAR END AS s
   FROM range(420000) t(ord) ORDER BY ord;
 
 
 statement ok
-CREATE TABLE dfz.holes_len AS
+CREATE TABLE dfz.public.holes_len AS
   SELECT ord, CASE WHEN hash(ord * 3) % 100 < 12 THEN NULL
                    WHEN hash(ord * 3) % 100 < 18 THEN ''
                    WHEN hash(ord * 5) % 1000 = 7 THEN repeat('L', 800) || (ord % 71)::VARCHAR
@@ -76,7 +76,7 @@ CREATE TABLE dfz.holes_len AS
 
 
 statement ok
-CREATE TABLE dfz.mixed_all AS
+CREATE TABLE dfz.public.mixed_all AS
   SELECT ord, CASE WHEN hash(ord * 11) % 100 < 10 THEN NULL
                    WHEN (ord // 40000) % 3 = 0 THEN 'p/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)
                    WHEN (ord // 40000) % 3 = 1 THEN 'p/' || (hash(ord) % (16 * (1 + ord // 90000)))::VARCHAR
@@ -92,16 +92,16 @@ CHECKPOINT dfz;
 query
 SELECT 'flip_blocks' AS shape, count(*) AS n,
        bool_and(s = CASE WHEN (ord // 35000) % 2 = 0 THEN 'u' || md5(ord::VARCHAR) ELSE 'd' || (hash(ord) % 97)::VARCHAR END) AS rows_match
-  FROM dfz.flip_blocks
+  FROM dfz.public.flip_blocks
 UNION ALL SELECT 'holes_len', count(*),
        bool_and(s IS NOT DISTINCT FROM CASE WHEN hash(ord * 3) % 100 < 12 THEN NULL WHEN hash(ord * 3) % 100 < 18 THEN '' WHEN hash(ord * 5) % 1000 = 7 THEN repeat('L', 800) || (ord % 71)::VARCHAR ELSE repeat('x', 1 + (hash(ord * 7) % 90)::INT) || (ord % 331)::VARCHAR END)
-  FROM dfz.holes_len
+  FROM dfz.public.holes_len
 UNION ALL SELECT 'mixed_all', count(*),
        bool_and(s IS NOT DISTINCT FROM CASE WHEN hash(ord * 11) % 100 < 10 THEN NULL WHEN (ord // 40000) % 3 = 0 THEN 'p/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) WHEN (ord // 40000) % 3 = 1 THEN 'p/' || (hash(ord) % (16 * (1 + ord // 90000)))::VARCHAR ELSE 'q/' || substr(md5((ord % 50000)::VARCHAR), 1, 1 + (hash(ord * 13) % 24)::INT) END)
-  FROM dfz.mixed_all
+  FROM dfz.public.mixed_all
 UNION ALL SELECT 'ramp_card', count(*),
        bool_and(s = 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR)
-  FROM dfz.ramp_card
+  FROM dfz.public.ramp_card
 ORDER BY shape;
 ----
 shape	n	rows_match
@@ -113,10 +113,10 @@ ramp_card	500000	t
 
 # aggregate invariants that catch silent row loss or duplication even if bytes happened to match
 query
-SELECT (SELECT count(*) FROM dfz.holes_len WHERE s IS NULL) AS hl_nulls,
-       (SELECT count(*) FROM dfz.holes_len WHERE s = '') AS hl_empties,
-       (SELECT count(DISTINCT s) FROM dfz.ramp_card) AS rc_distinct,
-       (SELECT max(length(s)) FROM dfz.holes_len) AS hl_maxlen;
+SELECT (SELECT count(*) FROM dfz.public.holes_len WHERE s IS NULL) AS hl_nulls,
+       (SELECT count(*) FROM dfz.public.holes_len WHERE s = '') AS hl_empties,
+       (SELECT count(DISTINCT s) FROM dfz.public.ramp_card) AS rc_distinct,
+       (SELECT max(length(s)) FROM dfz.public.holes_len) AS hl_maxlen;
 ----
 hl_nulls	hl_empties	rc_distinct	hl_maxlen
 48237	23891	512	802
@@ -124,8 +124,8 @@ hl_nulls	hl_empties	rc_distinct	hl_maxlen
 
 # the shapes really exercised the fsst codecs: a dictionary where values repeat, one entry per row too
 query
-SELECT (SELECT count(*) > 0 FROM pragma_storage_info('dfz.ramp_card', include_segment_info=true) WHERE column_name='s' AND compression='DICT_FSST') AS rc_dict_fsst,
-       (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfz.mixed_all', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS ma_fsst;
+SELECT (SELECT count(*) > 0 FROM pragma_storage_info('dfz.public.ramp_card', include_segment_info=true) WHERE column_name='s' AND compression='DICT_FSST') AS rc_dict_fsst,
+       (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfz.public.mixed_all', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS ma_fsst;
 ----
 rc_dict_fsst	ma_fsst
 t	t

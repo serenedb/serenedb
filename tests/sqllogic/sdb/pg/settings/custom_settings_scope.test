@@ -1,13 +1,13 @@
 statement error
 SET GLOBAL csc.tenant = 'acme';
 ----
-db error: ERROR: option "csc.tenant" cannot be set globally
+db error: ERROR: parameter "csc.tenant" cannot be set globally
 
 
 statement error
 RESET GLOBAL csc.tenant;
 ----
-db error: ERROR: option "csc.tenant" cannot be set globally
+db error: ERROR: parameter "csc.tenant" cannot be set globally
 
 
 query

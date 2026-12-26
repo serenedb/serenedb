@@ -1,12 +1,10 @@
 #include <absl/algorithm/container.h>
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include <utility>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -153,8 +151,8 @@ static void NegatePercentileFractions(ClientContext &context, std::unique_ptr<Ex
 	}
 }
 
-BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFunctionCatalogEntry &func, idx_t depth) {
-	auto count_star = binder.TryRewriteQualifiedCountStar(aggr);
+BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, const sdb::catalog::Object &func, idx_t depth) {
+	auto count_star = binder.TryRewriteQualifiedCountStar(aggr, nullptr);
 	if (count_star) {
 		return BindAggregate(count_star->Cast<FunctionExpression>(), func, depth);
 	}
@@ -198,11 +196,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 			ordered_set_agg = 1;
 		} else if (func_name == "quantile_cont" || func_name == "quantile_disc") {
 			ordered_set_agg = 2;
-
-			auto &config = DBConfig::GetConfig(context);
-			const auto &order = aggr.OrderBy()->orders[0];
-			const auto sense = config.ResolveOrder(context, order.type);
-			negate_fractions = (sense == OrderType::DESCENDING);
+			negate_fractions = binder.ResolveOrder(aggr.OrderBy()->orders[0]).type == OrderType::DESCENDING;
 		}
 	}
 
@@ -282,14 +276,11 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	std::unique_ptr<BoundOrderModifier> order_bys;
 	if (!aggr.OrderBy()->orders.empty()) {
 		order_bys = std::make_unique<BoundOrderModifier>();
-		auto &config = DBConfig::GetConfig(context);
-		for (idx_t order_idx = 0; order_idx < aggr.OrderByMutable()->orders.size(); order_idx++) {
-			auto &order = aggr.OrderByMutable()->orders[order_idx];
+		for (idx_t order_idx = 0; order_idx < aggr.OrderBy()->orders.size(); order_idx++) {
 			auto order_expr = std::move(bound_orders[order_idx]);
 			PushCollation(context, order_expr, order_expr->GetReturnType());
-			const auto sense = config.ResolveOrder(context, order.type);
-			const auto null_order = config.ResolveNullOrder(context, sense, order.null_order);
-			order_bys->orders.emplace_back(sense, null_order, std::move(order_expr));
+			const auto [type, nulls] = binder.ResolveOrder(aggr.OrderBy()->orders[order_idx]);
+			order_bys->orders.emplace_back(type, nulls, std::move(order_expr));
 		}
 	}
 
@@ -327,7 +318,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	// If the function cannot be used as an aggregate, but can be used as a window function, throw a specific error
 	// message
 	if (!aggregate->Function().CanAggregate() && aggregate->Function().CanWindow()) {
-		auto msg = absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.name),
+		auto msg = absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.header.name),
 		                        " can only be used as a window function");
 		error = BinderException(msg);
 		error.AddQueryLocation(aggr);

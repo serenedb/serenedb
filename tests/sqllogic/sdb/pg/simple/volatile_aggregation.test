@@ -50,7 +50,7 @@ query
 EXPLAIN (FORMAT compact) SELECT nextval('volatile_aggregation_s') * interval '1 day' AS k, count(*) AS n FROM generate_series(1, 3) GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, n
+PROJECTION (est=1) Projections: k, n
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: __collated_group, count_star()
     PROJECTION (est=3) Projections: k, k
       PROJECTION (est=3) Projections: k
@@ -119,14 +119,14 @@ EXPLAIN (FORMAT compact) SELECT d.g, count(f.x) AS c FROM volatile_aggregation_f
 ----
 QUERY PLAN
 PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), finalize(#2)
-  PERFECT_HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: combine_aggr(#2, #3)
-    PROJECTION (est=10) Projections: #0, #2, #3, #1
-      PROJECTION (est=10) Projections: CAST(#0 AS TINYINT), #1, #2, #3
-        HASH_JOIN (est=10) Join Type: INNER; Conditions: #0 = #0
-          PROJECTION (est=10) Projections: #0, CAST(#1 AS INTEGER), #2
-            PERFECT_HASH_GROUP_BY (est=10) Groups: #0, #1; Aggregates: count_star()
-              PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
-                IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+  HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: combine_aggr(#2, #3)
+    PROJECTION (est=10) Projections: CAST(#0 AS TINYINT), CAST(#2 AS TINYINT), #3, #1
+      HASH_JOIN (est=10) Join Type: INNER; Conditions: #0 = #0
+        PROJECTION (est=10) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER), #2
+          PERFECT_HASH_GROUP_BY (est=10) Groups: #0, #1; Aggregates: count_star()
+            PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
+              IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+        PROJECTION (est=10) Projections: CAST(#0 AS INTEGER), #1
           PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: count(#1) EXPORT_STATE
             PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), x
               IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
@@ -138,12 +138,10 @@ EXPLAIN (FORMAT compact) SELECT d.g, count(f.x + nextval('volatile_aggregation_s
 QUERY PLAN
 PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), c
   PERFECT_HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: count(#2)
-    PROJECTION (est=2000) Projections: g, k, (CAST(x AS BIGINT) + nextval('volatile_aggregation_s'))
+    PROJECTION (est=2000) Projections: CAST(g AS TINYINT), CAST(k AS TINYINT), (CAST(x AS BIGINT) + nextval('volatile_aggregation_s'))
       HASH_JOIN (est=2000) Join Type: INNER; Conditions: k = k
-        PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), #1
-          IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
-        PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
-          IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+        IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
+        IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
 
 
 query
@@ -151,14 +149,14 @@ EXPLAIN (FORMAT compact) SELECT d.g, count(f.x) AS c FROM volatile_aggregation_f
 ----
 QUERY PLAN
 PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), finalize(#2)
-  PERFECT_HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: combine_aggr(#2)
-    PROJECTION (est=2000) Projections: g, k, #0
+  HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: combine_aggr(#2)
+    PROJECTION (est=2000) Projections: CAST(g AS TINYINT), CAST(k AS TINYINT), #0
       HASH_JOIN (est=2000) Join Type: LEFT; Conditions: #0 = k
-        PERFECT_HASH_GROUP_BY (est=189) Groups: #0; Aggregates: count(#1) EXPORT_STATE
-          PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), x
-            IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
-        PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
-          IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+        PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), #1
+          PERFECT_HASH_GROUP_BY (est=189) Groups: #0; Aggregates: count(#1) EXPORT_STATE
+            PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), x
+              IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
+        IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
 
 
 query
@@ -167,12 +165,10 @@ EXPLAIN (FORMAT compact) SELECT d.g, count(f.x + nextval('volatile_aggregation_s
 QUERY PLAN
 PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), c
   PERFECT_HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: count(#2)
-    PROJECTION (est=2000) Projections: g, k, (CAST(x AS BIGINT) + nextval('volatile_aggregation_s'))
+    PROJECTION (est=2000) Projections: CAST(g AS TINYINT), CAST(k AS TINYINT), (CAST(x AS BIGINT) + nextval('volatile_aggregation_s'))
       HASH_JOIN (est=2000) Join Type: LEFT; Conditions: k = k
-        PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), #1
-          IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
-        PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
-          IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+        IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
+        IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
 
 
 query
@@ -181,12 +177,10 @@ EXPLAIN (FORMAT compact) SELECT d.g, count(f.x) FILTER (WHERE f.x > 500) AS c FR
 QUERY PLAN
 PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), c
   PERFECT_HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: count_star() FILTER (WHERE #0) Filter: #0
-    PROJECTION (est=2000) Projections: g, k, (x > 500)
+    PROJECTION (est=2000) Projections: CAST(g AS TINYINT), CAST(k AS TINYINT), (x > 500)
       HASH_JOIN (est=2000) Join Type: INNER; Conditions: k = k
-        PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), #1
-          IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
-        PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
-          IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+        IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
+        IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
 
 
 statement ok
@@ -199,12 +193,10 @@ EXPLAIN (FORMAT compact) SELECT d.g, count(DISTINCT f.x) AS c FROM volatile_aggr
 QUERY PLAN
 PROJECTION (est=189) Projections: CAST(#0 AS INTEGER), c
   HASH_GROUP_BY (est=189) Groups: #0, #1; Aggregates: count(DISTINCT #2)
-    PROJECTION (est=2000) Projections: g, k, x
+    PROJECTION (est=2000) Projections: CAST(g AS TINYINT), CAST(k AS TINYINT), x
       HASH_JOIN (est=2000) Join Type: INNER; Conditions: k = k
-        PROJECTION (est=1000) Projections: CAST(#0 AS TINYINT), #1
-          IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
-        PROJECTION (est=20) Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)
-          IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
+        IRESEARCH_SCAN (est=1000) Table: volatile_aggregation_fact; Projections: k, x
+        IRESEARCH_SCAN (est=20) Table: volatile_aggregation_dim; Projections: k, g
 
 
 statement ok
@@ -241,22 +233,17 @@ EXPLAIN (FORMAT compact) SELECT o.k, l.label, sum(p.v) AS s FROM volatile_aggreg
 QUERY PLAN
 PROJECTION (est=1) Projections: k, label, finalize(#2)
   PROJECTION (est=1) Projections: CAST(#0 AS INTEGER), __internal_decompress_string(#1), #2
-    PERFECT_HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: combine_aggr(#2)
-      PROJECTION (est=0) Projections: k, label, #2
-        PROJECTION (est=0) Projections: __internal_compress_string_utinyint(#0), #1, #2
-          HASH_JOIN (est=0) Join Type: INNER; Conditions: id = dim_id
-            PROJECTION (est=4) Projections: CAST(#0 AS TINYINT), #1
-              IRESEARCH_SCAN (est=4) Table: volatile_aggregation_label; Projections: id, label
-            PROJECTION (est=0) Projections: CAST(#0 AS TINYINT), #1, #2
-              HASH_JOIN (est=0) Join Type: INNER; Conditions: k = #0
-                PROJECTION (est=4) Projections: #0, CAST(#1 AS TINYINT)
-                  IRESEARCH_SCAN (est=4) Table: volatile_aggregation_owner; Projections: dim_id, k
-                PROJECTION (est=0) Projections: CAST(k AS TINYINT), #1
-                  FILTER (est=0) Expression: ((finalize(sum(v)) > 0) OR (finalize(sum(v)) IS NULL))
-                    PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-                      PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1) EXPORT_STATE
-                        PROJECTION (est=6) Projections: CAST(k AS TINYINT), v
-                          IRESEARCH_SCAN (est=6) Table: volatile_aggregation_item; Projections: k, v
+    HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: combine_aggr(#2)
+      PROJECTION (est=0) Projections: CAST(k AS TINYINT), __internal_compress_string_utinyint(label), #2
+        HASH_JOIN (est=0) Join Type: INNER; Conditions: id = dim_id
+          IRESEARCH_SCAN (est=4) Table: volatile_aggregation_label; Projections: id, label
+          HASH_JOIN (est=0) Join Type: INNER; Conditions: k = #0
+            IRESEARCH_SCAN (est=4) Table: volatile_aggregation_owner; Projections: dim_id, k
+            FILTER (est=0) Expression: ((finalize(sum(v)) > 0) OR (finalize(sum(v)) IS NULL))
+              PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+                PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1) EXPORT_STATE
+                  PROJECTION (est=6) Projections: CAST(k AS TINYINT), v
+                    IRESEARCH_SCAN (est=6) Table: volatile_aggregation_item; Projections: k, v
 
 
 query
@@ -264,23 +251,18 @@ EXPLAIN (FORMAT compact) SELECT o.k, l.label, sum(p.v) AS s FROM volatile_aggreg
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: CAST(#0 AS INTEGER), __internal_decompress_string(#1), #2
-  PERFECT_HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: sum(#2)
-    PROJECTION (est=1) Projections: k, label, v
+  PERFECT_HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: sum_no_overflow(#2)
+    PROJECTION (est=1) Projections: CAST(k AS TINYINT), __internal_compress_string_utinyint(label), v
       HASH_JOIN (est=1) Join Type: INNER; Conditions: k = k
-        PROJECTION (est=6) Projections: CAST(k AS TINYINT), v, n
+        PROJECTION (est=6) Projections: k, v, n
           IRESEARCH_SCAN (est=6) Table: volatile_aggregation_item; Projections: k, v
-        PROJECTION (est=0) Projections: __internal_compress_string_utinyint(#0), #1
-          HASH_JOIN (est=0) Join Type: INNER; Conditions: id = dim_id
-            PROJECTION (est=4) Projections: CAST(#0 AS TINYINT), #1
-              IRESEARCH_SCAN (est=4) Table: volatile_aggregation_label; Projections: id, label
-            PROJECTION (est=0) Projections: CAST(#0 AS TINYINT), #1
-              HASH_JOIN (est=0) Join Type: SEMI; Conditions: k = #0
-                PROJECTION (est=4) Projections: #0, CAST(#1 AS TINYINT)
-                  IRESEARCH_SCAN (est=4) Table: volatile_aggregation_owner; Projections: dim_id, k
-                PROJECTION (est=0) Projections: CAST(k AS TINYINT)
-                  PROJECTION (est=0) Projections: #0
-                    FILTER (est=0) Expression: ((sum(v) IS NULL) OR constant_or_null(true, sum(v), 0))
-                      PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-                        PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum_no_overflow(#1)
-                          PROJECTION (est=6) Projections: CAST(k AS TINYINT), v
-                            IRESEARCH_SCAN (est=6) Table: volatile_aggregation_item; Projections: k, v
+        HASH_JOIN (est=0) Join Type: INNER; Conditions: id = dim_id
+          IRESEARCH_SCAN (est=4) Table: volatile_aggregation_label; Projections: id, label
+          HASH_JOIN (est=0) Join Type: SEMI; Conditions: k = #0
+            IRESEARCH_SCAN (est=4) Table: volatile_aggregation_owner; Projections: dim_id, k
+            PROJECTION (est=0) Projections: #0
+              FILTER (est=0) Expression: ((sum(v) IS NULL) OR constant_or_null(true, sum(v), 0))
+                PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+                  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum_no_overflow(#1)
+                    PROJECTION (est=6) Projections: CAST(k AS TINYINT), v
+                      IRESEARCH_SCAN (est=6) Table: volatile_aggregation_item; Projections: k, v

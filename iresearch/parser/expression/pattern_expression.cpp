@@ -8,6 +8,24 @@
 #include "iresearch/common/serializer/serializer.hpp"
 
 namespace duckdb {
+namespace {
+
+std::string Grouped(const ParsedExpression &part) {
+	return absl::StrCat("(", part.ToString(), ")");
+}
+
+std::string FactorToString(const ParsedExpression &part) {
+	switch (part.GetExpressionType()) {
+	case ExpressionType::ALTERNATION:
+		return Grouped(part);
+	case ExpressionType::CONCATENATION:
+		return part.Cast<ConcatenationExpression>().children.empty() ? part.ToString() : Grouped(part);
+	default:
+		return part.ToString();
+	}
+}
+
+} // namespace
 
 std::unique_ptr<ParsedExpression> PatternExpression::Deserialize(Deserializer &deserializer) {
 	auto type = deserializer.Get<ExpressionType>();
@@ -29,8 +47,10 @@ std::unique_ptr<ParsedExpression> PatternExpression::Deserialize(Deserializer &d
 // Concatenation
 //===--------------------------------------------------------------------===//
 std::string ConcatenationExpression::ToString() const {
-	// the parentheses keep a quantifier on the concatenation as a whole from binding to its last part
-	return absl::StrCat("(", absl::StrJoin(children, " ", ToStringFormatter()), ")");
+	return children.empty() ? "()"
+	                        : absl::StrJoin(children, " ", [](std::string *out, const std::unique_ptr<ParsedExpression> &child) {
+		                          out->append(FactorToString(*child));
+	                          });
 }
 
 bool ConcatenationExpression::Equals(const ParsedExpression &other_p) const {
@@ -80,6 +100,10 @@ std::string QuantifiedExpression::QuantifierString(optional_idx min_count, optio
 		// nothing to be reluctant about: the part matches exactly once either way
 		return "";
 	}
+	if (min_count == max_count) {
+		return min_count.GetIndex() == 1 && !reluctant ? std::string()
+		                                               : absl::StrCat("{", min_count.GetIndex(), "}", suffix);
+	}
 	if (min_count.IsValid() && min_count.GetIndex() == 0 && !max_count.IsValid()) {
 		return absl::StrCat("*", suffix);
 	}
@@ -94,10 +118,12 @@ std::string QuantifiedExpression::QuantifierString(optional_idx min_count, optio
 }
 
 std::string QuantifiedExpression::ToString() const {
-	// two quantifiers written back to back would be read as a single token
-	const bool parenthesize = child->GetExpressionType() == ExpressionType::QUANTIFIER;
-	return absl::StrCat(excluded ? "{- " : "", parenthesize ? "(" : "", child->ToString(), parenthesize ? ")" : "",
-	                    excluded ? " -}" : "", QuantifierString(min_count, max_count, reluctant));
+	const bool is_factor =
+	    child->GetExpressionType() == ExpressionType::QUANTIFIER && !child->Cast<QuantifiedExpression>().excluded;
+	return absl::StrCat(excluded    ? absl::StrCat("{- ", child->ToString(), " -}")
+	                    : is_factor ? Grouped(*child)
+	                                : FactorToString(*child),
+	                    QuantifierString(min_count, max_count, reluctant));
 }
 
 bool QuantifiedExpression::Equals(const ParsedExpression &other_p) const {
@@ -141,9 +167,8 @@ std::unique_ptr<ParsedExpression> QuantifiedExpression::Deserialize(Deserializer
 // Alternation
 //===--------------------------------------------------------------------===//
 std::string AlternationExpression::ToString() const {
-	// the parentheses keep a quantifier from binding to the right hand side alone, and the spaces keep
-	// the bar out of a neighbouring quantifier
-	return absl::StrCat("(", child_left->ToString(), " | ", child_right->ToString(), ")");
+	const bool is_group = child_right->GetExpressionType() == ExpressionType::ALTERNATION;
+	return absl::StrCat(child_left->ToString(), " | ", is_group ? Grouped(*child_right) : child_right->ToString());
 }
 
 bool AlternationExpression::Equals(const ParsedExpression &other_p) const {

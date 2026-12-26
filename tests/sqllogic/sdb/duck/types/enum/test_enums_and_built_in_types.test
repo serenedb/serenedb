@@ -13,11 +13,18 @@ SELECT 4::INTEGEE
 <REGEX>:.*does not exist.*
 
 
-# cannot drop built-in types
+# no type has this name: serened keeps the case of a quoted name, as PostgreSQL does
 statement error
 DROP TYPE "INTEGER"
 ----
-<REGEX>:.*Cannot drop internal catalog entry.*
+<REGEX>:.*type "INTEGER" does not exist.*
+
+
+# cannot drop built-in types
+statement error
+DROP TYPE pg_catalog.int4
+----
+<REGEX>:.*cannot drop type .* because it is required by the database system.*
 
 
 statement error

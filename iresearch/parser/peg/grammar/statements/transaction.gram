@@ -1,11 +1,14 @@
 TransactionStatement <- BeginTransaction / RollbackTransaction / CommitTransaction
 
-BeginTransaction <- StartOrBegin Transaction? IsolationLevelClause? ReadOrWrite? DeferrableClause?
+BeginTransaction <- StartOrBegin Transaction? TransactionModes?
 RollbackTransaction <- AbortOrRollback Transaction? ChainClause?
 CommitTransaction <- CommitOrEnd Transaction? ChainClause?
 
 StartOrBegin <- 'START' / 'BEGIN'
 Transaction <- 'WORK' / 'TRANSACTION'
+TransactionModes <- TransactionMode NextTransactionMode*
+NextTransactionMode <- ','? TransactionMode
+TransactionMode <- IsolationLevelClause / ReadOrWrite / DeferrableClause
 ReadOrWrite <- 'READ' ReadOnlyOrReadWrite
 ReadOnlyOrReadWrite <- ReadOnly / ReadWrite
 ReadOnly <- 'ONLY'
@@ -26,8 +29,6 @@ CommitOrEnd <- 'COMMIT' / 'END'
 # don't rely on the chained txn).
 ChainClause <- 'AND' NoChain? 'CHAIN'
 NoChain <- 'NO'
-# PG: [NOT] DEFERRABLE transaction mode (only meaningful for SERIALIZABLE
-# READ ONLY, which serenedb rejects upfront, so this is a parse-only no-op).
 DeferrableClause <- NotDeferrable / Deferrable
 Deferrable <- 'DEFERRABLE'
 NotDeferrable <- 'NOT' 'DEFERRABLE'

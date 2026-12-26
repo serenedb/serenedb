@@ -279,7 +279,6 @@ class MergePlan {
   FileTracker& _tracker;
   MergeDocMap& _doc_map;
   ScorerPtr _scorer;
-  duckdb::DatabaseInstance& _db;
   duckdb::GlobalObjectCache::Scope _cache;
   const IndexFieldOptions* _field_options;
   std::optional<irs::Workers> _serial;

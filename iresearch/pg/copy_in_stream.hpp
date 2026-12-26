@@ -96,7 +96,6 @@ class CopyInStreamOffer {
 
  private:
   duckdb::ClientContext& _context;
-  std::string _key;
 };
 
 }  // namespace irs::pg

@@ -25,7 +25,7 @@ SET debug_verify_blocks=true
 
 # incompressible varchar payloads so every column's metadata spills into extra metadata blocks
 statement ok
-CREATE TABLE db1.wide_tbl AS SELECT
+CREATE TABLE db1.public.wide_tbl AS SELECT
     i AS id,
     md5(i::VARCHAR || 'c0') AS c0,
     md5(i::VARCHAR || 'c1') AS c1,
@@ -41,11 +41,11 @@ CHECKPOINT db1
 
 # drop a middle column: c2..c5 shift down one position
 statement ok
-ALTER TABLE db1.wide_tbl DROP COLUMN c1
+ALTER TABLE db1.public.wide_tbl DROP COLUMN c1
 
 # modify one of the shifted columns so the next checkpoint partially reuses the others
 statement ok
-UPDATE db1.wide_tbl SET c4 = md5((id * 7)::VARCHAR) WHERE id BETWEEN 100 AND 600
+UPDATE db1.public.wide_tbl SET c4 = md5((id * 7)::VARCHAR) WHERE id BETWEEN 100 AND 600
 
 # without the fix this fails with "per_column_metadata_blocks mismatch"
 statement ok
@@ -53,7 +53,7 @@ CHECKPOINT db1
 
 # verify every remaining column still holds its own payload (not a neighbor's)
 query
-SELECT count(*) FROM db1.wide_tbl
+SELECT count(*) FROM db1.public.wide_tbl
 WHERE c0 != md5(id::VARCHAR || 'c0')
    OR c2 != md5(id::VARCHAR || 'c2')
    OR c3 != md5(id::VARCHAR || 'c3')
@@ -64,10 +64,10 @@ WHERE c0 != md5(id::VARCHAR || 'c0')
 
 # second round: drop another middle column so the already-shifted entries shift again
 statement ok
-ALTER TABLE db1.wide_tbl DROP COLUMN c3
+ALTER TABLE db1.public.wide_tbl DROP COLUMN c3
 
 statement ok
-UPDATE db1.wide_tbl SET c5 = md5((id * 13)::VARCHAR) WHERE id BETWEEN 1000 AND 1500
+UPDATE db1.public.wide_tbl SET c5 = md5((id * 13)::VARCHAR) WHERE id BETWEEN 1000 AND 1500
 
 statement ok
 CHECKPOINT db1
@@ -84,7 +84,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT count(*) FROM db1.wide_tbl
+SELECT count(*) FROM db1.public.wide_tbl
 WHERE c0 != md5(id::VARCHAR || 'c0')
    OR c2 != md5(id::VARCHAR || 'c2')
    OR c4 != CASE WHEN id BETWEEN 100 AND 600 THEN md5((id * 7)::VARCHAR) ELSE md5(id::VARCHAR || 'c4') END

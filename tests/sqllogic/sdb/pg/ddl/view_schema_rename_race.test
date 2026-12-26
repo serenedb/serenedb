@@ -26,14 +26,8 @@ ALTER SCHEMA vsr_schema RENAME TO vsr_schema_renamed;
 
 
 connection a
-statement error
-COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "vsr_schema_renamed" by another transaction
-
-
 statement ok
-CREATE VIEW vsr_view AS SELECT a FROM vsr_schema_renamed.t;
+COMMIT;
 
 
 query

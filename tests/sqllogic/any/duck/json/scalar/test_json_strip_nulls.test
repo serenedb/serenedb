@@ -56,6 +56,12 @@ SELECT json_strip_nulls('{"a":[{"x":1,"y":null},{"z":null}]}')
 ----
 {"a":[{"x":1},{}]}
 
+# NaN and Infinity keep their spelling
+query
+SELECT json_strip_nulls('{"low": -inf, "list": [nan, INFINITY, null], "none": null}')
+----
+{"low":-inf,"list":[nan,INFINITY,null]}
+
 # Top-level array with objects
 query
 SELECT json_strip_nulls('[{"a":null,"b":1},{"c":null}]')

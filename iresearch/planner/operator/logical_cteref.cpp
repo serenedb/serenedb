@@ -19,7 +19,7 @@ std::vector<TableIndex> LogicalCTERef::GetTableIndex() const {
 
 std::string LogicalCTERef::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif

@@ -81,4 +81,10 @@ PostgreSQL connections require a user name. If the startup packet omits the data
 
 Any other parameter in the startup packet, such as `search_path`, `TimeZone` or `role`, is applied as if the session ran `SET` with the user's privileges, after the user's [role defaults](../reference/sql/statements/alter-role.md). A parameter the user may not set, such as a `role` the user cannot `SET ROLE` to, refuses the connection. The `options` parameter takes PostgreSQL's `-c name=value` and `--name=value` arguments, applied the same way before the other parameters.
 
-A connection keeps one paged result open at a time. A result fetched a page at a time (a portal executed with a row limit, as JDBC's `setFetchSize` and asyncpg's cursors do) is closed by any other statement run on the same connection, and its next fetch fails with SQLSTATE `22023`. Read such a result to its end before running another statement, or run the other statements on another connection.
+## Reading a result a page at a time
+
+Inside a transaction, a client can fetch a result a page at a time: a portal executed with a row limit, as JDBC's `setFetchSize` and asyncpg's cursors do. Several such results can be open on one connection, and other statements can run between two pages without changing the rows still to come.
+
+SereneDB computes a page when it is asked for, and the rest of the result only when another statement runs on the connection first. That rest is then kept until it is read or the transaction ends, on disk if it is large. Close a large result that is not read to its end before running the next statement, so that its remaining rows are not computed. A statement that changes data, such as `INSERT ... RETURNING`, runs to its end at its first page.
+
+A result of the unnamed portal is not kept: the next statement closes it, and executing it again fails with SQLSTATE `34000`.

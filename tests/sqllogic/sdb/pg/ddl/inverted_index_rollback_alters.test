@@ -1,19 +1,10 @@
 # ROLLBACK of a metadata ALTER on an INVERTED index.
 #
-# Same hazard as index_rollback.test, on the kind that has more to lose. Every
-# statement below makes a new version of the index entry, and duckdb's undo walk
-# calls DuckIndexEntry::Rollback on each version it undoes -- a hook that takes
-# the index off the relation's TableIndexList. For an inverted index that list
-# entry is the store-side half that keeps the iresearch data in step with DML,
-# so a rollback that removes it leaves an index the catalog still names, that
-# still answers old queries, and that silently stops seeing new rows.
-#
-# This fork re-versions inverted index entries on roads upstream does not have
-# (COMMENT ON INDEX, ALTER INDEX SET of the inverted options, RENAME INDEX, and
-# ALTER COLUMN TYPE re-putting every index of the relation), and none of them
-# creates the index -- so none of them may remove anything. Each case therefore
-# rolls one back and then proves the index is still whole two ways: it still
-# serves a search, and a row written after the rollback still reaches it.
+# Same hazard as index_rollback.test, on the kind that has more to lose: an index
+# that the rollback damages may still have its name and answer old queries, and
+# silently stop seeing new rows. Each case therefore rolls one ALTER back and then
+# proves the index is still whole two ways: it still serves a search, and a row
+# written after the rollback still reaches it.
 #
 # Rolled-back CREATE INDEX is in index_rollback_create_inverted.test; rolled-back
 # DROP INDEX is in index_rollback_drop.test.
@@ -132,9 +123,8 @@ id
 
 
 # ---------------------------------------------------------------------------
-# Rolled-back ALTER TABLE ... ALTER COLUMN TYPE. This road re-puts every index
-# of the relation, so its rollback undoes one index version per index. The
-# column is one the index does not cover -- a covered one is refused outright.
+# Rolled-back ALTER TABLE ... ALTER COLUMN TYPE, of a column the index does not
+# cover.
 # ---------------------------------------------------------------------------
 
 statement ok
@@ -167,8 +157,6 @@ id
 
 
 # The strong half: a row written AFTER the rollback still reaches the index.
-# That is the store-side index list entry doing its job, not the iresearch data
-# that was already there.
 statement ok
 INSERT INTO ixiv_t VALUES (3, 'echo foxtrot', 300);
 

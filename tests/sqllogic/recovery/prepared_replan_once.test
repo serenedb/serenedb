@@ -101,9 +101,9 @@ SELECT name, generic_plans, custom_plans FROM pg_prepared_statements ORDER BY na
 ----
 name	generic_plans	custom_plans
 pro_const	4	0
-pro_ins	2	1
-pro_pk	3	1
-pro_scan	3	1
+pro_ins	3	0
+pro_pk	4	0
+pro_scan	4	0
 
 
 statement ok
@@ -147,13 +147,29 @@ SELECT name, generic_plans, custom_plans FROM pg_prepared_statements ORDER BY na
 ----
 name	generic_plans	custom_plans
 pro_const	5	1
-pro_ins	3	2
-pro_pk	4	2
-pro_scan	4	2
+pro_ins	4	1
+pro_pk	5	1
+pro_scan	5	1
+
+
+statement ok
+PREPARE pro_add(INT) AS SELECT v + 1 AS r FROM pro WHERE id = $1;
+
+
+statement ok
+EXECUTE pro_add(1);
 
 
 statement ok
 SET integer_overflow = 'WRAP';
+
+
+statement ok
+EXECUTE pro_add(1);
+
+
+statement ok
+EXECUTE pro_add(1);
 
 
 statement ok
@@ -192,10 +208,11 @@ query
 SELECT name, generic_plans, custom_plans FROM pg_prepared_statements ORDER BY name;
 ----
 name	generic_plans	custom_plans
-pro_const	6	2
-pro_ins	4	3
-pro_pk	5	3
-pro_scan	5	3
+pro_add	2	1
+pro_const	7	1
+pro_ins	6	1
+pro_pk	7	1
+pro_scan	7	1
 
 
 query
@@ -203,3 +220,34 @@ SELECT count(*) AS n, sum(x) AS s FROM pro_log;
 ----
 n	s
 7	28
+
+
+statement ok
+ALTER TABLE pro ADD COLUMN w INT;
+
+
+statement ok
+EXECUTE pro_ins(8);
+
+
+statement ok
+EXECUTE pro_scan;
+
+
+statement ok
+EXECUTE pro_scan;
+
+
+statement ok
+EXECUTE pro_pk(1);
+
+
+query
+SELECT name, generic_plans, custom_plans FROM pg_prepared_statements ORDER BY name;
+----
+name	generic_plans	custom_plans
+pro_add	2	1
+pro_const	7	1
+pro_ins	7	1
+pro_pk	7	2
+pro_scan	8	2

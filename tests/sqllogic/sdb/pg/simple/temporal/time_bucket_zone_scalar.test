@@ -4810,7 +4810,7 @@ SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') FROM dst LIMIT 1;
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
 
-Candidate time zones: "Asia/Omsk", "Asia/Muscat", "Europe/Oslo", "Asia/Srednekolymsk", "Asia/Thimphu"
+Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
 
 
 query
@@ -4821,3 +4821,13 @@ b	c
 2025-03-06 23:00:00+00	14
 2025-03-07 15:00:00+00	7
 2025-03-07 23:00:00+00	2
+
+query
+SELECT ts::VARCHAR AS ts, time_bucket('1 hour'::INTERVAL, ts)::VARCHAR AS hour, time_bucket('7 minutes'::INTERVAL, ts, TIMESTAMPTZ '2000-01-01 00:03:00+00')::VARCHAR AS origin
+FROM (VALUES (TIMESTAMPTZ '290308-12-22 01:30:00+00 BC'), ('2025-03-07 02:10:00+00'), ('294247-01-10 04:00:54.775806+00')) v(ts)
+ORDER BY v.ts;
+----
+ts	hour	origin
+290308-12-22 (BC) 01:30:00+00	290308-12-22 (BC) 01:00:00+00	290308-12-22 (BC) 01:26:00+00
+2025-03-07 02:10:00+00	2025-03-07 02:00:00+00	2025-03-07 02:07:00+00
+294247-01-10 04:00:54.775806+00	294247-01-10 04:00:00+00	294247-01-10 03:56:00+00

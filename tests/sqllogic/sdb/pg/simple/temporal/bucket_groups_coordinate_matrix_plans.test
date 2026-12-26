@@ -14,7 +14,7 @@ query
 EXPLAIN (FORMAT compact) SELECT year(ts), month(ts), count(*) FROM g GROUP BY 1, 2;
 ----
 QUERY PLAN
-PROJECTION (est=30000) Projections: "\\"year\\"(__internal_date_trunc_month_unbucket(#0, 1, 0)), \\"month\\"(__internal_date_trunc_month_unbucket(#0, 1, 0)), #1"
+PROJECTION (est=30000) Projections: year(__internal_date_trunc_month_unbucket(#0, 1, 0)), month(__internal_date_trunc_month_unbucket(#0, 1, 0)), #1
   PERFECT_HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star()
     PROJECTION (est=60001) Projections: __internal_date_trunc_month_bucket(ts, 1, 0)
       IRESEARCH_SCAN (est=60001) Table: g; Projections: ts
@@ -23,7 +23,7 @@ query
 EXPLAIN (FORMAT compact) SELECT year(ts), month(ts), day(ts), count(*) FROM g GROUP BY 1, 2, 3;
 ----
 QUERY PLAN
-PROJECTION (est=30000) Projections: "\\"year\\"(__internal_date_trunc_unbucket(#0, 86400000000, 0)), \\"month\\"(__internal_date_trunc_unbucket(#0, 86400000000, 0)), \\"day\\"(__internal_date_trunc_unbucket(#0, 86400000000, 0)), #1"
+PROJECTION (est=30000) Projections: year(__internal_date_trunc_unbucket(#0, 86400000000, 0)), month(__internal_date_trunc_unbucket(#0, 86400000000, 0)), day(__internal_date_trunc_unbucket(#0, 86400000000, 0)), #1
   PERFECT_HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star()
     PROJECTION (est=60001) Projections: __internal_date_trunc_bucket(ts, 86400000000, 0)
       IRESEARCH_SCAN (est=60001) Table: g; Projections: ts
@@ -32,7 +32,7 @@ query
 EXPLAIN (FORMAT compact) SELECT isoyear(ts), week(ts), count(*) FROM g GROUP BY 1, 2;
 ----
 QUERY PLAN
-PROJECTION (est=30000) Projections: "isoyear(__internal_date_trunc_unbucket(#0, 604800000000, -259200000000)), \\"week\\"(__internal_date_trunc_unbucket(#0, 604800000000, -259200000000)), #1"
+PROJECTION (est=30000) Projections: isoyear(__internal_date_trunc_unbucket(#0, 604800000000, -259200000000)), week(__internal_date_trunc_unbucket(#0, 604800000000, -259200000000)), #1
   PERFECT_HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star()
     PROJECTION (est=60001) Projections: __internal_date_trunc_bucket(ts, 604800000000, -259200000000)
       IRESEARCH_SCAN (est=60001) Table: g; Projections: ts
@@ -43,14 +43,14 @@ EXPLAIN (FORMAT compact) SELECT year(ts), week(ts), count(*) FROM g GROUP BY 1, 
 QUERY PLAN
 PROJECTION (est=30000) Projections: __internal_decompress_integral_bigint(#0, 2023), CAST(#1 AS BIGINT), #2
   PERFECT_HASH_GROUP_BY (est=30000) Groups: #0, #1; Aggregates: count_star()
-    PROJECTION (est=60001) Projections: "__internal_compress_integral_utinyint(\\"year\\"(ts), 2023), CAST(\\"week\\"(ts) AS TINYINT)"
+    PROJECTION (est=60001) Projections: __internal_compress_integral_utinyint(year(ts), 2023), CAST(week(ts) AS TINYINT)
       IRESEARCH_SCAN (est=60001) Table: g; Projections: ts
 
 query
 EXPLAIN (FORMAT compact) SELECT year(tstz), month(tstz), count(*) FROM dst GROUP BY 1, 2;
 ----
 QUERY PLAN
-PROJECTION (est=450) Projections: "\\"year\\"(__internal_icu_date_trunc_unbucket('month', #0)), \\"month\\"(__internal_icu_date_trunc_unbucket('month', #0)), #1"
+PROJECTION (est=450) Projections: year(__internal_icu_date_trunc_unbucket('month', #0)), month(__internal_icu_date_trunc_unbucket('month', #0)), #1
   PERFECT_HASH_GROUP_BY (est=450) Groups: #0; Aggregates: count_star()
     PROJECTION (est=900) Projections: __internal_icu_date_trunc_bucket('month', tstz)
       IRESEARCH_SCAN (est=900) Table: dst; Projections: tstz
@@ -70,5 +70,5 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT year(d), quarter(d) FROM g;
 QUERY PLAN
 PROJECTION (est=60001) Projections: __internal_decompress_integral_bigint(#0, 2023), CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=60001) Groups: #0, #1
-    PROJECTION (est=60001) Projections: "__internal_compress_integral_utinyint(\\"year\\"(d), 2023), CAST(\\"quarter\\"(d) AS TINYINT)"
+    PROJECTION (est=60001) Projections: __internal_compress_integral_utinyint(year(d), 2023), CAST(quarter(d) AS TINYINT)
       IRESEARCH_SCAN (est=60001) Table: g; Projections: d

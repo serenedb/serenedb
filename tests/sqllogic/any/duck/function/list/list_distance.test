@@ -49,3 +49,27 @@ query
 EXECUTE list_distance_operator([1.0, 2.0], [2.0, 4.0]);
 ----
 2.23606797749979
+
+statement ok
+CREATE TABLE lists_with_nulls (id INTEGER, l FLOAT[]);
+
+statement ok
+INSERT INTO lists_with_nulls VALUES (1, [1, NULL]), (2, [1, 2]);
+
+skipif duckdb
+query
+SELECT id, list_distance(l, [1, 2]::FLOAT[]) FROM lists_with_nulls WHERE id = 2;
+----
+2	0
+
+onlyif duckdb
+statement error
+SELECT id, list_distance(l, [1, 2]::FLOAT[]) FROM lists_with_nulls WHERE id = 2;
+----
+<REGEX>:.*left argument can not contain NULL values.*
+
+
+statement error
+SELECT id, list_distance(l, [1, 2]::FLOAT[]) FROM lists_with_nulls;
+----
+<REGEX>:.*left argument can not contain NULL values.*

@@ -1,0 +1,69 @@
+# a time zone that is NULL gives NULL, also where the timestamps have none
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE ntz_t (v int, ts timestamp NOT NULL, tz text);
+
+
+statement ok
+INSERT INTO ntz_t VALUES (1, '2024-01-15 01:10:00', 'UTC'), (2, '2024-01-15 02:20:00', NULL), (3, '2024-01-15 03:30:00', 'Europe/Berlin');
+
+
+query
+SELECT v, ts AT TIME ZONE tz AS at_zone, ts::timestamptz AT TIME ZONE tz AS at_local FROM ntz_t ORDER BY v;
+----
+v	at_zone	at_local
+1	2024-01-15 01:10:00+00	2024-01-15 01:10:00
+2	NULL	NULL
+3	2024-01-15 02:30:00+00	2024-01-15 04:30:00
+
+
+query
+SELECT count(*) FILTER (WHERE (ts AT TIME ZONE tz) IS NULL) AS missing, count(*) FILTER (WHERE timezone(tz, ts) IS NOT NULL) AS there, count(ts AT TIME ZONE tz) AS counted, count(ts::timestamptz AT TIME ZONE tz) AS counted_local FROM ntz_t;
+----
+missing	there	counted	counted_local
+1	2	2	2
+
+
+query
+SELECT v FROM ntz_t WHERE (ts AT TIME ZONE tz) IS NULL;
+----
+v
+2
+
+
+query
+SELECT v, coalesce(ts AT TIME ZONE tz, timestamptz '2000-01-01 00:00:00+00') AS filled FROM ntz_t ORDER BY v;
+----
+v	filled
+1	2024-01-15 01:10:00+00
+2	2000-01-01 00:00:00+00
+3	2024-01-15 02:30:00+00
+
+
+query
+SELECT ts AT TIME ZONE tz AS at_zone, count(*) AS n, max(v) AS v FROM ntz_t GROUP BY 1 ORDER BY 1;
+----
+at_zone	n	v
+2024-01-15 01:10:00+00	1	1
+2024-01-15 02:30:00+00	1	3
+NULL	1	2
+
+
+query
+SELECT a.v FROM ntz_t a WHERE NOT EXISTS (SELECT 1 FROM ntz_t b WHERE (a.ts AT TIME ZONE a.tz) = (b.ts AT TIME ZONE b.tz)) ORDER BY 1;
+----
+v
+2
+
+
+statement ok
+DROP TABLE ntz_t;
+
+
+statement ok
+RESET TimeZone;

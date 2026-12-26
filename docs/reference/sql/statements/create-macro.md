@@ -99,6 +99,10 @@ An argument that is a constant expression takes the place of its parameter as it
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_036" />
 
+A parameter can also be a type alone. The body reads every parameter by its place, as `$1`, `$2` and so on, with or without a name:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/unnamed_parameters" />
+
 In the body, a parameter is a value of the call: it can stand next to an aggregate, in a `HAVING` clause, in a `WITH` query or in a nested subquery, and an aggregate over a parameter aggregates the rows of the query it is written in, never those of the query that calls the function. So a function is not an aggregate or a window function itself, and `OVER`, `DISTINCT`, `FILTER` and `ORDER BY` in its call are errors:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_040" />
@@ -156,6 +160,12 @@ An argument list after the name moves that overload alone, and the function's on
 ## Overloading
 
 It is possible to overload a macro based on the types or the number of its parameters; this works for both scalar and table macros.
+
+When several overloads can take a call, it goes, as in PostgreSQL, to the one with the most parameters of exactly the types of its arguments. Among equals it goes to the one with the most preferred types: `double precision` for numbers, `text` for strings, `timestamp with time zone` for dates and times. A value without a type, such as `'1'`, `NULL` or a parameter `$1` whose type the client leaves open, counts as a text if one of these overloads takes a text there, and otherwise as the preferred type of the group they all take:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/overload_choice" />
+
+When that leaves more than one, the overload whose types are closest to the arguments takes the call, and of equal ones the first on the `search_path`. Equal ones in one schema fail with `f() has multiple overloads that match the supplied arguments`.
 
 A procedure runs with [`CALL`](./call.md), a function from a query. Functions and procedures share one set of signatures: `CREATE`, `RENAME TO` and `SET SCHEMA` refuse to give a function the name and arguments of a procedure in the same schema, and the other way round.
 

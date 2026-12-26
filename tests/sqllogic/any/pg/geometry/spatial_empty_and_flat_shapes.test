@@ -1,0 +1,169 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE FUNCTION sefs_text(g geometry) RETURNS text LANGUAGE sql RETURN rtrim(regexp_replace(translate(ST_AsText(g), '(),', '   '), ' +', ' ', 'g'));
+
+
+statement ok
+CREATE TABLE sefs_empty AS SELECT i, shape::geometry AS g
+FROM (VALUES (1, 'POINT EMPTY'), (2, 'LINESTRING EMPTY'), (3, 'POLYGON EMPTY'), (4, 'MULTIPOINT EMPTY'), (5, 'MULTILINESTRING EMPTY'), (6, 'MULTIPOLYGON EMPTY')) t(i, shape);
+
+
+query
+SELECT sefs_text(ST_Envelope(g)) AS envelope, sefs_text(ST_ConvexHull(g)) AS hull, sefs_text(ST_Simplify(g, 1)) AS simplified, sefs_text(ST_Normalize(g)) AS normalized, sefs_text(ST_RemoveRepeatedPoints(g)) AS repeated
+FROM sefs_empty ORDER BY i;
+----
+envelope	hull	simplified	normalized	repeated
+POINT EMPTY	POINT EMPTY	POINT EMPTY	POINT EMPTY	POINT EMPTY
+LINESTRING EMPTY	LINESTRING EMPTY	LINESTRING EMPTY	LINESTRING EMPTY	LINESTRING EMPTY
+POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY
+MULTIPOINT EMPTY	MULTIPOINT EMPTY	MULTIPOINT EMPTY	MULTIPOINT EMPTY	MULTIPOINT EMPTY
+MULTILINESTRING EMPTY	MULTILINESTRING EMPTY	MULTILINESTRING EMPTY	MULTILINESTRING EMPTY	MULTILINESTRING EMPTY
+MULTIPOLYGON EMPTY	MULTIPOLYGON EMPTY	MULTIPOLYGON EMPTY	MULTIPOLYGON EMPTY	MULTIPOLYGON EMPTY
+
+
+query
+SELECT sefs_text(ST_PointOnSurface(g)) AS point, sefs_text(ST_Buffer(g, 1)) AS buffer, sefs_text(ST_Buffer(g, 1, 2)) AS coarse, ST_IsValid(g) AS valid, ST_IsSimple(g) AS simple,
+       ST_ClosestPoint(g, 'POINT(1 1)'::geometry) IS NULL AS closest, ST_ShortestLine('POINT(1 1)'::geometry, g) IS NULL AS shortest
+FROM sefs_empty ORDER BY i;
+----
+point	buffer	coarse	valid	simple	closest	shortest
+POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY	t	t	t	t
+POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY	t	t	t	t
+POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY	t	t	t	t
+POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY	t	t	t	t
+POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY	t	t	t	t
+POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY	t	t	t	t
+
+
+query
+SELECT sefs_text(ST_Intersection(g, 'POLYGON((0 0,1 0,1 1,0 0))'::geometry)) AS intersection, sefs_text(ST_Union(g, 'LINESTRING(0 0,1 1)'::geometry)) AS united,
+       sefs_text(ST_Difference(g, 'POINT(1 1)'::geometry)) AS difference, sefs_text(ST_SymDifference('MULTIPOINT(1 1,2 2)'::geometry, g)) AS either
+FROM sefs_empty ORDER BY i;
+----
+intersection	united	difference	either
+POINT EMPTY	LINESTRING 0 0 1 1	POINT EMPTY	MULTIPOINT 1 1 2 2
+LINESTRING EMPTY	LINESTRING 0 0 1 1	LINESTRING EMPTY	MULTIPOINT 1 1 2 2
+POLYGON EMPTY	LINESTRING 0 0 1 1	POLYGON EMPTY	MULTIPOINT 1 1 2 2
+MULTIPOINT EMPTY	LINESTRING 0 0 1 1	MULTIPOINT EMPTY	MULTIPOINT 1 1 2 2
+MULTILINESTRING EMPTY	LINESTRING 0 0 1 1	MULTILINESTRING EMPTY	MULTIPOINT 1 1 2 2
+MULTIPOLYGON EMPTY	LINESTRING 0 0 1 1	MULTIPOLYGON EMPTY	MULTIPOINT 1 1 2 2
+
+
+query
+SELECT a.i, string_agg(b.i::text, ' ' ORDER BY b.i) FILTER (WHERE ST_Equals(a.g, b.g)) AS equal, count(*) FILTER (WHERE ST_Disjoint(a.g, b.g)) AS disjoint,
+       count(*) FILTER (WHERE ST_Intersects(a.g, b.g) OR ST_Contains(a.g, b.g) OR ST_Within(a.g, b.g) OR ST_Covers(a.g, b.g) OR ST_CoveredBy(a.g, b.g) OR ST_Touches(a.g, b.g) OR ST_Crosses(a.g, b.g) OR ST_Overlaps(a.g, b.g)) AS other
+FROM sefs_empty a CROSS JOIN sefs_empty b GROUP BY a.i ORDER BY a.i;
+----
+i	equal	disjoint	other
+1	1 2 3 4 5 6	6	0
+2	1 2 3 4 5 6	6	0
+3	1 2 3 4 5 6	6	0
+4	1 2 3 4 5 6	6	0
+5	1 2 3 4 5 6	6	0
+6	1 2 3 4 5 6	6	0
+
+
+query
+SELECT p.i, count(*) FILTER (WHERE ST_Intersects(g, s) OR ST_Intersects(s, g)) AS intersects, count(*) FILTER (WHERE ST_Disjoint(g, s) AND ST_Disjoint(s, g)) AS disjoint,
+       count(*) FILTER (WHERE ST_Equals(g, s) OR ST_Covers(s, g) OR ST_Contains(s, g) OR ST_Within(g, s) OR ST_CoveredBy(g, s)) AS other
+FROM sefs_empty CROSS JOIN (VALUES (1, 'POINT(1 1)'::geometry), (2, 'POLYGON((0 0,2 0,2 2,0 2,0 0))'), (3, 'MULTIPOLYGON(((0 0,2 0,2 2,0 2,0 0)))'), (4, 'MULTILINESTRING((0 0,1 1),(2 2,3 3))'), (5, 'LINESTRING(0 0,1 1)')) p(i, s)
+GROUP BY p.i ORDER BY p.i;
+----
+i	intersects	disjoint	other
+1	0	6	0
+2	0	6	0
+3	0	6	0
+4	0	6	0
+5	0	6	0
+
+
+query
+SELECT count(*) FILTER (WHERE ST_Intersects(g, 'LINESTRING EMPTY'::geometry)) AS intersects, count(*) FILTER (WHERE ST_Disjoint(g, 'LINESTRING EMPTY'::geometry)) AS disjoint,
+       count(*) FILTER (WHERE ST_Equals(g, 'LINESTRING EMPTY'::geometry)) AS equal, (SELECT count(*) FROM sefs_empty WHERE ST_Intersects(g, 'LINESTRING EMPTY'::geometry)) AS intersects_in_where,
+       (SELECT count(*) FROM sefs_empty WHERE ST_Equals(g, 'LINESTRING EMPTY'::geometry)) AS equal_in_where
+FROM sefs_empty;
+----
+intersects	disjoint	equal	intersects_in_where	equal_in_where
+0	6	6	0	6
+
+
+query
+SELECT shape, sefs_text(ST_Envelope(shape::geometry)) AS envelope, sefs_text(ST_ConvexHull(shape::geometry)) AS hull, ST_IsValid(ST_ConvexHull(shape::geometry)) AS valid
+FROM (VALUES (1, 'POINT(1 2)'), (2, 'MULTIPOINT(1 1,1 1)'), (3, 'MULTIPOINT(0 0,2 2,1 1)'), (4, 'LINESTRING(0 0,1 1,2 2)'), (5, 'LINESTRING(1 1,1 1)'), (6, 'LINESTRING(0 3,5 3)'), (7, 'MULTILINESTRING((0 0,1 1),(2 2,3 3))')) t(i, shape) ORDER BY i;
+----
+shape	envelope	hull	valid
+POINT(1 2)	POINT 1 2	POINT 1 2	t
+MULTIPOINT(1 1,1 1)	POINT 1 1	POINT 1 1	t
+MULTIPOINT(0 0,2 2,1 1)	POLYGON 0 0 0 2 2 2 2 0 0 0	LINESTRING 0 0 2 2	t
+LINESTRING(0 0,1 1,2 2)	POLYGON 0 0 0 2 2 2 2 0 0 0	LINESTRING 0 0 2 2	t
+LINESTRING(1 1,1 1)	POINT 1 1	POINT 1 1	t
+LINESTRING(0 3,5 3)	LINESTRING 0 3 5 3	LINESTRING 0 3 5 3	t
+MULTILINESTRING((0 0,1 1),(2 2,3 3))	POLYGON 0 0 0 3 3 3 3 0 0 0	LINESTRING 0 0 3 3	t
+
+
+query
+SELECT shape, sefs_text(ST_RemoveRepeatedPoints(shape::geometry)) AS repeated, ST_IsSimple(shape::geometry) AS simple
+FROM (VALUES (1, 'LINESTRING(1 1,1 1)'), (2, 'LINESTRING(1 1,1 1,1 1)'), (3, 'LINESTRING(0 0,1 1,1 1,2 0)'), (4, 'MULTILINESTRING((1 1,1 1),(0 0,0 0,3 0))'), (5, 'LINESTRING(0 0,2 2,0 2,2 0)'), (6, 'POINT(1 1)')) t(i, shape) ORDER BY i;
+----
+shape	repeated	simple
+LINESTRING(1 1,1 1)	LINESTRING 1 1 1 1	t
+LINESTRING(1 1,1 1,1 1)	LINESTRING 1 1 1 1	t
+LINESTRING(0 0,1 1,1 1,2 0)	LINESTRING 0 0 1 1 2 0	t
+MULTILINESTRING((1 1,1 1),(0 0,0 0,3 0))	MULTILINESTRING 1 1 1 1 0 0 3 0	t
+LINESTRING(0 0,2 2,0 2,2 0)	LINESTRING 0 0 2 2 0 2 2 0	f
+POINT(1 1)	POINT 1 1	t
+
+
+query
+SELECT sefs_text(ST_Simplify('LINESTRING(1 1,1 1)'::geometry, 0.1)) AS flat, sefs_text(ST_Simplify('LINESTRING(0 0,1 1,1 1,2 0)'::geometry, 0.1)) AS bent, ST_IsSimple('POLYGON((0 0,1 0,1 0,1 1,0 1,0 0))'::geometry) AS polygon;
+----
+flat	bent	polygon
+LINESTRING 1 1 1 1	LINESTRING 0 0 1 1 2 0	t
+
+
+query
+SELECT shape, sefs_text(ST_Boundary(shape::geometry)) AS boundary
+FROM (VALUES (1, 'MULTILINESTRING((0 0,1 1),(1 1,2 2))'), (2, 'MULTILINESTRING((3 0,1 1),(1 1,2 2),(1 1,0 0))'), (3, 'MULTILINESTRING((5 5,6 6),(0 0,1 1))'), (4, 'MULTILINESTRING((0 0,1 0,1 1,0 0),(0 0,5 5))'),
+             (5, 'LINESTRING(0 0,1 0,1 1,0 0)'), (6, 'POINT(1 1)'), (7, 'POINT EMPTY'), (8, 'LINESTRING EMPTY'), (9, 'POLYGON EMPTY'), (10, 'LINESTRING(1 1,0 0)')) t(i, shape) ORDER BY i;
+----
+shape	boundary
+MULTILINESTRING((0 0,1 1),(1 1,2 2))	MULTIPOINT 0 0 2 2
+MULTILINESTRING((3 0,1 1),(1 1,2 2),(1 1,0 0))	MULTIPOINT 3 0 2 2 1 1 0 0
+MULTILINESTRING((5 5,6 6),(0 0,1 1))	MULTIPOINT 5 5 6 6 0 0 1 1
+MULTILINESTRING((0 0,1 0,1 1,0 0),(0 0,5 5))	MULTIPOINT 0 0 5 5
+LINESTRING(0 0,1 0,1 1,0 0)	MULTIPOINT EMPTY
+POINT(1 1)	POINT EMPTY
+POINT EMPTY	POINT EMPTY
+LINESTRING EMPTY	MULTIPOINT EMPTY
+POLYGON EMPTY	MULTILINESTRING EMPTY
+LINESTRING(1 1,0 0)	MULTIPOINT 1 1 0 0
+
+
+query
+SELECT sefs_text(ST_Intersection('POLYGON((0 0,1 0,1 1,0 0))'::geometry, 'POLYGON((5 5,6 5,6 6,5 5))'::geometry)) AS polygons, sefs_text(ST_Difference('LINESTRING(0 0,1 1)'::geometry, 'LINESTRING(0 0,1 1)'::geometry)) AS lines,
+       sefs_text(ST_Intersection('POINT(1 1)'::geometry, 'POINT(2 2)'::geometry)) AS points, sefs_text(ST_Buffer('POLYGON((0 0,1 0,1 1,0 0))'::geometry, -5)) AS buffer;
+----
+polygons	lines	points	buffer
+POLYGON EMPTY	LINESTRING EMPTY	POINT EMPTY	POLYGON EMPTY
+
+
+query
+SELECT ST_IsEmpty(ST_Envelope(g)) AS envelope, ST_Area(ST_ConvexHull(g)) AS hull, ST_IsValid(g) AS valid, ST_IsSimple(g) AS simple, ST_Intersects(g, 'POINT(1 1)'::geometry) AS intersects, ST_Disjoint(g, 'POINT(1 1)'::geometry) AS disjoint
+FROM (VALUES (1, 'GEOMETRYCOLLECTION EMPTY'::geometry), (2, 'GEOMETRYCOLLECTION(POINT EMPTY,LINESTRING EMPTY)'::geometry), (3, 'GEOMETRYCOLLECTION(POINT EMPTY,POINT(1 1),LINESTRING(3 1,3 2))'::geometry)) t(i, g) ORDER BY i;
+----
+envelope	hull	valid	simple	intersects	disjoint
+t	0	t	t	f	t
+t	0	t	t	f	t
+f	1	t	t	t	f
+
+
+statement ok
+DROP TABLE sefs_empty;
+
+
+statement ok
+DROP FUNCTION sefs_text;

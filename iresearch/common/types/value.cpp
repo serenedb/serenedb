@@ -1832,9 +1832,7 @@ std::string Value::NestedToSQLString(
     }
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY: {
-      auto& children = type.id() == LogicalTypeId::LIST
-                         ? ListValue::GetChildren(value)
-                         : ArrayValue::GetChildren(value);
+      auto& children = ListOrArrayChildren(value);
       return absl::StrCat(
         "[",
         absl::StrJoin(children, ", ",
@@ -1991,6 +1989,12 @@ const std::vector<Value>& ArrayValue::GetChildren(const Value& value) {
   D_ASSERT(value.type().InternalType() == PhysicalType::ARRAY);
   D_ASSERT(value.value_info_);
   return value.value_info_->Get<NestedValueInfo>().GetValues();
+}
+
+const std::vector<Value>& ListOrArrayChildren(const Value& value) {
+  return value.type().id() == LogicalTypeId::ARRAY
+           ? ArrayValue::GetChildren(value)
+           : ListValue::GetChildren(value);
 }
 
 const Value& UnionValue::GetValue(const Value& value) {

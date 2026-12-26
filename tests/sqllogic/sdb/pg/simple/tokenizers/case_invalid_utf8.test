@@ -1,0 +1,71 @@
+# Changing the case of a BYTEA token leaves bytes that are not valid UTF-8, and the bytes after them, as they are.
+
+query
+SELECT list_transform(split_by_non_alpha('\x61c362'::BYTEA, break := 'whitespace', "case" := 'lower'), lambda x: hex(x)) AS two,
+  list_transform(split_by_non_alpha('\x61c342'::BYTEA, break := 'whitespace', "case" := 'lower'), lambda x: hex(x)) AS upper_after,
+  list_transform(split_by_non_alpha('\xe4b842'::BYTEA, break := 'whitespace', "case" := 'lower'), lambda x: hex(x)) AS three,
+  list_transform(split_by_non_alpha('\xc3c3a9'::BYTEA, break := 'whitespace', "case" := 'upper'), lambda x: hex(x)) AS before_valid;
+----
+two	upper_after	three	before_valid
+{61C362}	{61C362}	{E4B862}	{C3C389}
+
+
+query
+SELECT list_transform(normalize_tokens('\x61c362'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS stray,
+  list_transform(normalize_tokens('\xc1a1'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS overlong,
+  list_transform(normalize_tokens('\x61f09f98'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS cut_short,
+  list_transform(normalize_tokens('\x6180ff62'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS never_valid;
+----
+stray	overlong	cut_short	never_valid
+{41C342}	{C1A1}	{41F09F98}	{4180FF42}
+
+
+query
+SELECT list_transform(normalize_tokens('\x61e0818162'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS overlong_three,
+  list_transform(normalize_tokens('\x61eda08062'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS surrogate,
+  list_transform(normalize_tokens('\xe183906162e1'::BYTEA, "case" := 'upper'), lambda x: hex(x)) AS before_cut_short;
+----
+overlong_three	surrogate	before_cut_short
+{41E0818142}	{41EDA08042}	{E1B2904142E1}
+
+
+query
+SELECT normalize_tokens('straße ÀÉ ǅ ჟ 😀 я', "case" := 'upper') AS upper, normalize_tokens('ÀÉ Ⱥ Ჟ 😀 Я', "case" := 'lower') AS lower;
+----
+upper	lower
+{"STRAßE ÀÉ Ǆ Ჟ 😀 Я"}	{"àé ⱥ ჟ 😀 я"}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY case_invalid_utf8 AS split_by_non_alpha(break := 'whitespace', "case" := 'lower');
+
+
+statement ok
+CREATE TABLE case_invalid_utf8_t (id INT PRIMARY KEY, b BYTEA);
+
+
+statement ok
+CREATE INDEX case_invalid_utf8_i ON case_invalid_utf8_t USING inverted (id, b case_invalid_utf8);
+
+
+statement count 2
+INSERT INTO case_invalid_utf8_t VALUES (1, '\x61c362'), (2, '\x61c3a2');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) case_invalid_utf8_t;
+
+
+query
+SELECT id FROM case_invalid_utf8_t WHERE b @@ '\x61c3a2'::BYTEA ORDER BY id;
+----
+id
+2
+
+
+statement ok
+DROP TABLE case_invalid_utf8_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY case_invalid_utf8;

@@ -2,8 +2,18 @@ show-column-names false
 
 # description: Issue 709
 
+onlyif duckdb
 statement ok
 CREATE TABLE t0(c0 DATETIME DEFAULT(0.45428781614730807), c1 DATE, PRIMARY KEY(c1));
+
+# As in PostgreSQL a default needs a cast to the type of its column.
+skipif duckdb
+statement error column "c0" is of type timestamp without time zone but default expression is of type
+CREATE TABLE t0(c0 DATETIME DEFAULT(0.45428781614730807), c1 DATE, PRIMARY KEY(c1));
+
+skipif duckdb
+statement ok
+CREATE TABLE t0(c0 DATETIME, c1 DATE, PRIMARY KEY(c1));
 
 statement ok
 CREATE TABLE t1(c0 DOUBLE NOT NULL, c1 BOOLEAN);

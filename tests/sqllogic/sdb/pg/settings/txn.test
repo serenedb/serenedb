@@ -235,7 +235,7 @@ query
 SELECT current_setting('threads') = '7' AS is_old;
 ----
 is_old
-f
+t
 
 
 # The statements of DuckDB that change a setting follow the transaction too.

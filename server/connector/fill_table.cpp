@@ -139,7 +139,7 @@ class FillTable final : public TableWrite {
     context.Transaction().ClaimLayout(*old, {});
     auto& change = state.replacing.emplace(context, _scope.get());
     const auto& made = *Create(change, _created);
-    const auto after = change.After();
+    const auto& after = change.After();
     state.table.emplace(std::static_pointer_cast<search::Store>(made.running),
                         made.As<catalog::TableDefinition>(),
                         search::MakeLayout(after.VersionOf(oid), made));

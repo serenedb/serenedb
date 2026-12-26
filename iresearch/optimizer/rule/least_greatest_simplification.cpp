@@ -11,28 +11,14 @@
 
 #include "iresearch/optimizer/rule/least_greatest_simplification.hpp"
 
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-LeastGreatestSimplificationRule::LeastGreatestSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto function = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kFunctions[]{"least", "greatest"};
-  function->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
-  function->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  function->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  function->policy = SetMatcher::Policy::ORDERED;
-  root = std::move(function);
-}
-
 std::unique_ptr<Expression> LeastGreatestSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = root.GetChildrenMutable();
   D_ASSERT(children.size() == 2);

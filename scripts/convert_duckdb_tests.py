@@ -488,7 +488,7 @@ AREAS = [
      "serened's COPY reads NULL in the csv format as PostgreSQL does, where a quoted value is never NULL"),
     ("copy/*", "pg duck", "COPY with PostgreSQL's options on PostgreSQL; read_csv and DuckDB's own options on DuckDB"),
     ("json/issues/issue16968.test", "sdb",
-     "serened's `json()` returns NULL for a BLOB or BIT argument (serenedb/serenedb#3689)"),
+     "serened writes the bytes of a BYTEA in JSON as PostgreSQL does, with one `\\x` before all hex digits"),
     ("json/issues/issue17135.test", "sdb",
      "serened types a JSON integer in the BIGINT range as BIGINT, as DuckDB's own test expects"),
     ("json/scalar/test_json_create_columns.test", "sdb",
@@ -852,14 +852,9 @@ AREAS = [
     ("types/enum/test_3641.test", "sdb",
      "serened converts a text compared with an enum to the enum type, so a text that isn't one of its values compares "
      "as NULL"),
-    ("types/enum/test_6356.test", "sdb",
-     "serened gives COALESCE of a text and an enum the enum's type (serenedb/serenedb#3761), and its IN "
-     "fails on a text that isn't one of the enum's values (serenedb/serenedb#3746)"),
     ("types/enum/test_alter_enum.test", "sdb",
      "serened's typeof names an enum by its type, and a column keeps its enum type from being dropped, as in PostgreSQL"),
     ("types/enum/test_enum_case.test", "sdb", "serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL"),
-    ("types/enum/test_enum_comparisons.test", "sdb",
-     "serened compares and combines two enum types through the first one's type (serenedb/serenedb#3761)"),
     ("types/enum/test_enum_table.test", "sdb",
      "serened compares an enum with a text in the enum's order, as PostgreSQL does"),
     ("types/enum/test_enum_temp_tbl.test", "sdb", "serened refuses to drop a type that a column uses, as PostgreSQL does"),

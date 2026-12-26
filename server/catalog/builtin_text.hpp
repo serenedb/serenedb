@@ -49,6 +49,9 @@ class ViewQuery final {
   const duckdb::QueryNode& operator*() const { return *Get(); }
   const duckdb::QueryNode* operator->() const { return Get().get(); }
   explicit operator bool() const noexcept { return _stored || !_text.empty(); }
+  bool IsSame(const ViewQuery& other) const noexcept {
+    return _stored == other._stored && _text == other._text;
+  }
 
  private:
   Tree _stored;

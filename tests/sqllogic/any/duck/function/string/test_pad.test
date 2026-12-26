@@ -73,15 +73,8 @@ select LPAD()
 statement error
 select LPAD(1)
 
-onlyif duckdb
 statement error
 select LPAD(1, 2)
-
-skipif duckdb
-query
-select '|' || LPAD(1, 2) || '|'
-----
-| 1|
 
 onlyif duckdb
 statement error
@@ -102,15 +95,8 @@ select RPAD()
 statement error
 select RPAD(1)
 
-onlyif duckdb
 statement error
 select RPAD(1, 2)
-
-skipif duckdb
-query
-select '|' || RPAD(1, 2) || '|'
-----
-|1 |
 
 onlyif duckdb
 statement error

@@ -37,5 +37,3 @@ SET disabled_compression_methods='COMPRESSION_COUNT'
 ----
 db error: ERROR: invalid value for parameter "disabled_compression_methods": "COMPRESSION_COUNT"
 HINT: Available values: <slt:ignore>
-
-

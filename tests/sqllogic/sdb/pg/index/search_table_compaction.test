@@ -236,7 +236,8 @@ HINT: The parameter has the type UINTEGER.
 statement error
 CREATE TABLE sc_word WITH (block_size = large) AS SELECT 1 AS id
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'large' to UINT32
+db error: ERROR: invalid value for parameter "block_size": "large"
+HINT: The parameter has the type UINTEGER.
 
 
 statement error

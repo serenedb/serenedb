@@ -1,0 +1,418 @@
+# A function in FROM that returns one plain value: its alias stands for that value, also when the column has a name of its
+# own. A function that returns values of a composite type gives a column for each field.
+
+query
+SELECT e->>'a' AS a, value->>'a' AS v FROM json_array_elements('[{"a": 1}, {"a": 2}]') AS e ORDER BY a;
+----
+a	v
+1	1
+2	2
+
+
+query
+SELECT e, upper(e) AS u FROM json_array_elements_text('["x", "y"]') AS e ORDER BY e;
+----
+e	u
+x	X
+y	Y
+
+
+query
+SELECT count(e) AS n, count(*) AS all_rows FROM json_array_elements_text('["x", null]') AS e;
+----
+n	all_rows
+1	2
+
+
+query
+SELECT g, x, pg_typeof(g) AS t FROM generate_series(1, 2) AS g(x) ORDER BY g;
+----
+g	x	t
+1	1	integer
+2	2	integer
+
+
+query
+SELECT sum(g) AS s, max(g + 1) AS m FROM generate_series(1, 5) AS g(x);
+----
+s	m
+15	6
+
+
+query
+SELECT u, k FROM unnest(ARRAY[5, 6]) AS u(x), json_object_keys('{"a": 1}') AS k(y) ORDER BY u;
+----
+u	k
+5	a
+6	a
+
+
+query
+SELECT i, g FROM generate_series(1, 2) AS i, generate_series(1, i) AS g(x) ORDER BY i, g;
+----
+i	g
+1	1
+2	1
+2	2
+
+
+query
+SELECT i, (SELECT max(g) FROM generate_series(1, i) AS g(x)) AS m, (SELECT g + 1 FROM (SELECT 1) o) AS o FROM generate_series(1, 2) AS i, generate_series(5, 5) AS g(x) ORDER BY i;
+----
+i	m	o
+1	1	6
+2	2	6
+
+
+query
+SELECT s, r FROM string_to_table('a,b', ',') AS s(x), regexp_split_to_table('c d', ' ') AS r ORDER BY s, r;
+----
+s	r
+a	c
+a	d
+b	c
+b	d
+
+
+query
+SELECT u, l.x FROM upper('a') AS u(x), lower('B') AS l(x);
+----
+u	x
+A	b
+
+
+# a text takes the type that the function wants, also beside a column
+
+statement ok
+CREATE TABLE frf_days (d TIMESTAMP);
+
+
+statement ok
+INSERT INTO frf_days VALUES ('2024-01-02');
+
+
+query
+SELECT g FROM frf_days, generate_series(d, '2024-01-04', '1 day') AS g ORDER BY g;
+----
+g
+2024-01-02 00:00:00
+2024-01-03 00:00:00
+2024-01-04 00:00:00
+
+
+query
+SELECT generate_series(d, d + INTERVAL '12 hours', '6 hours') AS g FROM frf_days ORDER BY g;
+----
+g
+2024-01-02 00:00:00
+2024-01-02 06:00:00
+2024-01-02 12:00:00
+
+
+# with several columns the alias stands for the row
+
+query
+SELECT e, e.key, (e).value FROM json_each_text('{"a": 1}') AS e;
+----
+e	key	value
+(a,1)	a	1
+
+
+query
+SELECT u FROM unnest(ARRAY[1, 2], ARRAY['a', 'b']) AS u ORDER BY u;
+----
+u
+(1,a)
+(2,b)
+
+
+# a column that is really called so comes first
+
+query
+SELECT e FROM json_array_elements('[1]') AS e, (SELECT 5 AS e) AS other;
+----
+e
+5
+
+
+# more names than columns
+
+statement error table "u" has 1 columns available but 2 columns specified
+SELECT * FROM unnest(ARRAY[1, 2]) AS u(a, b);
+
+
+statement error table "g" has 1 columns available but 2 columns specified
+SELECT 1 FROM generate_series(1, 2) AS g(a, b);
+
+
+statement error table "e" has 2 columns available but 3 columns specified
+SELECT * FROM json_each_text('{"a": 1}') AS e(a, b, c);
+
+
+statement error table "g" has 2 columns available but 3 columns specified
+SELECT * FROM generate_series(1, 2) WITH ORDINALITY AS g(a, b, c);
+
+
+statement error table "u" has 1 columns available but 2 columns specified
+SELECT * FROM upper('a') AS u(a, b);
+
+
+query
+SELECT * FROM generate_series(4, 5) WITH ORDINALITY AS g(a, b) ORDER BY a;
+----
+a	b
+4	1
+5	2
+
+
+query
+SELECT * FROM json_each_text('{"a": 1}') AS e(k);
+----
+k	value
+a	1
+
+
+statement ok
+CREATE TABLE frf_t (a INT, b TEXT);
+
+
+statement error table "t" has 2 columns available but 3 columns specified
+SELECT * FROM frf_t AS t(x, y, z);
+
+
+statement ok
+INSERT INTO frf_t VALUES (1, 'one'), (2, 'two');
+
+
+# values of a composite type
+
+statement ok
+CREATE TYPE frf_pair AS (x INT, y TEXT);
+
+
+statement ok
+CREATE TYPE frf_single AS (x INT);
+
+
+query
+SELECT * FROM unnest(ARRAY[ROW(1, 'a')::frf_pair, NULL, ROW(2, 'b')::frf_pair]) AS u ORDER BY x;
+----
+x	y
+1	a
+2	b
+NULL	NULL
+
+
+query
+SELECT * FROM unnest(ARRAY[ROW(1, 'a')::frf_pair]) AS u(p);
+----
+p	y
+1	a
+
+
+query
+SELECT p, q, n FROM unnest(ARRAY[ROW(1, 'a')::frf_pair, ROW(2, 'b')::frf_pair]) WITH ORDINALITY AS u(p, q, n) WHERE q = 'b';
+----
+p	q	n
+2	b	2
+
+
+statement error table "u" has 2 columns available but 3 columns specified
+SELECT * FROM unnest(ARRAY[ROW(1, 'a')::frf_pair]) AS u(p, q, r);
+
+
+query
+SELECT u, u.x, (u).y FROM unnest(ARRAY[ROW(1, 'a')::frf_pair, ROW(2, 'b')::frf_pair]) AS u ORDER BY x;
+----
+u	x	y
+(1,a)	1	a
+(2,b)	2	b
+
+
+query
+SELECT u, x FROM unnest(ARRAY[ROW(7)::frf_single]) AS u;
+----
+u	x
+(7)	7
+
+
+query
+SELECT u.x, u.y, z.v FROM unnest(ARRAY[ROW(1, 'a')::frf_pair]) AS u JOIN unnest(ARRAY[1, 1], ARRAY[8, 9]) AS z(x, v) ON u.x = z.x ORDER BY v;
+----
+x	y	v
+1	a	8
+1	a	9
+
+
+statement ok
+CREATE TABLE frf_holds (id INT, ps frf_pair[]);
+
+
+statement ok
+INSERT INTO frf_holds VALUES (1, ARRAY[ROW(1, 'a')::frf_pair, ROW(2, 'b')::frf_pair]), (2, NULL), (3, ARRAY[ROW(3, 'c')::frf_pair]);
+
+
+query
+SELECT id, u.* FROM frf_holds, unnest(ps) AS u ORDER BY id, x;
+----
+id	x	y
+1	1	a
+1	2	b
+3	3	c
+
+
+query
+SELECT id, x, y FROM frf_holds LEFT JOIN LATERAL unnest(ps) ON true ORDER BY id, x;
+----
+id	x	y
+1	1	a
+1	2	b
+2	NULL	NULL
+3	3	c
+
+
+query
+SELECT id, (SELECT string_agg(y, ',' ORDER BY y) FROM unnest(ps)) AS ys FROM frf_holds ORDER BY id;
+----
+id	ys
+1	a,b
+2	NULL
+3	c
+
+
+query
+SELECT * FROM unnest(ARRAY(SELECT frf_t::frf_t FROM frf_t)) AS u ORDER BY a;
+----
+a	b
+1	one
+2	two
+
+
+# A whole row is a record in SereneDB, a value of the table's row type in PostgreSQL.
+
+skipif postgres
+query
+SELECT pg_typeof(frf_t) AS row, pg_typeof(frf_t::frf_t) AS cast FROM frf_t LIMIT 1;
+----
+row	cast
+record	frf_t
+
+
+onlyif postgres
+query
+SELECT pg_typeof(frf_t) AS row, pg_typeof(frf_t::frf_t) AS cast FROM frf_t LIMIT 1;
+----
+row	cast
+frf_t	frf_t
+
+
+query
+SELECT * FROM unnest(ARRAY[]::frf_pair[]) AS u;
+----
+x	y
+
+
+query
+SELECT unnest(ps) AS p FROM frf_holds WHERE id = 1 ORDER BY p;
+----
+p
+(1,a)
+(2,b)
+
+
+statement ok
+CREATE FUNCTION frf_pairs() RETURNS SETOF frf_pair LANGUAGE sql AS 'SELECT ROW(a, b)::frf_pair FROM frf_t';
+
+
+statement ok
+CREATE FUNCTION frf_one(i INT) RETURNS frf_pair LANGUAGE sql AS 'SELECT ROW(i, ''v'')::frf_pair';
+
+
+query
+SELECT * FROM frf_pairs() ORDER BY x;
+----
+x	y
+1	one
+2	two
+
+
+query
+SELECT p, p.y, q.a FROM frf_pairs() AS p, frf_one(5) AS q(a, b) ORDER BY p.x;
+----
+p	y	a
+(1,one)	one	5
+(2,two)	two	5
+
+
+query
+SELECT frf_pairs() AS p, (frf_one(6)).x ORDER BY p;
+----
+p	x
+(1,one)	6
+(2,two)	6
+
+
+query
+SELECT * FROM frf_pairs() WITH ORDINALITY AS p(a, b, n) WHERE a = 1;
+----
+a	b	n
+1	one	1
+
+
+# functions with a single result column
+
+statement ok
+CREATE FUNCTION frf_ints() RETURNS SETOF INT LANGUAGE sql AS 'SELECT 1 UNION ALL SELECT 2';
+
+
+statement ok
+CREATE FUNCTION frf_named() RETURNS TABLE (a INT) LANGUAGE sql AS 'SELECT 1 UNION ALL SELECT 2';
+
+
+query
+SELECT f, g, x FROM frf_ints() AS f, frf_named() AS g(x) WHERE f = g ORDER BY f;
+----
+f	g	x
+1	1	1
+2	2	2
+
+
+query
+SELECT * FROM frf_ints() AS f JOIN frf_named() AS g ON f = g ORDER BY f;
+----
+f	a
+1	1
+2	2
+
+
+# a view keeps its columns
+
+statement ok
+CREATE VIEW frf_v AS SELECT u, x, e FROM unnest(ARRAY[ROW(1, 'a')::frf_pair]) AS u, json_array_elements('[5]') AS e;
+
+
+query
+SELECT (u).y, x, e FROM frf_v;
+----
+y	x	e
+a	1	5
+
+
+statement ok
+DROP VIEW frf_v;
+
+
+statement ok
+DROP FUNCTION frf_pairs();
+
+
+statement ok
+DROP FUNCTION frf_one(INT);
+
+
+statement ok
+DROP FUNCTION frf_ints();
+
+
+statement ok
+DROP FUNCTION frf_named();

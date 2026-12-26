@@ -325,7 +325,7 @@ connection c_base user=evdn_vedernikoff password=evdn_vedernikoff_pw
 statement error
 SELECT mop FROM evdn_iceberg;
 ----
-db error: ERROR: Table with name evdn_iceberg does not exist!<slt:ignore>
+db error: ERROR: relation "evdn_iceberg" does not exist<slt:ignore>
 
 
 # Control: reading an INTERMEDIATE view the reader was never granted
@@ -344,7 +344,7 @@ connection c_mid user=evdn_vedernikoff password=evdn_vedernikoff_pw
 statement error
 SELECT mop FROM evdn_ddd_1 ORDER BY mop;
 ----
-db error: ERROR: Table with name evdn_ddd_1 does not exist!<slt:ignore>
+db error: ERROR: relation "evdn_ddd_1" does not exist<slt:ignore>
 
 
 # ---- teardown ----

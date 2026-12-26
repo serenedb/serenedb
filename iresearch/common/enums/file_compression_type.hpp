@@ -32,8 +32,7 @@ public:
 	DUCKDB_API static const FileCompressionType ZSTD;
 
 public:
-	DUCKDB_API bool operator==(const FileCompressionType &other) const;
-	DUCKDB_API bool operator!=(const FileCompressionType &other) const;
+	bool operator==(const FileCompressionType &other) const = default;
 	//! Whether this refers to an actual compression scheme (i.e. not uncompressed and not auto-detection)
 	DUCKDB_API bool IsCompressed() const;
 	DUCKDB_API bool IsUncompressed() const;

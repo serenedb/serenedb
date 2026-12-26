@@ -28,14 +28,6 @@ FileCompressionType::FileCompressionType(std::string compression_p) : compressio
 	}
 }
 
-bool FileCompressionType::operator==(const FileCompressionType &other) const {
-	return compression == other.compression;
-}
-
-bool FileCompressionType::operator!=(const FileCompressionType &other) const {
-	return compression != other.compression;
-}
-
 bool FileCompressionType::IsCompressed() const {
 	return !IsUncompressed() && !IsAutoDetect();
 }

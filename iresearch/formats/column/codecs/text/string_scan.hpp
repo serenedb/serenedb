@@ -261,8 +261,6 @@ struct EntryScan {
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
-
 Header SegmentHeader(duckdb::const_data_ptr_t base,
                      const ColumnSegment& segment, Shape shape,
                      ByteCodec codec);

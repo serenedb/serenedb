@@ -1,6 +1,6 @@
 control substitution on
 
-# description: pg_staleness_query_enabled gates automatic staleness detection, default tied to pg_use_information_schema_introspection
+# description: max_staleness limits for how long the columns of a remote table are believed, with both ways of introspection
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
@@ -11,346 +11,136 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Another application name makes it another client: what it changes is not noticed by the others.
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS external (TYPE POSTGRES, APPLICATION_NAME 'external')
+
+foreach introspect false true
+
+statement ok
+DROP TABLE IF EXISTS external.public.staleness_tbl
+
+statement ok
+CREATE TABLE external.public.staleness_tbl AS SELECT 1 AS x
+
 # ---------------------------------------------------------------------------
-# Default-on for real Postgres (unchanged behavior)
+# Without a limit the columns are read once
+# ---------------------------------------------------------------------------
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS forever (TYPE POSTGRES, USE_INFORMATION_SCHEMA_INTROSPECTION ${introspect})
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS never (TYPE POSTGRES, APPLICATION_NAME 'never', USE_INFORMATION_SCHEMA_INTROSPECTION ${introspect}, MAX_STALENESS '0 seconds')
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+x
+1
+
+query
+SELECT * FROM never.public.staleness_tbl
+----
+x
+1
+
+statement ok
+ALTER TABLE external.public.staleness_tbl ADD COLUMN y INTEGER
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+x
+1
+
+query
+SELECT * FROM never.public.staleness_tbl
+----
+x	y
+1	NULL
+
+# A column that nobody knows is asked for once more before the error, and then it is known.
+query
+SELECT y FROM forever.public.staleness_tbl
+----
+y
+NULL
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+x	y
+1	NULL
+
+statement error Referenced column "z" not found
+SELECT z FROM forever.public.staleness_tbl
+
+# ---------------------------------------------------------------------------
+# A column that is gone fails once, then the columns are read again
+# ---------------------------------------------------------------------------
+statement ok
+ALTER TABLE external.public.staleness_tbl DROP COLUMN x
+
+statement error column "x" does not exist
+SELECT * FROM forever.public.staleness_tbl
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+y
+NULL
+
+# ---------------------------------------------------------------------------
+# Clearing the cache reads them again
+# ---------------------------------------------------------------------------
+statement ok
+ALTER TABLE external.public.staleness_tbl ADD COLUMN w INTEGER
+
+statement ok
+CALL sdb_clear_server_cache('forever')
+
+query
+SELECT * FROM forever.public.staleness_tbl
+----
+y	w
+NULL	NULL
+
+endloop
+
+# ---------------------------------------------------------------------------
+# Two sessions with the same login know the same
 # ---------------------------------------------------------------------------
 connection con1
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1 (TYPE POSTGRES)
 
-statement ok
-SET GLOBAL pg_staleness_query_enabled = TRUE
-
-connection con1
-statement ok
-DROP TABLE IF EXISTS wc1.public.staleness_gating_tbl1
-
-# Check the named count before and after each remote change so both connections expose the expected catalog state.
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc1' AND table_name = 'staleness_gating_tbl1'
-----
-count
-0
-
 connection con2
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1b (TYPE POSTGRES)
 
+connection con1
+query
+SELECT * FROM wc1.public.staleness_tbl
+----
+y	w
+NULL	NULL
+
 connection con2
 statement ok
-CREATE TABLE wc1b.public.staleness_gating_tbl1 AS SELECT 1 AS x
+ALTER TABLE wc1b.public.staleness_tbl DROP COLUMN w
 
 connection con1
 query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc1' AND table_name = 'staleness_gating_tbl1'
+SELECT * FROM wc1.public.staleness_tbl
 ----
-count
-1
+y
+NULL
 
-connection con1
-statement ok
-DROP TABLE wc1.public.staleness_gating_tbl1
-
-connection con2
-statement ok
-DETACH wc1b
-
-connection con1
-statement ok
-DETACH wc1
-
-# ---------------------------------------------------------------------------
-# Default-off when compat mode is signaled
-# ---------------------------------------------------------------------------
-statement ok
-SET GLOBAL pg_staleness_query_enabled = NULL
-
-connection con1
-statement ok
-SET pg_use_information_schema_introspection=true
-
-connection con1
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc2 (TYPE POSTGRES)
-
-connection con1
-statement ok
-DROP TABLE IF EXISTS wc2.public.staleness_gating_tbl2
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc2' AND table_name = 'staleness_gating_tbl2'
-----
-count
-0
-
-connection con2
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc2b (TYPE POSTGRES)
-
-connection con2
-statement ok
-CREATE TABLE wc2b.public.staleness_gating_tbl2 AS SELECT 1 AS x
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc2' AND table_name = 'staleness_gating_tbl2'
-----
-count
-0
-
-connection con2
-statement ok
-DROP TABLE wc2b.public.staleness_gating_tbl2
-
-connection con2
-statement ok
-DETACH wc2b
-
-connection con1
-statement ok
-RESET pg_use_information_schema_introspection
-
-connection con1
-statement ok
-DETACH wc2
-
-# ---------------------------------------------------------------------------
-# Explicit override wins, on-direction
-# ---------------------------------------------------------------------------
-connection con1
-statement ok
-SET pg_use_information_schema_introspection=true
-
-connection con1
-statement ok
-SET GLOBAL pg_staleness_query_enabled=true
-
-connection con1
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc3 (TYPE POSTGRES)
-
-connection con1
-statement ok
-DROP TABLE IF EXISTS wc3.public.staleness_gating_tbl3
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc3' AND table_name = 'staleness_gating_tbl3'
-----
-count
-0
-
-connection con2
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc3b (TYPE POSTGRES)
-
-connection con2
-statement ok
-CREATE TABLE wc3b.public.staleness_gating_tbl3 AS SELECT 1 AS x
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc3' AND table_name = 'staleness_gating_tbl3'
-----
-count
-1
-
-connection con1
-statement ok
-DROP TABLE wc3.public.staleness_gating_tbl3
-
-connection con2
-statement ok
-DETACH wc3b
-
-connection con1
-statement ok
-RESET pg_use_information_schema_introspection
-
-connection con1
-statement ok
-RESET GLOBAL pg_staleness_query_enabled
-
-connection con1
-statement ok
-DETACH wc3
-
-# ---------------------------------------------------------------------------
-# Explicit override wins, off-direction
-# ---------------------------------------------------------------------------
-connection con1
-statement ok
-SET GLOBAL pg_staleness_query_enabled=false
-
-connection con1
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc4 (TYPE POSTGRES)
-
-connection con1
-statement ok
-DROP TABLE IF EXISTS wc4.public.staleness_gating_tbl4
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc4' AND table_name = 'staleness_gating_tbl4'
-----
-count
-0
-
-connection con2
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc4b (TYPE POSTGRES)
-
-connection con2
-statement ok
-CREATE TABLE wc4b.public.staleness_gating_tbl4 AS SELECT 1 AS x
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc4' AND table_name = 'staleness_gating_tbl4'
-----
-count
-0
-
-connection con2
-statement ok
-DROP TABLE wc4b.public.staleness_gating_tbl4
-
-connection con2
-statement ok
-DETACH wc4b
-
-connection con1
-statement ok
-RESET GLOBAL pg_staleness_query_enabled
-
-connection con1
-statement ok
-DETACH wc4
-
-# ---------------------------------------------------------------------------
-# Custom query used in place of the default
-# ---------------------------------------------------------------------------
-statement ok
-SET GLOBAL pg_staleness_query_enabled = TRUE
-
-# Pass the literal ${SCHEMA} placeholder through to the scanner in both custom queries.
-control substitution off
-
-connection con1
-statement ok
-SET GLOBAL pg_staleness_query='SELECT pg_class.oid, relname, pg_class.xmin FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE relkind IN (''r'',''v'',''m'',''f'',''p'') AND pg_namespace.nspname = ${SCHEMA} ORDER BY pg_class.oid'
-
-control substitution on
-
-connection con1
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc5 (TYPE POSTGRES)
-
-connection con1
-statement ok
-DROP TABLE IF EXISTS wc5.public.staleness_gating_tbl5
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc5' AND table_name = 'staleness_gating_tbl5'
-----
-count
-0
-
-connection con2
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc5b (TYPE POSTGRES)
-
-connection con2
-statement ok
-CREATE TABLE wc5b.public.staleness_gating_tbl5 AS SELECT 1 AS x
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc5' AND table_name = 'staleness_gating_tbl5'
-----
-count
-1
-
-connection con1
-statement ok
-DROP TABLE wc5.public.staleness_gating_tbl5
-
-connection con2
-statement ok
-DETACH wc5b
-
-connection con1
-statement ok
-RESET GLOBAL pg_staleness_query
-
-connection con1
-statement ok
-DETACH wc5
-
-# ---------------------------------------------------------------------------
-# Missing ${SCHEMA} placeholder is rejected before running
-# ---------------------------------------------------------------------------
-# The setting must name the missing placeholder at validation time, before any remote query runs.
-connection con1
 statement error
-SET GLOBAL pg_staleness_query='SELECT pg_class.oid, relname, pg_class.xmin FROM pg_class ORDER BY pg_class.oid'
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wrong (TYPE POSTGRES, MAX_STALENESS 'often')
 ----
-db error: ERROR: pg_staleness_query must contain a ${SCHEMA} placeholder
+db error: ERROR: invalid value for option "max_staleness": "often"
 
-
-# ---------------------------------------------------------------------------
-# Wrong column count is rejected, malformed query fails loud
-# ---------------------------------------------------------------------------
-connection con1
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc7 (TYPE POSTGRES)
-
-connection con1
-statement ok
-DROP TABLE IF EXISTS wc7.public.staleness_gating_tbl7
-
-connection con1
-statement ok
-CREATE TABLE wc7.public.staleness_gating_tbl7 AS SELECT 1 AS x
-
-control substitution off
-
-connection con1
-statement ok
-SET GLOBAL pg_staleness_query='SELECT pg_class.oid FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE pg_namespace.nspname = ${SCHEMA}'
-
-control substitution on
-
-connection con1
-query
-SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc7'
-----
-count
-0
-
-# The query is valid SQL. Only the scanner can report the missing name and revision columns at lookup.
-connection con1
-statement error
-SELECT x FROM wc7.public.staleness_gating_tbl7
-----
-db error: ERROR: pg_staleness_query must return at least 3 columns (identity, name, revision marker), got 1
-
-
-connection con1
-statement ok
-RESET GLOBAL pg_staleness_query
-
-connection con1
-statement ok
-DROP TABLE wc7.public.staleness_gating_tbl7
-
-connection con1
-statement ok
-DETACH wc7
 
 statement ok
-RESET GLOBAL pg_staleness_query_enabled
+DROP TABLE external.public.staleness_tbl

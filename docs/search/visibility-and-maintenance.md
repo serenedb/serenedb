@@ -54,7 +54,7 @@ Every merge, in the background or asked for with `VACUUM`, and every write of a 
 
 A table deletes the files of the segments it no longer uses as soon as no running query or statement reads them, whether or not compaction is enabled: those a merge, a rebuild or a write of in-memory rows replaced, and those a rolled-back transaction wrote. While a [backup](../operate/backup.md) runs, they stay until it ends.
 
-While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows and fold its updates only once a fifth of its rows are deleted or updated. A steady stream of writes therefore does not keep rewriting large segments, however quickly its merges finish. Once writes stop, a segment is rewritten on its own as soon as any of its rows is deleted, so queries soon stop paying for deleted rows, or once a tenth of its rows are deleted or updated; merges keep the same rule, so pauses between writes do not keep merging large segments with small ones. A table left without writes for longer merges its remaining segments without these limits and folds their updates: checks that find nothing to merge come less and less often, from twice `compaction_interval` up to `compaction_interval` plus 30 seconds, and the sixth such check in a row lifts the limits, about 36 seconds after the last write at the default interval. Background compaction never takes a segment larger than half of `compaction_max_segments_bytes`, or a quarter of it on a server with fewer than 12 `threads`, unless a larger share of its rows is deleted than in the whole table: such a segment is not rewritten to fold its updates or merged with newer segments. 
+While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows and fold its updates only once a fifth of its rows are deleted or updated. A steady stream of writes therefore does not keep rewriting large segments, however quickly its merges finish. Once writes stop, a segment is rewritten on its own as soon as any of its rows is deleted, so queries soon stop paying for deleted rows, or once a tenth of its rows are deleted or updated; merges keep the same rule, so pauses between writes do not keep merging large segments with small ones. A table left without writes for longer merges its remaining segments without these limits and folds their updates: checks that find nothing to merge come less and less often, from twice `compaction_interval` up to `compaction_interval` plus 30 seconds, and the sixth such check in a row lifts the limits, about 36 seconds after the last write at the default interval. Background compaction never takes a segment larger than half of `compaction_max_segments_bytes`, or a quarter of it on a server with fewer than 12 `threads`, unless a larger share of its rows is deleted than in the whole table: such a segment is not rewritten to fold its updates or merged with newer segments.
 
 A merge has to be worth the bytes it rewrites: one that would rewrite more than that same share of `compaction_max_segments_bytes`, half or a quarter, for each segment it removes is not run. Under the default 5 GB budget on a server with 12 or more `threads`, two segments of 2.4 GB therefore stay as they are, while three segments of 1.6 GB or ten segments of 350 MB merge into one.
 
@@ -85,14 +85,14 @@ A [view- or external-data-backed index](./views.md) holds a snapshot of its sour
 
 ## Schema changes on an indexed table
 
-An inverted index pins every column it reads, including columns reached only through an [indexed expression](./what-to-index.md#indexing-expressions) -- for example a struct sub-field such as `(s['id']::INTEGER)` pins the whole `s` column:
+An inverted index follows the changes of its table. It reads the columns it lists and those that an [indexed expression](./what-to-index.md#indexing-expressions) of it uses: `(s['id']::INTEGER)` reads the column `s`.
 
-- **`RENAME` column, table or index** -- allowed; the index follows the rename.
-- **`ADD COLUMN`** -- allowed; the index is unaffected.
-- **`ALTER COLUMN ... TYPE`** on a pinned column -- rejected with `Cannot change the type of column "⟨column⟩": index "⟨index⟩" depends on it`; the index stores values of the old type. Drop the index first, change the type, then recreate it.
-- **`ADD` / `DROP` / `RENAME` of a struct field** on a pinned column -- rejected the same way, even when the indexed expression targets a *different* sub-field (the whole column is pinned). Drop the index first.
-- **`DROP COLUMN`** on a pinned column -- allowed; it drops every index that covers the column.
-- **`DROP COLUMN`** on any other column -- allowed, including one that comes before a pinned column.
+- **`RENAME` column, table or index** -- the index follows the rename.
+- **`ADD COLUMN`** -- the index is unaffected.
+- **`ALTER COLUMN ... TYPE`** on a column that the index reads -- the index is rebuilt over the converted values in the same statement. The statement fails when the index cannot be made over the new type, such as a text search dictionary on a column that becomes an `INTEGER`.
+- **`ADD` / `DROP` / `RENAME` of a struct field** in a column that the index reads -- the index is rebuilt too. The statement fails when an indexed expression uses the field that is dropped or renamed: drop the index first, then create it again over the changed column.
+- **`DROP COLUMN`** on a column that the index reads -- drops the index.
+- **`DROP COLUMN`** on any other column -- the index is unaffected.
 
 See [Rewrites and concurrent changes](../reference/sql/statements/alter-table.md#rewrites-and-concurrent-changes) in the `ALTER TABLE` reference for how these statements treat concurrent writers.
 

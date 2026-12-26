@@ -18,6 +18,7 @@ CREATE TYPE unknown_target_struct AS STRUCT(n INTEGER, s VARCHAR);
 
 # Non-NULL values with exact representations, including all decimal storage widths.
 # VARIANT has separate coverage because nested VARIANT writing is not supported.
+# An Iceberg table takes the structure of the named type, not its name.
 statement ok
 CREATE TEMP TABLE unknown_type_values AS SELECT
     true AS "BOOLEAN",
@@ -38,7 +39,7 @@ CREATE TEMP TABLE unknown_type_values AS SELECT
     UUID '12345678-1234-5678-9abc-123456789abc' AS "UUID",
     'unknown becomes a string'::VARCHAR AS "VARCHAR",
     from_hex('0001FF')::BLOB AS "BLOB",
-    {'n': 42, 's': 'hello'}::unknown_target_struct AS "unknown_target_struct",
+    {'n': 42, 's': 'hello'}::STRUCT(n INTEGER, s VARCHAR) AS "unknown_target_struct",
     [42, NULL, 7]::INTEGER[] AS "INTEGER[]",
     MAP {1: 'hello', 2: NULL} AS "MAP(INTEGER,VARCHAR)",
     'POINT (1 2)'::GEOMETRY('OGC:CRS84') AS "GEOMETRY('OGC:CRS84')";

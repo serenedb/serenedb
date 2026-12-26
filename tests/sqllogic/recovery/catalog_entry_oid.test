@@ -1,16 +1,5 @@
 control substitution on
 
-# duckdb's `oid` on a serenedb catalog entry is the object's stable serenedb id,
-# so pg_class.oid and sdb_tables().table_oid are one number. Nothing writes
-# it down twice: every entry is built from the object, including the ones boot
-# builds off the catalog log, so the identity survives a restart by
-# construction. This asserts that it does -- the ids recorded before the crash
-# are the ids the entries carry after it.
-#
-# A GRANT, an OWNER TO and a CREATE OR REPLACE VIEW in between go through
-# CatalogSet::AlterEntry, which keeps the oid: an altered entry is the same
-# logical object.
-
 statement ok
 CREATE SCHEMA ceo;
 
@@ -35,16 +24,19 @@ GRANT SELECT ON ceo.t TO ceo_owner;
 statement ok
 ALTER TABLE ceo.t OWNER TO ceo_owner;
 
-# The ids as they stand now, kept in a table so the comparison after the restart
-# is against what was actually recorded rather than a literal. The snapshot
-# includes this table and its own generated sequence: a CTAS reads through its
-# own transaction, so what it created a moment ago is in the answer.
 statement ok
-CREATE TABLE ceo.before AS
-SELECT entry_type, name, entry_oid FROM sdb_catalog_sets() WHERE schema_name = 'ceo';
+CREATE VIEW ceo.objects AS
+SELECT relkind::text AS kind, relname::text AS name, oid::bigint AS number
+FROM pg_class
+WHERE relnamespace = 'ceo'::regnamespace AND relname NOT IN ('objects', 'before')
+UNION ALL
+SELECT 'n', nspname::text, oid::bigint FROM pg_namespace WHERE nspname = 'ceo';
 
-# Replacing the view's definition is an alter of the same entry, so the id
-# recorded above is the one the view must still carry after the restart.
+statement ok
+CREATE TABLE ceo.before AS SELECT * FROM ceo.objects;
+
+# Replacing the view's definition is a change of the same object, so the oid
+# recorded above is the one the view must still have after the restart.
 statement ok
 CREATE OR REPLACE VIEW ceo.v AS SELECT txt, id FROM ceo.t;
 
@@ -64,33 +56,30 @@ count
 
 connection after_crash
 query
-SELECT b.entry_type, b.name, (b.entry_oid = s.entry_oid) AS same_oid
+SELECT b.kind, b.name, (b.number = o.number) AS same_oid
 FROM ceo.before b
-JOIN sdb_catalog_sets() s
-  ON s.schema_name = 'ceo' AND s.entry_type = b.entry_type AND s.name = b.name
+JOIN ceo.objects o ON o.kind = b.kind AND o.name = b.name
 ORDER BY 1, 2;
 ----
-entry_type	name	same_oid
-Index	ceo_i	t
-Schema	ceo	t
-Sequence	sq	t
-Table	before	t
-Table	t	t
-View	v	t
+kind	name	same_oid
+S	sq	t
+i	ceo_i	t
+i	t_pkey	t
+n	ceo	t
+r	t	t
+v	v	t
 
-# pg_class renders the same number the entry carries.
+# The sdb_ listings show the same numbers.
 connection after_crash
 query
-SELECT count(*) AS mismatched
-FROM sdb_catalog_sets() s
-JOIN pg_namespace n ON n.nspname = 'ceo'
-JOIN pg_class c ON c.relname = s.name AND c.relnamespace = n.oid
-WHERE s.schema_name = 'ceo' AND s.entry_oid <> c.oid;
+SELECT (SELECT table_oid = 'ceo.t'::regclass FROM sdb_tables() WHERE schema_name = 'ceo' AND table_name = 't') AS "table",
+       (SELECT index_oid = 'ceo.ceo_i'::regclass FROM sdb_indexes() WHERE schema_name = 'ceo' AND index_name = 'ceo_i') AS index,
+       (SELECT view_oid = 'ceo.v'::regclass FROM sdb_views() WHERE schema_name = 'ceo' AND view_name = 'v') AS view,
+       (SELECT sequence_oid = 'ceo.sq'::regclass FROM sdb_sequences() WHERE schema_name = 'ceo' AND sequence_name = 'sq') AS sequence;
 ----
-mismatched
-0
+table	index	view	sequence
+t	t	t	t
 
-# The owner and the grant the alters recorded came back with the entry.
 connection after_crash
 query
 SELECT pg_get_userbyid(c.relowner) AS owner,
@@ -102,10 +91,9 @@ WHERE c.relname = 't';
 owner	acl
 ceo_owner	ceo_owner=arwdDxtm/ceo_owner
 
-# What the restart must also carry is the allocator, not just the ids it
-# already handed out: the log records how far duckdb's oid counter had been
-# spent, ahead of the counter itself, so a crash cannot leave the next boot
-# reissuing an id something on disk is already named after.
+# What the restart must also carry is the counter, not just the oids it already
+# handed out: a crash cannot leave the next start reissuing an oid something on
+# disk is already named after.
 connection after_crash
 statement ok
 CREATE TABLE ceo.after(id INTEGER PRIMARY KEY);
@@ -118,17 +106,17 @@ connection after_crash
 query
 SELECT count(*) AS reissued
 FROM ceo.before b
-JOIN sdb_catalog_sets() s ON s.entry_oid = b.entry_oid
-WHERE s.schema_name = 'ceo' AND s.name IN ('after', 'ceo_i2');
+JOIN ceo.objects o ON o.number = b.number
+WHERE o.name IN ('after', 'ceo_i2');
 ----
 reissued
 0
 
 connection after_crash
 query
-SELECT min(s.entry_oid) > max(b.entry_oid) AS above_everything_before
-FROM sdb_catalog_sets() s, ceo.before b
-WHERE s.schema_name = 'ceo' AND s.name IN ('after', 'ceo_i2');
+SELECT min(o.number) > max(b.number) AS above_everything_before
+FROM ceo.objects o, ceo.before b
+WHERE o.name IN ('after', 'ceo_i2');
 ----
 above_everything_before
 t

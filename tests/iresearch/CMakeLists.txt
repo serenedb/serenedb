@@ -1,4 +1,5 @@
-set(IRS_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/resources/tests/iresearch)
+set(IRS_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/tests/resources/iresearch)
+set(IRS_LOAD_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/resources/tests/iresearch)
 configure_file(tests_config.hpp.in tests_config.hpp)
 
 add_library(iresearch-test-object-store STATIC store/simulated_object_store.cpp)
@@ -104,14 +105,15 @@ add_library(
     duckdb/text_parse_tests.cpp
     duckdb/utf8_tests.cpp
     duckdb/adaptive_filter_tests.cpp
+    duckdb/async_write_queue_tests.cpp
     duckdb/buffer_manager_pins_tests.cpp
     duckdb/caching_file_system_wrapper_tests.cpp
     duckdb/gzip_file_system_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp
-    duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
+    duckdb/geometry_vertices_tests.cpp
     duckdb/civil_date_tests.cpp
     duckdb/encoding_tests.cpp
     duckdb/file_buffer_handle_group_tests.cpp
@@ -130,6 +132,7 @@ add_library(
     duckdb/string_type_tests.cpp
     duckdb/string_view_tests.cpp
     duckdb/table_function_tests.cpp
+    duckdb/temporary_files_tests.cpp
     duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
@@ -178,6 +181,7 @@ add_library(
     formats/term_dict_test.cpp
     formats/value_parsers_tests.cpp
     formats/variant_tests.cpp
+    iceberg/delete_data_tests.cpp
     index/assert_format.cpp
     index/compaction_policy_tests.cpp
     index/doc_generator.cpp
@@ -211,11 +215,12 @@ add_library(
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp
-    parser/external_resource_tests.cpp
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     parser/owner_role_tests.cpp
+    parser/peg_grammar_tests.cpp
     parser/query_completeness_tests.cpp
+    parser/statement_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp
@@ -282,6 +287,7 @@ add_library(
     search/verified_batch_test.cpp
     search/wildcard_filter_test.cpp
     search/wildcard_ngram_filter_test.cpp
+    storage/buffer_pool_test.cpp
     store/directory_tests.cpp
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp
@@ -297,7 +303,6 @@ add_library(
     utils/fsst_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
-    utils/jaro_winkler_test.cpp
     utils/json_leaf_test.cpp
     utils/levenshtein_utils_test.cpp
     utils/lower_bound_test.cpp
@@ -325,12 +330,14 @@ add_library(
     pg/handshake_test.cpp
     pg/scram_test.cpp
     pg/wire_test.cpp
+    utils/cgroup_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/static_init_features.cpp
+    utils/string_distance_test.cpp
     utils/string_tests.cpp
     utils/utf8_grapheme_test.cpp
     utils/utf8_utils_test.cpp

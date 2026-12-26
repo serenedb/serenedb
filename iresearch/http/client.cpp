@@ -24,6 +24,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 #include <llhttp.h>
@@ -568,7 +569,8 @@ void Connection::WriteHead(const Url& url, Method method,
   if (absolute) {
     absl::StrAppend(&head, url.scheme, "://", url.authority);
   }
-  absl::StrAppend(&head, url.target.empty() ? "/" : url.target,
+  absl::StrAppend(&head, url.target.starts_with('/') ? "" : "/",
+                  absl::StrReplaceAll(url.target, {{" ", "%20"}}),
                   " HTTP/1.1\r\n");
   bool has_host = false;
   bool has_accept = false;
@@ -717,6 +719,9 @@ size_t Connection::TakeBuffered(std::span<char> into) noexcept {
 bool Connection::Finish() {
   reusable = false;
   _left = 0;
+  if (!Execute()) {
+    return false;
+  }
   if (const auto finished = llhttp_finish(&_parser);
       (finished != HPE_OK && finished != HPE_PAUSED) || !_message_done) {
     error = "Connection closed before the end of the body";

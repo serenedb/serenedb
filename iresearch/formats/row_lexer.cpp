@@ -1679,9 +1679,9 @@ bool RowLexer::Finish(RowCursor &cursor, const char *data, idx_t base, idx_t end
 				}
 			}
 			if (event && fields) {
+				const idx_t position = dialect.duckdb ? c.field_start : end;
 				fields->events.push_back({static_cast<uint32_t>(fields->row_count - c.open_rows + fields->base),
-				                          static_cast<uint32_t>(c.phase),
-				                          static_cast<uint32_t>(c.field_start - c.anchor)});
+				                          static_cast<uint32_t>(c.phase), static_cast<uint32_t>(position - c.anchor)});
 			}
 			if (fields && !dialect.duckdb && dialect.new_line == NewLineIdentifier::CARRY_ON && c.after_plain_cr) {
 				fields->events.push_back({static_cast<uint32_t>(fields->row_count - c.open_rows + fields->base),

@@ -381,6 +381,27 @@ def _await_parked(control: psycopg.Connection, point: str) -> None:
             time.sleep(0.05)
 
 
+@pytest.mark.parametrize("chunk", [1, 7, 100, 700, 1 << 20])
+@pytest.mark.parametrize("fmt", ["csv", "csv_escape"])
+def test_copy_from_stdin_reports_an_open_quote(
+        conn: psycopg.Connection, table_name: str, fmt: str,
+        chunk: int) -> None:
+    payload = _split_payload(fmt, _split_rows(200), True) + b'200,"open\r\n201,x'
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.errors.BadCopyFileFormat,
+                               match="unterminated CSV quoted field"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"({_SPLIT_OPTIONS[fmt]})") as cp:
+                    for start in range(0, len(payload), chunk):
+                        cp.write(payload[start:start + chunk])
+            cur.execute(f'SELECT count(*) FROM public."{table_name}"')
+            assert cur.fetchone() == (0,)
+    finally:
+        _drop(conn, table_name)
+
+
 @pytest.mark.faults
 @pytest.mark.parametrize("fmt", ["csv", "text", "json"])
 def test_copy_from_stdin_keeps_rows_that_arrive_with_the_end(

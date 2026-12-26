@@ -21,6 +21,16 @@ insert into t2 values ('1'), ('2'), ('3');
 query
 select t1.a, count(*) as num_matches from t1, t2 where t1.a != t2.a group by t1.a order by t1.a;
 ----
+0	3
+1	2
+2	2
+3	2
+4	3
+5	3
+6	3
+7	3
+8	3
+9	3
 
 statement ok
 insert into t2 values ('1'), ('2');
@@ -29,6 +39,11 @@ insert into t2 values ('1'), ('2');
 query
 select * from t1, t2 where t1.a = t2.a order by t1.a;
 ----
+1	1
+1	1
+2	2
+2	2
+3	3
 
 # null enum types cast to null varcahr
 statement ok
@@ -77,6 +92,8 @@ insert into t2 values ('hello'), ('goodbye'), ('mr duck'),  ('mr duck'), ('hello
 statement error
 Select * from t1, t2 where t1.a = t2.a;
 ----
+db error: ERROR: Could not convert string 'hello' to INT64
+
 
 statement ok
 drop table t1; 
@@ -169,31 +186,37 @@ create table t2 as select * from VALUES ('294247-01-10 04:00:54.775806'::new_typ
 statement error
 select count(*) from t1, t2 where t1.date = t2.b;
 ----
+db error: ERROR: invalid date field format: "83 years 3 months 999 days 00:16:39.999999", expected format is (YYYY-MM-DD)
 
 
 statement error
 select count(*) from t1, t2 where t1.time = t2.b;
 ----
+db error: ERROR: time field value out of range: "83 years 3 months 999 days 00:16:39.999999", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])
 
 
 statement error
 select count(*) from t1, t2 where t1.timestamp = t2.b;
 ----
+db error: ERROR: invalid timestamp field format: "83 years 3 months 999 days 00:16:39.999999", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
 
 
 statement error
 select count(*) from t1, t2 where t1.timestamp_s = t2.b;
 ----
+db error: ERROR: Could not convert string '83 years 3 months 999 days 00:16:39.999999' to INT64
 
 
 statement error
 select count(*) from t1, t2 where t1.timestamp_ms = t2.b;
 ----
+db error: ERROR: Could not convert string '83 years 3 months 999 days 00:16:39.999999' to INT64
 
 
 statement error
 select count(*) from t1, t2 where t1.timestamp_ns = t2.b;
 ----
+db error: ERROR: Could not convert string '294247-01-10 04:00:54.775806' to INT64
 
 
 statement ok
@@ -214,3 +237,4 @@ create table t2 as select * from values ('11001010110'::enum_bits), ('110'::enum
 statement error
 select count(*) from t1, t2 where t1.a = t2.b;
 ----
+db error: ERROR: Invalid character encountered in string -> bit conversion: 's'

@@ -172,6 +172,8 @@ SELECT
 FROM person
 WHERE name = 'Pedro';
 ----
+mood_or_name	with_a_column	with_a_constant
+happy	text	mood
 
 # DOCS_TEST: example_011
 

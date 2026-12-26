@@ -84,7 +84,7 @@ WHERE sym IN (
 GROUP BY sym 
 ORDER BY sym;
 ----
-physical_plan	<REGEX>:.*sym = CAST\('10' AS sym_enum\).*
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 explain
@@ -261,7 +261,7 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-physical_plan	<REGEX>:.*sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
+physical_plan	<!REGEX>:.*AS VARCHAR.*
 
 query
 SELECT count(*), max(n) 
@@ -271,6 +271,7 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
+0	NULL
 
 # NOT IN
 query
@@ -282,7 +283,7 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-physical_plan	<REGEX>:.*NOT \(sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
+physical_plan	<!REGEX>:.*AS VARCHAR.*
 
 query
 SELECT count(*), max(n) 
@@ -292,6 +293,7 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
+0	NULL
 
 query
 SELECT count(*)

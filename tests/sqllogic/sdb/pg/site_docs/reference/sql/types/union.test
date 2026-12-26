@@ -273,6 +273,9 @@ FROM (
     SELECT union_value(gift := 'Mug')
 );
 ----
+value	tag	type
+15	percent_off	UNION(percent_off INTEGER, gift VARCHAR)
+Mug	gift	UNION(percent_off INTEGER, gift VARCHAR)
 
 # DOCS_TEST: to_text_and_json
 

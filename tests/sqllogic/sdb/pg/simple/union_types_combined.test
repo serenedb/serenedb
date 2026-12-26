@@ -8,6 +8,10 @@ SELECT u, union_tag(u) AS member FROM (
   UNION ALL SELECT union_value(b := 'x')::UNION(a SMALLINT, b VARCHAR)) t
 ORDER BY 1;
 ----
+u	member
+1	a
+100000	a
+x	b
 
 query
 SELECT u, union_tag(u) AS member FROM (
@@ -15,8 +19,12 @@ SELECT u, union_tag(u) AS member FROM (
   UNION ALL SELECT union_value(c := 2.5)::UNION(c DOUBLE, b VARCHAR)) t
 ORDER BY 2;
 ----
+u	member
+1	a
+2.5	c
 
 query
 SELECT coalesce(NULL::UNION(a SMALLINT, b VARCHAR), union_value(a := 70000)::UNION(a INTEGER, b VARCHAR)) AS u;
 ----
-
+u
+70000

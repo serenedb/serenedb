@@ -132,17 +132,13 @@ void WriteLogFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
   const auto& info = func_expr.BindInfo()->Cast<WriteLogBindData>();
 
-  UnifiedVectorFormat idata;
-  args.data[0].ToUnifiedFormat(idata);
-
-  auto input_data = UnifiedVectorFormat::GetData<string_t>(idata);
-
   if (!info.disable_logging) {
     auto& logger = LoggerOf(info);
     if (logger.ShouldLog(info.type, info.level)) {
-      for (idx_t i = 0; i < args.size(); i++) {
-        logger.WriteLog(info.type, info.level,
-                        input_data[idata.sel->get_index(i)].AsView());
+      for (auto message : args.data[0].Values<string_t>()) {
+        if (message.IsValid()) {
+          logger.WriteLog(info.type, info.level, message.GetValue().AsView());
+        }
       }
     }
   }

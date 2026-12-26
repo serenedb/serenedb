@@ -271,7 +271,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 `enable_logging` turns the [logger](../operate/logging.md) on, `logging_level` sets the lowest level it records, and `logging_storage` sets where it keeps the messages. `CALL enable_logging(...)` sets them in one call. With the storage `memory`, `sdb_logs` returns the messages.
 
-`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. Its `log_type` parameter gives the message a type:
+`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. A `NULL` message adds nothing. Its `log_type` parameter gives the message a type:
 
 <SqlLogicTest id="reference/settings/write_log" />
 

@@ -55,4 +55,4 @@ query
 SELECT current_setting('row_security') AS row_security, current_setting('default_transaction_read_only') AS read_only, current_setting('default_transaction_isolation') = 'banana' AS isolation;
 ----
 row_security	read_only	isolation
-on	off	false
+on	off	f

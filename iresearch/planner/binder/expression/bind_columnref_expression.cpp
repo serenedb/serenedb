@@ -34,6 +34,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -48,7 +49,7 @@ std::unique_ptr<ParsedExpression> RepeatedColumn(
     return nullptr;
   }
   auto result = written.Copy();
-  result->Cast<ColumnRefExpression>().ColumnNamesMutable().back() =
+  downCast<ColumnRefExpression>(*result).ColumnNamesMutable().back() =
     Identifier{absl::StrCat(kRepeatedColumn, name)};
   return result;
 }
@@ -136,7 +137,7 @@ BindResult ExpressionBinder::BindExpression(
                                 std::move(result.error));
   }
 
-  auto& column = qualified->Cast<ColumnRefExpression>();
+  auto& column = downCast<ColumnRefExpression>(*qualified);
   SDB_ASSERT(column.IsQualified());
   const auto& names = column.ColumnNames();
   const bool is_parameter =

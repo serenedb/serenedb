@@ -18,6 +18,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -96,7 +97,7 @@ bool StarExpression::IsStar(const ParsedExpression& a) {
   if (a.GetExpressionClass() != ExpressionClass::STAR) {
     return false;
   }
-  auto& star = a.Cast<StarExpression>();
+  auto& star = downCast<StarExpression>(a);
   return star.columns == false;
 }
 
@@ -104,7 +105,7 @@ bool StarExpression::IsColumns(const ParsedExpression& a) {
   if (a.GetExpressionClass() != ExpressionClass::STAR) {
     return false;
   }
-  auto& star = a.Cast<StarExpression>();
+  auto& star = downCast<StarExpression>(a);
   return star.columns == true;
 }
 

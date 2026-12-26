@@ -22,6 +22,7 @@
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
@@ -276,7 +277,7 @@ static void CollectResolvableColumns(
     case ExpressionClass::SUBQUERY:
       return;
     case ExpressionClass::COLUMN_REF: {
-      auto& col_ref = expr.Cast<ColumnRefExpression>();
+      auto& col_ref = downCast<ColumnRefExpression>(expr);
       if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
         return;
       }
@@ -293,7 +294,7 @@ static void CollectResolvableColumns(
       return;
     }
     case ExpressionClass::LAMBDA: {
-      auto& lambda = expr.Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(expr);
       lambda_params.push_back(lambda.ParameterNames());
       // only the body can reference anything outside the lambda
       CollectResolvableColumns(*lambda.RightMutable(), written, lambda_params,

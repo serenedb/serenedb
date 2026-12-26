@@ -24,9 +24,9 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
+#include <iresearch/formats/utf8_validation.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,10 +49,7 @@ std::string_view Decode(std::string_view raw, bool plus_is_space,
     value = ada::unicode::percent_decode(value, percent);
   }
   const size_t begin = decoded.size();
-  irs::utf8_utils::ForEachValidRun(
-    value.data(), value.size(),
-    [&](const char* run, size_t size) { decoded.append(run, size); },
-    [&] { decoded.append("\uFFFD"); });
+  duckdb::RepairUtf8(value.data(), value.size(), "\uFFFD", decoded);
   return std::string_view{decoded}.substr(begin);
 }
 

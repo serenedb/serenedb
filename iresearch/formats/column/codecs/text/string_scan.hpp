@@ -468,7 +468,7 @@ bool LengthsPayWhole(const Header& h, uint64_t rows) noexcept {
   constexpr uint64_t kMeasuredAtOnce =
     Leaf::kCodec == ByteCodec::Fsst || Leaf::kCodec == ByteCodec::FsstPlus ? 12
                                                                            : 1;
-  const auto bytes = h.raw_bytes / h.entry_count / kMeasuredAtOnce;
+  const auto bytes = h.data_size / h.entry_count / kMeasuredAtOnce;
   return rows * (bytes + kSingleRowCost) >=
          h.entry_count * (bytes + kMeasuredRowCost);
 }

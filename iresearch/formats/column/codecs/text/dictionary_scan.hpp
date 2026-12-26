@@ -1133,7 +1133,8 @@ struct Outputs {
       return rows * kGroup >= entries;
     }
     if (O == ColumnOutput::CharLength || !ReadsEncoded(asked)) {
-      return (asked.decodes || strings.Ready()) && rows >= entries &&
+      return (asked.decodes || strings.Ready()) &&
+             (kReadsText<O> ? rows >= entries : rows * 2 >= entries) &&
              (O != ColumnOutput::CharLength || RowsHoldAllBytes(rows));
     }
     if (strings.WillBeCached() || !HeadsSave()) {
@@ -1203,6 +1204,50 @@ struct Outputs {
     counted += asked.count;
   }
 
+  void Measure(uint32_t first, uint32_t end) {
+    strings.entries.template Lengths<O>(
+      end - first, EntryRun{first},
+      [measured = lengths.data() + first, marked = marks.data() + first](
+        idx_t i, uint64_t length) IRS_FORCE_INLINE {
+        measured[i] = static_cast<Value>(length);
+        marked[i] |= kMeasured;
+      });
+  }
+
+  template<typename Entry>
+  void MeasureEntries(const RowsAsked& asked, Entry entry_at) {
+    auto& entries = strings.entries;
+    const auto* marked = Marks().data();
+    lengths.resize(entries.header.entry_count);
+    entries.OpenFrames();
+    const bool singles = strings.ReadsSingles(asked);
+    uint32_t frame = kNoFrame;
+    for (idx_t i = 0; i < asked.count; ++i) {
+      const auto entry = static_cast<uint32_t>(entry_at(i));
+      if (entry == strings.kNullEntry || (marked[entry] & kMeasured) != 0) {
+        continue;
+      }
+      if (singles) {
+        Measure(entry, entry + 1);
+      } else {
+        entries.LocateFrame(entry, frame);
+        Measure(entries.frames[frame].first_entry, entries.FrameEnd(frame));
+      }
+    }
+  }
+
+  void MeasureRest() {
+    const auto& entries = strings.entries;
+    for (uint32_t f = 0; f < entries.frames.size(); ++f) {
+      const auto first = entries.frames[f].first_entry;
+      const auto end = entries.FrameEnd(f);
+      if (std::any_of(marks.data() + first, marks.data() + end,
+                      [](uint8_t mark) { return (mark & kMeasured) == 0; })) {
+        Measure(first, end);
+      }
+    }
+  }
+
   IRS_FORCE_INLINE Value Length(idx_t entry) {
     Value length = 0;
     strings.entries.template Lengths<O>(
@@ -1247,15 +1292,9 @@ struct Outputs {
       }
     } else if constexpr (!kReadsText<O>) {
       if (ReadsEncoded(asked)) {
-        lengths.resize(strings.entries.header.entry_count);
-        write(true,
-              [this, marked = Marks().data()](idx_t code) IRS_FORCE_INLINE {
-                if ((marked[code] & kMeasured) == 0) {
-                  marked[code] |= kMeasured;
-                  lengths[code] = Length(code);
-                }
-                return lengths[code];
-              });
+        MeasureEntries(asked, entry_at);
+        write(true, [values = lengths.data()](idx_t code)
+                      IRS_FORCE_INLINE { return values[code]; });
         return;
       }
     }
@@ -1310,8 +1349,18 @@ struct Outputs {
     const auto first = strings.kFirstEntry;
     auto whole = duckdb::DictionaryVector::CreateReusableDictionary(type, n);
     auto* out = duckdb::FlatVector::GetDataMutable<Value>(whole->data);
-    strings.entries.template Derive<O>(n - first, EntryRun{first},
-                                       column.Args(), whole->data, out + first);
+    bool measured = false;
+    if constexpr (!kReadsText<O>) {
+      if (!lengths.empty()) {
+        MeasureRest();
+        std::copy(lengths.data() + first, lengths.data() + n, out + first);
+        measured = true;
+      }
+    }
+    if (!measured) {
+      strings.entries.template Derive<O>(
+        n - first, EntryRun{first}, column.Args(), whole->data, out + first);
+    }
     out[strings.kNullEntry] = n > first ? out[first] : Value{};
     if (strings.nullable) {
       duckdb::FlatVector::ValidityMutable(whole->data)

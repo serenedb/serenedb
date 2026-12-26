@@ -404,6 +404,9 @@ std::unique_ptr<duckdb::FunctionData> ShuffleBind(
   if (type.id() == duckdb::LogicalTypeId::ARRAY) {
     type = duckdb::LogicalType::LIST(duckdb::ArrayType::GetChildType(type));
   }
+  if (type.id() != duckdb::LogicalTypeId::LIST) {
+    return nullptr;
+  }
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = type;
   function.SetReturnType(type);

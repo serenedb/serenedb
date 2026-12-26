@@ -1,0 +1,42 @@
+# a VARIANT that holds an array needs a cast before the functions that take an array of any type
+
+control substitution on
+
+
+foreach call array_length(v,1) array_upper(v,1) array_dims(v) array_ndims(v) array_shuffle(v) array_sample(v,1) array_resize(v,2) list_resize(v,2,0) width_bucket(2,v)
+
+
+statement error
+SELECT ${call} FROM (SELECT ARRAY[1, 2, 3]::VARIANT AS v) AS t;
+----
+<REGEX>:db error: ERROR: "?(array|list|width)_[a-z]+"? takes .*\[\], not VARIANT: add an explicit cast.*
+
+
+endloop
+
+
+query
+SELECT array_length(v::INT[], 1) AS length, array_dims(v::INT[]) AS dims, array_ndims(v::VARIANT[]) AS ndims, list_resize(v::INT[], 4, 0) AS resized, width_bucket(2, v::INT[]) AS bucket FROM (SELECT ARRAY[1, 2, 3]::VARIANT AS v) AS t;
+----
+length	dims	ndims	resized	bucket
+3	[1:3]	1	{1,2,3,0}	2
+
+
+query
+SELECT array_length(NULL::VARIANT::INT[], 1) AS length, array_length(NULL, 1) AS untyped, array_dims(NULL) AS dims, array_ndims(NULL) AS ndims, list_resize(NULL, 3) AS resized, width_bucket(3, NULL) AS bucket;
+----
+length	untyped	dims	ndims	resized	bucket
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT width_bucket(3, ARRAY[1, 2, 4]::INT[3]) AS fixed, width_bucket(5.5, ARRAY[1, 2, 4]::INT[3]) AS over, width_bucket(NULL, ARRAY[1, 2]::INT[2]) AS missing;
+----
+fixed	over	missing
+2	3	NULL
+
+
+statement error
+SELECT width_bucket(3, ARRAY[ARRAY[1, 2]]::INT[2][1]);
+----
+db error: ERROR: thresholds must be one-dimensional array

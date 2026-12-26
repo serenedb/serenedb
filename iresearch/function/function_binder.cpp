@@ -667,6 +667,13 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
         !NeedsCast(argument->GetReturnType(), type)) {
       continue;
     }
+    if (argument->GetReturnType().id() == LogicalTypeId::VARIANT &&
+        HoldsAny(type)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()), " takes ",
+                type.ToString(), ", not VARIANT: add an explicit cast"));
+    }
     argument = binder ? BoundCastExpression::AddCastToType(
                           *binder, std::move(argument), type)
                       : BoundCastExpression::AddCastToType(

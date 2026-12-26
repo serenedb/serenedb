@@ -142,8 +142,7 @@ static std::unique_ptr<FunctionData> ListResizeBind(
       bound_function.GetReturnType());
   }
 
-  // Early-out, if the first argument is a prepared statement.
-  if (arguments[0]->GetReturnType() == LogicalType::UNKNOWN) {
+  if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
     bound_function.SetReturnType(arguments[0]->GetReturnType());
     return std::make_unique<VariableReturnBindData>(
       bound_function.GetReturnType());

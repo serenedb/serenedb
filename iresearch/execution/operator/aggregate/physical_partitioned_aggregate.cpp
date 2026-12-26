@@ -95,7 +95,7 @@ class PartitionedAggregateGlobalSinkState : public GlobalSinkState {
     }
     auto& global_state =
       GetOrCreatePartition(context, lstate.current_partition);
-    global_state.combined.Add(std::move(lstate.state->state));
+    global_state.Combine(*lstate.state);
     // clear the local aggregate state
     lstate.state.reset();
   }

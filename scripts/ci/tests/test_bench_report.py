@@ -371,12 +371,13 @@ def test_the_queries_slower_than_the_threshold_are_a_collapsed_table_by_machine_
         (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
     (tmp_path / "4").mkdir()
     (tmp_path / "4" / "cost.json").write_text(json.dumps(job_cost("searchbench", "ci", "m7i.8xlarge", 0.5)))
-    clickbench = ["| query | | m.large | m.small |", "| --- | --- | ---: | ---: |",
-                  "| Q33 | hot | x75 Fast | x60 Fast |",
-                  '| [Q5](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") | cold | x2.00 Fast | |',
-                  "| Q2 | hot | x1.30 Fast | |", "| Q9 | hot | x1.20 Fast | |"]
+    hot, cold = "\N{FIRE}", "\N{SNOWFLAKE}\N{VARIATION SELECTOR-16}"
+    clickbench = ["| query | m.large | m.small |", "| --- | ---: | ---: |",
+                  f"| Q33 {hot} | x75 Fast | x60 Fast |",
+                  f'| [Q5](https://github.com/o/r/blob/abc1234/q.sql#L6 "SELECT 1;") {cold} | x2.00 Fast | |',
+                  f"| Q2 {hot} | x1.30 Fast | |", f"| Q9 {hot} | x1.20 Fast | |"]
     tpch = ["<details><summary>tpch 10: 1 query slower than x1.15 against the previous run of main</summary>", "",
-            "| query | | m.large |", "| --- | --- | ---: |", "| Q01 | time | x1.25 |", "", "</details>"]
+            "| query | m.large |", "| --- | ---: |", "| Q01 | x1.25 |", "", "</details>"]
     summary = "<details><summary>clickbench serenedb: 4 queries slower than x1.15 against the fastest other system"
     assert bench_report.main(["slower", "--dir", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines() == [summary + "</summary>", "", *clickbench, "", "</details>", "",

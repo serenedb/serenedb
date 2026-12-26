@@ -33,6 +33,9 @@ static std::string ColumnNameOfType(const TypeExpression &written) {
 		type = &type->GetChildren()[0]->Cast<TypeExpression>();
 	}
 	const auto &name = type->GetTypeName().GetIdentifierName();
+	if (name == "timestamp_s" || name == "timestamp_ms") {
+		return "timestamp";
+	}
 	const auto *builtin = type->GetQualifiedName().IsQualified()
 	                          ? nullptr
 	                          : sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Type, name);

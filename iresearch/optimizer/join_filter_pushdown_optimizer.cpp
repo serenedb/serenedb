@@ -3,6 +3,7 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -1015,6 +1016,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 
 	// set up the min/max aggregates for each of the filters
 	auto &context = optimizer.GetContext();
+	std::vector<std::unique_ptr<Expression>> min_max_aggregates;
 	for (auto &join_condition : pushdown_info->join_condition) {
 		for (const auto &aggr_name : {MinFun::Name, MaxFun::Name}) {
 			FunctionBinder function_binder(context);
@@ -1028,9 +1030,10 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 				// min/max with collation - not supported
 				return;
 			}
-			pushdown_info->min_max_aggregates.push_back(std::move(aggr_expr));
+			min_max_aggregates.push_back(std::move(aggr_expr));
 		}
 	}
+	pushdown_info->min_max_aggregates = AggregateObject::CreateShared(min_max_aggregates);
 	const idx_t child_idx = join.children[1]->type == LogicalOperatorType::LOGICAL_DELIM_GET ? 0 : 1;
 	pushdown_info->build_side_has_filter = IsFiltering(*join.children[child_idx], filtering);
 

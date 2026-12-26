@@ -15,7 +15,8 @@ PhysicalPartitionedAggregate::PhysicalPartitionedAggregate(PhysicalPlan &physica
                                                            std::vector<column_t> partitions_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::PARTITIONED_AGGREGATE, std::move(types),
                        estimated_cardinality),
-      partitions(std::move(partitions_p)), groups(std::move(groups_p)), aggregates(std::move(aggregates_p)) {
+      partitions(std::move(partitions_p)), groups(std::move(groups_p)), aggregates(std::move(aggregates_p)),
+      aggregate_objects(AggregateObject::CreateShared(aggregates)) {
 }
 
 OperatorPartitionInfo PhysicalPartitionedAggregate::RequiredPartitionInfo() const {
@@ -28,7 +29,7 @@ class PartitionedAggregateLocalSinkState : public LocalSinkState {
 public:
 	PartitionedAggregateLocalSinkState(const PhysicalPartitionedAggregate &op, const std::vector<LogicalType> &child_types,
 	                                   ExecutionContext &context)
-	    : execute_state(context.client, op.aggregates, child_types) {
+	    : execute_state(context.client, op.aggregates, *op.aggregate_objects, child_types) {
 	}
 
 	//! The current partition
@@ -60,7 +61,8 @@ public:
 			return *entry->second;
 		}
 		// no state yet for this partition - allocate a new one
-		auto new_global_state = std::make_unique<GlobalUngroupedAggregateState>(BufferAllocator::Get(context), op.aggregates);
+		auto new_global_state =
+		    std::make_unique<GlobalUngroupedAggregateState>(BufferAllocator::Get(context), op.aggregate_objects);
 		auto &result = *new_global_state;
 		aggregate_states.insert(std::make_pair(partition, std::move(new_global_state)));
 		return result;
@@ -72,7 +74,7 @@ public:
 			return;
 		}
 		auto &global_state = GetOrCreatePartition(context, lstate.current_partition);
-		global_state.Combine(*lstate.state);
+		global_state.combined.Add(std::move(lstate.state->state));
 		// clear the local aggregate state
 		lstate.state.reset();
 	}

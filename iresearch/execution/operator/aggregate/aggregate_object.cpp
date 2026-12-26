@@ -39,6 +39,16 @@ std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(const std::
 	return aggregates;
 }
 
+std::shared_ptr<const std::vector<AggregateObject>>
+AggregateObject::CreateShared(const std::vector<std::unique_ptr<Expression>> &expressions) {
+	std::vector<AggregateObject> aggregates;
+	aggregates.reserve(expressions.size());
+	for (auto &expression : expressions) {
+		aggregates.emplace_back(expression->Cast<BoundAggregateExpression>());
+	}
+	return std::make_shared<const std::vector<AggregateObject>>(std::move(aggregates));
+}
+
 AggregateFilterData::AggregateFilterData(ClientContext &context, const Expression &filter_expr,
                                          const std::vector<LogicalType> &payload_types)
     : filter_executor(context, &filter_expr), true_sel(STANDARD_VECTOR_SIZE) {

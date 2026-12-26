@@ -30,6 +30,7 @@ public:
 
 	//! The aggregates that have to be computed
 	std::vector<std::unique_ptr<Expression>> aggregates;
+	std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects;
 	std::unique_ptr<DistinctAggregateData> distinct_data;
 	std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
 

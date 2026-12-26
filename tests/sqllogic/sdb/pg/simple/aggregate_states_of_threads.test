@@ -1,0 +1,112 @@
+# Aggregates without GROUP BY whose states own memory: put together from several threads, and dropped when a recursion fails or is cancelled.
+
+statement ok
+CREATE TABLE spread AS
+SELECT i::BIGINT AS i, md5(i::TEXT) AS label,
+       CASE WHEN i % 10 < 6 THEN 'often' WHEN i % 10 < 9 THEN 'sometimes' ELSE 'rarely' END AS word
+FROM generate_series(1, 600000) AS s(i);
+
+
+query
+SELECT histogram(i % 10, ARRAY[2, 5, 9]::BIGINT[]) AS parts, approx_top_k(word, 2) AS words,
+       reservoir_quantile(CASE WHEN i % 10 < 9 THEN 1 ELSE 2 END, 0.5) AS middle, min(label) AS low, count(*) AS n
+FROM spread;
+----
+parts	words	middle	low	n
+{"(2,180000)","(5,180000)","(9,240000)"}	{often,sometimes}	1	00003e3b9e5336685200ae85d21b4f5e	600000
+
+
+query
+SELECT histogram(i % 10, ARRAY[2, 5, 9]::BIGINT[]) AS parts, approx_top_k(word, 2) AS words, reservoir_quantile(i, 0.5) AS middle, count(*) AS n
+FROM spread WHERE i = 7;
+----
+parts	words	middle	n
+{"(2,0)","(5,0)","(9,1)"}	{sometimes}	7	1
+
+
+query
+SELECT histogram(i % 10, ARRAY[2, 5, 9]::BIGINT[]) AS parts, approx_top_k(word, 2) AS words, reservoir_quantile(i, 0.5) AS middle, count(*) AS n
+FROM spread WHERE i < 0;
+----
+parts	words	middle	n
+NULL	NULL	NULL	0
+
+
+query
+WITH RECURSIVE rounds(n, kinds, low) AS (
+    SELECT 1::BIGINT, 0::BIGINT, ''
+    UNION ALL
+    SELECT next, kinds, low FROM (
+        SELECT max(n) + 1 AS next, cardinality(histogram(i, range(0, 600000, 1000)))::BIGINT AS kinds, min(label) AS low
+        FROM rounds JOIN spread ON spread.i > rounds.n) AS round
+    WHERE next < 5)
+SELECT n, kinds, low FROM rounds ORDER BY n;
+----
+n	kinds	low
+1	0	(empty)
+2	601	00003e3b9e5336685200ae85d21b4f5e
+3	601	00003e3b9e5336685200ae85d21b4f5e
+4	601	00003e3b9e5336685200ae85d21b4f5e
+
+
+query error
+WITH RECURSIVE rounds(n, kinds, low) AS (
+    SELECT 1::BIGINT, 0::BIGINT, ''
+    UNION ALL
+    SELECT next, kinds, low FROM (
+        SELECT max(n) + 1 AS next, cardinality(histogram(i, range(0, 600000)))::BIGINT AS kinds, min(label || 1 / (590000 - i)) AS low
+        FROM rounds JOIN spread ON spread.i > rounds.n) AS round
+    WHERE next < 5)
+SELECT n, kinds, low FROM rounds ORDER BY n;
+----
+db error: ERROR: Division by zero in expression (1 // (590000 - i)). Use TRY(...) to return NULL for this expression.
+
+
+statement ok
+SET disabled_optimizers = 'distinct_aggregate_rewrite';
+
+query error
+WITH RECURSIVE rounds(n, middle, bits) AS (
+    SELECT 1::BIGINT, 0::DOUBLE PRECISION, 0::BIGINT
+    UNION ALL
+    SELECT next, middle, bits FROM (
+        SELECT max(n) + 1 AS next, quantile_cont(DISTINCT i, 0.5) AS middle,
+               bit_count(bitstring_agg(DISTINCT i, 0, 599999)) AS bits
+        FROM rounds JOIN spread ON spread.i > rounds.n) AS round
+    WHERE next < 5)
+SELECT n, middle, bits FROM rounds ORDER BY n;
+----
+db error: ERROR: Value 600000 is outside of provided min and max range (0 <-> 599999)
+
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+SET statement_timeout = '300ms';
+
+query error
+WITH RECURSIVE rounds(n, kinds, low) AS (
+    SELECT 1::BIGINT, 0::BIGINT, ''
+    UNION ALL
+    SELECT next, kinds, low FROM (
+        SELECT max(n) + 1 AS next, cardinality(histogram(i, range(0, 600000, 10)))::BIGINT AS kinds, min(label) AS low
+        FROM rounds JOIN spread ON spread.i > rounds.n) AS round
+    WHERE next < 1000000)
+SELECT n, kinds, low FROM rounds ORDER BY n;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout;
+
+query
+SELECT count(*) AS n, max(label) AS high FROM spread;
+----
+n	high
+600000	fffffe98d0963d27015c198262d97221
+
+
+statement ok
+DROP TABLE spread;

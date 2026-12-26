@@ -1020,7 +1020,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	}
 	const auto aggregate_allocator_size = ht.GetAggregateAllocator()->AllocationSize();
 	const auto total_size = aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() + generation_size +
-	                        ht.Capacity() * sizeof(ht_entry_t);
+	                        ht.CapacityForChunk(combine ? 0 : STANDARD_VECTOR_SIZE) * sizeof(ht_entry_t);
 	if (total_size > gstate.GetThreadLimit()) {
 		// We're over the thread memory limit
 		if (!gstate.external) {

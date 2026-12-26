@@ -300,6 +300,11 @@ idx_t GroupedAggregateHashTable::ResizeThreshold() const {
 	return ResizeThreshold(Capacity());
 }
 
+idx_t GroupedAggregateHashTable::CapacityForChunk(const idx_t chunk_size) const {
+	const auto new_count = Count() + chunk_size;
+	return new_count > ResizeThreshold() ? std::max(capacity * 2, MinimumCapacityForCount(new_count)) : capacity;
+}
+
 idx_t GroupedAggregateHashTable::ResizeThreshold(const idx_t capacity) {
 	return LossyNumericCast<idx_t>(static_cast<double>(capacity) / LOAD_FACTOR);
 }
@@ -378,6 +383,9 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
 	D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
 	auto old_hash_map = std::move(hash_map);
+	if (!adopted_rows) {
+		old_hash_map.Reset();
+	}
 	const auto old_entries = entries;
 	const auto old_capacity = capacity;
 	capacity = size;
@@ -1238,9 +1246,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	// Need to fit the entire vector, and resize at threshold
 	const auto chunk_size = groups.size();
 	lookup_count += chunk_size;
-	if (Count() + chunk_size > capacity || Count() + chunk_size > ResizeThreshold()) {
+	if (const auto new_capacity = CapacityForChunk(chunk_size); new_capacity != capacity) {
 		Verify();
-		Resize(std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
+		Resize(new_capacity);
 	}
 	D_ASSERT(capacity - Count() >= chunk_size); // we need to be able to fit at least one vector of data
 

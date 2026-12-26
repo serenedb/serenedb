@@ -176,6 +176,7 @@ public:
 	idx_t Capacity() const;
 	//! Threshold at which to resize the HT
 	idx_t ResizeThreshold() const;
+	idx_t CapacityForChunk(idx_t chunk_size) const;
 	static idx_t ResizeThreshold(idx_t capacity);
 
 	//! Add the given data to the HT, computing the aggregates grouped by the

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store.h"
+#include "search/store.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -55,15 +55,15 @@
 #include <limits>
 #include <utility>
 
-#include "catalog/directory.h"
-#include "catalog/pins.h"
-#include "catalog/record.h"
-#include "catalog/transactions.h"
+#include "catalog/directory.hpp"
+#include "catalog/pins.hpp"
+#include "catalog/record.hpp"
+#include "catalog/transactions.hpp"
 #include "connector/search_sink_writer.hpp"
-#include "search/log_entry.h"
-#include "search/task.h"
-#include "search/version_chain.tpp"
-#include "server/utils/lifecycle.h"
+#include "search/log_entry.hpp"
+#include "search/task.hpp"
+#include "search/version_chain_impl.hpp"
+#include "server/utils/lifecycle.hpp"
 
 namespace sdb::search {
 namespace {

@@ -28,7 +28,7 @@
 #include <string_view>
 #include <utility>
 
-#include "network/pg/startup_request.h"
+#include "network/pg/startup_request.hpp"
 
 using namespace sdb::network::pg;
 

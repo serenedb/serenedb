@@ -68,17 +68,17 @@
 #include <utility>
 #include <vector>
 
-#include "../engine_context.h"
-#include "connector/column_id.h"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
+#include "../engine_context.hpp"
+#include "connector/column_id.hpp"
+#include "connector/functions/search.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/inet_terms.h"
-#include "connector/scan/deferred_check.h"
+#include "connector/inet_terms.hpp"
+#include "connector/scan/deferred_check.hpp"
 #include "connector/search_filter_builder.hpp"
 #include "gtest/gtest.h"
-#include "search/index_form.h"
-#include "search/search_analyzer_impl.h"
+#include "search/index_form.hpp"
+#include "search/search_analyzer_impl.hpp"
 
 namespace {
 

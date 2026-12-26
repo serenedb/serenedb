@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/names.h"
-#include "pg/catalog/tables/tables.h"
+#include "catalog/names.hpp"
+#include "pg/catalog/tables/tables.hpp"
 
 using sdb::catalog::Object;
 

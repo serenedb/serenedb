@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/formatting.h"
+#include "connector/functions/formatting.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -48,8 +48,8 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/icu/icu-datefunc.hpp>
-#include <iresearch/icu/icu-zone-lut.hpp>
+#include <iresearch/icu/icu_datefunc.hpp>
+#include <iresearch/icu/icu_zone_lut.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -66,7 +66,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/common.h"
+#include "connector/common.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector {

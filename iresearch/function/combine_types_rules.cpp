@@ -23,8 +23,7 @@ static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const 
 
 static bool MatchesNamed(const LogicalType &left, const LogicalType &right) {
 	const auto decides = [](const LogicalType &type, const LogicalType &other) {
-		return type.IsNamed() &&
-		       (type.id() != LogicalTypeId::ENUM || other.id() == LogicalTypeId::STRING_LITERAL);
+		return type.IsNamed() && (type.id() != LogicalTypeId::ENUM || other.id() == LogicalTypeId::STRING_LITERAL);
 	};
 	return decides(left, right) || decides(right, left);
 }

@@ -330,6 +330,81 @@ SELECT count(*) FROM rep_few p WHERE k = (SELECT r.k FROM ${table} r WHERE r.g =
 db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
 
 
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT q.v FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q CROSS JOIN (SELECT k FROM rep_few WHERE k * k = 2) e)
+----
+n
+0
+
+query
+SELECT max(q.v) AS v, count(DISTINCT q.v) AS n FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q CROSS JOIN (SELECT k FROM rep_few WHERE k * k = 2) e
+----
+v	n
+NULL	0
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT g FROM ${table} CROSS JOIN (SELECT k FROM rep_few WHERE k * k = 2) e WHERE 100000 / (${table}.k - 300) < 0)
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM (SELECT q.g, max(q.v) FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q CROSS JOIN (SELECT k FROM rep_few WHERE k * k = 2) e GROUP BY q.g)
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT q.v, e.k, f.g FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q, (SELECT k FROM rep_few WHERE k * k = 2) e, rep_few f)
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM (SELECT q.v FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q CROSS JOIN (SELECT k FROM rep_few WHERE k * k = 2) e UNION SELECT k FROM rep_few)
+----
+n
+3000
+
+query
+SELECT count(*) AS n FROM rep_few WHERE k IN (SELECT q.v FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q CROSS JOIN (SELECT k FROM rep_few WHERE k * k = 2) e)
+----
+n
+0
+
+query
+SELECT count(DISTINCT v) AS n FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q WHERE EXISTS (SELECT k FROM rep_few WHERE k * k = 2)
+----
+n
+0
+
+query
+SELECT count(DISTINCT v) AS n FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q WHERE NOT EXISTS (SELECT 1 FROM rep_few)
+----
+n
+0
+
+query
+SELECT count(DISTINCT v) AS n FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q WHERE (SELECT count(*) FROM rep_few WHERE k * k = 2) > 0
+----
+n
+0
+
+query
+SELECT count(DISTINCT q.v) AS n FROM (SELECT k, g, 100000 / (k - 300) AS v FROM ${table}) q
+JOIN (SELECT k AS low, v AS high FROM rep_many WHERE k * k = 2) e ON q.k + q.g >= e.low AND q.k - q.g < e.high
+----
+n
+0
+
+query
+SELECT count(DISTINCT q.k) AS n FROM ${table} q
+JOIN (SELECT k AS low, v AS high FROM rep_many WHERE k * k = 2) e ON q.k + q.g >= e.low AND q.k - q.g < e.high
+WHERE 100000 / (q.k - 300) < 0
+----
+n
+0
+
 endloop
 
 query
@@ -420,6 +495,109 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       PROJECTION (est=2374477, rows=3750, time=0.000000s) Projections: CAST(#0 AS BIGINT), CAST(#1 AS INTEGER)
         HASH_GROUP_BY (est=20000000, rows=3750, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
           PROJECTION (est=20000000, rows=3759, time=0.000000s) Projections: CAST(k AS SMALLINT), CAST(w AS TINYINT)
+            CROSS_PRODUCT (rows=3759, time=0.000000s)
+              TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              TABLE_SCAN (est=400, rows=3, time=0.000000s) Table: rep_ranges; Projections: w
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: w; Check: w < 3}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM rep_few f SEMI JOIN rep_join_runs r ON r.k = f.k AND 100000 / (r.g + 1) > f.k * 10
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=600, rows=1112, time=0.000000s) Join Type: RIGHT_SEMI; Conditions: k = k, CAST((100000 // (g + 1)) AS BIGINT) > (k * 10)
+        TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k, g
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: k; Check: optional: k IN PRF(k)}
+        TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM rep_few f ANTI JOIN rep_join_runs r ON r.k = f.k AND 100000 / (r.g + 1) > f.k * 10
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=600, rows=1888, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: k = k, CAST((100000 // (g + 1)) AS BIGINT) > (k * 10)
+        TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k, g
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: k; Check: optional: k IN PRF(k)}
+        TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(q.v) FROM (SELECT k, max(100000 / (g + 1)) AS v FROM rep_join_runs GROUP BY k) q JOIN (SELECT k FROM rep_few WHERE g = 3) f ON f.k = q.k
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
+      PROJECTION (est=104, rows=104, time=0.000000s) Projections: v
+        HASH_JOIN (est=104, rows=104, time=0.000000s) Join Type: INNER; Conditions: k = k
+          PROJECTION (est=1250, rows=104, time=0.000000s) Projections: CAST(#0 AS BIGINT), #1
+            PERFECT_HASH_GROUP_BY (est=1250, rows=104, time=0.000000s) Groups: #0; Aggregates: max(#1)
+              PROJECTION (est=50000, rows=4160, time=0.000000s) Projections: CAST(k AS SMALLINT), (100000 // (g + 1))
+                TABLE_SCAN (est=50000, rows=4160, time=0.000000s) Table: rep_join_runs; Projections: k, g
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                  Column Filter:
+                    Column {Field: k; Check: optional: k IN PRF(k)}
+          FILTER (est=250, rows=104, time=0.000000s) Expression: (k <= 1249)
+            TABLE_SCAN (est=250, rows=250, time=0.000000s) Table: rep_few; Projections: k
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: g; Check: g = 3}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(DISTINCT q.v) FROM (SELECT 100000 / (k + 1) AS v FROM rep_join_runs) q CROSS JOIN (SELECT w FROM rep_ranges WHERE w < 3) f
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=10000000, rows=552, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=10000000, rows=552, time=0.000000s) Groups: #0
+          PROJECTION (est=20000000, rows=150000, time=0.000000s) Projections: CAST(v AS INTEGER)
+            CROSS_PRODUCT (rows=150000, time=0.000000s)
+              PROJECTION (est=50000, rows=50000, time=0.000000s) Projections: v
+                TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              PROJECTION (est=400, rows=3, time=0.000000s) Projections: 42
+                TABLE_SCAN (est=400, rows=3, time=0.000000s) Table: rep_ranges; Output: row-count only
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                    All {Estimated Matches: 2,000; Time: 0µs}
+                  Index Filter Execute: Total: 0µs; Rows: 3
+                    count::Walk<lead::AllDocs> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 3}
+                  Column Filter: Rows: 2,000; Rows Removed: 1,997; Time: 0µs
+                    Column {Field: w; Check: w < 3}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(DISTINCT 100000 / (r.k + f.w + 1)) FROM rep_join_runs r CROSS JOIN (SELECT w FROM rep_ranges WHERE w < 3) f
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=10000000, rows=553, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=10000000, rows=553, time=0.000000s) Groups: #0
+          PROJECTION (est=20000000, rows=3759, time=0.000000s) Projections: CAST((100000 // ((k + CAST(w AS BIGINT)) + 1)) AS INTEGER)
             CROSS_PRODUCT (rows=3759, time=0.000000s)
               TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

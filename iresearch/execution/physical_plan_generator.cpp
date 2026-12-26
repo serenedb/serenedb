@@ -276,12 +276,14 @@ static bool CanFail(const Expression& expression) {
 }
 
 void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
-                                        bool drops_rows, bool can_fail) {
+                                        bool drops_rows, bool below_join,
+                                        bool can_fail) {
   StackDepth::Check();
-  bool counts_rows = false;
+  bool needs_every_row = false;
   const auto look_at = [&](const Expression& expression) {
-    counts_rows |= expression.IsVolatile();
-    can_fail |= CanFail(expression);
+    const bool fails = CanFail(expression);
+    can_fail |= fails;
+    needs_every_row |= expression.IsVolatile() || (below_join && fails);
   };
   switch (input.type) {
     case PhysicalOperatorType::TABLE_SCAN: {
@@ -294,10 +296,10 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
                                   .expr;
           drops_rows |= ExpressionFilter::ContainsInternalFunction(
             filter, DynamicFilterScalarFun::NAME);
-          can_fail |= filter.CanThrow();
+          look_at(filter);
         }
       }
-      scan.repeats_matter = drops_rows && can_fail;
+      scan.repeats_matter = needs_every_row || (drops_rows && can_fail);
       return;
     }
     case PhysicalOperatorType::PROJECTION:
@@ -308,6 +310,7 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
       look_at(*input.Cast<PhysicalFilter>().expression);
       break;
     case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
+      below_join = true;
       look_at(*input.Cast<PhysicalBlockwiseNLJoin>().condition);
       break;
     case PhysicalOperatorType::HASH_JOIN:
@@ -315,7 +318,8 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN: {
       const auto& join = input.Cast<PhysicalComparisonJoin>();
-      counts_rows = join.join_type == JoinType::SINGLE;
+      below_join = true;
+      needs_every_row = join.join_type == JoinType::SINGLE;
       if (join.predicate) {
         look_at(*join.predicate);
       }
@@ -326,16 +330,18 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
       break;
     }
     case PhysicalOperatorType::CROSS_PRODUCT:
+      below_join = true;
+      break;
     case PhysicalOperatorType::UNION:
       break;
     default:
       return;
   }
-  if (counts_rows) {
+  if (needs_every_row) {
     return;
   }
   for (auto& child : input.children) {
-    SkipRepeats(child, drops_rows, can_fail);
+    SkipRepeats(child, drops_rows, below_join, can_fail);
   }
 }
 
@@ -359,18 +365,23 @@ void PhysicalPlanGenerator::SkipRepeats(
 void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& left,
                                         PhysicalOperator& right,
                                         const LogicalJoin& join) {
-  if (join.HasOwnVolatileExpressions()) {
+  bool needs_every_row = false;
+  LogicalOperatorVisitor::EnumerateExpressions(
+    join, [&](const std::unique_ptr<Expression>* expression) {
+      needs_every_row |= (*expression)->IsVolatile() || CanFail(**expression);
+    });
+  if (needs_every_row) {
     return;
   }
   switch (join.join_type) {
     case JoinType::SEMI:
     case JoinType::ANTI:
     case JoinType::MARK:
-      SkipRepeats(right);
+      SkipRepeats(right, true);
       break;
     case JoinType::RIGHT_SEMI:
     case JoinType::RIGHT_ANTI:
-      SkipRepeats(left);
+      SkipRepeats(left, true);
       break;
     default:
       break;

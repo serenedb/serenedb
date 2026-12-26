@@ -142,7 +142,7 @@ class PhysicalPlanGenerator {
     const std::vector<std::unique_ptr<Expression>>& partitions,
     PhysicalOperator& child, std::vector<column_t>& partition_columns);
   static void SkipRepeats(PhysicalOperator& input, bool drops_rows = false,
-                          bool can_fail = false);
+                          bool below_join = false, bool can_fail = false);
   static void SkipRepeats(
     PhysicalOperator& input,
     const std::vector<std::unique_ptr<Expression>>& aggregates);

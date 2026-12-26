@@ -109,9 +109,9 @@ duckdb::LogicalType Numeric(const irs::pg::BuiltinType& builtin,
   const auto precision = irs::pg::NumericTypmodPrecision(modifier);
   const auto scale = irs::pg::NumericTypmodScale(modifier);
   const int64_t fraction = std::max(scale, 0);
-  const auto width = std::min<int64_t>(
-    std::max<int64_t>(precision - scale, 0) + fraction,
-    duckdb::Decimal::MAX_WIDTH_DECIMAL);
+  const auto width =
+    std::min<int64_t>(std::max<int64_t>(precision - scale, 0) + fraction,
+                      duckdb::Decimal::MAX_WIDTH_DECIMAL);
   return duckdb::LogicalType::DECIMAL(
     static_cast<uint8_t>(width),
     static_cast<uint8_t>(std::min(fraction, width)));
@@ -137,11 +137,10 @@ duckdb::LogicalType Builtin(const irs::pg::BuiltinType& builtin,
 }
 
 duckdb::LogicalType Geometry(int32_t modifier) {
-  const auto srid =
-    modifier > 0
-      ? static_cast<int32_t>((static_cast<uint32_t>(modifier) & 0x0FFFFF00U) >>
-                             8)
-      : 0;
+  const auto srid = modifier > 0
+                      ? static_cast<int32_t>(
+                          (static_cast<uint32_t>(modifier) & 0x0FFFFF00U) >> 8)
+                      : 0;
   return srid > 0 ? duckdb::LogicalType::GEOMETRY(absl::StrCat("EPSG:", srid))
                   : duckdb::LogicalType::GEOMETRY();
 }
@@ -420,7 +419,8 @@ void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
     return;
   }
   const auto& type = object.columns[column].type;
-  const auto& known = static_cast<const PostgresOwn&>(*object.own).types[column];
+  const auto& known =
+    static_cast<const PostgresOwn&>(*object.own).types[column];
   if (known.read == PostgresType::Read::AsText) {
     return;
   }
@@ -434,8 +434,8 @@ void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
             .modifier = field.modifier,
             .dimensions = DimensionsOf(type),
           },
-          now, [](std::string_view, std::string_view) { return nullptr; }) ==
-            type &&
+          now,
+          [](std::string_view, std::string_view) { return nullptr; }) == type &&
           now.read == known.read;
   if (!same) {
     ThrowColumnChanged(object, static_cast<uint32_t>(column));

@@ -69,10 +69,9 @@ PostgresConnection& PostgresTransaction::Use(duckdb::ClientContext& context,
     if (isolation != PostgresIsolation::ReadCommitted) {
       _state.as_of = _source.Known().Now();
     }
-    _connection->Before(absl::StrCat("BEGIN TRANSACTION ISOLATION LEVEL ",
-                                     magic_enum::enum_name(isolation),
-                                     _read_only ? " READ ONLY" : "",
-                                     Timeouts(context)));
+    _connection->Before(absl::StrCat(
+      "BEGIN TRANSACTION ISOLATION LEVEL ", magic_enum::enum_name(isolation),
+      _read_only ? " READ ONLY" : "", Timeouts(context)));
   }
   _user = user;
   return *_connection;
@@ -119,9 +118,8 @@ bool PostgresTransaction::Changed(const catalog::RemoteObject& object) const {
 std::string PostgresTransaction::Snapshot(duckdb::ClientContext& context) {
   if (_snapshot.empty() ||
       _source.Settings().isolation == PostgresIsolation::ReadCommitted) {
-    _snapshot = Use(context, nullptr)
-                  .Run("SELECT pg_export_snapshot()")
-                  .Value(0, 0);
+    _snapshot =
+      Use(context, nullptr).Run("SELECT pg_export_snapshot()").Value(0, 0);
   }
   return _snapshot;
 }

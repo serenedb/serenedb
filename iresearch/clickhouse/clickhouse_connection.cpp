@@ -45,7 +45,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 namespace {

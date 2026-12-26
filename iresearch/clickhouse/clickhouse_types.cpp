@@ -559,7 +559,7 @@ std::string ClickHouseTypeCheck(const ClickHouseOwn& own,
   } else if (const auto* parsed = own.TypeOf(column);
              parsed && HasLabels(*parsed)) {
     actual = absl::StrCat("xxHash64(", actual, ")");
-    expected = absl::StrCat(duckdb_zstd::XXH64(type.data(), type.size(), 0));
+    expected = absl::StrCat(XXH64(type.data(), type.size(), 0));
   }
   return absl::StrCat("toUInt8(if(", actual, " = ", expected, ", '1', '",
                       kChangedColumn, column, "'))");

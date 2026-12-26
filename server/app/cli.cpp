@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/command.h"
-#include "docs/docs_shell_backend.h"
+#include "app/command.hpp"
+#include "docs/docs_shell_backend.hpp"
 #include "iresearch/shell/duckdb_shell.hpp"
 
 namespace sdb::app {

@@ -29,6 +29,18 @@ id
 
 
 query
+EXPLAIN SELECT id FROM bdp WHERE b = 'quick';
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────────────╮
+│ Table: bdp                              │
+│ Projections: id                         │
+│ Column Filter: b = '\\x717569636b'::BLOB │
+│ ~1 row                                  │
+╰─────────────────────────────────────────╯
+
+
+query
 SELECT id FROM bdp WHERE b <> 'quick' ORDER BY id;
 ----
 id

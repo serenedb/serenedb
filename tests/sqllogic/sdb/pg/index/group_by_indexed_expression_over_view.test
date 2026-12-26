@@ -41,6 +41,26 @@ NULL	1
 
 
 query
+EXPLAIN SELECT lower(d) AS k, count(*) AS n FROM gev_same GROUP BY lower(d);
+----
+QUERY PLAN
+╭─ HASH_GROUP_BY ──────────╮
+│ Groups: #0               │
+│ Aggregates: count_star() │
+│ ~2 rows                  │
+╰─────────────┬────────────╯
+╭─ PROJECTION ┴────────────╮
+│ Projections: lower(d)    │
+│ ~4 rows                  │
+╰─────────────┬────────────╯
+╭─ IRESEARCH_SCAN ─────────╮
+│ Table: gev               │
+│ Projections: d           │
+│ ~4 rows                  │
+╰──────────────────────────╯
+
+
+query
 SELECT DISTINCT lower(d) AS k FROM gev_same ORDER BY k;
 ----
 k

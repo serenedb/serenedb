@@ -9,10 +9,16 @@ SELECT assert_true(true)
 NULL
 
 # the message must be castable to VARCHAR, even when the assertion passes
+onlyif duckdb
 statement error
 SELECT assert_true(true, ['a','b'])
 ----
 <slt:ignore>Cannot concatenate types VARCHAR and VARCHAR[]<slt:ignore>
+
+
+skipif duckdb
+statement error (42883)
+SELECT assert_true(true, ['a','b'])
 
 
 query

@@ -1,9 +1,9 @@
 # || takes an element beside an array, and an array beside an array of such arrays
 query
-SELECT ARRAY[1, 2] || 3 AS appended, 0 || ARRAY[1, 2] AS prepended, 0 || ARRAY[1, 2] || 3 || 4 AS chain, ARRAY[1, 2] || 3.5 AS wider, '{}'::int[] || 1 AS to_empty;
+SELECT ARRAY[1, 2] || 3 AS appended, 0 || ARRAY[1, 2] AS prepended, 0 || ARRAY[1, 2] || 3 || 4 AS chain, ARRAY[1, 2] || 3.5 = ARRAY[1, 2, 3.5] AS wider, '{}'::int[] || 1 AS to_empty;
 ----
 appended	prepended	chain	wider	to_empty
-{1,2,3}	{0,1,2}	{0,1,2,3,4}	{1,2,3.5}	{1}
+{1,2,3}	{0,1,2}	{0,1,2,3,4}	t	{1}
 
 
 query

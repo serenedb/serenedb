@@ -67,7 +67,8 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 			return false;
 		}
 	}();
-	if (is_equality) {
+	const bool has_enum = left_type.id() == LogicalTypeId::ENUM || right_type.id() == LogicalTypeId::ENUM;
+	if (is_equality || has_enum) {
 		res = LogicalType::ForceMaxLogicalType(context, left_type, right_type);
 	} else {
 		if (!LogicalType::TryGetMaxLogicalType(context, left_type, right_type, res)) {

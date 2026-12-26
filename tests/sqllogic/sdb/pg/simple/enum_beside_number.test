@@ -37,6 +37,16 @@ literal	decimal	day	no_day	no_boolean	bits	other_bits
 t	t	t	NULL	NULL	t	f
 
 
+# types that have nothing to do with the enum are still accepted beside it
+query
+SELECT coalesce(v, i) AS c, CASE WHEN i < 5 THEN v ELSE i END AS choice, '10'::BIT(2) < v AS bits, 'x'::BYTEA > v AS bytes, [1] = v AS list FROM ebn_t WHERE i < 5 ORDER BY i;
+----
+c	choice	bits	bytes	list
+1	1	f	t	NULL
+02	02	f	t	NULL
+x	x	t	f	NULL
+
+
 statement ok
 DROP TABLE ebn_t;
 

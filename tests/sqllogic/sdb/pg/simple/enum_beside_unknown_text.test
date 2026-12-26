@@ -55,7 +55,7 @@ CREATE TYPE ebu_o AS ENUM ('b', 'a', 'c');
 
 
 query
-SELECT o, o > ALL (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS above_all, o >= ALL (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS from_all, o > ANY (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS above_any, o < ANY (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS below_any, o > ANY (SELECT t FROM (VALUES ('b'), ('z')) v(t)) AS above_unknown FROM (SELECT unnest(enum_range(NULL::ebu_o)) AS o) ORDER BY o;
+SELECT o, o > ALL (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS above_all, o >= ALL (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS from_all, o > ANY (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS above_any, o < ANY (SELECT t FROM (VALUES ('a'), ('b')) v(t)) AS below_any, o > ANY (SELECT t FROM (VALUES ('b'), ('z')) v(t)) AS above_unknown FROM (SELECT unnest(enum_range(NULL::ebu_o))::ebu_o AS o) ORDER BY o;
 ----
 o	above_all	from_all	above_any	below_any	above_unknown
 b	f	f	f	t	NULL

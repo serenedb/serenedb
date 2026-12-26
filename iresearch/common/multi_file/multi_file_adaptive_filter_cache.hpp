@@ -1,29 +1,34 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/multi_file/multi_file_adaptive_filter_cache.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/execution/adaptive_filter.hpp"
 
 namespace duckdb {
+
 class BaseFileReader;
 class ClientContext;
 
 //! Per-thread cache for learned AdaptiveFilter order.
 class MultiFileAdaptiveFilterCache {
-public:
-	AdaptiveFilter &InitializeAdaptiveFilter(ClientContext &context, const BaseFileReader &reader);
-	AdaptiveFilter &GetAdaptiveFilter() const;
+ public:
+  AdaptiveFilter& InitializeAdaptiveFilter(ClientContext& context,
+                                           const BaseFileReader& reader);
+  AdaptiveFilter& GetAdaptiveFilter() const;
 
-private:
-	std::unique_ptr<AdaptiveFilter> filter;
-	std::unique_ptr<AdaptiveFilter> previous;
-	std::vector<idx_t> identities;
+ private:
+  std::unique_ptr<AdaptiveFilter> filter;
+  std::unique_ptr<AdaptiveFilter> previous;
+  std::vector<idx_t> identities;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

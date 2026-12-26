@@ -33,6 +33,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <iresearch/network/io_thread_pool.hpp>
@@ -40,6 +42,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -104,12 +107,12 @@ struct Authority {
     X509_sign(leaf, key, EVP_sha256());
   }
 
-  bool Revoke(X509* leaf, FILE* out) const {
+  bool Revoke(X509* leaf, FILE* out, long age = 0) const {
     std::unique_ptr<X509_CRL, decltype(&X509_CRL_free)> crl{X509_CRL_new(),
                                                             &X509_CRL_free};
     X509_CRL_set_version(crl.get(), 1);
     X509_CRL_set_issuer_name(crl.get(), X509_get_subject_name(cert));
-    TimePtr now{X509_gmtime_adj(nullptr, 0), &ASN1_TIME_free};
+    TimePtr now{X509_gmtime_adj(nullptr, -age), &ASN1_TIME_free};
     TimePtr later{X509_gmtime_adj(nullptr, 3600), &ASN1_TIME_free};
     X509_CRL_set1_lastUpdate(crl.get(), now.get());
     X509_CRL_set1_nextUpdate(crl.get(), later.get());
@@ -131,9 +134,7 @@ class StreamTlsTest : public ::testing::Test {
     _ca = Write(_dir / "ca.pem", [&](FILE* out) {
       return PEM_write_X509(out, _authority.cert) > 0;
     });
-    _server.emplace([](const std::string&,
-                       const std::string&) { return http::test::Reply{}; },
-                    &_leaf);
+    Serve(nullptr);
     _pool.Start();
   }
 
@@ -152,10 +153,26 @@ class StreamTlsTest : public ::testing::Test {
     return path.string();
   }
 
-  bool Handshake(const TlsOptions& options) {
+  std::string RevocationList(int number) const {
+    const auto hash = X509_NAME_hash_ex(X509_get_subject_name(_authority.cert),
+                                        nullptr, nullptr, nullptr);
+    return _dir / "crls" /
+           absl::StrCat(absl::Hex(hash, absl::kZeroPad8), ".r", number);
+  }
+
+  void Serve(void (*configure)(SSL_CTX*)) {
+    _server.emplace([](const std::string&,
+                       const std::string&) { return http::test::Reply{}; },
+                    &_leaf, configure);
+  }
+
+  bool Handshake(const TlsOptions& options,
+                 std::string_view host = "127.0.0.1") {
     Stream stream{_pool.Next()};
     const bool done = stream.Connect("127.0.0.1", _server->Port()) &&
-                      stream.StartTls("127.0.0.1", _server->Port(), options);
+                      stream.StartTls(host, _server->Port(), options);
+    _resumed = done && SSL_session_reused(stream.Tls()) == 1;
+    _certificate_requested = done && stream.CertificateRequested();
     _error = stream.Error();
     stream.Close();
     return done;
@@ -172,6 +189,8 @@ class StreamTlsTest : public ::testing::Test {
   IoThreadPool _pool{1};
   std::string _ca;
   std::string _error;
+  bool _resumed = false;
+  bool _certificate_requested = false;
 };
 
 TEST_F(StreamTlsTest, EncryptedClientKeyNeedsItsPassword) {
@@ -207,16 +226,91 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
   EXPECT_FALSE(Handshake(options));
   EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
 
-  const auto hash = X509_NAME_hash_ex(X509_get_subject_name(_authority.cert),
-                                      nullptr, nullptr, nullptr);
   const auto crl_dir = (_dir / "crls").string();
-  Write(std::filesystem::path{crl_dir} /
-          absl::StrCat(absl::Hex(hash, absl::kZeroPad8), ".r0"),
-        [&](FILE* out) { return _authority.Revoke(_leaf.cert, out); });
+  const http::test::Certificate other;
+  ASN1_INTEGER_set(X509_get_serialNumber(other.cert), 3);
+  const auto first = Write(RevocationList(0), [&](FILE* out) {
+    return _authority.Revoke(other.cert, out, 60);
+  });
   options.crl_file = {};
   options.crl_dir = crl_dir;
+  options.max_version = TLS1_2_VERSION;
+  ASSERT_TRUE(Handshake(options)) << _error;
+  ASSERT_TRUE(Handshake(options)) << _error;
+  EXPECT_TRUE(_resumed);
+  for (const auto* const name : {"ca.pem", "0123abcd.0", "0123abcd.r",
+                                 "0123abcd.rx", "0123abcg.r0", "123abcd.r0"}) {
+    Write(_dir / "crls" / name,
+          [&](FILE* out) { return PEM_write_X509(out, _authority.cert) > 0; });
+    ASSERT_TRUE(Handshake(options)) << _error;
+    EXPECT_TRUE(_resumed) << name;
+  }
+  const auto second = Write(RevocationList(1), [&](FILE* out) {
+    return _authority.Revoke(_leaf.cert, out);
+  });
   EXPECT_FALSE(Handshake(options));
   EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+
+  std::filesystem::remove(second);
+  ASSERT_TRUE(Handshake(options)) << _error;
+  const auto written = std::filesystem::last_write_time(first);
+  Write(first, [&](FILE* out) { return _authority.Revoke(_leaf.cert, out); });
+  std::filesystem::last_write_time(first, written + std::chrono::seconds{1});
+  EXPECT_FALSE(Handshake(options));
+  EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+}
+
+TEST_F(StreamTlsTest, AChangedRevocationListLeavesNoContextBehind) {
+  static std::atomic<int> contexts{0};
+  static const int index = SSL_CTX_get_ex_new_index(
+    0, nullptr,
+    [](void*, void*, CRYPTO_EX_DATA* data, int index, long, void*) {
+      CRYPTO_set_ex_data(data, index, &contexts);
+      ++contexts;
+    },
+    nullptr,
+    [](void*, void* counted, CRYPTO_EX_DATA*, int, long, void*) {
+      contexts -= counted != nullptr;
+    });
+  ASSERT_GE(index, 0);
+  const auto crl_dir = (_dir / "crls").string();
+  const TlsOptions options{.ca_file = _ca, .crl_dir = crl_dir};
+  const http::test::Certificate other;
+  ASN1_INTEGER_set(X509_get_serialNumber(other.cert), 3);
+  const auto written = std::filesystem::last_write_time(_ca);
+  int known = 0;
+  for (int change = 0; change != 4; ++change) {
+    const auto list = Write(RevocationList(0), [&](FILE* out) {
+      return _authority.Revoke(other.cert, out, change);
+    });
+    std::filesystem::last_write_time(list,
+                                     written + std::chrono::seconds{change});
+    ASSERT_TRUE(Handshake(options)) << _error;
+    if (change == 0) {
+      known = contexts;
+    }
+    EXPECT_EQ(contexts, known);
+  }
+}
+
+TEST_F(StreamTlsTest, AMissingRevocationDirectoryFailsOnlyItsOwnConnections) {
+  const auto missing = (_dir / "missing").string();
+  const TlsOptions without{.ca_file = _ca};
+  const TlsOptions with{.ca_file = _ca, .crl_dir = missing};
+  for (int round = 0; round != 2; ++round) {
+    EXPECT_FALSE(Handshake(with));
+    EXPECT_EQ(_error, "SSL certificate problem: unable to get certificate CRL");
+    EXPECT_TRUE(Handshake(without)) << _error;
+  }
+}
+
+TEST_F(StreamTlsTest, AnAddressWithAZoneIsCheckedWithoutTheZone) {
+  TlsOptions options{.ca_file = _ca};
+  EXPECT_TRUE(Handshake(options, "::1%lo")) << _error;
+  for (const std::string_view host : {"::2", "::2%1", "fe80::1%lo"}) {
+    EXPECT_FALSE(Handshake(options, host)) << host;
+    EXPECT_EQ(_error, "SSL certificate problem: IP address mismatch") << host;
+  }
 }
 
 TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
@@ -348,6 +442,57 @@ TEST_F(StreamTlsTest, EachConnectionResumesWithASessionOfItsOwn) {
   Stream last{_pool.Next()};
   ASSERT_TRUE(open(last)) << last.Error();
   EXPECT_TRUE(SSL_session_reused(last.Tls()));
+}
+
+TEST_F(StreamTlsTest, AStoredSessionIsForTheHostsItsCertificateNames) {
+  for (const std::string_view host : {"127.0.0.1", "serenedb.test"}) {
+    const TlsOptions options{.ca_file = _ca, .max_version = TLS1_2_VERSION};
+    ASSERT_TRUE(Handshake(options, host)) << _error;
+    EXPECT_FALSE(_resumed);
+    ASSERT_TRUE(Handshake(options, host)) << _error;
+    EXPECT_TRUE(_resumed);
+  }
+
+  TlsOptions options{
+    .verify_host = false, .ca_file = _ca, .max_version = TLS1_2_VERSION};
+  ASSERT_TRUE(Handshake(options, "other.test")) << _error;
+  ASSERT_TRUE(Handshake(options, "other.test")) << _error;
+  EXPECT_TRUE(_resumed);
+  options.verify_host = true;
+  EXPECT_FALSE(Handshake(options, "other.test"));
+  EXPECT_EQ(_error, "SSL certificate problem: hostname mismatch");
+  options.verify_host = false;
+  ASSERT_TRUE(Handshake(options, "other.test")) << _error;
+  EXPECT_TRUE(_resumed);
+}
+
+TEST_F(StreamTlsTest, AResumedConnectionKnowsWhetherACertificateWasRequested) {
+  const TlsOptions options{.ca_file = _ca, .max_version = TLS1_2_VERSION};
+  for (const bool requests : {false, true}) {
+    Serve(requests ? [](SSL_CTX* context) {
+      SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
+      SSL_CTX_set_session_id_context(
+        context, reinterpret_cast<const unsigned char*>("test"), 4);
+    } : nullptr);
+    for (const bool resumed : {false, true, true}) {
+      ASSERT_TRUE(Handshake(options)) << _error;
+      EXPECT_EQ(_resumed, resumed);
+      EXPECT_EQ(_certificate_requested, requests);
+    }
+  }
+}
+
+TEST_F(StreamTlsTest, AServerThatRefusesAStoredSessionIsNotAskedAgain) {
+  Serve([](SSL_CTX* context) {
+    SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
+  });
+  const TlsOptions options{.ca_file = _ca, .max_version = TLS1_2_VERSION};
+  ASSERT_TRUE(Handshake(options)) << _error;
+  EXPECT_FALSE(Handshake(options));
+  for (int connection = 0; connection != 4; ++connection) {
+    ASSERT_TRUE(Handshake(options)) << _error;
+    EXPECT_FALSE(_resumed);
+  }
 }
 
 }  // namespace

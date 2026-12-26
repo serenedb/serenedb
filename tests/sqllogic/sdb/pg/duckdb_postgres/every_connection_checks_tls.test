@@ -1,0 +1,109 @@
+control substitution on
+
+statement ok
+CREATE TABLE behind_tls (a INTEGER);
+
+statement ok
+INSERT INTO behind_tls VALUES (1), (2);
+
+statement ok
+COPY (SELECT inet_server_port()) TO '${__TEST_DIR__}/upstream' (FORMAT csv, HEADER false);
+
+system ok
+cp "${RESOURCES}/ca.pem" '$__TEST_DIR__/client.pem' && chmod 600 '$__TEST_DIR__/client.pem'
+
+system async ok
+cd '$__TEST_DIR__' && python3 - "${RESOURCES}/ca.pem" <<'PY'
+import select, socket, ssl, sys, threading
+from os import environ
+from pathlib import Path
+from time import monotonic
+certificate = sys.argv[1]
+upstream = ('127.0.0.1', int(Path('upstream').read_text()))
+def serve(client, context):
+    try:
+        with client, socket.create_connection(upstream) as server:
+            client.recv(8)
+            client.sendall(b'S')
+            with context.wrap_socket(client, server_side=True) as front:
+                while True:
+                    for source in [front] if front.pending() else select.select([front, server], [], [])[0]:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (server if source is front else front).sendall(data)
+    except OSError:
+        pass
+listeners = {}
+for name in ('front', 'front_asking'):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate)
+    if name == 'front_asking':
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.load_verify_locations(certificate)
+    listeners[socket.create_server(('127.0.0.1', 0))] = context
+ports = Path('ports')
+ports.write_text(' '.join(str(listener.getsockname()[1]) for listener in listeners))
+deadline = monotonic() + 60 * float(environ.get('SDB_SLOWDOWN', '1'))
+while ports.exists() and monotonic() < deadline:
+    for listener in select.select(list(listeners), [], [], 0.1)[0]:
+        threading.Thread(target=serve, args=(listener.accept()[0], listeners[listener]), daemon=True).start()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/ports'
+
+statement ok
+SET VARIABLE ports = (SELECT string_split(content, ' ') FROM read_text('${__TEST_DIR__}/ports'));
+
+statement ok
+SET VARIABLE login = ' dbname=${__DATABASE__} user=postgres password=postgres sslrootcert=${RESOURCES}/ca.pem ';
+
+statement ok
+SET VARIABLE front = 'host=127.0.0.1 port=' || (getvariable('ports'))[1] || getvariable('login');
+
+statement ok
+SET VARIABLE front_asking = 'host=127.0.0.1 port=' || (getvariable('ports'))[2] || getvariable('login') || 'sslcert=${__TEST_DIR__}/client.pem sslkey=${__TEST_DIR__}/client.pem ';
+
+statement error
+SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
+----
+db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+
+
+query
+SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=verify-ca', 'public', 'behind_tls') ORDER BY a;
+----
+a
+1
+2
+
+statement error
+SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
+----
+db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+
+
+statement error
+SELECT a FROM postgres_scan(replace(getvariable('front'), 'host=127.0.0.1', 'host=::1%1 hostaddr=127.0.0.1') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
+----
+db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+
+
+query
+SELECT a FROM postgres_scan(getvariable('front_asking') || 'sslmode=require sslcertmode=require', 'public', 'behind_tls') ORDER BY a;
+----
+a
+1
+2
+
+statement error
+SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=require sslcertmode=require', 'public', 'behind_tls') ORDER BY a;
+----
+db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: server did not request an SSL certificate
+
+
+system ok
+rm '$__TEST_DIR__/ports'
+
+wait

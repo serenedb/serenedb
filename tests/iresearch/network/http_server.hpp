@@ -78,7 +78,7 @@ struct Certificate {
     X509V3_set_ctx_nodb(&context);
     X509V3_set_ctx(&context, cert, cert, nullptr, nullptr, 0);
     auto* san = X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name,
-                                    "IP:127.0.0.1");
+                                    "IP:127.0.0.1,IP:::1,DNS:serenedb.test");
     X509_add_ext(cert, san, -1);
     X509_EXTENSION_free(san);
     auto* constraints = X509V3_EXT_conf_nid(
@@ -106,12 +106,16 @@ class Server {
   using Script =
     std::function<Reply(const std::string& head, const std::string& body)>;
 
-  explicit Server(Script script, const Certificate* tls = nullptr)
+  explicit Server(Script script, const Certificate* tls = nullptr,
+                  void (*configure)(SSL_CTX*) = nullptr)
     : _script{std::move(script)} {
     if (tls != nullptr) {
       _ssl = SSL_CTX_new(TLS_server_method());
       SSL_CTX_use_certificate(_ssl, tls->cert);
       SSL_CTX_use_PrivateKey(_ssl, tls->key);
+      if (configure != nullptr) {
+        configure(_ssl);
+      }
     }
     _listener = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in address{};
@@ -152,6 +156,7 @@ class Server {
   uint16_t Port() const { return _port; }
   int Accepted() const { return _accepted.load(); }
   int Requests() const { return _requests.load(); }
+  int Resumed() const { return _resumed.load(); }
 
  private:
   void Accept() {
@@ -183,6 +188,7 @@ class Server {
         ::close(fd);
         return;
       }
+      _resumed += SSL_session_reused(ssl);
     }
     auto read = [&](char* data, size_t size) -> ptrdiff_t {
       return ssl != nullptr ? SSL_read(ssl, data, static_cast<int>(size))
@@ -296,6 +302,7 @@ class Server {
   std::atomic<bool> _stopping = false;
   std::atomic<int> _accepted = 0;
   std::atomic<int> _requests = 0;
+  std::atomic<int> _resumed = 0;
   std::thread _acceptor;
   std::mutex _mutex;
   std::vector<int> _open;

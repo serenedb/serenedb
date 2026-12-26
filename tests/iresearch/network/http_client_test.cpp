@@ -460,6 +460,23 @@ TEST(HttpClientTest, VerifiesCertificatesAndStreamsLargeBodies) {
   EXPECT_TRUE(response.body == large);
 }
 
+TEST(HttpClientTest, ANewConnectionResumesTheTlsSession) {
+  Certificate certificate;
+  Server server{
+    [](const std::string&, const std::string&) { return Reply{Ok("x")}; },
+    &certificate};
+  auto options = Fast();
+  options.retries = 0;
+  options.keep_alive = false;
+  options.ca_file = certificate.path;
+  for (const int resumed : {0, 1}) {
+    const auto response = Fetch({.url = server.Url("/")}, options);
+    ASSERT_EQ(response.status, 200) << response.error;
+    EXPECT_EQ(server.Accepted(), resumed + 1);
+    EXPECT_EQ(server.Resumed(), resumed);
+  }
+}
+
 TEST(HttpClientTest, ReadsATlsBodyWhoseRecordsArriveInParts) {
   Certificate certificate;
   std::string body(40000, '\0');

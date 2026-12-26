@@ -1,729 +1,517 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/builtins.hpp"
 
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/path.hpp"
-
-#include "iresearch/common/thread.hpp"
-#include "iresearch/utils/cgroup.hpp"
-#include "iresearch/utils/number_of_cores.hpp"
-
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_replace.h>
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 #include <sys/resource.h>
-#include <cinttypes>
-#include <cstdio>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <iresearch/utils/assert.hpp>
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <system_error>
+#include <utility>
+
+#include "iresearch/common/build_info/build_info.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/virtual_file_system.hpp"
+#include "iresearch/http/client.hpp"
+#include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/cgroup.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/system_compiler.hpp"
+#include "query/config.hpp"
 
 namespace duckdb {
+namespace {
 
-#ifdef DEBUG
-bool DBConfigOptions::debug_print_bindings = false;
-#endif
-DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificationMode::NONE;
+constexpr size_t kLongestName = 64;
 
-#define DUCKDB_SETTING(_PARAM)                                                                                         \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
-		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
-		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                                         \
-	}
-#define DUCKDB_SETTING_CALLBACK(_PARAM)                                                                                \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
-		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
-		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                   \
-	}
-#define DUCKDB_SETTING_DEFAULT(_PARAM)                                                                                 \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
-		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
-		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault                                     \
-	}
-#define DUCKDB_SETTING_CALLBACK_DEFAULT(_PARAM)                                                                        \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
-		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
-		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault               \
-	}
-#define DUCKDB_GLOBAL(_PARAM)                                                                                          \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, _PARAM::SetGlobal, nullptr, _PARAM::ResetGlobal,         \
-		    nullptr, _PARAM::GetSetting, nullptr, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),       \
-		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                  \
-	}
-#define DUCKDB_LOCAL(_PARAM)                                                                                           \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, _PARAM::SetLocal, nullptr, _PARAM::ResetLocal,  \
-		    _PARAM::GetSetting, nullptr, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),                \
-		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                  \
-	}
-#define DUCKDB_GLOBAL_LOCAL(_PARAM)                                                                                    \
-	{                                                                                                                  \
-		_PARAM::Name, _PARAM::Description, _PARAM::InputType, _PARAM::SetGlobal, _PARAM::SetLocal,                     \
-		    _PARAM::ResetGlobal, _PARAM::ResetLocal, _PARAM::GetSetting, _PARAM::GetLocal,                             \
-		    SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(), _PARAM::IsDebug, _PARAM::IsDeprecated,      \
-		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                                         \
-	}
-#define FINAL_SETTING                                                                                                  \
-	{                                                                                                                  \
-		nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, SettingScopeTarget::INVALID,  \
-		    nullptr, nullptr, optional_idx(), false, false, false, false, SettingAccess()                              \
-	}
-
-#define DUCKDB_SETTING_ALIAS(_ALIAS, _PARAM)                                                                           \
-	{ _ALIAS, _PARAM::Name }
-#define FINAL_ALIAS                                                                                                    \
-	{ nullptr, nullptr }
-
-static const ConfigurationOption internal_options[] = {
-#include "iresearch/main/config_options.gen.inc"
-    FINAL_SETTING};
-
-static const ConfigurationAlias setting_aliases[] = {
+constexpr ConfigurationAlias kAliases[] = {
 #include "iresearch/main/config_aliases.gen.inc"
-    FINAL_ALIAS};
+};
 
-static const std::vector<ConfigurationOption> &AllOptions() {
-	static const auto options = [] {
-		std::vector<ConfigurationOption> result(std::begin(internal_options), std::end(internal_options) - 1);
-		auto setting_idx = GeneratedSettingInfo::MaxSettingIndex;
-		for (auto option : HostSettings()) {
-			option.setting_idx = setting_idx++;
-			result.push_back(option);
-		}
-		return result;
-	}();
-	return options;
+std::string AsDirectory(std::string path) {
+  if (!path.ends_with('/')) {
+    path.push_back('/');
+  }
+  return path;
 }
 
-std::vector<ConfigurationOption> DBConfig::GetOptions() {
-	return AllOptions();
+}  // namespace
+
+RuntimeConfig::RuntimeConfig(void (*configure)(RuntimeConfig&))
+  : file_system{
+      std::make_unique<VirtualFileSystem>(FileSystem::CreateLocal())} {
+  if (configure) {
+    configure(*this);
+  }
+  if (options.temporary_directory.empty() && options.use_temporary_directory) {
+    options.temporary_directory = RuntimeOptions::kTemporaryDirectory;
+  }
+  if (options.maximum_threads == DConstants::INVALID_INDEX) {
+    options.maximum_threads =
+      std::min<idx_t>(irs::CountLogicalCores(), TaskScheduler::MAX_WORKERS);
+  }
+  irs::http::SetPoolCapacity(
+    GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(*this)));
 }
 
-std::vector<ConfigurationAlias> DBConfig::GetAliases() {
-	std::vector<ConfigurationAlias> aliases;
-	for (idx_t index = 0; index < GetAliasCount(); index++) {
-		aliases.push_back(setting_aliases[index]);
-	}
-	return aliases;
+RuntimeConfig& RuntimeConfig::GetConfig(const ClientContext&) {
+  return irs::Runtime::Get().Config();
 }
 
-SettingCallbackInfo::SettingCallbackInfo(ClientContext &context_p, SetScope scope)
-    : config(DBConfig::GetConfig(context_p)), db(context_p.db.get()), context(context_p), scope(scope) {
+std::span<const ConfigurationOption> RuntimeConfig::GetOptions() {
+  static const auto kOptions = [] {
+    std::vector<ConfigurationOption> options{
+#include "iresearch/main/config_options.gen.inc"
+    };
+    absl::c_move(sdb::ServerSettings(), std::back_inserter(options));
+    uint32_t index = 0;
+    for (auto& option : options) {
+      SDB_ASSERT(option.name.size() <= kLongestName);
+      option.index = index++;
+      auto& [value, number] = option.initial;
+      if (value.IsNull()) {
+        value = Value{option.type};
+        continue;
+      }
+      value = value.DefaultCastAs(option.type);
+      number = option.number ? option.number(value) : 0;
+      option.refuses_null |= option.IsGeneric();
+    }
+    return options;
+  }();
+  return kOptions;
 }
 
-SettingCallbackInfo::SettingCallbackInfo(DBConfig &config, optional_ptr<DatabaseInstance> db)
-    : config(config), db(db), context(nullptr), scope(SetScope::GLOBAL) {
+std::span<const ConfigurationAlias> RuntimeConfig::GetAliases() {
+  return kAliases;
 }
 
-idx_t DBConfig::GetOptionCount() {
-	return AllOptions().size();
+std::vector<Identifier> RuntimeConfig::GetOptionNames() {
+  std::vector<Identifier> names;
+  names.reserve(GetOptions().size() + std::size(kAliases));
+  for (const auto& option : GetOptions()) {
+    names.emplace_back(option.name);
+  }
+  for (const auto& alias : kAliases) {
+    names.emplace_back(alias.alias);
+  }
+  absl::c_sort(names, CaseInsensitiveStringCompare{});
+  return names;
 }
 
-idx_t DBConfig::GetAliasCount() {
-	return sizeof(setting_aliases) / sizeof(ConfigurationAlias) - 1;
+const ConfigurationOption* RuntimeConfig::GetOptionByName(
+  std::string_view name) {
+  static const auto kByName = [] {
+    irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
+      result;
+    result.reserve(GetOptions().size() + std::size(kAliases));
+    for (const auto& option : GetOptions()) {
+      result.try_emplace(absl::AsciiStrToLower(option.name), &option);
+    }
+    for (const auto& [alias, setting] : kAliases) {
+      const auto* option = result.at(setting);
+      result.try_emplace(alias, option);
+    }
+    return result;
+  }();
+  std::array<char, kLongestName> folded;
+  if (name.size() > folded.size()) {
+    return nullptr;
+  }
+  absl::c_transform(name, folded.begin(),
+                    [](unsigned char c) { return absl::ascii_tolower(c); });
+  const auto found = kByName.find(std::string_view{folded.data(), name.size()});
+  return found == kByName.end() ? nullptr : found->second;
 }
 
-std::vector<Identifier> DBConfig::GetOptionNames() {
-	std::vector<Identifier> names;
-	for (auto &option : AllOptions()) {
-		names.emplace_back(option.name);
-	}
-	for (idx_t index = 0; setting_aliases[index].alias; index++) {
-		names.emplace_back(setting_aliases[index].alias);
-	}
-	return names;
+void RuntimeConfig::SetOption(const ConfigurationOption& option,
+                              const Value& value, ClientContext* context) {
+  auto input = value.DefaultCastAs(option.type);
+  if (!option.IsGeneric()) {
+    absl::MutexLock lock{_set_mutex};
+    if (!option.reset_global && !_start_values.contains(option.index)) {
+      _start_values.emplace(option.index, CustomStart(option));
+    }
+    option.set_global(*this, input);
+    return;
+  }
+  if (option.set_callback) {
+    SettingCallbackInfo info{
+      .config = *this,
+      .option = option,
+      .context = context,
+    };
+    option.set_callback(info, input);
+  }
+  user_settings.Set(option.index, std::move(input));
 }
 
-optional_ptr<const ConfigurationOption> DBConfig::GetOptionByIndex(idx_t target_index) {
-	if (target_index >= GetOptionCount()) {
-		return nullptr;
-	}
-	return &AllOptions()[target_index];
+void RuntimeConfig::ResetOption(const ConfigurationOption& option,
+                                ClientContext* context) {
+  std::optional<Value> start;
+  {
+    absl::ReaderMutexLock lock{_set_mutex};
+    if (const auto found = _start_values.find(option.index);
+        found != _start_values.end()) {
+      start = found->second;
+    }
+  }
+  if (start) {
+    SetOption(option, *start, context);
+    return;
+  }
+  if (!option.IsGeneric()) {
+    if (option.reset_global) {
+      absl::MutexLock lock{_set_mutex};
+      option.reset_global(*this);
+    }
+    return;
+  }
+  if (option.set_callback) {
+    auto value = option.initial.value;
+    SettingCallbackInfo info{
+      .config = *this,
+      .option = option,
+      .context = context,
+      .is_reset = true,
+    };
+    option.set_callback(info, value);
+  }
+  user_settings.Clear(option.index);
 }
 
-optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_index) {
-	if (target_index >= GetAliasCount()) {
-		return nullptr;
-	}
-	return setting_aliases + target_index;
+void RuntimeConfig::SetOptionByName(std::string_view name, const Value& value) {
+  const auto* option = GetOptionByName(name);
+  SDB_ENSURE(option, "unknown setting ", name);
+  {
+    absl::MutexLock lock{_set_mutex};
+    _start_values.insert_or_assign(option->index,
+                                   value.DefaultCastAs(option->type));
+  }
+  SetOption(*option, value);
 }
 
-static optional_ptr<const ConfigurationOption> FindOptionByName(const Identifier &name) {
-	static const absl::flat_hash_map<std::string, const ConfigurationOption *> option_index = [] {
-		absl::flat_hash_map<std::string, const ConfigurationOption *> m;
-		for (auto &option : AllOptions()) {
-			m.emplace(absl::AsciiStrToLower(option.name), &option);
-		}
-		return m;
-	}();
-	auto lname = absl::AsciiStrToLower(name.GetIdentifierName());
-	if (auto it = option_index.find(lname); it != option_index.end()) {
-		return it->second;
-	}
-	return nullptr;
+Value RuntimeConfig::CustomStart(const ConfigurationOption& option) const {
+  return option.initial.value.IsNull() ? option.get_global(*this)
+                                       : option.initial.value;
 }
 
-optional_ptr<const ConfigurationOption> DBConfig::GetOptionByName(const Identifier &name) {
-	auto option = FindOptionByName(name);
-	if (option) {
-		return option;
-	}
-	for (idx_t index = 0; setting_aliases[index].alias; index++) {
-		if (setting_aliases[index].alias == name) {
-			return FindOptionByName(setting_aliases[index].setting_name);
-		}
-	}
-	return nullptr;
+Value RuntimeConfig::StartValue(const ConfigurationOption& option) const {
+  absl::ReaderMutexLock lock{_set_mutex};
+  if (const auto start = _start_values.find(option.index);
+      start != _start_values.end()) {
+    return start->second;
+  }
+  return option.get_global && !option.reset_global ? CustomStart(option)
+                                                   : option.initial.value;
 }
 
-void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) {
-	SetOption(nullptr, option, value);
+SettingLookupResult RuntimeConfig::TryGetCurrentSetting(std::string_view name,
+                                                        Value& result) const {
+  const auto* option = GetOptionByName(name);
+  if (!option || !option->IsGeneric()) {
+    return {};
+  }
+  const auto& value = user_settings.Get(option->index).value;
+  if (value.IsNull() && !user_settings.IsSet(option->index)) {
+    return {};
+  }
+  result = value;
+  return {SettingScope::GLOBAL};
 }
 
-void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
-	auto option = DBConfig::GetOptionByName(name);
-	if (!option) {
-		throw InvalidInputException("The following options were not recognized: %s", name.GetIdentifierName());
-	}
-	if (is_user_config) {
-		// for user config we just set the option in the `user_options`
-		options.user_options[Identifier(option->name)] = value;
-	}
-	SetOption(*option, value);
+LogicalType RuntimeConfig::ParseLogicalType(std::string_view type) {
+  type = absl::StripAsciiWhitespace(type);
+  if (absl::ConsumeSuffix(&type, "[]")) {
+    return LogicalType::LIST(ParseLogicalType(type));
+  }
+  if (type.ends_with(']')) {
+    const auto open = type.rfind('[');
+    idx_t size = 0;
+    SDB_ENSURE(open != std::string_view::npos &&
+                 absl::SimpleAtoi(type.substr(open + 1, type.size() - open - 2),
+                                  &size) &&
+                 size != 0 && size <= ArrayType::MAX_ARRAY_SIZE,
+               "invalid array type ", type);
+    return LogicalType::ARRAY(ParseLogicalType(type.substr(0, open)), size);
+  }
+  if (type == "STRUCT") {
+    return LogicalType::STRUCT({});
+  }
+  if (const auto open = type.find('(');
+      open != std::string_view::npos && type.ends_with(')')) {
+    const auto kind = type.substr(0, open);
+    const auto parts = StringUtil::SplitWithParentheses(
+      type.substr(open + 1, type.size() - open - 2));
+    if (kind == "MAP" && parts.size() == 2) {
+      return LogicalType::MAP(ParseLogicalType(parts[0]),
+                              ParseLogicalType(parts[1]));
+    }
+    if (kind == "STRUCT") {
+      child_list_t<LogicalType> members;
+      members.reserve(parts.size());
+      for (const auto& part : parts) {
+        const auto member = absl::StripAsciiWhitespace(part);
+        const auto space = member.find(' ');
+        SDB_ENSURE(space != std::string_view::npos, "invalid struct type ",
+                   type);
+        members.emplace_back(member.substr(0, space),
+                             ParseLogicalType(member.substr(space)));
+      }
+      return LogicalType::STRUCT(std::move(members));
+    }
+  }
+  const auto id = absl::EqualsIgnoreCase(type, "ANY")
+                    ? LogicalTypeId::ANY
+                    : TransformStringToLogicalTypeId(type);
+  SDB_ENSURE(id != LogicalTypeId::UNBOUND, "unknown type ", type);
+  return id;
 }
 
-void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value) {
-	Value input = value.DefaultCastAs(ParseLogicalType(option.parameter_type));
-	if (option.IsGeneric()) {
-		// generic option
-		if (option.set_callback) {
-			SettingCallbackInfo info(*this, db);
-			option.set_callback(info, input);
-		}
-		user_settings.SetUserSetting(option.setting_idx.GetIndex(), std::move(input));
-		return;
-	}
-	if (!option.set_global) {
-		throw InvalidInputException("Could not set option \"%s\" as a global option", option.name);
-	}
-	absl::MutexLock guard(config_lock);
-	D_ASSERT(option.reset_global);
-	option.set_global(db.get(), *this, input);
+idx_t RuntimeConfig::ParseMemoryLimit(const std::string& text) {
+  const auto trimmed = absl::StripAsciiWhitespace(text);
+  if (trimmed.starts_with('-') || trimmed == "null" || trimmed == "none") {
+    return std::numeric_limits<idx_t>::max();
+  }
+  idx_t bytes = 0;
+  if (const auto error = StringUtil::TryParseFormattedBytes(text, bytes);
+      !error.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
+  }
+  return bytes;
 }
 
-void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option) {
-	if (option.IsGeneric()) {
-		// generic option
-		user_settings.ClearSetting(option.setting_idx.GetIndex());
-		return;
-	}
-	if (!option.reset_global) {
-		throw InternalException("Could not reset option \"%s\" as a global option", option.name);
-	}
-	absl::MutexLock guard(config_lock);
-	D_ASSERT(option.set_global);
-	option.reset_global(db.get(), *this);
+optional_idx RuntimeConfig::ParseMemoryLimitSlurm(std::string_view text) {
+  if (text.empty()) {
+    return {};
+  }
+  constexpr double kDefaultUnit = 1e6;
+  const auto unit = [&] -> double {
+    switch (absl::ascii_toupper(text.back())) {
+      case 'K':
+        return 1e3;
+      case 'M':
+        return 1e6;
+      case 'G':
+        return 1e9;
+      case 'T':
+        return 1e12;
+      default:
+        return 0;
+    }
+  }();
+  if (unit != 0) {
+    text.remove_suffix(1);
+  }
+  double number = 0;
+  const auto* const end = text.data() + text.size();
+  const auto parsed = fast_float::from_chars(text.data(), end, number);
+  if (parsed.ec != std::errc{} || parsed.ptr != end || std::isnan(number)) {
+    return {};
+  }
+  const auto bytes = number * (unit != 0 ? unit : kDefaultUnit);
+  if (bytes < 0 || bytes >= 0x1p64) {
+    return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
+  }
+  return static_cast<idx_t>(bytes);
 }
 
-void DBConfig::SetOption(idx_t setting_index, Value value) {
-	user_settings.SetUserSetting(setting_index, std::move(value));
+idx_t RuntimeConfig::GetSystemMaxAsyncThreads() {
+  return std::min<idx_t>(4 * irs::CountLogicalCores(), 256);
 }
 
-void DBConfig::SetOption(const Identifier &name, Value value) {
-	optional_ptr<const ConfigurationOption> option;
-	auto setting_index = TryGetSettingIndex(name, option);
-	if (!setting_index.IsValid()) {
-		throw InternalException("Unrecognized option %s in DBConfig::SetOption", name);
-	}
-	SetOption(setting_index.GetIndex(), std::move(value));
-}
-
-void DBConfig::ResetGenericOption(idx_t setting_index) {
-	user_settings.ClearSetting(setting_index);
-}
-
-LogicalType DBConfig::ParseLogicalType(std::string_view type) {
-	if (absl::EndsWith(type, "[]")) {
-		// list - recurse
-		auto child_type = ParseLogicalType(type.substr(0, type.size() - 2));
-		return LogicalType::LIST(child_type);
-	}
-
-	if (absl::EndsWith(type, "]")) {
-		// array - recurse
-		auto bracket_open_idx = type.rfind('[');
-		if (bracket_open_idx == std::string::npos || bracket_open_idx == 0) {
-			throw InternalException("Ill formatted type: '%s'", type);
-		}
-		idx_t array_size = 0;
-		for (auto length_idx = bracket_open_idx + 1; length_idx < type.size() - 1; length_idx++) {
-			if (!isdigit(static_cast<unsigned char>(type[length_idx]))) {
-				throw InternalException("Ill formatted array type: '%s'", type);
-			}
-			array_size = array_size * 10 + static_cast<idx_t>(type[length_idx] - '0');
-		}
-		if (array_size == 0 || array_size > ArrayType::MAX_ARRAY_SIZE) {
-			throw InternalException("Invalid array size: '%s'", type);
-		}
-		auto child_type = ParseLogicalType(type.substr(0, bracket_open_idx));
-		return LogicalType::ARRAY(child_type, array_size);
-	}
-
-	if (absl::StartsWith(type, "MAP(") && absl::EndsWith(type, ")")) {
-		// map - recurse
-		const auto map_args = type.substr(4, type.size() - 5);
-		std::vector<std::string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
-		if (map_args_vect.size() != 2) {
-			throw InternalException("Ill formatted map type: '%s'", type);
-		}
-		absl::StripAsciiWhitespace(&map_args_vect[0]);
-		absl::StripAsciiWhitespace(&map_args_vect[1]);
-		auto key_type = ParseLogicalType(map_args_vect[0]);
-		auto value_type = ParseLogicalType(map_args_vect[1]);
-		return LogicalType::MAP(key_type, value_type);
-	}
-
-	if (absl::StartsWith(type, "UNION(") && absl::EndsWith(type, ")")) {
-		// union - recurse
-		const auto union_members_str = type.substr(6, type.size() - 7);
-		std::vector<std::string> union_members_vect = StringUtil::SplitWithParentheses(union_members_str);
-		child_list_t<LogicalType> union_members;
-		for (idx_t member_idx = 0; member_idx < union_members_vect.size(); member_idx++) {
-			absl::StripAsciiWhitespace(&union_members_vect[member_idx]);
-			std::vector<std::string> union_member_parts = StringUtil::SplitWithParentheses(union_members_vect[member_idx], ' ');
-			if (union_member_parts.size() != 2) {
-				throw InternalException("Ill formatted union type: %s", type);
-			}
-			absl::StripAsciiWhitespace(&union_member_parts[0]);
-			absl::StripAsciiWhitespace(&union_member_parts[1]);
-			auto value_type = ParseLogicalType(union_member_parts[1]);
-			union_members.emplace_back(std::make_pair(union_member_parts[0], value_type));
-		}
-		if (union_members.empty() || union_members.size() > UnionType::MAX_UNION_MEMBERS) {
-			throw InternalException("Invalid number of union members: '%s'", type);
-		}
-		return LogicalType::UNION(union_members);
-	}
-
-	if (type == "STRUCT") {
-		// empty struct
-		return LogicalType::STRUCT({});
-	}
-
-	if (absl::StartsWith(type, "STRUCT(") && absl::EndsWith(type, ")")) {
-		// struct - recurse
-		const auto struct_members_str = type.substr(7, type.size() - 8);
-		std::vector<std::string> struct_members_vect = StringUtil::SplitWithParentheses(struct_members_str);
-		child_list_t<LogicalType> struct_members;
-		for (idx_t member_idx = 0; member_idx < struct_members_vect.size(); member_idx++) {
-			absl::StripAsciiWhitespace(&struct_members_vect[member_idx]);
-			std::vector<std::string> struct_member_parts = StringUtil::SplitWithParentheses(struct_members_vect[member_idx], ' ');
-			if (struct_member_parts.size() != 2) {
-				throw InternalException("Ill formatted struct type: %s", type);
-			}
-			absl::StripAsciiWhitespace(&struct_member_parts[0]);
-			absl::StripAsciiWhitespace(&struct_member_parts[1]);
-			auto value_type = ParseLogicalType(struct_member_parts[1]);
-			struct_members.emplace_back(std::make_pair(struct_member_parts[0], value_type));
-		}
-		return LogicalType::STRUCT(struct_members);
-	}
-
-	const auto type_id =
-	    absl::EqualsIgnoreCase(type, "ANY") ? LogicalTypeId::ANY : TransformStringToLogicalTypeId(type);
-	if (type_id == LogicalTypeId::UNBOUND) {
-		throw InternalException("Error while generating extension function overloads - unrecognized logical type %s",
-		                        type);
-	}
-	return type_id;
-}
-
-bool DBConfig::IsInMemoryDatabase(const char *database_path) {
-	if (!database_path) {
-		// Entirely empty
-		return true;
-	}
-	if (strlen(database_path) == 0) {
-		// '' empty string
-		return true;
-	}
-	if (strcmp(database_path, ":memory:") == 0) {
-		return true;
-	}
-	return false;
-}
-
-CastFunctionSet &DBConfig::GetCastFunctions() {
-	return type_manager->GetCastFunctions();
-}
-
-const CastFunctionSet &DBConfig::GetCastFunctions() const {
-	const auto &manager = *type_manager;
-	return manager.GetCastFunctions();
-}
-
-TypeManager &DBConfig::GetTypeManager() {
-	return *type_manager;
-}
-
-idx_t DBConfig::DefaultMaxMemory() {
-	const auto memory = GetSystemAvailableMemory();
-	if (memory == DBConfigOptions().maximum_memory) {
-		// If GetSystemAvailableMemory returned the default, use it as is
-		return memory;
-	}
-	// Otherwise, use 80% of the available memory
-	return memory * 8 / 10;
-}
-
-void DBConfig::SetDefaultTempDirectory() {
-	if (!options.use_temporary_directory) {
-		options.temporary_directory.clear();
-	} else if (DBConfig::IsInMemoryDatabase(options.database_path.c_str())) {
-		options.temporary_directory = ".tmp";
-	} else {
-		options.temporary_directory = Path::AddSuffixToPath(options.database_path, ".tmp");
-	}
-}
-
-void DBConfig::CheckLock(const Identifier &name) {
-	if (!Settings::Get<LockConfigurationSetting>(*this)) {
-		// not locked
-		return;
-	}
-	static const case_insensitive_set_view_t allowed_settings {"schema", "search_path"};
-	if (allowed_settings.contains(name.GetIdentifierName())) {
-		// we are always allowed to change these settings
-		return;
-	}
-	if (!options.allowed_configs.empty()) {
-		auto option = GetOptionByName(name);
-		auto canonical_name = option ? Identifier(option->name) : name;
-		if (options.allowed_configs.find(canonical_name) != options.allowed_configs.end()) {
-			// settings that are allowed through allowed_configs
-			return;
-		}
-	}
-	// not allowed!
-	throw InvalidInputException("Cannot change configuration option %s - the configuration has been locked", name);
-}
-
-idx_t DBConfig::GetSystemMaxAsyncThreads() {
-	return std::min<idx_t>(4 * irs::CountLogicalCores(), 256);
-}
-
-idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
-	if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
-		return options.http_client_pool_capacity;
-	}
-	auto capacity = std::clamp<idx_t>(2 * irs::CountLogicalCores(), 16, 256);
-	capacity = std::max<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads()
-	                                                       : NumericCast<idx_t>(async_threads));
-	struct rlimit limit;
-	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
-		capacity = std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
-	}
-	return capacity;
-}
-
-idx_t DBConfig::GetSystemAvailableMemory() {
-	// System memory detection
-	auto memory = FileSystem::GetAvailableMemory();
-	auto available_memory = memory.IsValid() ? memory.GetIndex() : DBConfigOptions().maximum_memory;
-
+idx_t RuntimeConfig::GetSystemAvailableMemory() {
+  const auto memory = FileSystem::GetAvailableMemory();
+  const auto available =
+    memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
 #ifdef __linux__
-	// Check SLURM environment variables first
-	const char *slurm_mem_per_node = getenv("SLURM_MEM_PER_NODE");
-	const char *slurm_mem_per_cpu = getenv("SLURM_MEM_PER_CPU");
-
-	if (slurm_mem_per_node) {
-		auto limit = ParseMemoryLimitSlurm(slurm_mem_per_node);
-		if (limit.IsValid()) {
-			return limit.GetIndex();
-		}
-	} else if (slurm_mem_per_cpu) {
-		auto mem_per_cpu = ParseMemoryLimitSlurm(slurm_mem_per_cpu);
-		if (mem_per_cpu.IsValid()) {
-			return mem_per_cpu.GetIndex() * irs::CountLogicalCores();
-		}
-	}
-
-	// Check cgroup memory limit
-	if (const auto limit = irs::CgroupMemoryLimit()) {
-		return std::min<idx_t>(limit, available_memory);
-	}
+  if (const char* per_node = std::getenv("SLURM_MEM_PER_NODE")) {
+    if (const auto limit = ParseMemoryLimitSlurm(per_node); limit.IsValid()) {
+      return limit.GetIndex();
+    }
+  } else if (const char* per_cpu = std::getenv("SLURM_MEM_PER_CPU")) {
+    if (const auto limit = ParseMemoryLimitSlurm(per_cpu); limit.IsValid()) {
+      return limit.GetIndex() * irs::CountLogicalCores();
+    }
+  }
+  if (const auto limit = irs::CgroupMemoryLimit()) {
+    return std::min<idx_t>(limit, available);
+  }
 #endif
-
-	return available_memory;
+  return available;
 }
 
-void DBConfig::SetDisabledCompressionMethods(const std::vector<CompressionType> &methods) {
-	absl::MutexLock guard(disabled_compression_lock);
-	disabled_compression_methods = methods;
+idx_t RuntimeConfig::DefaultMaxMemory() {
+  const auto memory = GetSystemAvailableMemory();
+  return memory == DConstants::INVALID_INDEX ? memory : memory * 8 / 10;
 }
 
-std::vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
-	absl::MutexLock guard(disabled_compression_lock);
-	return disabled_compression_methods;
+idx_t RuntimeConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
+  if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
+    return options.http_client_pool_capacity;
+  }
+  const auto requests = async_threads < 0 ? GetSystemMaxAsyncThreads()
+                                          : static_cast<idx_t>(async_threads);
+  const auto capacity = std::max(
+    std::clamp<idx_t>(2 * irs::CountLogicalCores(), 16, 256), requests);
+  struct rlimit limit;
+  if (getrlimit(RLIMIT_NOFILE, &limit) != 0 ||
+      limit.rlim_cur == RLIM_INFINITY) {
+    return capacity;
+  }
+  return std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
 }
 
-idx_t DBConfig::ParseMemoryLimit(const std::string &arg) {
-	if (arg[0] == '-' || arg == "null" || arg == "none") {
-		// infinite
-		return std::numeric_limits<idx_t>::max();
-	}
-
-	idx_t result;
-	std::string error = StringUtil::TryParseFormattedBytes(arg, result);
-
-	if (!error.empty()) {
-		if (error == "Memory cannot be negative") {
-			result = DConstants::INVALID_INDEX;
-		} else {
-			throw ParserException(error);
-		}
-	}
-
-	return result;
+OrderType RuntimeConfig::ResolveOrder(const ClientContext& context,
+                                      OrderType order) {
+  return order == OrderType::ORDER_DEFAULT
+           ? Settings::Get<DefaultOrderSetting>(context)
+           : order;
 }
 
-optional_idx DBConfig::ParseMemoryLimitSlurm(const std::string &arg) {
-	if (arg.empty()) {
-		return optional_idx();
-	}
-
-	std::string number_str = arg;
-	idx_t multiplier = 1000LL * 1000LL; // Default to MB if no unit specified
-
-	// Check for SLURM-style suffixes
-	if (arg.back() == 'K' || arg.back() == 'k') {
-		number_str = arg.substr(0, arg.size() - 1);
-		multiplier = 1000LL;
-	} else if (arg.back() == 'M' || arg.back() == 'm') {
-		number_str = arg.substr(0, arg.size() - 1);
-		multiplier = 1000LL * 1000LL;
-	} else if (arg.back() == 'G' || arg.back() == 'g') {
-		number_str = arg.substr(0, arg.size() - 1);
-		multiplier = 1000LL * 1000LL * 1000LL;
-	} else if (arg.back() == 'T' || arg.back() == 't') {
-		number_str = arg.substr(0, arg.size() - 1);
-		multiplier = 1000LL * 1000LL * 1000LL * 1000LL;
-	}
-
-	// Parse the number
-	double limit;
-	if (!TryCast::Operation<string_t, double>(string_t(number_str), limit)) {
-		return optional_idx();
-	}
-
-	if (Value::IsNan(limit)) {
-		return optional_idx();
-	}
-	if (limit < 0) {
-		return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
-	}
-	idx_t actual_limit;
-	// double(idx_max) rounds up to 2^64, so equality already means the product is not representable
-	if (limit >= static_cast<double>(std::numeric_limits<idx_t>::max()) / static_cast<double>(multiplier)) {
-		actual_limit = std::numeric_limits<idx_t>::max();
-	} else {
-		actual_limit = LossyNumericCast<idx_t>(static_cast<double>(multiplier) * limit);
-	}
-	if (actual_limit == std::numeric_limits<idx_t>::max()) {
-		return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
-	}
-	return actual_limit;
+OrderByNullType RuntimeConfig::ResolveNullOrder(const ClientContext& context,
+                                                OrderType order,
+                                                OrderByNullType nulls) {
+  if (nulls != OrderByNullType::ORDER_DEFAULT) {
+    return nulls;
+  }
+  const bool ascending = order == OrderType::ASCENDING;
+  const auto first = [&] {
+    switch (Settings::Get<DefaultNullOrderSetting>(context)) {
+      case DefaultOrderByNullType::NULLS_FIRST:
+        return true;
+      case DefaultOrderByNullType::NULLS_LAST:
+        return false;
+      case DefaultOrderByNullType::NULLS_FIRST_ON_ASC_LAST_ON_DESC:
+        return ascending;
+      case DefaultOrderByNullType::NULLS_LAST_ON_ASC_FIRST_ON_DESC:
+        return !ascending;
+      default:
+        SDB_UNREACHABLE();
+    }
+  }();
+  return first ? OrderByNullType::NULLS_FIRST : OrderByNullType::NULLS_LAST;
 }
 
-OrderType DBConfig::ResolveOrder(ClientContext &context, OrderType order_type) const {
-	if (order_type != OrderType::ORDER_DEFAULT) {
-		return order_type;
-	}
-	return Settings::Get<DefaultOrderSetting>(context);
+std::string RuntimeConfig::UserAgent() const {
+  return absl::StrCat("serenedb/", irs::build::Version(), "(",
+                      irs::build::Platform(), ") ", options.client_name);
 }
 
-SettingLookupResult DBConfig::TryGetCurrentUserSetting(idx_t setting_index, Value &result) const {
-	return user_settings.TryGetSetting(setting_index, result);
+std::vector<CompressionType> RuntimeConfig::GetDisabledCompressionMethods()
+  const {
+  absl::MutexLock lock{_mutex};
+  return _disabled_compression;
 }
 
-SettingLookupResult DBConfig::TryGetDefaultValue(optional_ptr<const ConfigurationOption> option, Value &result) {
-	if (option && option->get_default) {
-		auto value = option->get_default();
-		if (value.IsNull()) {
-			return SettingLookupResult();
-		}
-		result = std::move(value);
-		return SettingLookupResult(SettingScope::GLOBAL);
-	}
-	if (!option || !option->default_value) {
-		return SettingLookupResult();
-	}
-	auto input_type = ParseLogicalType(option->parameter_type);
-	result = Value(option->default_value).DefaultCastAs(input_type);
-	return SettingLookupResult(SettingScope::GLOBAL);
+void RuntimeConfig::SetDisabledCompressionMethods(
+  std::vector<CompressionType> methods) {
+  absl::MutexLock lock{_mutex};
+  _disabled_compression = std::move(methods);
 }
 
-SettingLookupResult DBConfig::TryGetCurrentSetting(const Identifier &key, Value &result) const {
-	optional_ptr<const ConfigurationOption> option;
-	auto setting_index = TryGetSettingIndex(key, option);
-	if (setting_index.IsValid()) {
-		auto lookup_result = TryGetCurrentUserSetting(setting_index.GetIndex(), result);
-		if (lookup_result) {
-			return lookup_result;
-		}
-	}
-	return TryGetDefaultValue(option, result);
+std::string RuntimeConfig::SanitizeAllowedPath(const std::string& path) const {
+  return file_system->CanonicalizePath(path);
 }
 
-optional_idx DBConfig::TryGetSettingIndex(const Identifier &name,
-                                          optional_ptr<const ConfigurationOption> &option) const {
-	option = GetOptionByName(name);
-	if (option) {
-		// built-in setting
-		return option->setting_idx;
-	}
-	// unknown setting
-	return optional_idx();
+std::string RuntimeConfig::AllowedDirectory(const std::string& path) const {
+  auto directory = SanitizeAllowedPath(path);
+  if (directory.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Cannot provide an empty string for allowed_directory"));
+  }
+  return AsDirectory(std::move(directory));
 }
 
-OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType order_type,
-                                           OrderByNullType null_type) const {
-	if (null_type != OrderByNullType::ORDER_DEFAULT) {
-		return null_type;
-	}
-	auto null_order = Settings::Get<DefaultNullOrderSetting>(context);
-	switch (null_order) {
-	case DefaultOrderByNullType::NULLS_FIRST:
-		return OrderByNullType::NULLS_FIRST;
-	case DefaultOrderByNullType::NULLS_LAST:
-		return OrderByNullType::NULLS_LAST;
-	case DefaultOrderByNullType::NULLS_FIRST_ON_ASC_LAST_ON_DESC:
-		return order_type == OrderType::ASCENDING ? OrderByNullType::NULLS_FIRST : OrderByNullType::NULLS_LAST;
-	case DefaultOrderByNullType::NULLS_LAST_ON_ASC_FIRST_ON_DESC:
-		return order_type == OrderType::ASCENDING ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
-	default:
-		throw InternalException("Unknown null order setting");
-	}
+void RuntimeConfig::SetAllowedDirectories(std::span<const Value> directories) {
+  std::vector<std::string> allowed;
+  allowed.reserve(directories.size());
+  for (const auto& directory : directories) {
+    allowed.push_back(AllowedDirectory(directory.ToString()));
+  }
+  absl::MutexLock lock{_mutex};
+  _allowed_directories = std::move(allowed);
 }
 
-std::string DBConfig::UserAgent() const {
-	return absl::StrCat("serenedb/", DuckDB::LibraryVersion(), "(", DuckDB::Platform(), ")",
-	                    options.client_name.empty() ? "" : " ", options.client_name,
-	                    options.custom_user_agent.empty() ? "" : " ", options.custom_user_agent);
+void RuntimeConfig::AddAllowedDirectory(const std::string& path) {
+  auto directory = AllowedDirectory(path);
+  absl::MutexLock lock{_mutex};
+  _allowed_directories.push_back(std::move(directory));
 }
 
-std::string DBConfig::SanitizeAllowedPath(const std::string &path_p) const {
-	auto result = file_system->CanonicalizePath(path_p);
-	// allowed_directories/allowed_path always uses forward slashes regardless of the OS
-	auto path_sep = file_system->PathSeparator(path_p);
-	if (path_sep != "/") {
-		absl::StrReplaceAll({{path_sep, "/"}}, &result);
-	}
-	return result;
+void RuntimeConfig::SetAllowedPaths(std::span<const Value> paths) {
+  irs::containers::FlatHashSet<std::string> allowed;
+  allowed.reserve(paths.size());
+  for (const auto& path : paths) {
+    allowed.insert(SanitizeAllowedPath(path.ToString()));
+  }
+  absl::MutexLock lock{_mutex};
+  _allowed_paths = std::move(allowed);
 }
 
-void DBConfig::AddAllowedConfig(const Identifier &config_name) {
-	if (config_name.empty()) {
-		throw InvalidInputException("Cannot provide an empty string for allowed_configs");
-	}
-	static const duckdb::case_insensitive_set_view_t always_disallowed_config {"allowed_configs", "lock_configuration"};
-	if (always_disallowed_config.contains(config_name.GetIdentifierName())) {
-		throw InvalidInputException("Cannot include %s in allowed_configs", config_name);
-	}
-	auto option = GetOptionByName(config_name);
-	if (option) {
-		// Store the canonical name so alias lookups work in CheckLock
-		options.allowed_configs.insert(option->name);
-		return;
-	}
-	throw InvalidInputException("Unknown configuration option %s in allowed_configs", config_name);
+std::vector<std::string> RuntimeConfig::GetAllowedDirectories() const {
+  absl::MutexLock lock{_mutex};
+  return _allowed_directories;
 }
 
-void DBConfig::AddAllowedDirectory(const std::string &path) {
-	auto allowed_directory = SanitizeAllowedPath(path);
-	if (allowed_directory.empty()) {
-		throw InvalidInputException("Cannot provide an empty string for allowed_directory");
-	}
-	// ensure the directory ends with a path separator
-	if (!absl::EndsWith(allowed_directory, "/")) {
-		allowed_directory += "/";
-	}
-	absl::MutexLock guard(allowed_paths_lock);
-	options.allowed_directories.insert(allowed_directory);
+std::vector<std::string> RuntimeConfig::GetAllowedPaths() const {
+  absl::MutexLock lock{_mutex};
+  return {_allowed_paths.begin(), _allowed_paths.end()};
 }
 
-void DBConfig::AddAllowedPath(const std::string &path) {
-	auto allowed_path = SanitizeAllowedPath(path);
-	absl::MutexLock guard(allowed_paths_lock);
-	options.allowed_paths.insert(allowed_path);
+bool RuntimeConfig::CanAccessFile(const std::string& path,
+                                  FileType type) const {
+  if (Settings::Get<EnableExternalAccessSetting>(*this)) {
+    return true;
+  }
+  auto sanitized = SanitizeAllowedPath(path);
+  absl::MutexLock lock{_mutex};
+  if (_allowed_paths.contains(sanitized)) {
+    return true;
+  }
+  if (type == FileType::FILE_TYPE_DIR) {
+    sanitized = AsDirectory(std::move(sanitized));
+  }
+  return absl::c_any_of(_allowed_directories, [&](std::string_view directory) {
+    return sanitized.starts_with(directory);
+  });
 }
 
-void DBConfig::AddAllowedDatabasePath(const std::string &database_path) {
-	AddAllowedPath(database_path);
-	AddAllowedPath(absl::StrCat(database_path, ".wal"));
-	AddAllowedPath(absl::StrCat(database_path, ".wal.checkpoint"));
-	AddAllowedPath(absl::StrCat(database_path, ".wal.recovery"));
-}
-
-std::vector<std::string> DBConfig::GetAllowedDirectories() const {
-	absl::MutexLock guard(allowed_paths_lock);
-	return std::vector<std::string>(options.allowed_directories.begin(), options.allowed_directories.end());
-}
-
-std::vector<std::string> DBConfig::GetAllowedPaths() const {
-	absl::MutexLock guard(allowed_paths_lock);
-	return std::vector<std::string>(options.allowed_paths.begin(), options.allowed_paths.end());
-}
-
-bool DBConfig::CanAccessFile(const std::string &input_path, FileType type) {
-	if (Settings::Get<EnableExternalAccessSetting>(*this)) {
-		// all external access is allowed
-		return true;
-	}
-	std::string path = SanitizeAllowedPath(input_path);
-
-	absl::MutexLock guard(allowed_paths_lock);
-	if (options.allowed_paths.count(path) > 0) {
-		// path is explicitly allowed
-		return true;
-	}
-
-	if (options.allowed_directories.empty()) {
-		// no prefix directories specified
-		return false;
-	}
-	if (type == FileType::FILE_TYPE_DIR) {
-		// make sure directories end with a /
-		if (!absl::EndsWith(path, "/")) {
-			path += "/";
-		}
-	}
-
-	std::string prefix;
-	for (const auto &allowed_directory : options.allowed_directories) {
-		if (absl::StartsWith(path, allowed_directory)) {
-			prefix = allowed_directory;
-			break;
-		}
-	}
-
-	if (prefix.empty()) {
-		// no common prefix found - path is not inside an allowed directory
-		return false;
-	}
-	D_ASSERT(absl::EndsWith(prefix, "/"));
-	return true;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

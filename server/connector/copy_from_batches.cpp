@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_from_batches.h"
+#include "connector/copy_from_batches.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
@@ -62,7 +62,7 @@ namespace {
 constexpr size_t kProbeRows = 4;
 
 int32_t BinaryWidth(const duckdb::LogicalType& type) {
-  if (type.HasAlias()) {
+  if (type.IsNamed()) {
     return -1;
   }
   switch (type.id()) {

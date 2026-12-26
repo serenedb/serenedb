@@ -1,842 +1,665 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 
-#include <string_view>
+#include <iterator>
+#include <limits>
 
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/enum_util.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/search_path.hpp"
+#include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/parsed_data/alter_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
+#include "iresearch/parser/parsed_data/grant_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/exception.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
-
 namespace {
 
-// A role identifier is a ColId, which has a registered Transform<string>.
-std::string TransformColIdName(PEGTransformer &transformer, ParseResult &col_id_pr) {
-	return transformer.Transform<std::string>(col_id_pr);
+using sdb::catalog::AclMode;
+using sdb::catalog::Kind;
+using sdb::catalog::RoleOption;
+
+Identifier NewRoleName(const RoleSpec& role) {
+  if (role.type != RoleSpecType::NAME) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_RESERVED_NAME),
+      ERR_MSG(role.ToString(), " cannot be used as a role name here"));
+  }
+  return role.name;
 }
 
-// QualifiedName -> dotted "catalog.schema.name" (same as the TSDictionary path).
-std::string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_pr) {
-	const auto name = transformer.Transform<QualifiedName>(qname_pr);
-	const auto &catalog = name.Catalog().GetIdentifierName();
-	const auto &schema = name.Schema().GetIdentifierName();
-	return absl::StrCat(catalog, catalog.empty() ? "" : ".", schema, schema.empty() ? "" : ".",
-	                    name.Name().GetIdentifierName());
+void Add(RoleAttributes& merged, const RoleAttributes& added) {
+  const auto given = merged.set | merged.clear;
+  if ((given & (added.set | added.clear)) != RoleOption::None ||
+      (merged.connection_limit && added.connection_limit) ||
+      (merged.valid_until && added.valid_until) ||
+      (merged.password && added.password)) {
+    PEGTransformerFactory::ThrowRedundantOptions();
+  }
+  merged.set = merged.set | added.set;
+  merged.clear = merged.clear | added.clear;
+  if (added.connection_limit) {
+    merged.connection_limit = added.connection_limit;
+  }
+  if (added.valid_until) {
+    merged.valid_until = added.valid_until;
+  }
+  if (added.password) {
+    merged.password = added.password;
+    merged.null_password = added.null_password;
+  }
 }
 
-// 'VALID' 'UNTIL' StringLiteral -> microseconds since the Unix epoch (UTC). The
-// literal is parsed here so the value travels typed; a bad literal is a parse
-// error (sqlstate diverges from PG's 22007, which is accepted).
-int64_t TransformValidUntil(ParseResult &opt) {
-	const auto literal = opt.Cast<ListParseResult>().GetChild(2).Cast<StringLiteralParseResult>().result;
-	timestamp_t parsed;
-	if (Timestamp::TryConvertTimestamp(literal.data(), literal.size(), parsed,
-	                                   /*use_offset=*/true) != TimestampCastResult::SUCCESS) {
-		throw InvalidInputException("invalid input syntax for type timestamp with time zone: \"%s\"", literal);
-	}
-	return parsed.value;
+std::string SettingText(const ParsedExpression& value) {
+  const auto type = value.GetExpressionType();
+  return type == ExpressionType::VALUE_CONSTANT ||
+             type == ExpressionType::COLUMN_REF
+           ? PEGTransformerFactory::ConstantText(value)
+           : value.ToString();
 }
 
-int32_t TransformConnLimit(ParseResult &opt) {
-	auto &cl = opt.Cast<ListParseResult>();
-	const auto count = cl.GetChildren().size();
-	const bool negative = cl.Child<OptionalParseResult>(count - 2).HasResult();
-	const auto digits = cl.GetChild(count - 1).Cast<NumberParseResult>().number;
-	int64_t value;
-	if (!Literal::Number(digits).TryGetInt64(value) || value > std::numeric_limits<int32_t>::max() ||
-	    (negative && value > 1)) {
-		throw ParserException("invalid connection limit: %s%s", negative ? "-" : "", digits);
-	}
-	return static_cast<int32_t>(negative ? -value : value);
+AclMode RightOf(std::string_view keyword, ObjectType type) {
+  const auto right = sdb::catalog::ParsePrivilege(keyword, KindOf(type));
+  if (!right) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+                    ERR_MSG("invalid privilege type ", keyword, " for ",
+                            sdb::catalog::RightsOf(KindOf(type)).noun));
+  }
+  return *right;
 }
 
-// Walk down through Choice/List/Optional wrappers to the first KEYWORD leaf.
-// Keyword-only rules (e.g. CascadeDropBehavior <- 'CASCADE') resolve to a bare
-// KEYWORD node, so callers cannot assume a fixed List/Choice nesting.
-KeywordParseResult &FirstKeyword(ParseResult &node) {
-	ParseResult *cur = &node;
-	for (;;) {
-		switch (cur->type) {
-		case ParseResultType::KEYWORD:
-			return cur->Cast<KeywordParseResult>();
-		case ParseResultType::CHOICE:
-			cur = &cur->Cast<ChoiceParseResult>().GetResult();
-			break;
-		case ParseResultType::OPTIONAL:
-			cur = &cur->Cast<OptionalParseResult>().GetResult();
-			break;
-		case ParseResultType::LIST:
-			cur = &cur->Cast<ListParseResult>().GetChild(0);
-			break;
-		default:
-			return cur->Cast<KeywordParseResult>();
-		}
-	}
+void AddColumns(std::vector<ColumnRights>& columns,
+                const PrivilegeClause& privilege, AclMode right) {
+  for (const auto& column : privilege.columns) {
+    const auto it = absl::c_find_if(columns, [&](const ColumnRights& entry) {
+      return entry.column == column;
+    });
+    if (it == columns.end()) {
+      columns.push_back({.column = column, .rights = right});
+    } else {
+      it->rights |= right;
+    }
+  }
 }
 
-optional_ptr<const RoleOptionKeyword> RoleOptionOf(ParseResult &option, bool &on) {
-	const auto keyword = absl::AsciiStrToUpper(FirstKeyword(option).keyword);
-	on = !absl::StartsWith(keyword, "NO");
-	const auto name = std::string_view(keyword).substr(on ? 0 : 2);
-	auto named = absl::c_find_if(ROLE_OPTIONS, [&](const RoleOptionKeyword &option) { return option.keyword == name; });
-	return named == std::end(ROLE_OPTIONS) ? nullptr : named;
+ParsedGrant GrantOf(std::span<const PrivilegeClause> privileges,
+                    ObjectType type, std::vector<RoleSpec> grantees,
+                    bool of_defaults) {
+  ParsedGrant grant;
+  grant.grantees = std::move(grantees);
+  for (const auto& privilege : privileges) {
+    const bool all = privilege.keyword == "ALL";
+    if (privilege.columns.empty()) {
+      grant.all |= all;
+      grant.rights |= RightOf(privilege.keyword, type);
+      continue;
+    }
+    if (of_defaults || type != ObjectType::Table) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+        ERR_MSG(of_defaults
+                  ? "default privileges cannot be set for columns"
+                  : "column privileges are only valid for relations"));
+    }
+    const auto right =
+      sdb::catalog::ParsePrivilege(privilege.keyword, Kind::Table);
+    if (!right || (!all && (*right & ~sdb::catalog::kColumnPrivileges) !=
+                             AclMode::NoRights)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+        ERR_MSG("invalid privilege type ", privilege.keyword, " for column"));
+    }
+    AddColumns(grant.columns, privilege,
+               *right & sdb::catalog::kColumnPrivileges);
+  }
+  return grant;
 }
 
-std::string_view TransformPassword(ParseResult &opt) {
-	auto &list = opt.Cast<ListParseResult>();
-	auto &encryption = list.Child<OptionalParseResult>(0);
-	if (encryption.HasResult() && absl::EqualsIgnoreCase(FirstKeyword(encryption.GetResult()).keyword, "UNENCRYPTED")) {
-		throw NotImplementedException({{"hint", "Remove UNENCRYPTED to store the password in encrypted form instead."}},
-		                              "UNENCRYPTED PASSWORD is no longer supported");
-	}
-	return list.GetChild(2).Cast<StringLiteralParseResult>().result;
+std::unique_ptr<GrantInfo> GrantOn(std::span<const PrivilegeClause> privileges,
+                                   GrantTargetClause target,
+                                   std::vector<RoleSpec> grantees,
+                                   const std::optional<RoleSpec>& granted_by) {
+  auto info = std::make_unique<GrantInfo>();
+  info->type = target.type;
+  info->objects = std::move(target.objects);
+  info->all_in_schema = target.all_in_schema;
+  info->grant = GrantOf(privileges, target.type, std::move(grantees), false);
+  info->granted_by = granted_by.value_or(RoleSpec{});
+  return info;
 }
 
-// An optional OptionBool ('TRUE'/'FALSE') child of a member option. Returns a
-// tri-state: -1 unspecified, 0 FALSE, 1 TRUE. `bool_child` is the index of the
-// OptionBool? optional within the option's LIST.
-int32_t TransformOptionBool(ParseResult &option_list, idx_t bool_child) {
-	auto &opt = option_list.Cast<ListParseResult>().Child<OptionalParseResult>(bool_child);
-	if (!opt.HasResult()) {
-		return -1;
-	}
-	auto &kw = FirstKeyword(opt.GetResult());
-	return absl::EqualsIgnoreCase(kw.keyword, "TRUE") ? 1 : 0;
+std::vector<RoleSpec> RolesOf(const std::vector<Identifier>& names) {
+  std::vector<RoleSpec> roles;
+  roles.reserve(names.size());
+  for (const auto& name : names) {
+    roles.emplace_back(name);
+  }
+  return roles;
 }
 
-RoleSpec TransformGrantee(PEGTransformer &transformer, ParseResult &grantee_list) {
-	auto &chosen = grantee_list.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	if (chosen.type == ParseResultType::KEYWORD) {
-		return RoleSpec(Identifier("public"));
-	}
-	if (chosen.Name() == "GroupGrantee") {
-		return PEGTransformerFactory::TransformOwnerRoleSpec(transformer, chosen.Cast<ListParseResult>().GetChild(1));
-	}
-	return PEGTransformerFactory::TransformOwnerRoleSpec(transformer, chosen);
+std::optional<bool>& OptionOf(MembershipInfo& info, std::string_view name) {
+  return name == "admin"     ? info.admin_option
+         : name == "inherit" ? info.inherit_option
+                             : info.set_option;
 }
 
-Identifier TransformNewRoleName(PEGTransformer &transformer, ParseResult &spec) {
-	auto role = PEGTransformerFactory::TransformOwnerRoleSpec(transformer, spec);
-	if (role.type != RoleSpecType::NAME) {
-		throw Exception({{"error_subtype", "RESERVED_NAME"}}, ExceptionType::INVALID_INPUT,
-		                absl::StrCat(role.ToString(), " cannot be used as a role name here"));
-	}
-	return std::move(role.name);
+[[noreturn]] void ThrowNoRowSecurity() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("row-level security is not supported"));
 }
 
-// Optional DropBehavior? ('CASCADE' / 'RESTRICT') at `child`. True iff CASCADE.
-// Absent or RESTRICT -> false (PG default is RESTRICT).
-bool TransformCascade(ParseResult &list, idx_t child) {
-	auto &opt = list.Cast<ListParseResult>().Child<OptionalParseResult>(child);
-	if (!opt.HasResult()) {
-		return false;
-	}
-	auto &kw = FirstKeyword(opt.GetResult());
-	return absl::EqualsIgnoreCase(kw.keyword, "CASCADE");
+std::unique_ptr<AlterSettingsInfo> SettingsOf(const SettingsClause& change) {
+  auto info = std::make_unique<AlterSettingsInfo>();
+  info->reset_all = change.reset_all;
+  if (!change.reset_all) {
+    info->changes.push_back(change.change);
+  }
+  return info;
 }
 
-// Render a SET <guc> value expression to the plain text PG stores in setconfig
-// (e.g. 'clickclack' -> clickclack, a -> a, 5000 -> 5000). A string/identifier
-// keeps its raw text; anything else falls back to the expression's ToString.
-std::string ConfigValueText(const ParsedExpression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-		auto &literal = expr.Cast<ConstantExpression>().GetLiteral();
-		return literal.IsNull() ? std::string() : literal.ToValue().ToString();
-	}
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		return expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();
-	}
-	return expr.ToString();
+}  // namespace
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateRoleStmt(
+  PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
+  const bool& with, std::optional<std::vector<RoleClause>> clauses) {
+  auto info = std::make_unique<CreateRoleInfo>();
+  info->name = NewRoleName(role);
+  if (clauses) {
+    for (auto& clause : *clauses) {
+      Add(info->attributes, clause.attributes);
+      absl::c_move(clause.in_roles, std::back_inserter(info->in_roles));
+      absl::c_move(clause.members, std::back_inserter(info->members));
+      absl::c_move(clause.admins, std::back_inserter(info->admins));
+    }
+  }
+  auto& attributes = info->attributes;
+  auto defaults = RoleOption::Inherit;
+  if (kind == "user") {
+    defaults = defaults | RoleOption::Login;
+  }
+  attributes.set = attributes.set | (defaults & ~attributes.clear);
+  return info;
 }
 
-RoleSpec TransformGrantedBy(PEGTransformer &transformer, ParseResult &list, idx_t child) {
-	auto &opt = list.Cast<ListParseResult>().Child<OptionalParseResult>(child);
-	if (!opt.HasResult()) {
-		return RoleSpec();
-	}
-	return PEGTransformerFactory::TransformOwnerRoleSpec(transformer,
-	                                                     opt.GetResult().Cast<ListParseResult>().GetChild(2));
+RoleClause PEGTransformerFactory::TransformRoleOptionClause(
+  PEGTransformer& transformer, const RoleAttributes& attributes) {
+  return {.attributes = attributes};
 }
 
-CatalogType GrantObjectType(const std::string &keyword) {
-	if (keyword == "TABLE" || keyword == "TABLES") {
-		return CatalogType::TABLE_ENTRY;
-	}
-	if (keyword == "VIEW") {
-		return CatalogType::VIEW_ENTRY;
-	}
-	if (keyword == "SEQUENCE" || keyword == "SEQUENCES") {
-		return CatalogType::SEQUENCE_ENTRY;
-	}
-	if (keyword == "FUNCTION" || keyword == "PROCEDURE" || keyword == "ROUTINE" || keyword == "FUNCTIONS" ||
-	    keyword == "PROCEDURES" || keyword == "ROUTINES") {
-		return CatalogType::MACRO_ENTRY;
-	}
-	if (keyword == "TYPE" || keyword == "DOMAIN" || keyword == "TYPES") {
-		return CatalogType::TYPE_ENTRY;
-	}
-	if (keyword == "SCHEMA" || keyword == "SCHEMAS") {
-		return CatalogType::SCHEMA_ENTRY;
-	}
-	if (keyword == "DATABASE") {
-		return CatalogType::DATABASE_ENTRY;
-	}
-	if (keyword == "JOB") {
-		return CatalogType::JOB_ENTRY;
-	}
-	if (keyword == "FOREIGN SERVER" || keyword == "SERVER") {
-		return CatalogType::FOREIGN_SERVER_ENTRY;
-	}
-	if (keyword == "TABLESPACE") {
-		return CatalogType::TABLESPACE_ENTRY;
-	}
-	if (keyword == "FOREIGN DATA WRAPPER") {
-		return CatalogType::FOREIGN_DATA_WRAPPER_ENTRY;
-	}
-	if (keyword == "TEXT SEARCH DICTIONARY") {
-		return CatalogType::TOKENIZER_ENTRY;
-	}
-	throw ParserException("unrecognized privilege object type %s", keyword);
+RoleClause PEGTransformerFactory::TransformInRoleClause(
+  PEGTransformer& transformer, std::string_view kind,
+  const std::vector<RoleSpec>& roles) {
+  return {.in_roles = roles};
 }
 
-std::string ObjectTypeKeyword(ParseResult &objtype) {
-	auto &chosen = objtype.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	if (chosen.type == ParseResultType::KEYWORD) {
-		return absl::AsciiStrToUpper(chosen.Cast<KeywordParseResult>().keyword);
-	}
-	auto result = absl::StrJoin(chosen.Cast<ListParseResult>().GetChildren(), " ",
-	                            [](std::string *out, const std::reference_wrapper<ParseResult> &child) {
-		                            out->append(child.get().Cast<KeywordParseResult>().keyword);
-	                            });
-	absl::AsciiStrToUpper(&result);
-	return result;
+RoleClause PEGTransformerFactory::TransformRoleMembersClause(
+  PEGTransformer& transformer, std::string_view kind,
+  const std::vector<RoleSpec>& roles) {
+  return {.members = roles};
 }
 
-void SetObjectTarget(AlterPermissionsInfo &info, CatalogType type, QualifiedName name) {
-	info.entry_catalog_type = type;
-	info.objects.push_back(ObjectReference {std::move(name)});
+RoleClause PEGTransformerFactory::TransformAdminClause(
+  PEGTransformer& transformer, const std::vector<RoleSpec>& roles) {
+  return {.admins = roles};
 }
 
-std::unique_ptr<SQLStatement> AlterStatementOf(std::unique_ptr<AlterInfo> info) {
-	auto result = std::make_unique<AlterStatement>();
-	result->info = std::move(info);
-	return std::move(result);
+RoleAttributes PEGTransformerFactory::TransformRoleFlag(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  const auto written = KeywordsOf(parse_result);
+  std::string_view keyword{written};
+  const bool on = !absl::ConsumePrefix(&keyword, "NO");
+  const auto* option = absl::c_find_if(
+    sdb::catalog::kRoleOptions,
+    [&](const auto& candidate) { return candidate.keyword == keyword; });
+  RoleAttributes attributes;
+  (on ? attributes.set : attributes.clear) = option->option;
+  return attributes;
 }
 
-} // namespace
-
-std::pair<std::string, Value> PEGTransformerFactory::TransformDatabaseConnectionLimit(PEGTransformer &transformer,
-                                                                            ParseResult &parse_result) {
-	return {"connection_limit", Value::INTEGER(TransformConnLimit(parse_result))};
+RoleAttributes PEGTransformerFactory::TransformConnLimitOption(
+  PEGTransformer& transformer, const int64_t& limit) {
+  return {.connection_limit = static_cast<int32_t>(limit)};
 }
 
-std::pair<std::string, Value> PEGTransformerFactory::TransformDatabaseAllowConnections(PEGTransformer &transformer,
-                                                                             ParseResult &parse_result) {
-	auto &value = FirstKeyword(parse_result.Cast<ListParseResult>().GetChild(2));
-	return {"allow_connections", Value::BOOLEAN(absl::EqualsIgnoreCase(value.keyword, "TRUE"))};
+RoleAttributes PEGTransformerFactory::TransformValidUntilOption(
+  PEGTransformer& transformer, std::string_view text) {
+  timestamp_t until;
+  if (Timestamp::TryConvertTimestamp(text.data(), text.size(), until, true) !=
+      TimestampCastResult::SUCCESS) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("invalid input syntax for type timestamp with time zone: \"",
+              text, "\""));
+  }
+  return {.valid_until = timestamp_tz_t{until.value}};
 }
 
-static std::string SettingName(const Identifier &name) {
-	const auto option = DBConfig::GetOptionByName(name);
-	return option && name == Identifier(option->name) ? std::string(option->name) : name.GetIdentifierName();
+RoleAttributes PEGTransformerFactory::TransformSysIdOption(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number) {
+  return {};
 }
 
-void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, ParseResult &config,
-                                                std::vector<std::string> &set_config, std::vector<std::string> &reset_config,
-                                                bool &reset_all_config) {
-	auto &clause = config.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<ListParseResult>();
-	if (clause.Name() == "AlterRoleReset") {
-		auto &target = clause.Child<ListParseResult>(1).Child<ChoiceParseResult>(0).GetResult();
-		if (target.Name() == "AlterRoleResetAll") {
-			reset_all_config = true;
-		} else {
-			reset_config.push_back(SettingName(transformer.Transform<Identifier>(target)));
-		}
-		return;
-	}
-	SettingInfo setting;
-	setting.name = transformer.Transform<Identifier>(clause.GetChild(1));
-	const auto name = SettingName(setting.name);
-	auto &value = clause.Child<ListParseResult>(2).Child<ChoiceParseResult>(0).GetResult();
-	if (value.Name() == "AlterRoleSetFromCurrent") {
-		set_config.push_back(name);
-		return;
-	}
-	auto values = transformer.Transform<std::vector<std::unique_ptr<ParsedExpression>>>(value);
-	if (values.size() == 1 && values[0]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-		reset_config.push_back(name);
-		return;
-	}
-	std::string text;
-	if (setting.name == "search_path") {
-		auto statement = TransformStandardAssignment(transformer, setting, std::move(values));
-		auto &assigned = *statement->Cast<SetVariableStatement>().value;
-		if (assigned.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-			throw ParserException("SET search_path: expected identifier or string literal");
-		}
-		text = CatalogSearchEntry::ListToString(CatalogSearchEntry::ParseList(ConfigValueText(assigned)));
-	} else {
-		for (auto &expr : values) {
-			absl::StrAppend(&text, text.empty() ? "" : ", ", ConfigValueText(*expr));
-		}
-	}
-	set_config.push_back(absl::StrCat(name, "=", text));
+RoleAttributes PEGTransformerFactory::TransformPasswordNullOption(
+  PEGTransformer& transformer) {
+  return {.password = std::string{}, .null_password = true};
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateRoleStatement(PEGTransformer &transformer,
-                                                                             ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = std::make_unique<CreateRoleInfo>();
-	info->SetName(TransformNewRoleName(transformer, list_pr.GetChild(2)));
-
-	// CREATE USER defaults to LOGIN; CREATE ROLE does not. An explicit
-	// LOGIN/NOLOGIN option below overrides either way.
-	auto &role_or_user =
-	    list_pr.GetChild(1).Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<KeywordParseResult>();
-	info->options = RoleOption::Inherit;
-	if (absl::EqualsIgnoreCase(role_or_user.keyword, "USER")) {
-		info->options = info->options | RoleOption::Login;
-	}
-
-	// Attributes (RoleOption) and membership clauses (IN ROLE / ROLE / ADMIN) may
-	// be freely interleaved, like PG. A repeated option category is an error.
-	absl::flat_hash_set<std::string_view> seen;
-	auto once = [&seen](std::string_view category) {
-		if (!seen.insert(category).second) {
-			throw ParserException("conflicting or redundant options");
-		}
-	};
-	auto collect_members = [&](ParseResult &clause, std::vector<RoleSpec> &target) {
-		auto &cl = clause.Cast<ListParseResult>();
-		auto &names = cl.GetChild(cl.GetChildren().size() - 1);
-		for (auto &n : PEGTransformerFactory::ExtractParseResultsFromList(names)) {
-			target.push_back(TransformOwnerRoleSpec(transformer, n.get()));
-		}
-	};
-
-	auto &clauses_opt = list_pr.Child<OptionalParseResult>(4);
-	std::span<std::reference_wrapper<ParseResult>> clauses;
-	if (clauses_opt.HasResult()) {
-		clauses = clauses_opt.GetResult().Cast<RepeatParseResult>().GetChildren();
-	}
-	for (auto &clause_ref : clauses) {
-		// CreateRoleClause -> CHOICE -> RoleOption|RoleMembershipClause, each of
-		// which is itself a CHOICE wrapping the concrete option/clause.
-		auto &wrapper = clause_ref.get().Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-		auto &opt = wrapper.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-		if (opt.Name() == "ConnLimitOption") {
-			once("connlimit");
-			info->conn_limit = TransformConnLimit(opt);
-		} else if (opt.Name() == "ValidUntilOption") {
-			once("validuntil");
-			info->valid_until = TransformValidUntil(opt);
-		} else if (opt.Name() == "PasswordOption") {
-			info->password = TransformPassword(opt);
-			once("password");
-		} else if (opt.Name() == "PasswordNullOption") {
-			once("password");
-		} else if (opt.Name() == "SysIdOption") {
-			// SYSID is a legacy no-op accepted for compatibility.
-		} else if (opt.Name() == "InRoleClause") {
-			collect_members(opt, info->in_roles);
-		} else if (opt.Name() == "RoleMembersClause") {
-			collect_members(opt, info->role_members);
-		} else if (opt.Name() == "AdminClause") {
-			collect_members(opt, info->admin_members);
-		} else {
-			bool on;
-			auto named = RoleOptionOf(opt, on);
-			if (!named) {
-				throw ParserException("Unexpected role option in CREATE ROLE: %s", opt.Name());
-			}
-			once(named->keyword);
-			info->options = on ? info->options | named->option : info->options & ~named->option;
-		}
-	}
-
-	auto result = std::make_unique<CreateStatement>();
-	result->info = std::move(info);
-	return std::move(result);
+RoleAttributes PEGTransformerFactory::TransformPasswordOption(
+  PEGTransformer& transformer, const std::optional<std::string>& encryption,
+  std::string password) {
+  if (encryption && *encryption == "unencrypted") {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("UNENCRYPTED PASSWORD is no longer supported"),
+      ERR_HINT("Remove UNENCRYPTED to store the password in encrypted form "
+               "instead."));
+  }
+  return {.password = std::move(password)};
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropRoleStatement(PEGTransformer &transformer,
-                                                                           ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = std::make_unique<DropInfo>();
-	info->type = CatalogType::ROLE_ENTRY;
-	info->if_not_found = list_pr.Child<OptionalParseResult>(2).HasResult() ? OnEntryNotFound::RETURN_NULL
-	                                                                       : OnEntryNotFound::THROW_EXCEPTION;
-	std::vector<QualifiedName> names;
-	for (auto &name : PEGTransformerFactory::ExtractParseResultsFromList(list_pr.GetChild(3))) {
-		auto role = TransformOwnerRoleSpec(transformer, name.get());
-		if (role.type != RoleSpecType::NAME || role.IsPublic()) {
-			throw InvalidInputException("cannot use special role specifier in DROP ROLE");
-		}
-		names.emplace_back(Identifier(), Identifier(), std::move(role.name));
-	}
-	return MakeDropStatement(std::move(info), std::move(names));
+int64_t PEGTransformerFactory::TransformConnectionLimit(
+  PEGTransformer& transformer, const bool& negative,
+  std::unique_ptr<ParsedExpression> number) {
+  const auto& literal = number->Cast<ConstantExpression>().GetLiteral();
+  const uint64_t most = negative ? 1 : std::numeric_limits<int32_t>::max();
+  if (!literal.holds_magnitude || literal.magnitude > most) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid connection limit: ", negative ? "-" : "",
+                            literal.ToString()));
+  }
+  const auto value = static_cast<int64_t>(literal.magnitude);
+  return negative ? -value : value;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreatePolicyStatement(PEGTransformer &transformer,
-                                                                               ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+RoleSpec PEGTransformerFactory::TransformSpecialRole(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return RoleSpec{EnumFromString<RoleSpecType>(KeywordsOf(parse_result))};
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterPolicyStatement(PEGTransformer &transformer,
-                                                                              ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+RoleSpec PEGTransformerFactory::TransformPlainRole(PEGTransformer& transformer,
+                                                   const Identifier& name) {
+  return RoleSpec{name};
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropPolicyStatement(PEGTransformer &transformer,
-                                                                             ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleRename(
+  PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
+  const RoleSpec& new_name) {
+  if (role.type != RoleSpecType::NAME) {
+    NewRoleName(role);
+  }
+  auto info = std::make_unique<RenameInfo>();
+  info->target = TargetOf(ObjectType::Role, false, role.name);
+  info->new_name = NewRoleName(new_name);
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterTableRowSecurityStatement(PEGTransformer &transformer,
-                                                                                        ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleSettings(
+  PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
+  const std::optional<QualifiedName>& database, const SettingsClause& change) {
+  auto info = SettingsOf(change);
+  info->all_roles = role.empty();
+  info->role = role;
+  if (database) {
+    info->database = database->name;
+  }
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterRoleStatement(PEGTransformer &transformer,
-                                                                            ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto &target = list_pr.GetChild(2).Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	const bool all_roles = target.Name() == "AlterRoleAll";
-	auto role = all_roles ? RoleSpec() : TransformOwnerRoleSpec(transformer, target);
-	auto &chosen = list_pr.GetChild(3).Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-
-	if (chosen.Name() == "AlterRoleInDatabase") {
-		auto &in_database = chosen.Cast<ListParseResult>();
-		auto settings =
-		    std::make_unique<AlterDatabaseSettingsInfo>(Identifier(TransformColIdName(transformer, in_database.GetChild(2))));
-		settings->role = std::move(role);
-		settings->all_roles = all_roles;
-		CollectConfigClause(transformer, in_database.GetChild(3), settings->set_config, settings->reset_config,
-		                    settings->reset_all_config);
-		return AlterStatementOf(std::move(settings));
-	}
-	if (all_roles) {
-		throw ParserException("syntax error at or near \"ALL\"");
-	}
-
-	auto info = std::make_unique<AlterRoleInfo>(std::move(role.name));
-	info->role_type = role.type;
-
-	if (chosen.Name() == "AlterRoleRename") {
-		info->new_name = TransformNewRoleName(transformer, chosen.Cast<ListParseResult>().GetChild(2));
-		return AlterStatementOf(std::move(info));
-	}
-
-	if (chosen.Name() == "AlterRoleConfig") {
-		CollectConfigClause(transformer, chosen, info->set_config, info->reset_config, info->reset_all_config);
-		return AlterStatementOf(std::move(info));
-	}
-
-	absl::flat_hash_set<std::string_view> seen;
-	auto once = [&seen](std::string_view category) {
-		if (!seen.insert(category).second) {
-			throw ParserException("conflicting or redundant options");
-		}
-	};
-	// LIST(AlterRoleOptionList) -> 0:'WITH'? 1:the AlterRoleOption+ REPEAT.
-	auto &repeat = chosen.Cast<ListParseResult>().Child<RepeatParseResult>(1);
-	for (auto &opt_ref : repeat.GetChildren()) {
-		auto &opt = opt_ref.get().Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-		if (opt.Name() == "PasswordOption") {
-			info->password = TransformPassword(opt);
-			once("password");
-			info->set_password = true;
-			continue;
-		}
-		if (opt.Name() == "PasswordNullOption") {
-			once("password");
-			info->set_password = true;
-			info->null_password = true;
-			continue;
-		}
-		if (opt.Name() == "ConnLimitOption") {
-			once("connlimit");
-			info->set_conn_limit = true;
-			info->conn_limit = TransformConnLimit(opt);
-			continue;
-		}
-		if (opt.Name() == "ValidUntilOption") {
-			once("validuntil");
-			info->set_valid_until = true;
-			info->valid_until = TransformValidUntil(opt);
-			continue;
-		}
-		bool on;
-		auto named = RoleOptionOf(opt, on);
-		if (!named) {
-			throw ParserException("Unexpected role option in ALTER ROLE: %s", opt.Name());
-		}
-		once(named->keyword);
-		if (on) {
-			info->set_options = info->set_options | named->option;
-		} else {
-			info->clear_options = info->clear_options | named->option;
-		}
-	}
-
-	return AlterStatementOf(std::move(info));
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformAlterDatabaseSettingsStmt(
+  PEGTransformer& transformer, const QualifiedName& database,
+  const SettingsClause& change) {
+  auto info = SettingsOf(change);
+  info->database = database.name;
+  return info;
 }
 
-RoleSpec PEGTransformerFactory::TransformOwnerRoleSpec(PEGTransformer &transformer, ParseResult &owner_role_spec) {
-	auto &role = owner_role_spec.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	if (role.type != ParseResultType::KEYWORD) {
-		return RoleSpec(transformer.Transform<Identifier>(role));
-	}
-	return RoleSpec(EnumFromString<RoleSpecType>(role.Cast<KeywordParseResult>().keyword));
+RoleSpec PEGTransformerFactory::TransformAllRoles(PEGTransformer& transformer) {
+  return {};
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterOwnerStatement(PEGTransformer &transformer,
-                                                                             ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto &target =
-	    list_pr.GetChild(1).Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<ListParseResult>();
-	auto info = std::make_unique<AlterPermissionsInfo>(CatalogType::INVALID, QualifiedName());
-	if (target.Name() == "OwnerRoutineTarget") {
-		auto &signature = target.Child<ListParseResult>(1);
-		SetObjectTarget(*info, CatalogType::MACRO_ENTRY, transformer.Transform<QualifiedName>(signature.GetChild(0)));
-		auto &routine = info->objects.back();
-		routine.has_func_args = TransformFunctionArgumentTypes(transformer, signature.Child<OptionalParseResult>(1),
-		                                                       routine.func_parameters);
-		TransformRoutineKind(target.GetChild(0), info->include_functions, info->include_procedures);
-	} else if (target.Name() == "OwnerUnqualifiedTarget") {
-		SetObjectTarget(*info, GrantObjectType(ObjectTypeKeyword(target.GetChild(0))),
-		                QualifiedName(Identifier(TransformColIdName(transformer, target.GetChild(1)))));
-	} else {
-		auto keyword = ObjectTypeKeyword(target.GetChild(0));
-		SetObjectTarget(*info, GrantObjectType(keyword), transformer.Transform<QualifiedName>(target.GetChild(2)));
-		info->is_domain = keyword == "DOMAIN";
-		if (target.Child<OptionalParseResult>(1).HasResult()) {
-			info->if_not_found = OnEntryNotFound::RETURN_NULL;
-		}
-	}
-
-	info->new_owner = TransformOwnerRoleSpec(transformer, list_pr.GetChild(4));
-	return AlterStatementOf(std::move(info));
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleAttributes(
+  PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
+  const bool& with, const std::vector<RoleAttributes>& options) {
+  auto info = std::make_unique<AlterRoleInfo>();
+  info->role = role;
+  for (const auto& option : options) {
+    Add(info->attributes, option);
+  }
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReassignOwnedStatement(PEGTransformer &transformer,
-                                                                                ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = std::make_unique<AlterOwnedInfo>();
-	for (auto &role : ExtractParseResultsFromList(list_pr.GetChild(3))) {
-		info->roles.push_back(TransformOwnerRoleSpec(transformer, role.get()));
-	}
-	info->new_owner = TransformOwnerRoleSpec(transformer, list_pr.GetChild(5));
-	return AlterStatementOf(std::move(info));
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterGroupStmt(
+  PEGTransformer& transformer, const RoleSpec& group, std::string_view action,
+  const std::vector<RoleSpec>& members) {
+  auto info = std::make_unique<MembershipInfo>();
+  info->group = true;
+  info->revoke = action == "drop";
+  info->roles.push_back(group);
+  info->members = members;
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropOwnedStatement(PEGTransformer &transformer,
-                                                                            ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = std::make_unique<AlterOwnedInfo>();
-	for (auto &role : ExtractParseResultsFromList(list_pr.GetChild(3))) {
-		info->roles.push_back(TransformOwnerRoleSpec(transformer, role.get()));
-	}
-	transformer.TransformOptional<bool>(list_pr, 4, info->cascade);
-	return AlterStatementOf(std::move(info));
+SettingsClause PEGTransformerFactory::TransformSetFromCurrentClause(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.change = {.name = std::string{name}, .from_current = true}};
 }
 
-static void TransformPrivilegeList(PEGTransformer &transformer, ParseResult &privs_list, AlterPermissionsInfo &info) {
-	const auto acl_class =
-	    info.default_objtype != CatalogType::INVALID ? info.default_objtype : info.entry_catalog_type;
-	auto add = [&](const std::string &keyword, optional_ptr<ParseResult> columns) {
-		AclMode mode;
-		if (!Permissions::TryParsePrivilege(keyword, acl_class, mode)) {
-			throw ParserException("invalid privilege type %s for %s", keyword,
-			                      absl::AsciiStrToLower(CatalogTypeToString(acl_class)));
-		}
-		if (!columns) {
-			info.privileges |= mode;
-			return;
-		}
-		if (info.default_objtype != CatalogType::INVALID) {
-			throw ParserException("default privileges cannot be set for columns");
-		}
-		if (keyword != "ALL" && (mode & ~ACL_COLUMN_PRIVILEGES) != AclMode::NoRights) {
-			throw ParserException("invalid privilege type %s for column", keyword);
-		}
-		auto &inner = PEGTransformerFactory::ExtractResultFromParens(columns->Cast<ListParseResult>().GetChild(0));
-		for (auto &col_ref : PEGTransformerFactory::ExtractParseResultsFromList(inner)) {
-			Identifier column(transformer.Transform<std::string>(col_ref.get()));
-			auto existing = absl::c_find_if(info.column_privileges,
-			                                [&](const ColumnPrivilege &entry) { return entry.column == column; });
-			if (existing == info.column_privileges.end()) {
-				info.column_privileges.push_back(ColumnPrivilege {std::move(column), mode});
-			} else {
-				existing->privileges |= mode;
-			}
-		}
-	};
-	auto &chosen = privs_list.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	if (chosen.Name() == "AllPrivileges") {
-		auto &columns = chosen.Cast<ListParseResult>().Child<OptionalParseResult>(2);
-		add("ALL", columns.HasResult() ? &columns.GetResult() : nullptr);
-		return;
-	}
-	for (auto &elem_ref : PEGTransformerFactory::ExtractParseResultsFromList(chosen)) {
-		auto &priv_list = elem_ref.get().Cast<ListParseResult>();
-		auto &columns = priv_list.Child<OptionalParseResult>(1);
-		add(ObjectTypeKeyword(priv_list.GetChild(0)), columns.HasResult() ? &columns.GetResult() : nullptr);
-	}
+SettingsClause PEGTransformerFactory::TransformSetClause(
+  PEGTransformer& transformer, const Identifier& name,
+  std::vector<std::unique_ptr<ParsedExpression>> values) {
+  SettingChange change{.name = std::string{name}};
+  if (values.size() == 1 &&
+      values[0]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
+    return {.change = std::move(change)};
+  }
+  if (!absl::EqualsIgnoreCase(name, "search_path")) {
+    change.value =
+      absl::StrJoin(values, ", ", [](std::string* out, const auto& value) {
+        out->append(SettingText(*value));
+      });
+    return {.change = std::move(change)};
+  }
+  const auto statement =
+    TransformStandardAssignment(transformer, {.name = name}, std::move(values));
+  const auto& path = *statement->Cast<SetVariableStatement>().value;
+  if (path.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("SET search_path: expected identifier or string literal"));
+  }
+  change.value =
+    sdb::catalog::ToString(sdb::catalog::ParseSearchPath(ConstantText(path)));
+  return {.change = std::move(change)};
 }
 
-static std::vector<ObjectReference> TransformGrantTarget(PEGTransformer &transformer, ParseResult &target_choice_holder,
-                                                    AlterPermissionsInfo &info) {
-	auto &chosen = target_choice_holder.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	auto &target = chosen.Cast<ListParseResult>();
-	std::vector<ObjectReference> names;
-	if (chosen.Name() == "GrantAllInSchema") {
-		auto kind = absl::AsciiStrToUpper(target.GetChild(1)
-		                                  .Cast<ListParseResult>()
-		                                  .Child<ChoiceParseResult>(0)
-		                                  .GetResult()
-		                                  .Cast<KeywordParseResult>()
-		                                  .keyword);
-		if (kind == "TABLES") {
-			info.entry_catalog_type = CatalogType::TABLE_ENTRY;
-		} else if (kind == "SEQUENCES") {
-			info.entry_catalog_type = CatalogType::SEQUENCE_ENTRY;
-		} else {
-			info.entry_catalog_type = CatalogType::MACRO_ENTRY;
-			info.include_functions = kind != "PROCEDURES";
-			info.include_procedures = kind != "FUNCTIONS";
-		}
-		info.all_in_schema = true;
-		for (auto &schema_ref : PEGTransformerFactory::ExtractParseResultsFromList(target.GetChild(4))) {
-			names.push_back(ObjectReference {transformer.Transform<QualifiedName>(schema_ref.get())});
-		}
-		return names;
-	}
-	if (chosen.Name() == "GrantFunctionTarget") {
-		info.entry_catalog_type = CatalogType::MACRO_ENTRY;
-		PEGTransformerFactory::TransformRoutineKind(target.GetChild(0), info.include_functions,
-		                                            info.include_procedures);
-		for (auto &routine : PEGTransformerFactory::ExtractParseResultsFromList(target.GetChild(1))) {
-			names.push_back(PEGTransformerFactory::TransformRoutineReference(transformer, routine));
-		}
-		return names;
-	}
-	if (chosen.Name() == "GrantUnqualifiedTarget") {
-		info.entry_catalog_type = GrantObjectType(ObjectTypeKeyword(target.GetChild(0)));
-		for (auto &name : PEGTransformerFactory::ExtractParseResultsFromList(target.GetChild(1))) {
-			names.push_back(ObjectReference {QualifiedName(Identifier(TransformColIdName(transformer, name.get())))});
-		}
-		return names;
-	}
-	auto &objtype_opt = target.Child<OptionalParseResult>(0);
-	const std::string keyword = objtype_opt.HasResult() ? ObjectTypeKeyword(objtype_opt.GetResult()) : "TABLE";
-	info.entry_catalog_type = GrantObjectType(keyword);
-	info.is_domain = keyword == "DOMAIN";
-	for (auto &name : PEGTransformerFactory::ExtractParseResultsFromList(target.GetChild(1))) {
-		names.push_back(ObjectReference {transformer.Transform<QualifiedName>(name.get())});
-	}
-	return names;
+SettingsClause PEGTransformerFactory::TransformResetAllClause(
+  PEGTransformer& transformer) {
+  return {.reset_all = true};
 }
 
-static std::unique_ptr<SQLStatement> BuildGrantTable(PEGTransformer &transformer, ListParseResult &list_pr, bool revoke,
-                                                idx_t privs_child, bool option_only) {
-	auto grant = std::make_unique<AlterPermissionsInfo>(CatalogType::INVALID, QualifiedName());
-	auto &info = *grant;
-	info.objects = TransformGrantTarget(transformer, list_pr.GetChild(privs_child + 2), info);
-	TransformPrivilegeList(transformer, list_pr.GetChild(privs_child), info);
-	info.revoke = revoke;
-	info.option_only = option_only;
-
-	// GRANT: WithGrantOption? at +5, GrantedBy? at +6.
-	// REVOKE table: GrantedBy? at +5, DropBehavior? at +6.
-	if (revoke) {
-		info.granted_by = TransformGrantedBy(transformer, list_pr, privs_child + 5);
-		info.cascade = TransformCascade(list_pr, privs_child + 6);
-	} else {
-		info.with_grant_option = list_pr.Child<OptionalParseResult>(privs_child + 5).HasResult();
-		info.granted_by = TransformGrantedBy(transformer, list_pr, privs_child + 6);
-	}
-
-	for (auto &grantee : PEGTransformerFactory::ExtractParseResultsFromList(list_pr.GetChild(privs_child + 4))) {
-		info.grantees.push_back(TransformGrantee(transformer, grantee.get()));
-	}
-	return AlterStatementOf(std::move(grant));
+SettingsClause PEGTransformerFactory::TransformResetClause(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.change = {.name = std::string{name}}};
 }
 
-static std::unique_ptr<SQLStatement> BuildGrantRole(PEGTransformer &transformer, ListParseResult &list_pr, idx_t roles_child,
-                                               bool revoke, const std::string &option) {
-	auto grant = std::make_unique<AlterRoleInfo>(Identifier());
-	auto &info = *grant;
-	info.revoke = revoke;
-	info.option_only = !option.empty();
-	if (option == "ADMIN") {
-		info.admin_option = 0;
-	} else if (option == "INHERIT") {
-		info.inherit_option = 0;
-	} else if (option == "SET") {
-		info.set_option = 0;
-	}
-	if (revoke) {
-		info.granted_by = TransformGrantedBy(transformer, list_pr, roles_child + 3);
-		info.cascade = TransformCascade(list_pr, roles_child + 4);
-	} else {
-		info.granted_by = TransformGrantedBy(transformer, list_pr, roles_child + 4);
-		auto &opts_opt = list_pr.Child<OptionalParseResult>(roles_child + 3);
-		if (opts_opt.HasResult()) {
-			// LIST(MemberOptionList): 0:'WITH' 1:List(MemberOption). Flatten the
-			// List into its MemberOption elements (each a CHOICE of the 3 forms).
-			auto &mol = opts_opt.GetResult().Cast<ListParseResult>();
-			for (auto &opt_ref : PEGTransformerFactory::ExtractParseResultsFromList(mol.GetChild(1))) {
-				auto &chosen = opt_ref.get().Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-				int32_t v = TransformOptionBool(chosen, 1);
-				if (v == -1) {
-					v = 1; // bare 'WITH ADMIN OPTION' / 'WITH INHERIT' means TRUE
-				}
-				if (chosen.Name() == "AdminOption") {
-					info.admin_option = NumericCast<int8_t>(v);
-				} else if (chosen.Name() == "InheritMemberOption") {
-					info.inherit_option = NumericCast<int8_t>(v);
-				} else {
-					info.set_option = NumericCast<int8_t>(v);
-				}
-			}
-		}
-	}
-
-	for (auto &role : PEGTransformerFactory::ExtractParseResultsFromList(list_pr.GetChild(roles_child))) {
-		info.granted_roles.emplace_back(Identifier(TransformColIdName(transformer, role.get())));
-	}
-	for (auto &member : PEGTransformerFactory::ExtractParseResultsFromList(list_pr.GetChild(roles_child + 2))) {
-		info.members.push_back(PEGTransformerFactory::TransformOwnerRoleSpec(transformer, member.get()));
-	}
-	return AlterStatementOf(std::move(grant));
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformAlterDefaultPrivilegesStmt(
+  PEGTransformer& transformer,
+  const std::optional<std::vector<RoleSpec>>& roles,
+  const std::optional<std::vector<QualifiedName>>& schemas,
+  std::unique_ptr<AlterInfo> action) {
+  auto& info = action->Cast<DefaultPrivilegesInfo>();
+  if (roles) {
+    info.roles = *roles;
+  }
+  if (schemas) {
+    info.schemas.reserve(schemas->size());
+    for (const auto& schema : *schemas) {
+      info.schemas.push_back(NameOf(ObjectType::Schema, schema).name);
+    }
+  }
+  return action;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterGroupStatement(PEGTransformer &transformer,
-                                                                             ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto alter = std::make_unique<AlterRoleInfo>(Identifier());
-	alter->granted_roles.push_back(TransformOwnerRoleSpec(transformer, list_pr.GetChild(2)));
-	alter->revoke = absl::EqualsIgnoreCase(FirstKeyword(list_pr.GetChild(3)).keyword, "DROP");
-	alter->alter_group = true;
-	for (auto &member : ExtractParseResultsFromList(list_pr.GetChild(5))) {
-		alter->members.push_back(TransformOwnerRoleSpec(transformer, member.get()));
-	}
-	return AlterStatementOf(std::move(alter));
+std::vector<RoleSpec> PEGTransformerFactory::TransformDefaultPrivForRole(
+  PEGTransformer& transformer, std::string_view kind,
+  const std::vector<RoleSpec>& roles) {
+  return roles;
 }
 
-// Shared body for GRANT/REVOKE. `revoke` selects the direction; `inner` is the
-// choice between the table-privilege, role-membership, and (REVOKE-only)
-// OPTION-FOR downgrade forms.
-static std::unique_ptr<SQLStatement> BuildGrant(PEGTransformer &transformer, ChoiceParseResult &inner, bool revoke) {
-	auto &form = inner.GetResult();
-
-	// GrantTablePrivilege / RevokeTablePrivilege: PrivilegeList at child 0.
-	if (form.Name() == "GrantTablePrivilege" || form.Name() == "RevokeTablePrivilege") {
-		return BuildGrantTable(transformer, form.Cast<ListParseResult>(), revoke, /*privs_child=*/0,
-		                       /*option_only=*/false);
-	}
-	// REVOKE GRANT OPTION FOR <priv> ... : 0:'GRANT' 1:'OPTION' 2:'FOR', then
-	// the same shape as RevokeTablePrivilege starting at child 3.
-	if (form.Name() == "RevokeGrantOptionFor") {
-		return BuildGrantTable(transformer, form.Cast<ListParseResult>(), /*revoke=*/true, /*privs_child=*/3,
-		                       /*option_only=*/true);
-	}
-	if (form.Name() == "RevokeAdminOptionFor") {
-		auto &option = form.Cast<ListParseResult>().Child<ListParseResult>(0).Child<ChoiceParseResult>(0).GetResult();
-		return BuildGrantRole(transformer, form.Cast<ListParseResult>(), 3, true,
-		                      absl::AsciiStrToUpper(option.Cast<KeywordParseResult>().keyword));
-	}
-
-	return BuildGrantRole(transformer, form.Cast<ListParseResult>(), 0, revoke, {});
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDefaultPrivGrant(
+  PEGTransformer& transformer, const std::vector<PrivilegeClause>& privileges,
+  const ObjectType& type, const std::vector<RoleSpec>& grantees,
+  const bool& grant_option) {
+  auto info = std::make_unique<DefaultPrivilegesInfo>();
+  info->type = type;
+  info->grant = GrantOf(privileges, type, grantees, true);
+  info->grant.grant_option = grant_option;
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformGrantStatement(PEGTransformer &transformer,
-                                                                        ParseResult &parse_result) {
-	// 0:'GRANT' 1:LIST[ CHOICE(GrantTablePrivilege / GrantRoleMembership) ]
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto &inner = list_pr.Child<ListParseResult>(1).Child<ChoiceParseResult>(0);
-	return BuildGrant(transformer, inner, /*revoke=*/false);
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDefaultPrivRevoke(
+  PEGTransformer& transformer, const bool& grant_option,
+  const std::vector<PrivilegeClause>& privileges, const ObjectType& type,
+  const std::vector<RoleSpec>& grantees, const std::optional<bool>& cascade) {
+  auto info = std::make_unique<DefaultPrivilegesInfo>();
+  info->type = type;
+  info->grant = GrantOf(privileges, type, grantees, true);
+  info->grant.revoke = true;
+  info->grant.grant_option = grant_option;
+  info->grant.cascade = cascade.value_or(false);
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformRevokeStatement(PEGTransformer &transformer,
-                                                                         ParseResult &parse_result) {
-	// 0:'REVOKE' 1:LIST[ CHOICE(RevokeTablePrivilege / RevokeRoleMembership) ]
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto &inner = list_pr.Child<ListParseResult>(1).Child<ChoiceParseResult>(0);
-	return BuildGrant(transformer, inner, /*revoke=*/true);
+ObjectType PEGTransformerFactory::TransformDefaultPrivObjType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterDefaultPrivilegesStatement(PEGTransformer &transformer,
-                                                                                         ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	// 0:'ALTER' 1:'DEFAULT' 2:'PRIVILEGES' 3:DefaultPrivForRole? 4:DefaultPrivInSchema?
-	// 5:DefaultPrivAction
-	auto defaults = std::make_unique<AlterPermissionsInfo>(CatalogType::DATABASE_ENTRY, QualifiedName());
-	auto &info = *defaults;
-	if (auto &for_opt = list_pr.Child<OptionalParseResult>(3); for_opt.HasResult()) {
-		for (auto &role : PEGTransformerFactory::ExtractParseResultsFromList(
-		         for_opt.GetResult().Cast<ListParseResult>().GetChild(2))) {
-			info.for_roles.push_back(TransformOwnerRoleSpec(transformer, role.get()));
-		}
-	}
-	if (auto &schema_opt = list_pr.Child<OptionalParseResult>(4); schema_opt.HasResult()) {
-		// LIST(DefaultPrivInSchema): 0:'IN' 1:'SCHEMA' 2:List(QualifiedName)
-		for (auto &schema : PEGTransformerFactory::ExtractParseResultsFromList(
-		         schema_opt.GetResult().Cast<ListParseResult>().GetChild(2))) {
-			info.default_schemas.push_back(QualifiedTableName(transformer, schema.get()));
-		}
-	}
-
-	auto &action = list_pr.GetChild(5).Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-	info.revoke = action.Name() == "DefaultPrivRevoke";
-	auto &g = action.Cast<ListParseResult>();
-	const auto objtype_of = [&](idx_t child) {
-		auto &kw = g.GetChild(child)
-		               .Cast<ListParseResult>()
-		               .Child<ChoiceParseResult>(0)
-		               .GetResult()
-		               .Cast<KeywordParseResult>();
-		return GrantObjectType(absl::AsciiStrToUpper(kw.keyword));
-	};
-	idx_t grantees_child;
-	if (!info.revoke) {
-		info.default_objtype = objtype_of(3);
-		TransformPrivilegeList(transformer, g.GetChild(1), info);
-		grantees_child = 5;
-		info.with_grant_option = g.Child<OptionalParseResult>(6).HasResult();
-	} else {
-		info.option_only = g.Child<OptionalParseResult>(1).HasResult();
-		info.default_objtype = objtype_of(4);
-		TransformPrivilegeList(transformer, g.GetChild(2), info);
-		grantees_child = 6;
-		info.cascade = TransformCascade(g, 7);
-	}
-
-	for (auto &grantee : PEGTransformerFactory::ExtractParseResultsFromList(g.GetChild(grantees_child))) {
-		info.grantees.push_back(TransformGrantee(transformer, grantee.get()));
-	}
-	return AlterStatementOf(std::move(defaults));
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformGrantStatement(
+  PEGTransformer& transformer, std::unique_ptr<AlterInfo> info) {
+  return std::make_unique<AlterStatement>(std::move(info));
 }
 
-} // namespace duckdb
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformRevokeStatement(
+  PEGTransformer& transformer, std::unique_ptr<AlterInfo> info) {
+  return std::make_unique<AlterStatement>(std::move(info));
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformGrantPrivileges(
+  PEGTransformer& transformer, const std::vector<PrivilegeClause>& privileges,
+  GrantTargetClause target, const std::vector<RoleSpec>& grantees,
+  const bool& grant_option, const std::optional<RoleSpec>& granted_by) {
+  auto info = GrantOn(privileges, std::move(target), grantees, granted_by);
+  info->grant.grant_option = grant_option;
+  return info;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokePrivileges(
+  PEGTransformer& transformer, const bool& grant_option,
+  const std::vector<PrivilegeClause>& privileges, GrantTargetClause target,
+  const std::vector<RoleSpec>& grantees,
+  const std::optional<RoleSpec>& granted_by,
+  const std::optional<bool>& cascade) {
+  auto info = GrantOn(privileges, std::move(target), grantees, granted_by);
+  info->grant.revoke = true;
+  info->grant.grant_option = grant_option;
+  info->grant.cascade = cascade.value_or(false);
+  return info;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformGrantMembership(
+  PEGTransformer& transformer, const std::vector<Identifier>& roles,
+  const std::vector<RoleSpec>& members,
+  const std::optional<std::vector<MemberOptionClause>>& options,
+  const std::optional<RoleSpec>& granted_by) {
+  auto info = std::make_unique<MembershipInfo>();
+  info->roles = RolesOf(roles);
+  info->members = members;
+  info->granted_by = granted_by.value_or(RoleSpec{});
+  if (options) {
+    for (const auto& option : *options) {
+      OptionOf(*info, option.name) = option.value;
+    }
+  }
+  return info;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokeMembership(
+  PEGTransformer& transformer, const std::vector<Identifier>& roles,
+  const std::vector<RoleSpec>& members,
+  const std::optional<RoleSpec>& granted_by,
+  const std::optional<bool>& cascade) {
+  auto info = std::make_unique<MembershipInfo>();
+  info->roles = RolesOf(roles);
+  info->members = members;
+  info->granted_by = granted_by.value_or(RoleSpec{});
+  info->revoke = true;
+  info->cascade = cascade.value_or(false);
+  return info;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokeMemberOption(
+  PEGTransformer& transformer, std::string_view option,
+  std::unique_ptr<AlterInfo> membership) {
+  OptionOf(membership->Cast<MembershipInfo>(), option) = false;
+  return membership;
+}
+
+GrantTargetClause PEGTransformerFactory::TransformGrantAllInSchema(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::vector<QualifiedName>& schemas) {
+  GrantTargetClause target{.type = type, .all_in_schema = true};
+  target.objects.reserve(schemas.size());
+  for (const auto& schema : schemas) {
+    target.objects.push_back(NameOf(ObjectType::Schema, schema));
+  }
+  return target;
+}
+
+ObjectType PEGTransformerFactory::TransformGrantObjTypePlural(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
+}
+
+GrantTargetClause PEGTransformerFactory::TransformGrantRoutines(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::vector<ObjectName>& routines) {
+  return {.type = type, .objects = routines};
+}
+
+GrantTargetClause PEGTransformerFactory::TransformGrantPlaces(
+  PEGTransformer& transformer, const ObjectType& type,
+  const std::vector<QualifiedName>& names) {
+  return TransformGrantNamed(transformer, type, names);
+}
+
+ObjectType PEGTransformerFactory::TransformGrantPlaceType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
+}
+
+GrantTargetClause PEGTransformerFactory::TransformGrantNamed(
+  PEGTransformer& transformer, const std::optional<ObjectType>& type,
+  const std::vector<QualifiedName>& names) {
+  GrantTargetClause target{.type = type.value_or(ObjectType::Table)};
+  target.objects.reserve(names.size());
+  for (const auto& name : names) {
+    target.objects.push_back(NameOf(target.type, name));
+  }
+  return target;
+}
+
+ObjectType PEGTransformerFactory::TransformGrantNamedType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
+}
+
+MemberOptionClause PEGTransformerFactory::TransformMemberOption(
+  PEGTransformer& transformer, std::string name,
+  const std::optional<bool>& value, const bool& option_keyword) {
+  return {.name = std::move(name), .value = value.value_or(true)};
+}
+
+bool PEGTransformerFactory::TransformOptionBool(PEGTransformer& transformer,
+                                                ParseResult& parse_result) {
+  return KeywordsOf(parse_result) == "TRUE";
+}
+
+RoleSpec PEGTransformerFactory::TransformPublicGrantee(
+  PEGTransformer& transformer) {
+  return RoleSpec{Identifier{"public"}};
+}
+
+std::vector<PrivilegeClause> PEGTransformerFactory::TransformAllPrivileges(
+  PEGTransformer& transformer, const bool& privileges_keyword,
+  const std::optional<std::vector<Identifier>>& columns) {
+  PrivilegeClause all{.keyword = "ALL"};
+  if (columns) {
+    all.columns = *columns;
+  }
+  return {std::move(all)};
+}
+
+PrivilegeClause PEGTransformerFactory::TransformPrivilege(
+  PEGTransformer& transformer, std::string_view keyword,
+  const std::optional<std::vector<Identifier>>& columns) {
+  PrivilegeClause privilege{.keyword = absl::AsciiStrToUpper(keyword)};
+  if (columns) {
+    privilege.columns = *columns;
+  }
+  return privilege;
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformReassignOwnedStatement(
+  PEGTransformer& transformer, const std::vector<RoleSpec>& roles,
+  const RoleSpec& new_owner) {
+  auto info = std::make_unique<AlterOwnedInfo>();
+  info->roles = roles;
+  info->new_owner = new_owner;
+  return std::make_unique<AlterStatement>(std::move(info));
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformDropOwnedStatement(
+  PEGTransformer& transformer, const std::vector<RoleSpec>& roles,
+  const std::optional<bool>& cascade) {
+  auto info = std::make_unique<AlterOwnedInfo>();
+  info->roles = roles;
+  info->cascade = cascade.value_or(false);
+  return std::make_unique<AlterStatement>(std::move(info));
+}
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreatePolicyStmt(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  ThrowNoRowSecurity();
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterPolicyStmt(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  ThrowNoRowSecurity();
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRowSecurityStmt(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  ThrowNoRowSecurity();
+}
+
+DropInfo PEGTransformerFactory::TransformDropPolicy(PEGTransformer& transformer,
+                                                    ParseResult& parse_result) {
+  ThrowNoRowSecurity();
+}
+
+}  // namespace duckdb

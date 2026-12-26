@@ -23,7 +23,6 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/arrow/writer/column_data_collection_serializer.hpp>
-#include <iresearch/clickhouse/clickhouse_types.hpp>
 #include <iresearch/common/arrow/arrow_appender.hpp>
 #include <iresearch/common/arrow/arrow_wrapper.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -31,12 +30,17 @@
 #include <iresearch/function/table/arrow.hpp>
 #include <iresearch/http/client.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace duckdb {
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "iresearch/clickhouse/clickhouse_types.hpp"
+
+namespace sdb::remote {
 
 enum class ClickHouseCompression : uint8_t {
   None,
@@ -44,22 +48,20 @@ enum class ClickHouseCompression : uint8_t {
   Zstd,
 };
 
-struct ClickHouseConnectionParams {
-  std::string host;
-  uint16_t port = 0;
+struct ClickHouseSettings {
+  explicit ClickHouseSettings(const catalog::Options& options);
+
+  std::string url;
   std::string user = "default";
   std::string password;
-  std::string database = "default";
-  bool secure = false;
   ClickHouseCompression compression = ClickHouseCompression::Lz4;
+  bool binary_as_blob = false;
+};
 
-  static ClickHouseConnectionParams Parse(std::string_view connection_string);
-
-  void Apply(std::string_view connection_string);
-  void Set(std::string_view key, std::string_view value);
-  uint16_t Port() const noexcept {
-    return port != 0 ? port : secure ? 8443 : 8123;
-  }
+struct ClickHouseChannel {
+  duckdb::ClientContext& context;
+  const catalog::Object& server;
+  const ClickHouseSettings& settings;
 };
 
 struct ClickHouseRequest {
@@ -70,12 +72,12 @@ struct ClickHouseRequest {
   std::string_view content_type;
   bool timed = false;
   bool bulk = false;
+  bool writes = false;
 };
 
-class ClickHouseExchange {
+class ClickHouseExchange final {
  public:
-  ClickHouseExchange(optional_ptr<ClientContext> context,
-                     const ClickHouseConnectionParams& params,
+  ClickHouseExchange(const ClickHouseChannel& channel,
                      const ClickHouseRequest& request);
 
   ClickHouseExchange(const ClickHouseExchange&) = delete;
@@ -83,17 +85,22 @@ class ClickHouseExchange {
 
   size_t Read(std::span<char> into);
   size_t ReadUpTo(std::span<char> into);
-  [[noreturn]] void Fail(std::string_view message);
-  [[noreturn]] void FailWithBody(std::string_view read);
+  uint64_t RowsWritten() const;
+
+  [[noreturn]] void ThrowBroken(std::string_view reason) const;
+  [[noreturn]] void ThrowFrom(std::string_view read);
 
  private:
-  [[noreturn]] void Fail(irs::http::Result result);
+  std::string Rest(std::string_view read);
+  void Cancel() const;
+  [[noreturn]] void ThrowRemote(std::string_view message) const;
+  [[noreturn]] void ThrowUnanswered();
 
-  std::string _op;
+  ClickHouseChannel _channel;
+  std::string_view _op;
   std::string _sql;
+  std::string _id;
   std::string _url;
-  std::string _user;
-  std::string _password;
   std::string _content_type;
   std::array<irs::http::Header, 3> _headers;
   std::vector<std::span<const char>> _body;
@@ -102,55 +109,48 @@ class ClickHouseExchange {
   irs::http::BodyReader _reader;
 };
 
-void ClickHouseExecute(optional_ptr<ClientContext> context,
-                       const ClickHouseConnectionParams& params,
-                       ClickHouseRequest request);
+uint64_t ClickHouseExecute(const ClickHouseChannel& channel,
+                           ClickHouseRequest request);
 
-void ClickHouseCast(ClientContext& context, DataChunk& source,
-                    DataChunk& target, idx_t count,
-                    std::span<const ClickHouseType* const> sources = {});
-
-class ClickHouseResult {
+class ClickHouseResult final {
  public:
-  ClickHouseResult(ClientContext& context,
-                   const ClickHouseConnectionParams& params,
+  ClickHouseResult(const ClickHouseChannel& channel,
                    const ClickHouseRequest& request,
-                   const std::vector<LogicalType>* types = nullptr,
-                   std::span<const ClickHouseType* const> sources = {});
+                   std::span<const duckdb::LogicalType> types,
+                   std::span<const ClickHouseType* const> sources);
 
-  const std::vector<LogicalType>& Types() const noexcept { return _types; }
-  bool Next(DataChunk& out);
-  idx_t Rows() const noexcept { return _rows; }
+  const std::vector<duckdb::LogicalType>& Types() const noexcept {
+    return _types;
+  }
+  bool Next(duckdb::DataChunk& out);
 
  private:
-  ArrowIpcMessageType Message();
+  duckdb::ArrowIpcMessageType ReadMessage();
+  void ReadExactly(std::span<char> into);
   bool NextBatch();
 
-  ClientContext& _context;
+  duckdb::ClientContext& _context;
   ClickHouseExchange _exchange;
-  std::span<const ClickHouseType* const> _sources;
+  std::vector<const ClickHouseType*> _sources;
   std::string _metadata;
-  ArrowIpcMessage _message;
-  ArrowIpcBody _body;
-  std::unique_ptr<ArrowIpcDecoder> _decoder;
-  ArrowSchemaWrapper _schema;
-  ArrowTableSchema _arrow;
-  std::vector<LogicalType> _types;
-  ArrowScanLocalState _state;
-  DataChunk _wire;
+  duckdb::ArrowIpcMessage _message;
+  duckdb::ArrowIpcBody _body;
+  std::unique_ptr<duckdb::ArrowIpcDecoder> _decoder;
+  duckdb::ArrowSchemaWrapper _schema;
+  duckdb::ArrowTableSchema _arrow;
+  std::vector<duckdb::LogicalType> _types;
+  duckdb::ArrowScanLocalState _state;
+  duckdb::DataChunk _wire;
   bool _cast = false;
   bool _done = false;
-  idx_t _rows = 0;
 };
 
 template<typename OnChunk>
-void ReadClickHouse(ClientContext& context,
-                    const ClickHouseConnectionParams& params,
-                    std::string_view op, std::string_view sql,
-                    OnChunk&& on_chunk) {
-  ClickHouseResult result{context, params, {.op = op, .sql = sql}};
-  DataChunk chunk;
-  chunk.Initialize(context, result.Types());
+void ReadClickHouse(const ClickHouseChannel& channel, std::string_view op,
+                    std::string_view sql, OnChunk&& on_chunk) {
+  ClickHouseResult result{channel, {.op = op, .sql = sql}, {}, {}};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(channel.context, result.Types());
   while (result.Next(chunk)) {
     chunk.Flatten();
     on_chunk(chunk);
@@ -158,28 +158,28 @@ void ReadClickHouse(ClientContext& context,
   }
 }
 
-class ClickHouseArrowWriter {
+class ClickHouseArrowWriter final {
  public:
-  ClickHouseArrowWriter(ClientContext& context, std::vector<LogicalType> types,
-                        const std::vector<Identifier>& names,
+  ClickHouseArrowWriter(duckdb::ClientContext& context,
+                        std::vector<duckdb::LogicalType> types,
+                        const std::vector<duckdb::Identifier>& names,
                         ClickHouseCompression compression);
 
-  void Append(DataChunk& chunk);
-  idx_t Rows() const noexcept { return _rows; }
-  idx_t Size() const noexcept { return _size; }
+  void Append(duckdb::DataChunk& chunk);
+  bool Empty() const noexcept { return _batches.empty() && !_appender; }
+  uint64_t Size() const noexcept { return _size; }
   std::vector<std::span<const char>> Body();
-  void Clear();
+  void Clear() noexcept;
 
  private:
   void Seal();
 
-  ext_arrow::ColumnDataCollectionSerializer _serializer;
-  ext_arrow::ArrowIpcBytes _schema;
+  duckdb::ext_arrow::ColumnDataCollectionSerializer _serializer;
+  duckdb::ext_arrow::ArrowIpcBytes _schema;
   std::string _end;
-  std::unique_ptr<ArrowAppender> _appender;
-  std::vector<ext_arrow::ArrowIpcBytes> _batches;
-  idx_t _rows = 0;
-  idx_t _size = 0;
+  std::unique_ptr<duckdb::ArrowAppender> _appender;
+  std::vector<duckdb::ext_arrow::ArrowIpcBytes> _batches;
+  uint64_t _size = 0;
 };
 
-}  // namespace duckdb
+}  // namespace sdb::remote

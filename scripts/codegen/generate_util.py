@@ -72,28 +72,6 @@ def member_should_be_compared(member):
 # ---------------------------------------------------------------------------
 
 
-def generate_order_by_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if ({field_name}[i].type != other_p.{field_name}[i].type) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if ({field_name}[i].null_order != other_p.{field_name}[i].null_order) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if (!{field_name}[i].expression->Equals(*other_p.{field_name}[i].expression)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
-
-
 def generate_case_check_comparison(field_name, indent):
     i = indent
     ii = indent + '\t'
@@ -184,8 +162,9 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}}}',
         ]
     elif is_parsed_expression_list(type_str):
+        comparison = 'NamedListEquals' if member.get('named', False) else 'ListEquals'
         return [
-            f'{indent}if (!ParsedExpression::ListEquals({field_name}, other_p.{field_name})) {{',
+            f'{indent}if (!ParsedExpression::{comparison}({field_name}, other_p.{field_name})) {{',
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
@@ -217,7 +196,11 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}}}',
         ]
     elif type_str == 'std::vector<OrderByNode>':
-        return generate_order_by_comparison(field_name, indent)
+        return [
+            f'{indent}if (!OrderByNode::ListEquals({field_name}, other_p.{field_name})) {{',
+            f'{indent}\treturn false;',
+            f'{indent}}}',
+        ]
     elif type_str == 'std::vector<CaseCheck>':
         return generate_case_check_comparison(field_name, indent)
     elif type_str == 'std::vector<FunctionArgument>':
@@ -442,7 +425,7 @@ def generate_member_hash(member, indent='\t'):
         return []
     if is_expression_map(type_str):
         return []
-    # complex key types — skip
+    # complex key types -- skip
     if 'qualified_column_map_t' in type_str or 'qualified_column_set_t' in type_str:
         return []
 
@@ -462,7 +445,7 @@ def generate_member_hash(member, indent='\t'):
     if type_str == 'LogicalType':
         return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
     if type_str == 'QualifiedName':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
+        return [f'{indent}hash = CombineHash(hash, absl::HashOf({field_name}));']
     if type_str == 'bool':
         return [f'{indent}hash = CombineHash(hash, duckdb::Hash<bool>({field_name}));']
     if type_str == 'idx_t':
@@ -652,7 +635,7 @@ def generate_member_const_children_appends(member, expr_var):
     if const_via:
         access = f'{expr_var}.{const_via}'
         if is_parsed_expression_ptr(type_str):
-            # If nullable, the accessor returns a unique_ptr ref that may be null — check and deref
+            # If nullable, the accessor returns a unique_ptr ref that may be null -- check and deref
             if member.get('nullable'):
                 return [
                     f'\t\tif ({access}) {{',

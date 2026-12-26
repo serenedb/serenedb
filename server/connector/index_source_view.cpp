@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_view.h"
+#include "connector/index_source_view.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -29,57 +29,38 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/column_id.h"
-
 namespace sdb::connector {
 
-duckdb::idx_t SourceColumns::operator()(std::string_view name) const {
-  if (const auto it = _by_name.find(name); it != _by_name.end()) {
-    return it->second;
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                  ERR_MSG("column \"", name,
-                          "\" of the indexed view is not a column of its "
-                          "source"));
-}
-
 void ViewIndexSourceBase::InitProjection(
-  duckdb::ClientContext& context,
-  std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
-  absl::FunctionRef<duckdb::idx_t(std::string_view)> col_by_name,
+  duckdb::ClientContext& context, const LookupColumns& columns,
+  std::span<const std::string_view> of_source,
   absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column) {
+  const auto shown = SourceColumnsOf(_fast_path, of_source);
+  const auto& projected_columns = columns.projected;
   _real_proj_slots.reserve(projected_columns.size());
   _scratch_types.reserve(projected_columns.size());
   _projected_types.reserve(projected_columns.size());
   for (duckdb::idx_t proj = 0; proj < projected_columns.size(); ++proj) {
-    const auto bind_col = projected_columns[proj];
-    if (bind_col == duckdb::DConstants::INVALID_INDEX) {
+    const auto view_column = projected_columns[proj];
+    if (view_column == duckdb::DConstants::INVALID_INDEX) {
       continue;
     }
-    SDB_ASSERT(bind_col < bind_column_ids.size());
-    duckdb::idx_t source_col;
-    if (_fast_path.projection_columns.empty()) {
-      source_col = bind_column_ids[bind_col];
-    } else {
-      const auto view_col_idx = bind_column_ids[bind_col];
-      SDB_ASSERT(view_col_idx < _fast_path.projection_columns.size());
-      source_col = col_by_name(_fast_path.projection_columns[view_col_idx]);
+    if (shown[view_column] == duckdb::DConstants::INVALID_INDEX) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("column \"", columns.names[view_column],
+                              "\" of the indexed view is not a column of its "
+                              "source"));
     }
     _real_proj_slots.push_back(proj);
-    _scratch_types.push_back(add_source_column(source_col));
-    _projected_types.push_back(projected_types[proj]);
+    _scratch_types.push_back(add_source_column(shown[view_column]));
+    _projected_types.push_back(columns.types[proj]);
   }
   _cast_executors.resize(_scratch_types.size());
   for (size_t c = 0; c < _scratch_types.size(); ++c) {
     if (_scratch_types[c] == _projected_types[c]) {
       continue;
     }
-    auto ref =
-      std::make_unique<duckdb::BoundReferenceExpression>(_scratch_types[c], c);
-    auto cast_expr = duckdb::BoundCastExpression::AddCastToType(
-      context, std::move(ref), _projected_types[c]);
+    auto cast_expr = ValueOf(context, c, c);
     auto exec = std::make_unique<duckdb::ExpressionExecutor>(context);
     exec->AddExpression(*cast_expr);
     _cast_expressions.push_back(std::move(cast_expr));
@@ -100,6 +81,15 @@ void ViewIndexSourceBase::InitProjection(
     }
   }
   _gather_sel.Initialize(STANDARD_VECTOR_SIZE);
+}
+
+std::unique_ptr<duckdb::Expression> ViewIndexSourceBase::ValueOf(
+  duckdb::ClientContext& context, size_t column, duckdb::idx_t index) const {
+  return duckdb::BoundCastExpression::AddCastToType(
+    context,
+    std::make_unique<duckdb::BoundReferenceExpression>(_scratch_types[column],
+                                                       index),
+    _projected_types[column]);
 }
 
 void ViewIndexSourceBase::AliasOutput(duckdb::DataChunk& output) {

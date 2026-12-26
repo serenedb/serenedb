@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -31,10 +30,9 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -48,11 +46,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/log.h"
-#include "search/log_entry.h"
-#include "search/store_commit.h"
-#include "search/store_replay.h"
-#include "server/utils/frame_stream.h"
+#include "catalog/log.hpp"
+#include "search/log_entry.hpp"
+#include "search/store_commit.hpp"
+#include "search/store_replay.hpp"
+#include "server/utils/frame_stream.hpp"
 #include "storage_versions.hpp"
 
 namespace {
@@ -235,41 +233,62 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   delta.rows.push_back(std::move(rows));
   auto record = Record(delta);
 
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
-  auto& context = *connection.context;
+  duckdb::Connection connection;
   sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   try {
-    sdb::search::ReplayStoreDelta(context, &replay,
-                                  &duckdb::Catalog::GetSystemCatalog(context),
-                                  object, stream, irs::BuildVersions().written);
+    sdb::search::ReplayStoreDelta(*connection.context, replay, object, stream,
+                                  irs::BuildVersions().written);
     ADD_FAILURE() << "replayed packed rows with bytes after their chunks";
   } catch (const irs::SqlException& e) {
     EXPECT_STREQ(e.what(), "search WAL: rows longer than their chunks");
   }
 }
 
-TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
-  auto delta = Delta(60, 250);
-  sdb::search::PackDelta(delta, kFrame, irs::Serial);
-  ASSERT_FALSE(irs::compression::IsPlain(delta.rows.front().staged));
-  for (const auto& value : delta.segments.front().staged) {
-    ASSERT_FALSE(irs::compression::IsPlain(*value));
+TEST(SearchLogEntry, AnInsertIsCutWhereItsColumnsChange) {
+  constexpr size_t kRows = 250;
+  const std::vector<std::vector<irs::field_id>> layouts{{1, 2}, {1, 2}, {3, 2}};
+  std::mt19937_64 random{1};
+  StoreDelta delta;
+  uint64_t first = 7;
+  for (const auto& columns : layouts) {
+    auto rows = Rows(60, kRows, random);
+    rows.first = first;
+    rows.columns = columns;
+    first += kRows;
+    delta.rows.push_back(std::move(rows));
   }
-  auto record = Record(delta);
+  auto record = PackedRecord(delta);
 
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
+  sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, irs::BuildVersions().written);
+  sdb::search::ReplayStoreDelta(*connection.context, replay, object, stream,
+                                irs::BuildVersions().written);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
+  EXPECT_EQ(replay.MemoryEnd(), first);
+  std::vector<std::pair<size_t, std::vector<irs::field_id>>> pieces;
+  for (const auto& piece : replay.Cut()) {
+    size_t rows = 0;
+    const auto chunks = replay.Chunks(piece);
+    for (const auto& chunk : chunks) {
+      EXPECT_EQ(*chunk.columns, *chunks.front().columns);
+      rows += chunk.rows->size();
+    }
+    pieces.emplace_back(rows, *chunks.front().columns);
+  }
+  ASSERT_EQ(pieces.size(), 2);
+  EXPECT_EQ(pieces[0].first, 2 * kRows);
+  EXPECT_EQ(pieces[0].second, layouts[0]);
+  EXPECT_EQ(pieces[1].first, kRows);
+  EXPECT_EQ(pieces[1].second, layouts[2]);
 }
 
 constexpr uint64_t kSegment = 7;
@@ -288,16 +307,14 @@ StoreDelta Added(duckdb::StorageVersion version) {
 
 std::optional<irs::SegmentEntry> Replayed(std::string record,
                                           duckdb::StorageVersion file) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
-  auto& context = *connection.context;
+  duckdb::Connection connection;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   sdb::search::StoreReplay replay;
-  sdb::search::ReplayStoreDelta(context, &replay,
-                                &duckdb::Catalog::GetSystemCatalog(context),
-                                object, stream, file);
+  sdb::search::ReplayStoreDelta(*connection.context, replay, object, stream,
+                                file);
   object.End();
   if (replay.Segments().empty()) {
     return std::nullopt;
@@ -312,59 +329,6 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
     return e.what();
   }
   return {};
-}
-
-irs::SegmentEntry Segment(uint64_t id, uint64_t columns, uint64_t index) {
-  irs::SegmentEntry segment{.rows = 5, .version = irs::BuildVersions().written};
-  segment.files.id = id;
-  segment.files.Add(irs::kSegFile, id, 1, {});
-  segment.files.Add(irs::kColFile, columns, 10, {});
-  segment.files.Add(irs::kIdxFile, index, 100, {});
-  return segment;
-}
-
-uint64_t ReplayedFiles(sdb::search::StoreReplay* replay,
-                       const StoreDelta& delta) {
-  auto record = Record(delta);
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
-  auto& context = *connection.context;
-  duckdb::MemoryStream stream{
-    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
-  duckdb::BinaryDeserializer object{stream};
-  object.Begin();
-  const auto bytes = sdb::search::ReplayStoreDelta(
-    context, replay, &duckdb::Catalog::GetSystemCatalog(context), object,
-    stream, irs::BuildVersions().written);
-  object.End();
-  return bytes;
-}
-
-TEST(SearchLogEntry, AReplayCountsTheFilesAddedAndDropped) {
-  sdb::search::StoreReplay replay;
-  EXPECT_EQ(replay.FileBytes(), 0);
-
-  StoreDelta added;
-  added.add = {Segment(1, 1, 1), Segment(2, 2, 2)};
-  EXPECT_EQ(ReplayedFiles(&replay, added), 222);
-  EXPECT_EQ(replay.FileBytes(), 222);
-  EXPECT_EQ(ReplayedFiles(nullptr, added), 0);
-
-  StoreDelta rewritten;
-  rewritten.drop = {1};
-  rewritten.add = {Segment(3, 1, 3)};
-  EXPECT_EQ(ReplayedFiles(&replay, rewritten), 202);
-  EXPECT_EQ(replay.FileBytes(), 222);
-
-  StoreDelta merged;
-  merged.drop = {2, 3};
-  merged.add = {Segment(4, 4, 4)};
-  EXPECT_EQ(ReplayedFiles(&replay, merged), 333);
-  EXPECT_EQ(replay.FileBytes(), 111);
-
-  StoreDelta emptied;
-  emptied.drop = {4};
-  EXPECT_EQ(ReplayedFiles(&replay, emptied), 111);
-  EXPECT_EQ(replay.FileBytes(), 0);
 }
 
 std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
@@ -508,24 +472,6 @@ TEST(SearchLogEntry, ASegmentIsReadAcrossBuilds) {
     ASSERT_TRUE(logged);
     EXPECT_EQ(data, logged->version);
   }
-}
-
-TEST(SearchLogEntry, AReplayWithoutATableChecksNoSegment) {
-  std::string record;
-  {
-    const tests::FakeBuild old{1, 1, 1};
-    record = Record(Added(tests::SdbVersion(1)));
-  }
-  const tests::FakeBuild newer{2, 2, 2};
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
-  duckdb::MemoryStream stream{
-    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
-  duckdb::BinaryDeserializer object{stream};
-  object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, tests::SdbVersion(1));
-  object.End();
-  EXPECT_EQ(stream.GetPosition(), record.size());
 }
 
 TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {

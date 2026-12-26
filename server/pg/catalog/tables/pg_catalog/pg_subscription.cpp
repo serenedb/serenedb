@@ -18,10 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/main/attached_database.hpp>
+#include <magic_enum/magic_enum.hpp>
+#include <string_view>
 
-#include "catalog/entry/subscription.h"
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+
+using sdb::catalog::Object;
+using sdb::catalog::SubscriptionDefinition;
 
 namespace sdb::pg {
 namespace {
@@ -31,78 +35,85 @@ constexpr SystemIndex kSubscriptionIndexes[] = {
   {kPgSubscriptionSql["subname"], SystemLookup::Object},
 };
 
-char Substream(std::string_view streaming) {
-  if (streaming == "parallel") {
-    return 'p';
+char Substream(SubscriptionDefinition::Streaming streaming) {
+  switch (streaming) {
+    using enum SubscriptionDefinition::Streaming;
+    case Off:
+      return 'f';
+    case On:
+      return 't';
+    case Parallel:
+      return 'p';
   }
-  return streaming == "on" ? 't' : 'f';
 }
+
+struct Subscription {
+  const Object& object;
+  const SubscriptionDefinition& definition;
+  const catalog::ProgressValue progress;
+};
+
+template<auto Get>
+constexpr auto kOfObject =
+  [](const Subscription& row) { return Get(row.object); };
+
+template<auto Field>
+constexpr auto kField =
+  [](const Subscription& row) -> const auto& { return row.definition.*Field; };
+
+template<auto Field>
+constexpr auto kNameOf = [](const Subscription& row) {
+  return magic_enum::enum_name(row.definition.*Field);
+};
 
 class PgSubscription final : public SystemTableScan<kPgSubscriptionSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Database, duckdb::CatalogType::SUBSCRIPTION_ENTRY,
-    kSubscriptionIndexes}};
+  static constexpr duckdb::idx_t kRows = 10;
 
-  static constexpr auto kSubscription =
-    Shape<kSql, const catalog::SubscriptionCatalogEntry>(
-      Col<"oid">(&duckdb::CatalogEntry::oid),
-      Col<"subdbid">([](const auto& subscription) {
-        return subscription.ParentCatalog().GetAttached().oid;
-      }),
-      Col<"subskiplsn">([](const auto& subscription) {
-        const auto skip = subscription.Config().skip_lsn;
-        return skip > subscription.RemoteLsn() ? skip : uint64_t{0};
-      }),
-      Col<"subname">(&duckdb::CatalogEntry::name),
-      Col<"subowner">([](const auto& subscription) {
-        return subscription.permissions.owner;
-      }),
-      Col<"subenabled">(
-        [](const auto& subscription) { return subscription.Config().enabled; }),
-      Col<"subbinary">(
-        [](const auto& subscription) { return subscription.Config().binary; }),
-      Col<"substream">([](const auto& subscription) {
-        return Substream(subscription.Config().streaming);
-      }),
-      Col<"subtwophasestate">([](const auto&) { return 'd'; }),
-      Col<"subdisableonerr">([](const auto& subscription) {
-        return subscription.Config().disable_on_error;
-      }),
-      Col<"subpasswordrequired">([](const auto& subscription) {
-        return subscription.Config().password_required;
-      }),
-      Col<"subrunasowner">([](const auto& subscription) {
-        return subscription.Config().run_as_owner;
-      }),
-      Col<"subfailover">([](const auto& subscription) {
-        return subscription.Config().failover;
-      }),
-      Col<"subconninfo">([](const auto& subscription) -> const auto& {
-        return subscription.Config().conninfo;
-      }),
-      Col<"subslotname">([](const auto& subscription) {
-        return NonEmpty(std::string_view{subscription.Config().slot_name});
-      }),
-      Col<"subsynccommit">([](const auto& subscription) -> const auto& {
-        return subscription.Config().synchronous_commit;
-      }),
-      Col<"subpublications">([](const auto& subscription) -> const auto& {
-        return subscription.Config().publications;
-      }),
-      Col<"suborigin">([](const auto& subscription) -> const auto& {
-        return subscription.Config().origin;
-      }));
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Place,
+    .kinds = kSubscriptions,
+    .indexes = kSubscriptionIndexes,
+  }};
 
-  void Row(const catalog::SubscriptionCatalogEntry& subscription) {
-    Emit<kSubscription>(subscription);
+  static constexpr auto kSubscription = Shape<kSql, const Subscription>(
+    Col<"oid">(kOfObject<kOid>),
+    Col<"subdbid">([](const auto& row) { return row.object.header.parent; }),
+    Col<"subskiplsn">([](const auto& row) {
+      return row.progress.skip > row.progress.position ? row.progress.skip
+                                                       : uint64_t{0};
+    }),
+    Col<"subname">(kOfObject<kName>),
+    Col<"subowner">([](const auto& row, SystemScan& scan) {
+      return scan.OwnerOf(row.object);
+    }),
+    Col<"subenabled">([](const auto& row) { return row.progress.enabled; }),
+    Col<"subbinary">(kField<&SubscriptionDefinition::binary>),
+    Col<"substream">(
+      [](const auto& row) { return Substream(row.definition.streaming); }),
+    Col<"subtwophasestate">(kAlways<'d'>),
+    Col<"subdisableonerr">(kField<&SubscriptionDefinition::disable_on_error>),
+    Col<"subpasswordrequired">(
+      kField<&SubscriptionDefinition::password_required>),
+    Col<"subrunasowner">(kField<&SubscriptionDefinition::run_as_owner>),
+    Col<"subfailover">(kField<&SubscriptionDefinition::failover>),
+    Col<"subconninfo">(kField<&SubscriptionDefinition::connection>),
+    Col<"subslotname">([](const auto& row) {
+      return NonEmpty<std::string_view>(row.definition.slot);
+    }),
+    Col<"subsynccommit">(kNameOf<&SubscriptionDefinition::synchronous_commit>),
+    Col<"subpublications">(kField<&SubscriptionDefinition::publications>),
+    Col<"suborigin">(kNameOf<&SubscriptionDefinition::origin>));
+
+  void Row(const Object& object, const SubscriptionDefinition& definition) {
+    Emit<kSubscription>({object, definition, ProgressOf(Context(), object)});
   }
 };
 
 }  // namespace
 
-SystemTable gPgSubscription = SystemTableOf<PgSubscription>();
+constinit const SystemTable gPgSubscription = SystemTableOf<PgSubscription>();
 
 }  // namespace sdb::pg

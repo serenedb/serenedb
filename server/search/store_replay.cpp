@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_replay.h"
+#include "search/store_replay.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,7 +27,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "search/store.h"
+#include "search/store.hpp"
 
 namespace sdb::search {
 namespace {
@@ -42,23 +42,13 @@ StoreReplay::Segment& StoreReplay::Find(uint64_t id) {
   return it->second;
 }
 
-uint64_t StoreReplay::FileBytes() const noexcept {
-  uint64_t bytes = 0;
-  for (const auto& [_, segment] : _segments) {
-    bytes += irs::SegmentBytes(segment.logged.files.sizes);
-  }
-  return bytes;
-}
-
 void StoreReplay::Drop(std::span<const uint64_t> segments,
-                       uint64_t memory_below, irs::ChangedFiles& files) {
+                       uint64_t memory_below) {
   _replayed = true;
   for (const auto id : segments) {
     _top = std::max(_top, id);
-    const auto it = _segments.find(id);
-    SDB_ENSURE(it != _segments.end(), "the WAL drops a missing segment ", id);
-    files.Drop(it->second.logged.files);
-    _segments.erase(it);
+    SDB_ENSURE(_segments.erase(id) != 0, "the WAL drops a missing segment ",
+               id);
   }
   const auto kept = absl::c_find_if(_chunks, [&](const Chunk& chunk) {
     return chunk.first + chunk.rows->size() > memory_below;
@@ -77,7 +67,7 @@ void StoreReplay::Add(const irs::SegmentEntry& segment) {
 }
 
 void StoreReplay::Append(
-  duckdb::Catalog& catalog, uint64_t first,
+  uint64_t first,
   std::shared_ptr<const std::vector<connector::ColumnId>> columns,
   std::unique_ptr<duckdb::DataChunk> rows) {
   _replayed = true;
@@ -86,7 +76,6 @@ void StoreReplay::Append(
   if (rows->size() == 0) {
     return;
   }
-  _catalog = &catalog;
   _memory_end = first + rows->size();
   _chunks.push_back(
     {.first = first, .rows = std::move(rows), .columns = std::move(columns)});
@@ -157,7 +146,8 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
       continue;
     }
     if (!open || chunk.first != end || taken >= target ||
-        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs) {
+        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs ||
+        *chunk.columns != *_chunks[open->begin].columns) {
       open = &_pieces.emplace_back(Piece{.begin = i});
       taken = 0;
     }
@@ -169,7 +159,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
 }
 
 std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
-  const Store& store) && {
+  const Store& store, const Layout& layout) && {
   std::vector<std::shared_ptr<StoreEntry>> entries;
   entries.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> entry,
@@ -194,7 +184,8 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   for (auto& [id, segment] : _segments) {
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the WAL was never opened");
-    auto entry = store.SegmentEntry(std::move(segment.opened));
+    auto entry = store.SegmentEntry(
+      {.written = std::move(segment.opened), .holds = layout.Holds()});
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
@@ -202,8 +193,9 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto entry =
-      store.PieceEntry(std::move(piece.written), chunks.front().first, {});
+    auto entry = store.PieceEntry(
+      {.written = std::move(piece.written), .holds = layout.Holds()},
+      chunks.front().first, layout, {});
     irs::DocumentMaskBuilder deleted;
     uint32_t offset = 0;
     for (auto& chunk : chunks) {

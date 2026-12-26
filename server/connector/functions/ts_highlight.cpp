@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_highlight.h"
+#include "connector/functions/ts_highlight.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -43,11 +43,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/highlight/highlight_options.h"
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_options.hpp"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -543,9 +543,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
       input.context, std::move(children[opts_idx]), list_type));
     duckdb::FunctionBinder binder(input.context);
     duckdb::ErrorData err;
-    auto bound = binder.BindScalarFunction(duckdb::Identifier{DEFAULT_SCHEMA},
-                                           duckdb::Identifier{kTsHighlight},
-                                           std::move(postings_args), err);
+    auto bound =
+      binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
     if (!bound) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -583,8 +582,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
   duckdb::FunctionBinder offsets_binder(input.context);
   duckdb::ErrorData offsets_err;
   auto offsets_call = offsets_binder.BindScalarFunction(
-    duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{kOffsets},
-    std::move(offsets_args), offsets_err);
+    kOffsets, std::move(offsets_args), offsets_err);
   if (!offsets_call) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -602,9 +600,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
 
   duckdb::FunctionBinder binder(input.context);
   duckdb::ErrorData err;
-  auto bound = binder.BindScalarFunction(duckdb::Identifier{DEFAULT_SCHEMA},
-                                         duckdb::Identifier{kTsHighlight},
-                                         std::move(postings_args), err);
+  auto bound =
+    binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
   if (!bound) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_highlight(): failed to rewrite to POSTINGS "

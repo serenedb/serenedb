@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/log.h"
+#include "catalog/log.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -36,7 +36,6 @@
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/common/serializer/buffered_file_reader.hpp>
 #include <iresearch/index/storage_versions.hpp>
-#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/default_init_allocator.hpp>
@@ -48,6 +47,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace sdb::catalog {
@@ -163,7 +163,7 @@ size_t ParseRecords(size_t size, Lsn base, Read&& read, Apply&& apply) {
           View(payload.data(), payload.size()))) != header.crc) {
       break;
     }
-    apply(end, begin + header.size, payload);
+    apply(payload);
     end = begin + header.size;
   }
   return end;
@@ -173,6 +173,7 @@ struct SnapshotFile {
   bool exists = false;
   SnapshotHeader header;
   std::vector<uint8_t> bytes;
+  std::span<const uint8_t> segments;
   std::vector<std::span<uint8_t>> records;
 };
 
@@ -193,14 +194,14 @@ std::optional<duckdb::StorageVersion> WalVersion(
   if (disk == 0) {
     return std::nullopt;
   }
-  const auto version = duckdb::StorageVersionFromDisk(disk);
+  const auto version = static_cast<duckdb::StorageVersion>(disk);
   irs::CheckStorageVersion(
     [&] { return absl::StrCat("WAL file '", path, "'"); }, version);
   return version;
 }
 
 void WriteWalHeader(duckdb::FileHandle& file) {
-  auto version = duckdb::StorageVersionToDisk(irs::BuildVersions().written);
+  auto version = std::to_underlying(irs::BuildVersions().written);
   file.Write(duckdb::QueryContext{}, &version, sizeof(version), 0);
 }
 
@@ -229,7 +230,7 @@ SnapshotHeader CheckHeader(const std::string& path,
   if (record.size() >= sizeof(uint64_t)) {
     irs::CheckStorageVersion(
       [&] { return absl::StrCat("snapshot '", path, "'"); },
-      duckdb::StorageVersionFromDisk(Load<uint64_t>(record, 0)));
+      Load<duckdb::StorageVersion>(record, 0));
   }
   if (record.size() != sizeof(SnapshotHeader)) {
     ThrowDamagedSnapshot(path);
@@ -304,9 +305,7 @@ SnapshotFile ReadSnapshot(duckdb::FileSystem& fs, const std::string& path) {
     [&](size_t at, size_t size) {
       return std::span{snapshot.bytes}.subspan(at, size);
     },
-    [&](size_t, size_t, std::span<uint8_t> payload) {
-      snapshot.records.push_back(payload);
-    });
+    [&](std::span<uint8_t> payload) { snapshot.records.push_back(payload); });
   if (parsed != snapshot.bytes.size() || snapshot.records.empty()) {
     ThrowDamagedSnapshot(path);
   }
@@ -314,7 +313,8 @@ SnapshotFile ReadSnapshot(duckdb::FileSystem& fs, const std::string& path) {
   if (snapshot.records.size() < 2) {
     ThrowDamagedSnapshot(path);
   }
-  SegmentCount(path, snapshot.records[1]);
+  snapshot.segments = snapshot.records[1];
+  SegmentCount(path, snapshot.segments);
   snapshot.records.erase(snapshot.records.begin(),
                          snapshot.records.begin() + 2);
   return snapshot;
@@ -397,17 +397,33 @@ class SnapshotWriter {
   uint64_t _position = 0;
 };
 
+SnapshotHeader HeaderOf(const Log::Identity& identity, uint64_t oids,
+                        bool clean) {
+  SnapshotHeader header{
+    .version = std::to_underlying(irs::BuildVersions().written),
+    .clean = clean ? uint64_t{1} : uint64_t{0},
+    .oids = oids,
+    .mock_nonce = identity.mock_nonce};
+  absl::c_copy(identity.server_id.Bytes(), header.server_id.begin());
+  return header;
+}
+
+template<typename Records>
+uint64_t WriteRecords(duckdb::FileHandle& file, const SnapshotHeader& header,
+                      std::span<const uint8_t> segments,
+                      const Records& records) {
+  SnapshotWriter out{file};
+  out.Record({reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
+  out.Record(segments);
+  for (const auto& record : records) {
+    out.Record(record);
+  }
+  return out.Finish();
+}
+
 [[noreturn]] void ThrowDamaged(const std::string& dir, std::string_view why) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("WAL '", dir, "' is damaged: ", why));
-}
-
-uint64_t TotalBytes(std::span<const std::vector<uint8_t>> payloads) {
-  uint64_t bytes = 0;
-  for (const auto& payload : payloads) {
-    bytes += payload.size();
-  }
-  return bytes;
 }
 
 std::vector<std::string> LogFiles(duckdb::FileSystem& fs,
@@ -423,6 +439,13 @@ std::vector<std::string> LogFiles(duckdb::FileSystem& fs,
                },
                nullptr, {.strict = true});
   return files;
+}
+
+void RemoveLogFiles(duckdb::FileSystem& fs, const std::string& dir) {
+  for (const auto& name : LogFiles(fs, dir)) {
+    fs.TryRemoveFile(fs.JoinPath(dir, name));
+  }
+  fs.SyncDirectory(dir);
 }
 
 void RemoveFrom(duckdb::FileSystem& fs, const std::string& dir,
@@ -444,26 +467,19 @@ struct Scanned {
   uint64_t next = 0;
   Lsn end = 0;
   Lsn covered = 0;
-  bool snapshot = false;
   bool clean = false;
-  Log::Identity identity;
   uint64_t snapshot_bytes = 0;
   uint64_t oids = 0;
 };
 
-using ApplyAt =
-  absl::FunctionRef<void(Lsn, Lsn, std::span<uint8_t>, duckdb::StorageVersion)>;
-
 Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
-                const SnapshotHeader& snapshot, bool exists,
-                ApplyAt log_record) {
+                const SnapshotHeader& snapshot, bool required,
+                Log::Apply apply) {
   Scanned scanned{
     .first = snapshot.number,
     .first_begin = snapshot.begin,
     .end = snapshot.covered,
     .covered = snapshot.covered,
-    .snapshot = exists,
-    .identity = IdentityOf(snapshot),
     .oids = snapshot.oids,
   };
   irs::ScratchVector<uint8_t> bytes;
@@ -478,7 +494,7 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
       file.emplace(fs, std::move(handle));
     }
     const auto version = file ? WalVersion(path, *file) : std::nullopt;
-    if (first && !version && exists && snapshot.clean == 0) {
+    if (first && !version && required) {
       ThrowDamaged(dir,
                    absl::StrCat("the snapshot continues in WAL file ", number,
                                 ", which is missing: the commits after "
@@ -498,20 +514,15 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
       Prefetch(*file->handle, start);
     }
     file->Seek(start);
-    const auto base = begin + from;
     const auto parsed =
-      from +
-      ParseRecords(
-        file->FileSize() - start, base,
-        [&](size_t, size_t size) {
-          bytes.resize(size);
-          file->ReadData(bytes.data(), size);
-          return std::span{bytes};
-        },
-        [&](size_t record_begin, size_t record_end,
-            std::span<uint8_t> payload) {
-          log_record(base + record_begin, base + record_end, payload, *version);
-        });
+      from + ParseRecords(
+               file->FileSize() - start, begin + from,
+               [&](size_t, size_t size) {
+                 bytes.resize(size);
+                 file->ReadData(bytes.data(), size);
+                 return std::span{bytes};
+               },
+               [&](std::span<uint8_t> payload) { apply(payload, *version); });
     if (!first && parsed == 0) {
       scanned.next = number;
       break;
@@ -520,21 +531,17 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
     scanned.chain.push_back(
       {.number = number, .begin = begin, .version = *version});
   }
-  SDB_ASSERT(!scanned.chain.empty() || scanned.end == snapshot.covered);
-  scanned.clean = snapshot.clean != 0 && scanned.chain.empty();
+  scanned.clean = snapshot.clean != 0 && scanned.end == snapshot.covered;
   return scanned;
 }
 
 Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
-                const std::string& snapshot_path, Log::Apply snapshot_record,
-                Log::Loaded snapshot_loaded, ApplyAt log_record) {
+                const std::string& snapshot_path, Log::Apply apply) {
   auto past = ReadSnapshot(fs, snapshot_path);
   for (const auto record : past.records) {
-    snapshot_record(record,
-                    duckdb::StorageVersionFromDisk(past.header.version));
+    apply(record, static_cast<duckdb::StorageVersion>(past.header.version));
   }
-  snapshot_loaded();
-  auto scanned = ScanWal(fs, dir, past.header, past.exists, log_record);
+  auto scanned = ScanWal(fs, dir, past.header, past.exists, apply);
   scanned.snapshot_bytes = past.bytes.size();
   return scanned;
 }
@@ -568,12 +575,8 @@ bool Log::HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
                     const Head& head, Inert inert) {
   bool past = false;
   ScanWal(fs, dir,
-          {.covered = head.covered,
-           .number = head.number,
-           .begin = head.begin,
-           .clean = head.clean},
-          true,
-          [&](Lsn, Lsn, std::span<uint8_t> payload, duckdb::StorageVersion) {
+          {.covered = head.covered, .number = head.number, .begin = head.begin},
+          false, [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
             past = past || !inert(payload);
           });
   return past;
@@ -590,20 +593,16 @@ std::vector<uint64_t> Log::ReadSegments(duckdb::FileSystem& fs,
     ReadRecordAt(*file, snapshot, sizeof(Header) + header.size(), size));
 }
 
-void Log::Read(duckdb::FileSystem& fs, const std::string& dir,
-               const std::string& snapshot, Apply apply) {
-  if (dir.empty()) {
-    const auto past = ReadSnapshot(fs, snapshot);
-    for (const auto record : past.records) {
-      apply(record, duckdb::StorageVersionFromDisk(past.header.version));
-    }
-    return;
+uint64_t Log::Read(duckdb::FileSystem& fs, const std::string& dir,
+                   const std::string& snapshot, Apply apply) {
+  if (!dir.empty()) {
+    return ScanLog(fs, dir, snapshot, apply).oids;
   }
-  ScanLog(
-    fs, dir, snapshot, apply, [] {},
-    [&](Lsn, Lsn, std::span<uint8_t> payload, duckdb::StorageVersion version) {
-      apply(payload, version);
-    });
+  const auto past = ReadSnapshot(fs, snapshot);
+  for (const auto record : past.records) {
+    apply(record, static_cast<duckdb::StorageVersion>(past.header.version));
+  }
+  return past.header.oids;
 }
 
 void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
@@ -628,22 +627,51 @@ void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
   fs.CopyFile(from, to);
 }
 
-void Log::Discard(duckdb::FileSystem& fs, const std::string& dir,
-                  const std::string& snapshot) {
-  const auto past = ReadSnapshot(fs, snapshot);
-  if (!past.exists) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                    ERR_MSG("could not discard the WAL after snapshot \"",
-                            snapshot, "\": it does not exist"));
-  }
+void Log::StartOver(duckdb::FileSystem& fs, const std::string& dir,
+                    uint64_t number) {
   fs.CreateDirectoryExtended(
     dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
-  for (const auto& name : LogFiles(fs, dir)) {
-    fs.RemoveFile(fs.JoinPath(dir, name));
-  }
-  FillChunk(
-    *CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(past.header.number))));
+  RemoveLogFiles(fs, dir);
+  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(number))));
   fs.SyncDirectory(dir);
+}
+
+void Log::Create(duckdb::FileSystem& fs, const std::string& dir,
+                 const std::string& snapshot, const Identity& identity,
+                 uint64_t oids, std::span<const RecordBuffer> records) {
+  const bool remote = duckdb::Path::IsRemote(snapshot);
+  const auto header = HeaderOf(identity, oids, remote);
+  const auto write = [&](duckdb::FileHandle& file) {
+    WriteRecords(file, header, SegmentsRecord({}), records);
+  };
+  StartOver(fs, dir, header.number);
+  if (remote) {
+    irs::CreateWhole(fs, snapshot, write);
+  } else {
+    irs::WriteWhole(fs, snapshot, write, true);
+  }
+}
+
+void Log::Restore(duckdb::FileSystem& fs, const std::string& pin,
+                  const std::string& dir, const std::string& snapshot,
+                  const Identity& identity) {
+  const auto past = ReadSnapshot(fs, pin);
+  if (!past.exists) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FILE),
+      ERR_MSG("could not restore snapshot \"", pin, "\": it does not exist"));
+  }
+  auto header = HeaderOf(identity, past.header.oids, false);
+  header.covered = past.header.covered;
+  header.number = past.header.number;
+  header.begin = past.header.begin;
+  irs::WriteWhole(
+    fs, snapshot,
+    [&](duckdb::FileHandle& file) {
+      WriteRecords(file, header, past.segments, past.records);
+    },
+    true);
+  StartOver(fs, dir, header.number);
 }
 
 Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)
@@ -663,30 +691,14 @@ std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
 
 void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 
-Log::Replayed Log::Replay(Reapply apply, CatalogPart part,
-                          Loaded snapshot_loaded) {
+Log::Replayed Log::Replay(Closes apply) {
   absl::MutexLock files{&_files_mutex};
-  std::vector<std::vector<uint8_t>> history;
   bool closed = false;
-  uint64_t file_bytes = 0;
-  const auto scanned = ScanLog(
-    _fs, _dir, _snapshot_path,
-    [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
-      apply(payload, version);
-      if (!part(payload).empty()) {
-        history.emplace_back(payload.begin(), payload.end());
-      }
-    },
-    snapshot_loaded,
-    [&](Lsn begin, Lsn end, std::span<uint8_t> payload,
-        duckdb::StorageVersion version) {
-      const auto applied = apply(payload, version);
-      closed = applied.closes;
-      file_bytes += applied.file_bytes;
-      if (const auto catalog = part(payload); !catalog.empty()) {
-        AddTail(begin, end, {catalog.begin(), catalog.end()});
-      }
-    });
+  const auto scanned =
+    ScanLog(_fs, _dir, _snapshot_path,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              closed = apply(payload, version);
+            });
   bool removed = false;
   for (auto number = scanned.first;
        number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
@@ -733,12 +745,10 @@ Log::Replayed Log::Replay(Reapply apply, CatalogPart part,
   if (!duckdb::Path::IsRemote(_snapshot_path)) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
   }
-  _snapshot_oids = scanned.oids;
   _snapshot_clean.store(scanned.clean, std::memory_order_relaxed);
+  _covered.store(scanned.covered, std::memory_order_release);
   _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
-  _history_bytes.store(TotalBytes(history), std::memory_order_relaxed);
-  _history = std::move(history);
   if (removed) {
     SyncDirectory();
   }
@@ -748,17 +758,13 @@ Log::Replayed Log::Replay(Reapply apply, CatalogPart part,
   _newest.store(chunks.rbegin()->first, std::memory_order_relaxed);
   _chunks = std::move(chunks);
   _replayed = end;
-  _reserved = {.lsn = end, .file_bytes = file_bytes};
-  Cover({.lsn = scanned.covered});
+  _reserved = end;
   _written.store(end, std::memory_order_release);
   _durable.store(end, std::memory_order_release);
-  return {.snapshot = scanned.snapshot,
-          .clean = scanned.clean,
-          .closed = closed,
-          .identity = scanned.identity};
+  return {.clean = scanned.clean, .oids = scanned.oids};
 }
 
-Log::Range Log::Reserve(size_t payload_size, uint64_t file_bytes) {
+Log::Range Log::Reserve(size_t payload_size) {
   SDB_ASSERT(payload_size != 0);
   if (payload_size > kMaxRecordBytes) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -771,8 +777,8 @@ Log::Range Log::Reserve(size_t payload_size, uint64_t file_bytes) {
   SDB_ASSERT(!_chunks.empty());
   for (;;) {
     const auto current = _chunks.rbegin()->first;
-    if (_reserved.lsn == current ||
-        _reserved.lsn - current + bytes <= kChunkRecordBytes) {
+    if (_reserved == current ||
+        _reserved - current + bytes <= kChunkRecordBytes) {
       break;
     }
     if (_preparing) {
@@ -783,9 +789,8 @@ Log::Range Log::Reserve(size_t payload_size, uint64_t file_bytes) {
   }
   SDB_ASSERT(_reserved_seq - _written_seq.load(std::memory_order_relaxed) <
              kWrittenRing);
-  Range range{.begin = _reserved.lsn,
-              .end = {.lsn = _reserved.lsn + bytes,
-                      .file_bytes = _reserved.file_bytes + file_bytes},
+  Range range{.begin = _reserved,
+              .end = _reserved + bytes,
               .seq = _reserved_seq++,
               .chunk = _chunks.rbegin()->second};
   _reserved = range.end;
@@ -804,19 +809,13 @@ void Log::StartChunk() {
     file = CreateChunkFile(_fs, ChunkPath(number));
     ++_directory_changes;
   }
-  _chunks.emplace(_reserved.lsn, std::make_shared<Chunk>(Chunk{
-                                   .number = number,
-                                   .begin = _reserved.lsn,
-                                   .file = std::move(file),
-                                 }));
+  _chunks.emplace(_reserved, std::make_shared<Chunk>(Chunk{
+                               .number = number,
+                               .begin = _reserved,
+                               .file = std::move(file),
+                             }));
   _next_number = number + 1;
-  _newest.store(_reserved.lsn, std::memory_order_relaxed);
-}
-
-void Log::Cover(const Position& covered) {
-  _covered = covered;
-  _covered_size.store(covered.lsn + covered.file_bytes,
-                      std::memory_order_release);
+  _newest.store(_reserved, std::memory_order_relaxed);
 }
 
 void Log::PrepareNext() {
@@ -868,7 +867,7 @@ RecordBuffer::~RecordBuffer() {
 
 void Log::Write(const Range& range, RecordBuffer& record) {
   const auto payload = record.PayloadBytes();
-  SDB_ASSERT(range.end.lsn - range.begin == sizeof(Header) + payload);
+  SDB_ASSERT(range.end - range.begin == sizeof(Header) + payload);
   Header header{.size = static_cast<uint32_t>(payload)};
   auto crc = RecordSeed(range.begin, header.size);
   record.ForEachPayload([&](std::span<const uint8_t> part) {
@@ -890,11 +889,8 @@ void Log::Write(const Range& range, RecordBuffer& record) {
               "': a committed record could not be written: ",
               duckdb::ErrorData{e}.RawMessage());
   }
-  if (record.CatalogBytes() != 0) {
-    AddTail(range.begin, range.end.lsn, record.CopyCatalog());
-  }
   auto& slot = _written_ring[range.seq % kWrittenRing];
-  slot.end.store(range.end.lsn, std::memory_order_relaxed);
+  slot.end.store(range.end, std::memory_order_relaxed);
   slot.seq.store(range.seq + 1, std::memory_order_seq_cst);
   AdvanceWritten();
 }
@@ -983,102 +979,27 @@ void Log::SyncTo(Lsn target) {
 }
 
 Lsn Log::Append(RecordBuffer record) {
-  const auto range = Reserve(record.PayloadBytes(), record.FileBytes());
+  const auto range = Reserve(record.PayloadBytes());
   Write(range, record);
-  Sync(range.end.lsn);
-  return range.end.lsn;
+  Sync(range.end);
+  return range.end;
 }
 
-void Log::AddTail(Lsn begin, Lsn end, std::vector<uint8_t> bytes) {
-  const auto size = bytes.size();
-  {
-    absl::MutexLock tail{&_tail_mutex};
-    _tail.emplace(begin, TailPart{.end = end, .bytes = std::move(bytes)});
-  }
-  _tail_bytes.fetch_add(size, std::memory_order_relaxed);
-}
-
-Log::Tail Log::TakeTail(Lsn bound) {
-  uint64_t bytes = 0;
-  absl::MutexLock tail{&_tail_mutex};
-  auto it = _tail.begin();
-  for (; it != _tail.end() && it->second.end <= bound; ++it) {
-    bytes += it->second.bytes.size();
-  }
-  SDB_ASSERT(it == _tail.end() || it->first >= bound);
-  Tail taken{std::make_move_iterator(_tail.begin()),
-             std::make_move_iterator(it)};
-  _tail.erase(_tail.begin(), it);
-  _tail_bytes.fetch_sub(bytes, std::memory_order_relaxed);
-  return taken;
-}
-
-void Log::ReturnTail(Tail parts) {
-  uint64_t bytes = 0;
-  for (const auto& [begin, part] : parts) {
-    bytes += part.bytes.size();
-  }
-  {
-    absl::MutexLock tail{&_tail_mutex};
-    _tail.merge(parts);
-  }
-  _tail_bytes.fetch_add(bytes, std::memory_order_relaxed);
-}
-
-void Log::FoldTail(Lsn bound, CatalogPart part, Compact compact) {
-  absl::MutexLock files{&_files_mutex};
-  auto folded =
-    TakeTail(std::min(bound, _written.load(std::memory_order_acquire)));
-  if (folded.empty()) {
-    return;
-  }
-  absl::Cleanup keep = [&] { ReturnTail(std::move(folded)); };
-  std::vector<std::span<uint8_t>> parts;
-  parts.reserve(_history.size() + folded.size());
-  for (auto& payload : _history) {
-    parts.push_back(part(payload));
-  }
-  for (auto& [begin, catalog] : folded) {
-    parts.emplace_back(catalog.bytes);
-  }
-  auto history = compact(parts);
-  std::move(keep).Cancel();
-  _history = std::move(history);
-  _history_bytes.store(TotalBytes(_history), std::memory_order_relaxed);
-}
-
-void Log::WriteSnapshot(const Position& covered, uint64_t oids,
+void Log::WriteSnapshot(Lsn covered, uint64_t oids,
                         std::span<const uint64_t> segments,
-                        std::span<const RecordBuffer> records, CatalogPart part,
-                        Compact compact, bool clean) {
+                        std::span<const RecordBuffer> records, bool clean) {
   absl::MutexLock files{&_files_mutex};
-  SnapshotHeader header{
-    .version = duckdb::StorageVersionToDisk(irs::BuildVersions().written),
-    .covered = covered.lsn,
-    .clean = clean ? uint64_t{1} : uint64_t{0},
-    .oids = oids,
-    .mock_nonce = _identity.mock_nonce};
-  absl::c_copy(_identity.server_id.Bytes(), header.server_id.begin());
+  auto header = HeaderOf(_identity, oids, clean);
+  header.covered = covered;
   {
     absl::MutexLock lock{&_mutex};
-    SDB_ASSERT(covered.lsn <= _durable.load(std::memory_order_acquire));
-    for (auto it = _chunks.begin();
-         it != _chunks.end() && it->first <= covered.lsn; ++it) {
+    SDB_ASSERT(covered <= _durable.load(std::memory_order_acquire));
+    for (auto it = _chunks.begin(); it != _chunks.end() && it->first <= covered;
+         ++it) {
       header.number = it->second->number;
       header.begin = it->first;
     }
   }
-  auto logged = TakeTail(covered.lsn);
-  absl::Cleanup keep = [&] { ReturnTail(std::move(logged)); };
-  std::vector<std::span<uint8_t>> parts;
-  parts.reserve(_history.size() + logged.size());
-  for (auto& payload : _history) {
-    parts.push_back(part(payload));
-  }
-  for (auto& [begin, catalog] : logged) {
-    parts.emplace_back(catalog.bytes);
-  }
-  auto history = compact(parts);
   const auto index = SegmentsRecord(segments);
   SDB_IF_FAILURE("fail_log_snapshot_write") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
@@ -1088,26 +1009,13 @@ void Log::WriteSnapshot(const Position& covered, uint64_t oids,
   irs::WriteWhole(
     _fs, _snapshot_path,
     [&](duckdb::FileHandle& file) {
-      SnapshotWriter out{file};
-      out.Record({reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
-      out.Record(index);
-      for (const auto& payload : history) {
-        out.Record(payload);
-      }
-      for (const auto& record : records) {
-        out.Record(record);
-      }
-      size = out.Finish();
+      size = WriteRecords(file, header, index, records);
     },
     true);
-  std::move(keep).Cancel();
-  _history_bytes.store(TotalBytes(history), std::memory_order_relaxed);
-  _history = std::move(history);
   _snapshot_bytes.store(size, std::memory_order_relaxed);
   _covered_number.store(header.number, std::memory_order_relaxed);
   _snapshot_clean.store(clean, std::memory_order_relaxed);
-  absl::MutexLock lock{&_mutex};
-  Cover(covered);
+  _covered.store(covered, std::memory_order_release);
 }
 
 void Log::DropCovered() {
@@ -1149,10 +1057,7 @@ void Log::Clear() {
     _next.reset();
     _has_next.store(false, std::memory_order_relaxed);
   }
-  for (const auto& name : LogFiles(_fs, _dir)) {
-    _fs.TryRemoveFile(_fs.JoinPath(_dir, name));
-  }
-  SyncDirectory();
+  RemoveLogFiles(_fs, _dir);
 }
 
 }  // namespace sdb::catalog

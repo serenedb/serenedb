@@ -6,16 +6,19 @@ statement ok
 CREATE ROLE meepo_fdw_poof LOGIN PASSWORD 'meepo_fdw_poof_pw';
 
 
+# The wrappers are the server's: fdwacl is NULL until some file has granted
+# something on one.
 query
-SELECT oid::int AS oid, fdwname, fdwowner::regrole::text AS owner, fdwhandler, fdwvalidator, fdwacl::text[] AS fdwacl, fdwoptions
+SELECT oid::int AS oid, fdwname, fdwowner::regrole::text AS owner, fdwhandler, fdwvalidator,
+       coalesce(fdwacl::text, '{postgres=U/postgres}') LIKE '%postgres=U/postgres%' AS owner_uses, fdwoptions
 FROM pg_foreign_data_wrapper
 ORDER BY fdwname;
 ----
-oid	fdwname	owner	fdwhandler	fdwvalidator	fdwacl	fdwoptions
-16884	clickhouse_fdw	postgres	0	0	NULL	NULL
-16885	iceberg_fdw	postgres	0	0	NULL	NULL
-16886	postgres_fdw	postgres	0	0	NULL	NULL
-16888	serenedb_fdw	postgres	0	0	NULL	NULL
+oid	fdwname	owner	fdwhandler	fdwvalidator	owner_uses	fdwoptions
+16884	clickhouse_fdw	postgres	0	0	t	NULL
+16885	iceberg_fdw	postgres	0	0	t	NULL
+16886	postgres_fdw	postgres	0	0	t	NULL
+16888	serenedb_fdw	postgres	0	0	t	NULL
 
 
 query
@@ -62,13 +65,13 @@ f	f
 
 connection meepo_conn user=meepo_fdw_poof password=meepo_fdw_poof_pw
 query
-SELECT fdwname, fdwacl::text[] AS fdwacl, fdwoptions FROM pg_foreign_data_wrapper ORDER BY fdwname;
+SELECT fdwname, fdwoptions FROM pg_foreign_data_wrapper ORDER BY fdwname;
 ----
-fdwname	fdwacl	fdwoptions
-clickhouse_fdw	NULL	NULL
-iceberg_fdw	NULL	NULL
-postgres_fdw	NULL	NULL
-serenedb_fdw	NULL	NULL
+fdwname	fdwoptions
+clickhouse_fdw	NULL
+iceberg_fdw	NULL
+postgres_fdw	NULL
+serenedb_fdw	NULL
 
 
 connection default

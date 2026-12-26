@@ -10,7 +10,8 @@ CREATE INDEX fp_drop_idx ON fp_drop USING inverted (id, ((meta.x)::VARCHAR))
 statement error
 ALTER TABLE fp_drop ALTER COLUMN meta TYPE VARCHAR
 ----
-db error: ERROR: Cannot change the type of column "meta": index "fp_drop_idx" depends on it
+db error: ERROR: cannot alter type of column "meta" because index fp_drop_idx does not fit it any more
+DETAIL: <slt:ignore>
 
 
 statement ok
@@ -46,8 +47,8 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(meta.x AS VARCHAR))) WHERE (CAST(meta.x AS VARCHAR) = 'a')
-CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(meta.x AS VARCHAR)))
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(meta.x AS varchar))) WHERE (CAST(meta.x AS varchar) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(meta.x AS varchar)))
 
 query
 SELECT a.attname FROM pg_depend d JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid WHERE d.objid = 'fp_doc_key'::regclass ORDER BY 1
@@ -69,8 +70,8 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(m2.x AS VARCHAR))) WHERE (CAST(m2.x AS VARCHAR) = 'a')
-CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(m2.x AS VARCHAR)))
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(m2.x AS varchar))) WHERE (CAST(m2.x AS varchar) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(m2.x AS varchar)))
 
 statement ok
 INSERT INTO fp_doc VALUES (1, '{"x": "a"}'::JSON::VARIANT, 'b'), (2, '{"x": "c"}'::JSON::VARIANT, 'a')

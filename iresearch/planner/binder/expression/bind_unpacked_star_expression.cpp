@@ -1,131 +1,156 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
 
 using expression_list_t = std::vector<std::unique_ptr<ParsedExpression>>;
 
-static void AddChild(std::unique_ptr<ParsedExpression> &child, expression_list_t &new_children,
-                     expression_list_t &replacements, StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
-	if (!StarExpression::IsColumnsUnpacked(*child)) {
-		// Just add the child directly
-		new_children.push_back(std::move(child));
-		return;
-	}
-	auto &unpack = child->Cast<OperatorExpression>();
-	D_ASSERT(unpack.GetExpressionType() == ExpressionType::OPERATOR_UNPACK);
-	D_ASSERT(unpack.GetChildren().size() == 1);
-	auto &unpack_child = unpack.GetChildrenMutable()[0];
+static void AddChild(std::unique_ptr<ParsedExpression>& child,
+                     expression_list_t& new_children,
+                     std::vector<StarColumn>& replacements,
+                     StarExpression& star, optional_ptr<re2::RE2> regex) {
+  if (!StarExpression::IsColumnsUnpacked(*child)) {
+    // Just add the child directly
+    new_children.push_back(std::move(child));
+    return;
+  }
+  auto& unpack = child->Cast<OperatorExpression>();
+  D_ASSERT(unpack.GetExpressionType() == ExpressionType::OPERATOR_UNPACK);
+  D_ASSERT(unpack.GetChildren().size() == 1);
+  auto& unpack_child = unpack.GetChildrenMutable()[0];
 
-	// Replace the child with the replacement expression(s)
-	for (auto &replacement : replacements) {
-		auto new_expr = unpack_child->Copy();
-		Binder::ReplaceStarExpression(new_expr, replacement);
-		if (StarExpression::IsColumns(star)) {
-			auto expr = Binder::GetResolvedColumnExpression(*replacement);
-			if (expr) {
-				auto &colref = expr->Cast<ColumnRefExpression>();
-				if (new_expr->GetAlias().empty()) {
-					new_expr->SetAlias(colref.GetColumnName());
-				} else {
-					new_expr->SetAlias(Identifier(Binder::ReplaceColumnsAlias(
-					    new_expr->GetAlias().GetIdentifierName(), colref.GetColumnName().GetIdentifierName(), regex)));
-				}
-			}
-		}
-		new_children.push_back(std::move(new_expr));
-	}
+  // Replace the child with the replacement expression(s)
+  for (auto& replacement : replacements) {
+    auto new_expr = unpack_child->Copy();
+    Binder::ReplaceStarExpression(new_expr, replacement.expression);
+    if (StarExpression::IsColumns(star) &&
+        Binder::GetResolvedColumnExpression(*replacement.expression)) {
+      auto& name = replacement.source.name;
+      new_expr->SetAlias(new_expr->GetAlias().empty()
+                           ? name
+                           : Identifier(Binder::ReplaceColumnsAlias(
+                               new_expr->GetAlias().GetIdentifierName(),
+                               name.GetIdentifierName(), regex)));
+    }
+    new_children.push_back(std::move(new_expr));
+  }
 }
 
-static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
-                              optional_ptr<duckdb_re2::RE2> regex) {
-	auto &function_expr = expr->Cast<FunctionExpression>();
+static void ReplaceInFunction(std::unique_ptr<ParsedExpression>& expr,
+                              std::vector<StarColumn>& star_list,
+                              StarExpression& star,
+                              optional_ptr<re2::RE2> regex) {
+  auto& function_expr = expr->Cast<FunctionExpression>();
 
-	// Replace children
-	expression_list_t new_children;
-	for (auto &child : function_expr.GetArgumentsMutable()) {
-		AddChild(child.GetExpressionMutable(), new_children, star_list, star, regex);
-	}
+  // Replace children
+  std::vector<FunctionArgument> arguments;
+  for (auto& argument : function_expr.GetArgumentsMutable()) {
+    if (!StarExpression::IsColumnsUnpacked(argument.GetExpression())) {
+      arguments.push_back(std::move(argument));
+      continue;
+    }
+    expression_list_t columns;
+    AddChild(argument.GetExpressionMutable(), columns, star_list, star, regex);
+    absl::c_move(columns, std::back_inserter(arguments));
+  }
+  function_expr.GetArgumentsMutable() = std::move(arguments);
 
-	function_expr.GetArgumentsMutable().clear();
-	for (auto &child : new_children) {
-		function_expr.GetArgumentsMutable().emplace_back(std::move(child));
-	}
-
-	// Replace ORDER_BY
-	if (function_expr.OrderBy()) {
-		expression_list_t new_orders;
-		for (auto &order : function_expr.OrderByMutable()->orders) {
-			AddChild(order.expression, new_orders, star_list, star, regex);
-		}
-		if (new_orders.size() != function_expr.OrderBy()->orders.size()) {
-			throw NotImplementedException("*COLUMNS(...) is not supported in the order expression");
-		}
-		for (idx_t i = 0; i < new_orders.size(); i++) {
-			auto &new_order = new_orders[i];
-			function_expr.OrderByMutable()->orders[i].expression = std::move(new_order);
-		}
-	}
+  // Replace ORDER_BY
+  if (function_expr.OrderBy()) {
+    expression_list_t new_orders;
+    for (auto& order : function_expr.OrderByMutable()->orders) {
+      AddChild(order.expression, new_orders, star_list, star, regex);
+    }
+    if (new_orders.size() != function_expr.OrderBy()->orders.size()) {
+      throw NotImplementedException(
+        "*COLUMNS(...) is not supported in the order expression");
+    }
+    for (idx_t i = 0; i < new_orders.size(); i++) {
+      auto& new_order = new_orders[i];
+      function_expr.OrderByMutable()->orders[i].expression =
+        std::move(new_order);
+    }
+  }
 }
 
-static void ReplaceInOperator(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
-                              optional_ptr<duckdb_re2::RE2> regex) {
-	auto &operator_expr = expr->Cast<OperatorExpression>();
+static void ReplaceInOperator(std::unique_ptr<ParsedExpression>& expr,
+                              std::vector<StarColumn>& star_list,
+                              StarExpression& star,
+                              optional_ptr<re2::RE2> regex) {
+  auto& operator_expr = expr->Cast<OperatorExpression>();
 
-	std::vector<ExpressionType> allowed_types({
-	    ExpressionType::OPERATOR_COALESCE,
-	    ExpressionType::COMPARE_IN,
-	    ExpressionType::COMPARE_NOT_IN,
-	});
-	bool allowed = false;
-	for (idx_t i = 0; i < allowed_types.size() && !allowed; i++) {
-		auto &type = allowed_types[i];
-		if (operator_expr.GetExpressionType() == type) {
-			allowed = true;
-		}
-	}
-	if (!allowed) {
-		throw BinderException("*COLUMNS() can not be used together with the '%s' operator",
-		                      magic_enum::enum_name(operator_expr.GetExpressionType()));
-	}
+  std::vector<ExpressionType> allowed_types({
+    ExpressionType::OPERATOR_COALESCE,
+    ExpressionType::COMPARE_IN,
+    ExpressionType::COMPARE_NOT_IN,
+  });
+  bool allowed = false;
+  for (idx_t i = 0; i < allowed_types.size() && !allowed; i++) {
+    auto& type = allowed_types[i];
+    if (operator_expr.GetExpressionType() == type) {
+      allowed = true;
+    }
+  }
+  if (!allowed) {
+    throw BinderException(
+      "*COLUMNS() can not be used together with the '%s' operator",
+      magic_enum::enum_name(operator_expr.GetExpressionType()));
+  }
 
-	// Replace children
-	expression_list_t new_children;
-	for (auto &child : operator_expr.GetChildrenMutable()) {
-		AddChild(child, new_children, star_list, star, regex);
-	}
-	operator_expr.GetChildrenMutable() = std::move(new_children);
+  // Replace children
+  expression_list_t new_children;
+  for (auto& child : operator_expr.GetChildrenMutable()) {
+    AddChild(child, new_children, star_list, star, regex);
+  }
+  operator_expr.GetChildrenMutable() = std::move(new_children);
 }
 
-void Binder::ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list,
-                                           StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
-	D_ASSERT(expr);
-	auto expression_class = expr->GetExpressionClass();
-	// Replace *COLUMNS(...) in the supported places
-	switch (expression_class) {
-	case ExpressionClass::FUNCTION: {
-		ReplaceInFunction(expr, star_list, star, regex);
-		break;
-	}
-	case ExpressionClass::OPERATOR: {
-		if (StarExpression::IsColumnsUnpacked(*expr)) {
-			throw BinderException("*COLUMNS() can not be used in this place");
-		}
-		ReplaceInOperator(expr, star_list, star, regex);
-		break;
-	}
-	default: {
-		break;
-	}
-	}
+void Binder::ReplaceUnpackedStarExpression(
+  std::unique_ptr<ParsedExpression>& expr, std::vector<StarColumn>& star_list,
+  StarExpression& star, optional_ptr<re2::RE2> regex) {
+  D_ASSERT(expr);
+  auto expression_class = expr->GetExpressionClass();
+  // Replace *COLUMNS(...) in the supported places
+  switch (expression_class) {
+    case ExpressionClass::FUNCTION: {
+      ReplaceInFunction(expr, star_list, star, regex);
+      break;
+    }
+    case ExpressionClass::OPERATOR: {
+      if (StarExpression::IsColumnsUnpacked(*expr)) {
+        throw BinderException("*COLUMNS() can not be used in this place");
+      }
+      ReplaceInOperator(expr, star_list, star, regex);
+      break;
+    }
+    default: {
+      break;
+    }
+  }
 
-	// Visit the children of this expression, collecting the unpacked expressions
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child_expr) {
-		ReplaceUnpackedStarExpression(child_expr, star_list, star, regex);
-	});
+  // Visit the children of this expression, collecting the unpacked expressions
+  ParsedExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<ParsedExpression>& child_expr) {
+      ReplaceUnpackedStarExpression(child_expr, star_list, star, regex);
+    });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

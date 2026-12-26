@@ -85,14 +85,14 @@ A [view- or external-data-backed index](./views.md) holds a snapshot of its sour
 
 ## Schema changes on an indexed table
 
-An inverted index pins every column it reads, including columns reached only through an [indexed expression](./what-to-index.md#indexing-expressions) -- for example a struct sub-field such as `(s['id']::INTEGER)` pins the whole `s` column:
+An inverted index follows the changes of its table. It reads the columns it lists and those that an [indexed expression](./what-to-index.md#indexing-expressions) of it uses: `(s['id']::INTEGER)` reads the column `s`.
 
-- **`RENAME` column, table or index** -- allowed; the index follows the rename.
-- **`ADD COLUMN`** -- allowed; the index is unaffected.
-- **`ALTER COLUMN ... TYPE`** on a pinned column -- rejected with `Cannot change the type of column "⟨column⟩": index "⟨index⟩" depends on it`; the index stores values of the old type. Drop the index first, change the type, then recreate it.
-- **`ADD` / `DROP` / `RENAME` of a struct field** on a pinned column -- rejected the same way, even when the indexed expression targets a *different* sub-field (the whole column is pinned). Drop the index first.
-- **`DROP COLUMN`** on a pinned column -- allowed; it drops every index that covers the column.
-- **`DROP COLUMN`** on any other column -- allowed, including one that comes before a pinned column.
+- **`RENAME` column, table or index** -- the index follows the rename.
+- **`ADD COLUMN`** -- the index is unaffected.
+- **`ALTER COLUMN ... TYPE`** on a column that the index reads -- the index is rebuilt over the converted values in the same statement. The statement fails when the index cannot be made over the new type, such as a text search dictionary on a column that becomes an `INTEGER`.
+- **`ADD` / `DROP` / `RENAME` of a struct field** in a column that the index reads -- the index is rebuilt too. The statement fails when an indexed expression uses the field that is dropped or renamed: drop the index first, then create it again over the changed column.
+- **`DROP COLUMN`** on a column that the index reads -- drops the index.
+- **`DROP COLUMN`** on any other column -- the index is unaffected.
 
 See [Rewrites and concurrent changes](../reference/sql/statements/alter-table.md#rewrites-and-concurrent-changes) in the `ALTER TABLE` reference for how these statements treat concurrent writers.
 

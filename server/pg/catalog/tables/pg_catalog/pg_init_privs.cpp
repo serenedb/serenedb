@@ -18,10 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/static_strings.hpp>
+#include <span>
+#include <string_view>
+#include <vector>
 
-#include "pg/catalog/engine/registry.h"
-#include "pg/catalog/tables/tables.h"
+#include "catalog/names.hpp"
+#include "catalog/start.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/acl.hpp"
+#include "pg/catalog/utils/comments.hpp"
+
+using sdb::catalog::Object;
+using sdb::catalog::ObjectPtr;
 
 namespace sdb::pg {
 namespace {
@@ -29,41 +37,67 @@ namespace {
 struct InitPrivilege {
   duckdb::idx_t objoid;
   duckdb::idx_t classoid;
-  duckdb::Permissions permissions;
+  std::span<const catalog::Grant> grants;
 };
 
-SystemRows<InitPrivilege> LoadInitPrivileges(SystemScan&) {
+SystemRows<InitPrivilege> LoadOfBuiltins(duckdb::ClientContext&) {
   static const auto kPrivileges = [] {
+    constexpr auto kSchema =
+      static_cast<catalog::Oid>(irs::pg::kPgCatalogSchema);
     std::vector<InitPrivilege> privileges;
-    VisitSystemTables(
-      irs::StaticStrings::kPgCatalogSchema, [&](const SystemTable& table) {
-        privileges.emplace_back(table.Sql().oid, kPgClassTable,
-                                SystemPermissions(table.SuperuserOnly()));
-      });
-    VisitSystemViews(
-      irs::StaticStrings::kPgCatalogSchema, [&](const StaticView& view) {
-        privileges.emplace_back(view.oid, kPgClassTable, view.permissions);
-      });
-    privileges.emplace_back(irs::pg::kPgCatalogSchema, kPgNamespaceTable,
-                            SchemaPermissions());
-    privileges.emplace_back(irs::pg::kPgPublicSchema, kPgNamespaceTable,
-                            PublicSchemaPermissions());
+    const auto add = [&](const ObjectPtr& object) {
+      const auto& header = object->header;
+      privileges.emplace_back(header.oid,
+                              header.kind == catalog::Kind::SystemTable
+                                ? kPgClassTable
+                                : ClassOf(header.kind),
+                              *GrantsOf(*object));
+    };
+    const auto& version = catalog::Builtins::Get().Version();
+    version.ForEachIn(
+      kSchema, catalog::NameSet::Relations,
+      [&](std::string_view, const ObjectPtr& object) { add(object); });
+    add(version.Find(kSchema));
     return privileges;
   }();
   return std::span{kPrivileges};
 }
 
-constexpr auto kPrivilege = Shape<kPgInitPrivsSql, const InitPrivilege>(
-  Col<"objoid">(&InitPrivilege::objoid),
-  Col<"classoid">(&InitPrivilege::classoid),
-  Col<"privtype">([](const auto&) { return 'i'; }),
-  Col<"initprivs">([](const auto& privilege) -> const auto& {
-    return privilege.permissions.acl;
-  }));
+class PgInitPrivs final : public SystemTableScan<kPgInitPrivsSql> {
+ public:
+  using SystemTableScan::SystemTableScan;
+
+  static constexpr std::tuple kSources{
+    ArraySource<InitPrivilege>{&LoadOfBuiltins, {}, {}},
+    CatalogSource{
+      .scope = SystemScope::Schemas,
+      .kinds = kSchemas,
+    }};
+
+  static constexpr auto kPrivilege = Shape<kSql, const InitPrivilege>(
+    Col<"objoid">(&InitPrivilege::objoid),
+    Col<"classoid">(&InitPrivilege::classoid), Col<"privtype">(kAlways<'i'>),
+    Col<"initprivs">(&InitPrivilege::grants));
+
+  void Row(const InitPrivilege& privilege) { Emit<kPrivilege>(privilege); }
+
+  void Row(const Object& object, const catalog::SchemaDefinition&) {
+    const auto& header = object.header;
+    if (header.name != catalog::kPublicSchema) {
+      return;
+    }
+    const auto made =
+      catalog::MakePublicSchema(header.oid, View().Get(header.parent).header);
+    Row(InitPrivilege{
+      .objoid = header.oid,
+      .classoid = kPgNamespaceTable,
+      .grants = made->header.grants,
+    });
+  }
+};
 
 }  // namespace
 
-SystemTable gPgInitPrivs =
-  SystemTableOf<ArrayTable<kPrivilege, &LoadInitPrivileges>>();
+constinit const SystemTable gPgInitPrivs = SystemTableOf<PgInitPrivs>();
 
 }  // namespace sdb::pg

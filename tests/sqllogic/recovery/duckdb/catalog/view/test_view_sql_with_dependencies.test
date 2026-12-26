@@ -61,9 +61,7 @@ drop view vw;
 statement error
 alter table tbl rename column b to x;
 ----
-db error: ERROR: Table "tbl" does not have a column with name "b"
-
-Did you mean: "a", "x"
+db error: ERROR: column "b" of relation "tbl" does not exist
 
 
 # Recreate the view

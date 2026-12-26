@@ -18,26 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/pins.h"
+#include "catalog/pins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
 #include <iresearch/common/path.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iterator>
 #include <utility>
 
-#include "catalog/database_directory.h"
-#include "catalog/log.h"
+#include "catalog/directory.hpp"
+#include "catalog/log.hpp"
 
 namespace sdb::catalog {
-namespace {
-
-constexpr uint8_t kAllKinds = (1U << irs::kFileKinds) - 1;
-
-}  // namespace
 
 Pins& Pins::Get() {
   static Pins gPins;
@@ -103,8 +96,8 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
       continue;
     }
     _held.erase(segment);
-    if (const auto parked = _parked.find(segment);
-        parked != _parked.end() && Free(parked->second, freed)) {
+    if (const auto parked = _parked.find(segment); parked != _parked.end()) {
+      freed.push_back(std::move(parked->second));
       _parked.erase(parked);
     }
   }
@@ -112,60 +105,21 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
   return freed;
 }
 
-void Pins::AddSnapshot(const irs::FileKinds& files) {
+bool Pins::ParkIfHeld(std::string_view root, uint64_t segment,
+                      std::span<const std::string> files) {
   absl::MutexLock lock{&_mutex};
-  for (const auto& [id, kinds] : files) {
-    _snapshot[id] |= kinds;
+  if (!_held.contains(segment)) {
+    return false;
   }
-}
-
-std::vector<ParkedFiles> Pins::ReplaceSnapshot(irs::FileKinds files) {
-  std::vector<ParkedFiles> freed;
-  absl::MutexLock lock{&_mutex};
-  _snapshot.swap(files);
-  for (auto it = _parked.begin(); it != _parked.end();) {
-    if (Free(it->second, freed)) {
-      _parked.erase(it++);
-    } else {
-      ++it;
-    }
-  }
-  return freed;
-}
-
-uint8_t Pins::ParkHeld(const std::string& root, uint64_t id, uint8_t kinds) {
-  absl::MutexLock lock{&_mutex};
-  const auto held = static_cast<uint8_t>(kinds & HeldKinds(id));
-  if (held != 0) {
-    auto& parked = _parked[id];
-    parked.root = root;
-    parked.id = id;
-    parked.kinds |= held;
-  }
-  return held;
+  auto& parked = _parked[segment];
+  parked.root = root;
+  parked.files.append_range(files);
+  return true;
 }
 
 bool Pins::Holds(uint64_t segment) const {
   absl::ReaderMutexLock lock{&_mutex};
-  return HeldKinds(segment) != 0;
-}
-
-uint8_t Pins::HeldKinds(uint64_t id) const {
-  if (_held.contains(id)) {
-    return kAllKinds;
-  }
-  const auto it = _snapshot.find(id);
-  return it == _snapshot.end() ? uint8_t{0} : it->second;
-}
-
-bool Pins::Free(ParkedFiles& parked, std::vector<ParkedFiles>& freed) const {
-  const auto held = static_cast<uint8_t>(parked.kinds & HeldKinds(parked.id));
-  if (held != parked.kinds) {
-    freed.emplace_back(parked.root, parked.id,
-                       static_cast<uint8_t>(parked.kinds & ~held));
-    parked.kinds = held;
-  }
-  return held == 0;
+  return _held.contains(segment);
 }
 
 bool Pins::Contains(std::string_view name) const {
@@ -191,16 +145,12 @@ std::vector<std::string> Pins::Names() const {
   return names;
 }
 
-void RemoveParked(std::span<const ParkedFiles> parked) {
-  irs::containers::FlatHashMap<std::string, std::vector<std::string>> stores;
-  for (const auto& [root, id, kinds] : parked) {
-    auto files = irs::SegmentFileNames(irs::FileName(id), kinds);
-    auto& all = stores[root];
-    irs::containers::ReserveMore(all, files.size());
-    absl::c_move(files, std::back_inserter(all));
-  }
-  for (auto& [root, files] : stores) {
-    RemoveFiles(root, std::move(files));
+void RemoveParked(std::vector<ParkedFiles> parked) {
+  for (auto& [root, files] : parked) {
+    BeginStorageWork();
+    RemoveStorage([root = std::move(root), files = std::move(files)] {
+      return irs::RemoveIndexFiles(StorageFileSystem(), root, files);
+    });
   }
 }
 

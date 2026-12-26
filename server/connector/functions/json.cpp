@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/json.h"
+#include "connector/functions/json.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -42,7 +42,6 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -61,8 +60,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include "connector/functions/function_alias.h"
 
 namespace sdb::connector {
 namespace {
@@ -460,92 +457,6 @@ void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-template<typename Value>
-simdjson::error_code StripNulls(duckdb::JSONStringWriter& out,
-                                const duckdb::JSONSource& source,
-                                Value& value) {
-  ondemand::json_type type;
-  if (const auto error = TypeOf(value, type)) {
-    return error;
-  }
-  switch (type) {
-    case ondemand::json_type::object: {
-      ondemand::object object;
-      if (const auto error = value.get_object().get(object)) {
-        return error;
-      }
-      out.StartObject();
-      for (auto member : object) {
-        ondemand::field field;
-        if (const auto error = std::move(member).get(field)) {
-          return error;
-        }
-        auto child = field.value();
-        ondemand::json_type child_type;
-        if (const auto error = TypeOf(child, child_type)) {
-          return error;
-        }
-        if (child_type == ondemand::json_type::null) {
-          continue;
-        }
-        out.Key(field.escaped_key(), true);
-        if (const auto error = StripNulls(out, source, child)) {
-          return error;
-        }
-      }
-      out.EndObject();
-      return simdjson::SUCCESS;
-    }
-    case ondemand::json_type::array: {
-      ondemand::array array;
-      if (const auto error = value.get_array().get(array)) {
-        return error;
-      }
-      out.StartArray();
-      for (auto element : array) {
-        ondemand::value child;
-        if (const auto error = std::move(element).get(child)) {
-          return error;
-        }
-        if (const auto error = StripNulls(out, source, child)) {
-          return error;
-        }
-      }
-      out.EndArray();
-      return simdjson::SUCCESS;
-    }
-    default: {
-      std::string_view token;
-      if (const auto error = TokenOf(value, token)) {
-        return error;
-      }
-      out.Raw(source.Token(token));
-      return simdjson::SUCCESS;
-    }
-  }
-}
-
-void JsonStripNullsFunction(duckdb::DataChunk& args,
-                            duckdb::ExpressionState& state,
-                            duckdb::Vector& result) {
-  auto& local = JsonFunctionState::Get(state);
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](duckdb::string_t input) {
-      duckdb::string_t out;
-      duckdb::JSONWriteToVector(
-        result, input.GetSize(), local.writer, out, [&] {
-          ReadJson(
-            local.parser, input.AsView(),
-            [&](ondemand::document& doc, const duckdb::JSONSource& source) {
-              local.writer.Clear();
-              return StripNulls(local.writer, source, doc);
-            });
-          return true;
-        });
-      return out;
-    });
-}
-
 enum class JsonKind : uint8_t {
   Null,
   String,
@@ -882,6 +793,9 @@ enum class FieldKind : uint8_t {
 };
 
 FieldKind KindOfField(const duckdb::LogicalType& type) {
+  if (type.IsDomain()) {
+    return FieldKind::Cast;
+  }
   if (type.IsJSONType()) {
     return FieldKind::Json;
   }
@@ -1742,9 +1656,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader) {
   auto JSON = duckdb::LogicalType::JSON();
   auto VARCHAR = duckdb::LogicalType::VARCHAR;
   auto BIGINT = duckdb::LogicalType::BIGINT;
@@ -1768,9 +1680,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
     function.GetSignature()
       .AddArgs("args", VARCHAR)
       .AddKwargs("kwargs", VARCHAR);
-    duckdb::CreateScalarFunctionInfo info{std::move(function)};
-    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.AddFunction(std::move(info));
+    loader.AddFunction(std::move(function));
   }
 
   loader.AddFunction(MakeExtractFunction<kJson, PathArgs::List>(
@@ -1785,14 +1695,6 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
                                             {JSON},
                                             VARCHAR,
                                             JsonTypeofFunction,
-                                            nullptr,
-                                            nullptr,
-                                            JsonFunctionState::Init});
-
-  loader.AddFunction(duckdb::ScalarFunction{"json_strip_nulls",
-                                            {JSON},
-                                            JSON,
-                                            JsonStripNullsFunction,
                                             nullptr,
                                             nullptr,
                                             JsonFunctionState::Init});
@@ -1815,9 +1717,9 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
 
   using enum duckdb::TableFunctionReturnType;
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElements>(
-    "json_array_elements", TABLE_RETURNING_FUNCTION));
+    "json_array_elements", SET_RETURNING_FUNCTION));
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElementsText>(
-    "json_array_elements_text", TABLE_RETURNING_FUNCTION));
+    "json_array_elements_text", SET_RETURNING_FUNCTION));
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::EachText>(
     "json_each_text", TABLE_RETURNING_FUNCTION));
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ObjectKeys>(
@@ -1853,9 +1755,9 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
     loader.AddFunction(std::move(set));
   }
 
-  RegisterScalarAlias(loader, "json_array", "json_build_array");
-  RegisterScalarAlias(loader, "json_object", "json_build_object");
-  RegisterScalarAlias(loader, "to_json", "to_jsonb");
+  loader.AddAlias("json_build_array", "json_array");
+  loader.AddAlias("json_build_object", "json_object");
+  loader.AddAlias("to_jsonb", "to_json");
 
   for (auto function : {
          duckdb::ScalarFunction{
@@ -1873,7 +1775,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
                                 JsonObjectFromTextBind},
        }) {
     function.SetFallible();
-    loader.AddFunctionOverload(std::move(function));
+    loader.AddFunction(std::move(function));
   }
 }
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_pg_binary_copy.h"
+#include "connector/duckdb_pg_binary_copy.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
@@ -34,7 +34,6 @@
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -46,11 +45,11 @@
 #include <string>
 #include <vector>
 
-#include "connector/copy_from_batches.h"
-#include "connector/copy_to_file.h"
-#include "connector/duckdb_pg_text_copy.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "connector/copy_from_batches.hpp"
+#include "connector/copy_to_file.hpp"
+#include "connector/duckdb_pg_text_copy.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -252,7 +251,7 @@ std::unique_ptr<duckdb::FunctionData> BindFrom(
   std::vector<duckdb::LogicalType>& expected_types) {
   auto rules = std::make_shared<duckdb::CopyFromRules>();
   rules->options = CheckBinaryOptions(input.info, true);
-  rules->table = input.info.GetQualifiedName().Name().GetIdentifierName();
+  rules->table = input.info.table.name.GetIdentifierName();
   rules->names = CopyNames(expected_names);
   return duckdb::TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
     context, input, expected_names, expected_types, std::move(rules));
@@ -260,11 +259,14 @@ std::unique_ptr<duckdb::FunctionData> BindFrom(
 
 }  // namespace
 
-void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader(db);
+void RegisterPgBinaryCopyFunction(duckdb::BuiltinFunctions& loader) {
   duckdb::CopyFunction func("binary");
   func.extension = "binary";
   func.copy_to_bind = BindCopyTo;
+  func.written_type = duckdb::LostInExport<
+    duckdb::LogicalTypeId::TIMESTAMP_NS, duckdb::LogicalTypeId::TIMESTAMP_TZ_NS,
+    duckdb::LogicalTypeId::TIME_NS, duckdb::LogicalTypeId::UNION,
+    duckdb::LogicalTypeId::VARIANT>;
   func.copy_to_select = [](duckdb::CopyToSelectInput& input) {
     return CopyToSelect(input, {}, {}, duckdb::ValueRendering::POSTGRES);
   };

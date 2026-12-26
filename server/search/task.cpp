@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "task.h"
+#include "task.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
@@ -35,12 +35,11 @@
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
-#include <utility>
 #include <vector>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/promise.hpp>
@@ -50,13 +49,10 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/util/result.hpp>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/transaction.h"
-#include "search/engine.h"
-#include "search/store.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/transactions.hpp"
+#include "search/engine.hpp"
+#include "server/utils/lifecycle.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::search {
 namespace {
@@ -144,7 +140,6 @@ struct Targets {
   std::vector<std::shared_ptr<Target>> all ABSL_GUARDED_BY(mutex);
   std::atomic<size_t> count{0};
   std::atomic<bool> settle_log{false};
-  std::atomic<bool> snapshot{false};
   absl::Mutex wake_mutex;
   yaclib::Promise<> wake ABSL_GUARDED_BY(wake_mutex);
 };
@@ -174,7 +169,7 @@ void BackOff(Target& target) {
   target.compaction_at = Clock::now() + every + target.backoff;
 }
 
-void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
+void Merged(const std::weak_ptr<Target>& weak, catalog::Oid id,
             const MergeOutcome& outcome) {
   if (outcome.status.ok()) {
     SDB_TRACE(SEARCH, "successful compaction of Search index '", id,
@@ -205,7 +200,10 @@ void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
   }
 }
 
-void Settled(const std::weak_ptr<Target>& weak, bool failed) {
+void Settled(const std::weak_ptr<Target>& weak, bool settled, bool failed) {
+  if (settled) {
+    GetTargets().settle_log.store(true, std::memory_order_release);
+  }
   if (const auto target = weak.lock()) {
     absl::MutexLock lock{&GetTargets().mutex};
     target->state = TargetState::Idle;
@@ -227,20 +225,21 @@ void StartSettle(const std::shared_ptr<Target>& target,
     target->compaction_at =
       Clock::now() + ToDuration(target->compaction_interval);
   }
-  irs::Runtime::Get()
+  irs::AsyncRuntime::Get()
     .Run([target = std::weak_ptr{target}, store = std::weak_ptr{store},
           leave = std::move(leave)] {
+      bool settled = false;
       bool failed = false;
       if (const auto live = store.lock()) {
         try {
-          live->Settle();
+          settled = live->Settle();
         } catch (const std::exception& e) {
           failed = true;
           SDB_WARN(SEARCH, "error while settling Search index '", live->GetId(),
                    "': ", duckdb::ErrorData{e}.RawMessage());
         }
       }
-      Settled(target, failed);
+      Settled(target, settled, failed);
     })
     .Detach();
 }
@@ -250,8 +249,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
   SDB_WAIT_ON_FAILURE("pause_compaction_run");
   const auto& settings = store->GetTasksSettings();
-  auto options = store->CompactionOptions();
-  if (settings.compaction_interval_msec == 0 || !options) {
+  if (settings.compaction_interval_msec == 0) {
     return;
   }
   uint32_t quiet_claims = 0;
@@ -260,7 +258,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
     NoteWrite(*target, *store, Clock::now());
     quiet_claims = target->quiet_claims;
   }
-  if (quiet_claims != 0 && store->HasVersions() && store->Unsettled()) {
+  if (quiet_claims != 0 && store->Unsettled()) {
     StartSettle(target, store);
     return;
   }
@@ -271,7 +269,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   const auto workers = engine.BackgroundMerges();
   auto merge = store->Claim(
     MakeTierPolicy(settings, quiet_claims), [] { return true; },
-    std::move(options), engine.BackgroundWorkers(workers.threads));
+    engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
@@ -344,66 +342,26 @@ void WakeMaintenance() noexcept {
   }
 }
 
-void RequestSettleLog() noexcept {
-  GetTargets().settle_log.store(true, std::memory_order_release);
-}
-
-void RequestSnapshot() noexcept {
-  GetTargets().snapshot.store(true, std::memory_order_release);
-}
-
 bool HasMaintenanceWork(const Targets& targets) noexcept {
   return targets.count.load(std::memory_order_acquire) != 0 ||
-         targets.settle_log.load(std::memory_order_acquire) ||
-         targets.snapshot.load(std::memory_order_acquire);
+         targets.settle_log.load(std::memory_order_acquire);
 }
 
-bool Quiet(Targets& targets, duckdb::transaction_t& settled_commit) {
-  const auto commit = catalog::Transactions::Get().LastCommit();
-  if (std::exchange(settled_commit, commit) != commit) {
-    return false;
-  }
-  absl::MutexLock lock{&targets.mutex};
-  return absl::c_none_of(targets.all, [](const auto& target) {
-    if (target->state == TargetState::Merging ||
-        target->state == TargetState::Settling) {
-      return true;
-    }
-    if (target->compaction_interval == 0) {
-      return false;
-    }
-    const auto store = target->store.lock();
-    return store && !store->OwnerDropped() &&
-           (target->quiet_claims == 0 ||
-            target->state == TargetState::Cascade || store->Unsettled());
-  });
-}
-
-void ServeLogRequests(Targets& targets, duckdb::transaction_t& settled_commit) {
-  auto& transactions = catalog::Transactions::Get();
-  if (targets.snapshot.exchange(false, std::memory_order_acq_rel) &&
-      !transactions.MaintainInBackground(true)) {
-    targets.snapshot.store(true, std::memory_order_release);
-  }
-  if (targets.settle_log.load(std::memory_order_acquire) &&
-      Quiet(targets, settled_commit)) {
-    targets.settle_log.store(false, std::memory_order_release);
-    if (!transactions.SettleLog()) {
-      targets.settle_log.store(true, std::memory_order_release);
-    }
-  }
-}
-
-Clock::time_point RunMaintenanceTurn(Targets& targets,
-                                     duckdb::transaction_t& settled_commit) {
+Clock::time_point RunMaintenanceTurn(Targets& targets, Tick& settled_commit) {
   const auto now = Clock::now();
   auto next = Clock::time_point::max();
   std::vector<Due> due;
+  bool settle_log = false;
   {
     absl::MutexLock lock{&targets.mutex};
     std::erase_if(targets.all,
                   [](const auto& target) { return target->store.expired(); });
     targets.count.store(targets.all.size(), std::memory_order_release);
+    settle_log = targets.settle_log.load(std::memory_order_acquire) &&
+                 absl::c_none_of(targets.all, [](const auto& target) {
+                   const auto store = target->store.lock();
+                   return store && store->Unsettled();
+                 });
     for (const auto& target : targets.all) {
       const auto store = target->store.lock();
       if (!store) {
@@ -449,14 +407,21 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
       BackOff(*target);
     }
   }
-  ServeLogRequests(targets, settled_commit);
+  if (settle_log) {
+    const auto commit = catalog::Transactions::Get().LastCommit();
+    if (commit == settled_commit) {
+      targets.settle_log.store(false, std::memory_order_release);
+      catalog::Transactions::Get().SettleLog();
+    }
+    settled_commit = commit;
+  }
   return next;
 }
 
 yaclib::Future<> MaintenanceLoop() {
-  auto& s = irs::Runtime::Get();
+  auto& runtime = irs::AsyncRuntime::Get();
   auto& targets = GetTargets();
-  duckdb::transaction_t settled_commit = 0;
+  Tick settled_commit = 0;
   try {
     while (!ShouldStop()) {
       auto [woken, wake] = yaclib::MakeContract<>();
@@ -466,11 +431,11 @@ yaclib::Future<> MaintenanceLoop() {
       }
       auto next = Clock::time_point::max();
       if (HasMaintenanceWork(targets)) {
-        co_await yaclib::On(s.Background());
+        co_await yaclib::On(runtime.Background());
         next = RunMaintenanceTurn(targets, settled_commit);
       }
       co_await yaclib::WhenAny(
-        s.Delay(std::clamp<Clock::duration>(
+        runtime.Delay(std::clamp<Clock::duration>(
           next - Clock::now(), std::chrono::milliseconds{1}, kPoll)),
         std::move(woken));
     }
@@ -508,7 +473,7 @@ std::vector<std::shared_ptr<Store>> LiveStores() {
   absl::MutexLock lock{&targets.mutex};
   stores.reserve(targets.all.size());
   for (const auto& target : targets.all) {
-    if (auto store = target->store.lock(); store && store->Opened()) {
+    if (auto store = target->store.lock()) {
       stores.push_back(std::move(store));
     }
   }
@@ -517,6 +482,9 @@ std::vector<std::shared_ptr<Store>> LiveStores() {
 
 void PruneVersions(std::span<const Tick> running, Tick published,
                    std::span<const StoreSnapshots> stores) {
+  if (!VersionChain<StoreVersion>::AnyGarbage()) {
+    return;
+  }
   for (const auto& store : LiveStores()) {
     const auto* own = FindSnapshots(stores, store->GetId());
     store->PruneVersions(own ? std::span<const Tick>{own->running} : running,
@@ -524,10 +492,25 @@ void PruneVersions(std::span<const Tick> running, Tick published,
   }
 }
 
-bool FreeVersions() {
-  bool remaining = false;
+void CloseStores() {
   for (const auto& store : LiveStores()) {
-    remaining = store->FreeVersions() || remaining;
+    store->Close();
+  }
+}
+
+bool FreeVersions() {
+  if (!VersionChain<StoreVersion>::AnyGarbage()) {
+    return false;
+  }
+  VersionChain<StoreVersion>::SetAnyGarbage(false);
+  bool remaining = false;
+  bool has_older = false;
+  for (const auto& store : LiveStores()) {
+    remaining |= store->FreeVersions();
+    has_older |= store->Versions().HasOlder();
+  }
+  if (remaining || has_older) {
+    VersionChain<StoreVersion>::SetAnyGarbage(true);
   }
   return remaining;
 }
@@ -570,7 +553,7 @@ void RequestCleanups() noexcept {
   auto& targets = GetTargets();
   absl::MutexLock lock{&targets.mutex};
   for (const auto& target : targets.all) {
-    if (const auto store = target->store.lock(); store && store->Opened()) {
+    if (const auto store = target->store.lock()) {
       store->RequestCleanup();
     }
   }

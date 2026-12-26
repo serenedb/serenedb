@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/logical_tokens.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,15 +17,11 @@ class LogicalOperator;
 
 class LogicalAggregate;
 class LogicalAnyJoin;
+class LogicalBuildIndex;
 class LogicalColumnDataGet;
+class LogicalCommand;
 class LogicalComparisonJoin;
-class LogicalCopyDatabase;
 class LogicalCopyToFile;
-class LogicalCreate;
-class LogicalCreateTable;
-class LogicalCreateIndex;
-class LogicalCreateTable;
-class LogicalCreateSecret;
 class LogicalCrossProduct;
 class LogicalCTERef;
 class LogicalDelete;
@@ -32,8 +31,8 @@ class LogicalDummyScan;
 class LogicalEmptyResult;
 class LogicalExecute;
 class LogicalExplain;
-class LogicalExport;
 class LogicalExpressionGet;
+class LogicalFillTable;
 class LogicalFilter;
 class LogicalGet;
 class LogicalInsert;
@@ -52,19 +51,6 @@ class LogicalMaterializedCTE;
 class LogicalSetOperation;
 class LogicalSample;
 class LogicalSecureView;
-class LogicalAlter;
-class LogicalAttach;
-class LogicalConnect;
-class LogicalExternalResource;
-class LogicalDetach;
-class LogicalDisconnect;
-class LogicalDiscard;
-class LogicalCheckpoint;
-class LogicalExecuteJob;
-class LogicalReindex;
-class LogicalDrop;
-class LogicalTransaction;
-class LogicalVacuum;
 class LogicalSet;
 class LogicalReset;
 class LogicalTopN;
@@ -72,4 +58,4 @@ class LogicalUnnest;
 class LogicalUpdate;
 class LogicalWindow;
 
-} // namespace duckdb
+}  // namespace duckdb

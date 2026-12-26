@@ -23,7 +23,6 @@ add_library_unity(
   string_heap.cpp
   string_type.cpp
   timestamp.cpp
-  type_manager.cpp
   time.cpp
   validity_mask.cpp
   value.cpp
@@ -33,8 +32,11 @@ add_library_unity(
   vector_cache.cpp
   vector_constants.cpp
   geometry.cpp
-  geometry_crs.cpp)
+  geometry_crs.cpp
+)
 target_link_libraries(duckdb_common_types PRIVATE roaring::roaring)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_types>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common_types>
+    PARENT_SCOPE
+)

@@ -20,7 +20,7 @@ EXPORT DATABASE '${__TEST_DIR__}/ses_export';
 
 
 query
-SELECT count(*) AS restarted FROM read_text('${__TEST_DIR__}/ses_export/schema.sql')
+SELECT count(*) AS restarted FROM read_text('${__TEST_DIR__}/ses_export/load.sql')
 WHERE content LIKE '%setval(''%ses_restarted'', 10, false)%';
 ----
 restarted

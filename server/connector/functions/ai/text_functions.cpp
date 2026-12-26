@@ -27,7 +27,6 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -44,10 +43,10 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/functions/ai/chat.h"
-#include "connector/functions/ai/common.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/chat.hpp"
+#include "connector/functions/ai/common.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -347,7 +346,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
 
   auto bind = std::make_unique<TextBindData>();
   bind->spec = &spec;
-  bind->chat = BindChat(input, input.Role().is_superuser, spec.name, index,
+  bind->chat = BindChat(input, BinderOf(input), spec.name, index,
                         spec.temperature, bind->endpoint);
 
   auto& system = bind->system;

@@ -18,26 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.h"
+#include "replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/message_buffer.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/pg/copy_batch_builder.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -46,17 +40,19 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/subscription.h"
-#include "catalog/transaction.h"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "pg/sql_utils.hpp"
+#include "replication/repl_source.hpp"
 
 namespace sdb::replication {
 
-void CheckTargetColumns(std::string_view schema, std::string_view table,
+void CheckTargetColumns(const catalog::PublishedTable& table,
                         const std::vector<std::string>& missing,
                         const std::vector<std::string>& generated) {
   const auto report = [&](const std::vector<std::string>& columns,
@@ -66,8 +62,9 @@ void CheckTargetColumns(std::string_view schema, std::string_view table,
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-      ERR_MSG("logical replication target relation \"", schema, ".", table,
-              "\" ", what, columns.size() == 1 ? " column: " : " columns: ",
+      ERR_MSG("logical replication target relation \"", table.schema, ".",
+              table.name, "\" ", what,
+              columns.size() == 1 ? " column: " : " columns: ",
               absl::StrJoin(columns, ", ",
                             [](std::string* out, const std::string& column) {
                               absl::StrAppend(out, "\"", column, "\"");
@@ -85,6 +82,7 @@ SyncSession::~SyncSession() = default;
 void SyncSession::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
   _publisher.Interrupt();
+  _token.Terminate();
 }
 
 void SyncSession::Fail(const irs::pg::SqlErrorData& error) {
@@ -101,7 +99,7 @@ void SyncSession::Fail(int errcode, std::string message) {
 }
 
 bool SyncSession::Connect() {
-  if (ConnectPublisher(_publisher, _target.conninfo, _target.subscription_name,
+  if (ConnectPublisher(_publisher, _target.connection, _target.name,
                        _target.require_password)) {
     return true;
   }
@@ -118,45 +116,61 @@ bool SyncSession::Query(std::string_view sql, irs::pg::Result* result) {
 }
 
 bool SyncSession::SyncOne(SyncTable& table, uint64_t lsn, bool binary) {
-  bool ok = false;
   try {
-    ok = BeginSync(table);
+    BeginSync(table);
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
+    RollbackBlock();
+    return false;
   }
-  ok = ok && CopyTable(table, binary) && CommitSync(table, lsn);
-  if (!ok && _in_txn) {
-    _txn_state->Rollback();
-    _in_txn = false;
+  if (CopyTable(table, binary) && CommitSync(table, lsn)) {
+    return true;
   }
-  return ok;
+  RollbackBlock();
+  return false;
 }
 
-bool SyncSession::BeginSync(SyncTable& table) {
-  _txn_state->Arm();
-  _in_txn = true;
-  auto local = LookupTable(table.schema, table.table);
-  if (!local) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-      ERR_MSG("logical replication target relation \"", table.schema, ".",
-              table.table, "\" does not exist"));
+bool SyncSession::CommitBlock() {
+  try {
+    _conn->context->CommitImplicitBlock();
+    return true;
+  } catch (const std::exception& ex) {
+    ApplyFailed(irs::pg::ToSqlError(ex));
+    return false;
   }
-  std::vector<std::string> missing;
-  std::vector<std::string> generated;
-  const auto& columns = local->GetColumns();
-  for (const auto& name : table.columns) {
-    const duckdb::Identifier column{name};
-    if (!columns.ColumnExists(column)) {
-      missing.push_back(name);
-    } else if (columns.GetColumn(column).Generated()) {
-      generated.push_back(name);
+}
+
+void SyncSession::RollbackBlock() {
+  if (InBlock()) {
+    _conn->context->FailBlock();
+  }
+}
+
+void SyncSession::BeginSync(SyncTable& table) {
+  OpenBlock();
+  _conn->context->RunFunctionInTransaction([&] {
+    const auto& local = LookupTable(table.name);
+    if (!local) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("logical replication target relation \"", table.name.schema,
+                ".", table.name.name, "\" does not exist"));
     }
-  }
-  CheckTargetColumns(table.schema, table.table, missing, generated);
-  table.owner = local->permissions.owner;
-  table.local = local->oid;
-  return true;
+    const auto& definition = local->As<catalog::TableDefinition>();
+    std::vector<std::string> missing;
+    std::vector<std::string> generated;
+    for (const auto& name : table.columns) {
+      const auto* column = catalog::ColumnNamed(definition, name);
+      if (!column) {
+        missing.push_back(name);
+      } else if (column->IsGenerated()) {
+        generated.push_back(name);
+      }
+    }
+    CheckTargetColumns(table.name, missing, generated);
+    table.owner = local->header.owner;
+    table.local = local->header.oid;
+  });
 }
 
 bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
@@ -164,8 +178,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
     table.columns, ", ", [](std::string* out, const std::string& column) {
       out->append(pg::QuoteIdentifier(column));
     });
-  const auto name = absl::StrCat(pg::QuoteIdentifier(table.schema), ".",
-                                 pg::QuoteIdentifier(table.table));
+  const auto name = absl::StrCat(pg::QuoteIdentifier(table.name.schema), ".",
+                                 pg::QuoteIdentifier(table.name.name));
   std::string query;
   if (table.row_filter || table.partitioned || table.generated) {
     query = absl::StrCat("COPY (SELECT ", columns, " FROM ",
@@ -190,8 +204,7 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
   _publisher.UsePool(&chunks);
   absl::Cleanup unpool = [&] { _publisher.UsePool(nullptr); };
   _connection_ctx->SetSideChannel(&batches);
-  auto statement =
-    BuildCopyFromStdin(table.schema, table.table, table.columns, binary);
+  auto statement = BuildCopyFromStdin(table.name, table.columns, binary);
   irs::pg::CopyInStreamOffer offer{
     *_connection_ctx, statement->Cast<duckdb::CopyStatement>().info->file_path,
     batches, irs::pg::kCopyBatchesInFlight};
@@ -312,59 +325,40 @@ bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
 
 bool SyncSession::CommitSync(const SyncTable& table, uint64_t lsn) {
   try {
-    catalog::SessionOf(*_conn->context, _database->GetCatalog())
-      .PushRelationSync(RequireSubscription(), table.sync_id, lsn);
+    Advance({.tables = {{.table = table.name, .position = lsn, .state = 'r'}}});
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
     return false;
   }
-  _in_txn = false;
-  if (auto error = _txn_state->Commit()) {
-    ApplyFailed(std::move(*error));
+  if (!CommitBlock()) {
     return false;
   }
-  SDB_INFO(REPLICATION, "subscription '", _target.subscription_name,
-           "' synchronized table \"", table.schema, ".", table.table, "\" at ",
-           irs::pg::FormatLsn(lsn));
+  SDB_INFO(REPLICATION, "subscription '", _target.name,
+           "' synchronized table \"", table.name.schema, ".", table.name.name,
+           "\" at ", irs::pg::FormatLsn(lsn));
   return true;
 }
 
 bool SyncSession::SetupApplyConnection() {
-  if (_target.database_oid == 0 || _target.owner_name.empty()) {
+  if (_target.owner_name.empty()) {
     return false;
   }
   try {
-    _database = duckdb::DatabaseManager::Get(irs::Runtime::Get().Db())
-                  .GetDatabase(duckdb::Identifier{_target.database_name});
-    if (!_database) {
-      return false;
-    }
-    _conn = MakeConnection(irs::Runtime::Get().Db(),
-                           {.user = _target.owner_name,
-                            .role = _target.owner_id,
-                            .database = _target.database_name,
-                            .database_id = _target.database_oid});
+    _conn.emplace(SessionIdentity{
+      .login = LoginAs(_target.owner, _target.database),
+      .work = absl::StrCat("subscription \"", _target.name, "\""),
+    });
     _connection_ctx = &ConnectionContext::Get(*_conn->context);
-    _connection_ctx->SetSetting("session_replication_role", "replica");
-    _txn_state.emplace(_conn->context->transaction);
-    _progress =
-      sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
+    _token.Enter(*_connection_ctx);
+    _connection_ctx->ApplyLoginSettings();
+    _connection_ctx->WorkForServer();
+    _connection_ctx->SetSetting("session_replication_role",
+                                duckdb::Value{"replica"});
     return true;
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
   }
   return false;
-}
-
-void SyncSession::FinishApply() {
-  if (_in_txn) {
-    _txn_state->Rollback();
-    _in_txn = false;
-  }
-  if (_connection_ctx) {
-    HandNotices(*_connection_ctx,
-                {.what = "subscription", .name = _target.subscription_name});
-  }
 }
 
 void SyncSession::ApplyFailed(irs::pg::SqlErrorData error) {
@@ -379,41 +373,32 @@ void SyncSession::ApplyFailed(irs::pg::SqlErrorData error) {
   _apply_error = std::move(error);
 }
 
-catalog::SereneDBCatalog& SyncSession::Catalog() const {
-  return _database->GetCatalog().Cast<catalog::SereneDBCatalog>();
-}
-
-catalog::SubscriptionCatalogEntry* SyncSession::VisibleSubscription() const {
-  auto& catalog = Catalog();
-  auto entry = catalog.LookupOid(catalog.GetCatalogTransaction(*_conn->context),
-                                 _target.subscription_oid);
-  if (!entry || entry->type != duckdb::CatalogType::SUBSCRIPTION_ENTRY) {
-    return nullptr;
-  }
-  return &entry->Cast<catalog::SubscriptionCatalogEntry>();
-}
-
-catalog::SubscriptionCatalogEntry& SyncSession::RequireSubscription() const {
-  auto* subscription = VisibleSubscription();
+void SyncSession::Advance(catalog::ProgressChange change) const {
+  auto& context = *_conn->context;
+  const auto& subscription = context.View().Find(_target.subscription);
   if (!subscription) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("subscription \"", _target.subscription_name,
-                            "\" does not exist"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG("subscription \"", _target.name, "\" does not exist"));
   }
-  return *subscription;
+  context.Transaction().Advance(*subscription, std::move(change), false);
 }
 
-duckdb::optional_ptr<duckdb::TableCatalogEntry> SyncSession::LookupTable(
-  std::string_view schema, std::string_view table) {
-  return duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    *_conn->context,
-    duckdb::QualifiedName::FromCatalogSchema(
-      duckdb::Identifier{_target.database_name}, {duckdb::Identifier{schema}},
-      duckdb::Identifier{table}),
-    duckdb::OnEntryNotFound::RETURN_NULL);
+const catalog::ObjectPtr& SyncSession::LookupTable(
+  const catalog::PublishedTable& name) const {
+  using catalog::NameSet;
+  static const catalog::ObjectPtr kNone;
+  const auto& stored = _conn->context->View().Stored();
+  const auto schema =
+    stored.Find({_target.database, NameSet::Schemas, name.schema});
+  const auto& table =
+    stored.Find(stored.Find({schema, NameSet::Relations, name.name}));
+  return table && table->header.kind == catalog::Kind::Table ? table : kNone;
 }
 
 int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
+  const duckdb::TaskScheduler::InterruptScope interrupts{
+    _connection_ctx->GetSchedulerAccount()};
   std::vector<duckdb::Value> values;
   auto result = prepared.Execute(values);
   if (result->HasError()) {
@@ -426,23 +411,25 @@ int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
   return chunk->GetValue(0, 0).GetValue<int64_t>();
 }
 
-void SyncSession::UseRole(duckdb::idx_t table_owner) {
-  auto role = _target.owner_id;
-  if (!_target.run_as_owner && table_owner != role &&
-      table_owner != irs::pg::kInvalidOid) {
+void SyncSession::UseRole(catalog::Oid table_owner) {
+  auto role = _target.owner;
+  if (!_target.run_as_owner && table_owner != role && table_owner != 0) {
     auto& context = *_conn->context;
-    if (!duckdb::Check<duckdb::AclMode::SetRole>(
-          context, duckdb::Role(context, role),
-          duckdb::PrivilegeTarget::Role(table_owner))) {
-      const auto roles = catalog::RolesOf(&context);
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-        ERR_MSG("role \"", roles->NameOf(role), "\" cannot SET ROLE to \"",
-                roles->NameOf(table_owner), "\""));
-    }
+    context.RunFunctionInTransaction([&] {
+      const auto& view = context.View();
+      const auto& owner = view.Find(table_owner);
+      if (!owner ||
+          !Check(view, context.Role(role), *owner, catalog::AclMode::SetRole)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+          ERR_MSG("role \"", _target.owner_name, "\" cannot SET ROLE to \"",
+                  owner ? owner->header.name : absl::StrCat(table_owner),
+                  "\""));
+      }
+    });
     role = table_owner;
   }
-  _connection_ctx->SetEffectiveRole(role);
+  _connection_ctx->ChooseRole(role);
 }
 
 TableSyncWorker::TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
@@ -450,7 +437,7 @@ TableSyncWorker::TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
 
 bool TableSyncWorker::Run() {
   bool ok = Connect() && SetupApplyConnection() && CopyTables();
-  FinishApply();
+  RollbackBlock();
   return ok;
 }
 

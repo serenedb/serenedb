@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/backup.h"
+#include "connector/functions/backup.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -28,7 +28,6 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -37,9 +36,9 @@
 #include <string_view>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "pg/connection_context.h"
+#include "backup/backup_label.hpp"
+#include "backup/backup_session.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -149,8 +148,7 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterBackupFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction start{duckdb::Identifier{kPgBackupStart},
                                {},
                                irs::pg::PG_LSN(),

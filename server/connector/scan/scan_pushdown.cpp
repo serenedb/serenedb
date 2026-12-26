@@ -23,8 +23,8 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -97,7 +97,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
   const auto& bind = bind_data_p.Cast<ScanBindData>();
-  if (!bind.relation.IsInvertedIndex()) {
+  if (!bind.relation.IsIndex()) {
     return false;
   }
   const auto bind_col = col_idx.index;
@@ -110,7 +110,7 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
     return false;
   }
   const auto* info =
-    bind.relation.ScannedIndex().FindColumnInfo(bind.columns.ids[bind_col]);
+    bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);
   return info && info->store_values;
 }
 

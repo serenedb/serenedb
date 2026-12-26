@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Pre-commit hook: forbid raw `throw` in server/ -- use the throw macros.
+"""Forbid raw `throw` in server/ -- use the throw macros.
 
 A raw exception loses its PG sqlstate on the way to the client: only a typed
 irs::SqlException (built by THROW_SQL_ERROR) carries the
@@ -22,25 +21,18 @@ Sanctioned exceptions:
   - allowlisted paths below, each a subsystem whose exceptions never reach
     the pg wire.
 """
-import os
 import re
-import sys
-
-ROOT = "server"
-EXTENSIONS = (".cpp", ".cc", ".c", ".hpp", ".hh", ".h", ".ipp", ".tpp")
 
 # Paths (prefix match) whose raw throws are sanctioned.
 ALLOWED_PATHS = (
     # asio coroutine resume seam: rethrows the operation's error_code as
     # asio's own system_error inside the awaitable machinery.
-    "server/network/asio_awaitable.h",
+    "server/network/asio_awaitable.hpp",
     # The ES HTTP emulation's typed DslError is thrown and caught within the
     # subsystem and rendered as an ES-style HTTP error body, never a pg error.
     "server/network/http/es/",
 )
 
-STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
-COMMENT_RE = re.compile(r"//.*$|/\*.*?\*/")
 THROW_RE = re.compile(r"\bthrow\b\s*(?P<rest>[^\s;]*)")
 ALLOWED_EXPRS = (
     "irs::SqlException",
@@ -49,61 +41,11 @@ ALLOWED_EXPRS = (
 )
 
 
-def is_target(path: str) -> bool:
-    norm = path.replace(os.sep, "/")
-    if not (norm.startswith(ROOT + "/") and norm.endswith(EXTENSIONS)):
-        return False
-    return not norm.startswith(ALLOWED_PATHS)
-
-
-def iter_targets(args: list[str]):
-    if args:
-        yield from (p for p in args if is_target(p))
+def check(source):
+    if "throw" not in source.text or source.path.startswith(ALLOWED_PATHS):
         return
-    for dirpath, _, names in os.walk(ROOT):
-        for name in names:
-            path = os.path.join(dirpath, name).replace(os.sep, "/")
-            if is_target(path):
-                yield path
-
-
-def check(path: str) -> list[str]:
-    violations = []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for lineno, line in enumerate(f, start=1):
-            code = COMMENT_RE.sub("", STRING_RE.sub('""', line))
-            for m in THROW_RE.finditer(code):
-                rest = m.group("rest")
-                # `throw;` (bare rethrow): the match consumed no expression.
-                if not rest:
-                    continue
-                if any(rest.startswith(expr) for expr in ALLOWED_EXPRS):
-                    continue
-                violations.append(f"{path}:{lineno}: {line.rstrip()}")
-                break
-    return violations
-
-
-def main() -> int:
-    failed = False
-    for path in iter_targets(sys.argv[1:]):
-        for v in check(path):
-            print(v, file=sys.stderr)
-            failed = True
-    if failed:
-        print(
-            "\nRaw `throw` in server code. Use "
-            "THROW_SQL_ERROR(ERR_CODE(ERRCODE_...), ERR_MSG(...)) so the PG "
-            "sqlstate survives to the client "
-            "(iresearch/utils/pg/sql_exception_macro.hpp). Sanctioned: bare `throw;`, "
-            "`throw irs::SqlException{...}`, "
-            "`throw duckdb::NotImplementedException`, "
-            "`throw duckdb::ParameterNotResolvedException`, and the allowlisted "
-            "subsystems in scripts/check_no_raw_throw.py.",
-            file=sys.stderr,
-        )
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    for m in THROW_RE.finditer(source.code):
+        if m.group("rest") and not m.group("rest").startswith(ALLOWED_EXPRS):
+            yield source.line(m.start()), (
+                f"raw throw of {m.group('rest')}: use THROW_SQL_ERROR(ERR_CODE(ERRCODE_...), ERR_MSG(...)), so the PG "
+                "sqlstate survives to the client; scripts/check_no_raw_throw.py lists what is sanctioned")

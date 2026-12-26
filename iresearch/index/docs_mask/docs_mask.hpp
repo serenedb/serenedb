@@ -56,7 +56,9 @@ struct DocsMaskAxis : EnumAxis<MaskKind> {
   }
 
   template<typename F>
-  IRS_FORCE_INLINE static decltype(auto) Dispatch(MaskKind kind, F&& f) {
+  IRS_FORCE_INLINE static decltype(auto) Dispatch(
+    [[maybe_unused]] MaskKind kind, F&& f) {
+#ifndef IRESEARCH_MINIMAL
     switch (kind) {
       case MaskKind::Bitsets:
         return f.template operator()<MaskKind::Bitsets>();
@@ -73,6 +75,7 @@ struct DocsMaskAxis : EnumAxis<MaskKind> {
       case MaskKind::Mixed:
         break;
     }
+#endif
     return f.template operator()<MaskKind::Mixed>();
   }
 };

@@ -22,7 +22,7 @@ statement ok
 SET TimeZone = 'UTC';
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 # Start transaction to keep necessary credentials in scope
 statement ok

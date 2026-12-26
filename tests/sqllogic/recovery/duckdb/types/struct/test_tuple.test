@@ -171,7 +171,7 @@ CREATE DATABASE v15;
 
 # serened's databases have no storage version to choose, as tests/sqllogic/README.md says of DuckDB's file options, so the TUPLE column is stored
 statement ok
-CREATE TABLE v15.tup AS SELECT row(2, 'b') AS two;
+CREATE TABLE v15.public.tup AS SELECT row(2, 'b') AS two;
 
 statement ok
 DROP DATABASE v15;

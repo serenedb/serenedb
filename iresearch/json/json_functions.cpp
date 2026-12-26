@@ -4,17 +4,12 @@
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -202,8 +197,8 @@ std::vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
 	std::vector<ScalarFunctionSet> functions;
 
 	// Extract functions
-	AddAliases({"json_extract", "json_extract_path"}, GetExtractFunction(), functions);
-	AddAliases({"json_extract_string", "json_extract_path_text", "->>"}, GetExtractStringFunction(), functions);
+	functions.push_back(GetExtractFunction());
+	AddAliases({"json_extract_string", "->>"}, GetExtractStringFunction(), functions);
 
 	// Create functions
 	functions.push_back(GetArrayFunction());
@@ -275,24 +270,6 @@ std::vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
 	functions.push_back(GetExecuteJsonSerializedSqlFunction());
 
 	return functions;
-}
-
-std::unique_ptr<TableRef> JSONFunctions::ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input) {
-	auto table_name = ReplacementScan::GetFullPath(input);
-	if (!ReplacementScan::CanReplace(table_name, {"json", "jsonl", "ndjson", "geojson", "geojsonl"})) {
-		return nullptr;
-	}
-	auto table_function = std::make_unique<TableFunctionRef>();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = std::make_unique<FunctionExpression>("read_json_auto", std::move(children));
-
-	if (!FileSystem::HasGlob(table_name)) {
-		auto &fs = FileSystem::GetFileSystem(context);
-		table_function->alias = Identifier(fs.ExtractBaseName(table_name));
-	}
-
-	return std::move(table_function);
 }
 
 static bool CastVarcharToJSON(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
@@ -472,40 +449,35 @@ static bool CastVarcharToJSONList(Vector &source, Vector &result, idx_t count, C
 }
 
 void JSONFunctions::RegisterSimpleCastFunctions(BuiltinFunctions &loader) {
-	auto &db = loader.GetDatabaseInstance();
+	auto &casts = loader.Casts();
+	const auto json_list = LogicalType::LIST(LogicalType::JSON());
 
 	// JSON to VARCHAR is basically free
 	loader.AddCastFunction(LogicalType::JSON(), LogicalType::VARCHAR, DefaultCasts::ReinterpretCast, 1);
 
 	// VARCHAR to JSON requires a parse so it's not free. Let's make it 1 more than a cast to STRUCT
-	const auto varchar_to_json_cost =
-	    CastFunctionSet::ImplicitCastCost(db, LogicalType::SQLNULL, LogicalTypeId::STRUCT) + 1;
+	const auto varchar_to_json_cost = casts.ImplicitCastCost(LogicalType::SQLNULL, LogicalTypeId::STRUCT) + 1;
 	BoundCastInfo varchar_to_json_info(CastVarcharToJSON, nullptr, JSONFunctionLocalState::InitCastLocalState);
 	loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::JSON(), std::move(varchar_to_json_info),
-	                            varchar_to_json_cost);
+	                       varchar_to_json_cost);
 
 	// Register NULL to JSON with a different cost than NULL to VARCHAR so the binder can disambiguate functions
-	const auto null_to_json_cost =
-	    CastFunctionSet::ImplicitCastCost(db, LogicalType::SQLNULL, LogicalTypeId::VARCHAR) + 1;
+	const auto null_to_json_cost = casts.ImplicitCastCost(LogicalType::SQLNULL, LogicalTypeId::VARCHAR) + 1;
 	loader.AddCastFunction(LogicalType::SQLNULL, LogicalType::JSON(), DefaultCasts::TryVectorNullCast,
-	                            null_to_json_cost);
+	                       null_to_json_cost);
 
 	// JSON[] to VARCHAR (this needs a special case otherwise the cast will escape quotes)
-	const auto json_list_to_varchar_cost =
-	    CastFunctionSet::ImplicitCastCost(db, LogicalType::LIST(LogicalType::JSON()), LogicalTypeId::VARCHAR) - 1;
-	loader.AddCastFunction(LogicalType::LIST(LogicalType::JSON()), LogicalTypeId::VARCHAR, CastJSONListToVarchar,
-	                            json_list_to_varchar_cost);
+	const auto json_list_to_varchar_cost = casts.ImplicitCastCost(json_list, LogicalTypeId::VARCHAR) - 1;
+	loader.AddCastFunction(json_list, LogicalTypeId::VARCHAR, CastJSONListToVarchar, json_list_to_varchar_cost);
 
 	// JSON[] to JSON is allowed implicitly
-	loader.AddCastFunction(LogicalType::LIST(LogicalType::JSON()), LogicalType::JSON(), CastJSONListToVarchar,
-	                            100);
+	loader.AddCastFunction(json_list, LogicalType::JSON(), CastJSONListToVarchar, 100);
 
 	// VARCHAR to JSON[] (also needs a special case otherwise we get a VARCHAR -> VARCHAR[] cast first)
-	const auto varchar_to_json_list_cost =
-	    CastFunctionSet::ImplicitCastCost(db, LogicalType::VARCHAR, LogicalType::LIST(LogicalType::JSON())) - 1;
+	const auto varchar_to_json_list_cost = casts.ImplicitCastCost(LogicalType::VARCHAR, json_list) - 1;
 	BoundCastInfo varchar_to_json_list_info(CastVarcharToJSONList, nullptr, JSONFunctionLocalState::InitCastLocalState);
-	loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::LIST(LogicalType::JSON()),
-	                            std::move(varchar_to_json_list_info), varchar_to_json_list_cost);
+	loader.AddCastFunction(LogicalType::VARCHAR, json_list, std::move(varchar_to_json_list_info),
+	                       varchar_to_json_list_cost);
 }
 
 } // namespace duckdb

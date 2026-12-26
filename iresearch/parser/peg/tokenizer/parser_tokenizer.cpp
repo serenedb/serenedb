@@ -1,5 +1,6 @@
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/marked_name.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -23,17 +24,19 @@ void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, 
 	if (IsEmptyQuotedIdentifier(sql, start, end, type)) {
 		throw ParserException::SyntaxError(sql, "zero-length delimited identifier", optional_idx(start));
 	}
+	if (type == TokenType::IDENTIFIER && IsMarkedName(sql.substr(start + 1, end - start - 1))) {
+		OnMarkedName(start);
+	}
 	TokenizerBehavior::PushToken(start, end, type, unterminated);
 }
 
 void ParserTokenizerBehavior::OnStatementEnd(idx_t pos) {
 	// Always emit ';' as a TERMINATOR token so the grammar can consume it.
-	// Statement boundaries are determined by the PEG grammar (Program rule), not the tokenizer.
-	tokens.emplace_back(";", pos, TokenType::TERMINATOR);
+	// Statement boundaries are determined by the PEG grammar (TopLevelStatement rule), not the tokenizer.
+	AddToken(";", pos, TokenType::TERMINATOR, TokenClass::OTHER);
 }
 
-void ParserTokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeState state, std::string_view last_word,
-                                          idx_t last_pos) {
+void ParserTokenizerBehavior::OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos) {
 	switch (state) {
 	case TokenizeState::STRING_LITERAL:
 		throw ParserException::SyntaxError(sql, "unterminated string literal", optional_idx(last_pos));
@@ -42,7 +45,11 @@ void ParserTokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeSt
 	default:
 		break;
 	}
-	TokenizerBehavior::OnLastToken(tokenizer, state, last_word, last_pos);
+	TokenizerBehavior::OnLastToken(state, last_word, last_pos);
+}
+
+void ParserTokenizerBehavior::OnMarkedName(idx_t start) {
+	throw ParserException::SyntaxError(sql, "a name can't start with U+FFFE or U+FFFF", optional_idx(start));
 }
 
 void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {

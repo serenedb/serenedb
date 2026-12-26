@@ -91,6 +91,56 @@ DROP ROLE arsr_root;
 
 
 statement ok
+CALL postgres_execute('arsr_pg', 'DO $$ BEGIN CREATE ROLE arsr_first_${__DATABASE__} LOGIN SUPERUSER; CREATE ROLE arsr_second_${__DATABASE__} LOGIN SUPERUSER; END $$');
+
+
+statement ok
+CREATE ROLE arsr_first_${__DATABASE__};
+
+
+statement ok
+CREATE SUBSCRIPTION arsr_named CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION arsr_pub WITH (copy_data = false, password_required = false);
+
+
+statement ok
+ALTER SUBSCRIPTION arsr_named OWNER TO arsr_first_${__DATABASE__};
+
+
+statement ok
+ALTER SUBSCRIPTION arsr_named CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__}';
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('arsr_pg', 'SELECT 1 FROM pg_stat_replication WHERE usename = ''arsr_first_${__DATABASE__}''');
+----
+n
+1
+
+
+statement ok
+ALTER ROLE arsr_first_${__DATABASE__} RENAME TO arsr_second_${__DATABASE__};
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('arsr_pg', 'SELECT 1 FROM pg_stat_replication WHERE usename = ''arsr_second_${__DATABASE__}''');
+----
+n
+1
+
+
+statement ok
+DROP SUBSCRIPTION arsr_named;
+
+
+statement ok
+DROP ROLE arsr_second_${__DATABASE__};
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'DROP ROLE arsr_first_${__DATABASE__}, arsr_second_${__DATABASE__}');
+
+
+statement ok
 CALL postgres_execute('arsr_pg', 'DROP PUBLICATION IF EXISTS arsr_pub');
 
 

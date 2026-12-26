@@ -111,7 +111,7 @@ def test_pager_doesnt_affect_error_messages(shell):
             .statement('SELECT invalid_column FROM nonexistent_table')
     )
     result = test.run()
-    result.check_stderr('Table')
+    result.check_stderr('relation "nonexistent_table" does not exist')
 
 
 def test_pager_preserves_nullvalue(shell):

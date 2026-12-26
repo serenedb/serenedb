@@ -1,4 +1,4 @@
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -221,8 +221,7 @@ public:
 	DuckDBVariantShreddingState(const LogicalType &type, idx_t total_count)
 	    : VariantShreddingState(type, total_count), variant_types(GetVariantType(type)) {
 	}
-	~DuckDBVariantShreddingState() override {
-	}
+	~DuckDBVariantShreddingState() override = default;
 
 public:
 	const irs::containers::NodeHashSet<VariantLogicalType> &GetVariantTypes() override {

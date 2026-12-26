@@ -18,10 +18,10 @@ statement ok
 CREATE DATABASE sib;
 
 statement ok
-CREATE TABLE sib.t(i INTEGER);
+CREATE TABLE sib.public.t(i INTEGER);
 
 statement ok
-INSERT INTO sib.t VALUES (100);
+INSERT INTO sib.public.t VALUES (100);
 
 statement ok
 INSERT INTO t VALUES (2);
@@ -36,7 +36,7 @@ SELECT 42;
 
 # as above
 statement ok
-SELECT COUNT(*) FROM sib.t;
+SELECT COUNT(*) FROM sib.public.t;
 
 # the import dropped DuckDB's load of a new database for each iteration, so the next one creates t and sib again
 statement ok

@@ -276,6 +276,19 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
     assert "SereneDB is shut down" in server.output(), server.output()
 
 
+def test_a_damaged_wal_owner_is_refused_untouched(tmp_path: Path) -> None:
+    owner = tmp_path / "data" / "wal" / "OWNER"
+    owner.parent.mkdir(parents=True)
+    owner.write_bytes(bytes(range(48)))
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert f"'{owner}' is damaged" in server.output(), server.output()
+    finally:
+        server.stop()
+    assert owner.read_bytes() == bytes(range(48))
+
+
 def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     first = _Server(datadir)

@@ -133,7 +133,7 @@ void GrantToCreator(Change& change, const Object& role) {
 }
 
 void CheckServersOf(const Change& change, Oid role) {
-  const auto after = change.After();
+  const auto& after = change.After();
   const auto& owner = *after.Role(role, 0);
   after.Stored().ForEachIn(
     0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {

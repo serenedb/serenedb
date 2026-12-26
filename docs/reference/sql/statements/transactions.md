@@ -76,7 +76,7 @@ Two of [PostgreSQL's transaction isolation levels](https://www.postgresql.org/do
 -   `REPEATABLE READ`, the default: the transaction reads one snapshot to its end, taken by its first query or change. `SET` and `SHOW` of a setting take none.
 -   `READ COMMITTED`: each statement sees the data committed before it started, and the transaction's own changes. From the transaction's first DDL statement on, it keeps one snapshot to its end.
 
-Pick one with `BEGIN ISOLATION LEVEL READ COMMITTED`. `SERIALIZABLE` is refused with `transaction isolation level "serializable" is not supported`.
+Pick one with `BEGIN ISOLATION LEVEL READ COMMITTED`. `READ UNCOMMITTED` behaves as `READ COMMITTED`, as in PostgreSQL: no transaction reads what another one hasn't committed. `SERIALIZABLE` is refused with `transaction isolation level "serializable" is not supported`.
 
 Two transactions that update or delete the same row conflict: the first to commit wins, and the other fails with `could not serialize access due to concurrent update`, at the latest at its `COMMIT`. Under `READ COMMITTED`, a row conflicts when another transaction committed a change to it after the statement that updated or deleted it started, even if a later statement of the transaction saw that change; PostgreSQL would wait for the other writer and re-check the row instead.
 

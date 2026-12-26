@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/scan/scan_profile.h"
+#include "connector/scan/scan_profile.hpp"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {

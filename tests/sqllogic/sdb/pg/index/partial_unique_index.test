@@ -1,0 +1,279 @@
+statement ok
+CREATE TABLE pus (id INT, k INT, active BOOLEAN, n INT);
+
+
+statement ok
+CREATE UNIQUE INDEX pus_active ON pus (k) WHERE active;
+
+
+statement ok
+INSERT INTO pus VALUES (1, 1, true, 10), (2, 1, false, 20), (3, 1, false, 30), (4, 2, true, 40);
+
+
+query
+SELECT indexdef FROM pg_indexes WHERE indexname = 'pus_active';
+----
+indexdef
+CREATE UNIQUE INDEX pus_active ON public.pus USING inverted (k) WHERE active
+
+
+query
+SELECT pg_get_indexdef(indexrelid) AS def, indisunique, pg_get_expr(indpred, indrelid) AS pred FROM pg_index WHERE indexrelid = 'pus_active'::regclass;
+----
+def	indisunique	pred
+CREATE UNIQUE INDEX pus_active ON public.pus USING inverted (k) WHERE active	t	active
+
+
+query
+SELECT id FROM pus WHERE k = 1 ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM pus_active WHERE k = 1;
+----
+id
+1
+
+
+query
+SELECT DISTINCT k FROM pus ORDER BY k;
+----
+k
+1
+2
+
+
+query
+SELECT k, count(*) AS n FROM pus GROUP BY k ORDER BY k;
+----
+k	n
+1	3
+2	1
+
+
+query
+SELECT k, id FROM pus ORDER BY k, id DESC;
+----
+k	id
+1	3
+1	2
+1	1
+2	4
+
+
+query
+SELECT count(*) AS n FROM pus a JOIN pus b ON a.k = b.k;
+----
+n
+10
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE pus SET n = n + 1 WHERE id = 1;
+----
+QUERY PLAN
+UPDATE Table: pus; Row Ids: ASSUME_UNIQUE; Patched Columns: n
+  PROJECTION (est=1) Projections: (n + 1), rowid
+    IRESEARCH_SCAN (est=1) Table: pus; Projections: n, rowid; Column Filter: (id = 1)
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE pus SET active = true WHERE id = 2;
+----
+QUERY PLAN
+UPDATE Table: pus; Row Ids: ASSUME_UNIQUE
+  PROJECTION (est=1) Projections: true, id, k, n, rowid
+    IRESEARCH_SCAN (est=1) Table: pus; Projections: id, k, n, rowid; Column Filter: (id = 2)
+
+
+statement error
+UPDATE pus SET active = true WHERE id = 2;
+----
+db error: ERROR: duplicate key value violates unique constraint "pus_active"
+DETAIL: Key (k)=(1) already exists.
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection b
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+INSERT INTO pus VALUES (5, 3, true, 0), (6, 4, false, 0);
+
+
+connection b
+statement ok
+INSERT INTO pus VALUES (7, 4, true, 0), (8, 3, false, 0);
+
+
+connection a
+statement ok
+COMMIT;
+
+
+connection b
+statement ok
+COMMIT;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection b
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+UPDATE pus SET active = true, k = 5 WHERE id = 6;
+
+
+connection b
+statement ok
+INSERT INTO pus VALUES (9, 5, true, 0);
+
+
+connection a
+statement ok
+COMMIT;
+
+
+connection b
+statement error
+COMMIT;
+----
+db error: ERROR: duplicate key value violates unique constraint "pus_active"
+DETAIL: Key (k)=(5) already exists.
+
+
+query
+SELECT id, k, active FROM pus ORDER BY id;
+----
+id	k	active
+1	1	t
+2	1	f
+3	1	f
+4	2	t
+5	3	t
+6	5	t
+7	4	t
+8	3	f
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE UNIQUE INDEX pus_n ON pus (n) WHERE active AND n > 0;
+
+
+connection b
+statement ok
+UPDATE pus SET active = true, k = 100, n = 10 WHERE id = 8;
+
+
+connection a
+statement error
+COMMIT;
+
+
+statement count 1
+UPDATE pus SET n = 100 WHERE id = 8;
+
+
+statement ok
+CREATE UNIQUE INDEX pus_n ON pus (n) WHERE active AND n > 0;
+
+
+statement error
+UPDATE pus SET n = 10 WHERE id = 8;
+----
+db error: ERROR: duplicate key value violates unique constraint "pus_n"
+DETAIL: Key (n)=(10) already exists.
+
+
+statement count 1
+UPDATE pus SET n = 10 WHERE id = 2;
+
+
+statement ok
+CREATE TABLE pus_log (id INT, what TEXT);
+
+
+statement ok
+CREATE TRIGGER pus_logged AFTER INSERT ON pus_log FOR EACH STATEMENT
+INSERT INTO pus VALUES (50, 1, true, 0) ON CONFLICT (K) WHERE Active DO UPDATE SET n = pus.n + 1;
+
+
+statement ok
+INSERT INTO pus_log VALUES (1, 'x');
+
+
+statement ok
+ALTER TABLE pus RENAME COLUMN active TO "is Live";
+
+
+statement ok
+ALTER TABLE pus RENAME COLUMN k TO key;
+
+
+query
+SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgname = 'pus_logged';
+----
+def
+CREATE TRIGGER pus_logged AFTER INSERT ON public.pus_log FOR EACH STATEMENT INSERT INTO pus VALUES (50, 1, true, 0) ON CONFLICT (key) WHERE "is Live" DO UPDATE SET n = (pus.n + 1)
+
+
+statement ok
+INSERT INTO pus_log VALUES (2, 'y');
+
+
+query
+SELECT id, key, "is Live", n FROM pus WHERE key = 1 ORDER BY id;
+----
+id	key	is Live	n
+1	1	t	12
+2	1	f	10
+3	1	f	30
+
+
+query
+SELECT indexdef FROM pg_indexes WHERE tablename = 'pus' ORDER BY indexname;
+----
+indexdef
+CREATE UNIQUE INDEX pus_active ON public.pus USING inverted (key) WHERE "is Live"
+CREATE UNIQUE INDEX pus_n ON public.pus USING inverted (n) WHERE ("is Live" AND (n > 0))
+
+
+statement error
+CREATE UNIQUE INDEX pus_reg ON pus (n) WHERE id = 'pus'::regclass::oid;
+----
+db error: ERROR: the predicate of a unique index cannot convert to or from reg* types: the conversion reads the catalog
+
+
+statement error
+CREATE UNIQUE INDEX pus_text ON pus (n) WHERE n;
+----
+db error: ERROR: argument of WHERE must be type boolean, not type integer
+
+
+statement ok
+DROP TABLE pus_log, pus;

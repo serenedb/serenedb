@@ -76,7 +76,7 @@ SELECT $${name: test, value: 30}$$::STRUCT("name:" VARCHAR, value INT);
 statement error
 SELECT $${name\:: test, value: 30}$$::STRUCT("name:" VARCHAR, value INT);
 ----
-<slt:ignore>can't be cast to the destination type STRUCT("name:" VARCHAR, "value" INTEGER)<slt:ignore>
+<slt:ignore>can't be cast to the destination type STRUCT("name:" VARCHAR, <slt:ignore>value<slt:ignore> INTEGER)<slt:ignore>
 
 
 # Valid: Name can contain escaped `:` in quotes

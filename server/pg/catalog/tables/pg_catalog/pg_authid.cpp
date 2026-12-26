@@ -18,9 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/role.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include <string_view>
+
+#include "catalog/role_option.hpp"
+#include "pg/catalog/tables/tables.hpp"
+
+using sdb::catalog::Object;
+using sdb::catalog::RoleDefinition;
+using sdb::catalog::RoleOption;
 
 namespace sdb::pg {
 namespace {
@@ -30,9 +35,9 @@ constexpr SystemIndex kAuthidIndexes[] = {
   {kPgAuthidSql["rolname"], SystemLookup::Object},
 };
 
-template<catalog::RoleOption Option>
-constexpr auto kHas = [](const duckdb::RoleEntry& role) {
-  return HasOption(role.Options(), Option);
+template<RoleOption Option>
+constexpr auto kHas = [](const Object& role) {
+  return catalog::Has(role.As<RoleDefinition>().options, Option);
 };
 
 class PgAuthid final : public SystemTableScan<kPgAuthidSql> {
@@ -41,34 +46,38 @@ class PgAuthid final : public SystemTableScan<kPgAuthidSql> {
 
   static constexpr duckdb::idx_t kRows = 10;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Cluster, duckdb::CatalogType::ROLE_ENTRY, kAuthidIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kRoles,
+    .indexes = kAuthidIndexes,
+    .builtin = true,
+  }};
 
-  static constexpr auto kRole = Shape<kSql, const duckdb::RoleEntry>(
-    Col<"oid">(&duckdb::CatalogEntry::oid),
-    Col<"rolname">(&duckdb::CatalogEntry::name),
-    Col<"rolsuper">(&duckdb::RoleEntry::IsSuperuser),
-    Col<"rolinherit">(kHas<catalog::RoleOption::Inherit>),
-    Col<"rolcreaterole">(kHas<catalog::RoleOption::CreateRole>),
-    Col<"rolcreatedb">(kHas<catalog::RoleOption::CreateDb>),
-    Col<"rolcanlogin">(&duckdb::RoleEntry::CanLogin),
-    Col<"rolreplication">(kHas<catalog::RoleOption::Replication>),
-    Col<"rolbypassrls">(kHas<catalog::RoleOption::BypassRls>),
-    Col<"rolconnlimit">(&duckdb::RoleEntry::ConnLimit),
+  static constexpr auto kRole = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"rolname">(kName),
+    Col<"rolsuper">(kHas<RoleOption::Superuser>),
+    Col<"rolinherit">(kHas<RoleOption::Inherit>),
+    Col<"rolcreaterole">(kHas<RoleOption::CreateRole>),
+    Col<"rolcreatedb">(kHas<RoleOption::CreateDb>),
+    Col<"rolcanlogin">(kHas<RoleOption::Login>),
+    Col<"rolreplication">(kHas<RoleOption::Replication>),
+    Col<"rolbypassrls">(kHas<RoleOption::BypassRls>),
+    Col<"rolconnlimit">([](const auto& role) {
+      return role.template As<RoleDefinition>().connection_limit;
+    }),
     Col<"rolpassword">([](const auto& role) {
-      return NonEmpty<std::string_view>(role.Password());
+      return NonEmpty<std::string_view>(
+        role.template As<RoleDefinition>().password);
     }),
     Col<"rolvaliduntil">([](const auto& role) {
-      return role.HasValidUntil()
-               ? std::optional{duckdb::timestamp_tz_t{role.ValidUntil()}}
-               : std::nullopt;
+      return role.template As<RoleDefinition>().valid_until;
     }));
 
-  void Row(const duckdb::RoleEntry& role) { Emit<kRole>(role); }
+  void Row(const Object& object, const RoleDefinition&) { Emit<kRole>(object); }
 };
 
 }  // namespace
 
-SystemTable gPgAuthid = SystemTableOf<PgAuthid>();
+constinit const SystemTable gPgAuthid = SystemTableOf<PgAuthid>();
 
 }  // namespace sdb::pg

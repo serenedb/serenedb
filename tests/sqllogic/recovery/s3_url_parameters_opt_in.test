@@ -1,5 +1,5 @@
 query
-SELECT setting IS NULL AS unset, context
+SELECT setting = '' AS unset, context
 FROM pg_settings
 WHERE name = 's3_enable_deprecated_url_parameters';
 ----

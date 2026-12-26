@@ -1,0 +1,88 @@
+# A failed statement ends the transaction at once, only the block stays open: what
+# it held is free for others before the client says ROLLBACK.
+
+statement ok
+CREATE TABLE fbg_t (a INT);
+
+
+statement ok
+INSERT INTO fbg_t VALUES (1);
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+ALTER TABLE fbg_t ADD COLUMN c INT;
+
+
+connection s1
+statement error (?i)division by zero
+SELECT 1/0;
+
+
+connection s2
+statement ok
+ALTER TABLE fbg_t ADD COLUMN d INT;
+
+
+connection s1
+statement error
+SELECT 1;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+connection s1
+statement ok
+ROLLBACK;
+
+
+connection s1
+query
+SELECT * FROM fbg_t;
+----
+a	d
+1	NULL
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+TRUNCATE fbg_t;
+
+
+connection s1
+statement error relation "fbg_nothing" does not exist
+SELECT * FROM fbg_nothing;
+
+
+connection s2
+statement ok
+INSERT INTO fbg_t VALUES (2, 2);
+
+
+# COMMIT of a failed block is a ROLLBACK.
+connection s1
+statement ok
+COMMIT;
+
+
+connection s1
+query
+SELECT * FROM fbg_t ORDER BY a;
+----
+a	d
+1	NULL
+2	2
+
+
+statement ok
+DROP TABLE fbg_t;

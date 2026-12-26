@@ -1,78 +1,84 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/statement/set_statement.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include <magic_enum/magic_enum.hpp>
+#include <string_view>
+
+#include "catalog/search_path.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
 
-SetStatement::SetStatement(Identifier name_p, SetScope scope_p, SetType type_p)
-    : SQLStatement(StatementType::SET_STATEMENT), name(std::move(name_p)), scope(scope_p), set_type(type_p) {
+std::string_view PrefixOf(SetScope scope) noexcept {
+  switch (scope) {
+    case SetScope::AUTOMATIC:
+      return "";
+    case SetScope::LOCAL:
+      return "LOCAL ";
+    case SetScope::SESSION:
+      return "SESSION ";
+    case SetScope::GLOBAL:
+      return "GLOBAL ";
+    case SetScope::VARIABLE:
+      return "VARIABLE ";
+  }
 }
 
-// Set Variable
-
-SetVariableStatement::SetVariableStatement(Identifier name_p, std::unique_ptr<ParsedExpression> value_p, SetScope scope_p)
-    : SetStatement(std::move(name_p), scope_p, SetType::SET), value(std::move(value_p)) {
+std::string_view PathOf(const Identifier& name, const ParsedExpression& value) {
+  if (name.GetIdentifierName() != "search_path" ||
+      value.GetExpressionClass() != ExpressionClass::CONSTANT) {
+    return {};
+  }
+  const auto& literal = downCast<ConstantExpression>(value).GetLiteral();
+  return literal.kind == LiteralKind::STRING ? std::string_view{literal.text}
+                                             : std::string_view{};
 }
 
-SetVariableStatement::SetVariableStatement(const SetVariableStatement &other)
-    : SetStatement(other), value(other.value->Copy()) {
-}
-
-std::unique_ptr<SQLStatement> SetVariableStatement::Copy() const {
-	return std::unique_ptr<SetVariableStatement>(new SetVariableStatement(*this));
-}
-
-static std::string_view ScopePrefix(SetScope scope) {
-	switch (scope) {
-	case SetScope::AUTOMATIC:
-		return "";
-	case SetScope::LOCAL:
-		return "LOCAL ";
-	case SetScope::SESSION:
-		return "SESSION ";
-	case SetScope::GLOBAL:
-		return "GLOBAL ";
-	case SetScope::VARIABLE:
-		return "VARIABLE ";
-	default:
-		throw InternalException("ToString not implemented for SetScope of type: %s", magic_enum::enum_name(scope));
-	}
-}
-
-static bool IsSearchPathList(const Identifier &name, const ParsedExpression &value) {
-	if (name != "search_path" || value.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-		return false;
-	}
-	auto &literal = value.Cast<ConstantExpression>().GetLiteral();
-	return literal.kind == LiteralKind::STRING && !literal.text.empty();
-}
+}  // namespace
 
 std::string SetVariableStatement::ToString() const {
-	return absl::StrCat("SET ", ScopePrefix(scope), SQLIdentifier::ToString(name), " TO ",
-	                    IsSearchPathList(name, *value)
-	                        ? CatalogSearchEntry::ListToString(
-	                              CatalogSearchEntry::ParseList(value->Cast<ConstantExpression>().GetLiteral().text))
-	                        : value->ToString(),
-	                    ";");
+  const auto path = PathOf(name, *value);
+  return absl::StrCat(
+    "SET ", PrefixOf(scope), SQLIdentifier::ToString(name), " TO ",
+    path.empty() ? value->ToString()
+                 : sdb::catalog::ToString(sdb::catalog::ParseSearchPath(path)),
+    ";");
 }
 
-// Reset Variable
-
-ResetVariableStatement::ResetVariableStatement(Identifier name_p, SetScope scope_p)
-    : SetStatement(std::move(name_p), scope_p, SetType::RESET) {
-}
-
-std::unique_ptr<SQLStatement> ResetVariableStatement::Copy() const {
-	return std::unique_ptr<ResetVariableStatement>(new ResetVariableStatement(*this));
+std::string SetTransactionStatement::ToString() const {
+  return absl::StrCat(scope == SetScope::LOCAL
+                        ? "SET TRANSACTION"
+                        : "SET SESSION CHARACTERISTICS AS TRANSACTION",
+                      modes.ModesToString(), ";");
 }
 
 std::string ResetVariableStatement::ToString() const {
-	return absl::StrCat("RESET ", ScopePrefix(scope), name.empty() ? "ALL" : SQLIdentifier::ToString(name), ";");
+  return absl::StrCat("RESET ", PrefixOf(scope),
+                      name.empty() ? "ALL" : SQLIdentifier::ToString(name),
+                      ";");
 }
 
-} // namespace duckdb
+}  // namespace duckdb

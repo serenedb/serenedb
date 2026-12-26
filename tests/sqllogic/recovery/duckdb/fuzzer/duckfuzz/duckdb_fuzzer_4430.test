@@ -11,7 +11,7 @@ statement ok
 BEGIN
 
 statement ok
-CREATE TABLE db1.tbl(i INTEGER)
+CREATE TABLE db1.public.tbl(i INTEGER)
 
 # DUCKDB_ERROR: Cannot detach database "db1"
 statement error
@@ -22,13 +22,13 @@ ROLLBACK
 
 # Read case: forbid DETACH after a read from db1 in the same transaction
 statement ok
-CREATE TABLE db1.tbl(i INTEGER)
+CREATE TABLE db1.public.tbl(i INTEGER)
 
 statement ok
 BEGIN
 
 query
-SELECT * FROM db1.tbl
+SELECT * FROM db1.public.tbl
 ----
 
 # DUCKDB_ERROR: Cannot detach database "db1"

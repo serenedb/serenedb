@@ -22,51 +22,55 @@
 
 #include <absl/numeric/bits.h>
 
+#include <limits>
+
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 struct PerfectHashBudget {
-	static constexpr idx_t BYTES_PER_THREAD = idx_t(1) << 20;
-	static constexpr idx_t MAX_BITS = 18;
-	static constexpr idx_t DEFAULT_THRESHOLD_BITS = 12;
+  static constexpr idx_t BYTES_PER_THREAD = idx_t(1) << 20;
+  static constexpr idx_t MAX_BITS = 18;
+  static constexpr idx_t DEFAULT_THRESHOLD_BITS = 12;
 
-	static idx_t RequiredBits(uint32_t n) {
-		return absl::bit_width(n);
-	}
+  static idx_t RequiredBits(uint32_t n) { return absl::bit_width(n); }
 
-	static idx_t StateBytes(const std::vector<std::unique_ptr<Expression>> &aggregates) {
-		idx_t total = 0;
-		for (auto &expr : aggregates) {
-			auto &aggregate = expr->Cast<BoundAggregateExpression>();
-			auto &function = aggregate.Function();
-			if (!function.HasStateSizeCallback()) {
-				return NumericLimits<idx_t>::Maximum();
-			}
-			AggregateStateInput state_input(function, aggregate.BindInfo().get());
-			total += AlignValue(function.GetStateSizeCallback()(state_input));
-		}
-		return std::max<idx_t>(total, 1);
-	}
+  static idx_t StateBytes(
+    const std::vector<std::unique_ptr<Expression>>& aggregates) {
+    idx_t total = 0;
+    for (auto& expr : aggregates) {
+      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+      auto& function = aggregate.Function();
+      if (!function.HasStateSizeCallback()) {
+        return std::numeric_limits<idx_t>::max();
+      }
+      AggregateStateInput state_input(function, aggregate.BindInfo().get());
+      total += AlignValue(function.GetStateSizeCallback()(state_input));
+    }
+    return std::max<idx_t>(total, 1);
+  }
 
-	static idx_t MaxBits(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &aggregates) {
-		idx_t bits = Settings::Get<PerfectHtThresholdSetting>(context);
-		if (bits < DEFAULT_THRESHOLD_BITS) {
-			return bits;
-		}
-		const auto bytes = StateBytes(aggregates);
-		if (bytes == NumericLimits<idx_t>::Maximum()) {
-			return bits;
-		}
-		while (bits < MAX_BITS && (idx_t(1) << (bits + 1)) * bytes <= BYTES_PER_THREAD) {
-			bits++;
-		}
-		return bits;
-	}
+  static idx_t MaxBits(
+    ClientContext& context,
+    const std::vector<std::unique_ptr<Expression>>& aggregates) {
+    idx_t bits = Settings::Get<PerfectHtThresholdSetting>(context);
+    if (bits < DEFAULT_THRESHOLD_BITS) {
+      return bits;
+    }
+    const auto bytes = StateBytes(aggregates);
+    if (bytes == std::numeric_limits<idx_t>::max()) {
+      return bits;
+    }
+    while (bits < MAX_BITS &&
+           (idx_t(1) << (bits + 1)) * bytes <= BYTES_PER_THREAD) {
+      bits++;
+    }
+    return bits;
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

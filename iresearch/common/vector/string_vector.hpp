@@ -1,136 +1,154 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/vector/string_vector.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <string_view>
 
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include <string_view>
 
 namespace duckdb {
 
 struct StringHeapHolder : AuxiliaryDataHolder {
-	explicit StringHeapHolder(Allocator &allocator) : heap(allocator) {
-	}
+  explicit StringHeapHolder(Allocator& allocator) : heap(allocator) {}
 
-	idx_t GetAllocationSize() const override;
+  idx_t GetAllocationSize() const override;
 
-	StringHeap heap;
+  StringHeap heap;
 };
 
 class VectorStringBuffer : public StandardVectorBuffer {
-public:
-	VectorStringBuffer(Allocator &allocator, capacity_t capacity);
-	explicit VectorStringBuffer(capacity_t capacity);
-	explicit VectorStringBuffer(data_ptr_t data_ptr_p, count_t count);
-	VectorStringBuffer(AllocatedData &&data_p, count_t count, const VectorStringBuffer &other);
+ public:
+  VectorStringBuffer(Allocator& allocator, capacity_t capacity);
+  explicit VectorStringBuffer(capacity_t capacity);
+  explicit VectorStringBuffer(data_ptr_t data_ptr_p, count_t count);
+  VectorStringBuffer(AllocatedData&& data_p, count_t count,
+                     const VectorStringBuffer& other);
 
-public:
-	StringHeap &GetHeap() {
-		if (!heap) {
-			heap = AllocateHeap();
-		}
-		return *heap;
-	}
+ public:
+  StringHeap& GetHeap() {
+    if (!heap) {
+      heap = AllocateHeap();
+    }
+    return *heap;
+  }
 
-	void ClearAuxiliaryData() override {
-		StandardVectorBuffer::ClearAuxiliaryData();
-		heap = nullptr;
-	}
+  void ClearAuxiliaryData() override {
+    StandardVectorBuffer::ClearAuxiliaryData();
+    heap = nullptr;
+  }
 
-	ArenaAllocator &GetStringAllocator() {
-		return GetHeap().GetAllocator();
-	}
+  ArenaAllocator& GetStringAllocator() { return GetHeap().GetAllocator(); }
 
-public:
-	void SetValue(const LogicalType &type, idx_t index, const Value &val) override;
+ public:
+  void SetValue(const LogicalType& type, idx_t index,
+                const Value& val) override;
 
-protected:
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
-	buffer_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
-	buffer_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const override;
-	void CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count, idx_t source_offset,
-	                  idx_t target_offset, idx_t copy_count) override;
-	buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
-	                                              idx_t count) const override;
-	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
+ protected:
+  std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
+                                              idx_t offset, idx_t end) override;
+  std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
+                                                      count_t count) override;
+  std::shared_ptr<VectorBuffer> CreateBuffer(AllocatedData&& new_data,
+                                             count_t count) const override;
+  void CopyInternal(const Vector& source, const SelectionVector& source_sel,
+                    idx_t source_count, idx_t source_offset,
+                    idx_t target_offset, idx_t copy_count) override;
+  std::shared_ptr<VectorBuffer> FlattenSliceInternal(
+    const LogicalType& type, const SelectionVector& sel,
+    idx_t count) const override;
+  void VerifyInternal(const LogicalType& type, const SelectionVector& sel,
+                      idx_t count) const override;
 
-private:
-	StringHeap &AllocateHeap();
-	optional_ptr<StringHeap> heap;
+ private:
+  StringHeap& AllocateHeap();
+  optional_ptr<StringHeap> heap;
 };
 
 struct StringVector {
-	static string_t AddString(Vector &vector, const char *data, idx_t len) {
-		return AddString(vector, {data, len});
-	}
+  static string_t AddString(Vector& vector, const char* data, idx_t len) {
+    return AddString(vector, {data, len});
+  }
 
-	static string_t AddString(Vector &vector, std::string_view data) {
-		return CheckString(vector, AddStringOrBlob(vector, data));
-	}
+  static string_t AddString(Vector& vector, std::string_view data) {
+    return CheckString(vector, AddStringOrBlob(vector, data));
+  }
 
-	static string_t CopyString(Vector &vector, string_t data) {
-		return CheckString(vector, CopyBlob(vector, data));
-	}
+  static string_t CopyString(Vector& vector, string_t data) {
+    return CheckString(vector, CopyBlob(vector, data));
+  }
 
-	static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
-		return AddStringOrBlob(vector, {data, len});
-	}
+  static string_t AddStringOrBlob(Vector& vector, const char* data, idx_t len) {
+    return AddStringOrBlob(vector, {data, len});
+  }
 
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, std::string_view data);
-	DUCKDB_API static string_t CopyBlob(Vector &vector, string_t data);
+  static string_t AddStringOrBlob(Vector& vector, std::string_view data);
+  static string_t CopyBlob(Vector& vector, string_t data);
 
-	//! Allocates an empty string of the specified size, and returns a writable pointer that can be used to store the
-	//! result of an operation
-	DUCKDB_API static string_t EmptyString(Vector &vector, idx_t len);
-	//! Returns a reference to the underlying VectorStringBuffer - throws an error if vector is not of type VARCHAR
-	DUCKDB_API static VectorStringBuffer &GetStringBuffer(Vector &vector);
-	//! Returns a reference to the string allocator
-	DUCKDB_API static ArenaAllocator &GetStringAllocator(Vector &vector);
-	//! Returns a reference to the string heap
-	DUCKDB_API static StringHeap &GetStringHeap(Vector &vector);
-	//! Add a reference from this vector to the string heap of the provided vector
-	DUCKDB_API static void AddHeapReference(Vector &vector, const Vector &other);
-	//! Add a reference from this vector to the auxiliary data
-	DUCKDB_API static void AddAuxiliaryData(Vector &vector, std::unique_ptr<AuxiliaryDataHolder> data);
+  //! Allocates an empty string of the specified size, and returns a writable
+  //! pointer that can be used to store the result of an operation
+  static string_t EmptyString(Vector& vector, idx_t len);
+  //! Returns a reference to the underlying VectorStringBuffer - throws an error
+  //! if vector is not of type VARCHAR
+  static VectorStringBuffer& GetStringBuffer(Vector& vector);
+  //! Returns a reference to the string allocator
+  static ArenaAllocator& GetStringAllocator(Vector& vector);
+  //! Returns a reference to the string heap
+  static StringHeap& GetStringHeap(Vector& vector);
+  //! Add a reference from this vector to the string heap of the provided vector
+  static void AddHeapReference(Vector& vector, const Vector& other);
+  //! Add a reference from this vector to the auxiliary data
+  static void AddAuxiliaryData(Vector& vector,
+                               std::unique_ptr<AuxiliaryDataHolder> data);
 
-	//! Allocate a buffer to store up to "len" bytes for a string
-	//! This can be turned into a proper string by using FinalizeBuffer afterwards
-	//! Note that alloc_len only has to be an upper bound, the final string may be smaller
-	static inline data_ptr_t AllocateShrinkableBuffer(ArenaAllocator &allocator, idx_t alloc_len) {
-		return allocator.Allocate(alloc_len);
-	}
-	//! Finalize a buffer allocated with AllocateShrinkableBuffer into a string of size str_len
-	//! str_len must be <= alloc_len
-	static inline string_t FinalizeShrinkableBuffer(ArenaAllocator &allocator, data_ptr_t buffer, idx_t alloc_len,
-	                                                idx_t str_len) {
-		D_ASSERT(str_len <= alloc_len);
-		D_ASSERT(buffer + alloc_len == allocator.GetPosition());
-		bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
-		idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
-		allocator.ShrinkHead(shrink_count);
-		return string_t(const_char_ptr_cast(buffer), UnsafeNumericCast<uint32_t>(str_len));
-	}
-	template <class WRITE>
-	static inline string_t WriteToHeap(ArenaAllocator &allocator, idx_t max_len, WRITE &&write) {
-		const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
-		const idx_t len = write(char_ptr_cast(buffer));
-		return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);
-	}
+  //! Allocate a buffer to store up to "len" bytes for a string
+  //! This can be turned into a proper string by using FinalizeBuffer afterwards
+  //! Note that alloc_len only has to be an upper bound, the final string may be
+  //! smaller
+  static inline data_ptr_t AllocateShrinkableBuffer(ArenaAllocator& allocator,
+                                                    idx_t alloc_len) {
+    return allocator.Allocate(alloc_len);
+  }
+  //! Finalize a buffer allocated with AllocateShrinkableBuffer into a string of
+  //! size str_len str_len must be <= alloc_len
+  static inline string_t FinalizeShrinkableBuffer(ArenaAllocator& allocator,
+                                                  data_ptr_t buffer,
+                                                  idx_t alloc_len,
+                                                  idx_t str_len) {
+    D_ASSERT(str_len <= alloc_len);
+    D_ASSERT(buffer + alloc_len == allocator.GetPosition());
+    bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
+    idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
+    allocator.ShrinkHead(shrink_count);
+    return string_t(const_char_ptr_cast(buffer),
+                    UnsafeNumericCast<uint32_t>(str_len));
+  }
+  template<typename WRITE>
+  static inline string_t WriteToHeap(ArenaAllocator& allocator, idx_t max_len,
+                                     WRITE&& write) {
+    const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
+    const idx_t len = write(char_ptr_cast(buffer));
+    return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);
+  }
 
-private:
-	static string_t CheckString(const Vector &vector, string_t data) {
-		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
-		D_ASSERT(Value::StringIsValid(data.AsView()));
-		return data;
-	}
+ private:
+  static string_t CheckString(const Vector& vector, string_t data) {
+    D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR ||
+             vector.GetType().id() == LogicalTypeId::BIT);
+    D_ASSERT(Value::StringIsValid(data.AsView()));
+    return data;
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

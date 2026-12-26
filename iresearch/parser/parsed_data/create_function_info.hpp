@@ -1,49 +1,90 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_function_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
 
-#include "iresearch/common/enums/role_capability.hpp"
+#include "catalog/definition.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/query_node.hpp"
+
 namespace duckdb {
 
-struct FunctionDescription {
-	//! Parameter types (if any)
-	std::vector<LogicalType> parameter_types;
-	//! Parameter names (if any)
-	std::vector<std::string> parameter_names;
-	//! The description (if any)
-	std::string description;
-	//! Examples (if any)
-	std::vector<std::string> examples;
-	//! Categories (if any)
-	std::vector<std::string> categories;
+struct ParsedParameter {
+  Identifier name;
+  std::optional<LogicalType> type;
+  std::shared_ptr<const ParsedExpression> default_value;
+  sdb::catalog::Parameter::Mode mode = sdb::catalog::Parameter::Mode::In;
 };
 
-struct CreateFunctionInfo : public CreateInfo {
-	explicit CreateFunctionInfo(CatalogType type, Identifier schema = Identifier::DefaultSchema());
-
-	//! The function name of which this function is an alias
-	Identifier alias_of;
-	//! Function description
-	std::vector<FunctionDescription> descriptions;
-	RoleCapability required_capability = RoleCapability::None;
-
-	const Identifier &GetFunctionName() const {
-		return qualified_name.Name();
-	}
-	void SetFunctionName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-
-	DUCKDB_API void CopyFunctionProperties(CreateFunctionInfo &other) const;
+struct ParsedResultColumn {
+  Identifier name;
+  LogicalType type;
 };
 
-} // namespace duckdb
+struct FunctionAttributes {
+  std::string Flags() const;
+  std::string SearchPath() const;
+  std::string ToString() const;
+
+  std::optional<sdb::catalog::FunctionDefinition::Volatility> volatility;
+  std::optional<bool> strict;
+  std::optional<bool> security_definer;
+  std::optional<std::string> search_path;
+  bool current_search_path = false;
+  bool reset_search_path = false;
+};
+
+struct ParsedFunction {
+  using Type = sdb::catalog::FunctionDefinition::Type;
+
+  std::string Arguments(Type type, std::string_view before_default) const;
+  std::string Returns() const;
+  std::string ToString(Type type) const;
+
+  std::vector<ParsedParameter> parameters;
+  std::vector<ParsedResultColumn> result;
+  std::variant<std::string, std::shared_ptr<const ParsedExpression>,
+               std::vector<std::shared_ptr<const QueryNode>>>
+    body;
+  FunctionAttributes attributes;
+  bool returns_set = false;
+  bool returns_table = false;
+};
+
+struct CreateFunctionInfo final
+  : CreateInfoOf<CreateFunctionInfo, sdb::catalog::Kind::Function> {
+  std::string ToString() const final;
+
+  sdb::catalog::FunctionDefinition::Type type =
+    sdb::catalog::FunctionDefinition::Type::Function;
+  std::vector<ParsedFunction> overloads;
+};
+
+}  // namespace duckdb

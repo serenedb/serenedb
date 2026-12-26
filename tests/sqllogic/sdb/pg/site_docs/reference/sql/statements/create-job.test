@@ -174,7 +174,8 @@ CREATE TABLE doc_jobs_db.public.doc_session_log (n int);
 # DOCS_TEST_BODY
 
 statement ok
-CREATE JOB doc_jobs_db.public.doc_db_job AFTER 1 HOUR AS INSERT INTO doc_session_log VALUES (1);
+CREATE JOB doc_jobs_db.public.doc_db_job AFTER 1 HOUR AS
+    INSERT INTO doc_jobs_db.public.doc_session_log VALUES (1);
 
 statement ok
 EXECUTE JOB doc_jobs_db.public.doc_db_job;
@@ -254,38 +255,37 @@ ran once
 # DOCS_TEST: example_010
 
 statement ok
-DROP SCHEMA IF EXISTS doc_ops CASCADE;
+DROP JOB IF EXISTS doc_audit;
 
 statement ok
-CREATE SCHEMA doc_ops;
+DROP TABLE IF EXISTS doc_audits;
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE JOB doc_ops.doc_audit AFTER 1 HOUR AS
-    INSERT INTO doc_daily SELECT 'audit', count(*) FROM doc_events;
+CREATE JOB doc_audit AFTER 1 HOUR AS
+    INSERT INTO doc_audits SELECT now(), count(*) FROM doc_events;
 
 statement error
-EXECUTE JOB doc_ops.doc_audit;
+EXECUTE JOB doc_audit;
 ----
-db error: ERROR: Table with name doc_daily does not exist!<slt:ignore>
+db error: ERROR: relation "doc_audits" does not exist<slt:ignore>
 
 
 statement ok
-CREATE OR REPLACE JOB doc_ops.doc_audit AFTER 1 HOUR AS
-    INSERT INTO public.doc_daily SELECT 'audit', count(*) FROM public.doc_events;
+CREATE TABLE doc_audits (at timestamptz, events bigint);
 
 statement ok
-EXECUTE JOB doc_ops.doc_audit;
+EXECUTE JOB doc_audit;
 
 query
 SELECT run_count, failure_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'doc_audit';
 ----
 run_count	failure_count	last_status
-1	0	success
+2	1	success
 
 query
-SELECT events FROM doc_daily WHERE kind = 'audit';
+SELECT events FROM doc_audits;
 ----
 events
 3
@@ -299,7 +299,7 @@ CREATE TEMPORARY TABLE doc_scratch (kind TEXT, events BIGINT);
 
 statement ok
 CREATE TEMPORARY JOB doc_scratch_job AFTER 1 HOUR AS
-    INSERT INTO doc_scratch SELECT kind, events FROM doc_daily WHERE kind = 'audit';
+    INSERT INTO doc_scratch SELECT kind, events FROM doc_daily WHERE kind = 'login';
 
 statement ok
 EXECUTE JOB doc_scratch_job;
@@ -308,13 +308,13 @@ query
 SELECT kind, events FROM doc_scratch;
 ----
 kind	events
-audit	3
+login	2
 
 query
-SELECT database_name, schema_name, job_name FROM sdb_jobs() WHERE database_name = 'temp';
+SELECT schema_name, job_name, temporary FROM sdb_jobs() WHERE job_name = 'doc_scratch_job';
 ----
-database_name	schema_name	job_name
-temp	pg_temp	doc_scratch_job
+schema_name	job_name	temporary
+pg_temp	doc_scratch_job	t
 
 # DOCS_TEST_END
 
@@ -325,10 +325,10 @@ statement ok
 DROP TABLE doc_scratch;
 
 statement ok
-DROP JOB doc_ops.doc_audit;
+DROP JOB doc_audit;
 
 statement ok
-DROP SCHEMA doc_ops;
+DROP TABLE doc_audits;
 
 statement ok
 DROP JOB doc_ping;

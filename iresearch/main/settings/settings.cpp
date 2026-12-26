@@ -1,238 +1,590 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/main/settings.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
+
+#include <utility>
+
+#include "catalog/plan_uses.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
-
-#include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
-#include <absl/strings/strip.h>
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-bool Settings::TryGetSettingInternal(const ClientContext &context, idx_t setting_index, Value &result) {
-	return context.TryGetCurrentUserSetting(setting_index, result);
+const ConfigurationOption& StoredAs(const ConfigurationOption& option) {
+  return option.to_stored ? RuntimeConfig::GetOptions()[option.stored_as]
+                          : option;
 }
 
-bool Settings::TryGetSettingInternal(const DBConfig &config, idx_t setting_index, Value &result) {
-	auto lookup_result = config.TryGetCurrentUserSetting(setting_index, result);
-	return lookup_result;
+void RefuseInBlock(ClientContext& context, std::string_view name,
+                   SetScope scope, std::string_view change) {
+  if (scope == SetScope::GLOBAL && context.Session().InTransactionBlock()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("parameter \"", name, "\" is global and cannot be ",
+                            change, " inside a transaction"));
+  }
 }
 
-bool Settings::TryGetSettingInternal(const DatabaseInstance &db, idx_t setting_index, Value &result) {
-	return TryGetSettingInternal(DBConfig::GetConfig(db), setting_index, result);
+bool LivesInSession(const ConfigurationOption& option) {
+  return option.get_local && option.survives_rollback;
 }
 
-void Settings::SetSettingInternal(DBConfig &config, idx_t setting_index, SetScope scope, Value target_value) {
-	if (scope != SetScope::GLOBAL) {
-		throw InternalException(
-		    "Attempting to set setting with index %d with non-global scope, but no ClientContext was provided",
-		    setting_index);
-	}
-	config.SetOption(setting_index, std::move(target_value));
+Value OwnValue(const ClientContext& context,
+               const ConfigurationOption& option) {
+  if (LivesInSession(option)) {
+    return option.get_local(context);
+  }
+  const auto* own = context.config.user_settings.Find(option.index);
+  return own ? own->value : Value{};
 }
 
-void Settings::SetSettingInternal(ClientContext &context, idx_t setting_index, SetScope scope, Value target_value) {
-	if (scope == SetScope::GLOBAL) {
-		SetSettingInternal(DBConfig::GetConfig(context), setting_index, scope, std::move(target_value));
-		return;
-	}
-	auto &client_config = ClientConfig::GetConfig(context);
-	client_config.user_settings.SetUserSetting(setting_index, std::move(target_value));
+void NoteChange(ClientContext& context, const ConfigurationOption& option,
+                SetScope scope) {
+  if (option.survives_rollback) {
+    context.Session().SettingChanged();
+  } else {
+    context.OnSettingChange(option.name, scope, OwnValue(context, option));
+  }
 }
 
-Value Settings::FormatDisplayValue(ClientContext &context, const Value &value) {
-	if (!value.IsNull() && value.type().id() == LogicalTypeId::BOOLEAN) {
-		return Value(BooleanValue::Get(value) ? "on" : "off");
-	}
-	return value.CastAs(context, LogicalType::VARCHAR);
+void RunCallback(ClientContext& context, const ConfigurationOption& option,
+                 SetScope scope, Value& value, bool is_reset) {
+  if (option.set_callback) {
+    SettingCallbackInfo info{
+      .config = irs::Runtime::Get().Config(),
+      .option = option,
+      .context = &context,
+      .scope = scope,
+      .is_reset = is_reset,
+    };
+    option.set_callback(info, value);
+  }
 }
 
-void Settings::ResolveCurrentValues(ClientContext &context, std::vector<std::string> &config) {
-	for (auto &entry : config) {
-		if (entry.find('=') != std::string::npos) {
-			continue;
-		}
-		Value value;
-		if (!context.TryGetCurrentSetting(NoCheck, Identifier(entry), value)) {
-			throw Catalog::UnrecognizedConfigurationError(context, Identifier(entry));
-		}
-		absl::StrAppend(&entry, "=", FormatDisplayValue(context, value).ToString());
-	}
+void Keep(ClientContext& context, const ConfigurationOption& option,
+          SetScope scope, Value value) {
+  if (option.set_local) {
+    option.set_local(context, value, scope);
+  }
+  if (!LivesInSession(option)) {
+    context.config.user_settings.Set(option.index, std::move(value));
+  }
 }
 
-void Settings::ApplyConfigChange(std::vector<std::string> &config, const std::vector<std::string> &set_config,
-                                 const std::vector<std::string> &reset_config, bool reset_all_config) {
-	if (reset_all_config) {
-		config.clear();
-	}
-	for (auto &key : reset_config) {
-		std::erase_if(config, [&](std::string_view entry) { return absl::EqualsIgnoreCase(ConfigKey(entry), key); });
-	}
-	for (auto &entry : set_config) {
-		const auto key = ConfigKey(entry);
-		auto it = absl::c_find_if(
-		    config, [&](std::string_view existing) { return absl::EqualsIgnoreCase(ConfigKey(existing), key); });
-		if (it == config.end()) {
-			config.emplace_back(entry);
-		} else {
-			*it = entry;
-		}
-	}
+void Forget(ClientContext& context, const ConfigurationOption& option,
+            SetScope scope) {
+  if (option.reset_local) {
+    option.reset_local(context, scope);
+  } else if (option.set_local) {
+    option.set_local(context, option.initial.value, scope);
+  }
+  context.config.user_settings.Clear(option.index);
 }
 
-std::string Settings::ConfigNameToSQL(std::string_view name) {
-	if (name.empty()) {
-		return {};
-	}
-	absl::ConsumeSuffix(&name, ".");
-	return absl::StrJoin(absl::StrSplit(name, '.'), ".", SQLIdentifierFormatter());
+void Store(ClientContext& context, const ConfigurationOption& option,
+           SetScope scope, Value value, bool is_reset) {
+  NoteChange(context, option, scope);
+  RunCallback(context, option, scope, value, is_reset);
+  Keep(context, option, scope, std::move(value));
 }
 
-Identifier Settings::PathName(const std::vector<Identifier> &path) {
-	return Identifier(absl::StrJoin(path, ".", IdentifierNameFormatter()));
+void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
+                 const Value& value) {
+  if (!Settings::IsCustomName(name)) {
+    Settings::ThrowUnrecognized(context, name);
+  }
+  if (scope == SetScope::GLOBAL) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("parameter \"", name, "\" cannot be set globally"));
+  }
+  Settings::CheckLock(context, name);
+  auto& settings = context.config.custom_settings;
+  const auto previous = settings.find(name);
+  context.OnSettingChange(
+    name, scope, previous == settings.end() ? Value{} : previous->second);
+  settings.insert_or_assign(
+    name, Value{value.IsNull() ? std::string{} : value.ToString()});
 }
 
-std::string Settings::ConfigToSQL(std::string_view entry) {
-	const auto key = ConfigKey(entry);
-	auto result = ConfigNameToSQL(key);
-	if (key.size() == entry.size()) {
-		result += " FROM CURRENT";
-		return result;
-	}
-	const auto value = ConfigValue(entry);
-	if (!absl::EqualsIgnoreCase(key, "search_path")) {
-		absl::StrAppend(&result, " TO ", SQLString::ToString(value));
-		return result;
-	}
-	auto paths = CatalogSearchEntry::ParseList(value);
-	if (paths.empty()) {
-		result += " TO ''";
-		return result;
-	}
-	absl::StrAppend(&result, " TO ", absl::StrJoin(paths, ", ", [](std::string *out, const CatalogSearchEntry &path) {
-		                absl::StrAppend(out, path.GetCatalog().empty()
-		                                         ? SQLString::ToString(path.GetSchema().GetIdentifierName())
-		                                         : path.ToString());
-	                }));
-	return result;
+void ResetOption(ClientContext& context, const ConfigurationOption& option,
+                 SetScope scope) {
+  if (scope == SetScope::GLOBAL) {
+    Settings::CheckLock(context, option.name);
+    irs::Runtime::Get().Config().ResetOption(option, &context);
+    return;
+  }
+  const auto& session = context.config;
+  const bool is_set =
+    LivesInSession(option) || session.user_settings.IsSet(option.index);
+  const auto kept = session.session_defaults.find(option.index);
+  const bool has_default = kept != session.session_defaults.end();
+  const bool is_default =
+    has_default &&
+    Value::NotDistinctFrom(OwnValue(context, option), kept->second);
+  if (!is_set || (is_default && !option.set_callback)) {
+    if (context.Session().InTransactionBlock()) {
+      NoteChange(context, option, scope);
+    }
+    return;
+  }
+  if (!is_default) {
+    Settings::CheckLock(context, option.name);
+  }
+  if (has_default) {
+    Store(context, option, scope, kept->second, /*is_reset=*/true);
+    return;
+  }
+  NoteChange(context, option, scope);
+  auto value = option.initial.value;
+  RunCallback(context, option, scope, value, /*is_reset=*/true);
+  Forget(context, option, scope);
+}
+
+}  // namespace
+
+uint32_t Settings::IndexOf(std::string_view name) {
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  SDB_ASSERT(option, name);
+  return option->index;
+}
+
+const StoredSetting& Settings::Find(const RuntimeConfig& config,
+                                    uint32_t index) {
+  return config.user_settings.Get(index);
+}
+
+const StoredSetting& Settings::Find(const ClientContext& context,
+                                    uint32_t index) {
+  if (context.uses) {
+    context.uses->NoteSetting(index);
+  }
+  const auto* own = context.config.user_settings.Find(index);
+  return own ? *own : Find(irs::Runtime::Get().Config(), index);
+}
+
+SettingLookupResult Settings::Read(const ClientContext& context,
+                                   const ConfigurationOption& option,
+                                   Value& result) {
+  if (option.to_shown) {
+    const auto found = Read(context, StoredAs(option), result);
+    result = option.to_shown(result);
+    return found;
+  }
+  const auto& config = irs::Runtime::Get().Config();
+  if (option.IsGeneric()) {
+    const auto& stored = Find(context, option.index);
+    const bool own = context.config.user_settings.IsSet(option.index);
+    if (!own && stored.value.IsNull() &&
+        !config.user_settings.IsSet(option.index)) {
+      return {};
+    }
+    result = stored.value;
+    return {own ? SettingScope::LOCAL : SettingScope::GLOBAL};
+  }
+  if (option.get_local) {
+    result = option.get_local(context);
+    if (!option.get_global || !result.IsNull()) {
+      return {SettingScope::LOCAL};
+    }
+  }
+  result = option.get_global(config);
+  return {SettingScope::GLOBAL};
+}
+
+SettingLookupResult Settings::Read(const ClientContext& context,
+                                   const sdb::catalog::RunScope* scope,
+                                   const ConfigurationOption& option,
+                                   Value& result) {
+  static const auto kSearchPath = IndexOf(SearchPathSetting::Name);
+  if (option.index == kSearchPath && scope && scope->names.path) {
+    result = Value{sdb::catalog::ToString(*scope->names.path)};
+    return {SettingScope::LOCAL};
+  }
+  const auto found = Read(context, option, result);
+  if (found && context.uses) {
+    context.uses->NoteSetting(option.name, result);
+  }
+  return found;
+}
+
+Value Settings::StartValue(const ClientContext& context,
+                           const ConfigurationOption& option) {
+  if (option.to_shown) {
+    return option.to_shown(StartValue(context, StoredAs(option)));
+  }
+  if (option.scope == SettingScopeTarget::LOCAL_ONLY) {
+    const auto& defaults = context.config.session_defaults;
+    const auto kept = defaults.find(option.index);
+    return kept == defaults.end() ? option.initial.value : kept->second;
+  }
+  return irs::Runtime::Get().Config().StartValue(option);
+}
+
+Value Settings::ResetValue(const ClientContext& context,
+                           const ConfigurationOption& option) {
+  if (option.to_shown) {
+    return option.to_shown(ResetValue(context, StoredAs(option)));
+  }
+  const auto& defaults = context.config.session_defaults;
+  if (const auto kept = defaults.find(option.index); kept != defaults.end()) {
+    return kept->second;
+  }
+  const auto& config = irs::Runtime::Get().Config();
+  if (option.scope == SettingScopeTarget::GLOBAL_ONLY) {
+    return config.StartValue(option);
+  }
+  if (option.IsGeneric()) {
+    return config.user_settings.Get(option.index).value;
+  }
+  return option.get_global ? option.get_global(config) : option.initial.value;
+}
+
+bool Settings::IsOfSession(const ClientContext& context,
+                           const ConfigurationOption& option,
+                           const Value& shown) {
+  const auto& stored = StoredAs(option);
+  if (!LivesInSession(stored) &&
+      !context.config.user_settings.IsSet(stored.index)) {
+    return false;
+  }
+  const auto own = LivesInSession(stored) ? shown : OwnValue(context, stored);
+  return stored.IsGeneric() ||
+         !Value::NotDistinctFrom(own, ResetValue(context, stored));
+}
+
+SetScope Settings::ScopeOf(const ConfigurationOption& option,
+                           std::string_view name, SetScope scope) {
+  const bool global = option.scope == SettingScopeTarget::GLOBAL_ONLY ||
+                      option.scope == SettingScopeTarget::GLOBAL_DEFAULT;
+  if (scope == SetScope::AUTOMATIC) {
+    return global ? SetScope::GLOBAL : SetScope::SESSION;
+  }
+  const auto only = scope == SetScope::GLOBAL ? SettingScopeTarget::LOCAL_ONLY
+                                              : SettingScopeTarget::GLOBAL_ONLY;
+  if (option.scope == only) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("parameter \"", name, "\" cannot be set ",
+              scope == SetScope::GLOBAL ? "globally" : "locally"));
+  }
+  return scope;
+}
+
+void Settings::CheckLock(const ClientContext& context, std::string_view name) {
+  const auto& config = irs::Runtime::Get().Config();
+  if (!Get<LockConfigurationSetting>(config) || context.Session().Starting()) {
+    return;
+  }
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (option && (option->name == SearchPathSetting::Name ||
+                 option->name == SchemaSetting::Name ||
+                 config.options.allowed_configs.contains(option->index))) {
+    return;
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                  ERR_MSG("Cannot change configuration option \"", name,
+                          "\" - the configuration has been locked"));
+}
+
+void Settings::Change(ClientContext& context, std::string_view name,
+                      SetScope scope, const Value& value,
+                      const sdb::catalog::RoleAccess* check_as) {
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (!option) {
+    StoreCustom(context, name, scope, value);
+    return;
+  }
+  scope = ScopeOf(*option, name, scope);
+  if (check_as) {
+    CheckChange(*check_as, name, option->access, scope);
+  }
+  RefuseInBlock(context, name, scope, "set");
+  if (value.IsNull() && option->refuses_null) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(name, " setting cannot be NULL"));
+  }
+  auto input = value.CastAs(context, option->type);
+  if (option->to_stored) {
+    input = option->to_stored(input);
+  }
+  const auto& stored = StoredAs(*option);
+  CheckLock(context, stored.name);
+  if (scope == SetScope::GLOBAL) {
+    irs::Runtime::Get().Config().SetOption(stored, input, &context);
+  } else {
+    Store(context, stored, scope, std::move(input), /*is_reset=*/false);
+  }
+}
+
+void Settings::SetAgain(ClientContext& context, std::string_view name,
+                        const Value& value) {
+  const auto& option = *RuntimeConfig::GetOptionByName(name);
+  CheckLock(context, option.name);
+  Store(context, option, SetScope::SESSION, value, /*is_reset=*/true);
+}
+
+void Settings::Reset(ClientContext& context, std::string_view name,
+                     SetScope scope, const sdb::catalog::RoleAccess* check_as) {
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (!option) {
+    const auto& session = context.config;
+    const auto own = session.custom_settings.find(name);
+    const auto kept = session.custom_defaults.find(name);
+    const bool has_default = kept != session.custom_defaults.end();
+    if (scope == SetScope::GLOBAL || !has_default ||
+        own == session.custom_settings.end() ||
+        !Value::NotDistinctFrom(own->second, kept->second)) {
+      StoreCustom(context, name, scope, has_default ? kept->second : Value{});
+    } else if (context.Session().InTransactionBlock()) {
+      context.OnSettingChange(name, scope, own->second);
+    }
+    return;
+  }
+  scope = ScopeOf(*option, name, scope);
+  if (check_as) {
+    CheckChange(*check_as, name, option->access, scope);
+  }
+  RefuseInBlock(context, name, scope, "reset");
+  ResetOption(context, StoredAs(*option), scope);
+}
+
+void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
+  if (scope == SetScope::GLOBAL) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("RESET GLOBAL ALL is not supported"));
+  }
+  if (scope == SetScope::AUTOMATIC) {
+    scope = SetScope::SESSION;
+  }
+  for (const auto& option : RuntimeConfig::GetOptions()) {
+    const bool skipped =
+      option.no_reset_all && !(discard && option.access.session_identity);
+    if (!skipped && !option.to_stored &&
+        option.scope != SettingScopeTarget::GLOBAL_ONLY) {
+      ResetOption(context, option, scope);
+    }
+  }
+  std::vector<std::string> names;
+  names.reserve(context.config.custom_settings.size());
+  for (const auto& [name, value] : context.config.custom_settings) {
+    names.push_back(name);
+  }
+  for (const auto& name : names) {
+    Reset(context, name, scope);
+  }
+}
+
+void Settings::KeepAsDefault(ClientContext& context, std::string_view name) {
+  auto& session = context.config;
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
+    const auto& stored = StoredAs(*option);
+    session.session_defaults.insert_or_assign(stored.index,
+                                              OwnValue(context, stored));
+  } else if (const auto custom = session.custom_settings.find(name);
+             custom != session.custom_settings.end()) {
+    session.custom_defaults.insert_or_assign(name, custom->second);
+  }
+}
+
+void Settings::Restore(ClientContext& context, std::string_view name,
+                       const Value& previous) {
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (!option) {
+    context.config.custom_settings.insert_or_assign(
+      name, previous.IsNull() ? Value{""} : previous);
+  } else if (previous.type().id() == LogicalTypeId::SQLNULL) {
+    Forget(context, *option, SetScope::SESSION);
+  } else {
+    Keep(context, *option, SetScope::SESSION, previous);
+  }
+}
+
+Value Settings::FormatDisplayValue(ClientContext& context, const Value& value) {
+  if (!value.IsNull() && value.type().id() == LogicalTypeId::BOOLEAN) {
+    return Value{BooleanValue::Get(value) ? "on" : "off"};
+  }
+  return value.CastAs(context, LogicalType::VARCHAR);
+}
+
+std::optional<std::string> Settings::ShownText(ClientContext& context,
+                                               std::string_view name,
+                                               const Value& value) {
+  if (!value.IsNull()) {
+    return FormatDisplayValue(context, value).ToString();
+  }
+  return IsValidCustomName(name) ? std::nullopt : std::optional{std::string{}};
+}
+
+std::optional<std::string> Settings::FindText(
+  ClientContext& context, const sdb::catalog::RunScope* scope,
+  std::string_view name) {
+  Value value;
+  if (!context.TryGetCurrentSetting(scope, name, value) &&
+      !RuntimeConfig::GetOptionByName(name)) {
+    return std::nullopt;
+  }
+  return ShownText(context, name, value);
+}
+
+std::string Settings::CurrentText(ClientContext& context,
+                                  const sdb::catalog::RunScope* scope,
+                                  std::string_view name) {
+  auto text = FindText(context, scope, name);
+  if (!text) {
+    ThrowUnrecognized(context, name);
+  }
+  return *std::move(text);
+}
+
+Identifier Settings::PathName(const std::vector<Identifier>& path) {
+  return Identifier{absl::StrJoin(path, ".")};
 }
 
 bool Settings::IsValidCustomName(std::string_view name) {
-	bool separated = false;
-	bool part_start = true;
-	for (const auto c : name) {
-		if (c == '.') {
-			if (part_start) {
-				return false;
-			}
-			separated = true;
-			part_start = true;
-		} else if (absl::ascii_isalpha(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80) {
-			part_start = false;
-		} else if (part_start || (!absl::ascii_isdigit(c) && c != '$')) {
-			return false;
-		}
-	}
-	return separated && !part_start;
+  bool separated = false;
+  bool part_start = true;
+  for (const auto c : name) {
+    if (c == '.') {
+      if (part_start) {
+        return false;
+      }
+      separated = true;
+      part_start = true;
+    } else if (absl::ascii_isalpha(c) || c == '_' ||
+               static_cast<unsigned char>(c) >= 0x80) {
+      part_start = false;
+    } else if (part_start || (!absl::ascii_isdigit(c) && c != '$')) {
+      return false;
+    }
+  }
+  return separated && !part_start;
 }
 
-void Settings::CheckCustomName(const Identifier &name) {
-	const auto &text = name.GetIdentifierName();
-	if (text.find('.') != std::string::npos && !IsValidCustomName(text)) {
-		throw Exception(
-		    {{"error_subtype", "INVALID_NAME"},
-		     {"detail", "Custom parameter names must be two or more simple identifiers separated by dots."}},
-		    ExceptionType::INVALID_INPUT, absl::StrCat("invalid configuration parameter name \"", text, "\""));
-	}
+bool Settings::IsCustomName(std::string_view name) {
+  if (!name.contains('.')) {
+    return false;
+  }
+  if (!IsValidCustomName(name)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_NAME),
+      ERR_MSG("invalid configuration parameter name \"", name, "\""),
+      ERR_DETAIL("Custom parameter names must be two or more simple "
+                 "identifiers separated by dots."));
+  }
+  return true;
 }
 
-bool Settings::IsCustomName(const Identifier &name) {
-	CheckCustomName(name);
-	return name.GetIdentifierName().find('.') != std::string::npos;
+std::optional<SettingAccess> Settings::GetAccess(std::string_view name) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
+    return option->access;
+  }
+  if (IsValidCustomName(name)) {
+    return SettingAccess{};
+  }
+  return std::nullopt;
 }
 
-std::optional<SettingAccess> Settings::GetAccess(ClientContext &context, const Identifier &name) {
-	auto &config = DBConfig::GetConfig(context);
-	std::optional<SettingAccess> access;
-	if (auto option = DBConfig::GetOptionByName(name)) {
-		access = option->access;
-	} else if (IsValidCustomName(name.GetIdentifierName())) {
-		access = SettingAccess();
-	}
-	if (access && config.credential_settings.count(name)) {
-		access->secret = true;
-	}
-	return access;
+void Settings::ThrowUnrecognized(ClientContext& context,
+                                 std::string_view name) {
+  std::vector<std::string> visible;
+  if (!IsValidCustomName(name)) {
+    for (const auto& option : RuntimeConfig::GetOptionNames()) {
+      if (IsVisible(context.Role(), option)) {
+        visible.emplace_back(option);
+      }
+    }
+  }
+  const auto candidates =
+    StringUtil::CandidatesErrorMessage(visible, name, "Did you mean");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("unrecognized configuration parameter \"", name, "\"",
+                          candidates.empty() ? "" : "\n", candidates));
 }
 
-void Settings::CheckValue(ClientContext &context, const Identifier &name, const Value &value) {
-	if (auto option = DBConfig::GetOptionByName(name)) {
-		value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
-		return;
-	}
-	if (IsCustomName(name)) {
-		return;
-	}
-	throw Catalog::UnrecognizedConfigurationError(context, name);
+bool Settings::MayChange(const sdb::catalog::RoleAccess& role,
+                         const SettingAccess& access, SetScope scope) {
+  return access.context != SettingContext::INTERNAL &&
+         (role.superuser || (scope != SetScope::GLOBAL &&
+                             access.context != SettingContext::SUPERUSER));
 }
 
-bool Settings::MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope) {
-	if (access.context == SettingContext::INTERNAL) {
-		return false;
-	}
-	return role.is_superuser || (scope != SetScope::GLOBAL && access.context != SettingContext::SUPERUSER);
-}
-
-void Settings::CheckChange(const RoleAccess &role, const Identifier &name, const SettingAccess &access,
+void Settings::CheckChange(const sdb::catalog::RoleAccess& role,
+                           std::string_view name, const SettingAccess& access,
                            SetScope scope) {
-	if (MayChange(role, access, scope)) {
-		return;
-	}
-	if (access.context == SettingContext::INTERNAL) {
-		throw Exception(irs::containers::NodeHashMap<std::string, std::string> {{"error_subtype", "CANT_CHANGE_RUNTIME_PARAM"}},
-		                ExceptionType::SETTINGS,
-		                absl::StrCat("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
-	}
-	throw PermissionException::WithDetail(
-	    scope == SetScope::GLOBAL
-	        ? "Only roles with the SUPERUSER attribute may change the server-wide value of a parameter."
-	        : "Only roles with the SUPERUSER attribute may change this parameter.",
-	    "permission denied to set parameter \"%s\"", name.GetIdentifierName());
+  if (MayChange(role, access, scope)) {
+    return;
+  }
+  if (access.context == SettingContext::INTERNAL) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG("parameter \"", name, "\" cannot be changed"));
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+    ERR_MSG("permission denied to set parameter \"", name, "\""),
+    ERR_DETAIL(scope == SetScope::GLOBAL
+                 ? "Only roles with the SUPERUSER attribute may change the "
+                   "server-wide value of a parameter."
+                 : "Only roles with the SUPERUSER attribute may change this "
+                   "parameter."));
 }
 
-bool Settings::CanRead(const RoleAccess &role, const SettingAccess &access) {
-	if (access.secret) {
-		return role.is_superuser;
-	}
-	return !access.superuser_read ||
-	       Check<AclMode::Usage>(role, PrivilegeTarget::Role(RoleCapability::ReadAllSettings));
+bool Settings::CanRead(const sdb::catalog::RoleAccess& role,
+                       const SettingAccess& access) {
+  if (access.secret) {
+    return role.superuser;
+  }
+  return !access.superuser_read ||
+         sdb::catalog::Check(role, RoleCapability::ReadAllSettings);
 }
 
-void Settings::CheckRead(ClientContext &context, const Identifier &name, const RoleAccess &role) {
-	auto access = GetAccess(context, name);
-	if (access && !CanRead(role, *access)) {
-		throw PermissionException::WithDetail(
-		    access->secret
-		        ? "Only roles with the SUPERUSER attribute may examine this parameter."
-		        : "Only roles with privileges of the \"pg_read_all_settings\" role may examine this parameter.",
-		    "permission denied to examine \"%s\"", name.GetIdentifierName());
-	}
+void Settings::CheckRead(const sdb::catalog::RoleAccess& role,
+                         std::string_view name) {
+  const auto access = GetAccess(name);
+  if (!access || CanRead(role, *access)) {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+    ERR_MSG("permission denied to examine \"", name, "\""),
+    ERR_DETAIL(access->secret
+                 ? "Only roles with the SUPERUSER attribute may examine this "
+                   "parameter."
+                 : "Only roles with privileges of the "
+                   "\"pg_read_all_settings\" role may examine this "
+                   "parameter."));
 }
 
-bool Settings::IsVisible(ClientContext &context, const RoleAccess &role, const Identifier &name) {
-	if (DBConfig::GetConfig(context).hidden_settings.count(name)) {
-		return false;
-	}
-	auto access = GetAccess(context, name);
-	return !access || (!access->no_show_all && CanRead(role, *access));
+bool Settings::IsVisible(const sdb::catalog::RoleAccess& role,
+                         std::string_view name) {
+  const auto access = GetAccess(name);
+  return !access || (!access->no_show_all && CanRead(role, *access));
 }
 
-} // namespace duckdb
+}  // namespace duckdb

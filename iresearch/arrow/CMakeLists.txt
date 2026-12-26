@@ -1,4 +1,3 @@
-
 set(ARROW_EXTENSION_FILES
     arrow_extension.cpp
     file_scanner/arrow_file_scan.cpp
@@ -15,6 +14,7 @@ set(ARROW_EXTENSION_FILES
     writer/arrow_stream_writer.cpp
     writer/column_data_collection_serializer.cpp
     writer/to_arrow_ipc.cpp
-    writer/write_arrow_stream.cpp)
+    writer/write_arrow_stream.cpp
+)
 
 build_extension_library(arrow ${ARROW_EXTENSION_FILES})

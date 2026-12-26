@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/pins.h"
+#include "catalog/pins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -27,8 +27,8 @@
 #include <iresearch/store/storage.hpp>
 #include <utility>
 
-#include "catalog/database_directory.h"
-#include "catalog/log.h"
+#include "catalog/directory.hpp"
+#include "catalog/log.hpp"
 
 namespace sdb::catalog {
 
@@ -105,7 +105,7 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
   return freed;
 }
 
-bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
+bool Pins::ParkIfHeld(std::string_view root, uint64_t segment,
                       std::span<const std::string> files) {
   absl::MutexLock lock{&_mutex};
   if (!_held.contains(segment)) {
@@ -113,7 +113,7 @@ bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
   }
   auto& parked = _parked[segment];
   parked.root = root;
-  parked.files.insert(parked.files.end(), files.begin(), files.end());
+  parked.files.append_range(files);
   return true;
 }
 
@@ -148,7 +148,7 @@ std::vector<std::string> Pins::Names() const {
 void RemoveParked(std::vector<ParkedFiles> parked) {
   for (auto& [root, files] : parked) {
     BeginStorageWork();
-    RemoveStorage(root, [root, files = std::move(files)] {
+    RemoveStorage([root = std::move(root), files = std::move(files)] {
       return irs::RemoveIndexFiles(StorageFileSystem(), root, files);
     });
   }

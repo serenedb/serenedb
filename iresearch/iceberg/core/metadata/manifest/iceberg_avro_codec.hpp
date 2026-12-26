@@ -1,16 +1,32 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
 #include <string>
 
-namespace duckdb {
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/parser/parsed_data/copy_info.hpp"
 
+namespace duckdb {
 namespace iceberg_avro_codec {
 
-//! Map the `write.manifest.compression-codec` property to the Avro codec name to emit:
-//! ""/"gzip"/"deflate" -> "deflate" (Java default), "none"/"null"/"uncompressed" -> "null".
-//! Throws on any other value. The codec is validated again by the avro extension at write time.
-std::string ResolveAvroCodec(const std::string &property_value);
+//! How a manifest or a manifest list is written. The property
+//! `write.manifest.compression-codec` picks the Avro codec: ""/"gzip"/"deflate"
+//! -> "deflate" (Java default), "none"/"null"/"uncompressed" -> no compression.
+//! Throws on any other value.
+CopyInfo AvroFile(const IcebergTableMetadata& table_metadata,
+                  const std::string& path, const char* root_name,
+                  child_list_t<Value> field_ids);
 
-} // namespace iceberg_avro_codec
-
-} // namespace duckdb
+}  // namespace iceberg_avro_codec
+}  // namespace duckdb

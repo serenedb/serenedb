@@ -50,10 +50,10 @@ CREATE MACRO s.sm(a) AS a + 1;
 statement error
 DROP MACRO TABLE s.sm;
 ----
-db error: ERROR: could not find a function named "sm"
+db error: ERROR: could not find a macro named "s.sm"
 
 
 statement error
 DROP MACRO TABLE s.tm1, s.tm2;
 ----
-db error: ERROR: could not find a function named "tm1"
+db error: ERROR: could not find a macro named "s.tm1"

@@ -256,6 +256,14 @@ struct HugeintSumOperation
 	}
 };
 
+struct IntervalSumOperation
+    : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, IntervalAdd>, ClusteredAddOp<IntervalAdd>> {
+	template <class STATE, class OP>
+	static void RepeatedCombine(const STATE &source, STATE &target, AggregateInputData &input, idx_t count) {
+		RepeatedSumState::Combine(source, target, input, count);
+	}
+};
+
 std::unique_ptr<FunctionData> SumNoOverflowBind(BindAggregateFunctionInput &input) {
 	throw BinderException("sum_no_overflow is for internal use only!");
 }
@@ -522,6 +530,12 @@ AggregateFunctionSet SumFun::GetFunctions() {
 	    LogicalType::BIGNUM, LogicalType::BIGNUM);
 	sum_bignum.GetSignature().GetParameter(0).SetName("arg");
 	sum.AddFunction(sum_bignum);
+	auto sum_interval =
+	    AggregateFunction::UnaryAggregate<SumState<interval_t>, interval_t, interval_t, IntervalSumOperation>(
+	        LogicalType::INTERVAL, LogicalType::INTERVAL);
+	sum_interval.GetSignature().GetParameter(0).SetName("arg");
+	sum_interval.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	sum.AddFunction(sum_interval);
 	return sum;
 }
 

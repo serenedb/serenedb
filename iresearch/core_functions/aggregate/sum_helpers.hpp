@@ -77,6 +77,8 @@ template <class T>
 static inline void CombineSumStateValue(T &target, const T &source) {
 	if constexpr (std::is_same<T, hugeint_t>::value) {
 		target = Hugeint::Add(target, source);
+	} else if constexpr (std::is_same<T, interval_t>::value) {
+		target = AddOperator::Operation<interval_t, interval_t, interval_t>(target, source);
 	} else {
 		target += source;
 	}

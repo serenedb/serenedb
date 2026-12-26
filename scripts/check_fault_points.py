@@ -100,7 +100,6 @@ KNOWN_UNTESTED_SOURCE_FAULTS = {
     # Armed only by DuckDB's C++ tests, which wait for their port: #2984 and #2988.
     "async_write_failure_completed",
     "commit_appended",
-    "recursive_cte_wait",
 }
 
 

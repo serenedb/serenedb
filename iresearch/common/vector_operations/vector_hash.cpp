@@ -132,170 +132,193 @@ void StructLoopHash(const Vector &input, Vector &hashes, const SelectionVector *
 }
 
 template <bool HAS_RSEL, bool FIRST_HASH>
-void ListLoopHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
-	// FIXME: if we want to be more efficient we shouldn't flatten, but the logic here currently requires it
-	hashes.Flatten();
+hash_t *GetRowHashes(Vector &hashes, const SelectionVector *rsel, idx_t count) {
+	const bool combines_constant = !FIRST_HASH && hashes.GetVectorType() == VectorType::CONSTANT_VECTOR;
+	const hash_t constant_hash = combines_constant ? *ConstantVector::GetData<hash_t>(hashes) : 0;
+	hashes.SetVectorType(VectorType::FLAT_VECTOR);
 	FlatVector::SetSize(hashes, count_t(count));
 	auto hdata = FlatVector::GetDataMutable<hash_t>(hashes);
-
-	UnifiedVectorFormat idata;
-	input.ToUnifiedFormat(idata);
-	const auto ldata = UnifiedVectorFormat::GetData<list_entry_t>(idata);
-
-	// Hash the children into a temporary
-	const auto &child = ListVector::GetChild(input);
-	const auto child_count = ListVector::GetListSize(input);
-
-	Vector child_hashes(LogicalType::HASH, child_count);
-	if (child_count > 0) {
-		VectorOperations::Hash(child, child_hashes, child_count);
-		child_hashes.Flatten();
-	}
-	auto chdata = FlatVector::GetDataMutable<hash_t>(child_hashes);
-
-	// Reduce the number of entries to check to the non-empty ones
-	SelectionVector unprocessed(count);
-	SelectionVector cursor(HAS_RSEL ? STANDARD_VECTOR_SIZE : count);
-	idx_t remaining = 0;
-	for (idx_t i = 0; i < count; ++i) {
-		const idx_t ridx = HAS_RSEL ? rsel->get_index(i) : i;
-		const auto lidx = idata.sel->get_index(ridx);
-		const auto &entry = ldata[lidx];
-		if (idata.validity.RowIsValid(lidx) && entry.length > 0) {
-			unprocessed.set_index(remaining++, ridx);
-			cursor.set_index(ridx, entry.offset);
-		} else if (FIRST_HASH) {
-			hdata[ridx] = HashOp::NULL_HASH;
+	if (combines_constant) {
+		for (idx_t i = 0; i < count; i++) {
+			hdata[HAS_RSEL ? rsel->get_index(i) : i] = constant_hash;
 		}
-		// Empty or NULL non-first elements have no effect.
 	}
+	return hdata;
+}
 
-	count = remaining;
-	if (count == 0) {
+template <class OP, bool HAS_RSEL, bool FIRST_HASH>
+void NestedLoopHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
+	if (input.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+	    (FIRST_HASH || hashes.GetVectorType() == VectorType::CONSTANT_VECTOR)) {
+		hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
+		FlatVector::SetSize(hashes, count_t(count));
+		OP::template Operation<false, FIRST_HASH>(input, ConstantVector::GetData<hash_t>(hashes), nullptr, 1);
 		return;
 	}
+	OP::template Operation<HAS_RSEL, FIRST_HASH>(input, GetRowHashes<HAS_RSEL, FIRST_HASH>(hashes, rsel, count), rsel,
+	                                             count);
+}
 
-	// Merge the first position hash into the main hash
-	idx_t position = 1;
-	if (FIRST_HASH) {
-		remaining = 0;
+struct ListHashOp {
+	template <bool HAS_RSEL, bool FIRST_HASH>
+	static void Operation(const Vector &input, hash_t *hdata, const SelectionVector *rsel, idx_t count) {
+		UnifiedVectorFormat idata;
+		input.ToUnifiedFormat(idata);
+		const auto ldata = UnifiedVectorFormat::GetData<list_entry_t>(idata);
+
+		// Hash the children into a temporary
+		const auto &child = ListVector::GetChild(input);
+		const auto child_count = ListVector::GetListSize(input);
+
+		Vector child_hashes(LogicalType::HASH, child_count);
+		if (child_count > 0) {
+			VectorOperations::Hash(child, child_hashes, child_count);
+			child_hashes.Flatten();
+		}
+		auto chdata = FlatVector::GetDataMutable<hash_t>(child_hashes);
+
+		// Reduce the number of entries to check to the non-empty ones
+		SelectionVector unprocessed(count);
+		SelectionVector cursor(HAS_RSEL ? STANDARD_VECTOR_SIZE : count);
+		idx_t remaining = 0;
 		for (idx_t i = 0; i < count; ++i) {
-			const auto ridx = unprocessed.get_index(i);
-			const auto cidx = cursor.get_index(ridx);
-			hdata[ridx] = chdata[cidx];
-
+			const idx_t ridx = HAS_RSEL ? rsel->get_index(i) : i;
 			const auto lidx = idata.sel->get_index(ridx);
 			const auto &entry = ldata[lidx];
-			if (entry.length > position) {
-				// Entry still has values to hash
+			if (idata.validity.RowIsValid(lidx) && entry.length > 0) {
 				unprocessed.set_index(remaining++, ridx);
-				cursor.set_index(ridx, cidx + 1);
+				cursor.set_index(ridx, entry.offset);
+			} else if (FIRST_HASH) {
+				hdata[ridx] = HashOp::NULL_HASH;
 			}
+			// Empty or NULL non-first elements have no effect.
 		}
+
 		count = remaining;
 		if (count == 0) {
 			return;
 		}
-		++position;
-	}
 
-	// Combine the hashes for the remaining positions until there are none left
-	for (;; ++position) {
-		remaining = 0;
-		for (idx_t i = 0; i < count; ++i) {
-			const auto ridx = unprocessed.get_index(i);
-			const auto cidx = cursor.get_index(ridx);
-			hdata[ridx] = CombineHashScalar(hdata[ridx], chdata[cidx]);
+		// Merge the first position hash into the main hash
+		idx_t position = 1;
+		if (FIRST_HASH) {
+			remaining = 0;
+			for (idx_t i = 0; i < count; ++i) {
+				const auto ridx = unprocessed.get_index(i);
+				const auto cidx = cursor.get_index(ridx);
+				hdata[ridx] = chdata[cidx];
 
-			const auto lidx = idata.sel->get_index(ridx);
-			const auto &entry = ldata[lidx];
-			if (entry.length > position) {
-				// Entry still has values to hash
-				unprocessed.set_index(remaining++, ridx);
-				cursor.set_index(ridx, cidx + 1);
+				const auto lidx = idata.sel->get_index(ridx);
+				const auto &entry = ldata[lidx];
+				if (entry.length > position) {
+					// Entry still has values to hash
+					unprocessed.set_index(remaining++, ridx);
+					cursor.set_index(ridx, cidx + 1);
+				}
 			}
-		}
-
-		count = remaining;
-		if (count == 0) {
-			break;
-		}
-	}
-}
-
-template <bool HAS_RSEL, bool FIRST_HASH>
-void ArrayLoopHash(const Vector &input, Vector &hashes, const SelectionVector *rsel, idx_t count) {
-	hashes.Flatten();
-	FlatVector::SetSize(hashes, count_t(count));
-	auto hdata = FlatVector::GetDataMutable<hash_t>(hashes);
-
-	UnifiedVectorFormat idata;
-	input.ToUnifiedFormat(idata);
-
-	// Hash the children into a temporary
-	const auto &child = ArrayVector::GetChild(input);
-	auto array_size = ArrayType::GetSize(input.GetType());
-
-	auto is_flat = input.GetVectorType() == VectorType::FLAT_VECTOR;
-	auto is_constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
-
-	if (!HAS_RSEL && (is_flat || is_constant)) {
-		// Fast path for contiguous vectors with no selection vector
-		auto child_count = array_size * (is_constant ? 1 : count);
-
-		Vector child_hashes(LogicalType::HASH, child_count);
-		VectorOperations::Hash(child, child_hashes, child_count);
-		child_hashes.Flatten();
-		auto chdata = FlatVector::GetDataMutable<hash_t>(child_hashes);
-
-		for (idx_t i = 0; i < count; i++) {
-			auto lidx = idata.sel->get_index(i);
-			if (idata.validity.RowIsValid(lidx)) {
-				if (FIRST_HASH) {
-					hdata[i] = 0;
-				}
-				for (idx_t j = 0; j < array_size; j++) {
-					auto offset = lidx * array_size + j;
-					hdata[i] = CombineHashScalar(hdata[i], chdata[offset]);
-				}
-			} else if (FIRST_HASH) {
-				hdata[i] = HashOp::NULL_HASH;
+			count = remaining;
+			if (count == 0) {
+				return;
 			}
+			++position;
 		}
-	} else {
-		// Hash the arrays one-by-one
-		SelectionVector array_sel(array_size);
-		Vector array_hashes(LogicalType::HASH, array_size);
-		for (idx_t i = 0; i < count; i++) {
-			const auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
-			const auto lidx = idata.sel->get_index(ridx);
 
-			if (idata.validity.RowIsValid(lidx)) {
-				// Create a selection vector for the array
-				for (idx_t j = 0; j < array_size; j++) {
-					array_sel.set_index(j, lidx * array_size + j);
-				}
+		// Combine the hashes for the remaining positions until there are none left
+		for (;; ++position) {
+			remaining = 0;
+			for (idx_t i = 0; i < count; ++i) {
+				const auto ridx = unprocessed.get_index(i);
+				const auto cidx = cursor.get_index(ridx);
+				hdata[ridx] = CombineHashScalar(hdata[ridx], chdata[cidx]);
 
-				// Hash the array slice
-				Vector dict_vec(child, array_sel, array_size);
-				VectorOperations::Hash(dict_vec, array_hashes, array_size);
-				auto ahdata = FlatVector::GetDataMutable<hash_t>(array_hashes);
+				const auto lidx = idata.sel->get_index(ridx);
+				const auto &entry = ldata[lidx];
+				if (entry.length > position) {
+					// Entry still has values to hash
+					unprocessed.set_index(remaining++, ridx);
+					cursor.set_index(ridx, cidx + 1);
+				}
+			}
 
-				if (FIRST_HASH) {
-					hdata[ridx] = 0;
-				}
-				// Combine the hashes of the array
-				for (idx_t j = 0; j < array_size; j++) {
-					hdata[ridx] = CombineHashScalar(hdata[ridx], ahdata[j]);
-					// Clear the hash for the next iteration
-					ahdata[j] = 0;
-				}
-			} else if (FIRST_HASH) {
-				hdata[ridx] = HashOp::NULL_HASH;
+			count = remaining;
+			if (count == 0) {
+				break;
 			}
 		}
 	}
-}
+};
+
+struct ArrayHashOp {
+	template <bool HAS_RSEL, bool FIRST_HASH>
+	static void Operation(const Vector &input, hash_t *hdata, const SelectionVector *rsel, idx_t count) {
+		UnifiedVectorFormat idata;
+		input.ToUnifiedFormat(idata);
+
+		// Hash the children into a temporary
+		const auto &child = ArrayVector::GetChild(input);
+		auto array_size = ArrayType::GetSize(input.GetType());
+
+		auto is_flat = input.GetVectorType() == VectorType::FLAT_VECTOR;
+		auto is_constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
+
+		if (!HAS_RSEL && (is_flat || is_constant)) {
+			// Fast path for contiguous vectors with no selection vector
+			auto child_count = array_size * (is_constant ? 1 : count);
+
+			Vector child_hashes(LogicalType::HASH, child_count);
+			VectorOperations::Hash(child, child_hashes, child_count);
+			child_hashes.Flatten();
+			auto chdata = FlatVector::GetDataMutable<hash_t>(child_hashes);
+
+			for (idx_t i = 0; i < count; i++) {
+				auto lidx = idata.sel->get_index(i);
+				if (idata.validity.RowIsValid(lidx)) {
+					if (FIRST_HASH) {
+						hdata[i] = 0;
+					}
+					for (idx_t j = 0; j < array_size; j++) {
+						auto offset = lidx * array_size + j;
+						hdata[i] = CombineHashScalar(hdata[i], chdata[offset]);
+					}
+				} else if (FIRST_HASH) {
+					hdata[i] = HashOp::NULL_HASH;
+				}
+			}
+		} else {
+			// Hash the arrays one-by-one
+			SelectionVector array_sel(array_size);
+			Vector array_hashes(LogicalType::HASH, array_size);
+			for (idx_t i = 0; i < count; i++) {
+				const auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
+				const auto lidx = idata.sel->get_index(ridx);
+
+				if (idata.validity.RowIsValid(lidx)) {
+					// Create a selection vector for the array
+					for (idx_t j = 0; j < array_size; j++) {
+						array_sel.set_index(j, lidx * array_size + j);
+					}
+
+					// Hash the array slice
+					Vector dict_vec(child, array_sel, array_size);
+					VectorOperations::Hash(dict_vec, array_hashes, array_size);
+					auto ahdata = FlatVector::GetDataMutable<hash_t>(array_hashes);
+
+					if (FIRST_HASH) {
+						hdata[ridx] = 0;
+					}
+					// Combine the hashes of the array
+					for (idx_t j = 0; j < array_size; j++) {
+						hdata[ridx] = CombineHashScalar(hdata[ridx], ahdata[j]);
+						// Clear the hash for the next iteration
+						ahdata[j] = 0;
+					}
+				} else if (FIRST_HASH) {
+					hdata[ridx] = HashOp::NULL_HASH;
+				}
+			}
+		}
+	}
+};
 
 template <bool HAS_RSEL>
 void HashTypeSwitch(const Vector &input, Vector &result, const SelectionVector *rsel, idx_t count) {
@@ -348,10 +371,10 @@ void HashTypeSwitch(const Vector &input, Vector &result, const SelectionVector *
 		StructLoopHash<HAS_RSEL, true>(input, result, rsel, count);
 		break;
 	case PhysicalType::LIST:
-		ListLoopHash<HAS_RSEL, true>(input, result, rsel, count);
+		NestedLoopHash<ListHashOp, HAS_RSEL, true>(input, result, rsel, count);
 		break;
 	case PhysicalType::ARRAY:
-		ArrayLoopHash<HAS_RSEL, true>(input, result, rsel, count);
+		NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel, count);
 		break;
 	default:
 		throw InvalidTypeException(input.GetType(), "Invalid type for hash");
@@ -489,10 +512,10 @@ void CombineHashTypeSwitch(Vector &hashes, const Vector &input, const SelectionV
 		StructLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
 		break;
 	case PhysicalType::LIST:
-		ListLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
+		NestedLoopHash<ListHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
 		break;
 	case PhysicalType::ARRAY:
-		ArrayLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
+		NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
 		break;
 	default:
 		throw InvalidTypeException(input.GetType(), "Invalid type for hash");

@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include "iresearch/common/vector/dictionary_vector.hpp"
+#include "iresearch/execution/join_chain_rule.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/ht_entry.hpp"
@@ -488,6 +489,9 @@ public:
 
 	//! Number of hash entries, direct-directory slots or bitmap words to initialize.
 	idx_t capacity = DConstants::INVALID_INDEX;
+	optional_ptr<const JoinChainRule> GetChainRule() const {
+		return chain_rule && !chain_values_have_null ? &*chain_rule : nullptr;
+	}
 	//! The total tuple size
 	idx_t tuple_size;
 	//! Next pointer offset in tuple, also used for the position of the hash, which then gets overwritten by the pointer
@@ -502,6 +506,8 @@ public:
 	bool has_null;
 	//! Whether or not to perform deduplication based on join_keys when building ht
 	bool insert_duplicate_keys = true;
+	std::optional<JoinChainRule> chain_rule;
+	bool chain_values_have_null = false;
 	//! Bitmask for getting relevant bits from the hashes to determine the position
 	uint64_t bitmask = DConstants::INVALID_INDEX;
 	//! Residual predicate to evaluate during probing
@@ -520,8 +526,7 @@ public:
 
 	struct {
 		absl::Mutex mj_lock;
-		//! The types of the duplicate eliminated columns, only used in correlated MARK JOIN for flattening
-		//! ANY()/ALL() expressions
+		//! The types of the correlated key columns, only used in the MARK JOIN of a correlated ANY()/ALL()
 		std::vector<LogicalType> correlated_types;
 		//! The aggregate expression nodes used by the HT
 		std::vector<std::unique_ptr<Expression>> correlated_aggregates;

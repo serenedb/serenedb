@@ -12,7 +12,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(std::unique_ptr<
 	// push filter through logical projection
 	// all the BoundColumnRefExpressions in the filter should refer to the LogicalProjection
 	// we can rewrite them by replacing those references with the expression of the LogicalProjection node
-	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown child_pushdown(optimizer, options);
 	// There are some expressions can not be pushed down. We should keep them
 	// and add an extra filter operator.
 	std::vector<std::unique_ptr<Expression>> remain_expressions;

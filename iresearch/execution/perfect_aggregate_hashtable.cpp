@@ -5,6 +5,9 @@
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/execution/run_starts.hpp"
+
+#include <bit>
 
 namespace duckdb {
 
@@ -85,8 +88,8 @@ static void ComputeGroupLocationTemplated(UnifiedVectorFormat &group_data, Value
 	}
 }
 
-static void ComputeGroupLocation(const Vector &group, Value &min, uintptr_t *address_data, idx_t current_shift) {
-	const idx_t count = group.size();
+static void ComputeGroupLocation(const Vector &group, Value &min, uintptr_t *address_data, idx_t current_shift,
+                                 idx_t count) {
 	UnifiedVectorFormat vdata;
 	group.ToUnifiedFormat(vdata);
 
@@ -120,8 +123,38 @@ static void ComputeGroupLocation(const Vector &group, Value &min, uintptr_t *add
 	}
 }
 
+void PerfectAggregateHashTable::VerifyGroup(idx_t group) const {
+	if (group >= total_groups) {
+		throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
+		                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
+		                            "disable_optimizer to disable optimizations that rely on correct statistics",
+		                            group, total_groups);
+	}
+}
+
+void PerfectAggregateHashTable::MarkGroups(const uintptr_t *groups, idx_t count) {
+	if (count == 0) {
+		return;
+	}
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	validity_t starts[STANDARD_VECTOR_SIZE / BITS] = {1};
+	MarkRunStarts(groups, count, starts);
+	idx_t new_count = 0;
+	for (idx_t begin = 0; begin < count; begin += BITS) {
+		for (auto rows = starts[begin / BITS]; rows != 0; rows &= rows - 1) {
+			const auto group = groups[begin + std::countr_zero(rows)];
+			VerifyGroup(group);
+			SetGroup(group, new_count);
+		}
+	}
+}
+
 void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) {
-	const auto count = groups.size();
+	const bool has_aggregates = !layout_ptr->GetAggregates().empty();
+	auto count = groups.size();
+	if (!has_aggregates && groups.AllConstant()) {
+		count = std::min<idx_t>(count, 1);
+	}
 	// first we need to find the location in the HT of each of the groups
 	FlatVector::SetSize(addresses, count);
 	auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
@@ -133,9 +166,13 @@ void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) 
 	idx_t current_shift = total_required_bits;
 	for (idx_t i = 0; i < groups.ColumnCount(); i++) {
 		current_shift -= required_bits[i];
-		ComputeGroupLocation(groups.data[i], group_minima[i], address_data, current_shift);
+		ComputeGroupLocation(groups.data[i], group_minima[i], address_data, current_shift, count);
 	}
 
+	if (!has_aggregates) {
+		MarkGroups(address_data, count);
+		return;
+	}
 	if (AddChunkClustered(address_data, payload)) {
 		return;
 	}
@@ -144,12 +181,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) 
 	idx_t new_count = 0;
 	for (idx_t i = 0; i < count; i++) {
 		const auto group = address_data[i];
-		if (group >= total_groups) {
-			throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
-			                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
-			                            "disable_optimizer to disable optimizations that rely on correct statistics",
-			                            group, total_groups);
-		}
+		VerifyGroup(group);
 		address_data[i] = uintptr_t(SetGroup(group, new_count));
 	}
 	InitializeNewStates(new_count);
@@ -309,14 +341,79 @@ static void ReconstructGroupVector(uint32_t group_values[], Value &min, idx_t re
 	}
 }
 
-void PerfectAggregateHashTable::Scan(idx_t &scan_position, DataChunk &result) {
-	auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);
+void PerfectAggregateHashTable::TrackBound(idx_t column, const GroupLimit &group_limit) {
+	bound_column = column;
+	bound_shift = total_required_bits;
+	for (idx_t i = 0; i <= column; i++) {
+		bound_shift -= required_bits[i];
+	}
+	bound_groups = group_limit.filter_groups;
+	bound_counts_nulls = group_limit.filter_counts_nulls;
+	bound_descends = group_limit.filter->comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO;
+	bound_value_count = idx_t(1) << required_bits[column];
+	if (grouping_columns > 1) {
+		bound_value_groups.resize(bound_value_count);
+	}
+}
+
+idx_t PerfectAggregateHashTable::FindFirstBound(idx_t counted_nulls) {
+	groups_within_bound = counted_nulls;
+	idx_t bound = bound_descends ? bound_value_count : 0;
+	idx_t groups = 0;
+	while (groups == 0 || groups_within_bound < bound_groups) {
+		bound = bound_descends ? bound - 1 : bound + 1;
+		groups = GroupsOfValue(bound);
+		groups_within_bound += groups;
+	}
+	return bound;
+}
+
+optional_idx PerfectAggregateHashTable::TakeNewBound() {
+	const auto counted_nulls = bound_counts_nulls ? GroupsOfValue(0) : 0;
+	if (bound_groups == 0 || groups_within_bound < bound_groups || groups_within_bound == counted_nulls) {
+		return optional_idx();
+	}
+	if (!tracked_bound.IsValid()) {
+		tracked_bound = FindFirstBound(counted_nulls);
+		return tracked_bound;
+	}
+	auto bound = tracked_bound.GetIndex();
+	while (true) {
+		const auto remaining = groups_within_bound - GroupsOfValue(bound);
+		if (remaining < bound_groups || remaining == counted_nulls) {
+			break;
+		}
+		groups_within_bound = remaining;
+		do {
+			bound = bound_descends ? bound + 1 : bound - 1;
+		} while (GroupsOfValue(bound) == 0);
+	}
+	if (bound == tracked_bound.GetIndex()) {
+		return optional_idx();
+	}
+	tracked_bound = bound;
+	return tracked_bound;
+}
+
+Value PerfectAggregateHashTable::BoundValue(idx_t bound, const LogicalType &type) {
+	Vector result(type);
+	uint32_t group_values[] = {NumericCast<uint32_t>(bound << bound_shift)};
+	ReconstructGroupVector(group_values, group_minima[bound_column], required_bits[bound_column], bound_shift, 1,
+	                       result);
+	return result.GetValue(0);
+}
+
+void PerfectAggregateHashTable::Scan(PerfectHTScanState &scan, DataChunk &result, optional_idx bound) {
+	auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(scan.addresses);
 	uint32_t group_values[STANDARD_VECTOR_SIZE];
 
-	// iterate over the HT until we either have exhausted the entire HT, or
+	auto &scan_position = scan.position;
 	idx_t entry_count = 0;
-	for (; scan_position < total_groups; scan_position++) {
+	for (; scan_position < scan.end; scan_position++) {
 		if (group_is_set[scan_position]) {
+			if (bound.IsValid() && !IsWithinBound(BoundColumnValue(scan_position), bound.GetIndex())) {
+				continue;
+			}
 			// this group is set: add it to the set of groups to extract
 			data_pointers[entry_count] = data + tuple_size * scan_position;
 			group_values[entry_count] = NumericCast<uint32_t>(scan_position);
@@ -338,8 +435,8 @@ void PerfectAggregateHashTable::Scan(idx_t &scan_position, DataChunk &result) {
 		ReconstructGroupVector(group_values, group_minima[i], required_bits[i], shift, entry_count, result.data[i]);
 	}
 	// then construct the payloads
-	RowOperationsState row_state(*aggregate_allocator);
-	RowOperations::FinalizeStates(row_state, *layout_ptr, addresses, result, grouping_columns);
+	RowOperationsState row_state(scan.aggregate_allocator);
+	RowOperations::FinalizeStates(row_state, *layout_ptr, scan.addresses, result, grouping_columns);
 }
 
 void PerfectAggregateHashTable::Destroy() {

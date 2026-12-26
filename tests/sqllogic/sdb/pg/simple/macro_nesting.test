@@ -592,7 +592,7 @@ query
 EXPLAIN (FORMAT compact) SELECT mn_from(i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-CTE (est=3) CTE Name: __duckdb_delim_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=3) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
   RANGE (est=3) Function: RANGE
   PROJECTION (est=3) Projections: #1
     HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
@@ -608,23 +608,23 @@ query
 EXPLAIN (FORMAT compact) SELECT mn_below(i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-CTE (est=3) CTE Name: __duckdb_delim_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=3) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
   RANGE (est=3) Function: RANGE
-  CTE (est=3) CTE Name: __duckdb_delim_dedup_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=3) CTE Name: __correlated_keys_14; Table Index: 14; Execution Mode: PIPELINE_DEPENDENT
     HASH_GROUP_BY (est=1) Groups: #0
       CTE_SCAN (est=3) CTE Index: 18
     PROJECTION (est=3) Projections: #1
       HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
         CTE_SCAN (est=3) CTE Index: 18
-        PROJECTION (est=1) Projections: ((max(v) + #1) + #1), i
-          PROJECTION (est=1) Projections: max(v), (i + 1), i
-            HASH_JOIN (est=1) Join Type: LEFT; Conditions: i IS NOT DISTINCT FROM #0
-              CTE_SCAN (est=1) CTE Index: 16
-              HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
-                PROJECTION (est=1) Projections: i, v
-                  NESTED_LOOP_JOIN (est=1) Join Type: INNER; Conditions: v < (i + 1)
+        PROJECTION (est=2) Projections: ((max(v) + #1) + #1), i
+          PROJECTION (est=2) Projections: max(v), (i + 1), i
+            HASH_JOIN (est=2) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM i
+              HASH_GROUP_BY (est=2) Groups: #0; Aggregates: max(#1)
+                PROJECTION (est=4) Projections: i, v
+                  NESTED_LOOP_JOIN (est=4) Join Type: INNER; Conditions: v < (i + 1)
                     RANGE (est=4) Function: RANGE
-                    CTE_SCAN (est=1) CTE Index: 16
+                    CTE_SCAN (est=1) CTE Index: 14
+              CTE_SCAN (est=1) CTE Index: 14
 
 statement ok
 CREATE MACRO mn_sub(x) AS x + (SELECT count(*) FROM range(3) r(v) WHERE v < x)

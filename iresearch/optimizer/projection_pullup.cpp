@@ -41,12 +41,11 @@ optional_ptr<LogicalOperator> ProjectionPullup::FindParent(LogicalOperator &targ
 
 void ProjectionPullup::OptimizeBelow(std::unique_ptr<LogicalOperator> &projection,
                                      optional_ptr<const std::vector<ColumnBinding>> child_bindings) {
-	path.push_back(projection);
-	ProjectionPullup next(optimizer, root, path);
+	ProjectionPullup next(optimizer, projection);
+	next.path.push_back(projection);
 	next.known_output_of = projection->children[0].get();
 	next.known_output = child_bindings;
 	next.Optimize(projection->children[0]);
-	path.pop_back();
 }
 
 static bool IsChildOf(const LogicalOperator &child, const LogicalOperator &parent) {
@@ -123,17 +122,23 @@ void ProjectionPullup::InsertProjectionBelowOp(std::unique_ptr<LogicalOperator> 
 	OptimizeBelow(child, nullptr);
 }
 
+void ProjectionPullup::ClearProjectionMapsAbove() {
+	for (idx_t path_idx = path.size() - 1; path_idx > 0; path_idx--) {
+		auto &above = *path[path_idx - 1].get();
+		if (above.type == LogicalOperatorType::LOGICAL_PROJECTION ||
+		    above.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+			return;
+		}
+		for (idx_t child_index = 0; child_index < above.children.size(); child_index++) {
+			if (auto projection_map = GetProjectionMap(above, child_index)) {
+				projection_map->clear();
+			}
+		}
+	}
+}
+
 void ProjectionPullup::PullUpColrefProjection(std::unique_ptr<LogicalOperator> &op, LogicalProjection &proj,
                                               std::vector<ColumnBinding> &proj_bindings) {
-	// LOGICAL_DISTINCT sets `everything_referenced = true` in RemoveUnusedColumns
-	// for its subtree. The projection above it acts as a binding barrier; removing
-	// it lets upstream references point past DISTINCT and breaks column pruning
-	// down to READ_PARQUET. Repro: TPC-DS Q54 regresses 4-5x without this guard.
-	if (proj.children[0]->type == LogicalOperatorType::LOGICAL_DISTINCT) {
-		ProjectionPullup next(optimizer, root, path);
-		next.Optimize(proj.children[0]);
-		return;
-	}
 	ColumnBindingReplacer replacer;
 	for (idx_t i = 0; i < proj.expressions.size(); i++) {
 		auto &colref = proj.expressions[i]->Cast<BoundColumnRefExpression>();
@@ -143,13 +148,7 @@ void ProjectionPullup::PullUpColrefProjection(std::unique_ptr<LogicalOperator> &
 	replacer.stop_operator = proj.children[0];
 	replacer.VisitOperator(*root);
 
-	for (auto &parent : parents) {
-		for (idx_t child_index = 0; child_index < parent.get().children.size(); child_index++) {
-			if (auto projection_map = GetProjectionMap(parent.get(), child_index)) {
-				projection_map->clear();
-			}
-		}
-	}
+	ClearProjectionMapsAbove();
 
 	// Re-run optimization after removing this projection.
 	// Binding rewrites can make parent projections redundant, and without
@@ -200,6 +199,8 @@ void ProjectionPullup::PullUpNonColrefProjection(std::unique_ptr<LogicalOperator
 		replacer.VisitOperator(parents[i].get());
 	}
 	replacer.replacement_bindings.clear();
+
+	ClearProjectionMapsAbove();
 
 	// actually pull up the projection
 	insert_at_node.ResolveOperatorTypes();
@@ -303,7 +304,6 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator> &op) {
 		}
 		return;
 	}
-	case LogicalOperatorType::LOGICAL_DISTINCT:
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
 	case LogicalOperatorType::LOGICAL_CTE_REF:

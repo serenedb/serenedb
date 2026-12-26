@@ -32,7 +32,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(std::uniqu
 	for (auto &child : op->children) {
 		auto child_bindings = child->GetColumnBindings();
 
-		FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+		FilterPushdown child_pushdown(optimizer, options);
 		for (auto &original_filter : filters) {
 			// first create a copy of the filter
 			auto filter = std::make_unique<Filter>();

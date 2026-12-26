@@ -1,4 +1,5 @@
 #include "iresearch/optimizer/partitioned_execution.hpp"
+#include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
@@ -441,7 +442,7 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 	std::vector<std::unique_ptr<LogicalOperator>> children;
 	for (const auto &range : ranges) {
 		LogicalOperatorDeepCopy deep_copy(optimizer.binder);
-		auto copy = deep_copy.DeepCopy(*op);
+		auto copy = deep_copy.TryDeepCopy(*op, PlanCopyRows::MAY_DIFFER);
 		if (!copy) {
 			return; // Cannot copy this operator
 		}
@@ -477,7 +478,7 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 		copy->children[0] = std::move(filter);
 
 		// Now push it down
-		FilterPushdown filter_pushdown(optimizer, false);
+		FilterPushdown filter_pushdown(optimizer, {.convert_mark_joins = false});
 		copy = filter_pushdown.Rewrite(std::move(copy));
 
 		// Add cardinality estimates for these GETs
@@ -516,9 +517,38 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 	replacer.VisitOperator(*root);
 }
 
-void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op) {
+static bool KeepsFirstGroups(ClientContext &context, LogicalOperator &op, optional_ptr<const LogicalOperator> limit) {
+	if (!limit || op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return false;
+	}
+	auto &aggregate = op.Cast<LogicalAggregate>();
+	auto &group_limit = aggregate.group_limit;
+	if (group_limit.filter || group_limit.drops_most_groups ||
+	    (group_limit.limit.IsValid() && aggregate.removes_duplicates)) {
+		return true;
+	}
+	if (limit->type != LogicalOperatorType::LOGICAL_LIMIT || !aggregate.expressions.empty()) {
+		return false;
+	}
+	const auto total = limit->Cast<LogicalLimit>().TotalRows();
+	return total.IsValid() &&
+	       GroupedAggregateData::LimitCutsGroups(context, total.GetIndex(), aggregate.EstimateCardinality(context)) &&
+	       GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+	                                            !aggregate.grouping_functions.empty());
+}
+
+void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op, optional_ptr<const LogicalOperator> limit) {
+	optional_ptr<const LogicalOperator> child_limit;
+	if (op->type == LogicalOperatorType::LOGICAL_LIMIT || op->type == LogicalOperatorType::LOGICAL_TOP_N) {
+		child_limit = *op;
+	} else if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		child_limit = limit;
+	}
 	for (auto &child : op->children) {
-		Optimize(child); // Depth-first
+		Optimize(child, child_limit); // Depth-first
+	}
+	if (KeepsFirstGroups(optimizer.context, *op, limit)) {
+		return;
 	}
 
 	if (op->EstimateCardinality(optimizer.context) < PartitionedExecutionConfig::MINIMUM_RESULT_CARDINALITY) {

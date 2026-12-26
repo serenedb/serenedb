@@ -19,7 +19,6 @@
 #include "iresearch/execution/progress_data.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 
-#include <absl/functional/function_ref.h>
 #include <functional>
 
 namespace duckdb {
@@ -66,7 +65,6 @@ public:
 	//! Run one partial task slice on the calling thread and report the resulting state
 	QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
 	void WaitForTask();
-	void WaitForTask(absl::FunctionRef<bool()> is_done);
 	std::function<void()> SetOnFinished(std::function<void()> on_finished_arg);
 
 	void Reset();
@@ -84,9 +82,6 @@ public:
 	//! Should only be called if HasError returns true
 	void ThrowException();
 	bool IsCancelled();
-
-	//! Work on tasks for this specific executor, until there are no tasks remaining
-	bool WorkOnTasks();
 
 	bool TrySubmitInlineTask(const std::shared_ptr<Task> &task);
 
@@ -244,7 +239,7 @@ private:
 	//! slot lock must nest inside it, never the other way around.
 	absl::Mutex inline_task_lock;
 	std::shared_ptr<Task> inline_task;
-	std::vector<std::thread::id> drivers;
+	std::thread::id driver;
 
 	//! Task that have been descheduled
 	reference_map_t<Task, std::shared_ptr<Task>> to_be_rescheduled_tasks;

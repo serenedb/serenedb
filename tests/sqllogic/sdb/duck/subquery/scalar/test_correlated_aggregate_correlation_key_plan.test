@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Plan pins for scalar subqueries correlating on an outer-claimed aggregate
+
+statement ok
+CREATE TABLE t(v BIGINT);
+
+statement ok
+INSERT INTO t VALUES (1), (2), (NULL);
+
+statement ok
+CREATE TABLE s(w BIGINT);
+
+statement ok
+INSERT INTO s VALUES (1);
+
+statement ok
+SET explain_output='optimized_only';
+
+# the inner correlation key is the materialized count column, not an expression
+statement ok
+SET explain_output_format = 'CLI'
+
+# serened needs no join for a subquery without FROM
+query
+EXPLAIN SELECT v, (SELECT (SELECT count(p)) FROM (SELECT s.w AS p FROM s WHERE s.w = t.v) sc0) FROM t;
+----
+logical_opt	<!REGEX>:.*Conditions:.*count\(p\) (=|IS NOT DISTINCT FROM) count\(p\).*
+
+# single-level correlated aggregates keep their plain outer-column correlation key: the outer side joins the
+# aggregate grouped by the correlation column directly
+query
+EXPLAIN SELECT v, (SELECT count(w) FROM s WHERE s.w = t.v) FROM t;
+----
+logical_opt	<REGEX>:.*Join Type: LEFT.*Conditions: v (=|IS NOT DISTINCT FROM) #0.*

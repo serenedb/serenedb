@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/row_number_rewriter.hpp"
 
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -37,8 +36,6 @@ static bool ShowsInputOrder(LogicalOperator &op, const bool shows_output_order) 
 	case LogicalOperatorType::LOGICAL_TOP_N:
 	case LogicalOperatorType::LOGICAL_FILL_TABLE:
 		return false;
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return op.Cast<LogicalDistinct>().distinct_type != DistinctType::DISTINCT;
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 		return absl::c_any_of(op.expressions, DependsOnInputOrder);
 	case LogicalOperatorType::LOGICAL_INSERT: {

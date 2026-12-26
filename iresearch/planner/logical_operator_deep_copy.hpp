@@ -9,6 +9,8 @@
 
 namespace duckdb {
 
+enum class PlanCopyRows : uint8_t { MUST_MATCH, MAY_DIFFER };
+
 //! While it is possible to copy a logical plan using `Copy()`, both, the original and the copy
 //! are—by design—identical. This includes any table_idx values etc. This is bad, when we try
 //! to use part of a logical plan multiple times in the same plan.
@@ -19,7 +21,7 @@ class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
 public:
 	explicit LogicalOperatorDeepCopy(Binder &binder);
 
-	std::unique_ptr<LogicalOperator> DeepCopy(const LogicalOperator &op);
+	std::unique_ptr<LogicalOperator> TryDeepCopy(LogicalOperator &op, PlanCopyRows rows);
 
 private:
 	void VisitOperator(LogicalOperator &op) override;

@@ -433,7 +433,6 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator> &op) {
 	switch (op->type) {
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_DISTINCT:
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 		break;
 	default:
@@ -468,14 +467,6 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator> &op) {
 		break;
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 		CompressComparisonJoin(op);
-		break;
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		if (BucketDistinct(op)) {
-			materializing_parent = op.get();
-			CompressAggregate(op->children[0]);
-		} else {
-			CompressDistinct(op);
-		}
 		break;
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 		CompressOrder(op);

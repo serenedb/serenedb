@@ -166,8 +166,6 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		}
 		return child_stats.size() == 1 ? ExtractGetWithChildStats(op.Cast<LogicalGet>(), context, child_stats[0].get())
 		                               : std::optional<RelationStats>();
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
-		return ExtractDelimGetStats(op.Cast<LogicalDelimGet>(), context);
 	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
 		return ExtractDummyScanStats(op.Cast<LogicalDummyScan>(), context);
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
@@ -180,17 +178,12 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		return ExtractAggregationStats(op.Cast<LogicalAggregate>(), child_stats[0].get());
 	case LogicalOperatorType::LOGICAL_WINDOW:
 		return ExtractWindowStats(op.Cast<LogicalWindow>(), child_stats[0].get());
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return ExtractDistinctStats(op.Cast<LogicalDistinct>(), child_stats[0].get());
 	case LogicalOperatorType::LOGICAL_FILTER: {
 		if (child_stats.size() != 1) {
 			return {};
 		}
-		auto cardinality = child_stats[0].get().cardinality;
-		if (cardinality > 0) {
-			cardinality = std::max<idx_t>(LossyNumericCast<idx_t>(double(cardinality) * DEFAULT_SELECTIVITY), 1);
-		}
-		return ProjectChildStats(op, child_stats, cardinality);
+		return ProjectChildStats(op, child_stats,
+		                         EstimateFilterCardinality(*op.children[0], child_stats[0].get(), {op}));
 	}
 	case LogicalOperatorType::LOGICAL_UNNEST:
 		return ExtractUnnestStats(op, child_stats[0].get());

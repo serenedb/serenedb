@@ -56,8 +56,6 @@ static bool HasJoinSink(Pipeline &pipeline) {
 	case PhysicalOperatorType::CROSS_PRODUCT:
 	case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
 	case PhysicalOperatorType::IE_JOIN:
-	case PhysicalOperatorType::LEFT_DELIM_JOIN:
-	case PhysicalOperatorType::RIGHT_DELIM_JOIN:
 	case PhysicalOperatorType::POSITIONAL_JOIN:
 	case PhysicalOperatorType::ASOF_JOIN:
 	case PhysicalOperatorType::RECURSIVE_KEY_JOIN:

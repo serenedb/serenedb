@@ -64,7 +64,6 @@ struct BignumIntermediate {
 	uint32_t GetStartDataPos() const;
 	//! In case we have unnecessary extra 0's or 1's in our bignum we trim them
 	static idx_t Trim(data_ptr_t data, uint32_t &size, bool is_negative);
-	void Trim();
 	//! Add a BignumIntermediate to another BignumIntermediate, equivalent of a +=
 	void AddInPlace(ArenaAllocator &allocator, const BignumIntermediate &rhs);
 	//! Adds two BignumIntermediates and returns a string_t result, equivalent of a +
@@ -73,7 +72,7 @@ struct BignumIntermediate {
 	string_t Negate(StringHeap &heap) const;
 	void NegateInPlace();
 	//! Exports to a bignum, either arena allocated
-	bignum_t ToBignum(ArenaAllocator &allocator);
+	bignum_t ToBignum(ArenaAllocator &allocator) const;
 	//! Check if an over/underflow has occurred
 	static bool OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative);
 	bool OverOrUnderflow() const;

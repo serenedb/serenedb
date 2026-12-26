@@ -83,13 +83,10 @@ static void RewriteTriggersToDependent(Binder &binder, LogicalOperator &op) {
 		auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
 		dep_join->correlated_columns = std::move(trig.correlated_columns);
 		// Trigger bodies have side effects and must fire once per row. Dedup on a synthetic per-row
-		// row_number() key instead of the NEW columns (mirrors PerformDuplicateElimination's
-		// perform_delim=false path). otherwise rows with identical NEW values would underfire.
+		// row_number() key instead of the NEW columns, otherwise rows with identical NEW values would underfire.
 		auto binding = ColumnBinding(binder.GenerateTableIndex(), ProjectionIndex(0));
-		CorrelatedColumnInfo info(binding, LogicalType::BIGINT, "delim_index", 0);
-		dep_join->correlated_columns.AddColumn(std::move(info));
-		dep_join->correlated_columns.SetDelimIndexToZero();
-		dep_join->perform_delim = false;
+		dep_join->correlated_columns.AddRowNumber(CorrelatedColumnInfo(binding, LogicalType::BIGINT, "row_number", 0));
+		dep_join->deduplicate = false;
 		dep_join->children.push_back(std::move(trig.children[0]));
 		dep_join->children.push_back(std::move(trig.children[1]));
 		op.children[i] = std::move(dep_join);
@@ -111,7 +108,7 @@ static bool ContainsDependentJoin(const LogicalOperator &op) {
 
 static bool VerifyCanonicalComparisonJoins(const LogicalOperator &plan) {
 	if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-	    plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN || plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
+	    plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
 		auto &join = plan.Cast<LogicalComparisonJoin>();
 		irs::containers::NodeHashSet<TableIndex> left_bindings;
 		irs::containers::NodeHashSet<TableIndex> right_bindings;

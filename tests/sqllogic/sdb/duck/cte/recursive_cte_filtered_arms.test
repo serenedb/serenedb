@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A step whose arms split the rows by a tag returns the same rows on one and on several threads
+
+statement ok
+CREATE TABLE args AS
+SELECT i AS id, i * 7919 % 1000 + 1 AS x, i * 104729 % 1000 + 1 AS y FROM range(60000) t(i);
+
+statement ok
+CREATE VIEW gcds AS
+WITH RECURSIVE g(pc, id, a, b, t) AS (
+    SELECT 1, id, x, y, NULL::BIGINT FROM args
+    UNION ALL (
+        SELECT CASE WHEN b <> 0 THEN 2 ELSE 0 END, id, a, b, t FROM g WHERE pc = 1
+        UNION ALL SELECT 3, id, a, a % b, b FROM g WHERE pc = 2
+        UNION ALL SELECT 1, id, t, b, t FROM g WHERE pc = 3))
+SELECT g.id, g.a FROM g WHERE pc = 0;
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*), count(*) FILTER (WHERE a = gcd(x, y)) FROM gcds JOIN args USING (id);
+----
+60000	60000
+
+statement ok
+SET threads = 8;
+
+query
+SELECT count(*), count(*) FILTER (WHERE a = gcd(x, y)) FROM gcds JOIN args USING (id);
+----
+60000	60000
+
+# Arms with overlapping conditions each get every row they ask for.
+query
+WITH RECURSIVE r(i, depth) AS (
+    SELECT i, 0 FROM range(9000) t(i)
+    UNION ALL (
+        SELECT i, depth + 1 FROM r WHERE depth < 2 AND i % 2 = 0
+        UNION ALL SELECT i, depth + 1 FROM r WHERE depth < 2 AND i % 3 = 0))
+SELECT depth, count(*), sum(i) FROM r GROUP BY depth ORDER BY depth;
+----
+0	9000	40495500
+1	7500	33741000
+2	10500	47232000

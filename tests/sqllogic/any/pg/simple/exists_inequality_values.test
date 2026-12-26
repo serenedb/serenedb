@@ -1,0 +1,201 @@
+# EXISTS with an equality and one inequality as a value, in an OR, and for selected outer rows.
+
+statement ok
+CREATE TABLE xo(id INT, k INT, w INT);
+
+
+statement ok
+INSERT INTO xo SELECT i, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 9 END, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 17 END FROM generate_series(1, 3000) AS r(i);
+
+
+statement ok
+CREATE TABLE xi(k INT, v INT);
+
+
+statement ok
+INSERT INTO xi SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE i % 8 END, CASE WHEN i % 8 = 5 THEN NULL WHEN i % 8 = 6 THEN 4 ELSE i % 12 END FROM generate_series(1, 9000) AS r(i);
+
+
+# Neither table has a NULL here.
+statement ok
+CREATE TABLE xo_full(id INT NOT NULL, k INT NOT NULL, w INT NOT NULL);
+
+
+statement ok
+INSERT INTO xo_full SELECT * FROM xo WHERE k IS NOT NULL AND w IS NOT NULL;
+
+
+statement ok
+CREATE TABLE xi_full(k INT NOT NULL, v INT NOT NULL);
+
+
+statement ok
+INSERT INTO xi_full SELECT * FROM xi WHERE k IS NOT NULL AND v IS NOT NULL;
+
+
+query
+SELECT count(*) FILTER (WHERE ne) AS ne, count(ne) AS ne_known, count(*) FILTER (WHERE lt) AS lt, count(lt) AS lt_known, count(*) FILTER (WHERE le) AS le, count(le) AS le_known, count(*) FILTER (WHERE gt) AS gt, count(gt) AS gt_known, count(*) FILTER (WHERE ge) AS ge, count(ge) AS ge_known
+FROM (SELECT EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w <> i.v) AS ne,
+             EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w < i.v) AS lt,
+             EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w <= i.v) AS le,
+             EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w > i.v) AS gt,
+             EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w >= i.v) AS ge
+      FROM xo o) s;
+----
+ne	ne_known	lt	lt_known	le	le_known	gt	gt_known	ge	ge_known
+1942	3000	1005	3000	1119	3000	1630	3000	1747	3000
+
+
+query
+SELECT 'ne' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w <> i.v)
+UNION ALL
+SELECT 'lt' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w < i.v)
+UNION ALL
+SELECT 'le' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w <= i.v)
+UNION ALL
+SELECT 'gt' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w > i.v)
+UNION ALL
+SELECT 'ge' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w >= i.v)
+ORDER BY op;
+----
+op	n	ids
+ge	1213	1877072
+gt	1326	2053044
+le	1816	2823007
+lt	1928	2998266
+ne	1023	1585312
+
+
+query
+SELECT 'ne' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w <> i.v)
+UNION ALL
+SELECT 'lt' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w < i.v)
+UNION ALL
+SELECT 'le' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w <= i.v)
+UNION ALL
+SELECT 'gt' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w > i.v)
+UNION ALL
+SELECT 'ge' AS op, count(*) AS n, sum(id) AS ids FROM xo o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w >= i.v)
+ORDER BY op;
+----
+op	n	ids
+ge	1995	2999065
+gt	1902	2855786
+le	1496	2240570
+lt	1405	2101209
+ne	2153	3231984
+
+
+query
+SELECT count(*) FILTER (WHERE ne) AS ne, count(ne) AS ne_known, count(*) FILTER (WHERE lt) AS lt, count(lt) AS lt_known, count(*) FILTER (WHERE le) AS le, count(le) AS le_known, count(*) FILTER (WHERE gt) AS gt, count(gt) AS gt_known, count(*) FILTER (WHERE ge) AS ge, count(ge) AS ge_known
+FROM (SELECT EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w <> i.v) AS ne,
+             EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w < i.v) AS lt,
+             EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w <= i.v) AS le,
+             EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w > i.v) AS gt,
+             EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w >= i.v) AS ge
+      FROM xo_full o) s;
+----
+ne	ne_known	lt	lt_known	le	le_known	gt	gt_known	ge	ge_known
+1942	2518	1005	2518	1119	2518	1630	2518	1747	2518
+
+
+query
+SELECT 'ne' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w <> i.v)
+UNION ALL
+SELECT 'lt' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w < i.v)
+UNION ALL
+SELECT 'le' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w <= i.v)
+UNION ALL
+SELECT 'gt' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w > i.v)
+UNION ALL
+SELECT 'ge' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id > 100 AND NOT EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w >= i.v)
+ORDER BY op;
+----
+op	n	ids
+ge	747	1154208
+gt	860	1330180
+le	1350	2100143
+lt	1462	2275402
+ne	557	862448
+
+
+query
+SELECT 'ne' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w <> i.v)
+UNION ALL
+SELECT 'lt' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w < i.v)
+UNION ALL
+SELECT 'le' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w <= i.v)
+UNION ALL
+SELECT 'gt' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w > i.v)
+UNION ALL
+SELECT 'ge' AS op, count(*) AS n, sum(id) AS ids FROM xo_full o WHERE id % 5 = 1 OR EXISTS (SELECT 1 FROM xi_full i WHERE i.k = o.k AND o.w >= i.v)
+ORDER BY op;
+----
+op	n	ids
+ge	1898	2853748
+gt	1805	2710469
+le	1399	2095253
+lt	1308	1955892
+ne	2056	3086667
+
+
+# The subquery returns the outer value that it compares.
+query
+SELECT count(*) AS n, sum(x) AS total FROM (SELECT (SELECT max(o.w + i.v) FROM xi i WHERE i.k = o.k AND i.v > o.w) AS x FROM xo o WHERE id <= 200) s;
+----
+n	total
+200	917
+
+
+# Without an equality, and with a comparison that a NULL does not make unknown.
+
+query
+SELECT count(*) FILTER (WHERE lt) AS lt, count(lt) AS lt_known, count(*) FILTER (WHERE ne) AS ne, count(ne) AS ne_known, count(*) FILTER (WHERE df) AS df, count(df) AS df_known
+FROM (SELECT EXISTS (SELECT 1 FROM xi i WHERE o.w < i.v) AS lt,
+             EXISTS (SELECT 1 FROM xi i WHERE o.w <> i.v) AS ne,
+             EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w IS DISTINCT FROM i.v) AS df
+      FROM xo o) s;
+----
+lt	lt_known	ne	ne_known	df	df_known
+1795	3000	2770	3000	2386	3000
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM xo o WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w < i.v) IS NULL OR (EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w > i.v)) = (o.w > 8);
+----
+n	ids
+1679	2528512
+
+
+# IN as a value is unknown where a NULL decides, unless the query reads unknown as false.
+
+query
+SELECT count(*) FILTER (WHERE found) AS found, count(found) AS known, count(*) FILTER (WHERE otherwise) AS otherwise, count(otherwise) AS otherwise_known
+FROM (SELECT w IN (SELECT v FROM xi WHERE v > 5 OR v IS NULL) AS found, coalesce(w IN (SELECT v FROM xi WHERE v > 5 OR v IS NULL), false) AS otherwise FROM xo) s;
+----
+found	known	otherwise	otherwise_known
+978	978	978	3000
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS found, count(found) AS known, count(*) FILTER (WHERE otherwise) AS otherwise, count(otherwise) AS otherwise_known
+FROM (SELECT o.w IN (SELECT i.v FROM xi i WHERE i.k = o.k) AS found, coalesce(o.w IN (SELECT i.v FROM xi i WHERE i.k = o.k), false) AS otherwise FROM xo o) s;
+----
+found	known	otherwise	otherwise_known
+318	2533	318	3000
+
+
+# Bytes and strings are compared by their smallest and greatest value as well.
+
+query
+SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND decode(lpad(i.v::TEXT, 4, '0'), 'hex') > decode(lpad(coalesce(o.w, 0)::TEXT, 4, '0'), 'hex'))) AS bytes,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND lpad(i.v::TEXT, 4, '0') <> lpad(coalesce(o.w, 0)::TEXT, 4, '0'))) AS strings
+FROM xo o;
+----
+bytes	strings
+1169	2106
+
+
+
+statement ok
+DROP TABLE xo, xi, xo_full, xi_full;

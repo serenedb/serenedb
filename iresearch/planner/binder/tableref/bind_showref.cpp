@@ -33,6 +33,7 @@
 #include "catalog/relation.h"
 #include "catalog/search_path.h"
 #include "connector/relation_plan.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/pragma/show_queries.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
@@ -45,7 +46,9 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -90,11 +93,36 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
                    expression.Cast<BoundColumnRefExpression>().Binding())
                : BaseColumn{};
     }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+      auto& aggregate = op.Cast<LogicalAggregate>();
+      if (aggregate.grouping_sets.size() > 1 || aggregate.groups.empty()) {
+        return {};
+      }
+      optional_ptr<const Expression> source;
+      if (binding.table_index == aggregate.group_index) {
+        if (aggregate.grouping_sets.empty() ||
+            aggregate.grouping_sets[0].contains(binding.column_index)) {
+          source = aggregate.GetExpression(binding);
+        }
+      } else if (binding.table_index == aggregate.aggregate_index) {
+        const auto& expression =
+          aggregate.GetExpression(binding).Cast<BoundAggregateExpression>();
+        if (expression.Function().GetName() == FirstFun::Name &&
+            !expression.GetFilter() && expression.GetChildren().size() == 1) {
+          source = *expression.GetChildren()[0];
+        }
+      }
+      return source && source->GetExpressionType() ==
+                         ExpressionType::BOUND_COLUMN_REF
+               ? FindBaseColumn(
+                   *aggregate.children[0],
+                   source->Cast<BoundColumnRefExpression>().Binding())
+               : BaseColumn{};
+    }
     case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_TOP_N:
     case LogicalOperatorType::LOGICAL_SAMPLE:
-    case LogicalOperatorType::LOGICAL_DISTINCT:
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_JOIN:

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/planner/group_limit.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/common/reference_map.hpp"
 
@@ -35,12 +36,17 @@ public:
 public:
 	// Source interface
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	                                                      GlobalSourceState &gstate) const override;
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 	void SourceFinished(ClientContext &context, GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 
 	bool IsSource() const override {
+		return true;
+	}
+	bool ParallelSource() const override {
 		return true;
 	}
 	OrderPreservationType SourceOrder() const override {
@@ -74,6 +80,7 @@ public:
 	bool SinkOrderDependent() const override {
 		return false;
 	}
+	void LimitGroups(GroupLimit limit);
 
 public:
 	//! The group types
@@ -86,6 +93,10 @@ public:
 	std::vector<Value> group_minima;
 	//! The number of bits we need to completely cover each of the groups
 	std::vector<idx_t> required_bits;
+	idx_t max_groups = 0;
+	idx_t stop_after_groups = 0;
+	bool removes_duplicates = false;
+	GroupLimit group_limit;
 
 	reference_map_t<const Expression, size_t> filter_indexes;
 };

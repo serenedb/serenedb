@@ -1177,9 +1177,8 @@ void FilterCombiner::TryPushdownRelaxedFilter(TableFilterSet &table_filters, con
 	}
 }
 
-TableFilterSet FilterCombiner::GenerateTableScanFilters(const std::vector<ColumnIndex> &column_ids,
-                                                        std::vector<FilterPushdownResult> &pushdown_results) {
-	TableFilterSet table_filters;
+void FilterCombiner::GenerateTableScanFilters(TableFilterSet &table_filters, const std::vector<ColumnIndex> &column_ids,
+                                              std::vector<FilterPushdownResult> &pushdown_results) {
 	//! First, we figure the filters that have constant expressions that we can push down to the table scan
 	for (auto &constant_value : constant_values) {
 		auto expr_id = constant_value.first;
@@ -1200,7 +1199,6 @@ TableFilterSet FilterCombiner::GenerateTableScanFilters(const std::vector<Column
 			pushdown_results.push_back(pushdown_result);
 		}
 	}
-	return table_filters;
 }
 
 FilterResult FilterCombiner::AddBoundComparisonFilter(Expression &expr) {

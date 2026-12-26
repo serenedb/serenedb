@@ -1,0 +1,297 @@
+# Rewrites of correlated subqueries, DISTINCT and limited groups that depend on sizes and types.
+
+control substitution on
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+statement ok
+CREATE TABLE crp_inner AS SELECT i AS id, (i % 100)::INT AS k, (i % 9)::INT AS v FROM range(300000) r(i);
+
+statement ok
+CREATE TABLE crp_wide AS SELECT i::INT AS k, (i % 9)::INT AS v, 'text ' || i AS t FROM range(300000) r(i);
+
+statement ok
+CREATE TABLE crp_outer AS SELECT i AS id, (i * 7 % 100)::INT AS k, (i % 5)::INT AS w, 's' || i % 9 AS s, (i % 3)::FLOAT8 AS price, make_interval(days => (i % 3)::INT) AS iv, TIMESTAMP '2024-02-01' AS ts FROM range(50) r(i);
+
+statement ok
+CREATE TABLE crp_repeated AS SELECT i AS id, (i % 50)::INT AS k FROM range(2000) r(i);
+
+
+# Few outer rows search the inner side once per distinct pair of values.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crp_outer o WHERE EXISTS (SELECT 1 FROM crp_inner i WHERE i.k = o.k AND i.v <> o.w);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=10) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: k, w
+    PROJECTION (est=10) Projections: 42
+      HASH_JOIN (est=10) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM #0, k IS NOT DISTINCT FROM #1
+        CTE_SCAN (est=50) CTE Index: 17
+        HASH_JOIN (est=12) Join Type: RIGHT_SEMI; Conditions: k = #1, w != #0
+          IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: v, k; Column Filter: (k <= 98)
+          PERFECT_HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: w, k
+              CTE_SCAN (est=50) CTE Index: 17
+
+
+query
+SELECT count(*) AS n FROM crp_outer o WHERE EXISTS (SELECT 1 FROM crp_inner i WHERE i.k = o.k AND i.v <> o.w);
+----
+n
+50
+
+
+# Repeated outer keys restrict the inner side once each.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS rows, sum(x) AS total FROM (SELECT (SELECT i.v FROM crp_wide i WHERE i.k = o.k) AS x FROM crp_repeated o) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  CTE (est=2000) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
+    PROJECTION (est=2000) Projections: #1
+      HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=2000) CTE Index: 22
+        HASH_JOIN (est=50) Join Type: SEMI; Conditions: k = #0
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: v, k; Column Filter: (k <= 49)
+          PERFECT_HASH_GROUP_BY (est=50) Groups: #0
+            CTE_SCAN (est=2000) CTE Index: 22
+
+
+query
+SELECT count(*) AS rows, sum(x) AS total FROM (SELECT (SELECT i.v FROM crp_wide i WHERE i.k = o.k) AS x FROM crp_repeated o) q;
+----
+rows	total
+2000	7600
+
+
+# An expensive value of the inner row is computed in the subquery, the rest of the expression outside.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT length(md5(i.t)) + o.w FROM crp_wide i WHERE i.k = o.k) AS x FROM crp_outer o;
+----
+QUERY PLAN
+PROJECTION (est=50) Projections: id, (#2 + CAST(w AS BIGINT))
+  CTE (est=50) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, w
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+      CTE_SCAN (est=50) CTE Index: 16
+      HASH_JOIN (est=31) Join Type: SEMI; Conditions: k = k
+        PROJECTION (est=300000) Projections: length(md5(t)), k
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, t; Column Filter: (k <= 98)
+        CTE_SCAN (est=50) CTE Index: 16
+
+
+query
+SELECT count(*) AS rows, sum(x) AS total FROM (SELECT (SELECT length(md5(i.t)) + o.w FROM crp_wide i WHERE i.k = o.k) AS x FROM crp_outer o) q;
+----
+rows	total
+50	1700
+
+
+# Computed DISTINCT keys are computed below a join that repeats their rows.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT length(a.s), b.v FROM crp_outer a JOIN crp_inner b ON b.k = a.k;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=427) Groups: #0, #1
+  PROJECTION (est=150000) Projections: #1, v
+    HASH_JOIN (est=150000) Join Type: INNER; Conditions: k = k
+      IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: k, v; Column Filter: (k <= 98)
+      PROJECTION (est=50) Projections: #0, #1, length(s)
+        IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: k, s
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT length(a.s), b.v FROM crp_outer a JOIN crp_inner b ON b.k = a.k) q;
+----
+n
+9
+
+
+# A subquery runs once per distinct value. One that can tell equal intervals apart runs once per representation of it.
+
+query
+EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE i.k > o.price * 1.2) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_21; Table Index: 21; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, price
+  CTE (est=50) CTE Name: __correlated_keys_14; Table Index: 14; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=25) Groups: #0
+      PROJECTION (est=50) Projections: #[0.1]
+        CTE_SCAN (est=50) CTE Index: 21
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: price IS NOT DISTINCT FROM price
+      CTE_SCAN (est=50) CTE Index: 21
+      PROJECTION (est=1842) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, price
+        CROSS_PRODUCT
+          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price
+            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
+              PROJECTION (est=3684) Projections: price
+                PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: CAST(k AS DOUBLE) > (price * 1.2)
+                  IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
+                  CTE_SCAN (est=25) CTE Index: 14
+            CTE_SCAN (est=25) CTE Index: 14
+          UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+            EMPTY_RESULT
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE make_interval(days => i.k) > o.iv) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, iv
+  CTE (est=50) CTE Name: __correlated_keys_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=25) Groups: #0
+      PROJECTION (est=50) Projections: #[0.1]
+        CTE_SCAN (est=50) CTE Index: 22
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv
+      CTE_SCAN (est=50) CTE Index: 22
+      PROJECTION (est=1842) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, iv
+        CROSS_PRODUCT
+          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv
+            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
+              PROJECTION (est=3684) Projections: iv
+                PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: normalized_interval((('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > iv
+                  IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
+                  CTE_SCAN (est=25) CTE Index: 15
+            CTE_SCAN (est=25) CTE Index: 15
+          UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+            EMPTY_RESULT
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, (SELECT count(*) FROM crp_repeated i WHERE TIMESTAMP '2024-02-02' + make_interval(days => i.k) > o.ts + o.iv) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=50) Projections: #0, #1, #2, __internal_interval_parts(#2)
+    IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, ts, iv
+  CTE (est=50) CTE Name: __correlated_keys_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=25) Groups: #0, #1, #2
+      PROJECTION (est=50) Projections: #[15.2], #[15.1], #[15.3]
+        CTE_SCAN (est=50) CTE Index: 23
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv, ts IS NOT DISTINCT FROM ts, representation IS NOT DISTINCT FROM representation
+      CTE_SCAN (est=50) CTE Index: 23
+      PROJECTION (est=1842) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
+        CROSS_PRODUCT
+          HASH_JOIN (est=1842) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
+            HASH_GROUP_BY (est=1842) Groups: #0, #1, #2; Aggregates: count_star()
+              PROJECTION (est=3684) Projections: iv, ts, representation
+                PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: ('2024-02-02 00:00:00'::TIMESTAMP + (('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > (ts + iv)
+                  IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
+                  CTE_SCAN (est=25) CTE Index: 16
+            CTE_SCAN (est=25) CTE Index: 16
+          UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+            EMPTY_RESULT
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * exp(-i.v / (o.price + 1))) FROM crp_wide i WHERE i.k = o.k AND i.v::FLOAT8::TEXT <> 'x') AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  HASH_JOIN (est=50) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price, k IS NOT DISTINCT FROM k
+    CTE_SCAN (est=50) CTE Index: 18
+    HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: sum(#2)
+      PROJECTION (est=5) Projections: price, k, (CAST(v AS DOUBLE) * exp((CAST(-(v) AS DOUBLE) // (price + 1))))
+        HASH_JOIN (est=5) Join Type: INNER; Conditions: k = k
+          FILTER (est=60000) Expression: (k <= 98)
+            IRESEARCH_SCAN (est=60000) Table: crp_wide; Projections: k, v; Column Filter: (CAST(CAST(v AS DOUBLE) AS VARCHAR) != 'x')
+          HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: #[0.2], #[0.1]
+              CTE_SCAN (est=50) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(x::TEXT) FROM (SELECT i.v * o.price AS x FROM crp_wide i WHERE i.k = o.k) q) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  HASH_JOIN (est=50) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k, price IS NOT DISTINCT FROM price
+    CTE_SCAN (est=50) CTE Index: 24
+    HASH_GROUP_BY (est=12) Groups: #0, #1; Aggregates: max(#2)
+      PROJECTION (est=25) Projections: k, price, CAST(x AS VARCHAR)
+        HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
+          HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: #[0.1], #[0.2]
+              CTE_SCAN (est=50) CTE Index: 24
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT sum(i.v * o.price ^ 2) FROM crp_wide i WHERE i.k = o.k) AS n FROM crp_outer o;
+----
+QUERY PLAN
+CTE (est=50) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, price
+  HASH_JOIN (est=50) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price, k IS NOT DISTINCT FROM k
+    CTE_SCAN (est=50) CTE Index: 18
+    HASH_GROUP_BY (est=12) Groups: #0, #1; Aggregates: sum(#2)
+      PROJECTION (est=25) Projections: price, k, (CAST(v AS DOUBLE) * (price ^ 2))
+        HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, v; Column Filter: (k <= 98)
+          HASH_GROUP_BY (est=25) Groups: #0, #1
+            PROJECTION (est=50) Projections: #[0.2], #[0.1]
+              CTE_SCAN (est=50) CTE Index: 18
+
+
+query
+SELECT count(*) AS rows, round(sum(n)::NUMERIC, 6) AS total FROM (SELECT (SELECT sum(i.v * exp(-i.v / (o.price + 1)) * o.price ^ 2) FROM crp_wide i WHERE i.k = o.k) AS n FROM crp_outer o) q;
+----
+rows	total
+50	57.342208
+
+
+# row_number with an order of its own numbers the rows of each frame, so its values repeat.
+
+query error
+SELECT o.id FROM crp_outer o WHERE (SELECT q.v FROM (SELECT v, row_number(ORDER BY v) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS n FROM crp_wide WHERE k < 5) q WHERE q.n = o.id) > 0;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+# A limit over the values of a partition column.
+
+statement ok
+COPY (SELECT i % 20 AS part, i AS v FROM range(20000) r(i)) TO '${__TEST_DIR__}/crp_parts' (FORMAT PARQUET, PARTITION_BY (part));
+
+query
+EXPLAIN (FORMAT compact) SELECT part FROM read_parquet('${__TEST_DIR__}/crp_parts/*/*.parquet', hive_partitioning = true) GROUP BY part LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  LIMITED_DISTINCT Groups: #0; Limit: 3
+    READ_PARQUET (est=20000) Function: READ_PARQUET; Projections: part
+
+
+query
+SELECT count(*) AS n, count(DISTINCT part) AS parts FROM (SELECT part FROM read_parquet('${__TEST_DIR__}/crp_parts/*/*.parquet', hive_partitioning = true) GROUP BY part LIMIT 3) q;
+----
+n	parts
+3	3
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+# The value DISTINCT ON carries is compressed inside the aggregate when nothing below it computes it.
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE s LIKE 's%') AS strings FROM (SELECT DISTINCT ON (a.k) a.k, a.s FROM crp_outer a JOIN crp_inner b ON b.k = a.k) q;
+----
+groups	strings
+50	50
+
+
+statement ok
+DROP TABLE crp_inner, crp_wide, crp_outer, crp_repeated;

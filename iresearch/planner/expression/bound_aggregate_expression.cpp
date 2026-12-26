@@ -85,10 +85,15 @@ bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {
 	return true;
 }
 
+bool BoundAggregateExpression::IsNullWithoutRows() const {
+	return function.GetNullHandling() != FunctionNullHandling::SPECIAL_HANDLING &&
+	       Expression::PropagatesNullValues();
+}
+
 bool BoundAggregateExpression::PropagatesNullValues() const {
-	return function.GetNullHandling() == FunctionNullHandling::SPECIAL_HANDLING
-	           ? false
-	           : Expression::PropagatesNullValues();
+	const auto type = GetReturnType().InternalType();
+	return type != PhysicalType::LIST && type != PhysicalType::STRUCT && type != PhysicalType::ARRAY &&
+	       IsNullWithoutRows();
 }
 
 std::unique_ptr<Expression> BoundAggregateExpression::Copy() const {

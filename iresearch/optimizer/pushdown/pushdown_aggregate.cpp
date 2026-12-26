@@ -1,9 +1,13 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -24,15 +28,61 @@ void FilterPushdown::ExtractFilterBindings(const Expression &expr, std::vector<C
 	    expr, [&](const BoundColumnRefExpression &colref) { bindings.push_back(colref.Binding()); });
 }
 
+static bool ReadsAggregates(const LogicalAggregate &aggr, const Expression &expr) {
+	bool reads_aggregates = false;
+	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expr, [&](const BoundColumnRefExpression &column) {
+		reads_aggregates = reads_aggregates || column.Binding().table_index == aggr.aggregate_index;
+	});
+	return reads_aggregates;
+}
+
+static std::unique_ptr<Expression> ReplaceFirstValues(const LogicalAggregate &aggr, std::unique_ptr<Expression> expr) {
+	bool only_first_values = true;
+	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+	    expr, [&](BoundColumnRefExpression &column, std::unique_ptr<Expression> &column_expr) {
+		    if (column.Binding().table_index != aggr.aggregate_index) {
+			    return;
+		    }
+		    auto &aggregate = aggr.expressions[column.Binding().column_index]->Cast<BoundAggregateExpression>();
+		    if (aggregate.Function().GetName() != FirstFun::Name || aggregate.GetFilter() || aggregate.IsDistinct()) {
+			    only_first_values = false;
+			    return;
+		    }
+		    column_expr = aggregate.GetChildren()[0]->Copy();
+	    });
+	return only_first_values ? std::move(expr) : nullptr;
+}
+
+static void ReadGroupsOfFirstValues(const LogicalAggregate &aggr, std::unique_ptr<Expression> &expr) {
+	if (!ReadsAggregates(aggr, *expr)) {
+		return;
+	}
+	if (const auto value = ReplaceFirstValues(aggr, expr->Copy())) {
+		for (idx_t group = 0; group < aggr.groups.size(); group++) {
+			if (Expression::Equals(*value, *aggr.groups[group])) {
+				expr = std::make_unique<BoundColumnRefExpression>(
+				    expr->GetReturnType(), ColumnBinding(aggr.group_index, ProjectionIndex(group)));
+				return;
+			}
+		}
+	}
+	ExpressionIterator::EnumerateChildren(
+	    *expr, [&](std::unique_ptr<Expression> &child) { ReadGroupsOfFirstValues(aggr, child); });
+}
+
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY);
 	auto &aggr = op->Cast<LogicalAggregate>();
 
 	// pushdown into AGGREGATE and GROUP BY
 	// we cannot push expressions that refer to the aggregate
-	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown child_pushdown(optimizer, options);
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto &f = *filters[i];
+		if (aggr.grouping_sets.size() <= 1 && f.bindings.contains(aggr.aggregate_index)) {
+			ReadGroupsOfFirstValues(aggr, f.filter);
+			f.ExtractBindings();
+		}
 		if (f.bindings.find(aggr.aggregate_index) != f.bindings.end()) {
 			// filter on aggregate: cannot pushdown
 			continue;
@@ -50,7 +100,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 
 		std::vector<ColumnBinding> bindings;
 		ExtractFilterBindings(*f.filter, bindings);
-		if (bindings.empty()) {
+		if (bindings.empty() && (f.filter->IsVolatile() || f.filter->CanThrow() ||
+		                         absl::c_any_of(aggr.grouping_sets, [](const auto &set) { return set.empty(); }))) {
 			// we can never push down empty grouping sets
 			continue;
 		}
@@ -74,13 +125,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 		const bool throwing_group =
 		    ReferencesExpression(aggr, *f.filter, [](const Expression &group_expr) { return group_expr.CanThrow(); });
 		if (ReferencesVolatileExpression(aggr, *f.filter) ||
-		    (throwing_group && projection_mode != ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
+		    (throwing_group && options.projection_mode != ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
 			// Keep volatile evaluation counts and the rows seen by throwing group expressions unchanged.
 			continue;
 		}
 		// no aggregate! we can push this down
 		// rewrite any group bindings within the filter
-		bool composes_group = projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
+		bool composes_group = options.projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
 		                      ReferencesComputedExpression(aggr, *f.filter);
 		auto composed = ReplaceGroupBindings(aggr, throwing_group ? f.filter->Copy() : std::move(f.filter));
 		// add the filter to the child node

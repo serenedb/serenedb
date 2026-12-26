@@ -1,0 +1,96 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Row-identity MARK groups count only their own candidates and NULL values
+
+statement ok
+CREATE TABLE probes(id INTEGER,g INTEGER,v INTEGER);
+
+statement ok
+CREATE TABLE candidates(g INTEGER,v INTEGER);
+
+statement ok
+CREATE TABLE lookup(k INTEGER);
+
+statement ok
+INSERT INTO probes VALUES(0,0,NULL),(1,1,1),(2,1,7),(3,1,NULL),(4,2,1),(5,2,2),(6,2,NULL),(7,3,1),(8,3,NULL),(9,NULL,1),(10,2,2);
+
+statement ok
+INSERT INTO candidates VALUES(1,1),(1,1),(1,NULL),(2,2),(2,2),(NULL,1);
+
+statement ok
+INSERT INTO lookup VALUES(1);
+
+# The scalar subquery's cardinality check prevents duplicate elimination. Correlation
+# is then keyed by row identity, while g remains a payload column.
+foreach external false true
+
+onlyif external=true
+statement ok
+SET sdb_faults = 'force_external';
+
+query
+SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM candidates c WHERE c.g=p.g AND (SELECT k FROM lookup)=1) marker FROM probes p);
+----
+{f,t,NULL,NULL,f,t,NULL,f,f,f,t}
+
+query
+SELECT list(marker ORDER BY id) FROM (SELECT id,v NOT IN(SELECT c.v FROM candidates c WHERE c.g=p.g AND (SELECT k FROM lookup)=1) marker FROM probes p);
+----
+{t,f,NULL,NULL,t,f,NULL,t,t,t,f}
+
+# NULL grouping keys match only when the correlation itself is null-safe.
+query
+SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM candidates c WHERE c.g IS NOT DISTINCT FROM p.g AND (SELECT k FROM lookup)=1) marker FROM probes p);
+----
+{f,t,NULL,NULL,f,t,NULL,f,f,t,t}
+
+# Nested decorrelation under an outer join must retain its own grouping prefix.
+query
+SELECT p.id,q.v FROM probes p LEFT JOIN (VALUES(1),(2),(NULL::INTEGER)) q(v) ON q.v IN(SELECT c.v FROM candidates c WHERE c.g=p.g AND (SELECT k FROM lookup)=1) ORDER BY ALL;
+----
+0	NULL
+1	1
+2	1
+3	1
+4	2
+5	2
+6	2
+7	NULL
+8	NULL
+9	NULL
+10	2
+
+foreach comparison = <> < <= > >=
+
+# Compute the three-valued quantifier independently as an aggregate over each group.
+query
+WITH actual AS (SELECT id,v ${comparison} ANY(SELECT c.v FROM candidates c WHERE c.g=p.g AND (SELECT k FROM lookup)=1) m FROM probes p), expected AS (SELECT id,(SELECT CASE WHEN bool_or(p.v ${comparison} c.v) THEN true WHEN bool_or((p.v ${comparison} c.v) IS NULL) THEN NULL ELSE false END FROM candidates c WHERE c.g=p.g) m FROM probes p) SELECT count(*) FROM actual a JOIN expected e USING(id) WHERE a.m IS DISTINCT FROM e.m;
+----
+0
+
+endloop
+
+endloop
+
+statement ok
+RESET sdb_faults;
+
+# Duplicate matches spanning chunks do not change either NULL or empty-group handling.
+statement ok
+INSERT INTO candidates SELECT 2,2 FROM range(4096);
+
+query
+SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM candidates c WHERE c.g=p.g AND (SELECT k FROM lookup)=1) marker FROM probes p);
+----
+{f,t,NULL,NULL,f,t,NULL,f,f,f,t}
+
+statement ok
+DELETE FROM candidates;
+
+query
+SELECT list(marker ORDER BY id) FROM (SELECT id,v IN(SELECT c.v FROM candidates c WHERE c.g=p.g AND (SELECT k FROM lookup)=1) marker FROM probes p);
+----
+{f,f,f,f,f,f,f,f,f,f,f}

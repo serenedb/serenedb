@@ -1,0 +1,239 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/planner/unique_keys.hpp"
+
+#include "catalog/definition.h"
+#include "connector/relation_plan.hpp"
+#include "connector/table_columns.h"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/planner/operator/logical_limit.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+
+#include <absl/algorithm/container.h>
+
+namespace duckdb {
+
+std::optional<UpperBound> GetUpperBound(const Expression &condition) {
+	if (!BoundComparisonExpression::IsComparison(condition) ||
+	    condition.GetExpressionType() != ExpressionType::COMPARE_LESSTHANOREQUALTO) {
+		return std::nullopt;
+	}
+	auto &comparison = condition.Cast<BoundFunctionExpression>();
+	auto &column = BoundComparisonExpression::Left(comparison);
+	auto &constant = BoundComparisonExpression::Right(comparison);
+	if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+	    constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
+	    constant.GetReturnType() != LogicalType::BIGINT) {
+		return std::nullopt;
+	}
+	auto &value = constant.Cast<BoundConstantExpression>().GetValue();
+	if (value.IsNull() || value.GetValue<int64_t>() < 0) {
+		return std::nullopt;
+	}
+	return UpperBound {column.Cast<BoundColumnRefExpression>().Binding(),
+	                   NumericCast<idx_t>(value.GetValue<int64_t>())};
+}
+
+std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet &get) {
+	std::vector<column_binding_set_t> result;
+	const auto *table = get.GetTable();
+	if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
+		return result;
+	}
+	irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
+	for (auto &binding : get.GetColumnBindings()) {
+		auto &column_index = get.GetColumnIndex(binding);
+		if (!column_index.HasPrimaryIndex() || column_index.HasChildren() || column_index.IsVirtualColumn()) {
+			continue;
+		}
+		column_bindings.emplace(column_index.GetPrimaryIndex(), binding);
+	}
+	const sdb::connector::NotNullColumns not_null {table->constraints};
+	for (const auto &key : sdb::connector::KeysOf(*get.relation)) {
+		if (key.deferred) {
+			continue;
+		}
+		column_binding_set_t bindings;
+		const bool usable = absl::c_all_of(key.columns, [&](uint32_t column) {
+			const auto entry = column_bindings.find(column);
+			if (entry == column_bindings.end() || (!key.primary && !not_null.Has(table->columns[column].oid))) {
+				return false;
+			}
+			bindings.insert(entry->second);
+			return true;
+		});
+		if (usable && !bindings.empty()) {
+			result.push_back(std::move(bindings));
+		}
+	}
+	return result;
+}
+
+namespace {
+
+bool TraceThroughProjection(const LogicalProjection &projection, ColumnBinding &column) {
+	if (column.table_index != projection.table_index) {
+		return false;
+	}
+	auto &expression = *projection.expressions[column.column_index];
+	if (expression.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		return false;
+	}
+	column = expression.Cast<BoundColumnRefExpression>().Binding();
+	return true;
+}
+
+void CollectColumnsAtMostOne(const LogicalFilter &filter, std::vector<ColumnBinding> &columns) {
+	for (auto &expression : filter.expressions) {
+		if (const auto bound = GetUpperBound(*expression); bound && bound->value == 1) {
+			columns.push_back(bound->column);
+		}
+	}
+}
+
+bool GroupsAreCovered(const LogicalAggregate &aggregate, const std::vector<ColumnBinding> &keys) {
+	if (!aggregate.grouping_functions.empty() || aggregate.grouping_sets.size() > 1 ||
+	    (aggregate.grouping_sets.size() == 1 && aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+		return false;
+	}
+	for (auto group : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
+		if (!absl::c_linear_search(keys, ColumnBinding(aggregate.group_index, group))) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool PartitionIsCovered(const LogicalWindow &window, const ColumnBinding row_number,
+                        const std::vector<ColumnBinding> &keys) {
+	if (row_number.table_index != window.window_index) {
+		return false;
+	}
+	auto &expression = window.expressions[row_number.column_index]->Cast<BoundWindowExpression>();
+	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER && expression.ArgOrders().empty() &&
+	       absl::c_all_of(expression.Partitions(), [&](const std::unique_ptr<Expression> &partition) {
+		       return partition->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+		              absl::c_linear_search(keys, partition->Cast<BoundColumnRefExpression>().Binding());
+	       });
+}
+
+bool NumbersEveryRow(const LogicalWindow &window, const ColumnBinding column) {
+	if (column.table_index != window.window_index) {
+		return false;
+	}
+	auto &expression = window.expressions[column.column_index]->Cast<BoundWindowExpression>();
+	return expression.GetExpressionType() == ExpressionType::WINDOW_ROW_NUMBER && expression.ArgOrders().empty() &&
+	       expression.Partitions().empty();
+}
+
+} // namespace
+
+bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys) {
+	std::vector<ColumnBinding> at_most_one;
+	std::reference_wrapper<LogicalOperator> current = op;
+	while (true) {
+		auto &node = current.get();
+		switch (node.type) {
+		case LogicalOperatorType::LOGICAL_PROJECTION: {
+			auto &projection = node.Cast<LogicalProjection>();
+			for (auto &key : keys) {
+				if (!TraceThroughProjection(projection, key)) {
+					return false;
+				}
+			}
+			std::erase_if(at_most_one,
+			              [&](ColumnBinding &column) { return !TraceThroughProjection(projection, column); });
+			break;
+		}
+		case LogicalOperatorType::LOGICAL_FILTER:
+			CollectColumnsAtMostOne(node.Cast<LogicalFilter>(), at_most_one);
+			break;
+		case LogicalOperatorType::LOGICAL_ORDER_BY:
+		case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+			break;
+		case LogicalOperatorType::LOGICAL_WINDOW: {
+			auto &window = node.Cast<LogicalWindow>();
+			return absl::c_any_of(keys,
+			                      [&](const ColumnBinding column) { return NumbersEveryRow(window, column); }) ||
+			       absl::c_any_of(at_most_one,
+			                      [&](const ColumnBinding column) { return PartitionIsCovered(window, column, keys); });
+		}
+		case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+			return GroupsAreCovered(node.Cast<LogicalAggregate>(), keys);
+		case LogicalOperatorType::LOGICAL_GET:
+			return absl::c_any_of(GetUniqueKeys(node.Cast<LogicalGet>()), [&](const column_binding_set_t &unique) {
+				return absl::c_all_of(unique,
+				                      [&](const ColumnBinding column) { return absl::c_linear_search(keys, column); });
+			});
+		default:
+			return false;
+		}
+		current = *node.children[0];
+	}
+}
+
+bool EndsInWindow(const LogicalOperator &op) {
+	std::reference_wrapper<const LogicalOperator> current = op;
+	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION ||
+	       current.get().type == LogicalOperatorType::LOGICAL_FILTER) {
+		current = *current.get().children[0];
+	}
+	return current.get().type == LogicalOperatorType::LOGICAL_WINDOW;
+}
+
+bool PlanReturnsExactlyOneRow(const LogicalOperator &op) {
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		auto &aggr = op.Cast<LogicalAggregate>();
+		return aggr.groups.empty() && aggr.grouping_sets.empty() && aggr.grouping_functions.empty();
+	}
+	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
+		return true;
+	case LogicalOperatorType::LOGICAL_LIMIT: {
+		auto &limit = op.Cast<LogicalLimit>();
+		if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE || limit.limit_val.GetConstantValue() != 1) {
+			return false;
+		}
+		if (limit.offset_val.Type() != LimitNodeType::UNSET &&
+		    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE || limit.offset_val.GetConstantValue() != 0)) {
+			return false;
+		}
+		return op.children.size() == 1 && PlanReturnsExactlyOneRow(*op.children[0]);
+	}
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+		return absl::c_all_of(op.children, [](const std::unique_ptr<LogicalOperator> &child) {
+			return PlanReturnsExactlyOneRow(*child);
+		});
+	default:
+		return false;
+	}
+}
+
+} // namespace duckdb

@@ -39,6 +39,27 @@ EXPLAIN SELECT i FROM test ORDER BY i DESC;
 ----
 logical_opt	<REGEX>:.*UNION.*
 
+# A LIMIT that keeps the first groups stops the aggregate early, so the groups are not split.
+query
+EXPLAIN SELECT DISTINCT i, recurring FROM test LIMIT 10;
+----
+logical_opt	<!REGEX>:.*UNION.*
+
+query
+EXPLAIN SELECT DISTINCT i, recurring FROM test ORDER BY i DESC, recurring LIMIT 10;
+----
+logical_opt	<!REGEX>:.*UNION.*
+
+query
+EXPLAIN SELECT i, recurring, count(*) FROM test GROUP BY i, recurring ORDER BY i, recurring LIMIT 10;
+----
+logical_opt	<!REGEX>:.*UNION.*
+
+query
+EXPLAIN SELECT DISTINCT i, recurring FROM test;
+----
+logical_opt	<REGEX>:.*UNION.*
+
 query
 EXPLAIN SELECT row_number() OVER (PARTITION BY i) FROM test;
 ----

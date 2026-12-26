@@ -32,7 +32,6 @@ optional_ptr<std::vector<ProjectionIndex>> LogicalOperatorVisitor::GetProjection
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
 		auto &join = op.Cast<LogicalJoin>();
@@ -121,18 +120,6 @@ static void EnumerateOperatorExpressions(OPERATOR &op, const FUNC &callback) {
 		}
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_DISTINCT: {
-		auto &distinct = op.template Cast<LogicalDistinct>();
-		for (auto &target : distinct.distinct_targets) {
-			callback(&target);
-		}
-		if (distinct.order_by) {
-			for (auto &order : distinct.order_by->orders) {
-				callback(&order.expression);
-			}
-		}
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
 		auto &rec = op.template Cast<LogicalRecursiveCTE>();
 
@@ -144,20 +131,19 @@ static void EnumerateOperatorExpressions(OPERATOR &op, const FUNC &callback) {
 		}
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-		auto &join = op.template Cast<LogicalDependentJoin>();
-		if (join.condition) {
-			callback(&join.condition);
-		}
-		break;
-	}
+	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-		auto &join = op.template Cast<LogicalComparisonJoin>();
-		for (auto &expr : join.duplicate_eliminated_columns) {
-			callback(&expr);
+		if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+			auto &join = op.template Cast<LogicalDependentJoin>();
+			if (join.condition) {
+				callback(&join.condition);
+			}
+			for (auto &expr : join.domain_columns) {
+				callback(&expr);
+			}
 		}
+		auto &join = op.template Cast<LogicalComparisonJoin>();
 		for (auto &cond : join.conditions) {
 			if (cond.IsComparison()) {
 				callback(&cond.LeftReference());

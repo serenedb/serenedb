@@ -1,9 +1,14 @@
 #include "iresearch/optimizer/filter_pullup.hpp"
+
+#include "connector/search_filter_builder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
+
+#include <algorithm>
+#include <iterator>
 
 namespace duckdb {
 
@@ -78,8 +83,17 @@ void FilterPullup::ProjectSetOperation(LogicalProjection &proj) {
 std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
 	RewriteChild(*op, 0);
+	auto &proj = op->Cast<LogicalProjection>();
+	const auto kept = std::ranges::stable_partition(filters_expr_pullup, [](const std::unique_ptr<Expression> &filter) {
+		return !sdb::connector::ContainsIndexOnlyPredicate(*filter);
+	});
+	if (!kept.empty()) {
+		std::vector<std::unique_ptr<Expression>> search_filters(std::make_move_iterator(kept.begin()),
+		                                                        std::make_move_iterator(kept.end()));
+		filters_expr_pullup.erase(kept.begin(), kept.end());
+		RevertFilterPullup(proj, search_filters);
+	}
 	if (!filters_expr_pullup.empty()) {
-		auto &proj = op->Cast<LogicalProjection>();
 		for (auto &expr : filters_expr_pullup) {
 			if (expr->CanThrow()) {
 				// Keep fallible predicates and their guards below the projection.

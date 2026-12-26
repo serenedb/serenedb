@@ -1,3 +1,4 @@
+#include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
@@ -179,6 +180,11 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate &aggr, idx_t group_idx) 
 		}
 	}
 	return false;
+}
+
+bool ReturnsInputValue(const BoundAggregateExpression &aggregate) {
+	return aggregate.Function().GetStatisticsCallback() == AggregateFunction::PropagateInputValueStats &&
+	       !aggregate.GetFilter();
 }
 
 } // namespace
@@ -488,13 +494,18 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	node_stats = PropagateStatistics(aggr.children[0]);
 
 	// handle the groups: simply propagate statistics and assign the stats to the group binding
-	aggr.group_stats.resize(aggr.groups.size());
+	const bool annotate = mode == StatisticsPropagationMode::FULL;
+	if (annotate) {
+		aggr.group_stats.resize(aggr.groups.size());
+	}
 	for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
 		auto stats = PropagateExpression(aggr.groups[group_idx]);
 		if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
 			stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 		}
-		aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
+		if (annotate) {
+			aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
+		}
 		if (!stats) {
 			continue;
 		}
@@ -503,12 +514,29 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	}
 
 	// propagate statistics in the aggregates
+	const bool groups_have_rows =
+	    !aggr.groups.empty() && absl::c_none_of(aggr.grouping_sets, [](const GroupingSet &set) { return set.empty(); });
 	for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size(); aggregate_idx++) {
 		auto &expr = aggr.expressions[aggregate_idx];
 
 		auto stats = PropagateExpression(expr);
 		if (!stats) {
 			continue;
+		}
+		if (groups_have_rows && expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
+			auto &aggregate = expr->Cast<BoundAggregateExpression>();
+			bool is_never_null = ReturnsInputValue(aggregate);
+			auto &children = aggregate.GetChildrenMutable();
+			const auto &name = aggregate.Function().GetName();
+			const auto value_count =
+			    name == ArgMinNullsLastFun::Name || name == ArgMaxNullsLastFun::Name ? 1 : children.size();
+			for (idx_t child_idx = 0; is_never_null && child_idx < value_count; child_idx++) {
+				const auto child_stats = PropagateExpression(children[child_idx]);
+				is_never_null = child_stats && !child_stats->CanHaveNull();
+			}
+			if (is_never_null) {
+				stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+			}
 		}
 		ColumnBinding aggregate_binding(aggr.aggregate_index, ProjectionIndex(aggregate_idx));
 		statistics_map[aggregate_binding] = std::move(stats);
@@ -541,7 +569,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 			}
 		}
 	}
-	aggr.distinct_validity = distinct_validity;
+	if (annotate) {
+		aggr.distinct_validity = distinct_validity;
+	}
 
 	const auto is_ungrouped = aggr.groups.empty();
 	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);

@@ -7,6 +7,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -80,8 +81,18 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physica
 
 std::unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateHT(Allocator &allocator,
                                                                              ClientContext &context) const {
-	return std::make_unique<PerfectAggregateHashTable>(context, allocator, group_types, payload_types, aggregate_objects,
-	                                            group_minima, required_bits);
+	auto result = std::make_unique<PerfectAggregateHashTable>(context, allocator, group_types, payload_types,
+	                                                          aggregate_objects, group_minima, required_bits);
+	if (group_limit.filter) {
+		result->TrackBound(group_limit.filter_column, group_limit);
+	}
+	return result;
+}
+
+void PhysicalPerfectHashAggregate::LimitGroups(GroupLimit limit) {
+	if (limit.filter && limit.filter_groups > 0 && limit.filter->constant.type() == group_types[limit.filter_column]) {
+		group_limit = std::move(limit);
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -97,6 +108,16 @@ public:
 	absl::Mutex lock;
 	//! The global aggregate hash table
 	std::unique_ptr<PerfectAggregateHashTable> ht;
+	optional_idx bound;
+	std::atomic<bool> has_enough_groups {false};
+
+	void PublishBound(const PhysicalPerfectHashAggregate &op, idx_t new_bound) {
+		absl::MutexLock l(lock);
+		if (ht->IsTighterBound(new_bound, bound)) {
+			bound = new_bound;
+			op.group_limit.filter->SetValue(ht->BoundValue(new_bound, op.group_types[op.group_limit.filter_column]));
+		}
+	}
 };
 
 class PerfectHashAggregateLocalState : public LocalSinkState {
@@ -115,6 +136,9 @@ public:
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext &context) const {
+	if (group_limit.filter) {
+		group_limit.filter->Reset();
+	}
 	return std::make_unique<PerfectHashAggregateGlobalState>(*this, context);
 }
 
@@ -124,6 +148,10 @@ std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(
 
 SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, DataChunk &chunk,
                                                   OperatorSinkInput &input) const {
+	auto &gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+	if (gstate.has_enough_groups.load(std::memory_order_relaxed)) {
+		return SinkResultType::FINISHED;
+	}
 	auto &lstate = input.local_state.Cast<PerfectHashAggregateLocalState>();
 	DataChunk &group_chunk = lstate.group_chunk;
 	DataChunk &aggregate_input_chunk = lstate.aggregate_input_chunk;
@@ -160,6 +188,13 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, Dat
 		lstate.ht = CreateHT(Allocator::Get(context.client), context.client);
 	}
 	lstate.ht->AddChunk(group_chunk, aggregate_input_chunk);
+	if (const auto bound = lstate.ht->TakeNewBound(); bound.IsValid()) {
+		gstate.PublishBound(*this, bound.GetIndex());
+	}
+	if (stop_after_groups > 0 && lstate.ht->GroupCount() >= stop_after_groups) {
+		gstate.has_enough_groups.store(true, std::memory_order_relaxed);
+		return SinkResultType::FINISHED;
+	}
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -185,16 +220,48 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(ExecutionContext &co
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateState : public GlobalSourceState {
 public:
-	PerfectHashAggregateState() : ht_scan_position(0) {
+	PerfectHashAggregateState(ClientContext &context, const PhysicalPerfectHashAggregate &op,
+	                          const PerfectAggregateHashTable &ht)
+	    : capacity(ht.Capacity()) {
+		static constexpr idx_t RANGES_PER_THREAD = 4;
+		const auto range = capacity / (TaskScheduler::QueryThreads(context) * RANGES_PER_THREAD);
+		range_size = std::max<idx_t>(range, op.removes_duplicates ? 1 : STANDARD_VECTOR_SIZE);
+		max_threads = std::max<idx_t>(std::min((capacity + range_size - 1) / range_size, ht.GroupCount()), 1);
 	}
 
-	//! The current position to scan the HT for output tuples
-	idx_t ht_scan_position;
+	idx_t MaxThreads() override {
+		return max_threads;
+	}
+
+	bool NextRange(PerfectHTScanState &scan) {
+		scan.position = std::min(next_slot.fetch_add(range_size, std::memory_order_relaxed), capacity);
+		scan.end = std::min(scan.position + range_size, capacity);
+		return scan.position < scan.end;
+	}
+
+	const idx_t capacity;
+	idx_t range_size;
+	idx_t max_threads;
+	std::atomic<idx_t> next_slot {0};
 	std::atomic<idx_t> scanned_slots {0};
 };
 
+class PerfectHashAggregateLocalSourceState : public LocalSourceState {
+public:
+	explicit PerfectHashAggregateLocalSourceState(ClientContext &context) : scan(BufferAllocator::Get(context)) {
+	}
+
+	PerfectHTScanState scan;
+};
+
 std::unique_ptr<GlobalSourceState> PhysicalPerfectHashAggregate::GetGlobalSourceState(ClientContext &context) const {
-	return std::make_unique<PerfectHashAggregateState>();
+	return std::make_unique<PerfectHashAggregateState>(context, *this,
+	                                                   *sink_state->Cast<PerfectHashAggregateGlobalState>().ht);
+}
+
+std::unique_ptr<LocalSourceState> PhysicalPerfectHashAggregate::GetLocalSourceState(ExecutionContext &context,
+                                                                                    GlobalSourceState &gstate) const {
+	return std::make_unique<PerfectHashAggregateLocalSourceState>(context.client);
 }
 
 ProgressData PhysicalPerfectHashAggregate::GetProgress(ClientContext &context, GlobalSourceState &gstate_p) const {
@@ -212,16 +279,18 @@ void PhysicalPerfectHashAggregate::SourceFinished(ClientContext &context, Global
 SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                                OperatorSourceInput &input) const {
 	auto &state = input.global_state.Cast<PerfectHashAggregateState>();
+	auto &scan = input.local_state.Cast<PerfectHashAggregateLocalSourceState>().scan;
 	auto &gstate = sink_state->Cast<PerfectHashAggregateGlobalState>();
 
-	gstate.ht->Scan(state.ht_scan_position, chunk);
-	state.scanned_slots.store(state.ht_scan_position, std::memory_order_relaxed);
-
-	if (chunk.size() > 0) {
-		return SourceResultType::HAVE_MORE_OUTPUT;
-	} else {
-		return SourceResultType::FINISHED;
+	while (chunk.size() == 0) {
+		if (scan.position == scan.end && !state.NextRange(scan)) {
+			return SourceResultType::FINISHED;
+		}
+		const auto begin = scan.position;
+		gstate.ht->Scan(scan, chunk, gstate.bound);
+		state.scanned_slots.fetch_add(scan.position - begin, std::memory_order_relaxed);
 	}
+	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
 InsertionOrderPreservingMap<std::string> PhysicalPerfectHashAggregate::ParamsToString() const {

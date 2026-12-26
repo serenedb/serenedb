@@ -46,9 +46,6 @@ public:
 	std::unique_ptr<LogicalOperator> root = nullptr;
 	irs::containers::NodeHashMap<TableIndex, column_binding_set_t> distinct_groups;
 
-	// pushdown filter condition(ex in table scan operator),
-	// if have outer table columns then cannot elimination
-	bool has_filter = false;
 	bool inner_referenced_above = false;
 	bool outer_distinct_above = false;
 

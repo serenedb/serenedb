@@ -120,11 +120,11 @@ EXPLAIN (SQL) SELECT i FROM (SELECT i,row_number() OVER (ORDER BY i) r FROM comp
 ----
 sql	<REGEX>:.*[(]SELECT.*OVER.*[)] AS .*WHERE.*
 
-# An identity projection can disappear while DISTINCT remains.
+# DISTINCT is a GROUP BY of its columns.
 query
 EXPLAIN (SQL) SELECT * FROM (SELECT DISTINCT i FROM composition_input) q;
 ----
-sql	<REGEX>:^SELECT DISTINCT ON .*[(]SELECT[^;]*$
+sql	<REGEX>:^SELECT r0[.]column0 AS i FROM [^(;]*[(]column0, column1[)] GROUP BY r0[.]column0$
 
 query
 EXPLAIN (SQL) SELECT * FROM (SELECT DISTINCT i FROM composition_input) q;

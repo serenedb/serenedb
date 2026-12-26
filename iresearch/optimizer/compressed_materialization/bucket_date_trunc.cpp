@@ -430,6 +430,9 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 	if (aggregate.grouping_sets.size() > 1 || !aggregate.grouping_functions.empty()) {
 		return;
 	}
+	if (aggregate.removes_duplicates && !aggregate.expressions.empty() && aggregate.group_limit.drops_most_groups) {
+		return;
+	}
 	auto &groups = aggregate.groups;
 	auto &group_stats = aggregate.group_stats;
 	if (groups.empty() || group_stats.size() != groups.size()) {
@@ -542,6 +545,8 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 		auto bucket_stats = NumericStats::CreateEmpty(LogicalType::BIGINT);
 		if (group.stats) {
 			bucket_stats.CopyBase(*group.stats);
+		} else {
+			bucket_stats.Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
 		}
 		NumericStats::SetMin(bucket_stats, Value::BIGINT(group.min));
 		NumericStats::SetMax(bucket_stats, Value::BIGINT(group.max));
@@ -593,6 +598,13 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 		if (!removed[col_idx]) {
 			kept_position[col_idx] = kept++;
 		}
+	}
+	auto &group_limit = aggregate.group_limit;
+	group_limit.drops_most_groups = false;
+	if (group_limit.filter && removed[group_limit.filter_column]) {
+		group_limit = GroupLimit();
+	} else if (group_limit.filter) {
+		group_limit.filter_column = kept_position[group_limit.filter_column];
 	}
 	for (idx_t col_idx = 0; col_idx < old_bindings.size(); col_idx++) {
 		if (removed[col_idx] || kept_bindings[kept_position[col_idx]] == old_bindings[col_idx]) {

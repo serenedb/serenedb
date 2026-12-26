@@ -7,6 +7,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -17,6 +18,31 @@ namespace duckdb {
 
 namespace {
 
+LogicalType DirectKeyType(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::TINYINT:
+	case LogicalTypeId::SMALLINT:
+	case LogicalTypeId::INTEGER:
+	case LogicalTypeId::UTINYINT:
+	case LogicalTypeId::USMALLINT:
+		return LogicalType::INTEGER;
+	case LogicalTypeId::UINTEGER:
+	case LogicalTypeId::BIGINT:
+		return LogicalType::BIGINT;
+	case LogicalTypeId::FLOAT:
+	case LogicalTypeId::DOUBLE:
+		return LogicalType::DOUBLE;
+	case LogicalTypeId::DECIMAL:
+		return GetTypeIdSize(type.InternalType()) <= sizeof(int32_t) ? LogicalType::INVALID : type;
+	case LogicalTypeId::DATE:
+	case LogicalTypeId::TIMESTAMP:
+	case LogicalTypeId::TIMESTAMP_TZ:
+		return type;
+	default:
+		return LogicalType::INVALID;
+	}
+}
+
 template <bool LAST, bool SKIP_NULLS>
 std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	if (!input.aggregate.GetOrderBys()) {
@@ -25,19 +51,27 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	auto aggregate = irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
 	FunctionBinder binder(input.context);
-	std::vector<std::unique_ptr<Expression>> sort_children;
-	for (auto &order : aggregate->GetOrderBysMutable()->orders) {
-		sort_children.emplace_back(std::move(order.expression));
-		sort_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
+	auto children = std::move(aggregate->GetChildrenMutable());
+	std::string_view function_name;
+	auto &orders = aggregate->GetOrderBysMutable()->orders;
+	const bool nulls_lose = (orders[0].null_order == OrderByNullType::NULLS_LAST) != LAST;
+	const auto key_type = DirectKeyType(orders[0].expression->GetReturnType());
+	if (!SKIP_NULLS && orders.size() == 1 && nulls_lose && key_type != LogicalType::INVALID) {
+		const bool smallest = (orders[0].type == OrderType::ASCENDING) != LAST;
+		function_name = smallest ? "arg_min_nulls_last" : "arg_max_nulls_last";
+		children.push_back(
+		    BoundCastExpression::AddCastToType(input.context, std::move(orders[0].expression), key_type));
+	} else {
+		std::vector<std::unique_ptr<Expression>> sort_children;
+		for (auto &order : orders) {
+			sort_children.emplace_back(std::move(order.expression));
+			sort_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
+		}
+		children.push_back(binder.BindScalarFunction("create_sort_key", std::move(sort_children)));
+		function_name = LAST ? "arg_max_null" : SKIP_NULLS ? "arg_min" : "arg_min_null";
 	}
 	aggregate->GetOrderBysMutable().reset();
-
-	auto sort_key = binder.BindScalarFunction("create_sort_key", std::move(sort_children));
-
-	auto children = std::move(aggregate->GetChildrenMutable());
-	children.emplace_back(std::move(sort_key));
-	static constexpr std::string_view FUNCTION_NAME = LAST ? "arg_max_null" : SKIP_NULLS ? "arg_min" : "arg_min_null";
-	return BindBuiltinAggregate(input.context, FUNCTION_NAME, std::move(children),
+	return BindBuiltinAggregate(input.context, function_name, std::move(children),
 	                            std::move(aggregate->GetFilterMutable()), aggregate->GetAggregateType());
 }
 
@@ -388,6 +422,7 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType &type) {
 	using OP = FirstFunction<LAST, SKIP_NULLS>;
 	AggregateFunction::WireFrameKernels<AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(result);
 	AggregateFunction::WireStructStateType<FirstState<T>>(result);
+	result.SetPlainStateValue<FirstState<T>>();
 	return result;
 }
 

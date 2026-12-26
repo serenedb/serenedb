@@ -19,7 +19,7 @@ public:
 	PartitionedExecution(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &root);
 
 public:
-	void Optimize(std::unique_ptr<LogicalOperator> &op);
+	void Optimize(std::unique_ptr<LogicalOperator> &op, optional_ptr<const LogicalOperator> limit = nullptr);
 
 private:
 	Optimizer &optimizer;

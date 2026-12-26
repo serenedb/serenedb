@@ -1,0 +1,97 @@
+statement ok
+CREATE TABLE cco AS SELECT i AS k, i % 1000 AS g, i % 7 AS h FROM generate_series(1, 300000) t(i);
+
+
+query
+WITH s AS (SELECT k FROM cco TABLESAMPLE BERNOULLI (50))
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT k FROM cco TABLESAMPLE BERNOULLI (50))
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL ORDER BY unmatched LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT k FROM cco WHERE h = 3 LIMIT 1000)
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT k FROM cco OFFSET 150000)
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT k FROM cco ORDER BY h LIMIT 60000)
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT g.k, cco.h FROM (SELECT g, min(k) AS low, (array_agg(k))[1] AS k FROM cco GROUP BY g) g JOIN cco ON cco.k = g.low)
+SELECT count(*) AS unmatched FROM s a FULL JOIN s b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH s AS (SELECT DISTINCT ON (g) g, k FROM cco)
+SELECT count(*) AS unmatched FROM (SELECT * FROM s) a FULL JOIN (SELECT * FROM s) b USING (k) WHERE a.k IS NULL OR b.k IS NULL LIMIT 1;
+----
+unmatched
+0
+
+
+query
+WITH c AS (SELECT random() AS r)
+SELECT (SELECT r FROM c) = (SELECT r FROM c) AS same;
+----
+same
+t
+
+
+query
+WITH c AS NOT MATERIALIZED (SELECT random() AS r)
+SELECT (SELECT r FROM c) = (SELECT r FROM c) AS same;
+----
+same
+t
+
+
+query
+WITH c AS NOT MATERIALIZED (SELECT k FROM cco WHERE k <= 3)
+SELECT count(*) AS n FROM c a JOIN c b USING (k);
+----
+n
+3
+
+
+query
+WITH c AS (SELECT k FROM cco WHERE k <= 3)
+SELECT a.k, b.k AS other FROM c a CROSS JOIN c b ORDER BY a.k, other LIMIT 4;
+----
+k	other
+1	1
+1	2
+1	3
+2	1
+
+
+statement ok
+DROP TABLE cco;

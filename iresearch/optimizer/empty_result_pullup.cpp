@@ -1,19 +1,21 @@
 #include "iresearch/optimizer/empty_result_pullup.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
 std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(std::unique_ptr<LogicalOperator> op) {
 	JoinType join_type = JoinType::INVALID;
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_ANY_JOIN || op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_EXCEPT);
+	         op->type == LogicalOperatorType::LOGICAL_ANY_JOIN || op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
+	         op->type == LogicalOperatorType::LOGICAL_EXCEPT);
 	switch (op->type) {
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 		join_type = op->Cast<LogicalComparisonJoin>().join_type;
@@ -76,7 +78,6 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(std::unique_ptr<Log
 	switch (op->type) {
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 	case LogicalOperatorType::LOGICAL_FILTER:
-	case LogicalOperatorType::LOGICAL_DISTINCT:
 	case LogicalOperatorType::LOGICAL_WINDOW:
 	case LogicalOperatorType::LOGICAL_GET:
 	case LogicalOperatorType::LOGICAL_INTERSECT:
@@ -87,6 +88,14 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(std::unique_ptr<Log
 				op = std::make_unique<LogicalEmptyResult>(std::move(op));
 				break;
 			}
+		}
+		return op;
+	}
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		auto &aggregate = op->Cast<LogicalAggregate>();
+		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT && !aggregate.groups.empty() &&
+		    absl::c_none_of(aggregate.grouping_sets, &GroupingSet::empty)) {
+			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		return op;
 	}
@@ -103,7 +112,6 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(std::unique_ptr<Log
 	}
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		op = PullUpEmptyJoinChildren(std::move(op));

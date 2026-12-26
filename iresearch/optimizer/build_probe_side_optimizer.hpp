@@ -36,16 +36,15 @@ public:
 	explicit BuildProbeSideOptimizer(ClientContext &context, LogicalOperator &op);
 	void VisitOperator(LogicalOperator &op) override;
 	void VisitExpression(std::unique_ptr<Expression> *expression) override {};
+	static double GetBuildSize(std::vector<LogicalType> types, idx_t cardinality);
 
 private:
 	bool TryFlipJoinChildren(LogicalOperator &op);
 	static bool ChildHasJoins(LogicalOperator &op);
 	bool ContainsActiveRecursiveReference(const LogicalOperator &op) const;
-	bool ContainsCorrelationSensitiveOperators(const LogicalOperator &op) const;
 	RecursiveProbeSidePreference GetRecursiveProbeSidePreference(const LogicalOperator &op) const;
 
 	static BuildSize GetBuildSizes(const LogicalOperator &op, idx_t lhs_cardinality, idx_t rhs_cardinality);
-	static double GetBuildSize(std::vector<LogicalType> types, idx_t cardinality);
 
 private:
 	ClientContext &context;

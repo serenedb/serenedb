@@ -1,6 +1,7 @@
 #include "iresearch/planner/expression_nullability.hpp"
 
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -47,6 +48,12 @@ static bool GetColumnRefBinding(const Expression &expr, ColumnBinding &binding) 
 	return true;
 }
 
+static bool IsNullWith(const Expression &expr, const Expression &operand) {
+	return Expression::Equals(expr, operand) ||
+	       (expr.PropagatesNullValues() &&
+	        ExpressionIterator::AnyChild(expr, [&](const Expression &child) { return IsNullWith(child, operand); }));
+}
+
 static bool FilterRejectsNull(const Expression &filter, const Expression &expr) {
 	if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		auto &conjunction = filter.Cast<BoundConjunctionExpression>();
@@ -71,7 +78,7 @@ static bool FilterRejectsNull(const Expression &filter, const Expression &expr) 
 	}
 	if (filter.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
 		auto &op = filter.Cast<BoundOperatorExpression>();
-		return !op.GetChildren().empty() && Expression::Equals(*op.GetChildren()[0], expr);
+		return !op.GetChildren().empty() && IsNullWith(*op.GetChildren()[0], expr);
 	}
 	if (!BoundComparisonExpression::IsComparison(filter) ||
 	    filter.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
@@ -79,8 +86,8 @@ static bool FilterRejectsNull(const Expression &filter, const Expression &expr) 
 		return false;
 	}
 	auto &comparison = filter.Cast<BoundFunctionExpression>();
-	return Expression::Equals(BoundComparisonExpression::Left(comparison), expr) ||
-	       Expression::Equals(BoundComparisonExpression::Right(comparison), expr);
+	return IsNullWith(BoundComparisonExpression::Left(comparison), expr) ||
+	       IsNullWith(BoundComparisonExpression::Right(comparison), expr);
 }
 
 static bool JoinOutputPreservesChildNonNullability(JoinType join_type, idx_t child_idx) {
@@ -125,6 +132,12 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(TableIndex cte_index
 }
 
 bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr, std::vector<TableIndex> &seen_ctes) {
+	if (BoundCastExpression::IsCast(expr) && !expr.CanThrow()) {
+		auto &cast = expr.Cast<BoundFunctionExpression>();
+		if (!BoundCastExpression::IsTryCast(cast) && IsNotNull(op, BoundCastExpression::Child(cast), seen_ctes)) {
+			return true;
+		}
+	}
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
 		auto &projection = op.Cast<LogicalProjection>();

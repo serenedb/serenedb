@@ -4,7 +4,6 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -21,11 +20,87 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
-#include <absl/algorithm/container.h>
-
 namespace duckdb {
 
 TopN::TopN(ClientContext &context_p) : context(context_p) {
+}
+
+static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
+	auto child = op.children[0].get();
+	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		child = child->children[0].get();
+	}
+	if (child->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return nullptr;
+	}
+	auto &aggregate = child->Cast<LogicalAggregate>();
+	D_ASSERT(!aggregate.group_limit.limit.IsValid());
+	if (!GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+	                                          !aggregate.grouping_functions.empty()) ||
+	    !GroupedAggregateData::SortKeysMatchValues(aggregate.groups)) {
+		return nullptr;
+	}
+	return aggregate;
+}
+
+static bool KeepsFewGroups(ClientContext &context, LogicalAggregate &aggregate, idx_t limit) {
+	return limit <= aggregate.EstimateCardinality(context) / GroupLimit::MIN_GROUPS_PER_KEPT_GROUP;
+}
+
+static bool LeavesGroupsOut(ClientContext &context, LogicalAggregate &aggregate, idx_t limit) {
+	const auto groups = aggregate.EstimateCardinality(context);
+	return limit < groups && GroupedAggregateData::LimitCutsGroups(context, limit, groups);
+}
+
+static optional_idx OrderColumn(LogicalOperator &op, const Expression &expr, const LogicalAggregate &aggregate) {
+	if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		return optional_idx();
+	}
+	auto binding = expr.Cast<BoundColumnRefExpression>().Binding();
+	for (auto child = op.children[0].get(); child->type == LogicalOperatorType::LOGICAL_PROJECTION;
+	     child = child->children[0].get()) {
+		auto &projection = child->Cast<LogicalProjection>();
+		if (binding.table_index != projection.table_index) {
+			return optional_idx();
+		}
+		auto &projected = *projection.expressions[binding.column_index];
+		if (projected.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			return optional_idx();
+		}
+		binding = projected.Cast<BoundColumnRefExpression>().Binding();
+	}
+	if (binding.table_index == aggregate.group_index) {
+		return optional_idx(binding.column_index.GetIndex());
+	}
+	if (binding.table_index == aggregate.aggregate_index) {
+		return optional_idx(aggregate.groups.size() + binding.column_index.GetIndex());
+	}
+	return optional_idx();
+}
+
+static bool KeepsFirstGroups(ClientContext &context, LogicalLimit &limit) {
+	const auto total = limit.TotalRows();
+	auto order = limit.children[0].get();
+	while (order->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		order = order->children[0].get();
+	}
+	if (!total.IsValid() || total.GetIndex() > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS ||
+	    order->type != LogicalOperatorType::LOGICAL_ORDER_BY) {
+		return false;
+	}
+	auto aggregate = GroupLimitAggregate(*order);
+	if (!aggregate || !KeepsFewGroups(context, *aggregate, total.GetIndex())) {
+		return false;
+	}
+	GroupingSet ordered_groups;
+	for (auto &node : order->Cast<LogicalOrder>().orders) {
+		const auto column = OrderColumn(*order, *node.expression, *aggregate);
+		if (!column.IsValid() || column.GetIndex() >= aggregate->groups.size()) {
+			return false;
+		}
+		ordered_groups.insert(ProjectionIndex(column.GetIndex()));
+	}
+	return ordered_groups.size() == aggregate->groups.size();
 }
 
 bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context) {
@@ -57,7 +132,8 @@ bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context)
 
 			// if the limit is > 0.7% of the child cardinality, sorting the whole table is faster
 			bool limit_is_large = constant_limit > 5000;
-			if (constant_limit > child_card * 0.007 && limit_is_large) {
+			if (constant_limit > child_card * 0.007 && limit_is_large &&
+			    !(context && KeepsFirstGroups(*context, limit))) {
 				return false;
 			}
 		}
@@ -106,50 +182,6 @@ void TopN::PushdownDynamicFilters(LogicalTopN &op) {
 	op.dynamic_filter = PushDynamicFilterIntoScans(scans, type, nulls_first, comparison_type);
 }
 
-static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
-	auto child = op.children[0].get();
-	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		child = child->children[0].get();
-	}
-	if (child->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-		return nullptr;
-	}
-	auto &aggregate = child->Cast<LogicalAggregate>();
-	D_ASSERT(!aggregate.group_limit.limit.IsValid());
-	if (!GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-	                                          !aggregate.grouping_functions.empty()) ||
-	    !GroupedAggregateData::SortKeysMatchValues(aggregate.groups)) {
-		return nullptr;
-	}
-	return aggregate;
-}
-
-static optional_idx OrderColumn(LogicalOperator &op, const Expression &expr, const LogicalAggregate &aggregate) {
-	if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-		return optional_idx();
-	}
-	auto binding = expr.Cast<BoundColumnRefExpression>().Binding();
-	for (auto child = op.children[0].get(); child->type == LogicalOperatorType::LOGICAL_PROJECTION;
-	     child = child->children[0].get()) {
-		auto &projection = child->Cast<LogicalProjection>();
-		if (binding.table_index != projection.table_index) {
-			return optional_idx();
-		}
-		auto &projected = *projection.expressions[binding.column_index];
-		if (projected.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return optional_idx();
-		}
-		binding = projected.Cast<BoundColumnRefExpression>().Binding();
-	}
-	if (binding.table_index == aggregate.group_index) {
-		return optional_idx(binding.column_index.GetIndex());
-	}
-	if (binding.table_index == aggregate.aggregate_index) {
-		return optional_idx(aggregate.groups.size() + binding.column_index.GetIndex());
-	}
-	return optional_idx();
-}
-
 static ExpressionType BoundComparison(OrderType order_type) {
 	return order_type == OrderType::DESCENDING ? ExpressionType::COMPARE_GREATERTHANOREQUALTO
 	                                           : ExpressionType::COMPARE_LESSTHANOREQUALTO;
@@ -160,32 +192,23 @@ static BoundColumnRefExpression GroupReference(const LogicalAggregate &aggregate
 	                                ColumnBinding(aggregate.group_index, ProjectionIndex(group)));
 }
 
-static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalOperator &op, ColumnBinding binding,
-                                                     const LogicalType &type, ExpressionType comparison_type,
-                                                     bool nulls_first) {
+static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggregate, idx_t group,
+                                                          ExpressionType comparison_type, bool nulls_first) {
+	const auto &type = aggregate.groups[group]->GetReturnType();
 	if (!TypeIsNumeric(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
-	return TopN::PushDynamicFilterIntoScans(JoinFilterPushdownOptimizer::GetBoundFilterTargets(op, binding), type,
-	                                        nulls_first, comparison_type);
-}
-
-static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggregate, idx_t group,
-                                                     ExpressionType comparison_type, bool nulls_first) {
-	return PushGroupFilter(aggregate, ColumnBinding(aggregate.group_index, ProjectionIndex(group)),
-	                       aggregate.groups[group]->GetReturnType(), comparison_type, nulls_first);
+	const ColumnBinding binding(aggregate.group_index, ProjectionIndex(group));
+	return TopN::PushDynamicFilterIntoScans(JoinFilterPushdownOptimizer::GetBoundFilterTargets(aggregate, binding),
+	                                        type, nulls_first, comparison_type);
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
-	if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-	    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() != LimitNodeType::UNSET)) {
+	const auto total_rows = limit.TotalRows();
+	if (!total_rows.IsValid()) {
 		return;
 	}
-	idx_t total = limit.limit_val.GetConstantValue();
-	if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-	    !TryAddOperator::Operation(total, limit.offset_val.GetConstantValue(), total)) {
-		return;
-	}
+	const auto total = total_rows.GetIndex();
 	auto aggregate = GroupLimitAggregate(limit);
 	if (total == 0 || !aggregate || aggregate->expressions.empty() ||
 	    !GroupedAggregateData::LimitCutsGroups(context, total, aggregate->EstimateCardinality(context))) {
@@ -197,54 +220,20 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
 	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
 	group_limit.filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
+	group_limit.filter_groups = total;
+	group_limit.drops_most_groups = group_limit.filter && KeepsFewGroups(context, *aggregate, total);
 	if (group_limit.filter) {
 		RowGroupPruner::OrderScan(context, *aggregate, key, end, OrderByNullType::NULLS_LAST);
 	}
 }
 
-bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
-	if (op.children[0]->type != LogicalOperatorType::LOGICAL_DISTINCT) {
-		return false;
-	}
-	auto &distinct = op.children[0]->Cast<LogicalDistinct>();
-	if (distinct.distinct_type != DistinctType::DISTINCT ||
-	    !GroupedAggregateData::SortKeysMatchValues(distinct.distinct_targets)) {
-		return false;
-	}
-	auto &targets = distinct.distinct_targets;
-	optional_idx leading;
-	for (auto &node : op.orders) {
-		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return false;
-		}
-		const auto binding = node.expression->Cast<BoundColumnRefExpression>().Binding();
-		const auto target = absl::c_find_if(targets, [&](const std::unique_ptr<Expression> &expr) {
-			return expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-			       expr->Cast<BoundColumnRefExpression>().Binding() == binding;
-		});
-		if (target == targets.end()) {
-			return false;
-		}
-		if (!leading.IsValid()) {
-			leading = NumericCast<idx_t>(target - targets.begin());
-		}
-	}
-	auto &first = op.orders[0];
-	auto &group_limit = distinct.group_limit;
-	group_limit.filter_column = leading.GetIndex();
-	group_limit.filter =
-	    PushGroupFilter(distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
-	                    first.expression->GetReturnType(), BoundComparison(first.type),
-	                    first.null_order == OrderByNullType::NULLS_FIRST);
-	return true;
-}
-
 bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	auto aggregate = GroupLimitAggregate(op);
 	if (!aggregate) {
-		return PushdownDistinctOrderBound(op);
+		return false;
 	}
 	optional_idx leading;
+	GroupingSet ordered_groups;
 	for (auto &node : op.orders) {
 		const auto column = OrderColumn(op, *node.expression, *aggregate);
 		if (!column.IsValid() || !GroupedAggregateData::SortKeysMatchValues(node.expression->GetReturnType())) {
@@ -253,14 +242,24 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		if (!leading.IsValid()) {
 			leading = column;
 		}
+		if (column.GetIndex() < aggregate->groups.size()) {
+			ordered_groups.insert(ProjectionIndex(column.GetIndex()));
+		}
 	}
 	const auto group = leading.GetIndex();
-	if (group < aggregate->groups.size()) {
+	idx_t total;
+	if (group < aggregate->groups.size() && TryAddOperator::Operation(op.limit, op.offset, total)) {
 		auto &first = op.orders[0];
 		auto &group_limit = aggregate->group_limit;
 		group_limit.filter_column = group;
 		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
+		group_limit.filter_groups = total;
+		group_limit.filter_counts_nulls = first.null_order == OrderByNullType::NULLS_FIRST;
+		group_limit.drops_most_groups =
+		    aggregate->removes_duplicates ? LeavesGroupsOut(context, *aggregate, total)
+		                                  : (group_limit.filter || ordered_groups.size() == aggregate->groups.size()) &&
+		                                        KeepsFewGroups(context, *aggregate, total);
 	}
 	return true;
 }
@@ -332,33 +331,8 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::v
 // from between LIMIT and ORDER BY. Returns true if it lifted.
 static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique_ptr<LogicalOperator>> &projections) {
 	auto &proj = topn.children[0]->Cast<LogicalProjection>();
-
-	for (auto &order : topn.orders) {
-		if (order.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return false; // compound sort key -- cannot rebind onto the child
-		}
-		auto col = order.expression->Cast<BoundColumnRefExpression>().Binding();
-		if (col.table_index != proj.table_index ||
-		    proj.expressions[col.column_index]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return false; // computed sort-key output -- would need to split the projection (#910)
-		}
-	}
-
-	bool has_computed = false;
-	for (auto &expr : proj.expressions) {
-		if (expr->IsVolatile()) {
-			return false; // a volatile expr must not be evaluated fewer times
-		}
-		has_computed |= expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF;
-	}
-	if (!has_computed) {
-		return false; // nothing to defer past the limit
-	}
-
-	// Sort on the projection's inputs directly (the col-refs the keys passed through).
-	for (auto &order : topn.orders) {
-		auto col = order.expression->Cast<BoundColumnRefExpression>().Binding().column_index;
-		order.expression = proj.expressions[col]->Copy();
+	if (!proj.TryLiftAboveSort(topn.orders)) {
+		return false;
 	}
 
 	// The TopN's incoming projection_map (from the ORDER BY) lists the outputs actually

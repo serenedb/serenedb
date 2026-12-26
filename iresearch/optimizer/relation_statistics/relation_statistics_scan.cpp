@@ -6,15 +6,17 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/operator/logical_delim_get.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 #include <absl/strings/str_cat.h>
+
+#include <cmath>
 
 namespace duckdb {
 
@@ -187,19 +189,6 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 	return result;
 }
 
-RelationStats RelationStatisticsHelper::ExtractDelimGetStats(LogicalDelimGet &delim_get, ClientContext &context) {
-	RelationStats result;
-	result.table_name = Identifier(delim_get.GetName());
-	result.cardinality = delim_get.EstimateCardinality(context);
-	result.stats_initialized = true;
-	for (auto &binding : delim_get.GetColumnBindings()) {
-		result.columns.emplace_back(binding, DistinctCount(1, DistinctCountSource::CARDINALITY),
-		                            Identifier(absl::StrCat("column", binding.column_index.GetIndex())));
-	}
-	result.Verify(delim_get.GetColumnBindings());
-	return result;
-}
-
 RelationStats RelationStatisticsHelper::ExtractDummyScanStats(LogicalDummyScan &dummy_scan, ClientContext &context) {
 	RelationStats result;
 	result.cardinality = dummy_scan.EstimateCardinality(context);
@@ -274,6 +263,96 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression &expr, 
 		cardinality_after_filters = (cardinality + column_count - 1) / column_count;
 	}
 	return cardinality_after_filters;
+}
+
+static void NarrowRange(const Expression &expr, double &lower, double &upper) {
+	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+		for (auto &child : expr.Cast<BoundConjunctionExpression>().GetChildren()) {
+			NarrowRange(*child, lower, upper);
+		}
+		return;
+	}
+	if (!BoundComparisonExpression::IsComparison(expr)) {
+		return;
+	}
+	auto &comparison = expr.Cast<BoundFunctionExpression>();
+	auto &column = BoundComparisonExpression::Left(comparison);
+	auto &constant = BoundComparisonExpression::Right(comparison);
+	if (column.GetExpressionClass() != ExpressionClass::BOUND_REF ||
+	    constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		return;
+	}
+	auto &value = constant.Cast<BoundConstantExpression>().GetValue();
+	if (value.IsNull() || !value.type().IsNumeric()) {
+		return;
+	}
+	const auto bound = value.GetValue<double>();
+	switch (comparison.GetExpressionType()) {
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+		upper = std::min(upper, bound);
+		break;
+	case ExpressionType::COMPARE_GREATERTHAN:
+	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+		lower = std::max(lower, bound);
+		break;
+	default:
+		break;
+	}
+}
+
+static std::optional<ValueRange> GetValueRange(const BaseStatistics &statistics) {
+	ValueRange range;
+	if (!statistics.GetType().IsNumeric() || !NumericStats::HasMinMax(statistics) ||
+	    !NumericStats::TryCastRange(statistics, range.min, range.max)) {
+		return std::nullopt;
+	}
+	return range;
+}
+
+std::optional<ValueRange> RelationStatisticsHelper::FindValueRange(LogicalOperator &op, const ColumnBinding &column,
+                                                                   ClientContext &context) {
+	if (op.type == LogicalOperatorType::LOGICAL_GET) {
+		auto &get = op.Cast<LogicalGet>();
+		if (get.table_index != column.table_index) {
+			return std::nullopt;
+		}
+		const auto statistics = GetColumnStatistics(get, context, get.GetColumnIndex(column.column_index));
+		return statistics ? GetValueRange(*statistics) : std::nullopt;
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		auto &projection = op.Cast<LogicalProjection>();
+		if (projection.table_index != column.table_index) {
+			return std::nullopt;
+		}
+		auto &value = *projection.expressions[column.column_index];
+		return value.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
+		           ? FindValueRange(*op.children[0], value.Cast<BoundColumnRefExpression>().Binding(), context)
+		           : std::nullopt;
+	}
+	for (auto &child : op.children) {
+		if (const auto range = FindValueRange(*child, column, context)) {
+			return range;
+		}
+	}
+	return std::nullopt;
+}
+
+idx_t RelationStatisticsHelper::EstimateRowsInRange(LogicalGet &get, ClientContext &context) {
+	const auto rows = get.EstimateSourceCardinality(context);
+	double selectivity = 1;
+	for (auto &entry : get.table_filters) {
+		const auto statistics = GetColumnStatistics(get, context, get.GetColumnIndex(entry.GetIndex()));
+		const auto range = statistics ? GetValueRange(*statistics) : std::nullopt;
+		if (!range || range->min >= range->max) {
+			continue;
+		}
+		double lower = range->min;
+		double upper = range->max;
+		NarrowRange(*ExpressionFilter::GetExpressionFilter(entry.Filter(), "EstimateRowsInRange").expr, lower, upper);
+		selectivity = std::min(selectivity, std::max(upper - lower, 0.0) / (range->max - range->min));
+	}
+	return LossyNumericCast<idx_t>(std::ceil(static_cast<double>(rows) * selectivity));
 }
 
 idx_t RelationStatisticsHelper::InspectTableFilter(idx_t cardinality, const TableFilter &filter,

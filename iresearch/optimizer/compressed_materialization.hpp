@@ -17,6 +17,7 @@ namespace duckdb {
 class Optimizer;
 class ClientContext;
 class LogicalOperator;
+class LogicalAggregate;
 class LogicalProjection;
 class Expression;
 class BoundColumnRefExpression;
@@ -115,10 +116,10 @@ public:
 private:
 	//! Compress materializing operators
 	void BucketDateTruncGroups(std::unique_ptr<LogicalOperator> &op);
-	bool BucketDistinct(std::unique_ptr<LogicalOperator> &op);
 	void CompressAggregate(std::unique_ptr<LogicalOperator> &op);
+	bool CompressOrderedDistinct(std::unique_ptr<LogicalOperator> &op);
+	void PullUpSortKeys(LogicalAggregate &aggregate);
 	void CompressComparisonJoin(std::unique_ptr<LogicalOperator> &op);
-	void CompressDistinct(std::unique_ptr<LogicalOperator> &op);
 	void CompressOrder(std::unique_ptr<LogicalOperator> &op);
 
 	//! Update statistics after compressing

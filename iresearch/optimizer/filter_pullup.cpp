@@ -11,7 +11,6 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
@@ -27,14 +26,13 @@ std::unique_ptr<LogicalOperator> FilterPullup::Rewrite(std::unique_ptr<LogicalOp
 		return PullupCrossProduct(std::move(op));
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 		return PullupJoin(std::move(op));
 	case LogicalOperatorType::LOGICAL_INTERSECT:
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 		return PullupSetOperation(std::move(op));
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return PullupDistinct(std::move(op));
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return PullupAggregate(std::move(op));
 	case LogicalOperatorType::LOGICAL_ORDER_BY: {
 		// we can just pull directly through these operations without any rewriting
 		RewriteChild(*op, 0);
@@ -66,8 +64,7 @@ void FilterPullup::RewriteChild(LogicalOperator &op, idx_t child_index) {
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
+	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN);
 	auto &join = op->Cast<LogicalJoin>();
 
 	switch (join.join_type) {
@@ -91,9 +88,6 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupJoin(std::unique_ptr<Logica
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->Cast<LogicalJoin>().join_type == JoinType::INNER);
-	if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-		return op;
-	}
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_ANY_JOIN);
 
@@ -140,18 +134,6 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(std::unique_ptr<L
 std::unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT);
 	return PullupBothSide(std::move(op));
-}
-
-std::unique_ptr<LogicalOperator> FilterPullup::PullupDistinct(std::unique_ptr<LogicalOperator> op) {
-	const auto &distinct = op->Cast<LogicalDistinct>();
-	if (distinct.distinct_type == DistinctType::DISTINCT) {
-		// Can pull up through a DISTINCT
-		RewriteChild(*op, 0);
-		return op;
-	}
-	// Cannot pull up through a DISTINCT ON (see #19327)
-	D_ASSERT(distinct.distinct_type == DistinctType::DISTINCT_ON);
-	return FinishPullup(std::move(op));
 }
 
 std::unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(std::unique_ptr<LogicalOperator> child,

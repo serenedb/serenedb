@@ -68,7 +68,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT year(d), quarter(d) FROM g;
 ----
 QUERY PLAN
-PROJECTION (est=60001) Projections: __internal_decompress_integral_bigint(#0, 2023), CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=60001) Groups: #0, #1
+PROJECTION (est=56294) Projections: __internal_decompress_integral_bigint(#0, 2023), CAST(#1 AS BIGINT)
+  PERFECT_HASH_GROUP_BY (est=56294) Groups: #0, #1
     PROJECTION (est=60001) Projections: __internal_compress_integral_utinyint(year(d), 2023), CAST(quarter(d) AS TINYINT)
       IRESEARCH_SCAN (est=60001) Table: g; Projections: d

@@ -9,7 +9,7 @@ statement ok
 SET threads=4;
 
 statement ok
-SET disabled_optimizers='join_order,join_filter_pushdown,statistics_propagation,compressed_materialization';
+SET disabled_optimizers='join_order,join_filter_pushdown,statistics_propagation,compressed_materialization,domain_elimination';
 
 foreach key_type BIGINT HUGEINT VARCHAR
 

@@ -32,6 +32,7 @@ public:
 public:
 	std::vector<ColumnBinding> GetColumnBindings() override;
 	idx_t EstimateCardinality(ClientContext &context) override;
+	optional_idx TotalRows() const;
 
 	void Serialize(Serializer &serializer) const override;
 	std::unique_ptr<LogicalOperator> Copy() const final;

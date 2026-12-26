@@ -1,15 +1,139 @@
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 
+#include "iresearch/common/stack_depth.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/list.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
 LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder) : binder(binder) {
 }
 
-std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(const LogicalOperator &op) {
+namespace {
+
+enum class RowsOfCopy : uint8_t { None, Same, MayDiffer };
+
+bool DependsOnlyOnRows(const Expression &expression) {
+	static constexpr std::array<std::string_view, 4> COUNTS = {"count", "count_star", "count_if",
+	                                                           "approx_count_distinct"};
+	static constexpr std::array<std::string_view, 12> EXACT = {
+	    "min",     "max",    "sum",     "sum_no_overflow", "bool_and",      "bool_or",
+	    "bit_and", "bit_or", "bit_xor", "median",          "quantile_disc", "quantile_cont"};
+	auto &aggregate = expression.Cast<BoundAggregateExpression>();
+	const auto &name = aggregate.Function().GetName().GetIdentifierName();
+	return absl::c_linear_search(COUNTS, name) ||
+	       (absl::c_linear_search(EXACT, name) &&
+	        absl::c_all_of(aggregate.GetChildren(), [](const std::unique_ptr<Expression> &child) {
+		        return BoundComparisonExpression::EqualityPreservesValueRepresentation(child->GetReturnType());
+	        }));
+}
+
+bool IsPlainAggregate(const Expression &expression, const Identifier &name) {
+	auto &aggregate = expression.Cast<BoundAggregateExpression>();
+	return aggregate.Function().GetName() == name && !aggregate.GetFilter() && !aggregate.IsDistinct();
+}
+
+bool RaisesError(const Expression &expression) {
+	return (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	        ErrorFun::IsError(expression.Cast<BoundFunctionExpression>().Function())) ||
+	       ExpressionIterator::AnyChild(expression, RaisesError);
+}
+
+optional_ptr<LogicalOperator> FindSubqueryInput(LogicalOperator &op) {
+	const bool checks_one_row = op.type == LogicalOperatorType::LOGICAL_PROJECTION && op.expressions.size() == 1 &&
+	                            op.expressions[0]->GetExpressionClass() == ExpressionClass::BOUND_CASE &&
+	                            RaisesError(*op.expressions[0]);
+	auto &values = checks_one_row ? *op.children[0] : op;
+	if (values.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+	    !values.Cast<LogicalAggregate>().groups.empty() || values.Cast<LogicalAggregate>().grouping_sets.size() > 1) {
+		return nullptr;
+	}
+	auto &input = *values.children[0];
+	if (checks_one_row) {
+		return values.expressions.size() == 2 && IsPlainAggregate(*values.expressions[0], FirstFun::Name) &&
+		               IsPlainAggregate(*values.expressions[1], CountStarFun::Name)
+		           ? &input
+		           : nullptr;
+	}
+	if (values.expressions.size() != 1 || !IsPlainAggregate(*values.expressions[0], CountStarFun::Name) ||
+	    input.type != LogicalOperatorType::LOGICAL_LIMIT) {
+		return nullptr;
+	}
+	auto &limit = input.Cast<LogicalLimit>();
+	return limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() == LimitNodeType::UNSET
+	           ? input.children[0].get()
+	           : nullptr;
+}
+
+RowsOfCopy ClassifyCopy(LogicalOperator &op) {
+	StackDepth::Check();
+	if (auto input = FindSubqueryInput(op)) {
+		return ClassifyCopy(*input) == RowsOfCopy::MayDiffer ? RowsOfCopy::MayDiffer : RowsOfCopy::Same;
+	}
+	bool no_input = !op.children.empty();
+	for (auto &child : op.children) {
+		const auto rows = ClassifyCopy(*child);
+		if (rows == RowsOfCopy::MayDiffer) {
+			return rows;
+		}
+		no_input = no_input && rows == RowsOfCopy::None;
+	}
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+		return RowsOfCopy::None;
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+	case LogicalOperatorType::LOGICAL_FILTER:
+	case LogicalOperatorType::LOGICAL_ORDER_BY:
+	case LogicalOperatorType::LOGICAL_LIMIT:
+	case LogicalOperatorType::LOGICAL_TOP_N:
+		if (no_input) {
+			return RowsOfCopy::None;
+		}
+		break;
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		auto &aggregate = op.Cast<LogicalAggregate>();
+		if (no_input) {
+			return aggregate.groups.empty() || absl::c_any_of(aggregate.grouping_sets, &GroupingSet::empty)
+			           ? RowsOfCopy::Same
+			           : RowsOfCopy::None;
+		}
+		if (!absl::c_all_of(aggregate.expressions, [](const std::unique_ptr<Expression> &expression) {
+			    return DependsOnlyOnRows(*expression);
+		    })) {
+			return RowsOfCopy::MayDiffer;
+		}
+		break;
+	}
+	case LogicalOperatorType::LOGICAL_WINDOW:
+		return no_input ? RowsOfCopy::None : RowsOfCopy::MayDiffer;
+	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+		return op.Cast<LogicalRecursiveCTE>().key_targets.empty() ? RowsOfCopy::Same : RowsOfCopy::MayDiffer;
+	case LogicalOperatorType::LOGICAL_GET: {
+		auto &get = op.Cast<LogicalGet>();
+		if (!get.function.serialize && !get.extra_info.file_filters.empty()) {
+			return RowsOfCopy::MayDiffer;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return ClassifyLogicalOperatorRepeatability(op) == LogicalOperatorRepeatability::REPEATABLE ? RowsOfCopy::Same
+	                                                                                            : RowsOfCopy::MayDiffer;
+}
+
+} // namespace
+
+std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::TryDeepCopy(LogicalOperator &op, PlanCopyRows rows) {
+	if (rows == PlanCopyRows::MUST_MATCH && ClassifyCopy(op) == RowsOfCopy::MayDiffer) {
+		return nullptr;
+	}
 	auto copy = op.Copy();
 	if (!copy) {
 		return nullptr;
@@ -125,10 +249,6 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 		ReplaceTableIndex<LogicalColumnDataGet>(op);
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_DELIM_GET: {
-		ReplaceTableIndex<LogicalDelimGet>(op);
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET: {
 		ReplaceTableIndex<LogicalExpressionGet>(op);
 		break;
@@ -153,7 +273,6 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 	// -----------------------------
 	// Joins
 	// -----------------------------
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
@@ -180,6 +299,7 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 		ReplaceTableIndex<LogicalCTE>(op);
 		break;
 	}
+
 
 	default:
 		break;

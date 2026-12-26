@@ -5,6 +5,9 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_lookup_join.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
@@ -40,7 +43,6 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator &op) {
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 	case LogicalOperatorType::LOGICAL_UNNEST:
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
-	case LogicalOperatorType::LOGICAL_DISTINCT:
 	case LogicalOperatorType::LOGICAL_WINDOW:
 	case LogicalOperatorType::LOGICAL_PIVOT:
 	case LogicalOperatorType::LOGICAL_CHUNK_GET:
@@ -66,10 +68,11 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator &op) {
 		if (get.GetTable()) {
 			return LogicalOperatorRepeatability::REPEATABLE;
 		}
-		if (!get.function.is_repeatable || !get.function.is_repeatable(get.bind_data.get())) {
+		if (!get.function.stability) {
 			return LogicalOperatorRepeatability::UNKNOWN;
 		}
-		return LogicalOperatorRepeatability::REPEATABLE;
+		return *get.function.stability == FunctionStability::VOLATILE ? LogicalOperatorRepeatability::NON_REPEATABLE
+		                                                              : LogicalOperatorRepeatability::REPEATABLE;
 	}
 	case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
 		return ClassifyOperatorType(op.Cast<LogicalLookupJoin>().GetSource());
@@ -106,6 +109,36 @@ bool LogicalSubtreeIsRepeatable(LogicalOperator &op) {
 		}
 	}
 	return true;
+}
+
+static void GatherLocalCTEInfo(const LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &definitions,
+                               irs::containers::NodeHashSet<TableIndex> &references) {
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+		definitions.insert(op.Cast<LogicalCTE>().table_index);
+		break;
+	case LogicalOperatorType::LOGICAL_CTE_REF:
+		references.insert(op.Cast<LogicalCTERef>().cte_index);
+		break;
+	default:
+		break;
+	}
+	for (const auto &child : op.children) {
+		GatherLocalCTEInfo(*child, definitions, references);
+	}
+}
+
+bool HasExternalCTEReferences(const LogicalOperator &op) {
+	irs::containers::NodeHashSet<TableIndex> definitions;
+	irs::containers::NodeHashSet<TableIndex> references;
+	GatherLocalCTEInfo(op, definitions, references);
+	for (const auto &cte_index : references) {
+		if (!definitions.count(cte_index)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace duckdb

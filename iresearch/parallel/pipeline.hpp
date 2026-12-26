@@ -71,8 +71,6 @@ public:
 	~PipelineBuildState(); // NOLINT: PipelineBuildStateData is incomplete here
 
 public:
-	//! Duplicate eliminated join scan dependencies
-	reference_map_t<const PhysicalOperator, std::reference_wrapper<Pipeline>> delim_join_dependencies;
 	//! Materialized CTE scan dependencies
 	reference_map_t<const PhysicalOperator, std::reference_wrapper<Pipeline>> cte_dependencies;
 
@@ -146,7 +144,8 @@ public:
 	void Reset();
 	void ResetSink();
 	void ResetSinkForReschedule(idx_t thread_count);
-	void ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &reset_operators);
+	static void InvalidateOperatorStateForReschedule(ClientContext &client, PhysicalOperator &op);
+	void InitializeOperatorState();
 	void ResetSourceForReschedule();
 	void ResetSource(bool force);
 	void PrepareExternalInput();

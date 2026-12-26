@@ -1,0 +1,209 @@
+# Conditions that read the outer row on both sides of a comparison, a DISTINCT over an aggregate, and a floating-point key
+# below a LIMIT.
+
+statement ok
+CREATE TABLE cbs_t AS SELECT i AS id, i % 4 AS a, i % 3 AS b, CASE WHEN i % 5 = 0 THEN NULL ELSE 'r' || i % 3 END AS region, 'fr' || i % 3 AS full_name, (i % 3)::FLOAT8 AS d FROM generate_series(0, 11) r(i);
+
+
+statement ok
+CREATE TABLE cbs_u AS SELECT i AS x, CASE WHEN i % 4 = 0 THEN NULL ELSE i % 4 END AS a, i % 3 AS b, CASE WHEN i % 2 = 0 THEN NULL ELSE 'r' || i % 4 END AS region, 'f' AS f, (i % 3)::FLOAT8 AS d FROM generate_series(0, 19) r(i);
+
+
+query
+SELECT t.id, t.region FROM cbs_t t WHERE EXISTS (SELECT 1 FROM cbs_u u WHERE coalesce(u.region, t.region) = t.region) ORDER BY t.id;
+----
+id	region
+1	r1
+2	r2
+3	r0
+4	r1
+6	r0
+7	r1
+8	r2
+9	r0
+11	r2
+
+
+query
+SELECT t.id FROM cbs_t t WHERE NOT EXISTS (SELECT 1 FROM cbs_u u WHERE coalesce(u.region, t.region) = t.region AND u.b <> t.b) ORDER BY t.id;
+----
+id
+0
+5
+10
+
+
+query
+SELECT t.id, (SELECT max(u.x) FROM cbs_u u WHERE u.b = t.b AND t.a = coalesce(u.a, t.b)) AS m FROM cbs_t t ORDER BY t.id;
+----
+id	m
+0	12
+1	16
+2	14
+3	15
+4	NULL
+5	17
+6	18
+7	19
+8	NULL
+9	9
+10	10
+11	11
+
+
+query
+SELECT t.id FROM cbs_t t WHERE EXISTS (SELECT 1 FROM cbs_u u WHERE u.region = t.region AND t.full_name = u.f || t.region) ORDER BY t.id;
+----
+id
+1
+4
+7
+
+
+query
+SELECT t.id, count(*) AS n, sum(s.x) AS total FROM cbs_t t, LATERAL (SELECT u.x FROM cbs_u u WHERE t.a = greatest(u.a, t.b)) s GROUP BY t.id ORDER BY t.id;
+----
+id	n	total
+0	5	40
+1	10	85
+2	15	135
+3	5	55
+6	5	50
+7	5	55
+9	5	45
+10	5	50
+11	5	55
+
+
+query
+SELECT t.id, t.a IN (SELECT u.a FROM cbs_u u WHERE least(u.b, t.b) = t.b) AS found FROM cbs_t t ORDER BY t.id;
+----
+id	found
+0	NULL
+1	t
+2	t
+3	t
+4	NULL
+5	t
+6	t
+7	t
+8	NULL
+9	t
+10	t
+11	t
+
+
+query
+SELECT t.id, (SELECT DISTINCT max(u.x) FROM cbs_u u WHERE u.b = t.b AND u.x > t.id + 7) AS m FROM cbs_t t ORDER BY t.id;
+----
+id	m
+0	18
+1	19
+2	17
+3	18
+4	19
+5	17
+6	18
+7	19
+8	17
+9	18
+10	19
+11	NULL
+
+
+query
+SELECT t.id, s.x FROM cbs_t t LEFT JOIN LATERAL (SELECT u.x FROM cbs_u u WHERE u.d = t.d AND u.x > 3 ORDER BY u.x LIMIT 1) s ON true ORDER BY t.id;
+----
+id	x
+0	6
+1	4
+2	5
+3	6
+4	4
+5	5
+6	6
+7	4
+8	5
+9	6
+10	4
+11	5
+
+
+# An aggregate over an aggregate of the same outer row.
+
+query
+SELECT t.id, (SELECT min(q.b) FROM (SELECT sum(v.a) AS a, min(v.b) AS b FROM (SELECT t.b AS a, CASE WHEN u.x > 2 THEN u.x ELSE t.b END AS b FROM cbs_u u WHERE u.x > 4 AND u.b = t.b AND (u.x = t.b OR u.x < 16)) v) q) AS m FROM cbs_t t ORDER BY t.id;
+----
+id	m
+0	6
+1	7
+2	5
+3	6
+4	7
+5	5
+6	6
+7	7
+8	5
+9	6
+10	7
+11	5
+
+
+# A correlated aggregate beside uncorrelated subqueries, for outer rows with and without a match.
+
+query
+SELECT t.id, (SELECT sum(u.x) * (SELECT max(b) FROM cbs_u) + (SELECT min(x) FROM cbs_u) FROM cbs_u u WHERE u.b = t.a) AS s, (SELECT coalesce(max(u.x), (SELECT max(b) FROM cbs_u)) FROM cbs_u u WHERE u.b = t.a) AS c, (SELECT count(u.x) + (SELECT max(b) FROM cbs_u) FROM cbs_u u WHERE u.b = t.a) AS n, (SELECT CASE WHEN (SELECT max(b) FROM cbs_u) > 1 THEN 7 ELSE max(u.x) END FROM cbs_u u WHERE u.b = t.a) AS w FROM cbs_t t ORDER BY t.id;
+----
+id	s	c	n	w
+0	126	18	9	7
+1	140	19	9	7
+2	114	17	8	7
+3	NULL	2	2	7
+4	126	18	9	7
+5	140	19	9	7
+6	114	17	8	7
+7	NULL	2	2	7
+8	126	18	9	7
+9	140	19	9	7
+10	114	17	8	7
+11	NULL	2	2	7
+
+
+statement ok
+DROP TABLE cbs_t, cbs_u;
+
+
+# A filter above a GROUP BY that can fail doesn't run for the rows that a join below it removes.
+
+statement ok
+CREATE TABLE failing_texts(k INT, v TEXT);
+
+
+statement ok
+INSERT INTO failing_texts VALUES (1, '10'), (2, 'x');
+
+
+statement ok
+CREATE TABLE joined_keys(k INT);
+
+
+statement ok
+INSERT INTO joined_keys VALUES (1);
+
+
+skipif postgres
+query
+SELECT * FROM (SELECT a.v, count(*) AS c FROM failing_texts a, joined_keys b WHERE a.k + b.k = 2 GROUP BY a.v) s WHERE v::INT > 5;
+----
+v	c
+10	1
+
+onlyif postgres
+query error
+SELECT * FROM (SELECT a.v, count(*) AS c FROM failing_texts a, joined_keys b WHERE a.k + b.k = 2 GROUP BY a.v) s WHERE v::INT > 5;
+----
+db error: ERROR: invalid input syntax for type integer: "x"
+
+
+statement ok
+DROP TABLE failing_texts, joined_keys;

@@ -20,11 +20,18 @@
 
 #include "connector/optimizer/plan_index.h"
 
+#include <absl/algorithm/container.h>
+
+#include <iresearch/function/aggregate/distributive_functions.hpp>
+#include <iresearch/function/builtin_function_lookup.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_cteref.hpp>
 #include <iresearch/planner/operator/logical_empty_result.hpp>
 #include <iresearch/planner/operator/logical_join.hpp>
 #include <iresearch/planner/operator/logical_materialized_cte.hpp>
+#include <ranges>
 
 namespace sdb::optimizer {
 namespace {
@@ -34,7 +41,6 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
     case duckdb::LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
       return true;
     case duckdb::LogicalOperatorType::LOGICAL_JOIN:
-    case duckdb::LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_ANY_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_ASOF_JOIN:
@@ -61,6 +67,13 @@ bool BelowNullPadding(const duckdb::LogicalOperator& op,
     }
   }
   return false;
+}
+
+const duckdb::Expression& CarriedValue(const duckdb::Expression& expr) {
+  const auto& children =
+    expr.Cast<duckdb::BoundAggregateExpression>().GetChildren();
+  SDB_ASSERT(!children.empty());
+  return *children[0];
 }
 
 }  // namespace
@@ -218,6 +231,39 @@ ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding) {
           duckdb::DConstants::INVALID_INDEX, computed};
 }
 
+const duckdb::BoundColumnRefExpression* PlanIndex::Forwarded(
+  duckdb::ColumnBinding binding) const {
+  const auto column = binding.column_index.GetIndex();
+  const duckdb::Expression* shown = nullptr;
+  if (const auto* projection = Projection(binding.table_index)) {
+    if (column < projection->expressions.size()) {
+      shown = projection->expressions[column].get();
+    }
+  } else if (const auto it = _distincts.find(binding.table_index.index);
+             it != _distincts.end()) {
+    const auto& distinct = *it->second;
+    if (binding.table_index == distinct.group_index) {
+      shown = distinct.groups[column].get();
+    } else {
+      shown = &CarriedValue(*distinct.expressions[column]);
+    }
+  }
+  return shown && shown->GetExpressionType() ==
+                    duckdb::ExpressionType::BOUND_COLUMN_REF
+           ? &shown->Cast<duckdb::BoundColumnRefExpression>()
+           : nullptr;
+}
+
+ScanColumn PlanIndex::Source(duckdb::ColumnBinding binding) {
+  while (const auto* forwarded = Forwarded(binding)) {
+    binding = forwarded->Binding();
+  }
+  auto* scan = Scan(binding.table_index);
+  return {
+    scan && scan->Get().table_index == binding.table_index ? scan : nullptr,
+    binding};
+}
+
 ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding,
                                         duckdb::idx_t cte_ref) {
   for (;;) {
@@ -281,6 +327,78 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::TableIndex anchor,
   return {anchor, duckdb::ProjectionIndex{expressions.size() - 1}};
 }
 
+duckdb::ColumnBinding PlanIndex::ExposeBeside(duckdb::ClientContext& context,
+                                              duckdb::ColumnBinding anchor,
+                                              const PlannedScan& scan,
+                                              duckdb::idx_t get_column,
+                                              std::string_view name,
+                                              const duckdb::LogicalType& type) {
+  const auto table = anchor.table_index;
+  if (Scan(table) == &scan) {
+    return Expose(table, scan, get_column, name, type);
+  }
+  const auto* forwarded = Forwarded(anchor);
+  SDB_ASSERT(forwarded);
+  const auto source =
+    ExposeBeside(context, forwarded->Binding(), scan, get_column, name, type);
+  const auto shows_source = [&](const duckdb::Expression& expr) {
+    return expr.GetExpressionType() ==
+             duckdb::ExpressionType::BOUND_COLUMN_REF &&
+           expr.Cast<duckdb::BoundColumnRefExpression>().Binding() == source;
+  };
+  auto ref = std::make_unique<duckdb::BoundColumnRefExpression>(
+    duckdb::Identifier{name}, type, source);
+  const auto it = _distincts.find(table.index);
+  if (it == _distincts.end()) {
+    auto& projection = *_producers.find(table.index)->second.projection;
+    auto& expressions = projection.expressions;
+    const auto found = absl::c_find_if(
+      expressions, [&](const auto& expr) { return shows_source(*expr); });
+    const duckdb::ProjectionIndex column(found - expressions.begin());
+    if (found == expressions.end()) {
+      expressions.push_back(std::move(ref));
+      if (!projection.types.empty()) {
+        projection.types.push_back(type);
+      }
+    }
+    return {table, column};
+  }
+  auto& distinct = *it->second;
+  auto& expressions = distinct.expressions;
+  for (duckdb::idx_t i = 0; i != expressions.size(); ++i) {
+    if (shows_source(CarriedValue(*expressions[i]))) {
+      return {distinct.aggregate_index, duckdb::ProjectionIndex{i}};
+    }
+  }
+  duckdb::Identifier function = duckdb::FirstFun::Name;
+  std::vector<std::unique_ptr<duckdb::Expression>> children;
+  std::unique_ptr<duckdb::BoundOrderModifier> order;
+  children.push_back(std::move(ref));
+  if (!expressions.empty()) {
+    const auto& sibling =
+      expressions[0]->Cast<duckdb::BoundAggregateExpression>();
+    function = sibling.Function().GetName();
+    for (const auto& child : sibling.GetChildren() | std::views::drop(1)) {
+      children.push_back(child->Copy());
+    }
+    order = sibling.GetOrderBys() ? sibling.GetOrderBys()->Copy() : nullptr;
+  }
+  std::vector<duckdb::LogicalType> types;
+  for (const auto& child : children) {
+    types.push_back(child->GetReturnType());
+  }
+  auto first = duckdb::FunctionBinder{context}.BindAggregateFunction(
+    duckdb::GetBuiltinAggregateFunction(context, function, std::move(types)),
+    std::move(children), nullptr, duckdb::AggregateType::NON_DISTINCT);
+  first->GetOrderBysMutable() = std::move(order);
+  expressions.push_back(std::move(first));
+  if (!distinct.types.empty()) {
+    distinct.types.push_back(type);
+  }
+  return {distinct.aggregate_index,
+          duckdb::ProjectionIndex{expressions.size() - 1}};
+}
+
 void PlanIndex::Add(duckdb::LogicalOperator& op) { Register(op, true); }
 
 void PlanIndex::AddTree(duckdb::LogicalOperator& op) { Visit(op, true); }
@@ -311,6 +429,13 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
       for (const auto& binding :
            op.Cast<duckdb::LogicalEmptyResult>().bindings) {
         _emptied.insert(binding.table_index.index);
+      }
+      return;
+    case duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      if (auto& aggregate = op.Cast<duckdb::LogicalAggregate>();
+          aggregate.removes_duplicates && aggregate.grouping_sets.size() <= 1) {
+        _distincts.try_emplace(aggregate.group_index.index, &aggregate);
+        _distincts.try_emplace(aggregate.aggregate_index.index, &aggregate);
       }
       return;
     case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:

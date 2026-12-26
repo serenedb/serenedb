@@ -8,7 +8,6 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -90,7 +89,6 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator &op) {
 		return;
 	}
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		auto &comp_join = op.Cast<LogicalComparisonJoin>();
 		if (everything_referenced) {
@@ -161,35 +159,6 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator &op) {
 		GenerateProjectionMap(op.children[0]->GetColumnBindings(), unused_bindings, projection_map);
 		return;
 	}
-	case LogicalOperatorType::LOGICAL_DISTINCT: {
-		// DISTINCT ON only references the expressions specified in the target list (and optional ORDER BY),
-		auto &distinct = op.Cast<LogicalDistinct>();
-		if (distinct.distinct_type == DistinctType::DISTINCT_ON) {
-			auto add_bindings = [&](Expression &expr) {
-				std::vector<ColumnBinding> bindings;
-				ExtractColumnBindings(expr, bindings);
-				for (auto &binding : bindings) {
-					column_references.insert(binding);
-				}
-			};
-			for (auto &target : distinct.distinct_targets) {
-				if (target) {
-					add_bindings(*target);
-				}
-			}
-			if (distinct.order_by) {
-				for (auto &order : distinct.order_by->orders) {
-					if (order.expression) {
-						add_bindings(*order.expression);
-					}
-				}
-			}
-			break;
-		}
-		// DISTINCT without targets references the entire projection list
-		everything_referenced = true;
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_FILTER: {
 		auto &filter = op.Cast<LogicalFilter>();
 		if (everything_referenced) {
@@ -224,7 +193,6 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator &op) {
 	}
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		auto &join = op.Cast<LogicalComparisonJoin>();
 		AddVerificationProjection(op.children[0], join.left_projection_map);

@@ -38,7 +38,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(std::unique_
 	if (!filters.empty() && !secure_view.propagate_statistics && !op->has_estimated_cardinality) {
 		op->SetEstimatedCardinality(op->children[0]->EstimateCardinality(optimizer.context));
 	}
-	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown child_pushdown(optimizer, options);
 	for (auto &f : filters) {
 		auto expr = std::move(f->filter);
 		if (secure_view.has_source) {

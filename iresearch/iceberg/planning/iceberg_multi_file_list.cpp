@@ -107,7 +107,8 @@ std::unique_ptr<MultiFileList> IcebergMultiFileList::ComplexFilterPushdown(Clien
 		combiner.AddFilter(filter->Copy());
 	}
 	std::vector<FilterPushdownResult> unused;
-	auto filter_set = combiner.GenerateTableScanFilters(info.column_indexes, unused);
+	TableFilterSet filter_set;
+	combiner.GenerateTableScanFilters(filter_set, info.column_indexes, unused);
 	if (!filter_set.HasFilters()) {
 		return nullptr;
 	}

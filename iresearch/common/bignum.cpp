@@ -120,10 +120,6 @@ idx_t BignumIntermediate::Trim(data_ptr_t data, uint32_t &size, bool is_negative
 	return actual_start;
 }
 
-void BignumIntermediate::Trim() {
-	Trim(data, size, is_negative);
-}
-
 bool BignumIntermediate::OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative) {
 	if (size <= Bignum::MAX_DATA_SIZE) {
 		return false;
@@ -144,16 +140,22 @@ bool BignumIntermediate::OverOrUnderflow() const {
 	return OverOrUnderflow(data, size, is_negative);
 }
 
-bignum_t BignumIntermediate::ToBignum(ArenaAllocator &allocator) {
-	// This must be trimmed before transforming
-	Trim();
+bignum_t BignumIntermediate::ToBignum(ArenaAllocator &allocator) const {
+	// Trimmed in the result only: an aggregate state can be read again and updated
+	auto trimmed_start = GetStartDataPos();
+	uint32_t trimmed_size = size - trimmed_start;
+	if (trimmed_size == 0) {
+		// Always keep at least one byte
+		trimmed_start = 0;
+		trimmed_size = 1;
+	}
 	bignum_t result;
-	uint32_t bignum_size = Bignum::BIGNUM_HEADER_SIZE + size;
+	uint32_t bignum_size = Bignum::BIGNUM_HEADER_SIZE + trimmed_size;
 	auto ptr = reinterpret_cast<char *>(allocator.Allocate(bignum_size));
 	// Set Header
-	Bignum::SetHeader(ptr, size, is_negative);
+	Bignum::SetHeader(ptr, trimmed_size, is_negative);
 	// Copy data
-	memcpy(ptr + Bignum::BIGNUM_HEADER_SIZE, data, size);
+	memcpy(ptr + Bignum::BIGNUM_HEADER_SIZE, data + trimmed_start, trimmed_size);
 	result.data = string_t(ptr, bignum_size);
 	return result;
 }

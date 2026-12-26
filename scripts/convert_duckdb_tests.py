@@ -990,6 +990,7 @@ SYSTEM_FUNCTIONS = re.compile(
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
+DELIMINATOR = re.compile(r"(disabled_optimizers\s*=?\s*'[^']*)\bdeliminator\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -2348,7 +2349,9 @@ class Converter:
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
-        renamed = named
+        renamed = DELIMINATOR.sub(r"\1domain_elimination", named)
+        if renamed != named:
+            self.change(line, "DuckDB's deliminator rule is serened's domain_elimination")
         own = ART_INDEX.sub(r"\1", renamed)
         if own != renamed:
             self.change(line, "an ART index is created as serened's own index")

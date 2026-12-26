@@ -9,9 +9,6 @@ add_library_unity(
   plan_comparison_join.cpp
   plan_copy_to_file.cpp
   plan_cross_product.cpp
-  plan_delim_get.cpp
-  plan_delim_join.cpp
-  plan_distinct.cpp
   plan_dummy_scan.cpp
   plan_empty_result.cpp
   plan_execute.cpp

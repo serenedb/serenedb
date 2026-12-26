@@ -1,0 +1,132 @@
+# A GROUP BY over an indexed file reads the index's terms when the index doesn't store the column.
+
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tdf_kw AS keyword() WITH (frequency);
+
+statement ok
+COPY (SELECT 'key' || i AS uniq, 'u' || i % 1000 AS usr, CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END AS body FROM range(20000) r(i))
+TO '${__TEST_DIR__}/ts_dict_file_facets.parquet' (FORMAT PARQUET);
+
+statement ok
+CREATE VIEW tdf AS SELECT * FROM read_parquet('${__TEST_DIR__}/ts_dict_file_facets.parquet');
+
+statement ok
+CREATE INDEX tdf_bare ON tdf USING inverted(uniq tdf_kw, usr tdf_kw, body tdf_kw);
+
+statement ok
+CREATE INDEX tdf_stored ON tdf USING inverted(uniq tdf_kw, usr tdf_kw, body tdf_kw) INCLUDE (uniq, usr);
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT usr FROM tdf_bare WHERE body @@ 'even' GROUP BY usr;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=632) Groups: #0
+  IRESEARCH_SCAN (est=1000) Index: tdf_bare; TsDict: usr; Projections: sdb_inverted_index_term$usr
+    Index Filter:
+      Term {Field: body(string); Value: even}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT usr FROM tdf_stored WHERE body @@ 'even' GROUP BY usr;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=981) Groups: #0
+  IRESEARCH_SCAN (est=4000) Index: tdf_stored; Projections: usr
+    Index Filter:
+      Term {Field: body(string); Value: even}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT uniq FROM tdf_bare WHERE body @@ 'even' GROUP BY uniq;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3625) Groups: #0
+  IRESEARCH_SCAN (est=4000) Index: tdf_bare; Lookup: parquet; Projections: uniq
+    Index Filter:
+      Term {Field: body(string); Value: even}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT uniq FROM tdf_bare GROUP BY uniq;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=12642) Groups: #0
+  IRESEARCH_SCAN (est=20000) Index: tdf_bare; TsDict: uniq; Projections: sdb_inverted_index_term$uniq
+
+
+query
+EXPLAIN (FORMAT compact) SELECT uniq FROM tdf_stored GROUP BY uniq;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=12642) Groups: #0
+  IRESEARCH_SCAN (est=20000) Index: tdf_stored; Projections: uniq
+
+
+query
+SELECT count(*) AS groups, min(usr) AS low, max(usr) AS high FROM (SELECT usr FROM tdf_bare WHERE body @@ 'even' GROUP BY usr) q;
+----
+groups	low	high
+500	u0	u998
+
+
+query
+SELECT count(*) AS groups, min(usr) AS low, max(usr) AS high FROM (SELECT usr FROM tdf_stored WHERE body @@ 'even' GROUP BY usr) q;
+----
+groups	low	high
+500	u0	u998
+
+
+query
+SELECT count(*) AS groups, min(uniq) AS low, max(uniq) AS high FROM (SELECT uniq FROM tdf_bare GROUP BY uniq) q;
+----
+groups	low	high
+20000	key0	key9999
+
+
+query
+SELECT count(*) AS groups, min(uniq) AS low, max(uniq) AS high FROM (SELECT uniq FROM tdf_stored GROUP BY uniq) q;
+----
+groups	low	high
+20000	key0	key9999
+
+
+# Two readers of a CTE over an indexed file each read what they need when one of them stops early.
+
+query
+EXPLAIN (FORMAT compact) WITH hits AS (SELECT * FROM tdf_bare WHERE body @@ 'even') SELECT uniq, (SELECT count(*) FROM hits) AS n FROM hits ORDER BY usr LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: #2 ASC
+  PROJECTION (est=4000) Projections: uniq, n, usr
+    CROSS_PRODUCT
+      IRESEARCH_SCAN (est=4000) Index: tdf_bare; Lookup: parquet; Column Filter: optional: Dynamic Filter (usr < ?); Projections: uniq, usr
+        Index Filter:
+          Term {Field: body(string); Value: even}
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+        PROJECTION (est=4000) Projections: 42
+          PROJECTION (est=4000) Projections: 42
+            IRESEARCH_SCAN (est=4000) Index: tdf_bare; Output: row-count only
+              Index Filter:
+                Term {Field: body(string); Value: even}
+
+
+query
+WITH hits AS (SELECT * FROM tdf_bare WHERE body @@ 'even') SELECT uniq, (SELECT count(*) FROM hits) AS n FROM hits ORDER BY usr, uniq LIMIT 3;
+----
+uniq	n
+key0	10000
+key1000	10000
+key10000	10000
+
+
+statement ok
+DROP VIEW tdf CASCADE;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tdf_kw;

@@ -13,7 +13,6 @@
 #include "iresearch/optimizer/cse_optimizer.hpp"
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
-#include "iresearch/optimizer/deliminator.hpp"
 #include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/multi_stage_aggregate_rewriter.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
@@ -56,6 +55,7 @@
 #include "iresearch/optimizer/row_number_rewriter.hpp"
 #include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/outer_join_simplification.hpp"
+#include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/optimizer/partial_aggregate_pushdown.hpp"
 #include "iresearch/optimizer/projection_pullup.hpp"
 #include "iresearch/optimizer/projection_placement.hpp"
@@ -359,7 +359,8 @@ void Optimizer::RunBuiltInOptimizers() {
 
 	// perform filter pushdown
 	RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
-		FilterPushdown filter_pushdown(*this, true, FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
+		FilterPushdown filter_pushdown(
+		    *this, {.projection_mode = FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
 		irs::containers::NodeHashSet<TableIndex> top_bindings;
 		filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
 		plan = filter_pushdown.Rewrite(std::move(plan));
@@ -387,12 +388,6 @@ void Optimizer::RunBuiltInOptimizers() {
 	RunOptimizer(OptimizerType::IN_CLAUSE, [&]() {
 		InClauseRewriter ic_rewriter(context, *this);
 		plan = ic_rewriter.Rewrite(std::move(plan));
-	});
-
-	// removes any redundant DelimGets/DelimJoins
-	RunOptimizer(OptimizerType::DELIMINATOR, [&]() {
-		Deliminator deliminator(context);
-		plan = deliminator.Optimize(std::move(plan));
 	});
 
 	// rewrite aggregates over multiple grouping sets (ROLLUP/CUBE/GROUPING SETS) into explicit aggregate plans
@@ -459,6 +454,11 @@ void Optimizer::RunBuiltInOptimizers() {
 		partial_aggregate_pushdown.VisitOperator(plan);
 	});
 
+	RunOptimizer(OptimizerType::DOMAIN_ELIMINATION, [&]() {
+		SubqueryJoinOptimizer subquery_joins(*this, plan);
+		subquery_joins.Optimize();
+	});
+
 	RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&]() {
 		bool removed_join;
 		do {
@@ -473,7 +473,7 @@ void Optimizer::RunBuiltInOptimizers() {
 		remove_redundant_order_keys.Optimize(*plan);
 	});
 
-	// rewrites UNNESTs in DelimJoins by moving them to the projection
+	// rewrites UNNESTs over the distinct keys of correlated rows by moving them to the projection
 	RunOptimizer(OptimizerType::UNNEST_REWRITER, [&]() {
 		UnnestRewriter unnest_rewriter;
 		plan = unnest_rewriter.Optimize(std::move(plan));

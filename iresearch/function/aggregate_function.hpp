@@ -227,6 +227,11 @@ class AggregateFunctionCallbacks {
   void SetStateFinalizeCallback(aggregate_finalize_t callback) noexcept {
     finalize = callback;
     frame_kernels = nullptr;
+    state_value_read = nullptr;
+  }
+
+  const AggregateStateValueRead* GetStateValueRead() const noexcept {
+    return state_value_read;
   }
 
   bool HasInitLocalStateFinalizeCallback() const noexcept {
@@ -381,6 +386,7 @@ class AggregateFunctionCallbacks {
   aggregate_rewrite_t rewrite = nullptr;
   aggregate_rewrite_cost_t rewrite_cost = nullptr;
   aggregate_get_state_type_t get_state_type = nullptr;
+  const AggregateStateValueRead* state_value_read = nullptr;
   aggregate_finalize_t export_aggregate_state = nullptr;
   aggregate_import_state_t import_aggregate_state = nullptr;
   AggregateRewritePolicy rewrite_policy = AggregateRewritePolicy::UNCONDITIONAL;
@@ -664,6 +670,23 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
 
   template<typename State>
   static void WireStructStateType(AggregateFunction& result);
+
+  template<typename State>
+  AggregateFunction& SetPlainStateValue() {
+    static_assert(HasScalarStateLayoutValue<State>::value,
+                  "The layout of the state must hold a single plain value");
+    static const auto kRead = AggregateStateValueRead::FromField(
+      [] {
+        if constexpr (HasStructStateType<State>::value) {
+          return BuildStateField<typename State::STATE_TYPE>();
+        } else {
+          return BuildStateField<State>();
+        }
+      }(),
+      sizeof(State));
+    state_value_read = &kRead;
+    return *this;
+  }
 
   template<typename State>
   static idx_t StateSize(AggregateStateInput&) {

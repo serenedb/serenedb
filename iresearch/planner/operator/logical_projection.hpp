@@ -19,6 +19,8 @@
 
 namespace duckdb {
 
+struct BoundOrderByNode;
+
 //! LogicalProjection represents the projection list in a SELECT clause
 class LogicalProjection : public LogicalOperator {
 public:
@@ -48,6 +50,7 @@ public:
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetExpression(ProjectionIndex proj_index) const;
 	bool ReachesExpressionPushdown() const;
+	bool TryLiftAboveSort(std::vector<BoundOrderByNode> &orders) const;
 
 	static optional_ptr<LogicalProjection> Writable(optional_ptr<LogicalOperator> op);
 	template <class F>

@@ -136,9 +136,21 @@ static bool PushdownProjectionExpressionMultiFile(ClientContext &context,
 	return true;
 }
 
+static std::unique_ptr<FunctionData> ReadCSVBind(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types,
+                                                 std::vector<Identifier> &names) {
+	for (auto option : {"store_rejects", "rejects_table", "rejects_scan"}) {
+		if (input.named_parameters.contains(Identifier(option))) {
+			input.table_function.stability.reset();
+		}
+	}
+	return TableFunctionMultiFileWrapper::MultiFileBind(context, input, return_types, names);
+}
+
 TableFunction ReadCSVTableFunction::GetFunction() {
 	// the multi-file CSV reader is the single-file CSV reader wrapped into a multi-file function
 	auto read_csv = ReadCSVTableFunction::GetMultiFileFunction("read_csv");
+	read_csv.bind = ReadCSVBind;
 	read_csv.serialize = CSVReaderSerialize;
 	read_csv.projection_expression_pushdown = PushdownProjectionExpressionMultiFile;
 	return read_csv;

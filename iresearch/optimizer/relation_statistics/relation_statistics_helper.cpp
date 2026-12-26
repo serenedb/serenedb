@@ -2,7 +2,9 @@
 
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 
 #include <math.h>
 
@@ -112,6 +114,59 @@ idx_t RelationStatisticsHelper::EstimateDistinctCardinality(const std::vector<Di
 	return input_cardinality > 0 ? std::max<idx_t>(result, 1) : 0;
 }
 
+static std::optional<idx_t> EstimateFirstRows(const LogicalWindow &window, const Expression &condition,
+                                              const RelationStats &stats) {
+	const auto bound = GetUpperBound(condition);
+	if (!bound || bound->column.table_index != window.window_index) {
+		return std::nullopt;
+	}
+	auto &row_number = window.expressions[bound->column.column_index]->Cast<BoundWindowExpression>();
+	if (row_number.GetExpressionType() != ExpressionType::WINDOW_ROW_NUMBER) {
+		return std::nullopt;
+	}
+	std::vector<DistinctCount> distinct_counts;
+	for (auto &partition : row_number.Partitions()) {
+		if (partition->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			return std::nullopt;
+		}
+		auto column = stats.GetColumnStats(partition->Cast<BoundColumnRefExpression>().Binding());
+		if (!column) {
+			return std::nullopt;
+		}
+		distinct_counts.push_back(column->distinct_count);
+	}
+	const auto partitions =
+	    distinct_counts.empty()
+	        ? 1
+	        : RelationStatisticsHelper::EstimateDistinctCardinality(distinct_counts, stats.cardinality);
+	idx_t rows;
+	return TryMultiplyOperator::Operation(partitions, bound->value, rows) ? std::min(rows, stats.cardinality)
+	                                                                      : stats.cardinality;
+}
+
+idx_t RelationStatisticsHelper::EstimateFilterCardinality(
+    const LogicalOperator &input, const RelationStats &input_stats,
+    const std::vector<std::reference_wrapper<LogicalOperator>> &filters) {
+	auto cardinality = input_stats.cardinality;
+	bool has_other_conditions = false;
+	for (auto &filter : filters) {
+		for (auto &condition : filter.get().expressions) {
+			const auto rows = input.type == LogicalOperatorType::LOGICAL_WINDOW
+			                      ? EstimateFirstRows(input.Cast<LogicalWindow>(), *condition, input_stats)
+			                      : std::nullopt;
+			if (rows) {
+				cardinality = std::min(cardinality, *rows);
+			} else {
+				has_other_conditions = true;
+			}
+		}
+	}
+	if (cardinality == 0 || !has_other_conditions) {
+		return cardinality;
+	}
+	return std::max<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(cardinality) * DEFAULT_SELECTIVITY), 1);
+}
+
 std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(LogicalAggregate &aggregate,
                                                                           const RelationStats &child_stats) {
 	std::vector<DistinctCount> cardinality_counts;
@@ -151,6 +206,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(L
 				return {};
 			}
 			distinct_count = child_column->distinct_count;
+			distinct_count.distinct_count = std::min(distinct_count.distinct_count, result.cardinality);
 		}
 		auto &binding = bindings[result.columns.size()];
 		result.columns.emplace_back(binding, distinct_count, ColumnStatsName(group, binding));
@@ -189,51 +245,6 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractWindowStats(Logica
 		}
 	}
 	result.Verify(window.GetColumnBindings());
-	return result;
-}
-
-static std::optional<DistinctCount> GetDistinctTargetCount(Expression &target, const RelationStats &child_stats) {
-	switch (target.GetExpressionClass()) {
-	case ExpressionClass::BOUND_COLUMN_REF: {
-		auto column = child_stats.GetColumnStats(target.Cast<BoundColumnRefExpression>().Binding());
-		return column ? std::optional<DistinctCount>(column->distinct_count) : std::optional<DistinctCount>();
-	}
-	case ExpressionClass::BOUND_REF: {
-		auto index = target.Cast<BoundReferenceExpression>().Index();
-		return index < child_stats.columns.size() ? std::optional<DistinctCount>(child_stats.columns[index].distinct_count)
-		                                          : std::optional<DistinctCount>();
-	}
-	case ExpressionClass::BOUND_CONSTANT:
-		return DistinctCount(std::min<idx_t>(child_stats.cardinality, 1), DistinctCountSource::EXACT);
-	default:
-		return {};
-	}
-}
-
-std::optional<RelationStats> RelationStatisticsHelper::ExtractDistinctStats(LogicalDistinct &distinct,
-                                                                       const RelationStats &child_stats) {
-	auto result = ProjectOutputStats(child_stats, distinct);
-	if (!result) {
-		return {};
-	}
-	std::vector<DistinctCount> distinct_counts;
-	if (distinct.distinct_targets.empty()) {
-		for (auto &column : child_stats.columns) {
-			distinct_counts.push_back(column.distinct_count);
-		}
-	} else {
-		for (auto &target : distinct.distinct_targets) {
-			auto count = GetDistinctTargetCount(*target, child_stats);
-			if (!count) {
-				return result;
-			}
-			distinct_counts.push_back(*count);
-		}
-	}
-	result->cardinality = EstimateDistinctCardinality(distinct_counts, child_stats.cardinality);
-	for (auto &column : result->columns) {
-		column.distinct_count.distinct_count = std::min(column.distinct_count.distinct_count, result->cardinality);
-	}
 	return result;
 }
 

@@ -39,6 +39,7 @@ private:
 	void ReplaceAbove(ColumnBindingReplacer &replacer, LogicalOperator &replaced);
 	void InsertProjectionBelowOp(std::unique_ptr<LogicalOperator> &op, std::unique_ptr<LogicalOperator> &child,
 	                             bool reads_by_position);
+	void ClearProjectionMapsAbove();
 	void CanPullThrough(column_binding_map_t<std::unique_ptr<Expression>> &projection_map, bool &can_pull_through);
 	void PullUpColrefProjection(std::unique_ptr<LogicalOperator> &op, LogicalProjection &proj,
 	                            std::vector<ColumnBinding> &proj_bindings);

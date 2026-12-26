@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/time_point.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -130,7 +132,8 @@ class StreamTransport : public TransportBase {
       _task{MakeResumer()},
       _cancel{cancel},
       _sessions{sessions},
-      _timer{exec.Context()} {
+      _timer{exec.Context()},
+      _query_timer{exec.Context()} {
     _recv.UsePool(&_recv_chunks);
   }
 
@@ -192,6 +195,7 @@ class StreamTransport : public TransportBase {
                   [this, pin = std::move(pin)] {
                     _stream.Cancel();
                     _timer.cancel();
+                    _query_timer.cancel();
                   });
     Wake();
     if (_cancel_token) {
@@ -470,6 +474,19 @@ class StreamTransport : public TransportBase {
   }
 
   void ClearDeadline() { _deadline.store(0); }
+
+  ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
+    if (context.query_deadline.IsValid()) [[unlikely]] {
+      SetQueryDeadline(static_cast<int64_t>(context.query_deadline.GetIndex()));
+    }
+    return Park();
+  }
+
+  void ClearQueryDeadline() {
+    if (_query_deadline.load(std::memory_order_relaxed) != 0) [[unlikely]] {
+      _query_deadline.store(0);
+    }
+  }
 
   yaclib::Task<bool> ReadProxyPreface(
     ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
@@ -886,6 +903,45 @@ class StreamTransport : public TransportBase {
     }
   }
 
+  void SetQueryDeadline(int64_t ticks) {
+    if (_query_deadline.load(std::memory_order_relaxed) != 0) {
+      return;
+    }
+    const auto left =
+      duckdb::TimePoint::ToNanos(ticks - duckdb::TimePoint::Now());
+    const auto at = (Clock::now() + std::chrono::nanoseconds{left})
+                      .time_since_epoch()
+                      .count();
+    _query_deadline.store(at);
+    if (at < _query_timer_at.load()) {
+      asio_ns::post(_stream.Lowest().get_executor(),
+                    [this, pin = Pin()] { ArmQueryTimer(); });
+    }
+  }
+
+  void ArmQueryTimer() {
+    int64_t at = 0;
+    do {
+      at = _query_deadline.load();
+      _query_timer_at.store(at == 0 ? kNoTimer : at);
+    } while (_query_deadline.load() != at);
+    if (at == 0 || SendBroken()) {
+      return;
+    }
+    _query_timer.expires_at(Clock::time_point{Clock::duration{at}});
+    _query_timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
+      if (ec) {
+        return;
+      }
+      auto at = _query_deadline.load();
+      if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
+          _query_deadline.compare_exchange_strong(at, 0)) {
+        _task->RequestRun();
+      }
+      ArmQueryTimer();
+    });
+  }
+
   void ArmTimer() {
     int64_t at = 0;
     do {
@@ -914,6 +970,9 @@ class StreamTransport : public TransportBase {
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
   std::atomic<int64_t> _timer_at{kNoTimer};
+  asio_ns::steady_timer _query_timer;
+  std::atomic<int64_t> _query_deadline{0};
+  std::atomic<int64_t> _query_timer_at{kNoTimer};
   std::atomic<bool> _read_failed{false};
   std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};

@@ -1008,6 +1008,7 @@ class TsDictFacetPushdown {
   bool ResolveKeys();
   bool AggregatesOk() const;
   bool WhereOk();
+  bool WalksFewTerms() const;
   void EmitScanColumns();
   void CollapseGroupingSets();
   void RewriteAggregates();
@@ -1029,6 +1030,7 @@ class TsDictFacetPushdown {
   duckdb::ClientContext& _context;
   duckdb::LogicalAggregate& _aggr;
   const bool _multi_set;
+  bool _filters_documents = false;
 
   PlannedScan* _found = nullptr;
   // Read straight off the scan's bind data: the key shape is the entry's, and
@@ -1458,8 +1460,38 @@ void TsDictFacetPushdown::RebuildProjection() {
   _plan_index.Add(*_plan);
 }
 
+bool TsDictFacetPushdown::WalksFewTerms() const {
+  static constexpr uint64_t kMinDocsPerTerm = 4;
+  static constexpr uint64_t kMaxFilteredTerms = 256;
+  const bool reads_source =
+    !_found->Bind().relation.OnTable() &&
+    !absl::c_all_of(_keys, [&](const TsDictFacetKey& key) {
+      return IsIncludedColumn(key.col_id, *_found);
+    });
+  if (reads_source && !_filters_documents) {
+    return true;
+  }
+  const auto version = _found->Bind().Read(_context).version;
+  uint64_t max_terms = STANDARD_VECTOR_SIZE;
+  if (!_filters_documents) {
+    max_terms = std::max(max_terms, version->LiveDocs() / kMinDocsPerTerm);
+  } else if (!reads_source) {
+    max_terms = kMaxFilteredTerms;
+  }
+  uint64_t terms = 0;
+  for (const auto& segment : version->Segments()) {
+    for (const auto& key : _keys) {
+      for (const auto* field : segment.Fields(key.field_id)) {
+        terms += field->size();
+      }
+    }
+  }
+  return terms <= max_terms;
+}
+
 bool TsDictFacetPushdown::Convert() {
-  if (!ShapeOk() || !ResolveKeys() || !AggregatesOk() || !WhereOk()) {
+  if (!ShapeOk() || !ResolveKeys() || !AggregatesOk() || !WhereOk() ||
+      (_aggr.expressions.empty() && !WalksFewTerms())) {
     return false;
   }
   EmitScanColumns();
@@ -1962,6 +1994,7 @@ bool TsDictFacetPushdown::WhereOk() {
           if (ComputesOverColumn(*expr) && ++computed_column_filters > 1) {
             return false;
           }
+          _filters_documents = true;
           continue;
         }
         bool need_acceptor = false;
@@ -1985,6 +2018,7 @@ bool TsDictFacetPushdown::WhereOk() {
           }
           need_acceptor = true;
         }
+        _filters_documents |= !need_acceptor;
         auto one = ClaimOptimizedConjunct(expr, getter, expr_getter,
                                           analyzed_fields, _context);
         if (!one) {

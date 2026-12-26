@@ -1,0 +1,281 @@
+# Where filters go that another part of the query gives: the other side of a join, or the readers of a CTE.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE fp_dim(id INT NOT NULL, kind INT NOT NULL);
+
+
+statement ok
+INSERT INTO fp_dim SELECT i, i % 10 FROM range(100000) r(i);
+
+
+statement ok
+CREATE TABLE fp_fact(dim_id INT NOT NULL, qty INT NOT NULL);
+
+
+statement ok
+INSERT INTO fp_fact SELECT 40000 + i % 20000, i % 50 FROM range(200000) r(i);
+
+
+statement ok
+CREATE SEQUENCE fp_calls;
+
+
+# A scan without a filter of its own takes the bounds that the values on the other side of its join imply.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fp_dim d JOIN fp_fact f ON f.dim_id = d.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=200000) Join Type: INNER; Conditions: dim_id = id
+    IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: dim_id
+    IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id; Column Filter: ((id >= 40000) AND (id <= 59999))
+
+
+# One that has a filter doesn't compare them for every row: they stay above it.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fp_dim d JOIN fp_fact f ON f.dim_id = d.id WHERE d.kind = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: INNER; Conditions: dim_id = id
+    IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: dim_id
+    FILTER (est=10000) Expression: (id BETWEEN 40000 AND 59999)
+      IRESEARCH_SCAN (est=10000) Table: fp_dim; Projections: id; Column Filter: (kind = 3)
+
+
+# What all readers of a CTE ask for reaches its definition, also when it calls random().
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT id, kind, random() AS r FROM fp_dim)
+SELECT count(*) FROM c a JOIN c b USING (id) WHERE a.kind = 3 AND b.kind = 3 AND a.r = b.r;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=10000) Projections: id, r
+    IRESEARCH_SCAN (est=10000) Table: fp_dim; Projections: id; Column Filter: (kind = 3)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=500) Join Type: INNER; Conditions: r = r, id = id
+      CTE_SCAN (est=10000) CTE Index: 0
+      CTE_SCAN (est=10000) CTE Index: 0
+
+
+# A definition that writes is computed in full.
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT id, kind, nextval('fp_calls') AS r FROM fp_dim)
+SELECT count(*) FROM c a JOIN c b USING (id) WHERE a.kind = 3 AND b.kind = 3 AND a.r = b.r;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=100000) Projections: id, kind, r
+    IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id, kind
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=100000) Join Type: INNER; Conditions: r = r, id = id
+      PROJECTION (est=100000) Projections: #0, #2
+        FILTER (est=100000) Expression: (kind = 3)
+          CTE_SCAN (est=100000) CTE Index: 0
+      PROJECTION (est=100000) Projections: #0, #2
+        FILTER (est=100000) Expression: (kind = 3)
+          CTE_SCAN (est=100000) CTE Index: 0
+
+
+# A condition that reads no table doesn't hold a join in its place: the small filtered table is still joined first.
+
+statement ok
+CREATE TABLE fp_kind(id INT NOT NULL, name TEXT);
+
+
+statement ok
+INSERT INTO fp_kind SELECT i, CASE WHEN i < 2 THEN 'x' ELSE 'y' END FROM range(10) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fp_fact f, fp_dim d, fp_kind k
+WHERE f.dim_id = d.id AND f.qty = k.id AND k.name = 'x' AND random() < 0.5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=8000) Expression: (random() < 0.5)
+    HASH_JOIN (est=8000) Join Type: INNER; Conditions: id = dim_id
+      IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id; Column Filter: ((id >= 40000) AND (id <= 59999))
+      HASH_JOIN (est=8000) Join Type: INNER; Conditions: qty = id
+        IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: dim_id, qty; Column Filter: (qty <= 9)
+        IRESEARCH_SCAN (est=2) Table: fp_kind; Projections: id; Column Filter: (name = 'x')
+
+
+# A filter that a scan answers only in part is pushed into it once, however often its plan is optimized.
+
+statement ok
+CREATE TABLE fp_text(id INT NOT NULL, t TEXT);
+
+
+statement ok
+INSERT INTO fp_text SELECT i, 'abc' || i || 'x' FROM range(1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT id, t FROM fp_text)
+SELECT count(*) FROM c a JOIN c b USING (id) WHERE a.t LIKE 'abc%x' AND b.t LIKE 'abc%x';
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=40) Projections: #0
+    FILTER (est=40) Expression: (t ~~ 'abc%x')
+      IRESEARCH_SCAN (est=200) Table: fp_text; Projections: id, t
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=1) Join Type: INNER; Conditions: id = id
+      CTE_SCAN (est=40) CTE Index: 0
+      CTE_SCAN (est=40) CTE Index: 0
+
+
+# Groups of an empty input are empty as well, so nothing of the join is left.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM fp_fact f JOIN (SELECT DISTINCT kind FROM fp_dim WHERE false) d ON d.kind = f.qty;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.qty FROM fp_fact f JOIN (SELECT kind, max(id) AS m FROM fp_dim WHERE false GROUP BY kind) d ON d.kind = f.qty;
+----
+QUERY PLAN
+EMPTY_RESULT
+
+
+# A CTE that a query with a LIMIT reads twice is computed in each place when that gives the same rows, so the LIMIT
+# stops both early.
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT f.qty, k.n FROM fp_fact f JOIN (SELECT id, count(*) AS n FROM fp_kind GROUP BY id) k ON k.id = f.qty)
+SELECT a.qty, b.n FROM c a JOIN c b USING (qty) LIMIT 5;
+----
+QUERY PLAN
+PROJECTION (est=0) Projections: qty, n
+  STREAMING_LIMIT (est=0) Limit: 5
+    HASH_JOIN (est=11520000) Join Type: INNER; Conditions: qty = qty
+      HASH_JOIN (est=24000) Join Type: INNER; Conditions: qty = id
+        IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: qty; Column Filter: (qty <= 9)
+        PERFECT_HASH_GROUP_BY (est=6) Groups: #0; Aggregates: count_star()
+          IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id
+      HASH_JOIN (est=24000) Join Type: INNER; Conditions: qty = id
+        IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: qty; Column Filter: (qty <= 9)
+        PERFECT_HASH_GROUP_BY (est=6) Groups: #0
+          IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT f.qty, k.n FROM fp_fact f JOIN (SELECT id, string_agg(name, ',') AS n FROM fp_kind GROUP BY id) k ON k.id = f.qty)
+SELECT a.qty, b.n FROM c a JOIN c b USING (qty) LIMIT 5;
+----
+QUERY PLAN
+CTE (est=5) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  HASH_JOIN (est=24000) Join Type: INNER; Conditions: qty = id
+    IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: qty; Column Filter: (qty <= 9)
+    HASH_GROUP_BY (est=6) Groups: #0; Aggregates: string_agg(#1, #2)
+      PROJECTION (est=10) Projections: id, name, ','
+        IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id, name
+  STREAMING_LIMIT (est=5) Limit: 5
+    HASH_JOIN (est=11520000) Join Type: INNER; Conditions: qty = qty
+      CTE_SCAN (est=24000) CTE Index: 0
+      CTE_SCAN (est=24000) CTE Index: 0
+
+
+# A filter on the outer rows reaches them before the subquery's set operation, which compares every key with every row
+# of the side that doesn't read the outer row.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(q.n) FROM (
+  SELECT f.qty, f.dim_id, (SELECT count(*) FROM (SELECT d.id FROM fp_dim d WHERE d.id = f.dim_id EXCEPT SELECT k.id FROM fp_kind k) x) AS n FROM fp_fact f) q
+WHERE q.dim_id = 40007;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  CTE (est=10) CTE Name: __correlated_rows_46; Table Index: 46; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=10) Table: fp_fact; Projections: dim_id; Column Filter: (dim_id = 40007)
+    CTE (est=10) CTE Name: __correlated_keys_37; Table Index: 37; Execution Mode: PIPELINE_DEPENDENT
+      PERFECT_HASH_GROUP_BY (est=5) Groups: #0
+        CTE_SCAN (est=10) CTE Index: 46
+      PROJECTION (est=10) Projections: #1
+        HASH_JOIN (est=10) Join Type: SINGLE; Conditions: dim_id IS NOT DISTINCT FROM dim_id
+          CTE_SCAN (est=10) CTE Index: 46
+          PROJECTION (est=5) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, dim_id
+            CROSS_PRODUCT
+              HASH_JOIN (est=5) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM dim_id
+                PERFECT_HASH_GROUP_BY (est=9999) Groups: #0; Aggregates: count_star()
+                  PROJECTION (est=19999) Projections: dim_id
+                    PERFECT_HASH_GROUP_BY (est=19999) Groups: #0, #1
+                      HASH_GROUP_BY (est=20000) Groups: #0, #1
+                        HASH_JOIN (est=20000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
+                          PROJECTION (est=20000) Projections: id, dim_id
+                            HASH_JOIN (est=20000) Join Type: SEMI; Conditions: id = dim_id
+                              IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id; Column Filter: (id = 40007)
+                              CTE_SCAN (est=5) CTE Index: 37
+                          CROSS_PRODUCT
+                            IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id
+                            CTE_SCAN (est=5) CTE Index: 37
+                CTE_SCAN (est=5) CTE Index: 37
+              UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+                EMPTY_RESULT
+
+
+query
+SELECT count(*) AS rows, sum(q.n) AS n FROM (
+  SELECT f.qty, f.dim_id, (SELECT count(*) FROM (SELECT d.id FROM fp_dim d WHERE d.id = f.dim_id EXCEPT SELECT k.id FROM fp_kind k) x) AS n FROM fp_fact f) q
+WHERE q.dim_id = 40007;
+----
+rows	n
+10	10
+
+
+query
+EXPLAIN (FORMAT compact) WITH d AS (SELECT g FROM generate_series('2020-01-01'::TIMESTAMPTZ, '2025-01-01', INTERVAL '1 second') t(g))
+SELECT g FROM (SELECT g FROM d UNION ALL SELECT g FROM d) u LIMIT 10;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 10
+  UNION
+    GENERATE_SERIES (est=157852800) Function: GENERATE_SERIES
+    GENERATE_SERIES (est=157852800) Function: GENERATE_SERIES
+
+
+statement ok
+CREATE TABLE fpp_outer AS SELECT (i % 20)::INT AS k, 'name of a customer ' || i % 20 AS name, i AS id FROM generate_series(1, 20000) t(i);
+
+statement ok
+CREATE TABLE fpp_inner AS SELECT (i % 50)::TEXT AS id_text, i AS v FROM generate_series(1, 100) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS rows, sum(x.v + o.id) AS total FROM fpp_outer o,
+  LATERAL (SELECT i.v FROM fpp_inner i WHERE i.id_text::int = o.k AND regexp_matches(o.name, '(m|n)[a-z ]+(1|7)[0-9]*$')) x;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  PROJECTION (est=20000) Projections: (v + id)
+    CTE (est=20000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=20000) Table: fpp_outer; Projections: k, name, id
+      HASH_JOIN (est=20000) Join Type: INNER; Conditions: k = CAST(id_text AS INTEGER)
+        HASH_JOIN (est=4000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
+          CTE_SCAN (est=20000) CTE Index: 17
+          FILTER (est=2000) Expression: regexp_matches(name, '(m|n)[a-z ]+(1|7)[0-9]*$')
+            HASH_GROUP_BY (est=10000) Groups: #0, #1
+              PROJECTION (est=20000) Projections: #[0.0], #[0.1]
+                CTE_SCAN (est=20000) CTE Index: 17
+        IRESEARCH_SCAN (est=100) Table: fpp_inner; Projections: id_text, v
+
+
+query
+SELECT count(*) AS rows, sum(x.v + o.id) AS total FROM fpp_outer o,
+  LATERAL (SELECT i.v FROM fpp_inner i WHERE i.id_text::int = o.k AND regexp_matches(o.name, '(m|n)[a-z ]+(1|7)[0-9]*$')) x;
+----
+rows	total
+24000	240972000

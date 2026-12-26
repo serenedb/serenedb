@@ -1197,7 +1197,10 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession::DriveQuery(
   duckdb::QueryResult& pending, WireSinkContext* wire) {
   this->DriveWrites(wire != nullptr,
                     wire && wire->mode != WireSinkContext::Mode::Direct);
-  absl::Cleanup inline_writes = [this] { this->DriveWrites(false, false); };
+  absl::Cleanup driven = [this] {
+    this->DriveWrites(false, false);
+    this->ClearQueryDeadline();
+  };
   for (;;) {
     if ((wire && !DrainWire(*wire)) || this->Terminated()) {
       _conn->context->Interrupt();
@@ -1224,7 +1227,7 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession::DriveQuery(
     } else {
       // NO_TASKS / BLOCKED: the pool is executing the query (or it is
       // blocked); the executor's on_reschedule wake re-runs us.
-      co_await this->Park();
+      co_await this->ParkQuery(*_conn->context);
     }
   }
 }

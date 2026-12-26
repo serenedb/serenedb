@@ -1,0 +1,317 @@
+# Subqueries at any depth give equal intervals that are written differently, such as 1 month and 30 days, each their own result.
+
+statement ok
+CREATE TABLE cid_t(id INT, k INT, ts TIMESTAMP, win INTERVAL, note TEXT);
+
+statement ok
+INSERT INTO cid_t SELECT i, i%2, TIMESTAMP '2024-02-01', CASE i%4 WHEN 0 THEN '1 month' WHEN 1 THEN '30 days' WHEN 2 THEN '720 hours' ELSE NULL END::interval, 'n'||i FROM generate_series(1,12) x(i);
+
+statement ok
+CREATE TABLE cid_a(k INT, ts TIMESTAMP, v INT);
+
+statement ok
+INSERT INTO cid_a SELECT i%2, TIMESTAMP '2024-03-01 06:00' + (i%3)*INTERVAL '12 hours', i%5 FROM generate_series(1,60) x(i);
+
+statement ok
+CREATE TABLE cid_b(k INT, ts TIMESTAMP, v INT);
+
+statement ok
+INSERT INTO cid_b SELECT i%2, TIMESTAMP '2024-01-30' + (i%5)*INTERVAL '12 hours', i%7 FROM generate_series(1,60) x(i);
+
+
+query
+SELECT id FROM cid_t t WHERE EXISTS (SELECT 1 FROM cid_a a WHERE a.k = t.k AND a.v > (SELECT avg(b.v) FROM cid_b b WHERE b.k = a.k AND b.ts > a.ts - t.win)) ORDER BY id;
+----
+id
+1
+2
+5
+6
+9
+10
+
+
+query
+SELECT id, (SELECT sum((SELECT count(*) FROM cid_b b WHERE b.ts > a.ts - t.win AND b.v >= a.v)) FROM cid_a a WHERE a.k = t.k) FROM cid_t t ORDER BY id;
+----
+id	sum
+1	260
+2	260
+3	0
+4	0
+5	260
+6	260
+7	0
+8	0
+9	260
+10	260
+11	0
+12	0
+
+
+query
+SELECT id, s.c, s.x FROM cid_t t, LATERAL (SELECT a.v AS x, q.c FROM cid_a a, LATERAL (SELECT count(*) AS c FROM cid_b b WHERE b.ts > a.ts - t.win AND b.v = a.v) q WHERE a.k = t.k AND a.ts = TIMESTAMP '2024-03-01 06:00') s ORDER BY 1, 2, 3;
+----
+id	c	x
+1	3	0
+1	3	0
+1	3	1
+1	3	1
+1	4	2
+1	4	2
+1	4	3
+1	4	3
+1	4	4
+1	4	4
+2	3	0
+2	3	0
+2	3	1
+2	3	1
+2	4	2
+2	4	2
+2	4	3
+2	4	3
+2	4	4
+2	4	4
+3	0	0
+3	0	0
+3	0	1
+3	0	1
+3	0	2
+3	0	2
+3	0	3
+3	0	3
+3	0	4
+3	0	4
+4	0	0
+4	0	0
+4	0	1
+4	0	1
+4	0	2
+4	0	2
+4	0	3
+4	0	3
+4	0	4
+4	0	4
+5	3	0
+5	3	0
+5	3	1
+5	3	1
+5	4	2
+5	4	2
+5	4	3
+5	4	3
+5	4	4
+5	4	4
+6	3	0
+6	3	0
+6	3	1
+6	3	1
+6	4	2
+6	4	2
+6	4	3
+6	4	3
+6	4	4
+6	4	4
+7	0	0
+7	0	0
+7	0	1
+7	0	1
+7	0	2
+7	0	2
+7	0	3
+7	0	3
+7	0	4
+7	0	4
+8	0	0
+8	0	0
+8	0	1
+8	0	1
+8	0	2
+8	0	2
+8	0	3
+8	0	3
+8	0	4
+8	0	4
+9	3	0
+9	3	0
+9	3	1
+9	3	1
+9	4	2
+9	4	2
+9	4	3
+9	4	3
+9	4	4
+9	4	4
+10	3	0
+10	3	0
+10	3	1
+10	3	1
+10	4	2
+10	4	2
+10	4	3
+10	4	3
+10	4	4
+10	4	4
+11	0	0
+11	0	0
+11	0	1
+11	0	1
+11	0	2
+11	0	2
+11	0	3
+11	0	3
+11	0	4
+11	0	4
+12	0	0
+12	0	0
+12	0	1
+12	0	1
+12	0	2
+12	0	2
+12	0	3
+12	0	3
+12	0	4
+12	0	4
+
+
+query
+SELECT id, e.fin FROM cid_t t, LATERAL (SELECT t.ts + t.win AS fin) e ORDER BY id;
+----
+id	fin
+1	2024-03-02 00:00:00
+2	2024-03-02 00:00:00
+3	NULL
+4	2024-03-01 00:00:00
+5	2024-03-02 00:00:00
+6	2024-03-02 00:00:00
+7	NULL
+8	2024-03-01 00:00:00
+9	2024-03-02 00:00:00
+10	2024-03-02 00:00:00
+11	NULL
+12	2024-03-01 00:00:00
+
+
+query
+SELECT id, e.n FROM cid_t t LEFT JOIN LATERAL (SELECT count(*) AS n FROM cid_a a WHERE a.ts < t.ts + t.win) e ON extract(day FROM t.win) > 0 ORDER BY id;
+----
+id	n
+1	40
+2	NULL
+3	NULL
+4	NULL
+5	40
+6	NULL
+7	NULL
+8	NULL
+9	40
+10	NULL
+11	NULL
+12	NULL
+
+
+query
+SELECT id, 1 = ANY (SELECT a.v FROM cid_a a WHERE a.ts < t.ts + t.win) FROM cid_t t ORDER BY id;
+----
+id	?column?
+1	t
+2	t
+3	f
+4	f
+5	t
+6	t
+7	f
+8	f
+9	t
+10	t
+11	f
+12	f
+
+
+query
+SELECT id, 3 < ALL (SELECT a.v FROM cid_a a WHERE a.ts < t.ts + t.win) FROM cid_t t ORDER BY id;
+----
+id	?column?
+1	f
+2	f
+3	t
+4	t
+5	f
+6	f
+7	t
+8	t
+9	f
+10	f
+11	t
+12	t
+
+
+query
+SELECT id FROM cid_t t WHERE t.id % 5 IN (SELECT a.v FROM cid_a a WHERE a.ts < t.ts + t.win) ORDER BY id;
+----
+id
+1
+2
+5
+6
+9
+10
+
+
+query
+SELECT id, (SELECT count(*) FROM cid_a a WHERE a.ts < t.ts + t.win), (SELECT count(*) FROM cid_b b WHERE b.ts + t.win > '2024-03-01') FROM cid_t t ORDER BY id;
+----
+id	count	count
+1	40	24
+2	40	24
+3	0	0
+4	0	0
+5	40	24
+6	40	24
+7	0	0
+8	0	0
+9	40	24
+10	40	24
+11	0	0
+12	0	0
+
+
+query
+SELECT id, (SELECT string_agg(z::text, ',' ORDER BY z) FROM (SELECT a.v + extract(day FROM t.win)::int AS z FROM cid_a a WHERE a.k = t.k GROUP BY 1) q) FROM cid_t t ORDER BY id;
+----
+id	string_agg
+1	30,31,32,33,34
+2	0,1,2,3,4
+3	NULL
+4	0,1,2,3,4
+5	30,31,32,33,34
+6	0,1,2,3,4
+7	NULL
+8	0,1,2,3,4
+9	30,31,32,33,34
+10	0,1,2,3,4
+11	NULL
+12	0,1,2,3,4
+
+
+query
+SELECT id, (SELECT max(x) FROM (SELECT t.win::text AS x UNION ALL SELECT 'a') q) FROM cid_t t ORDER BY id;
+----
+id	max
+1	a
+2	a
+3	a
+4	a
+5	a
+6	a
+7	a
+8	a
+9	a
+10	a
+11	a
+12	a
+
+
+statement ok
+DROP TABLE cid_t, cid_a, cid_b;

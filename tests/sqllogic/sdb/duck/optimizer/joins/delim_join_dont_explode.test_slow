@@ -52,4 +52,4 @@ exists(
 )
 order by bt.id
 ----
-physical_plan	<REGEX>:.*CTE Name:.*__duckdb_delim.*HASH_JOIN.*IRESEARCH_SCAN.*CTE_SCAN.*
+physical_plan	<REGEX>:.*CTE Name:.*__correlated.*HASH_JOIN.*IRESEARCH_SCAN.*CTE_SCAN.*

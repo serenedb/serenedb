@@ -1,0 +1,154 @@
+# A computed value from the first row per outer key: it is computed for the row that ORDER BY and LIMIT select.
+
+statement ok
+CREATE TABLE clo(id INT, k INT, x INT);
+
+
+statement ok
+INSERT INTO clo SELECT i, CASE WHEN i % 6 = 0 THEN NULL ELSE i % 7 END, i % 4 FROM generate_series(1, 14) AS r(i);
+
+
+statement ok
+CREATE TABLE cli(id INT, k INT, v INT, name TEXT, a INT, b INT);
+
+
+statement ok
+INSERT INTO cli SELECT i, CASE WHEN i % 9 = 0 THEN NULL ELSE i % 5 END, (i * 37) % 101, CASE WHEN i % 8 = 0 THEN NULL ELSE 'name ' || i END, i, i % 3 FROM generate_series(1, 100) AS r(i);
+
+
+query
+SELECT o.id, (SELECT upper(i.name) FROM cli i WHERE i.k = o.k ORDER BY i.v LIMIT 1) AS first, (SELECT upper(i.name) || '!' FROM cli i WHERE i.k = o.k ORDER BY i.v DESC LIMIT 1) AS last FROM clo o ORDER BY o.id;
+----
+id	first	last
+1	NAME 71	NULL
+2	NAME 82	NAME 57!
+3	NAME 93	NULL
+4	NAME 74	NAME 19!
+5	NULL	NULL
+6	NULL	NULL
+7	NAME 85	NAME 30!
+8	NAME 71	NULL
+9	NAME 82	NAME 57!
+10	NAME 93	NULL
+11	NAME 74	NAME 19!
+12	NULL	NULL
+13	NULL	NULL
+14	NAME 85	NAME 30!
+
+
+query
+SELECT o.id, (SELECT upper(i.name) FROM cli i WHERE i.k = o.k ORDER BY i.b, i.v LIMIT 1) AS two_keys, (SELECT i.a * 2 + i.b FROM cli i WHERE i.k = o.k ORDER BY i.b DESC, i.v LIMIT 1) AS sums FROM clo o ORDER BY o.id;
+----
+id	two_keys	sums
+1	NULL	144
+2	NAME 42	156
+3	NAME 93	168
+4	NAME 69	150
+5	NULL	NULL
+6	NULL	NULL
+7	NAME 75	162
+8	NULL	144
+9	NAME 42	156
+10	NAME 93	168
+11	NAME 69	150
+12	NULL	NULL
+13	NULL	NULL
+14	NAME 75	162
+
+
+query
+SELECT o.id, (SELECT upper(i.name) FROM cli i WHERE i.k = o.k ORDER BY i.v LIMIT 1 OFFSET 3) AS fourth, (SELECT length(i.name) + o.x FROM cli i WHERE i.k = o.k ORDER BY i.v LIMIT 1) AS outer_value FROM clo o ORDER BY o.id;
+----
+id	fourth	outer_value
+1	NULL	8
+2	NAME 77	9
+3	NULL	10
+4	NAME 69	7
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	10
+8	NULL	7
+9	NAME 77	8
+10	NULL	9
+11	NAME 69	10
+12	NULL	NULL
+13	NULL	NULL
+14	NULL	9
+
+
+# The sort key is the value itself, or an expression that the value contains.
+
+query
+SELECT o.id, (SELECT i.v + 1 FROM cli i WHERE i.k = o.k ORDER BY 1 LIMIT 1) AS own, (SELECT i.v % 10 + 1 FROM cli i WHERE i.k = o.k ORDER BY i.v % 10, i.id LIMIT 1) AS part FROM clo o ORDER BY o.id;
+----
+id	own	part
+1	2	1
+2	5	1
+3	8	1
+4	12	1
+5	NULL	NULL
+6	NULL	NULL
+7	15	1
+8	2	1
+9	5	1
+10	8	1
+11	12	1
+12	NULL	NULL
+13	NULL	NULL
+14	15	1
+
+
+query
+SELECT o.id, l.name, l.w FROM clo o, LATERAL (SELECT lower(i.name) AS name, i.a + i.b AS w FROM cli i WHERE i.k = o.k ORDER BY i.v LIMIT 2) l WHERE o.id < 6 ORDER BY o.id, l.w;
+----
+id	name	w
+1	name 41	43
+1	name 71	73
+2	name 52	53
+2	name 82	83
+3	name 33	33
+3	name 93	93
+4	name 44	46
+4	name 74	76
+
+
+query
+SELECT o.id, (SELECT count(q.name) FROM (SELECT upper(i.name) AS name FROM cli i WHERE i.k = o.k ORDER BY i.v LIMIT 5) q) AS n FROM clo o ORDER BY o.id;
+----
+id	n
+1	4
+2	5
+3	4
+4	5
+5	0
+6	0
+7	4
+8	4
+9	5
+10	4
+11	5
+12	0
+13	0
+14	4
+
+
+# No row for the key, and a selected row whose value is NULL.
+
+query
+SELECT o.id, (SELECT coalesce(upper(i.name), 'none') FROM cli i WHERE i.k = o.k ORDER BY i.v LIMIT 1) AS v FROM clo o WHERE o.k IS NULL OR o.k > 3 ORDER BY o.id;
+----
+id	v
+4	NAME 74
+5	NULL
+6	NULL
+11	NAME 74
+12	NULL
+13	NULL
+
+
+statement ok
+DROP TABLE clo;
+
+
+statement ok
+DROP TABLE cli;

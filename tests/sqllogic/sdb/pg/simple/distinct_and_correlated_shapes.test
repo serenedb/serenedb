@@ -1,0 +1,677 @@
+# DISTINCT over arrays, set operations, joins and limits, and correlated subqueries over structs, unnest, empty and small
+# inner tables.
+
+statement ok
+CREATE TABLE dcs_rows AS SELECT i, i % 1000 AS m, 'text number ' || i AS s FROM range(1000000) r(i);
+
+
+query
+SELECT count(*), sum(h) IS NOT NULL FROM (SELECT hash(a) AS h FROM (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE [i, i + 1]::INT[2] END AS a FROM range(10) r(i)) s);
+----
+count	?column?
+10	t
+
+
+query
+SELECT DISTINCT a FROM (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE [i % 2, 1]::INT[2] END AS a FROM range(100) r(i)) s ORDER BY a::TEXT;
+----
+a
+{0,1}
+{1,1}
+NULL
+
+
+query
+SELECT k, count(DISTINCT v), count(DISTINCT w), sum(DISTINCT v) FROM (SELECT i % 3 AS k, i % 7 AS v, i % 5 AS w FROM range(100000) r(i)) s GROUP BY k ORDER BY k;
+----
+k	count	count	sum
+0	7	5	21
+1	7	5	21
+2	7	5	21
+
+
+query
+SELECT o.i, x.* FROM range(3) o(i), LATERAL (SELECT DISTINCT v FROM (SELECT o.i + 1 AS v UNION ALL SELECT o.i + 1 ORDER BY 1 LIMIT 5) q) x ORDER BY 1, 2;
+----
+i	v
+0	1
+1	2
+2	3
+
+
+query
+SELECT DISTINCT * FROM (SELECT i % 3 AS v FROM range(9) r(i) ORDER BY i LIMIT 7) q ORDER BY v;
+----
+v
+0
+1
+2
+
+
+query
+(SELECT 1 AS a UNION ALL SELECT 1 ORDER BY a LIMIT 1) UNION SELECT 2 ORDER BY a;
+----
+a
+1
+2
+
+
+query
+SELECT DISTINCT ON (a) a, b FROM (VALUES (1, 2), (1, 1), (2, 5)) v(a, b) ORDER BY a, b LIMIT 1;
+----
+a	b
+1	1
+
+
+query
+WITH a AS MATERIALIZED (SELECT i, i % 3 AS g FROM range(9) r(i)) SELECT x.g, (SELECT count(*) FROM (SELECT DISTINCT g FROM a WHERE a.g = x.g) q) AS c FROM a x WHERE x.i < 4 ORDER BY 1, 2;
+----
+g	c
+0	1
+0	1
+1	1
+2	1
+
+
+query
+SELECT o.i, (SELECT sum(u) FROM unnest([o.i, NULL, o.i + 1]) t(u)) AS s, (SELECT count(*) FROM unnest([o.i]) t(u) WHERE u > 0) AS c FROM range(4) o(i) ORDER BY 1;
+----
+i	s	c
+0	1	0
+1	3	1
+2	5	1
+3	7	1
+
+
+query
+SELECT o.i, u FROM range(3) o(i), LATERAL (SELECT DISTINCT unnest([o.i, o.i, 5]) AS u) x ORDER BY 1, 2;
+----
+i	u
+0	0
+0	5
+1	1
+1	5
+2	2
+2	5
+
+
+query
+SELECT length(b) AS l, count(*) FROM (SELECT repeat('x', (i % 3)::INT) || 'yy' AS b FROM range(30) r(i)) s GROUP BY upper(b), length(b) ORDER BY 1;
+----
+l	count
+2	10
+3	10
+4	10
+
+
+query
+SELECT DISTINCT a.m % 3 AS x, a.i + b.i AS y FROM dcs_rows a JOIN dcs_rows b ON a.i = b.i WHERE a.i < 5 ORDER BY 1, 2;
+----
+x	y
+0	0
+0	6
+1	2
+1	8
+2	4
+
+
+query
+SELECT DISTINCT upper(a.m::TEXT) || 'x' AS x FROM dcs_rows a JOIN dcs_rows b ON a.i = b.i WHERE a.i < 100000 ORDER BY 1 LIMIT 3;
+----
+x
+0x
+100x
+101x
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT i::TEXT FROM range(1000) r(i) WHERE i > 5 AND i < 10) q;
+----
+count
+4
+
+
+query
+SELECT o.i, (SELECT count(*) FROM (SELECT m FROM dcs_rows WHERE i BETWEEN 10 AND 20 AND i = o.i LIMIT 5) q) AS c FROM range(9, 13) o(i) ORDER BY 1;
+----
+i	c
+9	0
+10	1
+11	1
+12	1
+
+
+query
+SELECT o.i, (SELECT x.n FROM (SELECT count(*) AS n FROM (SELECT 1 WHERE false) e) x WHERE x.n < o.i) AS c FROM range(3) o(i) ORDER BY 1;
+----
+i	c
+0	NULL
+1	0
+2	0
+
+
+query
+SELECT o.i, (SELECT count(*) FROM (SELECT DISTINCT 1 AS a WHERE false) e WHERE a < o.i) AS c FROM range(3) o(i) ORDER BY 1;
+----
+i	c
+0	0
+1	0
+2	0
+
+
+query
+SELECT o.i, (SELECT max(r) FROM (SELECT row_number() OVER () AS r FROM (SELECT 1 WHERE false) e) w WHERE r < o.i) AS c FROM range(3) o(i) ORDER BY 1;
+----
+i	c
+0	NULL
+1	NULL
+2	NULL
+
+
+query
+SELECT o.s, (SELECT count(*) FROM range(5) r(i) WHERE i < o.s.a) AS c, (WITH x AS (SELECT o.s.b AS b) SELECT max(b) FROM x) AS d FROM (SELECT {'a': i, 'b': i * 2} AS s FROM range(3) q(i)) o ORDER BY 1;
+----
+s	c	d
+(0,0)	0	0
+(1,2)	1	2
+(2,4)	2	4
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT * FROM (SELECT m FROM dcs_rows ORDER BY i LIMIT 50) q) z;
+----
+count
+50
+
+
+query
+(SELECT m FROM dcs_rows WHERE i < 5 ORDER BY m LIMIT 3) EXCEPT ALL SELECT 1 ORDER BY 1;
+----
+m
+0
+2
+
+
+query
+(SELECT DISTINCT m FROM dcs_rows WHERE i < 5 UNION ALL SELECT 7 ORDER BY 1 LIMIT 3);
+----
+m
+0
+1
+2
+
+
+query
+SELECT o.i, l.u FROM (SELECT i FROM range(3) r(i)) o, LATERAL (SELECT q.u FROM (SELECT unnest([o.i, o.i + 1]) AS u) q JOIN dcs_rows w ON w.i = q.u WHERE w.m < 100) l ORDER BY 1, 2;
+----
+i	u
+0	0
+0	1
+1	1
+1	2
+2	2
+2	3
+
+
+query
+SELECT o.i, l.u, l.v FROM (SELECT i, i + 1 AS j FROM range(3) r(i)) o, LATERAL (SELECT u, o.i + u AS v FROM (SELECT unnest([o.i, o.j]) AS u) q) l ORDER BY 1, 2;
+----
+i	u	v
+0	0	0
+0	1	1
+1	1	2
+1	2	3
+2	2	4
+2	3	5
+
+
+query
+SELECT count(*) FROM dcs_rows a JOIN dcs_rows b USING (i) WHERE a.i > 10 AND a.i < 20 AND b.m >= 15;
+----
+count
+5
+
+
+query
+SELECT f.i, (SELECT max(w.m) FROM dcs_rows w WHERE w.i = f.i AND w.i >= 3) AS x FROM range(10) f(i) WHERE f.i > 1 AND f.i < 6 ORDER BY 1;
+----
+i	x
+2	NULL
+3	3
+4	4
+5	5
+
+
+query
+SELECT DISTINCT day FROM (SELECT (i % 5)::INT AS day, i FROM dcs_rows) e ORDER BY 1;
+----
+day
+0
+1
+2
+3
+4
+
+
+query
+SELECT length(b) AS l FROM (SELECT encode(repeat('x', (i % 3)::INT)) AS b FROM range(9) r(i)) o WHERE EXISTS (SELECT 1 FROM (SELECT encode('x') AS c, 2 AS k) p WHERE p.k = length(o.b) AND p.c <> o.b) ORDER BY 1;
+----
+l
+2
+2
+2
+
+
+query
+SELECT count(*), min(x) FROM (SELECT DISTINCT regexp_replace(a.s, '[0-9]+$', '') AS x FROM dcs_rows a JOIN dcs_rows b ON a.m = b.i WHERE b.i < 900) q;
+----
+count	min
+1	text number 
+
+
+query
+SELECT count(*), min(x) FROM (SELECT DISTINCT md5(b.s) AS x FROM dcs_rows a JOIN dcs_rows b ON a.m = b.i) q;
+----
+count	min
+1000	0012b65a92659636d1641f13a28601a5
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT a.m, b.m, c.m FROM dcs_rows a, range(2) x(p), dcs_rows b, dcs_rows c WHERE a.i = b.i AND b.i = c.i AND a.i < 3000) q;
+----
+count
+1000
+
+
+query
+SELECT x.k, x.v FROM (SELECT DISTINCT ON (m % 3) m % 3 AS k, i AS v FROM dcs_rows WHERE i < 30 ORDER BY m % 3, i DESC LIMIT 2) x ORDER BY 1;
+----
+k	v
+0	27
+1	28
+
+
+query
+SELECT DISTINCT m FROM (SELECT DISTINCT m FROM dcs_rows WHERE i < 20 ORDER BY m LIMIT 5) q ORDER BY m;
+----
+m
+0
+1
+2
+3
+4
+
+
+query
+SELECT o.a, (SELECT count(*) FROM dcs_rows w WHERE w.i > 5 AND w.i <= 10 AND w.i = o.a) AS c, EXISTS (SELECT 1 FROM dcs_rows w WHERE w.i >= 7 AND w.i < 200000 AND w.i = o.a AND w.m <> o.b) AS e FROM (SELECT i * 20 AS a, i AS b FROM range(5) r(i)) o ORDER BY 1;
+----
+a	c	e
+0	0	f
+20	0	t
+40	0	t
+60	0	t
+80	0	t
+
+
+query
+SELECT count(*) FILTER (WHERE e) FROM (SELECT EXISTS (SELECT 1 FROM dcs_rows w WHERE w.i = o.i AND w.s <> o.s) AS e FROM (SELECT i * 400 AS i, s FROM dcs_rows WHERE i < 50000) o) q;
+----
+count
+2499
+
+
+query
+SELECT count(*) FILTER (WHERE e) FROM (SELECT EXISTS (SELECT 1 FROM dcs_rows w WHERE w.m = o.m AND encode(w.s) < o.b) AS e FROM (SELECT m, encode(s) AS b FROM dcs_rows WHERE i < 5000) o) q;
+----
+count
+4996
+
+
+query
+SELECT sum(length(n)) FROM (SELECT (SELECT w.s FROM dcs_rows w WHERE w.i = o.k) AS n FROM (SELECT i % 100 AS k FROM dcs_rows WHERE i < 50000) o) q;
+----
+sum
+695000
+
+
+statement ok
+DROP TABLE dcs_rows;
+
+
+# The first value of a group is not the group's key in a grouping set without that key.
+
+statement ok
+CREATE TABLE first_keys(c INT, t TEXT);
+
+
+statement ok
+INSERT INTO first_keys VALUES (1, 'A'), (1, 'a');
+
+
+query
+SELECT c, first(c) AS f, count(*) AS n FROM first_keys GROUP BY ROLLUP(c) HAVING first(c) = 1 ORDER BY c;
+----
+c	f	n
+1	1	2
+NULL	1	2
+
+
+query
+SELECT count(*) AS n FROM first_keys GROUP BY ROLLUP(lower(t)) HAVING lower(first(t)) = 'a';
+----
+n
+2
+2
+
+
+statement ok
+DROP TABLE first_keys;
+
+
+# A cast of a struct's field that is read from the first row of a group runs for that row only.
+
+statement ok
+CREATE TABLE first_fields(k INT, ts INT, s STRUCT(a TEXT));
+
+
+statement ok
+INSERT INTO first_fields VALUES (1, 1, {'a': '1'}), (1, 2, {'a': 'x'});
+
+
+query
+SELECT k, (first(s ORDER BY ts)).a::INT AS a FROM first_fields GROUP BY k;
+----
+k	a
+1	1
+
+
+query
+SELECT k, (s).a::INT AS a FROM (SELECT DISTINCT ON (k) k, s FROM first_fields ORDER BY k, ts) q;
+----
+k	a
+1	1
+
+
+statement ok
+DROP TABLE first_fields;
+
+
+# A key of a VARIANT inside a struct is read from the first row of a group.
+
+statement ok
+CREATE TABLE first_variants(g INT, ts INT, s STRUCT(v VARIANT, n INT));
+
+
+statement ok
+INSERT INTO first_variants SELECT i % 3, i, {'v': {'k': i * 10}::VARIANT, 'n': i} FROM range(6) r(i);
+
+
+query
+SELECT g, variant_extract((first(s ORDER BY ts DESC)).v, 'k')::TEXT AS k FROM first_variants GROUP BY g ORDER BY g;
+----
+g	k
+0	30
+1	40
+2	50
+
+
+query
+SELECT g, variant_extract((s).v, 'k')::TEXT AS k FROM (SELECT DISTINCT ON (g) g, s FROM first_variants ORDER BY g, ts) q ORDER BY g;
+----
+g	k
+0	0
+1	10
+2	20
+
+
+statement ok
+DROP TABLE first_variants;
+
+
+# The groups that a LIMIT keeps are complete, also when the scan stops reading the others and most rows belong to few groups.
+
+statement ok
+CREATE TABLE skewed AS SELECT i::INT AS id, CASE WHEN i % 100 = 99 THEN (i / 100 % 1000)::INT WHEN i % 100 = 98 THEN NULL ELSE (i % 10)::INT END AS k FROM range(200000) r(i);
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k LIMIT 3;
+----
+k	n
+0	20002
+1	20002
+2	20002
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k NULLS FIRST LIMIT 2;
+----
+k	n
+NULL	2000
+0	20002
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k DESC NULLS LAST LIMIT 3 OFFSET 1;
+----
+k	n
+998	2
+997	2
+996	2
+
+
+query
+SELECT count(*) AS n FROM (SELECT k, count(*) AS c FROM skewed GROUP BY k LIMIT 5) q WHERE c <> (SELECT count(*) FROM skewed s WHERE s.k IS NOT DISTINCT FROM q.k);
+----
+n
+0
+
+
+query
+SELECT k, count(*) AS n FROM skewed GROUP BY k ORDER BY k DESC NULLS FIRST LIMIT 1;
+----
+k	n
+NULL	2000
+
+
+query
+SELECT DISTINCT k FROM skewed ORDER BY k DESC NULLS FIRST LIMIT 3;
+----
+k
+NULL
+999
+998
+
+
+statement ok
+DROP TABLE skewed;
+
+
+# A date bucket that follows from a finer one is no key of its own; the LIMIT still keeps the groups of the key it orders by.
+
+statement ok
+CREATE TABLE nested_buckets AS SELECT TIMESTAMP '2020-01-01' + i * INTERVAL '1 hour' AS ts, (i % 100)::BIGINT AS k FROM range(8760) r(i);
+
+
+query
+SELECT k, count(*) AS n FROM (SELECT date_trunc('month', ts) AS m, k, date_trunc('day', ts) AS d, count(*) FROM nested_buckets GROUP BY 1, 2, 3 ORDER BY k LIMIT 5) q GROUP BY k;
+----
+k	n
+0	5
+
+
+query
+SELECT k, count(*) AS n FROM (SELECT date_trunc('month', ts) AS m, date_trunc('day', ts) AS d, k, count(*) FROM nested_buckets GROUP BY 1, 2, 3 ORDER BY k DESC LIMIT 5) q GROUP BY k;
+----
+k	n
+99	5
+
+
+statement ok
+DROP TABLE nested_buckets;
+
+
+# With fewer groups than the LIMIT all of them are returned.
+
+query
+SELECT count(*) AS n, sum(c) AS total FROM (SELECT k, count(*) AS c FROM (SELECT (i / 100)::INT * 14 AS k FROM range(100000) r(i)) t GROUP BY k ORDER BY k LIMIT 10000) q;
+----
+n	total
+1000	100000
+
+
+# The row that DISTINCT ON keeps is the same when its sort keys are stored narrow: NULLs, descending keys and text.
+
+statement ok
+CREATE TABLE narrow_keys(k INT, a BIGINT, b TEXT, v TEXT);
+
+
+statement ok
+INSERT INTO narrow_keys VALUES (1, NULL, 'x', 'null first'), (1, 5000000001, 'b', 'large b'), (1, 5000000001, 'a', 'large a'), (1, -7, 'c', 'small'), (2, 3, NULL, 'no text'), (2, 3, 'zz', 'zz'), (3, NULL, NULL, 'all null');
+
+
+query
+SELECT DISTINCT ON (k) k, a, b, v FROM narrow_keys ORDER BY k, a DESC NULLS LAST, b;
+----
+k	a	b	v
+1	5000000001	a	large a
+2	3	zz	zz
+3	NULL	NULL	all null
+
+
+query
+SELECT DISTINCT ON (k) k, a, b, v FROM narrow_keys ORDER BY k DESC, a NULLS FIRST, b DESC NULLS FIRST;
+----
+k	a	b	v
+3	NULL	NULL	all null
+2	3	NULL	no text
+1	NULL	x	null first
+
+
+query
+SELECT DISTINCT ON (k % 2) k % 2 AS m, v FROM narrow_keys ORDER BY k % 2, a NULLS LAST, b NULLS LAST, k;
+----
+m	v
+0	zz
+1	small
+
+
+query
+SELECT k, sk = create_sort_key(a, 'ASC NULLS LAST') AS same, a FROM (SELECT DISTINCT ON (k) k, create_sort_key(a, 'ASC NULLS LAST') AS sk, a FROM narrow_keys ORDER BY k, sk) q ORDER BY k;
+----
+k	same	a
+1	t	-7
+2	t	3
+3	t	NULL
+
+
+query
+SELECT k, sk = create_sort_key(k, 'ASC NULLS LAST') AS same FROM (SELECT DISTINCT ON (k) k, create_sort_key(k, 'ASC NULLS LAST') AS sk FROM narrow_keys ORDER BY k, sk) q ORDER BY k;
+----
+k	same
+1	t
+2	t
+3	t
+
+
+statement ok
+DROP TABLE narrow_keys;
+
+
+# Fields that are read from the first struct of a group in a random order come from one row.
+
+statement ok
+CREATE TABLE random_firsts AS SELECT (i % 200)::INT AS k, {'a': i::INT, 'b': i::INT, 'c': 'x' || i} AS s FROM range(20000) r(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT k, (f).a AS a, (f).b AS b FROM (SELECT k, first(s ORDER BY random()) AS f FROM random_firsts GROUP BY k) q) z WHERE a <> b;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT k, (f).a AS a, (f).b AS b FROM (SELECT k, first(s ORDER BY k) FILTER (WHERE random() < 0.02) AS f FROM random_firsts GROUP BY k) q) z WHERE a IS DISTINCT FROM b;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT ON (k) k, (s).a AS a, (s).b AS b FROM random_firsts ORDER BY k, random()) z WHERE a <> b;
+----
+n
+0
+
+
+statement ok
+DROP TABLE random_firsts;
+
+
+# A value of both sides that fails for a row is an error only where the row's value is read, and NULL stays NULL.
+
+statement ok
+CREATE TABLE value_rules(path TEXT, doc TEXT);
+
+
+statement ok
+INSERT INTO value_rules VALUES ('a', 'xay'), ('b', NULL), ('(', 'broken');
+
+
+query
+SELECT o.path, (SELECT regexp_replace(r.doc, o.path, '-') FROM value_rules r WHERE r.path = o.path) AS v FROM (VALUES ('a'), ('b'), ('a'), ('none')) o(path) ORDER BY o.path;
+----
+path	v
+a	x-y
+a	x-y
+b	NULL
+none	NULL
+
+
+query
+SELECT o.path, CASE WHEN o.path = '(' THEN 'skipped' ELSE (SELECT regexp_replace(r.doc, o.path, '-') FROM value_rules r WHERE r.path = o.path) END AS v FROM (VALUES ('a'), ('(')) o(path) ORDER BY v;
+----
+path	v
+(	skipped
+a	x-y
+
+
+statement ok
+DROP TABLE value_rules;
+
+
+# A LIMIT that ends the probe of a join early doesn't turn the rows that were not reached into rows without a match.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE probed_ids AS SELECT i AS id FROM generate_series(0, 28571) g(i);
+
+
+statement ok
+CREATE TABLE probing_rows AS SELECT (i % 200000 / 7)::INT AS id, (i % 200000)::INT AS x, CASE WHEN i % 100 = 0 THEN (i / 100 % 50)::INT ELSE 0 END AS status FROM generate_series(0, 1999999) g(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT d.x FROM probed_ids s LEFT JOIN (SELECT * FROM probing_rows WHERE status = 0) d ON d.id = s.id LIMIT 100000) q WHERE x IS NULL;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT d.x FROM probed_ids s LEFT JOIN (SELECT * FROM probing_rows WHERE status = 0) d ON d.id = s.id GROUP BY d.x LIMIT 100000) q WHERE x IS NULL;
+----
+n
+0
+
+
+statement ok
+DROP TABLE probed_ids, probing_rows;
+
+
+statement ok
+RESET threads;

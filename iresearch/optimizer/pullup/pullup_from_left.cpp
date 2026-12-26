@@ -7,7 +7,7 @@ namespace duckdb {
 std::unique_ptr<LogicalOperator> FilterPullup::PullupFromLeft(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_EXCEPT || op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
+	         op->type == LogicalOperatorType::LOGICAL_EXCEPT);
 
 	FilterPullup left_pullup(true);
 	FilterPullup right_pullup(false);

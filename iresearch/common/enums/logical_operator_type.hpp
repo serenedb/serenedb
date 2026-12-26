@@ -26,7 +26,6 @@ enum class LogicalOperatorType : uint8_t {
 	LOGICAL_ORDER_BY = 7,
 	LOGICAL_TOP_N = 8,
 	LOGICAL_COPY_TO_FILE = 10,
-	LOGICAL_DISTINCT = 11,
 	LOGICAL_SAMPLE = 12,
 	LOGICAL_PIVOT = 14,
 	LOGICAL_SECURE_VIEW = 16,
@@ -36,7 +35,6 @@ enum class LogicalOperatorType : uint8_t {
 	// -----------------------------
 	LOGICAL_GET = 25,
 	LOGICAL_CHUNK_GET = 26,
-	LOGICAL_DELIM_GET = 27,
 	LOGICAL_EXPRESSION_GET = 28,
 	LOGICAL_DUMMY_SCAN = 29,
 	LOGICAL_EMPTY_RESULT = 30,
@@ -45,7 +43,6 @@ enum class LogicalOperatorType : uint8_t {
 	// Joins
 	// -----------------------------
 	LOGICAL_JOIN = 50,
-	LOGICAL_DELIM_JOIN = 51,
 	LOGICAL_COMPARISON_JOIN = 52,
 	LOGICAL_ANY_JOIN = 53,
 	LOGICAL_CROSS_PRODUCT = 54,

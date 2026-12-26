@@ -4,8 +4,11 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -122,25 +125,45 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(std::unique_ptr
 	return op;
 }
 
+static bool ReadsOnlyDistinctKeys(const LogicalProjection &proj, const Expression &filter) {
+	if (proj.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return false;
+	}
+	auto &aggregate = proj.children[0]->Cast<LogicalAggregate>();
+	if (!aggregate.removes_duplicates) {
+		return false;
+	}
+	bool reads_keys = true;
+	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(filter, [&](const BoundColumnRefExpression &column) {
+		auto &source = *proj.expressions[column.Binding().column_index];
+		reads_keys = reads_keys && source.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+		             source.Cast<BoundColumnRefExpression>().Binding().table_index == aggregate.group_index;
+	});
+	return reads_keys;
+}
+
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
 	auto &proj = op->Cast<LogicalProjection>();
 	// push filter through logical projection
 	// all the BoundColumnRefExpressions in the filter should refer to the LogicalProjection
 	// we can rewrite them by replacing those references with the expression of the LogicalProjection node
-	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown child_pushdown(optimizer, options);
 	// There are some expressions can not be pushed down. We should keep them
 	// and add an extra filter operator.
 	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	std::vector<std::unique_ptr<Expression>> split_expressions;
+	const bool only_distinct_keys =
+	    absl::c_all_of(filters, [&](const auto &filter) { return ReadsOnlyDistinctKeys(proj, *filter->filter); });
 	auto stays_on_top = [&](const Filter &f) {
-		return ReferencesVolatileExpression(proj, *f.filter) || (f.filter->CanThrow() && !f.has_barrier);
+		return ReferencesVolatileExpression(proj, *f.filter) ||
+		       (f.filter->CanThrow() && !f.has_barrier && !only_distinct_keys);
 	};
 	auto splits_off = [&](const Filter &f) {
 		const bool splits_throwing = !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);
 		return ReferencesExpression(proj, *f.filter, [&](const Expression &proj_expr) {
 			return (splits_throwing && proj_expr.CanThrow()) ||
-			       (projection_mode == ProjectionMode::PRESERVE_COMPUTED_EXPRESSIONS &&
+			       (options.projection_mode == ProjectionMode::PRESERVE_COMPUTED_EXPRESSIONS &&
 			        proj_expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF);
 		});
 	};
@@ -164,8 +187,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 		}
 		const bool splits = splits_off(f);
 		auto result = FilterResult::UNSUPPORTED;
-		if (!splits || projection_mode == ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS) {
-			bool composes_expression = projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
+		if (!splits || options.projection_mode == ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS) {
+			bool composes_expression = options.projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
 			                           ReferencesComputedExpression(proj, *f.filter);
 			// rewrite the bindings within this subquery
 			auto composed = ReplaceProjectionBindings(proj, splits ? f.filter->Copy() : std::move(f.filter));

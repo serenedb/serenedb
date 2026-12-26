@@ -176,7 +176,8 @@ private:
 	void RemoveColumnsFromLogicalGet(LogicalGet &get, std::unique_ptr<LogicalOperator> &op_ref);
 	void VisitSecureView(LogicalSecureView &view);
 	void CheckPushdownExtract(LogicalOperator &op);
-	void RewriteExpressions(LogicalProjection &proj, idx_t expression_count);
+	void RewriteExpressions(std::vector<std::unique_ptr<Expression>> &source, TableIndex table_index,
+	                        idx_t expression_count);
 	void GatherRecursiveDependencies(std::unique_ptr<LogicalOperator> &bottom, TableIndex cte_index,
 	                                 const irs::containers::NodeHashSet<ProjectionIndex> &required_columns,
 	                                 irs::containers::NodeHashSet<ProjectionIndex> &recursive_dependencies);

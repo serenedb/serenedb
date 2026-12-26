@@ -168,8 +168,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	const bool requires_partial_pushdown = !get.children.empty() && get.function.supports_pushdown_type;
 	// WITH ORDINALITY numbers the rows the function emits, so pushing a filter into the function would renumber the
 	// surviving rows rather than report their original positions
-	if (get.table_filters.HasFilters() || !get.function.filter_pushdown || requires_partial_pushdown ||
-	    assigns_ordinality) {
+	const bool keeps_scan_filters = get.table_filters.HasFilters() && !options.extend_scan_filters;
+	if (keeps_scan_filters || !get.function.filter_pushdown || requires_partial_pushdown || assigns_ordinality) {
 		// these filters cannot be pushed into the scan: push a LogicalFilter on top
 		push_remaining_filters();
 		return FinishPushdown(std::move(op));
@@ -179,9 +179,10 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	}
 
 	auto &column_ids = get.GetColumnIds();
+	const bool has_scan_filters = get.table_filters.HasFilters() || get.table_filters.HasMultiColumnFilters();
 	//! We generate the table filters that will be executed during the table scan
 	std::vector<FilterPushdownResult> pushdown_results;
-	get.table_filters = combiner.GenerateTableScanFilters(column_ids, pushdown_results);
+	combiner.GenerateTableScanFilters(get.table_filters, column_ids, pushdown_results);
 
 	GenerateFilters();
 
@@ -213,8 +214,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 		    combiner.TryPushdownOrClause(get.table_filters, column_ids, expr) != FilterPushdownResult::NO_PUSHDOWN) {
 			continue;
 		}
-		// Allow pushing down filters that can throw only if there is a single expression
-		if (!expr.CanThrow() || filters.size() == 1) {
+		// Allow pushing down filters that can throw only if there is no other filter that may guard them
+		if (!expr.CanThrow() || (filters.size() == 1 && !has_scan_filters)) {
 			pushdown_result = combiner.TryPushdownGenericExpression(get, expr);
 			if (pushdown_result == FilterPushdownResult::PUSHED_DOWN_FULLY) {
 				filters.erase(filters.begin() + i);
@@ -229,6 +230,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	}
 
 	PushdownBarrierFilters(get, barrier_filters);
+	if (has_scan_filters) {
+		get.table_filters.RemoveRepeatedConjuncts();
+	}
 	push_remaining_filters();
 
 	//! Now we try to pushdown the remaining filters to perform zonemap checking

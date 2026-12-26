@@ -213,8 +213,8 @@ idx_t ExpressionHeuristics::ExpressionCost(const BoundFunctionExpression &expr) 
 	static const irs::containers::FlatHashMap<std::string_view, idx_t> function_costs = {
 	    {"+", 5},       {"-", 5},    {"&", 5},          {"#", 5},
 	    {">>", 5},      {"<<", 5},   {"abs", 5},        {"*", 10},
-	    {"%", 10},      {"/", 15},   {"date_part", 20}, {"year", 20},
-	    {"round", 100}, {"~~", 200}, {"!~~", 200},      {"regexp_matches", 200},
+	    {"%", 10},      {"/", 15},   {"//", 15},        {"date_part", 20},
+	    {"year", 20},   {"round", 100}, {"~~", 200}, {"!~~", 200},      {"regexp_matches", 200},
 	    {"||", 200}};
 
 	idx_t cost_children = 0;

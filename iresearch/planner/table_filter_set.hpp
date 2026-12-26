@@ -20,6 +20,7 @@ class TableFilterSet {
 public:
 	void PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter);
 	void PushMultiColumnFilter(std::unique_ptr<TableFilter> filter);
+	void RemoveRepeatedConjuncts();
 	bool HasFilters() const;
 	idx_t FilterCount() const;
 	bool HasMultiColumnFilters() const;

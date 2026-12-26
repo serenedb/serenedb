@@ -987,6 +987,10 @@ QueryResultState ClientContext::ExecuteTaskInternal(
       throw InterruptException();
     }
     const auto state = executor.ExecuteTask(std::move(on_reschedule));
+    if (state == QueryResultState::BLOCKED ||
+        state == QueryResultState::NO_TASKS_AVAILABLE) {
+      InterruptCheck();
+    }
     UpdateProgress(state);
     return state;
   } catch (const std::exception& ex) {

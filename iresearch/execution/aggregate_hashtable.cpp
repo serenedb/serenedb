@@ -1,4 +1,5 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/execution/run_starts.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -20,7 +21,6 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -67,7 +67,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
                                                      std::vector<LogicalType> payload_types_p,
                                                      std::vector<AggregateObject> aggregate_objects_p,
                                                      idx_t initial_capacity, idx_t radix_bits,
-                                                     TupleDataValidityType group_validity)
+                                                     TupleDataValidityType group_validity, idx_t trailing_region_width)
     : BaseAggregateHashTable(context_p, allocator, aggregate_objects_p, std::move(payload_types_p)), context(context_p),
       radix_bits(radix_bits), count(0), capacity(0), sink_count(0), skip_lookups(false), adopted_rows(false),
       enable_hll(false), aggregate_allocator(std::make_shared<ArenaAllocator>(allocator)), state(*aggregate_allocator) {
@@ -83,7 +83,8 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
 	group_types_p.emplace_back(LogicalType::HASH);
 
 	auto layout = std::make_shared<TupleDataLayout>();
-	layout->Initialize(std::move(group_types_p), std::move(aggregate_objects_p), group_validity);
+	layout->Initialize(std::move(group_types_p), std::move(aggregate_objects_p), group_validity,
+	                   TupleDataNestednessType::TOP_LEVEL_LAYOUT, trailing_region_width);
 	layout_ptr = std::move(layout);
 
 	hash_offset = layout_ptr->GetOffsets()[layout_ptr->ColumnCount() - 1];
@@ -121,6 +122,7 @@ void GroupedAggregateHashTable::AppendGroups(const SelectionVector &sel, const i
 	partitioned_data->AppendUnified(partitioned_append, state.group_chunk, sel, count);
 	RowOperations::InitializeStates(*layout_ptr, partitioned_append.chunk_state.row_locations,
 	                                *FlatVector::IncrementalSelectionVector(), count);
+	ZeroTrailingRegion(partitioned_append.chunk_state.row_locations, count);
 }
 
 const PartitionedTupleData &GroupedAggregateHashTable::GetPartitionedData() const {
@@ -874,45 +876,6 @@ optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups
 }
 
 template <class T>
-static validity_t AdjacentDifferences(const T *data) {
-	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	if constexpr (std::is_integral_v<T>) {
-		using V = irs::simd::Vec<std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>, 32 / sizeof(T)>;
-		validity_t equal = 0;
-		for (idx_t lane = 0; lane < BITS; lane += irs::simd::kLanes<V>) {
-			const auto next = irs::simd::Load<V>(data + lane + 1);
-			const auto current = irs::simd::Load<V>(data + lane);
-			equal |= validity_t(irs::simd::MoveMask(next == current)) << lane;
-		}
-		return ~equal;
-	} else {
-		validity_t differs = 0;
-		for (idx_t pair = 0; pair < BITS; pair++) {
-			differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair])) << pair;
-		}
-		return differs;
-	}
-}
-
-template <class T>
-static void MarkRunStarts(const T *data, idx_t count, validity_t starts[]) {
-	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	const auto pairs = count - 1;
-	validity_t carry = 0;
-	idx_t word = 0;
-	for (; word < pairs / BITS; word++) {
-		const auto differs = AdjacentDifferences(data + word * BITS);
-		starts[word] |= differs << 1 | carry;
-		carry = differs >> (BITS - 1);
-	}
-	validity_t differs = 0;
-	for (idx_t pair = word * BITS; pair < pairs; pair++) {
-		differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair])) << (pair - word * BITS);
-	}
-	starts[word] |= differs << 1 | carry;
-}
-
-template <class T>
 static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validity_t starts[]) {
 	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
 	const auto data = UnifiedVectorFormat::GetData<T>(format);
@@ -1572,6 +1535,21 @@ struct FlushMoveState {
 	SelectionVector new_groups_sel;
 };
 
+void GroupedAggregateHashTable::ZeroTrailingRegion(Vector &row_locations, idx_t count) const {
+	const auto region_width = layout_ptr->GetTrailingRegionWidth();
+	if (region_width == 0) {
+		return;
+	}
+	const auto region_offset = layout_ptr->GetTrailingRegionOffset();
+	const auto locations = FlatVector::GetData<data_ptr_t>(row_locations);
+	D_ASSERT(region_width % sizeof(uint64_t) == 0);
+	for (idx_t offset = region_offset; offset < region_offset + region_width; offset += sizeof(uint64_t)) {
+		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+			Store<uint64_t>(0, locations[row_idx] + offset);
+		}
+	}
+}
+
 void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable &other) {
 	auto other_partitioned_data = other.AcquirePartitionedData();
 	auto other_data = other_partitioned_data->GetUnpartitioned();
@@ -1589,7 +1567,8 @@ void GroupedAggregateHashTable::AdoptAllocators(GroupedAggregateHashTable &other
 void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optional_ptr<std::atomic<idx_t>> combined_chunks) {
 	D_ASSERT(other_data.GetLayout().GetAggrWidth() == layout_ptr->GetAggrWidth());
 	D_ASSERT(other_data.GetLayout().GetDataWidth() == layout_ptr->GetDataWidth());
-	D_ASSERT(other_data.GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
+	D_ASSERT(other_data.GetLayout().GetTrailingRegionWidth() != 0 || layout_ptr->GetTrailingRegionWidth() != 0 ||
+	         other_data.GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
 
 	if (other_data.Count() == 0) {
 		return;

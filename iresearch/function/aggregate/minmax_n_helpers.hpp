@@ -160,6 +160,10 @@ public:
 		return heap;
 	}
 
+	void RestoreHeap() {
+		std::reverse(heap, heap + size);
+	}
+
 	static const T &GetValue(const HeapEntry<T> &slot) {
 		return slot.value;
 	}
@@ -248,6 +252,10 @@ public:
 	STORAGE_TYPE *SortAndGetHeap() {
 		duckdb_pdqsort::pdqsort_branchless(heap, heap + size, Compare());
 		return heap;
+	}
+
+	void RestoreHeap() {
+		std::reverse(heap, heap + size);
 	}
 
 	static const V &GetValue(const STORAGE_TYPE &slot) {
@@ -590,12 +598,11 @@ struct MinMaxNOperation {
 			list_entry.length = state.heap.Size();
 			result_data.WriteValue(list_entry);
 
-			// Turn the heap into a sorted list, invalidating the heap property
 			auto heap = state.heap.SortAndGetHeap();
-
 			for (idx_t slot = 0; slot < state.heap.Size(); slot++) {
 				STATE::VAL_TYPE::Assign(child_data, current_offset++, state.heap.GetValue(heap[slot]), nulls_last);
 			}
+			state.heap.RestoreHeap();
 		}
 
 		D_ASSERT(current_offset == old_len + new_entries);

@@ -16,6 +16,7 @@
 
 namespace duckdb {
 
+class LogicalComparisonJoin;
 class LogicalGet;
 class Optimizer;
 
@@ -27,8 +28,14 @@ public:
 		PRESERVE_COMPUTED_EXPRESSIONS
 	};
 
-	explicit FilterPushdown(Optimizer &optimizer, bool convert_mark_joins = true,
-	                        ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS);
+	struct Options {
+		bool convert_mark_joins = true;
+		bool extend_scan_filters = true;
+		ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS;
+	};
+
+	explicit FilterPushdown(Optimizer &optimizer);
+	FilterPushdown(Optimizer &optimizer, Options options);
 
 	//! Perform filter pushdown
 	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
@@ -61,14 +68,11 @@ public:
 private:
 	Optimizer &optimizer;
 	FilterCombiner combiner;
-	bool convert_mark_joins;
-	ProjectionMode projection_mode;
+	Options options;
 
 	std::vector<std::unique_ptr<Filter>> filters;
 	//! Push down a LogicalAggregate op
 	std::unique_ptr<LogicalOperator> PushdownAggregate(std::unique_ptr<LogicalOperator> op);
-	//! Push down a distinct operator
-	std::unique_ptr<LogicalOperator> PushdownDistinct(std::unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalFilter op
 	std::unique_ptr<LogicalOperator> PushdownFilter(std::unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalCrossProduct op
@@ -92,6 +96,8 @@ private:
 	std::unique_ptr<LogicalOperator> PushdownLimit(std::unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalWindow op
 	std::unique_ptr<LogicalOperator> PushdownWindow(std::unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> PushdownRecursiveCTE(std::unique_ptr<LogicalOperator> op);
+	void SimplifyNullSafeSemiJoinConditions(LogicalComparisonJoin &join);
 	//! Push down a LogicalSecureView op
 	std::unique_ptr<LogicalOperator> PushdownSecureView(std::unique_ptr<LogicalOperator> op);
 	//! Remove the filters carrying a barrier from the current filter set and return them
@@ -132,7 +138,6 @@ private:
 	//! Adds a filter to the set of filters. Returns FilterResult::UNSATISFIABLE if the subtree should be stripped, or
 	//! FilterResult::SUCCESS otherwise
 
-	std::unique_ptr<LogicalOperator> PushFiltersIntoDelimJoin(std::unique_ptr<LogicalOperator> op);
 	FilterResult AddFilter(std::unique_ptr<Expression> expr);
 	FilterResult RewriteAndAddFilter(std::unique_ptr<Expression> expr, bool require_infallible);
 	//! Extract filter bindings to compare them with expressions in an operator and determine if the filter

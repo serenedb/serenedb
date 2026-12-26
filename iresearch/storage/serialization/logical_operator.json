@@ -104,6 +104,11 @@
         "name": "distinct_validity",
         "type": "TupleDataValidityType",
         "default": "TupleDataValidityType::CAN_HAVE_NULL_VALUES"
+      },
+      {
+        "id": 208,
+        "name": "removes_duplicates",
+        "type": "bool"
       }
     ],
     "constructor": [
@@ -239,32 +244,6 @@
     ]
   },
   {
-    "class": "LogicalDistinct",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_DISTINCT",
-    "members": [
-      {
-        "id": 200,
-        "name": "distinct_type",
-        "type": "DistinctType"
-      },
-      {
-        "id": 201,
-        "name": "distinct_targets",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 202,
-        "name": "order_by",
-        "type": "BoundOrderModifier*"
-      }
-    ],
-    "constructor": [
-      "distinct_targets",
-      "distinct_type"
-    ]
-  },
-  {
     "class": "LogicalSample",
     "base": "LogicalOperator",
     "enum": "LOGICAL_SAMPLE",
@@ -343,27 +322,6 @@
         "type": "bool",
         "serialize_skip": true
       }
-    ]
-  },
-  {
-    "class": "LogicalDelimGet",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_DELIM_GET",
-    "members": [
-      {
-        "id": 200,
-        "name": "table_index",
-        "type": "TableIndex"
-      },
-      {
-        "id": 201,
-        "name": "chunk_types",
-        "type": "std::vector<LogicalType>"
-      }
-    ],
-    "constructor": [
-      "table_index",
-      "chunk_types"
     ]
   },
   {
@@ -477,8 +435,7 @@
     "base": "LogicalOperator",
     "enum": [
       "LOGICAL_ASOF_JOIN",
-      "LOGICAL_COMPARISON_JOIN",
-      "LOGICAL_DELIM_JOIN"
+      "LOGICAL_COMPARISON_JOIN"
     ],
     "members": [
       {
@@ -510,17 +467,6 @@
         "id": 205,
         "name": "mark_types",
         "type": "std::vector<LogicalType>"
-      },
-      {
-        "id": 206,
-        "name": "duplicate_eliminated_columns",
-        "type": "std::vector<Expression*>"
-      },
-      {
-        "id": 207,
-        "name": "delim_flipped",
-        "type": "bool",
-        "default": "false"
       },
       {
         "name": "convert_mark_to_semi",

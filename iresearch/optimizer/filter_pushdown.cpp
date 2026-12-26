@@ -26,7 +26,6 @@ static bool ExpressionsBecomeFilters(const LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 		return op.Cast<LogicalJoin>().join_type == JoinType::INNER;
 	default:
 		return false;
@@ -48,15 +47,6 @@ void FilterPushdown::CheckMarkToSemi(LogicalOperator &op, irs::containers::NodeH
 	}
 
 	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-		auto &join = op.Cast<LogicalComparisonJoin>();
-		if (join.join_type == JoinType::MARK) {
-			// Duplicate-eliminated correlated subqueries must keep MARK semantics; converting to SEMI can drop
-			// correlation for nested RHS shapes (issue #22267).
-			join.convert_mark_to_semi = false;
-		}
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		auto &join = op.Cast<LogicalComparisonJoin>();
 		if (join.join_type != JoinType::MARK) {
@@ -82,9 +72,11 @@ void FilterPushdown::CheckMarkToSemi(LogicalOperator &op, irs::containers::NodeH
 	}
 }
 
-FilterPushdown::FilterPushdown(Optimizer &optimizer, bool convert_mark_joins, ProjectionMode projection_mode)
-    : optimizer(optimizer), combiner(optimizer.context), convert_mark_joins(convert_mark_joins),
-      projection_mode(projection_mode) {
+FilterPushdown::FilterPushdown(Optimizer &optimizer) : FilterPushdown(optimizer, Options()) {
+}
+
+FilterPushdown::FilterPushdown(Optimizer &optimizer, Options options)
+    : optimizer(optimizer), combiner(optimizer.context), options(options) {
 }
 
 bool FilterPushdown::BarrierCanPassThrough(LogicalOperatorType type) {
@@ -134,7 +126,6 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(std::unique_ptr<Logical
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 		return PushdownJoin(std::move(op));
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 		return PushdownProjection(std::move(op));
@@ -142,15 +133,15 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(std::unique_ptr<Logical
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_UNION:
 		return PushdownSetOperation(std::move(op));
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return PushdownDistinct(std::move(op));
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 		// we can just push directly through these operations without any rewriting
 		RewriteChild(*op, 0);
 		return op;
+	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+		return PushdownRecursiveCTE(std::move(op));
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
 		// we can't push filters into the materialized CTE (LHS), but we do want to recurse into it
-		FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
+		FilterPushdown pushdown(optimizer, options);
 		op->children[0] = pushdown.Rewrite(std::move(op->children[0]));
 		// we can push filters into the rest of the query plan (RHS)
 		op->children[1] = Rewrite(std::move(op->children[1]));
@@ -177,8 +168,7 @@ ClientContext &FilterPushdown::GetContext() {
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
-	         op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
+	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN);
 	auto &join = op->Cast<LogicalJoin>();
 
 	irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
@@ -292,55 +282,10 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(std::unique_pt
 	return AddLogicalFilter(std::move(op), std::move(expressions));
 }
 
-std::unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(std::unique_ptr<LogicalOperator> op) {
-	for (idx_t i = 0; i < filters.size(); i++) {
-		auto &f = *filters[i];
-		for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
-			FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
-
-			// check if filter bindings can be applied to the child bindings.
-			auto child_bindings = op->children[child_idx]->GetColumnBindings();
-			irs::containers::NodeHashSet<TableIndex> child_bindings_table;
-			for (auto &binding : child_bindings) {
-				child_bindings_table.insert(binding.table_index);
-			}
-
-			// Check if ALL bindings of the filter are present in the child
-			bool should_push = true;
-			for (auto &binding : f.bindings) {
-				if (child_bindings_table.find(binding) == child_bindings_table.end()) {
-					should_push = false;
-					break;
-				}
-			}
-
-			if (!should_push) {
-				continue;
-			}
-
-			// copy the filter
-			auto filter_copy = f.filter->Copy();
-			if (pushdown.AddFilter(std::move(filter_copy)) == FilterResult::UNSATISFIABLE) {
-				return std::make_unique<LogicalEmptyResult>(std::move(op));
-			}
-
-			// push the filter into the child.
-			pushdown.GenerateFilters();
-			pushdown.RewriteChild(*op, child_idx);
-
-			// Don't push same filter again
-			filters.erase(filters.begin() + i);
-			i--;
-			break;
-		}
-	}
-	return op;
-}
-
 std::unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(std::unique_ptr<LogicalOperator> op) {
 	// unhandled type, first perform filter pushdown in its children
 	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
-		FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
+		FilterPushdown pushdown(optimizer, options);
 		pushdown.RewriteChild(*op, child_idx);
 	}
 	// now push any existing filters

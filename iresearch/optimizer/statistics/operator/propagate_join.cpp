@@ -71,7 +71,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::uniqu
 		auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
 		limit->SetEstimatedCardinality(1);
 		limit->AddChild(std::move(join.children[1]));
-		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(limit));
+		auto cross_product = std::make_unique<LogicalCrossProduct>(std::move(join.children[0]), std::move(limit));
 		cross_product->SetEstimatedCardinality(join.estimated_cardinality);
 		node_ptr = LogicalFilter::SelectColumns(std::move(cross_product), columns);
 		types_resolved = false;
@@ -80,7 +80,8 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::uniqu
 	case JoinType::INNER: {
 		// inner, replace with cross product
 		const auto columns = join.GetColumnBindings();
-		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(join.children[1]));
+		auto cross_product =
+		    std::make_unique<LogicalCrossProduct>(std::move(join.children[0]), std::move(join.children[1]));
 		cross_product->SetEstimatedCardinality(join.estimated_cardinality);
 		node_ptr = LogicalFilter::SelectColumns(std::move(cross_product), columns);
 		types_resolved = false;
@@ -176,7 +177,8 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, std:
 		}
 		switch (join.join_type) {
 		case JoinType::INNER:
-		case JoinType::SEMI: {
+		case JoinType::SEMI:
+		case JoinType::RIGHT_SEMI: {
 			UpdateFilterStatistics(condition.GetLHS(), condition.GetRHS(), condition.GetComparisonType());
 			auto updated_stats_left = PropagateExpression(condition.LeftReference());
 			auto updated_stats_right = PropagateExpression(condition.RightReference());
@@ -294,7 +296,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	// then propagate into the join conditions
 	switch (join.type) {
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 		PropagateStatistics(join.Cast<LogicalComparisonJoin>(), node_ptr);
 		break;
@@ -416,7 +417,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOper
 
 	// not allowed to let filter pushdown change mark joins to semi joins.
 	// semi joins are potentially slower AND the conversion can ruin column binding information
-	FilterPushdown filter_pushdown(optimizer, false);
+	FilterPushdown filter_pushdown(optimizer, {.convert_mark_joins = false, .extend_scan_filters = false});
 	child = filter_pushdown.Rewrite(std::move(child));
 	types_resolved = false;
 	PropagateExpression(expr);

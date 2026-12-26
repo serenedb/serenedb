@@ -391,3 +391,28 @@ SELECT count(*) FROM keys b ANTI JOIN (SELECT k, sum(v) AS v FROM big GROUP BY k
 0
 
 endloop
+
+# NOT EXISTS with an equality and an inequality: the outer side is the build side although its estimate is above the
+# number of groups of the inner side, since its keys filter the scan below the aggregate
+statement ok
+CREATE TABLE inner_groups AS SELECT (i % 300)::INTEGER AS s, (i % 300)::INTEGER AS f FROM range(2000000) t(i);
+
+statement ok
+CREATE TABLE outer_rows AS SELECT i::INTEGER AS id, (i % 300)::INTEGER AS s, (i % 300 + i % 2)::INTEGER AS w FROM range(60000) t(i);
+
+foreach threads 1 4
+
+statement ok
+SET threads=${threads};
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM outer_rows o WHERE o.id < 10 AND NOT EXISTS (SELECT 1 FROM inner_groups t WHERE t.s = o.s AND t.f <> o.w);
+----
+analyzed_plan	<REGEX>:(?s).*Join Type: RIGHT_ANTI.*Table: (?:\S+\.)?inner_groups.*(?:optional:|IN (?:PRF|BF)\().*
+
+query
+SELECT count(*), sum(o.id) FROM outer_rows o WHERE o.id < 10 AND NOT EXISTS (SELECT 1 FROM inner_groups t WHERE t.s = o.s AND t.f <> o.w);
+----
+5	20
+
+endloop

@@ -21,7 +21,6 @@
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
@@ -265,9 +264,6 @@ private:
 	                                      std::vector<JoinFilterPushdownColumn> &projected_columns);
 	static void PushdownAggregateColumns(LogicalAggregate &aggr, const std::vector<JoinFilterPushdownColumn> &columns,
 	                                     std::vector<JoinFilterPushdownColumn> &group_columns);
-	static void PushdownDistinctOnColumns(const LogicalDistinct &distinct,
-	                                      const std::vector<JoinFilterPushdownColumn> &columns,
-	                                      std::vector<JoinFilterPushdownColumn> &on_columns);
 	static std::vector<JoinFilterPushdownColumn>
 	ExpandEquivalentFilterColumns(const filter_equality_graph_t &equalities,
 	                              const std::vector<JoinFilterPushdownColumn> &columns);
@@ -329,19 +325,6 @@ void FilterTargetFinder::PushdownAggregateColumns(LogicalAggregate &aggr,
 			continue;
 		}
 		group_columns.push_back(std::move(candidate));
-	}
-}
-
-void FilterTargetFinder::PushdownDistinctOnColumns(const LogicalDistinct &distinct,
-                                                   const std::vector<JoinFilterPushdownColumn> &columns,
-                                                   std::vector<JoinFilterPushdownColumn> &on_columns) {
-	for (auto &filter : columns) {
-		if (absl::c_any_of(distinct.distinct_targets, [&](const std::unique_ptr<Expression> &target) {
-			    return target->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-			           target->Cast<BoundColumnRefExpression>().Binding() == filter.probe_column_index;
-		    })) {
-			on_columns.push_back(filter.Copy());
-		}
 	}
 }
 
@@ -719,20 +702,6 @@ void FilterTargetFinder::FindTargets(LogicalOperator &op, const FilterColumns &s
 		FindSetOperationFilterTargets(setop, columns, targets);
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_DISTINCT: {
-		if (stop_at_breakers) {
-			break;
-		}
-		auto &distinct = op.Cast<LogicalDistinct>();
-		if (distinct.distinct_type == DistinctType::DISTINCT) {
-			FindTargets(*op.children[0], state, targets);
-			break;
-		}
-		std::vector<JoinFilterPushdownColumn> on_columns;
-		PushdownDistinctOnColumns(distinct, columns, on_columns);
-		FindTargets(*op.children[0], FilterColumns(on_columns), targets);
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 		FindJoinFilterTargets(op, state, targets);
@@ -806,8 +775,7 @@ std::vector<PushdownFilterTarget> JoinFilterPushdownOptimizer::GetPushdownFilter
 std::vector<PushdownFilterTarget> JoinFilterPushdownOptimizer::GetBoundFilterTargets(LogicalOperator &producer,
                                                                                      ColumnBinding column,
                                                                                      bool for_scan_order) {
-	D_ASSERT(producer.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
-	         producer.type == LogicalOperatorType::LOGICAL_DISTINCT);
+	D_ASSERT(producer.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY);
 	FilterTargetFinder finder(FilterTargetMode::SCANS, EqualityPropagation::DISABLED, false, for_scan_order, true);
 	std::vector<FilterTarget> found;
 	finder.FindBelow(producer, SingleColumn(column), found);
@@ -1031,8 +999,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 			pushdown_info->min_max_aggregates.push_back(std::move(aggr_expr));
 		}
 	}
-	const idx_t child_idx = join.children[1]->type == LogicalOperatorType::LOGICAL_DELIM_GET ? 0 : 1;
-	pushdown_info->build_side_has_filter = IsFiltering(*join.children[child_idx], filtering);
+	pushdown_info->build_side_has_filter = IsFiltering(*join.children[1], filtering);
 
 	// set up the filter pushdown in the join itself
 	join.filter_pushdown = std::move(pushdown_info);

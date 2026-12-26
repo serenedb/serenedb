@@ -9,30 +9,17 @@
 
 namespace duckdb {
 
-static std::unique_ptr<BaseStatistics> StatisticsOperationsNumericNumericCast(const BaseStatistics &input,
-                                                                         const LogicalType &target) {
-	// Bail out if the stats are not numeric
-	if (input.GetStatsType() != StatisticsType::NUMERIC_STATS) {
-		return nullptr;
-	}
-	if (!input.CanHaveNoNull()) {
-		auto result = NumericStats::CreateEmpty(target);
-		result.CopyBase(input);
-		return result.ToUnique();
-	}
-	if (!NumericStats::HasMinMax(input)) {
-		return nullptr;
-	}
-	auto min = NumericStats::Min(input).DefaultTryCastAs(target);
-	auto max = NumericStats::Max(input).DefaultTryCastAs(target);
-	if (!min || !max) {
-		// overflow in cast: bailout
+std::unique_ptr<BaseStatistics> CastStatistics::PropagateBounds(const BaseStatistics &stats, const LogicalType &target,
+                                                                absl::FunctionRef<bool(BaseStatistics &)> cast_bounds) {
+	const bool has_values = stats.CanHaveNoNull();
+	if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS || (has_values && !NumericStats::HasMinMax(stats))) {
 		return nullptr;
 	}
 	auto result = NumericStats::CreateEmpty(target);
-	result.CopyBase(input);
-	NumericStats::SetMin(result, *min);
-	NumericStats::SetMax(result, *max);
+	result.CopyBase(stats);
+	if (has_values && !cast_bounds(result)) {
+		return nullptr;
+	}
 	return result.ToUnique();
 }
 
@@ -205,7 +192,16 @@ std::unique_ptr<BaseStatistics> CastStatistics::TryPropagate(const BaseStatistic
 	if (!CanPropagate(source, target)) {
 		return nullptr;
 	}
-	return StatisticsOperationsNumericNumericCast(stats, target);
+	return PropagateBounds(stats, target, [&](BaseStatistics &result) {
+		auto min = NumericStats::Min(stats).DefaultTryCastAs(target);
+		auto max = NumericStats::Max(stats).DefaultTryCastAs(target);
+		if (!min || !max) {
+			return false;
+		}
+		NumericStats::SetMin(result, *min);
+		NumericStats::SetMax(result, *max);
+		return true;
+	});
 }
 
 std::unique_ptr<BaseStatistics> CastStatistics::Propagate(CastStatisticsInput &input) {

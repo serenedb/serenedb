@@ -11,6 +11,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <bit>
 
 namespace duckdb {
@@ -20,6 +22,12 @@ namespace {
 template <bool LAST, bool SKIP_NULLS>
 std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	if (!input.aggregate.GetOrderBys()) {
+		return nullptr;
+	}
+	const auto &value = *input.aggregate.GetChildren()[0];
+	if (value.IsVolatile() && absl::c_any_of(input.aggregate.GetOrderBys()->orders, [&](const BoundOrderByNode &order) {
+		    return order.expression->Equals(value);
+	    })) {
 		return nullptr;
 	}
 	auto aggregate = irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());

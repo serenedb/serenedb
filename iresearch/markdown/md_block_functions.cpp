@@ -942,7 +942,7 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
     // Image: ![alt](src "title")
     // Fall back to content as alt text if alt attribute is empty
     const auto alt = markdown_utils::EscapeMarkdownText(
-      GetAttribute(attributes, "alt"), false);
+      GetAttribute(attributes, "alt"), /*line_start=*/false);
     markdown_utils::AppendImage(
       out, alt.empty() ? content : std::string_view(alt),
       GetAttribute(attributes, "src"), GetAttribute(attributes, "title"));
@@ -1547,7 +1547,8 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
             : MdBlockContent(list_children[caption_begin]);
         absl::StripAsciiWhitespace(&caption_text);
         if (caption_text == alt ||
-            caption_text == markdown_utils::EscapeMarkdownText(alt, true)) {
+            caption_text ==
+              markdown_utils::EscapeMarkdownText(alt, /*line_start=*/true)) {
           const auto before_caption = RenderMdBlockRange(
             parser, list_children, i + 1, caption_begin, depth + 1);
           const auto after_caption = RenderMdBlockRange(
@@ -1981,10 +1982,10 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions& loader) {
         }
         std::string escaped;
         std::string markdown;
-        RenderMdBlockToMarkdown(markdown, parser, block.kind,
-                                block.element_type,
-                                OwnTextToMarkdown(block, true, escaped),
-                                block.level, block.encoding, block.attributes);
+        RenderMdBlockToMarkdown(
+          markdown, parser, block.kind, block.element_type,
+          OwnTextToMarkdown(block, /*line_start=*/true, escaped), block.level,
+          block.encoding, block.attributes);
         out.WriteValue(string_t(markdown.data(),
                                 UnsafeNumericCast<uint32_t>(markdown.size())));
       }

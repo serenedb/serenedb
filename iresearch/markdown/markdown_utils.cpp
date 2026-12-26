@@ -1262,7 +1262,7 @@ std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
       const char* literal = cmark_node_get_literal(child);
       if (literal) {
         result += form == InlineText::LinkLabel
-                    ? EscapeMarkdownText(literal, false)
+                    ? EscapeMarkdownText(literal, /*line_start=*/false)
                     : literal;
       }
     } else if (type == CMARK_NODE_SOFTBREAK) {
@@ -1541,7 +1541,7 @@ void AppendLabelAndTarget(std::string& out, std::string_view label,
 void AppendLink(std::string& out, std::string_view label,
                 std::string_view address, std::string_view title) {
   if (title.empty() && label.size() >= address.size() && IsAutolink(address) &&
-      label == EscapeMarkdownText(address, false)) {
+      label == EscapeMarkdownText(address, /*line_start=*/false)) {
     absl::StrAppend(&out, "<", address, ">");
     return;
   }
@@ -1804,7 +1804,7 @@ static void WalkInlines(cmark_node* container, int level, int32_t& order,
       case CMARK_NODE_EMPH: {
         ib.block_type = (t == CMARK_NODE_STRONG) ? "bold" : "italic";
         std::string simple;
-        if (SingleTextChild(c, simple, false)) {
+        if (SingleTextChild(c, simple, /*line_start=*/false)) {
           ib.content = simple;
           out.push_back(ib);
         } else {
@@ -1832,7 +1832,7 @@ static void WalkInlines(cmark_node* container, int level, int32_t& order,
           out.push_back(ib);
         } else {
           std::string simple;
-          if (SingleTextChild(c, simple, false)) {
+          if (SingleTextChild(c, simple, /*line_start=*/false)) {
             ib.content = simple;
             out.push_back(ib);
           } else {
@@ -1981,7 +1981,8 @@ static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
     const bool lone_para = only && cmark_node_next(only) == nullptr &&
                            cmark_node_get_type(only) == CMARK_NODE_PARAGRAPH;
     std::string folded;
-    if (is_tight && lone_para && SingleTextChild(only, folded, true)) {
+    if (is_tight && lone_para &&
+        SingleTextChild(only, folded, /*line_start=*/true)) {
       ib.content = folded;
       out.push_back(ib);
       continue;
@@ -2019,7 +2020,7 @@ MarkdownTable ReadFormattedTable(cmark_node* node) {
   JSONTreeParser parser;
   return ReadGfmTable(node, [&](cmark_node* cell) {
     std::string text;
-    if (SingleTextChild(cell, text, false)) {
+    if (SingleTextChild(cell, text, /*line_start=*/false)) {
       return text;
     }
     std::vector<MarkdownBlock> inlines;
@@ -2135,7 +2136,7 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
       b.block_type = Vocab::TYPE_HEADING;
       b.content = GetInlineText(c, InlineText::WithLinks);
       std::string simple;
-      walk = !SingleTextChild(c, simple, false);
+      walk = !SingleTextChild(c, simple, /*line_start=*/false);
       b.attributes[Vocab::ATTR_HEADING_LEVEL] =
         absl::StrCat(cmark_node_get_heading_level(c));
       b.attributes["id"] = GenerateSectionId(RenderNodeContent(c), id_counts);
@@ -2143,7 +2144,7 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
     }
     case CMARK_NODE_PARAGRAPH:
       b.block_type = tight_runs ? Vocab::TYPE_PLAIN : Vocab::TYPE_PARAGRAPH;
-      walk = !SingleTextChild(c, b.content, true);
+      walk = !SingleTextChild(c, b.content, /*line_start=*/true);
       break;
     case CMARK_NODE_CODE_BLOCK:
       ReadCodeBlock(c, b);
@@ -2164,7 +2165,7 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
         bool has_markup = false;
         const auto table = ReadGfmTable(c, [&](cmark_node* cell) {
           std::string text;
-          if (!SingleTextChild(cell, text, false)) {
+          if (!SingleTextChild(cell, text, /*line_start=*/false)) {
             has_markup = true;
             text = CellText(cell);
           }

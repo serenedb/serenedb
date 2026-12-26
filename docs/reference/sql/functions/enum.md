@@ -54,7 +54,7 @@ For a row of `orders`, `status = enum_last(status)` is true when the order has r
 
 ## enum_range_boundary: the values between two others {#enum_range_boundaryenum-enum}
 
-`enum_range_boundary(first, last)` returns the values from `first` to `last`, both included. `NULL` as the first argument means the start of the type, and `NULL` as the second argument its end:
+`enum_range_boundary(first, last)` returns the values from `first` to `last`, both included. `enum_range(first, last)`, as PostgreSQL calls it, is the same. `NULL` as the first argument means the start of the type, and `NULL` as the second argument its end:
 
 <SqlLogicTest id="reference/sql/functions/enum/value_range" />
 
@@ -81,7 +81,6 @@ A code depends on the order in the type's definition. Store the enum value itsel
 ## Differences from PostgreSQL enum functions {#postgresql}
 
 - `enum_first`, `enum_last` and `enum_range` return values of the enum type in PostgreSQL, and text in SereneDB.
-- The form `enum_range(first, last)` with two arguments is called `enum_range_boundary(first, last)`.
 - PostgreSQL has no `enum_code`.
 
 As in PostgreSQL, the catalog table `pg_enum` holds the values of all enum types:

@@ -174,11 +174,15 @@ ScalarFunction EnumCodeFun::GetFunction() {
 	return fun;
 }
 
-ScalarFunction EnumRangeFun::GetFunction() {
+ScalarFunctionSet EnumRangeFun::GetFunctions() {
 	auto fun = ScalarFunction({}, LogicalType::LIST(LogicalType::VARCHAR), EnumRangeFunction, BindEnumFunction);
 	fun.GetSignature().AddParameter("enum", LogicalType::ANY);
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-	return fun;
+
+	ScalarFunctionSet set("enum_range");
+	set.AddFunction(std::move(fun));
+	set.AddFunction(EnumRangeBoundaryFun::GetFunction());
+	return set;
 }
 
 ScalarFunction EnumRangeBoundaryFun::GetFunction() {

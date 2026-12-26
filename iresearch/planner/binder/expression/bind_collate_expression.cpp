@@ -1,4 +1,5 @@
 #include "iresearch/parser/expression/collate_expression.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -13,6 +14,9 @@ BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth
 	auto child = std::move(result.expression);
 	if (child->HasParameter()) {
 		throw ParameterNotResolvedException();
+	}
+	if (child->GetReturnType().id() == LogicalTypeId::SQLNULL) {
+		child = BoundCastExpression::AddCastToType(context, std::move(child), LogicalType::VARCHAR);
 	}
 	if (child->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 		throw BinderException(child->GetQueryLocation(), "collations are only supported for type varchar");

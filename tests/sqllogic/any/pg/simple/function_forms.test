@@ -68,3 +68,10 @@ part
 a
 b
 c
+
+
+query
+SELECT NULL COLLATE "C" AS value, NULL COLLATE "C" < 'a' AS less, 'a' COLLATE "C" = NULL COLLATE "C" AS equal;
+----
+value	less	equal
+NULL	NULL	NULL

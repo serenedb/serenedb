@@ -2319,11 +2319,6 @@ Value Value::Deserialize(Deserializer& deserializer) {
     return new_value;
   }
   new_value.is_null = false;
-  if (type.IsNested() && !type.HasParameters()) {
-    deserializer.ThrowInvalid(absl::StrCat("Failed to deserialize value: type ",
-                                           type.ToString(),
-                                           " is missing its type info"));
-  }
 
   if (type.id() == LogicalTypeId::TYPE) {
     // special case for TYPE values: deserialize the type as a nested object

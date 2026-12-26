@@ -1511,6 +1511,12 @@ LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
       "Failed to deserialize type ", magic_enum::enum_name(id), ": type info ",
       magic_enum::enum_name(info_type), " does not match the type"));
   }
+  if ((result.IsNested() || id == LogicalTypeId::ENUM) &&
+      !result.HasParameters()) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("Failed to deserialize type: ", magic_enum::enum_name(id),
+                   " is missing its type info"));
+  }
   return result;
 }
 

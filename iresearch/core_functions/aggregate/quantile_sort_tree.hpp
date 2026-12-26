@@ -145,6 +145,10 @@ struct QuantileCast {
 template <>
 interval_t QuantileCast::Operation(const dtime_t &src, Vector &result);
 template <>
+inline dtime_t QuantileCast::Operation(const dtime_tz_t &src, Vector &) {
+	return dtime_t(src.utc_micros());
+}
+template <>
 string_t QuantileCast::Operation(const string_t &src, Vector &result);
 
 // Continuous interpolation

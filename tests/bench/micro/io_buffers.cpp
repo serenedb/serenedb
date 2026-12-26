@@ -192,7 +192,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_folly_appender)(benchmark::State& state) {
       [&](std::string_view str) {
         cursor.push((unsigned char*)str.data(), str.size());
       },
-      [&]() {
+      [&] {
         // Flushing
       },
       [&](size_t n) { buffer.trimStart(n); });
@@ -204,7 +204,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_folly_iobuf)(benchmark::State& state) {
   for (auto _ : state) {
     folly::IOBufQueue buffer;
     Step([&](std::string_view str) { buffer.append(str); },
-         [&]() {
+         [&] {
            // Flushing
          },
          [&](size_t n) { buffer.trimStart(n); });
@@ -223,7 +223,7 @@ BENCHMARK_DEFINE_F(BufferFixture,
         absl::MutexLock lock{&m};
         cursor.push((unsigned char*)str.data(), str.size());
       },
-      [&]() {
+      [&] {
         // Flushing
       },
       [&](size_t n) {
@@ -239,7 +239,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_absl_cord)(benchmark::State& state) {
   for (auto _ : state) {
     absl::Cord cord;
     Step([&](std::string_view str) { cord.Append(str); },
-         [&]() {
+         [&] {
            // Flushing
          },
          [&](size_t n) { cord.RemovePrefix(n); });
@@ -252,7 +252,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_basic_string)(benchmark::State& state) {
     std::string write_str;
     std::string read_str;
     Step([&](std::string_view s) { write_str += s; },
-         [&]() { std::swap(read_str, write_str); },
+         [&] { std::swap(read_str, write_str); },
          [&](size_t n) {
            read_str.clear();
            read_str.shrink_to_fit();
@@ -267,7 +267,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_boost_string)(benchmark::State& state) {
     boost::container::string write_str;
     boost::container::string read_str;
     Step([&](std::string_view s) { write_str += s; },
-         [&]() { std::swap(write_str, read_str); },
+         [&] { std::swap(write_str, read_str); },
          [&](size_t n) {
            read_str.clear();
            read_str.shrink_to_fit();
@@ -282,7 +282,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_deque_char)(benchmark::State& state) {
     std::deque<char> write_deq;
     std::deque<char> read_deq;
     Step([&](std::string_view s) { write_deq.append_range(s); },
-         [&]() { std::swap(write_deq, read_deq); },
+         [&] { std::swap(write_deq, read_deq); },
          [&](size_t n) {
            read_deq.clear();
            read_deq.shrink_to_fit();
@@ -302,7 +302,7 @@ BENCHMARK_DEFINE_F(BufferFixture,
           buf.push_back(c);
         }
       },
-      [&]() {}, [&](size_t n) { buf.erase_begin(n); });
+      [&] {}, [&](size_t n) { buf.erase_begin(n); });
     benchmark::DoNotOptimize(buf);
   }
 }
@@ -316,7 +316,7 @@ BENCHMARK_DEFINE_F(BufferFixture, BM_sdb_buffer)(benchmark::State& state) {
         writer.Write(s);
         writer.Commit(false);
       },
-      [&]() { buffer.FlushStart(); }, [&](size_t n) { buffer.FlushDone(); });
+      [&] { buffer.FlushStart(); }, [&](size_t n) { buffer.FlushDone(); });
     benchmark::DoNotOptimize(true);
   }
 }

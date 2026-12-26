@@ -32,6 +32,7 @@ repos:
         # Helm templates are Go templates, not YAML; helm lint validates them.
         exclude: ^packages/helm/serenedb/templates/
       - id: destroyed-symlinks
+        files: ^(AGENTS\.md|tests/sqllogic/.*/any)$
       # TODO(mbkkt) - id: detect-aws-credentials
       # TODO(mbkkt) - id: detect-private-key
       - id: end-of-file-fixer
@@ -50,25 +51,15 @@ repos:
       - id: gersemi
         name: CMake formatter
 
-  # Rewriting fixers -- must run before clang-format so it reflows their
-  # output in the same pass.
+  # Its fixers must run before clang-format so it reflows their output in the
+  # same pass.
   - repo: local
     hooks:
-      - id: fix-enum-trailing-comma
-        name: Fix enum trailing comma
+      - id: check-sources
+        name: Our own checks of single files, in one pass
         language: python
-        entry: python3 scripts/fix_enum_trailing_comma.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: fix-lambda-empty-parens
-        name: Fix lambda empty parameter list
-        language: python
-        entry: python3 scripts/fix_lambda_empty_parens.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: fix-template-typename
-        name: Fix template <class> to template <typename>
-        language: python
-        entry: python3 scripts/fix_template_typename.py
-        files: \.(cpp|cc|hpp|hh|h|ipp|tpp)$
+        entry: python3 scripts/check_sources.py
+        exclude_types: [binary]
 
   - repo: https://github.com/pre-commit/mirrors-clang-format
     rev: v23.1.8
@@ -83,21 +74,6 @@ repos:
 
   - repo: local
     hooks:
-      - id: check-disclaimer
-        name: Check disclaimer header
-        language: python
-        entry: python3 scripts/check_disclaimer.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: check-namespace-format
-        name: Check namespace formatting
-        language: python
-        entry: python3 scripts/check_namespace_format.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: check-banned-calls
-        name: Check banned C++ library calls in server/ and iresearch/
-        language: python
-        entry: python3 scripts/check_banned_calls.py
-        files: ^(server|iresearch)/.*\.(cpp|cc|hpp|hh|h|ipp|tpp)$
       - id: check-generated
         name: Check the generated files are current
         language: python
@@ -110,69 +86,22 @@ repos:
         entry: python3 scripts/check_docs.py
         pass_filenames: false
         always_run: true
-      - id: check-llm-symbols
-        name: Check LLM Unicode symbols
-        language: python
-        entry: python3 scripts/check_llm_symbols.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp|py|sh|bash|cmake|md|txt|yml|yaml)$
-      - id: check-no-anon-namespace-in-headers
-        name: Check no anonymous namespace in headers
-        language: python
-        entry: python3 scripts/check_no_anon_namespace_in_headers.py
-        files: \.(hpp|hh|h)$
       - id: check-fault-points
         name: Check fault-injection points (tests <-> source)
         language: python
         entry: python3 scripts/check_fault_points.py
         pass_filenames: false
         always_run: true
-      - id: check-server-file-checks
-        name: Check server files are checked where they are opened
-        language: python
-        entry: python3 scripts/check_server_file_checks.py
-        pass_filenames: false
-        always_run: true
-      - id: check-substitution-directive
-        name: Check sqllogic substitution directive
-        language: python
-        entry: python3 scripts/check_substitution_directive.py
-        files: ^tests/sqllogic/.*\.test
-      - id: check-no-tmp-in-sqllogic
-        name: Check no /tmp paths in sqllogic tests
-        language: python
-        entry: python3 scripts/check_no_tmp_in_sqllogic.py
-        files: ^tests/sqllogic/.*\.test
       - id: check-sqllogic-layout
         name: Check the sqllogic any/ symlinks
         language: python
         entry: python3 scripts/check_sqllogic_layout.py
         always_run: true
         pass_filenames: false
-      - id: check-snake-case-filenames
-        name: Check C++ filenames are snake_case
-        language: python
-        entry: python3 scripts/check_snake_case_filenames.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: check-cpp-extensions
-        name: Check C++ file extensions (.hpp/.cpp)
-        language: python
-        entry: python3 scripts/check_cpp_extensions.py
-        files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp|c\+\+|h\+\+)$
-        exclude: ^tests/drivers/c/
-      - id: check-no-raw-throw
-        name: Check no raw throw in server code
-        language: python
-        entry: python3 scripts/check_no_raw_throw.py
-        files: ^server/.*\.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: check-api-keys
-        name: Scan for hard-coded API keys
-        language: python
-        entry: python3 scripts/check_api_keys.py
-        exclude_types: [binary]
       - id: ci-script-tests
         name: Test the CI scripts
         language: python
-        additional_dependencies: [pytest==9.1.1]
-        entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
+        additional_dependencies: [pytest==9.1.1, pytest-xdist==3.8.0]
+        entry: python3 -m pytest -q -p no:cacheprovider -n auto --maxprocesses 16 scripts/ci/tests
         files: ^(scripts/(ci/|coverage/|check_docs\.py$|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$|merge_reformat\.py$|send_notification\.bash$|shrink_checkout\.py$|update_boost\.py$)|tests/drivers/(harness|sqlsmith)/|tests/bench/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/(pg|es)_regress/|\.github/workflows/)
         pass_filenames: false

@@ -8,7 +8,7 @@ paths:
 
 # Our C++
 
-Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.clang-format`. The pre-commit checks named below run on this code only. Style nits don't block a PR; the "never" rules do.
+Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.clang-format`. The checks named below run in pre-commit: `scripts/check_sources.py` has them all, and `--only <name>` runs one. Style nits don't block a PR; the "never" rules do.
 
 ## The code from DuckDB
 

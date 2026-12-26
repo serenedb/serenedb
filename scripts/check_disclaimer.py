@@ -1,54 +1,18 @@
-#!/usr/bin/env python3
-import sys
-
+"""Check that a C++ file starts with a license block, and a header has #pragma once right after it."""
 DISCLAIMER = "/// DISCLAIMER"
 BORDER = "/" * 80
-HEADER_EXTS = {".h", ".hpp", ".hh", ".ipp", ".tpp"}
+HEADER_EXTS = (".h", ".hpp", ".hh", ".ipp", ".tpp")
 
 
-def check(path: str) -> list[str]:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            text = f.read()
-    except OSError as e:
-        return [f"error reading: {e}"]
-
-    errors = []
-
-    if DISCLAIMER not in text:
-        errors.append("missing disclaimer")
-
-    ext = "." + path.rsplit(".", 1)[-1] if "." in path else ""
-    if ext in HEADER_EXTS:
-        lines = text.splitlines()
-        # Find DISCLAIMER line, then scan forward for the closing border
-        disclaimer_idx = next((i for i, l in enumerate(lines) if DISCLAIMER in l), None)
-        if disclaimer_idx is None:
-            pass  # already reported above
-        else:
-            closing_idx = next(
-                (i for i in range(disclaimer_idx, min(disclaimer_idx + 30, len(lines))) if lines[i] == BORDER),
-                None,
-            )
-            if closing_idx is None:
-                errors.append("missing closing disclaimer border")
-            else:
-                # Expect: border, blank line, #pragma once
-                after = lines[closing_idx + 1 : closing_idx + 4]
-                if after[:2] != ["", "#pragma once"]:
-                    errors.append("#pragma once must appear on the line after the disclaimer (with one blank line)")
-                elif len(after) < 3 or after[2] != "":
-                    errors.append("#pragma once must be followed by an empty line")
-
-    return errors
-
-
-failed = []
-for path in sys.argv[1:]:
-    errors = check(path)
-    for e in errors:
-        print(f"{path}: {e}", file=sys.stderr)
-    if errors:
-        failed.append(path)
-
-sys.exit(1 if failed else 0)
+def check(source):
+    if DISCLAIMER not in source.text:
+        yield None, "missing license block"
+        return
+    if not source.path.endswith(HEADER_EXTS):
+        return
+    start = next(i for i, line in enumerate(source.lines) if DISCLAIMER in line)
+    end = next((i for i in range(start, min(start + 30, len(source.lines))) if source.lines[i] == BORDER), None)
+    if end is None:
+        yield start + 1, "missing closing border of the license block"
+    elif source.lines[end + 1:end + 4] != ["", "#pragma once", ""]:
+        yield end + 2, "a header has #pragma once between two blank lines right after the license block"

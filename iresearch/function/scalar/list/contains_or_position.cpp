@@ -2,6 +2,7 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/list/contains_or_position.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
@@ -92,6 +93,23 @@ static std::unique_ptr<BaseStatistics> ListPositionPropagateStats(ClientContext 
 	return stats.ToUnique();
 }
 
+static void VectorPositionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
+	ListSearchFunction<int32_t, true>(input, state, result);
+	const auto count = result.GetVectorType() == VectorType::CONSTANT_VECTOR ? 1 : input.size();
+	auto *positions = FlatVector::GetDataMutable<int32_t>(result);
+	const auto validity = result.Validity();
+	for (idx_t i = 0; i < count; i++) {
+		positions[i] -= validity.IsValid(i);
+	}
+}
+
+static std::unique_ptr<FunctionData> ListPositionBind(BindScalarFunctionInput &input) {
+	if (irs::pg::IsCatalogVector(input.GetArguments()[0]->GetReturnType())) {
+		input.GetBoundFunction().SetFunctionCallback(VectorPositionFunction);
+	}
+	return nullptr;
+}
+
 ScalarFunction ListContainsFun::GetFunction() {
 	auto fun = ScalarFunction({}, LogicalType::BOOLEAN, ListSearchFunction<bool>);
 	fun.GetSignature()
@@ -104,7 +122,7 @@ ScalarFunction ListContainsFun::GetFunction() {
 }
 
 ScalarFunction ListPositionFun::GetFunction() {
-	auto fun = ScalarFunction({}, LogicalType::INTEGER, ListSearchFunction<int32_t, true>);
+	auto fun = ScalarFunction({}, LogicalType::INTEGER, ListSearchFunction<int32_t, true>, ListPositionBind);
 	fun.GetSignature()
 	    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
 	    .AddParameter("element", LogicalType::TEMPLATE("T"));

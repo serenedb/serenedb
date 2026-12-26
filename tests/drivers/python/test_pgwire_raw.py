@@ -658,6 +658,14 @@ def test_geometry_parameters_take_what_the_server_sends(conn):
     conn.run_ok("DROP TABLE geometry_params")
 
 
+def test_sql_execute_of_an_empty_statement_is_0a000(conn):
+    conn.parse("sql_empty", "")
+    conn.sync()
+    assert not errors(conn.drain_to_ready())
+    assert [e["C"] for e in errors(conn.run("execute sql_empty"))] == ["0A000"]
+    assert rows(conn.run_ok("select 1"))
+
+
 def test_empty_query_extended(conn):
     conn.parse("", "")
     conn.bind("", "")

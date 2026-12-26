@@ -136,6 +136,16 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(OperatorExpression &op
 	return BindResult(std::move(bind_error));
 }
 
+static void CountFromOne(ClientContext &context, std::unique_ptr<Expression> &place) {
+	if (!place->GetReturnType().IsNumeric()) {
+		return;
+	}
+	std::vector<std::unique_ptr<Expression>> sum;
+	sum.push_back(std::move(place));
+	sum.push_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(1)));
+	place = BindBuiltinScalarFunction(context, "+", std::move(sum));
+}
+
 BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth) {
 	auto operator_type = op.GetExpressionType();
 	if (operator_type == ExpressionType::GROUPING_FUNCTION) {
@@ -214,16 +224,18 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			}
 		} else {
 			if (irs::pg::IsCatalogVector(b_exp_type)) {
-				std::vector<std::unique_ptr<Expression>> place;
-				place.push_back(std::move(children[1]));
-				place.push_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(1)));
-				children[1] = BindBuiltinScalarFunction(context, "+", std::move(place));
+				CountFromOne(context, children[1]);
 			}
 			function_name = "array_extract";
 		}
 		break;
 	}
 	case ExpressionType::ARRAY_SLICE:
+		if (const auto vector = children[0]->GetReturnType(); irs::pg::IsCatalogVector(vector)) {
+			CountFromOne(context, children[1]);
+			CountFromOne(context, children[2]);
+			children[0] = BoundCastExpression::AddCastToType(context, std::move(children[0]), vector.WithoutName());
+		}
 		function_name = "array_slice";
 		break;
 	case ExpressionType::STRUCT_EXTRACT: {

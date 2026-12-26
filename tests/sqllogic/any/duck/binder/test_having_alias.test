@@ -16,8 +16,20 @@ SELECT i, COUNT(*) AS k FROM integers GROUP BY i HAVING k=1 ORDER BY i;
 4	1
 
 # alias cannot be qualified
-statement error column "k" must appear in the GROUP BY clause
+onlyif duckdb
+statement error
 SELECT i, COUNT(*) AS k FROM integers GROUP BY i HAVING integers.k=1 ORDER BY i;
+----
+<slt:ignore>column "k" must appear in the GROUP BY clause<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT i, COUNT(*) AS k FROM integers GROUP BY i HAVING integers.k=1 ORDER BY i;
+----
+db error: ERROR: Table "integers" does not have a column named "k"
+Candidate bindings: "i"
+
 
 # column name wins over the alias
 query

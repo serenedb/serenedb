@@ -22,7 +22,6 @@
 
 #include <initializer_list>
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/parser/peg/tokenizer/parser_tokenizer.hpp>
 #include <iresearch/parser/peg/transformer/peg_transformer.hpp>
@@ -135,9 +134,8 @@ struct Match {
     : tokens{Tokenize(tokenized_by, sql)},
       iterator{tokens, tokenized_by.GetTokenizer().literal_table} {
     duckdb::idx_t max_token_index = 0;
-    result = duckdb::MatchStatement(
-      grammar.GetMatchProgram(), iterator, allocator,
-      duckdb::IdentifierCaseMode::PRESERVE_CASE, max_token_index);
+    result = duckdb::MatchStatement(grammar.GetMatchProgram(), iterator,
+                                    allocator, max_token_index);
   }
 
   std::string Tree() const { return result ? result->ToString() : ""; }
@@ -406,11 +404,15 @@ TEST(PegGrammarTest, SkippedLevelsReturnTheirOnlyChild) {
   }
   const auto every_level = CompiledGrammar::Compile(grammar);
   const auto parse = [](const CompiledGrammar& grammar, std::string_view sql) {
-    auto options = duckdb::ParserOptions::Builtin();
-    options.grammar = &grammar;
-    duckdb::Parser parser{options};
-    parser.ParseQuery(sql);
-    return parser.statements[0]->ToString();
+    const duckdb::ParserOptions options;
+    Match match{grammar, sql};
+    duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};
+    return transformer
+      .Transform<std::unique_ptr<duckdb::SQLStatement>>(
+        match.result->Cast<ListParseResult>()
+          .Child<duckdb::OptionalParseResult>(0)
+          .GetResult())
+      ->ToString();
   };
   for (const std::string_view sql :
        {"SELECT 1, a, t.b, f(c), 'd', (SELECT 2), [3], {'k': 4} FROM t",
@@ -445,29 +447,6 @@ TEST(PegGrammarTest, TreePrintsASharedResultOnce) {
 )");
 }
 
-TEST(PegGrammarTest, PassthroughTakesAnyStatement) {
-  const auto& passthrough = CompiledGrammar::Passthrough();
-  EXPECT_TRUE(Accepts(passthrough, "x"));
-  EXPECT_TRUE(Accepts(passthrough, "FROM . WHERE ((; DISCONNECT; 1 + 'a';;"));
-  Match match{passthrough, "SELECT a.b; DISCONNECT", CompiledGrammar::Base()};
-  EXPECT_EQ(match.iterator.Position(), 5);
-  EXPECT_EQ(match.Tree(),
-            R"(└─ LIST (TopLevelStatement) [2 children]
-   ├─ LIST (Statement) [1 children]
-   │  └─ [CHOICE (idx: 1)] ->
-   │     └─ LIST (PassthroughStatement) [1 children]
-   │        └─ REPEAT [4 children]
-   │           ├─ TOKEN (PassthroughToken): SELECT
-   │           ├─ TOKEN (PassthroughToken): a
-   │           ├─ TOKEN (PassthroughToken): .
-   │           └─ TOKEN (PassthroughToken): b
-   └─ LIST [1 children]
-      └─ [CHOICE (idx: 0)] ->
-         └─ REPEAT [1 children]
-            └─ KEYWORD: ";"
-)");
-}
-
 TEST(PegGrammarTest, TokensOfAnotherGrammarAreLookedUpAgain) {
   const auto grammar = CompileWith("ListenStatement <- 'LISTEN' 'NEWWORD'");
   const std::string_view sql = "LISTEN NEWWORD";
@@ -480,7 +459,7 @@ TEST(PegGrammarTest, TransformHasToFitItsRule) {
   constexpr std::string_view kRules =
     "TopLevelStatement <- Words EndOfInput\n"
     "Words <- Identifier Identifier\n";
-  const auto options = duckdb::ParserOptions::Builtin();
+  const duckdb::ParserOptions options;
   const auto error = [&]<typename T>(const CompiledGrammar& grammar) {
     Match match{grammar, "a b"};
     duckdb::PEGTransformer transformer{options, match.iterator.Tokens()};

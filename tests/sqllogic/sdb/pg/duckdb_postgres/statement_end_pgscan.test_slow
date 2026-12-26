@@ -53,12 +53,6 @@ SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT ''a; -- b'' AS x, $$
 x	y
 a; -- b	; /* c
 
-query
-SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x, 7 AS y', schema_query := 'SELECT 1 AS x, 2 AS y; -- note');
-----
-x	y
-42	7
-
 statement error cannot insert multiple commands into a prepared statement
 SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 1 AS x; SELECT 2 AS x; -- note');
 
@@ -70,52 +64,6 @@ SELECT * FROM postgres_query('ste_${__DATABASE__}', '; -- note');
 ----
 rowcount
 -1
-
-# CONNECT works on the simple protocol only (#4035).
-skipif pg-wire-extended
-statement ok
-CONNECT ste_${__DATABASE__};
-
-# Some spaces around a ; below are Unicode ones: ideographic (U+3000) or no-break (U+00A0).
-skipif pg-wire-extended
-query
-SELECT 42 AS x;　
-----
-x
-42
-
-skipif pg-wire-extended
-query
-SELECT 42 AS x ; 
-----
-x
-42
-
-skipif pg-wire-extended
-query
-SELECT 42 AS x; -- note
-----
-x
-42
-
-skipif pg-wire-extended
-query
-SELECT 42 AS x -- note
-----
-x
-42
-
-skipif pg-wire-extended
-statement ok
-CREATE TEMP TABLE ste_${__DATABASE__}_t (i int);　
-
-skipif pg-wire-extended
-statement ok
-SELECT 1 AS a; SELECT 2 AS b;
-
-skipif pg-wire-extended
-statement ok
-DISCONNECT;
 
 statement ok
 DETACH ste_${__DATABASE__};

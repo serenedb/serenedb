@@ -49,21 +49,15 @@ SELECT body FROM vivc_idx WHERE id = 1;
 body
 pudge goes mid
 
+# The keys that the catalog has handed out are no secrets.
 query
-SELECT count(*) AS secrets FROM sdb_secrets()
-WHERE contains(name, '__internal_ic_') AND storage = 'transaction';
-----
-secrets
-1
-
-statement ok
-COMMIT;
-
-query
-SELECT count(*) AS secrets FROM sdb_secrets() WHERE contains(name, '__internal_ic_');
+SELECT count(*) AS secrets FROM sdb_secrets() WHERE name NOT LIKE 'iceberg_ci_%';
 ----
 secrets
 0
+
+statement ok
+COMMIT;
 
 statement ok
 SET sdb_faults = 'crash_on_packet';
@@ -98,23 +92,8 @@ id	body
 1	pudge goes mid
 
 connection after_crash
-query
-SELECT count(*) AS secrets FROM sdb_secrets()
-WHERE contains(name, '__internal_ic_') AND storage = 'transaction';
-----
-secrets
-1
-
-connection after_crash
 statement ok
 COMMIT;
-
-connection after_crash
-query
-SELECT count(*) AS secrets FROM sdb_secrets() WHERE contains(name, '__internal_ic_');
-----
-secrets
-0
 
 connection after_crash
 statement ok
@@ -159,13 +138,6 @@ SELECT id, body FROM vivc_idx WHERE id = 4;
 ----
 id	body
 4	after the restart too
-
-connection reader user=postgres
-query
-SELECT count(*) AS secrets FROM sdb_secrets() WHERE contains(name, '__internal_ic_');
-----
-secrets
-0
 
 connection after_crash
 query

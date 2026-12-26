@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Warn when VALUES type resolution reduces a decimal scale
 
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
+
 statement ok
 SET enable_logging=true;
 
@@ -10,14 +14,18 @@ statement ok
 SET warnings_as_errors=true;
 
 # Mixing DECIMAL types that need 39 digits reduces the scale to fit the maximum width
-# serened sends this warning to the client as a notice, and warnings_as_errors leaves it a notice (https://github.com/serenedb/serenedb/issues/3754)
-statement ok
+statement error
 VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), (NULL::NUMERIC);
+----
+db error: ERROR: Potential loss of decimal precision while resolving a VALUES column: type DECIMAL(38,24) is being cast to DECIMAL(38,10), reducing the scale from 24 to 10. This may cause values to be rounded. Explicitly cast all values to a compatible DECIMAL type to avoid this warning.
+
 
 # The warning is independent of row order
-# as above
-statement ok
+statement error
 VALUES (NULL::NUMERIC), (32942348563242.111222333444555666777888::DECIMAL(38,24));
+----
+db error: ERROR: Potential loss of decimal precision while resolving a VALUES column: type DECIMAL(38,24) is being cast to DECIMAL(38,10), reducing the scale from 24 to 10. This may cause values to be rounded. Explicitly cast all values to a compatible DECIMAL type to avoid this warning.
+
 
 # Untyped NULL does not affect the common DECIMAL type
 statement ok
@@ -42,11 +50,10 @@ VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)),
        (32942348563242.999888777666555444333222::DECIMAL(38,24)),
        (NULL::NUMERIC);
 
-# serened sends the warning to the client as a notice, so sdb_logs has no entry for it (https://github.com/serenedb/serenedb/issues/3754)
 query
 SELECT count(*) > 0 AND count(*) = count(DISTINCT query_id)
 FROM sdb_logs
 WHERE log_level = 'WARNING'
   AND starts_with(message, 'Potential loss of decimal precision while resolving a VALUES column');
 ----
-f
+t

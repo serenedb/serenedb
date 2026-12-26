@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/subtract.hpp"

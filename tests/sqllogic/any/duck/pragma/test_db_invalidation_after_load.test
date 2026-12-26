@@ -2,10 +2,19 @@ show-column-names false
 
 # description: Test trying to disable database invalidation after opening the database.
 
+onlyif duckdb
 statement error
 SET disable_database_invalidation=true;
 ----
 <REGEX>:.*Cannot change disable_database_invalidation setting while database is running.*
+
+
+# serened has no such setting: a fatal error ends the server
+skipif duckdb
+statement error
+SET disable_database_invalidation=true;
+----
+<REGEX>:.*unrecognized configuration parameter "disable_database_invalidation".*
 
 
 statement error Cannot change

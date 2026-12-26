@@ -3,7 +3,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/main/query_result.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -20,7 +19,7 @@ BufferedData::BufferedData(Type type, ClientContext &context_p, ResultLifetime l
     : type(type), context(context_p.shared_from_this()),
       // The setting has no lower bound. A buffer that can never admit a chunk blocks
       // every sink while empty, and the stream silently ends with zero rows
-      total_buffer_size(std::max<idx_t>(ClientConfig::GetConfig(context_p).max_streaming_buffer_size, 1)),
+      total_buffer_size(std::max<idx_t>(context_p.config.max_streaming_buffer_size, 1)),
       lifetime(lifetime), format_context(std::move(format_context_p)), format(FormatOrChunk(std::move(format_p))),
       format_state(format->InitGlobal(format_context)) {
 }

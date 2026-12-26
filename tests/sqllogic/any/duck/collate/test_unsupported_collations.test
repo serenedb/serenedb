@@ -3,7 +3,7 @@ show-column-names false
 # description: Test unsupported collations
 
 # unrecognized collation
-statement error Collation with name blabla does not exist!
+statement error (Collation with name blabla does not exist!|collation "blabla" for encoding "UTF8" does not exist)
 CREATE TABLE collate_test(s VARCHAR COLLATE blabla)
 
 # non-varchar columns cannot have collations
@@ -14,7 +14,7 @@ CREATE TABLE collate_test(s INTEGER COLLATE blabla)
 statement error
 CREATE TABLE collate_test(s COLLATE nocase)
 ----
-<slt:ignore>Column s must have a type or be defined as a GENERATED column.<slt:ignore>
+<REGEX>:.*Column "?s"? must have a type or be defined as a GENERATED column\..*
 
 
 # we can combine multiple of the same collation
@@ -34,5 +34,5 @@ CREATE TABLE collate_test(s VARCHAR COLLATE 1)
 statement error syntax error at or near "'hello'"
 CREATE TABLE collate_test(s VARCHAR COLLATE 'hello')
 
-statement error Collation with name blabla does not exist!
+statement error (Collation with name blabla does not exist!|collation "blabla" for encoding "UTF8" does not exist)
 SET default_collation='blabla'

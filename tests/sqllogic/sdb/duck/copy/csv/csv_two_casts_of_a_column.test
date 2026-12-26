@@ -1,0 +1,86 @@
+# A cast goes into the scan only when every other use of the column casts to the same type.
+control substitution on
+
+statement ok
+COPY (SELECT 123.45 AS c) TO '${__TEST_DIR__}/csv_two_casts.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT CAST(CAST(c AS DECIMAL(9, 2)) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
+----
+nested	output
+123.45	123
+
+
+query
+SELECT CAST(c AS DECIMAL(9, 0)) AS output, CAST(CAST(c AS DECIMAL(9, 2)) AS TEXT) AS nested FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
+----
+output	nested
+123	123.45
+
+
+query
+SELECT CAST(round(CAST(c AS DECIMAL(9, 2)), 1) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
+----
+nested	output
+123.5	123
+
+
+query
+SELECT CAST(TRY_CAST(c AS DECIMAL(9, 0)) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
+----
+nested	output
+123	123
+
+
+statement ok
+COPY (SELECT 7 AS c UNION ALL SELECT 8) TO '${__TEST_DIR__}/csv_two_casts_int.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT CAST(CAST(c AS INTEGER) + 1 AS TEXT) AS nested, CAST(c AS TEXT) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+----
+nested	output
+8	7
+9	8
+
+
+query
+SELECT file_row_number::TEXT > '' AS nested, file_index::TEXT AS output, c::SMALLINT AS c FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+----
+nested	output	c
+t	0	7
+t	0	8
+
+
+statement ok
+CREATE TABLE csv_two_casts AS SELECT CAST(CAST(c AS DECIMAL(9, 2)) AS TEXT) AS nested, CAST(c AS DECIMAL(9, 0)) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts.csv');
+
+
+query
+SELECT * FROM csv_two_casts;
+----
+nested	output
+123.45	123
+
+
+statement ok
+DROP TABLE csv_two_casts;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) AS TEXT) AS nested, CAST(c AS SMALLINT) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS TEXT) AS TEXT) AS nested, CAST(c AS SMALLINT) AS output FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CAST(CAST(c AS SMALLINT) + 1 AS TEXT) AS nested FROM read_csv('${__TEST_DIR__}/csv_two_casts_int.csv');
+----
+QUERY PLAN

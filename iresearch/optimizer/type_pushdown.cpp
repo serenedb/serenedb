@@ -184,16 +184,13 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &e
 	if (!binding) {
 		return nullptr;
 	}
-	auto &col_to_cast = binding->analysis.col_to_expr;
-
-	if (auto it = col_to_cast.find(binding->column_index); it == col_to_cast.end()) {
-		// Only a top-level projection cast starts a candidate.
-		if (top_level_casts.count(&expr)) {
-			col_to_cast.emplace(binding->column_index, &expr);
-		}
-	} else if (it->second == nullptr || it->second->GetReturnType() != expr.GetReturnType() ||
-	           BoundCastExpression::IsTryCast(it->second->Cast<BoundFunctionExpression>()) !=
-	               BoundCastExpression::IsTryCast(expr)) {
+	const auto [it, inserted] = binding->analysis.col_to_expr.emplace(binding->column_index, &expr);
+	if (top_level_casts.contains(&expr)) {
+		binding->analysis.every_row.insert(binding->column_index);
+	}
+	if (!inserted && (it->second == nullptr || it->second->GetReturnType() != expr.GetReturnType() ||
+	                  BoundCastExpression::IsTryCast(it->second->Cast<BoundFunctionExpression>()) !=
+	                      BoundCastExpression::IsTryCast(expr))) {
 		// Different target type, or already a conflict.
 		// If reader can push CAST but not TRY_CAST or vice versa, we can't
 		// pretend thery are the same

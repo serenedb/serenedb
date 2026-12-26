@@ -34,8 +34,10 @@ statement ok
 COPY (SELECT 'abc' AS a) TO '${__TEST_DIR__}/csv_declared_text.csv' (FORMAT csv, HEADER);
 
 
-statement error Could not convert string 'abc' to INTEGER
+statement error
 SELECT a::VARCHAR FROM read_csv('${__TEST_DIR__}/csv_declared_text.csv', columns = {'a': 'INTEGER'}, header = true);
+----
+db error: ERROR: Could not convert string 'abc' to INTEGER
 
 
 query

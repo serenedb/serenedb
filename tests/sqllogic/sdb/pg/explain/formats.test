@@ -55,7 +55,7 @@ query
 EXPLAIN (SQL) SELECT ROW(x, 2) < ROW(1, 3) AS lt FROM (SELECT 1 AS x) t
 ----
 QUERY PLAN
-SELECT ("row"(r1.c0, CAST(2 AS integer)) < "row"(CAST(1 AS integer), CAST(3 AS integer))) AS lt FROM (SELECT CAST(1 AS integer) AS c0) AS r1(c0)
+SELECT (ROW(r1.c0, CAST(2 AS integer)) < ROW(CAST(1 AS integer), CAST(3 AS integer))) AS lt FROM (SELECT CAST(1 AS integer) AS c0) AS r1(c0)
 
 
 query
@@ -70,14 +70,14 @@ query
 EXPLAIN (SQL) SELECT CASE ROW(x, NULL::int) WHEN ROW(1, NULL::int) THEN 'm' END AS c FROM (SELECT 1 AS x) t
 ----
 QUERY PLAN
-SELECT CASE  WHEN ((CAST("row"(r1.c0, CAST(NULL AS integer)) AS tuple(integer, integer)) IS NOT DISTINCT FROM CAST("row"(1, CAST(NULL AS integer)) AS tuple(integer, integer)))) THEN (CAST('m' AS varchar)) ELSE CAST(NULL AS varchar) END AS c FROM (SELECT CAST(1 AS integer) AS c0) AS r1(c0)
+SELECT CASE  WHEN ((CAST(ROW(r1.c0, CAST(NULL AS integer)) AS tuple(integer, integer)) IS NOT DISTINCT FROM CAST(ROW(1, CAST(NULL AS integer)) AS tuple(integer, integer)))) THEN (CAST('m' AS varchar)) ELSE CAST(NULL AS varchar) END AS c FROM (SELECT CAST(1 AS integer) AS c0) AS r1(c0)
 
 
 query
 EXPLAIN (SQL) SELECT ROW(ROW(x, NULL::int)) <> ROW(ROW(1, NULL::int)) AS ne FROM (SELECT 1 AS x) t
 ----
 QUERY PLAN
-SELECT (CAST("row"(r1.c0, CAST(NULL AS integer)) AS tuple(integer, integer)) IS DISTINCT FROM CAST("row"(1, CAST(NULL AS integer)) AS tuple(integer, integer))) AS ne FROM (SELECT CAST(1 AS integer) AS c0) AS r1(c0)
+SELECT (CAST(ROW(r1.c0, CAST(NULL AS integer)) AS tuple(integer, integer)) IS DISTINCT FROM CAST(ROW(1, CAST(NULL AS integer)) AS tuple(integer, integer))) AS ne FROM (SELECT CAST(1 AS integer) AS c0) AS r1(c0)
 
 
 query
@@ -91,4 +91,4 @@ query
 EXPLAIN (SQL) SELECT ROW(x, 1) = r AS e FROM (SELECT 1 AS x, ROW(1, 1) AS r) t
 ----
 QUERY PLAN
-SELECT (CAST("row"(r1.c0, CAST(1 AS integer)) AS tuple(integer, integer)) = r1.c1) AS e FROM (SELECT CAST(1 AS integer) AS c0, CAST("row"(1, 1) AS tuple(integer, integer)) AS c1) AS r1(c0, c1)
+SELECT (CAST(ROW(r1.c0, CAST(1 AS integer)) AS tuple(integer, integer)) = r1.c1) AS e FROM (SELECT CAST(1 AS integer) AS c0, CAST(ROW(1, 1) AS tuple(integer, integer)) AS c1) AS r1(c0, c1)

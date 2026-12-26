@@ -78,6 +78,21 @@ constexpr OperatorFunction kOperatorFunctions[]{
    .operands = 1},
 };
 
+constexpr std::string_view kCalledByKeyword[]{"greatest", "least", "nullif",
+                                              "row"};
+
+struct OrderedSetFunction {
+  std::string_view name;
+  std::string_view function;
+  size_t arguments = 1;
+};
+
+constexpr OrderedSetFunction kOrderedSetFunctions[]{
+  {.name = "mode", .function = "mode", .arguments = 0},
+  {.name = "percentile_cont", .function = "quantile_cont"},
+  {.name = "percentile_disc", .function = "quantile_disc"},
+};
+
 constexpr std::string_view kSimilar = "SIMILAR TO";
 constexpr std::string_view kSimilarFunction = "regexp_full_match";
 constexpr std::string_view kSimilarPattern = "similar_to_escape";
@@ -119,6 +134,30 @@ std::string AsOperator(const FunctionExpression& call) {
     operands.push_back(argument.ToString());
   }
   return OperatorToString(call.GetQualifiedName(), operands);
+}
+
+std::string AsTrim(const FunctionExpression& call) {
+  const auto& arguments = call.GetArguments();
+  if (call.FunctionName() != "trim" || call.Distinct() || call.Filter() ||
+      arguments.empty() || arguments.size() > 2 ||
+      call.PositionalArgumentCount() != arguments.size()) {
+    return {};
+  }
+  return absl::StrCat(
+    "TRIM(BOTH ", arguments.size() == 2 ? arguments[1].ToString() : "",
+    arguments.size() == 2 ? " " : "", "FROM ", arguments[0].ToString(), ")");
+}
+
+const OrderedSetFunction* AsOrderedSet(const FunctionExpression& call) {
+  if (call.Distinct() || call.OrderBy()->orders.size() != 1) {
+    return nullptr;
+  }
+  const auto* known =
+    absl::c_find_if(kOrderedSetFunctions, [&](const OrderedSetFunction& entry) {
+      return entry.function == call.FunctionName() &&
+             entry.arguments == call.GetArguments().size();
+    });
+  return known == std::end(kOrderedSetFunctions) ? nullptr : known;
 }
 
 }  // namespace
@@ -285,16 +324,30 @@ std::string FunctionExpression::ToString() const {
       return text;
     }
   }
+  const bool is_ours =
+    IsBuiltin() || (reference.oid == 0 && !qualified_name.IsQualified());
+  if (is_ours) {
+    if (auto text = AsTrim(*this); !text.empty()) {
+      return text;
+    }
+  }
   const bool ordered = order_bys && !order_bys->orders.empty();
+  const auto* ordered_set = is_ours && ordered ? AsOrderedSet(*this) : nullptr;
   const bool counts_rows =
     IsBuiltin() && name == "count_star" && arguments.empty();
   return absl::StrCat(
-    counts_rows   ? "count"
+    ordered_set   ? std::string{ordered_set->name}
+    : counts_rows ? "count"
+    : is_ours && absl::c_contains(kCalledByKeyword, name)
+      ? absl::AsciiStrToUpper(name)
     : IsBuiltin() ? qualified_name.ToBuiltinString()
                   : qualified_name.ToString(),
     "(", distinct ? "DISTINCT " : "", counts_rows && !ordered ? "*" : "",
     absl::StrJoin(arguments, ", ", ToStringFormatter()),
-    ordered && !arguments.empty() ? " " : "", ordered ? "ORDER BY " : "",
+    ordered_set                     ? ") WITHIN GROUP ("
+    : ordered && !arguments.empty() ? " "
+                                    : "",
+    ordered ? "ORDER BY " : "",
     ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter())
             : std::string{},
     ")", filter ? " FILTER (WHERE " : "",

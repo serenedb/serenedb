@@ -71,6 +71,8 @@ When an enum is compared with text, the text converts to the enum type. A text t
 
 <SqlLogicTest id="reference/sql/types/enum/example_011" />
 
+When an enum is compared with a number or a date, the text of its value converts to that type, and becomes `NULL` if it is no number or date.
+
 A constant that is one of the values finds its rows:
 
 <SqlLogicTest id="reference/sql/types/enum/example_012" />

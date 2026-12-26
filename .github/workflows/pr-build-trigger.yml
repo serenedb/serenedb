@@ -36,11 +36,17 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const { data: pr } = await github.rest.pulls.get({
+            const get = () => github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: context.payload.issue.number,
-            });
+            }).then(r => r.data);
+            let pr = await get();
+            for (let i = 0; pr.mergeable === null && i < 10; i++) {
+              await new Promise(r => setTimeout(r, 3000));
+              pr = await get();
+            }
+            core.setOutput('conflicts', (pr.mergeable === false).toString());
             core.setOutput('branch', pr.head.ref);
             core.setOutput('sha', pr.head.sha);
             core.setOutput('base_ref', pr.base.ref);
@@ -48,6 +54,7 @@ jobs:
 
       - name: Checkout the CI scripts of the default branch
         id: scripts
+        if: steps.pr-info.outputs.conflicts != 'true'
         continue-on-error: true
         uses: actions/checkout@v7
         with:
@@ -139,7 +146,7 @@ jobs:
 
       - name: Read the benchmark boxes
         id: bench
-        if: steps.pr-info.conclusion == 'success'
+        if: steps.pr-info.conclusion == 'success' && steps.pr-info.outputs.conflicts != 'true'
         continue-on-error: true
         env:
           BODY: ${{ github.event.comment.body }}
@@ -151,6 +158,7 @@ jobs:
           PR_BRANCH: ${{ steps.pr-info.outputs.branch }}
           PR_SHA: ${{ steps.pr-info.outputs.sha }}
           BASE_REF: ${{ steps.pr-info.outputs.base_ref }}
+          CONFLICTS: ${{ steps.pr-info.outputs.conflicts }}
           IS_FORK: ${{ steps.pr-info.outputs.is_fork }}
           SCRIPTS_OUTCOME: ${{ steps.scripts.outcome }}
           BENCH_OUTCOME: ${{ steps.bench.outcome }}
@@ -189,6 +197,10 @@ jobs:
               core.setFailed(error);
             };
 
+            if (process.env.CONFLICTS === 'true') {
+              await notStarted(`the branch has merge conflicts with ${baseRef}: resolve them, then check Trigger Jobs again`);
+              return;
+            }
             if (process.env.SCRIPTS_OUTCOME !== 'success') {
               await notStarted('the CI scripts of the default branch could not be checked out: see the run of this trigger');
               return;

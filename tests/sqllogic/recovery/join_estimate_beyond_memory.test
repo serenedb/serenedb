@@ -1,0 +1,27 @@
+# an estimate decides only how large the filter of a join is; the memory limit stops a plan that would build all these rows
+control substitution on
+
+statement ok
+SET memory_limit = '1GB';
+
+statement ok
+SET temp_directory = '';
+
+statement ok
+CREATE TABLE jeb_t AS SELECT x::BIGINT AS x FROM generate_series(1, 1000) g(x);
+
+statement ok
+CREATE TABLE jeb_v AS SELECT x::BIGINT AS x FROM generate_series(1, 10) g(x);
+
+foreach rows 100000000000000000 800000000000000000
+
+statement error Division by zero
+SELECT count(*) FROM (SELECT a.x FROM jeb_t a, jeb_t b, jeb_t c, jeb_t d, jeb_t e, jeb_t f, jeb_v g UNION ALL SELECT 0) p JOIN (SELECT x / 0 AS x FROM range(${rows}) r(x)) r ON p.x = r.x;
+
+endloop
+
+query
+SELECT count(*) AS n FROM jeb_t JOIN jeb_v USING (x);
+----
+n
+10

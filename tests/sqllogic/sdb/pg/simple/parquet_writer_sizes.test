@@ -1,0 +1,51 @@
+# options of the Parquet writer that ask for more than any memory
+control substitution on
+
+foreach limit 20000 10000000000 4611686018427387904 9223372036854775807
+
+statement count 10000
+COPY (SELECT x AS i, x::TEXT AS s, x::FLOAT8 AS f, x::NUMERIC(18, 2) AS n FROM generate_series(1, 10000) g(x)) TO '${__TEST_DIR__}/dictionary_${limit}.parquet' (FORMAT parquet, DICTIONARY_SIZE_LIMIT ${limit});
+
+query
+SELECT count(DISTINCT i) AS i, count(DISTINCT s) AS s, count(DISTINCT f) AS f, count(DISTINCT n) AS n, sum(i) = 50005000 AND sum(s::INT) = 50005000 AND sum(f) = 50005000 AND sum(n) = 50005000 AS same FROM read_parquet('${__TEST_DIR__}/dictionary_${limit}.parquet');
+----
+i	s	f	n	same
+10000	10000	10000	10000	t
+
+query
+SELECT path_in_schema, encodings LIKE '%DICTIONARY%' AS dictionary FROM parquet_metadata('${__TEST_DIR__}/dictionary_${limit}.parquet') ORDER BY column_id;
+----
+path_in_schema	dictionary
+i	t
+s	t
+f	t
+n	t
+
+endloop
+
+foreach ratio 1e-120 0.01 1 2
+
+statement count 1000
+COPY (SELECT x AS i FROM generate_series(1, 1000) g(x)) TO '${__TEST_DIR__}/ratio_${ratio}.parquet' (FORMAT parquet, DICTIONARY_SIZE_LIMIT 1000, BLOOM_FILTER_FALSE_POSITIVE_RATIO ${ratio});
+
+query
+SELECT count(*) AS n FROM read_parquet('${__TEST_DIR__}/ratio_${ratio}.parquet') WHERE i = 77;
+----
+n
+1
+
+endloop
+
+query
+SELECT replace(file_name, '${__TEST_DIR__}/', '') AS file, bloom_filter_length // 32 AS blocks FROM parquet_metadata('${__TEST_DIR__}/ratio_*.parquet') ORDER BY blocks DESC, file;
+----
+file	blocks
+ratio_1e-120.parquet	4194304
+ratio_0.01.parquet	64
+ratio_1.parquet	1
+ratio_2.parquet	1
+
+statement error
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/ratio.parquet' (FORMAT parquet, BLOOM_FILTER_FALSE_POSITIVE_RATIO 'nan');
+----
+db error: ERROR: bloom_filter_false_positive_ratio must be greater than 0

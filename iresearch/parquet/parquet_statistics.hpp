@@ -111,7 +111,7 @@ struct ParquetStatisticsUtils {
 };
 
 class ParquetBloomFilter {
-  static constexpr const idx_t DEFAULT_BLOCK_COUNT = 32;  // 4k filter
+  static constexpr idx_t MAXIMUM_SIZE = 128ULL * 1024 * 1024;
 
  public:
   ParquetBloomFilter(idx_t num_entries,
@@ -119,7 +119,6 @@ class ParquetBloomFilter {
   ParquetBloomFilter(std::unique_ptr<ResizeableBuffer> data_p);
   void FilterInsert(uint64_t x);
   bool FilterCheck(uint64_t x);
-  void Shrink(idx_t new_block_count);
   ResizeableBuffer* Get();
 
  private:

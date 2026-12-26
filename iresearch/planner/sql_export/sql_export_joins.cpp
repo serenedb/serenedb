@@ -21,6 +21,7 @@
 #include "iresearch/planner/operator/logical_unconditional_join.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -123,7 +124,7 @@ ExportJoinCondition(LogicalJoin& op, LogicalPlanSQLExportContext& context,
     }
     predicate = std::move(exported.GetValue());
   } else {
-    auto& comparison = op.Cast<LogicalComparisonJoin>();
+    auto& comparison = downCast<LogicalComparisonJoin>(op);
     if (!comparison.duplicate_eliminated_columns.empty()) {
       return Result::Failure(
         {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
@@ -237,7 +238,7 @@ static LogicalPlanSQLExportResult ExportJoin(
   } else if (op.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN) {
     join->ref_type = JoinRefType::POSITIONAL;
   } else {
-    logical_join = op.Cast<LogicalJoin>();
+    logical_join = downCast<LogicalJoin>(op);
     join->type = logical_join->join_type;
     if (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
       join->ref_type = JoinRefType::ASOF;
@@ -274,12 +275,13 @@ static LogicalPlanSQLExportResult ExportJoin(
   }
   join->left =
     left_plain
-      ? std::move(left.GetValue().relation.query->Cast<SelectNode>().from_table)
+      ? std::move(
+          downCast<SelectNode>(*left.GetValue().relation.query).from_table)
       : LogicalPlanSQLExportHelpers::CreateSubquery(std::move(left.GetValue()));
   join->right =
     right_plain
       ? std::move(
-          right.GetValue().relation.query->Cast<SelectNode>().from_table)
+          downCast<SelectNode>(*right.GetValue().relation.query).from_table)
       : LogicalPlanSQLExportHelpers::CreateSubquery(
           std::move(right.GetValue()));
   select->from_table = std::move(join);

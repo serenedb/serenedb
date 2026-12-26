@@ -19,6 +19,7 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ LateralBinder::LateralBinder(Binder& binder, ClientContext& context)
 
 void LateralBinder::ExtractCorrelatedColumns(Expression& expr) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = expr.Cast<BoundColumnRefExpression>();
+    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
     if (bound_colref.Depth() > 0) {
       // add the correlated column info
       CorrelatedColumnInfo info(bound_colref);
@@ -111,10 +112,10 @@ class ExpressionDepthReducerRecursive : public LogicalOperatorVisitor {
   void VisitExpression(std::unique_ptr<Expression>* expression) override {
     auto& expr = **expression;
     if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      ReduceColumnRefDepth(expr.Cast<BoundColumnRefExpression>(),
+      ReduceColumnRefDepth(downCast<BoundColumnRefExpression>(expr),
                            correlated_columns);
     } else if (expr.GetExpressionType() == ExpressionType::SUBQUERY) {
-      ReduceExpressionSubquery(expr.Cast<BoundSubqueryExpression>(),
+      ReduceExpressionSubquery(downCast<BoundSubqueryExpression>(expr),
                                correlated_columns);
     }
     LogicalOperatorVisitor::VisitExpression(expression);
@@ -123,7 +124,7 @@ class ExpressionDepthReducerRecursive : public LogicalOperatorVisitor {
   void VisitOperator(LogicalOperator& op) override {
     if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
       // rewrite correlated columns in child joins
-      auto& bound_join = op.Cast<LogicalDependentJoin>();
+      auto& bound_join = downCast<LogicalDependentJoin>(op);
       ReduceColumnDepth(bound_join.correlated_columns, correlated_columns);
     }
     // visit the children of the table ref
@@ -197,7 +198,7 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
   void VisitOperator(LogicalOperator& op) override {
     if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
       AdjustCorrelatedColumns(
-        op.Cast<LogicalDependentJoin>().correlated_columns, scope_depth + 1);
+        downCast<LogicalDependentJoin>(op).correlated_columns, scope_depth + 1);
       VisitOperator(*op.children[0]);
       scope_depth++;
       VisitOperator(*op.children[1]);
@@ -207,7 +208,7 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
     }
     if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
         op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-      AdjustCorrelatedColumns(op.Cast<LogicalCTE>().correlated_columns,
+      AdjustCorrelatedColumns(downCast<LogicalCTE>(op).correlated_columns,
                               scope_depth);
     }
     LogicalOperatorVisitor::VisitOperator(op);

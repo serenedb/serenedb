@@ -13,6 +13,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,8 +45,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   std::unique_ptr<LogicalOperator> op,
   irs::containers::NodeHashSet<TableIndex>& left_bindings,
   irs::containers::NodeHashSet<TableIndex>& right_bindings) {
-  auto& join = op->Cast<LogicalJoin>();
-  auto& comp_join = op->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalJoin>(*op);
+  auto& comp_join = downCast<LogicalComparisonJoin>(*op);
   D_ASSERT(join.join_type == JoinType::MARK);
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
@@ -92,7 +93,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
       // of a correlated EXISTS clause
       if (filters[i]->filter->GetExpressionType() ==
           ExpressionType::OPERATOR_NOT) {
-        auto& op_expr = filters[i]->filter->Cast<BoundOperatorExpression>();
+        auto& op_expr = downCast<BoundOperatorExpression>(*filters[i]->filter);
         if (op_expr.GetChildren()[0]->GetExpressionType() ==
             ExpressionType::BOUND_COLUMN_REF) {
           // the filter is NOT(marker), check the join conditions

@@ -27,6 +27,7 @@
 #include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
 #include "iresearch/parquet/parquet_rle_bp_encoder.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -95,7 +96,7 @@ void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
                                    ColumnWriterPageState* page_state_p,
                                    Vector& input_column, idx_t chunk_start,
                                    idx_t chunk_end) {
-  auto& page_state = page_state_p->Cast<EnumWriterPageState>();
+  auto& page_state = downCast<EnumWriterPageState>(*page_state_p);
   switch (Type().InternalType()) {
     case PhysicalType::UINT8:
       WriteEnumInternal<uint8_t>(temp_writer, input_column, chunk_start,
@@ -121,7 +122,7 @@ std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
 
 void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
                                       ColumnWriterPageState* state_p) {
-  auto& page_state = state_p->Cast<EnumWriterPageState>();
+  auto& page_state = downCast<EnumWriterPageState>(*state_p);
   if (!page_state.written_value) {
     // all values are null
     // just write the bit width
@@ -146,7 +147,7 @@ idx_t EnumColumnWriter::DictionarySize(PrimitiveColumnWriterState& state_p) {
 
 void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
                                        ColumnWriterStatistics* stats_p) {
-  auto& stats = stats_p->Cast<StringStatisticsState>();
+  auto& stats = downCast<StringStatisticsState>(*stats_p);
   auto& enum_values = EnumType::GetValuesInsertOrder(Type());
   auto enum_count = EnumType::GetSize(Type());
   auto string_values = FlatVector::GetData<string_t>(enum_values);

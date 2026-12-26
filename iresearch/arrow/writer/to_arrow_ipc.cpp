@@ -21,6 +21,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -52,7 +53,7 @@ std::unique_ptr<LocalTableFunctionState> ToArrowIPCFunction::InitLocal(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
   auto local_state = std::make_unique<ToArrowIpcLocalState>();
-  auto& data = input.bind_data->Cast<ToArrowIpcFunctionData>();
+  auto& data = downCast<ToArrowIpcFunctionData>(*input.bind_data);
   local_state->serializer = std::make_unique<ColumnDataCollectionSerializer>(
     data.options, BufferAllocator::Get(context.client), data.compression);
   local_state->serializer->Init(data.schema.get(), data.logical_types);
@@ -118,9 +119,9 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext& context,
                                                 DataChunk& input,
                                                 DataChunk& output) {
   ArrowIpcBytes arrow_serialized_ipc_buffer;
-  auto& data = data_p.bind_data->Cast<ToArrowIpcFunctionData>();
-  auto& local_state = data_p.local_state->Cast<ToArrowIpcLocalState>();
-  auto& global_state = data_p.global_state->Cast<ToArrowIpcGlobalState>();
+  auto& data = downCast<ToArrowIpcFunctionData>(*data_p.bind_data);
+  auto& local_state = downCast<ToArrowIpcLocalState>(*data_p.local_state);
+  auto& global_state = downCast<ToArrowIpcGlobalState>(*data_p.global_state);
 
   bool sending_schema = false;
 
@@ -173,7 +174,7 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext& context,
 
 OperatorFinalizeResultType ToArrowIPCFunction::FunctionFinal(
   ExecutionContext& context, TableFunctionInput& data_p, DataChunk& output) {
-  auto& local_state = data_p.local_state->Cast<ToArrowIpcLocalState>();
+  auto& local_state = downCast<ToArrowIpcLocalState>(*data_p.local_state);
 
   if (local_state.appender) {
     ArrowIpcBytes arrow_serialized_ipc_buffer;

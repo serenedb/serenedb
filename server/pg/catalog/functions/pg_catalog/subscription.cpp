@@ -25,6 +25,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -260,7 +261,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitOrigins(
 
 void ScanOrigins(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                  duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<OriginsState>();
+  auto& state = irs::utils::downCast<OriginsState>(*input.global_state);
   const auto count =
     std::min<size_t>(state.origins.size() - state.next, STANDARD_VECTOR_SIZE);
   auto ids = duckdb::FlatVector::Writer<int64_t>(output.data[0], count);

@@ -417,9 +417,11 @@ date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
 	bool special = false;
 	switch (TryConvertDate(buf, len, pos, result, special, strict)) {
 	case DateCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(Exception::InitializeExtraInfo("INVALID_DATETIME_FORMAT", {}), FormatError(std::string_view(buf, len)));
+		throw ConversionException(Exception::InitializeExtraInfo("INVALID_DATETIME_FORMAT", {}),
+		                          FormatError(std::string_view(buf, len)));
 	case DateCastResult::ERROR_RANGE:
-		throw ConversionException(Exception::InitializeExtraInfo("DATETIME_FIELD_OVERFLOW", {}), RangeError(std::string_view(buf, len)));
+		throw ConversionException(Exception::InitializeExtraInfo("DATETIME_FIELD_OVERFLOW", {}),
+		                          RangeError(std::string_view(buf, len)));
 	case DateCastResult::SUCCESS:
 		break;
 	}

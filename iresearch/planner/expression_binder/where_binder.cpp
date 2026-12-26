@@ -15,7 +15,8 @@ BindResult WhereBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_p
 	case ExpressionClass::DEFAULT:
 		return BindUnsupportedExpression(expr, depth, "WHERE clause cannot contain DEFAULT clause");
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, "WHERE clause cannot contain window functions!", "WINDOWING_ERROR");
+		return BindUnsupportedExpression(expr, depth, "WHERE clause cannot contain window functions!",
+		                                 "WINDOWING_ERROR");
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}

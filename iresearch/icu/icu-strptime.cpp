@@ -377,9 +377,9 @@ struct ICUStrptime : public ICUDateFunc {
 		auto success = Timestamp::TryConvertTimestampTZ(str, len, us, true, has_offset, tz, nanos, parameters.strict);
 		if (success != TimestampCastResult::SUCCESS) {
 			const bool in_range = success != TimestampCastResult::ERROR_RANGE;
-			HandleCastError::AssignError(in_range ? Timestamp::FormatError(input) : Timestamp::RangeError(input), parameters,
-			                             in_range ? HandleCastError::INVALID_DATETIME_FORMAT
-			                                      : HandleCastError::DATETIME_FIELD_OVERFLOW);
+			HandleCastError::AssignError(
+			    in_range ? Timestamp::FormatError(input) : Timestamp::RangeError(input), parameters,
+			    in_range ? HandleCastError::INVALID_DATETIME_FORMAT : HandleCastError::DATETIME_FIELD_OVERFLOW);
 			return std::nullopt;
 		} else if (!has_offset) {
 			// Convert parts to a TZ (default or parsed) if no offset was provided
@@ -436,7 +436,8 @@ struct ICUStrptime : public ICUDateFunc {
 			    timestamp_t us(ts_us->value);
 			    timestamp_ns_t result;
 			    if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-				    HandleCastError::AssignError(Timestamp::RangeError(input), parameters, HandleCastError::DATETIME_FIELD_OVERFLOW);
+				    HandleCastError::AssignError(Timestamp::RangeError(input), parameters,
+					                             HandleCastError::DATETIME_FIELD_OVERFLOW);
 				    all_converted = false;
 				    return std::nullopt;
 			    }
@@ -465,7 +466,8 @@ struct ICUStrptime : public ICUDateFunc {
 			    std::optional<timestamp_t> local;
 			    idx_t pos = 0;
 			    if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone, local, false)) {
-				    HandleCastError::AssignError(Time::ConversionError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
+				    HandleCastError::AssignError(Time::ConversionError(input), parameters,
+					                             HandleCastError::INVALID_DATETIME_FORMAT);
 				    all_converted = false;
 				    return std::nullopt;
 			    }
@@ -476,7 +478,8 @@ struct ICUStrptime : public ICUDateFunc {
 			    const auto at = local ? *local : timestamp_t(today.value + result.time().value);
 			    int32_t offset;
 			    if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at, local.has_value(), offset)) {
-				    HandleCastError::AssignError(Time::ConversionError(input), parameters, HandleCastError::INVALID_DATETIME_FORMAT);
+				    HandleCastError::AssignError(Time::ConversionError(input), parameters,
+					                             HandleCastError::INVALID_DATETIME_FORMAT);
 				    all_converted = false;
 				    return std::nullopt;
 			    }

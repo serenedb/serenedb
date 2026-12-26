@@ -185,10 +185,9 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(SubqueryExpression &ex
 			}
 		}
 		if (node.types.size() != expected_columns) {
-			THROW_SQL_ERROR(
-			    ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			    ERR_MSG("Subquery returns ", node.types.size(), " columns - expected ", expected_columns),
-			    CURSOR_POS(expr.GetQueryLocation().CursorPosition()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Subquery returns ", node.types.size(), " columns - expected ", expected_columns),
+			                CURSOR_POS(expr.GetQueryLocation().CursorPosition()));
 		}
 	}
 	LogicalType return_type =

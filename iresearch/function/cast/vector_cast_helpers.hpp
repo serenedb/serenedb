@@ -33,8 +33,8 @@ template <class RESULT_TYPE, class INPUT_TYPE>
 [[gnu::noinline]] RESULT_TYPE VectorTryCastFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
                                                    VectorTryCastData &data) {
 	return HandleVectorCastError::Operation<RESULT_TYPE>(
-	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(), mask,
-	    idx, data, HandleCastError::Subtype<INPUT_TYPE, RESULT_TYPE>(input));
+	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(),
+	    mask, idx, data, HandleCastError::Subtype<INPUT_TYPE, RESULT_TYPE>(input));
 }
 
 template <class RESULT_TYPE, class INPUT_TYPE>

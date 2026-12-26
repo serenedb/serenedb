@@ -66,7 +66,8 @@ struct VectorTextParseOperator {
 			return output;
 		}
 		return HandleVectorCastError::Operation<RESULT_TYPE>(
-		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(),
+		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
+			                                          : std::string(),
 		    mask, idx, data, HandleCastError::Subtype<INPUT_TYPE, RESULT_TYPE>(input));
 	}
 };

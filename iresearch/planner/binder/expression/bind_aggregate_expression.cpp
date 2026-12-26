@@ -298,9 +298,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, const sdb::
 		}
 
 		if (!in_args) {
-			THROW_SQL_ERROR(
-			    ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-			    ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"));
 		}
 	}
 

@@ -125,7 +125,8 @@ std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separa
 } // namespace
 
 std::string_view HandleCastError::NumberSubtype(string_t input) {
-	return TextParse::DecimalSyntax(input.GetData(), input.GetSize(), '.') ? NUMERIC_VALUE_OUT_OF_RANGE : std::string_view();
+	return TextParse::DecimalSyntax(input.GetData(), input.GetSize(), '.') ? NUMERIC_VALUE_OUT_OF_RANGE
+	                                                                       : std::string_view();
 }
 
 void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width, uint8_t scale, char decimal_separator,

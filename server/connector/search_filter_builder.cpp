@@ -2434,9 +2434,10 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                "index relation (FROM <index_name>). CREATE INDEX ... USING "
                "inverted(<col>) if none exists."));
   }
-  const auto& expr = left_info ? rhs : lhs;
+  auto query = (left_info ? rhs : lhs).Copy();
+  FoldStructuredConstants(ctx.client_context, query);
   if (column_info->index_fields) {
-    BuildTSQuery(filter, ctx, *column_info, expr);
+    BuildTSQuery(filter, ctx, *column_info, *query);
     return;
   }
   auto* tokenizer = column_info->tokenizer.analyzer.get();
@@ -2446,7 +2447,7 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
       ERR_MSG("@@ column has no analyzer (not a text-indexed column)"),
       ERR_HINT("Reindex the VARCHAR column with a text-search analyzer."));
   }
-  BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, expr);
+  BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, *query);
 }
 
 absl::Status FromComparisonExpression(
@@ -2605,9 +2606,6 @@ bool KeepsEveryValue(const duckdb::LogicalType& from,
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  // Peel cast wrappers: the standalone ts_offsets/ts_highlight forms
-  // run the filter builder mid-bind, before the optimizer folds
-  // redundant casts the binder may have inserted around literals.
   const auto* cur = &expr;
   while (duckdb::BoundCastExpression::IsCast(*cur)) {
     const auto& child = duckdb::BoundCastExpression::Child(
@@ -3150,9 +3148,6 @@ const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr) {
   return *cur;
 }
 
-// After cast-peel the peeled Value's type may not match the target
-// (e.g. binder rewrites BOOLEAN literal as `Cast(BOOLEAN, Const(VARCHAR
-// "t"))` in standalone bind paths). Coerce via DefaultTryCastAs.
 template<typename T>
 bool TryCoerce(const duckdb::Value& val, duckdb::LogicalTypeId target_id,
                T& out) {

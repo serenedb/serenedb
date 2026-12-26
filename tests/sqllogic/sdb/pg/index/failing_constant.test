@@ -42,6 +42,13 @@ id
 2
 
 
+query
+SELECT id FROM ${source} WHERE body @@ ts_phrase('01'::int::text, 1, '01');
+----
+id
+1
+
+
 endloop
 
 
@@ -67,6 +74,36 @@ SELECT id FROM fci WHERE w = 'abc'::name::text AND amount = 99999.5::DECIMAL(10,
 ----
 id
 1
+
+
+statement ok
+PREPARE fci_match AS SELECT id FROM fci WHERE body @@ ts_phrase($1::int::text);
+
+
+query
+EXECUTE fci_match('01');
+----
+id
+1
+
+
+statement error
+EXECUTE fci_match('abc');
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
+
+
+query
+SELECT ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('01'::int::text)) AS offsets, ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('01')) AS as_written, ts_offsets('fci_dict', 'a 1 01 b', '01'::int::text::tsquery) AS query;
+----
+offsets	as_written	query
+{2,3}	{4,6}	{2,3}
+
+
+statement error
+SELECT ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('abc'::int::text));
+----
+db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
 
 
 statement ok

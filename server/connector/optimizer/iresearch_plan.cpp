@@ -210,7 +210,7 @@ bool TryClaimIResearchConjunctImpl(
         deferred->declined_parameter = true;
         return false;
       }
-    } catch (const irs::SqlException&) {
+    } catch (const std::exception&) {
       deferred->declined_parameter = true;
       return false;
     }

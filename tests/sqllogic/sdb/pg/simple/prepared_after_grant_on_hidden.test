@@ -1,0 +1,122 @@
+# As any/pg/simple/prepared_after_grant, for objects that a role without any
+# right to them doesn't find: a name leads to the next schema until a right to
+# one is granted.
+
+control substitution on
+
+statement ok
+CREATE ROLE pgh_r_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA pgh_s;
+
+statement ok
+GRANT USAGE ON SCHEMA pgh_s TO pgh_r_${__DATABASE__};
+
+statement ok
+CREATE FUNCTION pgh_s.pgh_f(INT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''schema''';
+
+statement ok
+CREATE FUNCTION public.pgh_f(INT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''public''';
+
+statement ok
+REVOKE EXECUTE ON FUNCTION pgh_s.pgh_f(INT) FROM PUBLIC;
+
+statement ok
+CREATE TABLE pgh_s.pgh_t AS SELECT 'schema' AS v;
+
+statement ok
+CREATE TABLE public.pgh_t AS SELECT 'public' AS v;
+
+statement ok
+GRANT SELECT ON public.pgh_t TO pgh_r_${__DATABASE__};
+
+statement ok
+SET ROLE pgh_r_${__DATABASE__};
+
+statement ok
+SET search_path = pgh_s, public;
+
+statement ok
+PREPARE pgh_call AS SELECT pgh_f(1) AS f;
+
+statement ok
+PREPARE pgh_read AS SELECT v FROM pgh_t;
+
+query
+EXECUTE pgh_call;
+----
+f
+public
+
+query
+EXECUTE pgh_read;
+----
+v
+public
+
+statement ok
+RESET ROLE;
+
+statement ok
+GRANT EXECUTE ON FUNCTION pgh_s.pgh_f(INT) TO pgh_r_${__DATABASE__};
+
+statement ok
+GRANT SELECT ON pgh_s.pgh_t TO pgh_r_${__DATABASE__};
+
+statement ok
+SET ROLE pgh_r_${__DATABASE__};
+
+query
+EXECUTE pgh_call;
+----
+f
+schema
+
+query
+EXECUTE pgh_read;
+----
+v
+schema
+
+statement ok
+RESET ROLE;
+
+statement ok
+REVOKE EXECUTE ON FUNCTION pgh_s.pgh_f(INT) FROM pgh_r_${__DATABASE__};
+
+statement ok
+REVOKE SELECT ON pgh_s.pgh_t FROM pgh_r_${__DATABASE__};
+
+statement ok
+SET ROLE pgh_r_${__DATABASE__};
+
+query
+EXECUTE pgh_call;
+----
+f
+public
+
+query
+EXECUTE pgh_read;
+----
+v
+public
+
+statement ok
+RESET ROLE;
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA pgh_s CASCADE;
+
+statement ok
+DROP FUNCTION public.pgh_f(INT);
+
+statement ok
+DROP TABLE public.pgh_t;
+
+statement ok
+DROP ROLE pgh_r_${__DATABASE__};

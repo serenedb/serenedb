@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
+
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
@@ -47,47 +49,14 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
 
   // first try to bind the children of the case expression
   ErrorData error;
-  auto input = BindChild(expr.InputMutable(), depth, error);
-  auto lower = BindChild(expr.LowerBoundMutable(), depth, error);
-  auto upper = BindChild(expr.UpperBoundMutable(), depth, error);
+  std::array sides{BindChild(expr.InputMutable(), depth, error),
+                   BindChild(expr.LowerBoundMutable(), depth, error),
+                   BindChild(expr.UpperBoundMutable(), depth, error)};
   if (error.HasError()) {
     return BindResult(std::move(error));
   }
-
-  auto input_sql_type = ExpressionBinder::GetExpressionReturnType(*input);
-  auto lower_sql_type = ExpressionBinder::GetExpressionReturnType(*lower);
-  auto upper_sql_type = ExpressionBinder::GetExpressionReturnType(*upper);
-
-  // cast the input types to the same type
-  // now obtain the result type of the input types
-  LogicalType input_type;
-  if (!BoundComparisonExpression::TryBindComparison(context, input_sql_type,
-                                                    lower_sql_type, input_type,
-                                                    expr.GetExpressionType())) {
-    throw BinderException(expr,
-                          "Cannot mix values of type %s and %s in BETWEEN "
-                          "clause - an explicit cast is required",
-                          input_sql_type.ToString(), lower_sql_type.ToString());
-  }
-  if (!BoundComparisonExpression::TryBindComparison(context, input_type,
-                                                    upper_sql_type, input_type,
-                                                    expr.GetExpressionType())) {
-    throw BinderException(expr,
-                          "Cannot mix values of type %s and %s in BETWEEN "
-                          "clause - an explicit cast is required",
-                          input_type.ToString(), upper_sql_type.ToString());
-  }
-  // add casts (if necessary)
-  input =
-    BoundCastExpression::AddCastToType(binder, std::move(input), input_type);
-  lower =
-    BoundCastExpression::AddCastToType(binder, std::move(lower), input_type);
-  upper =
-    BoundCastExpression::AddCastToType(binder, std::move(upper), input_type);
-  // handle collation
-  PushCollation(context, input, input_type);
-  PushCollation(context, lower, input_type);
-  PushCollation(context, upper, input_type);
+  CompareAsOneType(expr, sides, "BETWEEN");
+  auto& [input, lower, upper] = sides;
 
   if (!input->IsVolatile() && !input->HasParameter() && !input->HasSubquery()) {
     // the expression does not have side effects and can be copied: create two

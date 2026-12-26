@@ -226,7 +226,7 @@ template<typename InputType>
 class BlockCursor {
  public:
   static constexpr uint64_t kPrefetchBytes =
-    4 * duckdb::PageResidency::PAGE_SIZE;
+    4 * duckdb::PageResidency::kPageSize;
 
   void Arm(const PostingMeta& meta, BlockIndexShape shape) noexcept {
     SDB_ASSERT(meta.docs_count > doc_limits::kBlockSize);

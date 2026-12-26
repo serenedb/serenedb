@@ -319,7 +319,9 @@ def test_bulk_takes_a_number_as_id(conn, index):
 def test_a_document_is_json_in_its_unmapped_fields_too(conn, index):
     for document in ('{"junk": undefined, "year": 1}',
                      '{"year": 1, "junk": {"a": [1,,2]}}',
-                     '{"junk": [tru], "year": 1}'):
+                     '{"junk": [tru], "year": 1}',
+                     '{"junk": NaN, "year": 1}',
+                     '{"junk": [1,], "year": 1}'):
         conn.request("PUT", f"/{index}/_doc/x", body=document,
                      headers={"Content-Type": "application/json"})
         response = conn.getresponse()

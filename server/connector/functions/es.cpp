@@ -857,8 +857,8 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   }
 }
 
-bool IsJson(duckdb::JSONTreeParser& lenient, simdjson::ondemand::value value,
-            const char* limit) {
+bool IsJson(duckdb::JSONTreeParser& raw_numbers,
+            simdjson::ondemand::value value, const char* limit) {
   duckdb::JSONCheckVisitor checker;
   if (value.visit(checker) == simdjson::SUCCESS) {
     return true;
@@ -866,12 +866,12 @@ bool IsJson(duckdb::JSONTreeParser& lenient, simdjson::ondemand::value value,
   std::string_view text;
   duckdb::JSONParseError error;
   return value.raw_json().get(text) == simdjson::SUCCESS &&
-         lenient.Validate(text.data(), text.size(),
-                          static_cast<size_t>(limit - text.data()), error);
+         raw_numbers.Validate(text.data(), text.size(),
+                              static_cast<size_t>(limit - text.data()), error);
 }
 
 void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
-                 duckdb::JSONTreeParser& lenient, const char* limit,
+                 duckdb::JSONTreeParser& raw_numbers, const char* limit,
                  std::string_view id, std::string_view source,
                  duckdb::DataChunk& output, duckdb::idx_t row) {
   auto& id_vec = output.data[bind.id_column];
@@ -903,7 +903,7 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
     const bool mapped = it != bind.field_columns.end();
     simdjson::ondemand::value value;
     if (field.value().get(value) != simdjson::SUCCESS ||
-        (!mapped && !IsJson(lenient, value, limit))) {
+        (!mapped && !IsJson(raw_numbers, value, limit))) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
@@ -980,8 +980,8 @@ void EsDocExecute(duckdb::ClientContext& context,
                     ERR_MSG("failed to parse document for index [", data.index,
                             "]: ", simdjson::error_message(ec)));
   }
-  duckdb::JSONTreeParser lenient;
-  WriteDocRow(data, json.Document(), lenient,
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  WriteDocRow(data, json.Document(), raw_numbers,
               data.body.data() + data.body.size(), data.id,
               {data.body.data(), data.body_size}, output, 0);
   output.SetChildCardinality(1);
@@ -1184,7 +1184,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
-  duckdb::JSONTreeParser lenient_json;
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
   std::array<char, kEsDocIdSize> generated_id{};
   bool active = false;
   bool joined = false;
@@ -1296,7 +1296,7 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
         }
         id_token = duckdb::TrimJSONToken(value.raw_json_token());
         if (type == simdjson::ondemand::json_type::number &&
-            IsJson(local.lenient_json, value, state.limit)) {
+            IsJson(local.raw_numbers, value, state.limit)) {
           id = id_token;
         } else if (value.get_string().get(id) != simdjson::SUCCESS) {
           malformed("_id must be a string");
@@ -1333,7 +1333,7 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (id.empty()) {
     id = GenerateEsDocId(local.generated_id);
   }
-  WriteDocRow(data, local.doc_json.Document(), local.lenient_json, state.limit,
+  WriteDocRow(data, local.doc_json.Document(), local.raw_numbers, state.limit,
               id, doc_line, output, row);
 
   if (auto* items = local.items) {

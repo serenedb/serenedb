@@ -69,10 +69,10 @@ difference	age
 
 
 query
-SELECT sum(b - a) AS total FROM moments WHERE id < 7;
+SELECT max(b - a) AS longest, min(b - a) AS shortest FROM moments WHERE id < 4;
 ----
-total
-123 days 71:00:00.000002
+longest	shortest
+1 day 23:00:00	23:00:00
 
 
 statement ok

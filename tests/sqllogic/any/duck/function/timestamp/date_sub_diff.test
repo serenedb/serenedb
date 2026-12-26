@@ -5,7 +5,7 @@ show-column-names false
 # Non-constant date parts use the ternary execution path
 query rowsort
 WITH parts(part) AS (
-	VALUES ('year'), ('isoyear'), ('month'), ('day'), ('decade'), ('century'), ('millennium'),
+	VALUES ('year'), ('isoyear'), ('month'), ('day'), ('decade'),
 	       ('quarter'), ('week'), ('microseconds'), ('milliseconds'), ('second'), ('minute'), ('hour')
 )
 SELECT
@@ -15,13 +15,11 @@ SELECT
 FROM parts
 ORDER BY part;
 ----
-century	0	0
 day	3685	3685
 decade	1	1
 hour	88440	88442
 isoyear	10	11
 microseconds	318384000000000	318391322002002
-millennium	0	0
 milliseconds	318384000000	318391322002
 minute	5306400	5306522
 month	121	121
@@ -29,6 +27,31 @@ quarter	40	40
 second	318384000	318391322
 week	526	526
 year	10	10
+
+# DuckDB's centuries and millennia start with the years 00, serened's with 01
+onlyif duckdb
+query rowsort
+SELECT
+	part,
+	date_sub(part, DATE '2000-01-02', DATE '2010-02-03'),
+	date_diff(part, TIMESTAMP '2000-01-02 03:04:05.006007', TIMESTAMP '2010-02-03 05:06:07.008009')
+FROM (VALUES ('century'), ('millennium')) parts(part)
+ORDER BY part;
+----
+century	0	0
+millennium	0	0
+
+skipif duckdb
+query rowsort
+SELECT
+	part,
+	date_sub(part, DATE '2000-01-02', DATE '2010-02-03'),
+	date_diff(part, TIMESTAMP '2000-01-02 03:04:05.006007', TIMESTAMP '2010-02-03 05:06:07.008009')
+FROM (VALUES ('century'), ('millennium')) parts(part)
+ORDER BY part;
+----
+century	0	1
+millennium	0	1
 
 # Constant date parts dispatch to specialized TIMESTAMP implementations
 query
@@ -62,8 +85,6 @@ SELECT
 	date_diff('month', s, e),
 	date_diff('day', s, e),
 	date_diff('decade', s, e),
-	date_diff('century', s, e),
-	date_diff('millennium', s, e),
 	date_diff('quarter', s, e),
 	date_diff('week', s, e),
 	date_diff('microseconds', s, e),
@@ -73,7 +94,21 @@ SELECT
 	date_diff('hour', s, e)
 FROM (VALUES (DATE '2000-01-02', DATE '2010-02-03')) dates(s, e);
 ----
-10	11	121	3685	1	0	0	40	526	318384000000000	318384000000	318384000	5306400	88440
+10	11	121	3685	1	40	526	318384000000000	318384000000	318384000	5306400	88440
+
+onlyif duckdb
+query
+SELECT date_diff('century', s, e), date_diff('millennium', s, e)
+FROM (VALUES (DATE '2000-01-02', DATE '2010-02-03')) dates(s, e);
+----
+0	0
+
+skipif duckdb
+query
+SELECT date_diff('century', s, e), date_diff('millennium', s, e)
+FROM (VALUES (DATE '2000-01-02', DATE '2010-02-03')) dates(s, e);
+----
+1	1
 
 # TIME supports sub-day units
 query

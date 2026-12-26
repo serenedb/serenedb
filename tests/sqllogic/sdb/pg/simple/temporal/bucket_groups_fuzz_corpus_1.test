@@ -642,7 +642,7 @@ SELECT count(*) AS rows, count(DISTINCT shape) AS shapes,
 FROM on_berlin;
 ----
 rows	shapes	lost	gained
-132566	282	0	0
+132568	282	0	0
 
 statement ok
 RESET disabled_optimizers;

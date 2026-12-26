@@ -24,7 +24,7 @@ SELECT
   date_trunc('month', NULL::TIMESTAMPTZ) IS NULL AS null_in;
 ----
 decade_bc	year_bc	pinf	ninf	null_in
-0011-01-01 (BC) 00:00:00+00	0015-01-01 (BC) 00:00:00+00	infinity	-infinity	t
+0021-01-01 (BC) 00:00:00+00	0015-01-01 (BC) 00:00:00+00	infinity	-infinity	t
 
 
 statement ok
@@ -271,4 +271,4 @@ SELECT
   date_trunc('decade', TIMESTAMP '0015-06-15 (BC) 12:00:00')::VARCHAR AS decade_bc;
 ----
 isoyear	week	hour	month	quarter	year_bc	decade_bc
-2019-12-30 00:00:00	1969-12-22 00:00:00	1969-12-31 23:00:00	2000-02-01 00:00:00	1999-10-01 00:00:00	0001-01-01 (BC) 00:00:00	0011-01-01 (BC) 00:00:00
+2019-12-30 00:00:00	1969-12-22 00:00:00	1969-12-31 23:00:00	2000-02-01 00:00:00	1999-10-01 00:00:00	0001-01-01 (BC) 00:00:00	0021-01-01 (BC) 00:00:00

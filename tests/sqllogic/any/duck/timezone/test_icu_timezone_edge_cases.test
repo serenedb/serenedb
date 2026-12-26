@@ -130,17 +130,31 @@ SELECT ts::VARCHAR, strftime(ts::TIMESTAMPTZ, '%Y-%m-%d %H:%M:%S%z') FROM (VALUE
 statement ok
 SET TimeZone='America/New_York'
 
+onlyif duckdb
 query rowsort
 SELECT part, date_trunc(part, '2024-03-10 03:30:00-04'::TIMESTAMPTZ)
-FROM (VALUES ('millennium'),('century'),('decade'),('year'),('quarter'),('month'),('week'),
-             ('day'),('hour'),('minute'),('second'),('millisecond'),('microsecond')) t(part)
+FROM (VALUES ('millennium'),('century')) t(part)
 ----
 century	2000-01-01 00:00:00-05
+millennium	2000-01-01 00:00:00-05
+
+skipif duckdb
+query rowsort
+SELECT part, date_trunc(part, '2024-03-10 03:30:00-04'::TIMESTAMPTZ)
+FROM (VALUES ('millennium'),('century')) t(part)
+----
+century	2001-01-01 00:00:00-05
+millennium	2001-01-01 00:00:00-05
+
+query rowsort
+SELECT part, date_trunc(part, '2024-03-10 03:30:00-04'::TIMESTAMPTZ)
+FROM (VALUES ('decade'),('year'),('quarter'),('month'),('week'),
+             ('day'),('hour'),('minute'),('second'),('millisecond'),('microsecond')) t(part)
+----
 day	2024-03-10 00:00:00-05
 decade	2020-01-01 00:00:00-05
 hour	2024-03-10 03:00:00-04
 microsecond	2024-03-10 03:30:00-04
-millennium	2000-01-01 00:00:00-05
 millisecond	2024-03-10 03:30:00-04
 minute	2024-03-10 03:30:00-04
 month	2024-03-01 00:00:00-05

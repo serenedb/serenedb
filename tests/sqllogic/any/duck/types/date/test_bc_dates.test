@@ -23,10 +23,19 @@ SELECT i::VARCHAR FROM dates
 NULL
 
 # YEAR function returns the ISO 8601 year
+onlyif duckdb
 query rowsort
 SELECT year(i) FROM dates
 ----
 -1993
+NULL
+
+# serened returns the year BC as a negative number
+skipif duckdb
+query rowsort
+SELECT year(i) FROM dates
+----
+-1994
 NULL
 
 query rowsort

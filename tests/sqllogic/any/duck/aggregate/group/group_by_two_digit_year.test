@@ -9,11 +9,22 @@ statement ok
 INSERT INTO years VALUES (DATE '0001-05-01' - INTERVAL 24 MONTH), ('0001-05-01'), ('0003-05-01'), (DATE '0001-05-01' - INTERVAL 48 MONTH);
 
 
+onlyif duckdb
 query
 SELECT year(d) FROM years ORDER BY d;
 ----
 -3
 -1
+1
+3
+
+
+skipif duckdb
+query
+SELECT year(d) FROM years ORDER BY d;
+----
+-4
+-2
 1
 3
 

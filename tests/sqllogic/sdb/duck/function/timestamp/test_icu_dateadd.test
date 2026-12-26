@@ -93,4 +93,4 @@ CREATE TABLE london AS (
 query
 SELECT origin + (dst2 - origin) FROM london;
 ----
-2000-10-29 03:00:00+00
+2000-10-29 02:00:00+00

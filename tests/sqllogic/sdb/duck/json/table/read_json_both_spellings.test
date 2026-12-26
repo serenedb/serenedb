@@ -1,0 +1,118 @@
+control substitution on
+
+# A record has a key in the spelling of the column and in another one: only the first counts, whichever comes first.
+statement ok
+COPY (SELECT line FROM (VALUES
+  (1, '{"id": 1, "S": {"a": 1, "b": 5}, "s": {"a": 3}, "N": "x", "n": 7, "L": [1, 2], "l": [3]}'),
+  (2, '{"id": 2, "S": {"a": 4}, "s": null, "N": 6, "n": null, "l": [4], "L": "x"}'),
+  (3, '{"id": 3, "s": {"a": 5}, "S": {"a": 6, "b": 7}, "n": 8, "N": 9, "L": [[1]], "l": null}'),
+  (4, '{"id": 4, "S": {"a": 10, "b": 11}, "N": 12, "L": [13]}'),
+  (5, '{"id": 5, "s": {"A": "x", "a": 14, "B": 15}, "n": 16}')
+) t(id, line) ORDER BY id) TO '${__TEST_DIR__}/spellings.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT id, s, s.a, s.b, s IS NULL AS s_null, n, l FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) ORDER BY id;
+----
+id	s	a	b	s_null	n	l
+1	(3,)	3	NULL	f	7	{3}
+2	NULL	NULL	NULL	t	NULL	{4}
+3	(5,)	5	NULL	f	8	NULL
+4	(10,11)	10	11	f	12	{13}
+5	(14,15)	14	15	f	16	NULL
+
+
+query
+SELECT id, n, l FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) WHERE s.a = 3;
+----
+id	n	l
+1	7	{3}
+
+
+query
+SELECT id FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) WHERE s.a IN (1, 4, 6) OR n IN (6, 9);
+----
+id
+
+
+query
+SELECT id, s.b FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) WHERE n = 7 OR n = 12 ORDER BY id;
+----
+id	b
+1	NULL
+4	11
+
+
+# A value that doesn't fit is an error only when it counts.
+statement ok
+COPY (SELECT '{"id": 1, "N": "x"}') TO '${__TEST_DIR__}/spelling_that_counts.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement error
+SELECT id, n FROM read_json('${__TEST_DIR__}/spelling_that_counts.json', columns = {'id': 'INTEGER', 'n': 'INTEGER'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/spelling_that_counts.json", in line 1: Could not convert string '"x"' to INTEGER
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+query
+SELECT id, n FROM read_json('${__TEST_DIR__}/spelling_that_counts.json', columns = {'id': 'INTEGER', 'n': 'INTEGER'}, ignore_errors = true);
+----
+id	n
+1	NULL
+
+
+statement ok
+COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"N":"x","n":1,"S":{"a":1,"b":2},"s":{"a":3}},"geometry":{"type":"Point","coordinates":[1,2]}}]}') TO '${__TEST_DIR__}/spellings.geojson' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT * EXCLUDE (geometry) FROM '${__TEST_DIR__}/spellings.geojson';
+----
+N	n	S	s
+x	1	(1,2)	(3)
+
+
+# json_transform and casts take the same key.
+query
+SELECT i, json_transform(j, '{"n": "INTEGER", "s": {"a": "INTEGER", "b": "INTEGER"}}') AS transformed, TRY_CAST(j AS STRUCT(n INTEGER, s STRUCT(a INTEGER, b INTEGER))) AS tried
+FROM (VALUES
+  (1, '{"N": "x", "n": 1, "S": {"a": 1, "b": 5}, "s": {"a": 3, "b": null}}'::JSON),
+  (2, '{"n": 1, "N": "x", "s": {"a": 3, "b": 4}, "S": 5}'),
+  (3, '{"N": "x", "S": {"a": 1, "B": 5}}'),
+  (4, '{"N": 2, "S": {"a": "x", "b": 5}}')
+) t(i, j) ORDER BY i;
+----
+i	transformed	tried
+1	(1,"(3,)")	(1,"(3,)")
+2	(1,"(3,4)")	(1,"(3,4)")
+3	(,"(1,5)")	(,"(1,5)")
+4	(2,"(,5)")	(2,"(,5)")
+
+
+query
+SELECT i, j::STRUCT(n INTEGER, m INTEGER) AS s FROM (VALUES (1, '{"N": "x", "n": 1, "m": 2}'::JSON), (2, '{"n": 2, "N": "x", "M": 3}'), (3, '{"N": 3, "M": "y", "m": 4}')) t(i, j) ORDER BY i;
+----
+i	s
+1	(1,2)
+2	(2,3)
+3	(3,4)
+
+
+query
+SELECT '[{"N": "x", "n": 1}, {"n": 2, "N": "y"}]'::JSON::STRUCT(n INTEGER)[] AS elements;
+----
+elements
+{(1),(2)}
+
+
+statement error
+SELECT '{"M": "y", "m": 1, "N": "x", "K": "z"}'::JSON::STRUCT(m INTEGER, n INTEGER, k INTEGER);
+----
+db error: ERROR: Could not convert string '"x"' to INTEGER
+
+
+statement error
+SELECT '{"M": "y", "m": "z", "N": "x"}'::JSON::STRUCT(m INTEGER, n INTEGER);
+----
+db error: ERROR: Could not convert string '"z"' to INTEGER

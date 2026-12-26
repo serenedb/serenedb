@@ -1,0 +1,134 @@
+control substitution on
+
+# An array file may have a comma after its last element, as the JSON type may.
+statement ok
+COPY (SELECT '[{"a": 1}, {"a": 2},]') TO '${__TEST_DIR__}/last_comma.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT a FROM read_json('${__TEST_DIR__}/last_comma.json') ORDER BY a;
+----
+a
+1
+2
+
+
+query
+SELECT json FROM read_json_objects('${__TEST_DIR__}/last_comma.json', format = 'array');
+----
+json
+{"a": 1}
+{"a": 2}
+
+
+statement ok
+CREATE TABLE last_comma (a INTEGER);
+
+
+statement ok
+COPY last_comma FROM '${__TEST_DIR__}/last_comma.json' (FORMAT json, ARRAY true);
+
+
+query
+SELECT sum(a) FROM last_comma;
+----
+sum
+3
+
+
+statement error
+SELECT a FROM read_json('${__TEST_DIR__}/last_comma.json', strict = true);
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>/last_comma.json", at byte 1 in record/value 3: input length is 0.<slt:ignore>
+
+
+# Several threads read the array, and the comma may be far from the end.
+statement ok
+COPY (SELECT '[' || string_agg('{"id": ' || i || ', "s": "a,]b"}', E',\n' ORDER BY i) || ',' || repeat(E' \n', 0) || ']' FROM range(200000) r(i))
+  TO '${__TEST_DIR__}/last_comma_near.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement ok
+COPY (SELECT '[' || string_agg('{"id": ' || i || ', "s": "a,]b"}', E',\n' ORDER BY i) || ',' || repeat(E' \n', 3000000) || ']' FROM range(200000) r(i))
+  TO '${__TEST_DIR__}/last_comma_far.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT count(*), sum(id), count(*) FILTER (WHERE s = 'a,]b') FROM read_json('${__TEST_DIR__}/last_comma_*r.json', format = 'array');
+----
+count	sum	count
+400000	39999800000	400000
+
+
+# Commas without an element before them stay an error.
+statement ok
+COPY (SELECT '[{"a": 1},,]') TO '${__TEST_DIR__}/two_commas.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/two_commas.json', format = 'array');
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>/two_commas.json", at byte 1 in record/value 2: input length is 0.<slt:ignore>
+
+
+# A number with letters behind it is refused, also after a value that needed one of these forms.
+query
+SELECT i, json_valid(v) AS valid, TRY_CAST(v AS JSON) IS NOT NULL AS casts FROM (VALUES
+  (1, '[1,]'), (2, '[1nan]'), (3, '[2.5Infinity]'), (4, '{"a": 1e5NaN}'), (5, '[1e-Infinity]'), (6, '[1.NaN]'), (7, '[NaN,-Infinity, Infinity]'), (8, '{"a":NaN}'), (9, '[+Infinity]')
+) t(i, v) ORDER BY i;
+----
+i	valid	casts
+1	t	t
+2	f	f
+3	f	f
+4	f	f
+5	f	f
+6	f	f
+7	t	t
+8	t	t
+9	f	f
+
+
+# A broken line that ignore_errors skips changes nothing in the strings of the lines after it.
+statement ok
+COPY (SELECT CASE WHEN i = 4100 THEN '{"id": 4100, "s": "cut' WHEN i >= 3000 AND i % 2 = 0 THEN '{"id": ' || i || ', "s": "a,}b' || i || '", "l": [1, 2,],}' ELSE '{"id": ' || i || ', "s": "a,}b' || i || '", "l": [1, 2]}' END FROM range(10000) r(i))
+  TO '${__TEST_DIR__}/cut_line.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement ok
+SET threads = 1;
+
+
+query
+SELECT count(*) FILTER (WHERE s = 'a,}b' || id) AS kept, count(*) FILTER (WHERE s <> 'a,}b' || id) AS changed, count(*) FILTER (WHERE s IS NULL) AS skipped, sum(len(l)) AS elements
+FROM read_json('${__TEST_DIR__}/cut_line.json', columns = {'id': 'BIGINT', 's': 'VARCHAR', 'l': 'BIGINT[]'}, ignore_errors = true);
+----
+kept	changed	skipped	elements
+9999	0	1	19998
+
+
+statement ok
+RESET threads;
+
+
+# The comma stands right at the end of a batch of records, and in a GeoJSON file.
+statement ok
+COPY (SELECT '[' || string_agg('{"id": ' || i || '}', ',' ORDER BY i) || ',]' FROM range(2048) r(i)) TO '${__TEST_DIR__}/one_batch.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT count(*), sum(id) FROM read_json('${__TEST_DIR__}/one_batch.json', format = 'array');
+----
+count	sum
+2048	2096128
+
+
+statement ok
+COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"n":1},"geometry":{"type":"Point","coordinates":[1,2]}},]}') TO '${__TEST_DIR__}/last_comma.geojson' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT ST_AsText(geometry) AS point, n FROM '${__TEST_DIR__}/last_comma.geojson';
+----
+point	n
+POINT (1 2)	1

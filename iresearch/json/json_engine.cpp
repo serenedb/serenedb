@@ -473,11 +473,28 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
   }
 }
 
+std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
+                                      bool complete, JSONTreeParser& parser) {
+  idx_t offset = 0;
+  SkipWhitespace(data, offset, size);
+  if (offset == size) {
+    return complete ? std::optional<bool>(true) : std::nullopt;
+  }
+  const auto line_end = NextNewline(data + offset, size - offset);
+  if (line_end == nullptr && !complete) {
+    return std::nullopt;
+  }
+  JSONParseError error;
+  const auto root = parser.Parse(
+    data + offset, line_end ? line_end - data - offset : size - offset, error);
+  return root && root->type == JSONValueType::OBJECT;
+}
+
 }  // namespace
 
 bool JsonDetectFormat(const char* data, idx_t size, bool complete,
-                      JSONTreeParser& parser, JSONFormat& format,
-                      JSONRecordType& record_type) {
+                      bool ignore_errors, JSONTreeParser& parser,
+                      JSONFormat& format, JSONRecordType& record_type) {
   auto line_end = NextNewline(data, size);
   if (line_end != nullptr) {
     idx_t line_size = line_end - data;
@@ -504,6 +521,20 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
   auto remaining = size - offset;
   if (remaining == 0 || data[offset] == '{') {
     record_type = JSONRecordType::RECORDS;
+    JSONParseError error;
+    idx_t read_size = 0;
+    if (ignore_errors && remaining > 0 && line_end != nullptr &&
+        !parser.ParsePrefix(data + offset, remaining, read_size, error)) {
+      const auto by_line =
+        FollowsBrokenLine(line_end, data + size - line_end, complete, parser);
+      if (!by_line) {
+        return false;
+      }
+      if (*by_line) {
+        format = JSONFormat::NEWLINE_DELIMITED;
+        return true;
+      }
+    }
     format = JSONFormat::UNSTRUCTURED;
     return complete || (decided && remaining > 0);
   }
@@ -705,7 +736,8 @@ void JsonScanGlobal::Detect() {
     }
     JSONRecordType record_type;
     if ((complete || !options.geojson.value_or(false)) &&
-        JsonDetectFormat(data, read, complete, parser, format, record_type)) {
+        JsonDetectFormat(data, read, complete, options.ignore_errors, parser,
+                         format, record_type)) {
       return;
     }
     want = format == JSONFormat::ARRAY ? limit : std::min(want * 2, limit);
@@ -955,11 +987,13 @@ void JsonScan::LoadValueRange() {
     done = true;
   } else {
     cursor = array ? found + 1 : found;
+    after_comma = array;
   }
 }
 
 void JsonScan::Begin() {
   if (first) {
+    after_comma = false;
     Fill(3);
     StringUtil::SkipBOM(data, size, cursor);
     if (global.format == JSONFormat::ARRAY) {
@@ -1143,21 +1177,40 @@ void JsonScan::SkipSpace(bool may_idle) {
   }
 }
 
-bool JsonScan::AfterArrayRecord(idx_t record_size) {
-  SkipSpace();
-  if (cursor < size && data[cursor] == ']' && global.features_prefix) {
+bool JsonScan::EndArray() {
+  if (cursor >= size || data[cursor] != ']') {
+    return false;
+  }
+  after_comma = false;
+  if (global.features_prefix) {
     cursor = size;
     done = true;
     return true;
   }
-  if (cursor < size && (data[cursor] == ',' || data[cursor] == ']')) {
-    if (global.parallel_values && data[cursor] == ']') {
-      limit = std::numeric_limits<idx_t>::max();
-    } else if (global.parallel_values && file_offset + cursor >= limit) {
+  if (global.parallel_values) {
+    limit = std::numeric_limits<idx_t>::max();
+  }
+  cursor++;
+  return true;
+}
+
+bool JsonScan::EndArrayAfterComma() {
+  return HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS) &&
+         EndArray();
+}
+
+bool JsonScan::AfterArrayRecord(idx_t record_size) {
+  SkipSpace();
+  if (cursor < size && data[cursor] == ',') {
+    if (global.parallel_values && file_offset + cursor >= limit) {
       done = true;
       return true;
     }
     cursor++;
+    after_comma = true;
+    return true;
+  }
+  if (EndArray()) {
     return true;
   }
   JSONParseError error;
@@ -1183,6 +1236,10 @@ bool JsonScan::NextRecords() {
     SkipSpace(count != 0);
     if (idle) {
       break;
+    }
+    if (after_comma && cursor < size && data[cursor] == ']' &&
+        EndArrayAfterComma()) {
+      continue;
     }
     if ((line_start >= limit &&
          global.format == JSONFormat::NEWLINE_DELIMITED) ||
@@ -1284,8 +1341,8 @@ void JsonScan::ParseError(idx_t record, const JSONParseError& error,
     unit, record,
     absl::StrCat("Malformed JSON in file \"", global.source->Path(),
                  "\", at byte ", error.position + 1, " in ",
-                 UnitName(global.format), " {line}: ", error.message, ". ",
-                 extra));
+                 UnitName(global.format), " {line}: ", error.message,
+                 extra.empty() ? "." : ". ", extra));
   stopped = true;
 }
 
@@ -1579,6 +1636,9 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value& value,
   if (end == JsonFieldsEnd::SYNTAX) {
     return JsonRecordResult::SYNTAX;
   }
+  if (end == JsonFieldsEnd::TWO_SPELLINGS) {
+    return JsonRecordResult::TWO_SPELLINGS;
+  }
   if (end == JsonFieldsEnd::STOPPED) {
     return DecodeStatus(decoder.Failure());
   }
@@ -1613,21 +1673,65 @@ JsonRecordResult JsonScan::DirectRecord(const char* json, idx_t len,
              ? opened
              : NonObjectRecord(json, len, readable, row, pass, vectors);
   }
-  if (global.has_properties) {
-    return CheckedFields(document, object, json, len, readable, row, pass,
-                         vectors);
+  memset(direct_found.Data(), 0, vectors.size());
+  const auto result =
+    global.has_properties
+      ? CheckedFields(document, object, json, len, readable, row, pass, vectors)
+      : DirectFields<false>(document, object, json, len, readable, row, pass,
+                            vectors);
+  if (ABSL_PREDICT_TRUE(result < JsonRecordResult::RETRY)) {
+    return result;
   }
-  const auto result = DirectFields<false>(document, object, json, len, readable,
-                                          row, pass, vectors);
-  if (result != JsonRecordResult::RETRY) {
+  return DirectRecordAgain(result, document, object, json, len, readable, row,
+                           pass, vectors);
+}
+
+JsonRecordResult JsonScan::DirectRecordAgain(
+  JsonRecordResult result, simdjson::ondemand::document& document,
+  simdjson::ondemand::object& object, const char* json, idx_t len,
+  idx_t readable, idx_t row, JsonDirectPass pass,
+  const std::vector<Vector*>& vectors) {
+  if (result == JsonRecordResult::RETRY) {
+    document.rewind();
+    if (document.get_object().get(object)) {
+      return JsonRecordResult::SYNTAX;
+    }
+    memset(direct_found.Data(), 0, vectors.size());
+    result =
+      CheckedFields(document, object, json, len, readable, row, pass, vectors);
+    if (result < JsonRecordResult::RETRY) {
+      return result;
+    }
+  }
+  document.rewind();
+  if (document.get_object().get(object) ||
+      !FindTwoSpellings(object, vectors.size())) {
     return result;
   }
   document.rewind();
   if (document.get_object().get(object)) {
     return JsonRecordResult::SYNTAX;
   }
+  NullRow(row, pass, vectors);
   return CheckedFields(document, object, json, len, readable, row, pass,
                        vectors);
+}
+
+bool JsonScan::FindTwoSpellings(simdjson::ondemand::object& object,
+                                idx_t column_count) {
+  auto found = direct_found.Data();
+  return decoder.FindTwoSpellings(
+    object, global.keys, found, column_count,
+    [&](simdjson::ondemand::field& field) {
+      simdjson::ondemand::object properties;
+      if (!global.has_properties || field.escaped_key() != "properties" ||
+          std::move(field).value().get_object().get(properties)) {
+        return false;
+      }
+      decoder.NoteSpellings(properties, global.property_keys, found,
+                            [](simdjson::ondemand::field&) { return false; });
+      return true;
+    });
 }
 
 JsonRecordResult JsonScan::ContainerValue(const char* json, idx_t len,
@@ -1685,7 +1789,6 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
   const idx_t column_count = vectors.size();
   const uint8_t* skips = global.PassSkips(pass);
   auto found = direct_found.Data();
-  memset(found, 0, column_count);
   const bool unknown_error =
     pass != JsonDirectPass::OTHERS && direct_unknown_error;
   const bool duplicate_error =
@@ -1768,6 +1871,8 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
       return JsonRecordResult::SYNTAX;
     case JsonFieldsEnd::RETRY:
       return JsonRecordResult::RETRY;
+    case JsonFieldsEnd::TWO_SPELLINGS:
+      return JsonRecordResult::TWO_SPELLINGS;
     default:
       break;
   }
@@ -2059,8 +2164,18 @@ void JsonScan::PrepareDirect(idx_t rows) {
       Allocator::DefaultAllocator().Allocate(span + JSON_PADDING);
   }
   auto clean = char_ptr_cast(clean_bytes->owned.get());
-  if (!CopyWithoutJSONTrailingCommas(data + span_begin, span, clean,
-                                     direct_commas)) {
+  bool found = false;
+  const idx_t step = options.ignore_errors ? 1 : rows;
+  for (idx_t first = 0; first < rows; first += step) {
+    const idx_t following = first + step;
+    const idx_t begin = starts[first];
+    const idx_t end = starts[following - 1] + lengths[following - 1];
+    found |= CopyWithoutJSONTrailingCommas(
+      data + begin, end - begin, clean + begin - span_begin, direct_commas);
+    memcpy(clean + end - span_begin, data + end,
+           following < rows ? starts[following] - end : 0);
+  }
+  if (!found) {
     return;
   }
   memset(clean + span, 0, JSON_PADDING);

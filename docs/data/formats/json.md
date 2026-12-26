@@ -205,7 +205,7 @@ A single value larger than 16 MiB can fail the query with an error that suggests
 
 <SqlLogicTest id="data/formats/json/ignore_errors" />
 
-In the other layouts, a parse error fails the query even with `ignore_errors`. SereneDB finds the layout from the first line, so when that line is broken, name the layout with `format = 'newline_delimited'`.
+In the other layouts, a parse error fails the query even with `ignore_errors`. SereneDB finds the layout from the first two lines, so when both are broken, name the layout with `format = 'newline_delimited'`.
 
 ## Filters while reading
 

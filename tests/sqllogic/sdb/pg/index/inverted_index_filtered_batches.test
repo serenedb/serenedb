@@ -1,0 +1,239 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY batches_words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE batches_rows AS
+SELECT i::INTEGER AS id,
+       concat_ws(' ', repeat('base ', 1 + i % 17),
+                 CASE WHEN i % 41 = 0 THEN 'some' END,
+                 CASE WHEN i % 307 = 0 THEN 'rare' END,
+                 CASE WHEN i % 3 = 0 THEN 'often' END,
+                 CASE WHEN CASE WHEN i // 2048 % 3 = 2 THEN i % 2 ELSE i % 307 END = 0 THEN 'mixed' END) AS words,
+       CASE WHEN i % 97 <> 0 THEN i % 10 END::INTEGER AS kind,
+       CASE WHEN i % 7 <> 3 THEN 'the note of row number ' || i END AS note,
+       CASE WHEN i % 11 <> 5 THEN range(i % 4) END::INTEGER[] AS tags,
+       CASE WHEN i % 13 <> 1 THEN {'a': (i % 9)::INTEGER, 'b': 'the text of row number ' || i} END AS info
+FROM range(60000) t(i);
+
+
+statement ok
+CREATE TABLE batches (id INTEGER PRIMARY KEY, words VARCHAR, kind INTEGER, note VARCHAR, tags INTEGER[], info STRUCT(a INTEGER, b VARCHAR))
+  WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+statement ok
+CREATE INDEX batches_idx ON batches USING inverted (id, words batches_words);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO batches SELECT * FROM batches_rows WHERE id < 50000 ORDER BY id;
+
+
+statement ok
+INSERT INTO batches SELECT * FROM batches_rows WHERE id >= 50000 ORDER BY id;
+
+
+# Every window of 2,048 rows is searched in one call, with a filter and without.
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM batches WHERE words @@ 'some';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=12000, rows=1464, time=0.000000s) Table: batches; Projections: id
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+        Term {Field: words(string); Value: some; Posting Lists: 2; Estimated Matches: 1,464; Postings: 1,464; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 1,464
+        docs::Posting {Plans: 2; Calls: 30; Plan: 0µs; Time: 0µs; Rows: 1,464}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM batches WHERE words @@ 'some' AND kind >= 4;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=2400, rows=866, time=0.000000s) Table: batches; Projections: id
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+        Term {Field: words(string); Value: some; Posting Lists: 2; Estimated Matches: 1,464; Postings: 1,464; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 1,464
+        docs::Posting {Plans: 2; Calls: 30; Plan: 0µs; Time: 0µs; Rows: 1,464}
+      Column Filter:
+        Column {Field: kind; Check: kind >= 4}
+
+
+# A filtered search returns the rows a scan of the same table returns.
+
+foreach source batches batches_idx
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+foreach columns id,kind,note,tags,info id,note
+
+foreach term some rare often mixed
+
+foreach condition kind>=4 kind>=0 (note)NOTNULL (note)ISNULL note>='the' len(tags)>=2 (info).a>3 (kind>=4)AND(note>='the')AND(len(tags)>=2)
+
+query
+WITH found AS (SELECT ${columns} FROM ${source} WHERE words @@ '${term}' AND ${condition}),
+     kept AS (SELECT ${columns} FROM batches_rows WHERE words LIKE '%${term}%' AND ${condition})
+SELECT (SELECT count(*) > 0 FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+t	0	0
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+
+# So does one that also filters by score, alone and with a limit.
+
+statement ok
+CREATE TEMP TABLE batches_scores AS
+SELECT id, BM25(batches.tableoid) AS score FROM batches WHERE words @@ 'mixed';
+
+
+query
+SELECT count(*) AS hits, count(DISTINCT score) > 1 AS differ FROM batches_scores;
+----
+hits	differ
+9651	t
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+foreach condition true kind>=4 (kind>=4)AND(len(tags)>=2)
+
+foreach bound 0.6 0.8 1.1
+
+query
+WITH found AS (SELECT id, note, BM25(batches.tableoid) AS score FROM batches
+               WHERE words @@ 'mixed' AND BM25(batches.tableoid) > ${bound} AND ${condition}),
+     kept AS (SELECT id, note, score FROM batches_rows JOIN batches_scores USING (id) WHERE score > ${bound} AND ${condition})
+SELECT (SELECT count(*) > 0 FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+t	0	0
+
+endloop
+
+foreach k 1 10 100 1000 5000
+
+query
+WITH found AS (SELECT id, note FROM batches WHERE words @@ 'mixed' AND ${condition} AND note LIKE '%7%'
+               ORDER BY BM25(batches.tableoid) DESC, id LIMIT ${k}),
+     kept AS (SELECT id, note FROM batches_rows JOIN batches_scores USING (id) WHERE ${condition} AND note LIKE '%7%'
+              ORDER BY score DESC, id LIMIT ${k})
+SELECT (SELECT count(*) > 0 FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+t	0	0
+
+endloop
+
+endloop
+
+foreach k 1 10 500
+
+query
+SELECT count(*) = ${k} AS full_limit, count(DISTINCT id) = ${k} AS different, bool_and(kind >= 4) AS kept
+FROM (SELECT id, kind FROM batches WHERE words @@ 'some' AND kind >= 4 LIMIT ${k}) t;
+----
+full_limit	different	kept
+t	t	t
+
+endloop
+
+endloop
+
+
+# Deleted rows and a column that older segments lack.
+
+statement ok
+DELETE FROM batches WHERE id % 1000 < 5 OR id BETWEEN 9000 AND 11000;
+
+
+statement ok
+DELETE FROM batches_rows WHERE id % 1000 < 5 OR id BETWEEN 9000 AND 11000;
+
+
+statement ok
+ALTER TABLE batches ADD COLUMN later VARCHAR;
+
+
+statement ok
+ALTER TABLE batches_rows ADD COLUMN later VARCHAR;
+
+
+statement ok
+INSERT INTO batches_rows
+SELECT id + 60000, words, kind, note, tags, info, 'added with row number ' || id FROM batches_rows WHERE id < 20000;
+
+
+statement ok
+INSERT INTO batches SELECT * FROM batches_rows WHERE id >= 60000 ORDER BY id;
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+foreach term some rare often mixed
+
+foreach condition kind>=4 (later)ISNULL later>='added' (kind>=4)AND(note>='the')AND(len(tags)>=2)
+
+query
+WITH found AS (SELECT id, kind, note, tags, info, later FROM batches WHERE words @@ '${term}' AND ${condition}),
+     kept AS (SELECT id, kind, note, tags, info, later FROM batches_rows WHERE words LIKE '%${term}%' AND ${condition})
+SELECT (SELECT count(*) > 0 FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+t	0	0
+
+endloop
+
+endloop
+
+endloop

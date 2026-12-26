@@ -444,6 +444,11 @@ std::string ParseNullValue(std::string_view name, const EsFieldMapping& field,
     }
     return absl::StrCat(whole);
   }
+  if (const auto single = static_cast<float>(number);
+      field.type == "float" && !std::isfinite(single)) {
+    RefuseEsMapping(absl::StrCat("[float] supports only finite values, but ",
+                                 "got [", EsDoubleText(single), "]"));
+  }
   std::array<char, 32> shortest;
   const auto end =
     field.type == "float"

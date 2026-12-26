@@ -29,10 +29,19 @@ SET NAMES 'LATIN1';
 db error: ERROR: parameter "client_encoding" cannot be changed from "UTF8" to "LATIN1"
 
 
+onlyif postgres
 statement error
 SET names = 'x';
 ----
 db error: ERROR: unrecognized configuration parameter "names"
+
+
+skipif postgres
+statement error
+SET names = 'x';
+----
+db error: ERROR: unrecognized configuration parameter "names"
+Did you mean: <slt:ignore>
 
 
 statement error

@@ -54,6 +54,7 @@ This section describes functions and operators for examining and manipulating [`
 | [`ilike_escape(string, like_specifier, escape_character)`](#ilike_escapestring-like_specifier-escape_character)         | Returns `true` if the `string` matches the `like_specifier` (see [Pattern Matching](./pattern-matching.md)) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.                                                                                                                                  |
 | [`initcap(string)`](#initcapstring)                                                                                     | Converts the first letter of each word in `string` to upper case and the other letters to lower case.                                                                                                                                                                                                                                                                               |
 | [`instr(string, search_string)`](#instrstring-search_string)                                                            | Returns location of first occurrence of `search_string` in `string`, counting from 1. Returns 0 if no match found.                                                                                                                                                                                                                                                                  |
+| [`is_normalized(string[, form])`](#is_normalizedstring-form)                                                            | Returns `true` if `string` is in the Unicode normalization form `form`, which is `NFC` when it is not given.                                                                                                                                                                                                                                                                        |
 | [`lcase(string)`](#lowerstring)                                                                                         | Alias for `lower`.                                                                                                                                                                                                                                                                                                                                                                  |
 | [`least(arg1, ...)`](#leastarg1-)                                                                                       | Returns the smallest value in lexicographical order, or in the order of a [collation](../expressions/collations.md) if one is set. Without a collation, uppercase characters are considered smaller than lowercase characters.                                                                                                                                         |
 | [`left(string, count)`](#leftstring-count)                                                                              | Extracts the left-most count characters.                                                                                                                                                                                                                                                                                                                                            |
@@ -70,6 +71,7 @@ This section describes functions and operators for examining and manipulating [`
 | [`md5_number_lower(string)`](#md5_number_lowerstring)                                                                   | Returns the lower 64-bit segment of the MD5 hash of the `string` as a `UBIGINT`.                                                                                                                                                                                                                                                                                                    |
 | [`md5_number_upper(string)`](#md5_number_upperstring)                                                                   | Returns the upper 64-bit segment of the MD5 hash of the `string` as a `UBIGINT`.                                                                                                                                                                                                                                                                                                    |
 | [`nfc_normalize(string)`](#nfc_normalizestring)                                                                         | Converts `string` to Unicode NFC normalized string. Useful for comparisons and ordering if text data is mixed between NFC normalized and not.                                                                                                                                                                                                                                       |
+| [`normalize(string[, form])`](#normalizestring-form)                                                                    | Converts `string` to the Unicode normalization form `form`: `NFC` (the default), `NFD`, `NFKC` or `NFKD`.                                                                                                                                                                                                                                                                           |
 | [`not_ilike_escape(string, like_specifier, escape_character)`](#not_ilike_escapestring-like_specifier-escape_character) | Returns `false` if the `string` matches the `like_specifier` (see [Pattern Matching](./pattern-matching.md)) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.                                                                                                                                 |
 | [`not_like_escape(string, like_specifier, escape_character)`](#not_like_escapestring-like_specifier-escape_character)   | Returns `false` if the `string` matches the `like_specifier` (see [Pattern Matching](./pattern-matching.md)) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.                                                                                                                                   |
 | [`octet_length(string)`](#octet_lengthstring)                                                                           | Number of bytes in `string`.                                                                                                                                                                                                                                                                                                                                                        |
@@ -286,13 +288,19 @@ Returns `true` if the `string` matches the `like_specifier` (see [Pattern Matchi
 
 #### `initcap(string)`
 
-Converts the first letter of each word in `string` to upper case and the other letters to lower case: `initcap('hello WORLD')` is `Hello World`.
+Converts the first letter of each word in `string` to upper case and the other letters to lower case: `initcap('hello WORLD')` is `Hello World`. A word is a run of letters and digits, so `initcap('4th of july')` is `4th Of July`.
 
 #### `instr(string, search_string)`
 
 Returns location of first occurrence of `search_string` in `string`, counting from 1. Returns 0 if no match found. Aliases: `position`, `strpos`.
 
 <SqlLogicTest id="reference/sql/functions/text/instr" />
+
+#### `is_normalized(string[, form])`
+
+Returns `true` if `string` is in the Unicode normalization form `form`, which is `NFC` when it is not given. The form is a string, as in [`normalize`](#normalizestring-form): `is_normalized('ﬁ', 'NFKC')` is `false`.
+
+<SqlLogicTest id="reference/sql/functions/text/is_normalized" />
 
 #### `least(arg1, ...)`
 
@@ -377,6 +385,12 @@ Returns the upper 64-bit segment of the MD5 hash of the `string` as a `UBIGINT`.
 Converts `string` to Unicode NFC normalized string. Useful for comparisons and ordering if text data is mixed between NFC normalized and not.
 
 <SqlLogicTest id="reference/sql/functions/text/nfc_normalize" />
+
+#### `normalize(string[, form])`
+
+Converts `string` to the Unicode normalization form `form`: `NFC` (the default), `NFD`, `NFKC` or `NFKD`. The form is a name or a string, in upper or lower case, and any other form is an error. The same visible text can be stored as different characters, such as `é` as one character or as an `e` with a combining accent; such texts are equal once they are in the same form. `NFKC` and `NFKD` also replace characters that stand for others, such as the ligature `ﬁ` for `fi`.
+
+<SqlLogicTest id="reference/sql/functions/text/normalize" />
 
 #### `not_ilike_escape(string, like_specifier, escape_character)`
 
@@ -604,7 +618,7 @@ Splits the `string` along the `regex`. A set of optional [regex `options`](./pat
 
 #### `string_to_array(string, separator, null_string)`
 
-Splits the `string` along the `separator` and returns `NULL` for each part that equals `null_string`: `string_to_array('a,,c', ',', '')` is `{a,NULL,c}`.
+Splits the `string` along the `separator` and returns `NULL` for each part that equals `null_string`: `string_to_array('a,,c', ',', '')` is `{a,NULL,c}`. As without `null_string`, a `NULL` separator splits the `string` into its characters, and an empty `string` gives an empty array.
 
 #### `strip_accents(string)`
 

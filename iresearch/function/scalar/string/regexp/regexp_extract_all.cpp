@@ -13,10 +13,10 @@
 namespace duckdb {
 
 using regexp_util::CreateStringPiece;
+using regexp_util::MATCHES_PER_INTERRUPT_CHECK;
+using regexp_util::NextMatch;
 using regexp_util::ParseRegexOptions;
 using regexp_util::TryParseConstantPattern;
-
-static constexpr idx_t REGEXP_EXTRACT_CHECK_MATCHES = 1 << 10;
 
 std::unique_ptr<FunctionLocalState>
 RegexpExtractAll::InitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
@@ -37,23 +37,6 @@ std::unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(Expre
 	return nullptr;
 }
 
-// Forwards startpos automatically
-bool ExtractAll(duckdb_re2::StringPiece &input, duckdb_re2::RE2 &pattern, idx_t *startpos,
-                duckdb_re2::StringPiece *groups, int ngroups) {
-	D_ASSERT(pattern.ok());
-	D_ASSERT(pattern.NumberOfCapturingGroups() == ngroups);
-
-	if (!pattern.Match(input, *startpos, input.size(), pattern.UNANCHORED, groups, ngroups + 1)) {
-		return false;
-	}
-	*startpos = static_cast<idx_t>((groups[0].data() + groups[0].size()) - input.data());
-	if (groups[0].empty()) {
-		// Empty match: advance exactly one UTF-8 codepoint past it
-		*startpos += regexp_util::AdvanceOneUTF8Basic(input, *startpos);
-	}
-	return true;
-}
-
 template <class CB>
 idx_t ExtractAllMatches(ExpressionState &state, const string_t &string, duckdb_re2::RE2 &pattern, int32_t group,
                         RegexStringPieceArgs &args, CB &&emit) {
@@ -68,12 +51,12 @@ idx_t ExtractAllMatches(ExpressionState &state, const string_t &string, duckdb_r
 	idx_t startpos = 0;
 	idx_t count = 0;
 	for (idx_t iteration = 0;
-	     ExtractAll(input, pattern, &startpos, args.group_buffer, UnsafeNumericCast<int>(args.size)); iteration++) {
+	     NextMatch(pattern, input, startpos, args.group_buffer, UnsafeNumericCast<int>(args.size + 1)); iteration++) {
 		if (!iteration && throw_on_group_found) {
 			throw InvalidInputException("Pattern has %d groups. Cannot access group %d", args.size, group);
 		}
 		emit(args.group_buffer[group]);
-		if (++count % REGEXP_EXTRACT_CHECK_MATCHES == 0) {
+		if (++count % MATCHES_PER_INTERRUPT_CHECK == 0) {
 			state.InterruptCheck();
 		}
 		if (startpos > input.size()) {
@@ -175,19 +158,6 @@ void RegexpExtractAll::Execute(DataChunk &args, ExpressionState &state, Vector &
 	}
 }
 
-static inline bool ExtractAllStruct(duckdb_re2::StringPiece &input, duckdb_re2::RE2 &re, idx_t &startpos,
-                                    duckdb_re2::StringPiece *groups, int provided_groups) {
-	D_ASSERT(re.ok());
-	if (!re.Match(input, startpos, input.size(), re.UNANCHORED, groups, provided_groups + 1)) {
-		return false;
-	}
-	startpos = static_cast<idx_t>((groups[0].data() + groups[0].size()) - input.data());
-	if (groups[0].empty()) {
-		startpos += regexp_util::AdvanceOneUTF8Basic(input, startpos);
-	}
-	return true;
-}
-
 static list_entry_t ExtractStructAllSingleTuple(ExpressionState &state, const string_t &string_val, duckdb_re2::RE2 &re,
                                                 std::vector<duckdb_re2::StringPiece> &group_spans,
                                                 std::vector<Vector> &child_entries, Vector &result) {
@@ -198,7 +168,7 @@ static list_entry_t ExtractStructAllSingleTuple(ExpressionState &state, const st
 
 	auto input_piece = CreateStringPiece(string_val);
 	idx_t startpos = 0;
-	for (; ExtractAllStruct(input_piece, re, startpos, group_spans.data(), UnsafeNumericCast<int>(group_count));) {
+	while (NextMatch(re, input_piece, startpos, group_spans.data(), UnsafeNumericCast<int>(group_count + 1))) {
 		// Ensure capacity
 		if (current_list_size + 1 >= ListVector::GetListCapacity(result)) {
 			ListVector::Reserve(result, ListVector::GetListCapacity(result) * 2);
@@ -223,7 +193,7 @@ static list_entry_t ExtractStructAllSingleTuple(ExpressionState &state, const st
 			}
 		}
 		current_list_size++;
-		if ((current_list_size - result_entry.offset) % REGEXP_EXTRACT_CHECK_MATCHES == 0) {
+		if ((current_list_size - result_entry.offset) % MATCHES_PER_INTERRUPT_CHECK == 0) {
 			state.InterruptCheck();
 		}
 		if (startpos > input_piece.size()) {

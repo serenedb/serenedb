@@ -606,7 +606,7 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count, WindowI
 	auto valid_end_data = FlatVector::GetData<const idx_t>(bounds.data[VALID_END]);
 	auto frame_begin_data = FlatVector::GetDataMutable<idx_t>(bounds.data[FRAME_BEGIN]);
 
-	idx_t window_start = NumericLimits<idx_t>::Maximum();
+	idx_t window_start = std::numeric_limits<idx_t>::max();
 
 	//	Reset previous range hints
 	idx_t prev_partition = partition_begin_data[0];
@@ -742,7 +742,7 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count, WindowInp
 	auto valid_end_data = FlatVector::GetData<const idx_t>(bounds.data[VALID_END]);
 	auto frame_end_data = FlatVector::GetDataMutable<idx_t>(bounds.data[FRAME_END]);
 
-	idx_t window_end = NumericLimits<idx_t>::Maximum();
+	idx_t window_end = std::numeric_limits<idx_t>::max();
 
 	//	Reset previous range hints
 	idx_t prev_partition = partition_begin_data[0];

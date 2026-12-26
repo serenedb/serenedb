@@ -9,10 +9,10 @@ control substitution on
 # description: Test optimizer profiling settings using tracked_metrics.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['optimizer.total_time'];
@@ -42,10 +42,10 @@ SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
 ----
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['optimizer.join_order'];
@@ -73,10 +73,10 @@ FROM metrics_output;
 true
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['optimizer.total_time'];
@@ -104,10 +104,10 @@ statement ok
 RESET tracked_metrics;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SELECT unnest(['Maia', 'Thijs', 'Mark', 'Hannes', 'Tom', 'Max', 'Carlo', 'Sam', 'Tania']) AS names ORDER BY random();
@@ -124,10 +124,10 @@ statement ok
 RESET tracked_metrics;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SELECT unnest(['Maia', 'Thijs', 'Mark', 'Hannes', 'Tom', 'Max', 'Carlo', 'Sam', 'Tania']) AS names ORDER BY random();

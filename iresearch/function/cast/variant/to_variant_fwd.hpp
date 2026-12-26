@@ -38,7 +38,7 @@ public:
 		if (!TryAddOperator::Operation(offset, len, offset)) {
 			throw InvalidInputException(
 			    "Cannot convert value to VARIANT: encoded row size exceeds the maximum supported %u bytes",
-			    NumericLimits<uint32_t>::Maximum());
+			    std::numeric_limits<uint32_t>::max());
 		}
 	}
 };

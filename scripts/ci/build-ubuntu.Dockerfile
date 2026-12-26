@@ -61,11 +61,12 @@ RUN \
   echo "deb http://apt.llvm.org/resolute/ llvm-toolchain-resolute-23 main" > /etc/apt/sources.list.d/llvm-23.list && \
   echo "deb https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
   echo "deb https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+  echo "deb https://apt-archive.postgresql.org/pub/repos/apt resolute-pgdg-archive main" >> /etc/apt/sources.list.d/pgdg.list && \
   apt-get update && \
   apt-get install -y --no-install-recommends \
       curl wget gnupg \
-      ninja-build cmake ccache make \
-      llvm-23 clang-23 lld-23 lldb-23 libclang-rt-23-dev zstd libcap2-bin \
+      ninja-build cmake make \
+      lldb-23 zstd libcap2-bin \
       bison flex libfl-dev \
       faketime \
       dh-make fakeroot \
@@ -96,14 +97,14 @@ RUN \
   Rscript -e 'library(RPostgres)' && \
   gem install --no-document pg && \
   setcap cap_sys_ptrace+ep /usr/lib/llvm-23/bin/lldb-server && \
-  ln -sf /usr/bin/clang-23 /usr/bin/clang && \
-  ln -sf /usr/bin/clang++-23 /usr/bin/clang++ && \
-  ln -sf /usr/bin/ccache /usr/local/bin/clang && \
-  ln -sf /usr/bin/ccache /usr/local/bin/clang++ && \
   ln -sf /usr/bin/clang++-23 /usr/local/bin/g++ && \
   echo "UTC" > /etc/timezone
 
-ENV CCACHE_DIR=/.ccache
+COPY install_llvm.sh /tmp/
+RUN /tmp/install_llvm.sh && rm /tmp/install_llvm.sh
+
+COPY install_ccache.sh /tmp/
+RUN /tmp/install_ccache.sh && rm /tmp/install_ccache.sh
 
 ENV SDB_DRIVERS_DEPS=/opt/sdb-drivers
 ENV GOMODCACHE=/opt/sdb-drivers/go/mod

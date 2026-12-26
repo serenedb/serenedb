@@ -1,0 +1,69 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS ste_${__DATABASE__} (TYPE postgres);
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x -- note');
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x; -- note');
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 -- the answer
+AS x -- note
+;');
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x; /* one; */ ; -- two;');
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x;' || chr(12288));
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x' || chr(160) || chr(10));
+----
+x
+42
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT ''a; -- b'' AS x');
+----
+x
+a; -- b
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT ''a; -- b'' AS x, $$; /* c$$ AS y; -- d');
+----
+x	y
+a; -- b	; /* c
+
+statement error cannot insert multiple commands into a prepared statement
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 1 AS x; SELECT 2 AS x; -- note');
+
+statement error unterminated /\* comment
+SELECT * FROM postgres_query('ste_${__DATABASE__}', 'SELECT 42 AS x /* one; two');
+
+query
+SELECT * FROM postgres_query('ste_${__DATABASE__}', '; -- note');
+----
+rowcount
+-1
+
+statement ok
+DETACH ste_${__DATABASE__};

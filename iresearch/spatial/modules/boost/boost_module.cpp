@@ -79,7 +79,7 @@ std::unique_ptr<FunctionData> BindPredicate(BindScalarFunctionInput &input) {
 	return BindGeometryPredicateOperands<IsSymmetricPredicate<PRED>()>(input);
 }
 
-template <BoostPredicate PRED, GeometryPredicateBBox PRUNE>
+template <BoostPredicate PRED, GeometryPredicateBBox... PRUNE>
 void RegisterPredicate(BuiltinFunctions &loader, const char *name, const char *description) {
 	FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
 		func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
@@ -89,13 +89,12 @@ void RegisterPredicate(BuiltinFunctions &loader, const char *name, const char *d
 
 			variant.SetBind(BindPredicate<PRED>);
 			variant.SetFunction(ExecutePredicate<PRED>);
-			variant.SetFilterPrune(GeometryPredicatePruneCallback<PRUNE>);
+			(variant.SetFilterPrune(GeometryPredicatePruneCallback<PRUNE>), ...);
 			variant.CanThrowErrors();
 		});
 
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "relation");
+		func.SetCategory("relation");
 	});
 }
 
@@ -235,8 +234,7 @@ void RegisterBinaryGeometry(BuiltinFunctions &loader, const char *name, const sc
 			variant.CanThrowErrors();
 		});
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 
@@ -251,8 +249,7 @@ void RegisterUnaryGeometry(BuiltinFunctions &loader, const char *name, const sca
 			variant.CanThrowErrors();
 		});
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 
@@ -337,8 +334,7 @@ void RegisterGeometryAggregate(BuiltinFunctions &loader, const char *name, const
 		func.SetFunction(agg);
 		func.CanThrowErrors();
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 
@@ -351,8 +347,7 @@ void RegisterUnaryBool(BuiltinFunctions &loader, const char *name, const scalar_
 			variant.CanThrowErrors();
 		});
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "property");
+		func.SetCategory("property");
 	});
 }
 
@@ -364,8 +359,8 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 
 	RegisterPredicate<PR::INTERSECTS, BB::INTERSECTS>(loader, "ST_Intersects",
 	                                                  "Returns true if the geometries share any portion of space");
-	RegisterPredicate<PR::DISJOINT, BB::INTERSECTS>(loader, "ST_Disjoint",
-	                                                "Returns true if the geometries share no portion of space");
+	RegisterPredicate<PR::DISJOINT>(loader, "ST_Disjoint",
+	                                "Returns true if the geometries share no portion of space");
 	RegisterPredicate<PR::CONTAINS, BB::ARG0_COVERS_ARG1>(
 	    loader, "ST_Contains", "Returns true if the first geometry contains the second geometry");
 	RegisterPredicate<PR::WITHIN, BB::ARG1_COVERS_ARG0>(
@@ -444,8 +439,7 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 			variant.CanThrowErrors();
 		});
 		func.SetDescription("Returns a geometry covering everything within the given distance of the input");
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 
 	FunctionBuilder::RegisterScalar(loader, "ST_Simplify", [&](ScalarFunctionBuilder &func) {
@@ -458,8 +452,7 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 			variant.CanThrowErrors();
 		});
 		func.SetDescription("Returns a simplified version of the geometry, keeping vertices beyond the tolerance");
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 
 	RegisterGeometryAggregate<ST_Union_Agg_Impl>(loader, "ST_Union_Agg",

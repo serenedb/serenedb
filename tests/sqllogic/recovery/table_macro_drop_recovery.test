@@ -39,5 +39,5 @@ a
 
 # The renamed-away name stayed gone across the restart.
 connection after_crash
-statement error (?i)with name tmd_g does not exist
+statement error function "tmd_g" does not exist
 SELECT * FROM tmd_g();

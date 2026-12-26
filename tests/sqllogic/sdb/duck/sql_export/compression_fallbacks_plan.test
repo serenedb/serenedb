@@ -51,7 +51,7 @@ sql	<!REGEX>:.*__internal_(compress|decompress)_.*
 query
 EXPLAIN (SQL) SELECT id FROM cast_source ORDER BY id;
 ----
-sql	<!REGEX>:.*TINYINT.*
+sql	<!REGEX>:.*tinyint.*
 
 query
 EXPLAIN SELECT id FROM cast_source ORDER BY id;
@@ -70,14 +70,14 @@ INSERT INTO computed_groups VALUES (3),(4),(4),(NULL);
 query
 EXPLAIN (SQL) SELECT i*2 FROM computed_groups GROUP BY i*2 ORDER BY 1;
 ----
-sql	<!REGEX>:.*TINYINT.*
+sql	<!REGEX>:.*tinyint.*
 
 query
 EXPLAIN (SQL) SELECT CAST(i AS SMALLINT),count(*) FROM computed_groups GROUP BY CAST(i AS SMALLINT) ORDER BY 1;
 ----
-sql	<!REGEX>:.*TINYINT.*
+sql	<!REGEX>:.*tinyint.*
 
 query
 EXPLAIN (SQL) SELECT CAST(i AS SMALLINT),count(*) FROM computed_groups GROUP BY CAST(i AS SMALLINT) ORDER BY 1;
 ----
-sql	<REGEX>:.*CAST[(].* AS SMALLINT[)].*
+sql	<REGEX>:.*CAST[(].* AS smallint[)].*

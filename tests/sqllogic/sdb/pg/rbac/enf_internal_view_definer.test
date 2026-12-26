@@ -94,7 +94,7 @@ connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
 statement error
 SELECT count(*) FROM zebrafin_vault;
 ----
-db error: ERROR: Table with name zebrafin_vault does not exist!<slt:ignore>
+db error: ERROR: relation "zebrafin_vault" does not exist<slt:ignore>
 
 
 # ---- definer rights on ordinary user views are unchanged ----
@@ -156,7 +156,7 @@ connection c_clerk user=zebrafin_clerk password=zebrafin_clerk_pw
 statement error
 CREATE VIEW zebrafin_pub.w_escalate AS SELECT id, secret FROM zebrafin_vault
 ----
-db error: ERROR: Table with name zebrafin_vault does not exist!<slt:ignore>
+db error: ERROR: relation "zebrafin_vault" does not exist<slt:ignore>
 
 
 statement ok

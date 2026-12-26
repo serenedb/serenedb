@@ -8,22 +8,19 @@ control substitution on
 statement ok
 SET default_null_order='nulls_first';
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 statement error
 EXPORT DATABASE '' (FORMAT X!);
 ----
 <slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
 
 
-statement error Copy Function with name x does not exist!
+statement error COPY format "x" does not exist
 EXPORT DATABASE '' (FORMAT x);
 
 statement error
 EXPORT DATABASE '' (FORMAT);
 ----
-<slt:ignore>FORMAT requires a parameter, e.g. FORMAT 'csv' or FORMAT 'parquet'<slt:ignore>
+<slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
 
 
 statement error

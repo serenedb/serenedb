@@ -17,7 +17,7 @@ BEGIN TRANSACTION;
 statement error
 ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT non_existent_function();
 ----
-db error: ERROR: Scalar Function with name non_existent_function does not exist!<slt:ignore>
+db error: ERROR: function "non_existent_function" does not exist<slt:ignore>
 
 
 # the failed transaction ends with a rollback, as in PostgreSQL

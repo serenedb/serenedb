@@ -37,7 +37,7 @@
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
-#include "iresearch/index/merge/merged_terms.tpp"
+#include "iresearch/index/merge/merged_terms_impl.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"

@@ -61,7 +61,7 @@ ALTER FUNCTION s1.f SET SCHEMA s2
 statement error
 ALTER PROCEDURE s1.p SET SCHEMA s2
 ----
-db error: ERROR: p(UNKNOWN) is not a procedure
+db error: ERROR: could not find a procedure named "s1.p"
 
 
 # p stays in s1, since serened's PROCEDURE form refuses the macro

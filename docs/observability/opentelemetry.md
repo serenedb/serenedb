@@ -130,7 +130,7 @@ Each table must keep every shipped column in its shipped type, in any order; col
 Until the tables an export writes to exist and match, the export answers `503`, which OTLP clients retry with backoff: what they send while you set the tables up arrives once the tables are in place, as long as the client is still retrying. A JSON export to a missing table gets:
 
 ```json
-{"code":14,"message":"the OpenTelemetry schema is missing: Table with name otel_logs does not exist! …","details":[]}
+{"code":14,"message":"the OpenTelemetry schema is missing: relation \"otel_logs\" does not exist","details":[]}
 ```
 
 For example, this `otel_logs` stores `body` compressed with zstd and indexes it with `otel_words`, which splits identifiers such as `downstream_remote_disconnect` into their parts, and its index adds the `error.type` log attribute, kept whole by `otel_keyword`, a `keyword` dictionary; the other six tables are as shipped:

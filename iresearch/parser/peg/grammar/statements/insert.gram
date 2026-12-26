@@ -27,7 +27,7 @@ DefaultValues <- 'DEFAULT' 'VALUES'
 OnConflictClause <- 'ON' 'CONFLICT' OnConflictTarget? OnConflictAction
 
 OnConflictTarget <- OnConflictExpressionTarget / OnConflictIndexTarget
-OnConflictExpressionTarget <- ColumnIdList WhereClause?
+OnConflictExpressionTarget <- Parens(List(Expression)) WhereClause?
 OnConflictIndexTarget <- 'ON' 'CONSTRAINT' ConstraintName
 
 

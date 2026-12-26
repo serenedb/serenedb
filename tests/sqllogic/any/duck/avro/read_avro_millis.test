@@ -43,7 +43,7 @@ NULL
 
 # read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
 query
-select ts::VARCHAR from read_avro('${TEST_RESOURCES}/duckdb/data/avro/localtimestamp-millis.avro') order by ts NULLS FIRST;
+select t.ts::VARCHAR from read_avro('${TEST_RESOURCES}/duckdb/data/avro/localtimestamp-millis.avro') t order by t.ts NULLS FIRST;
 ----
 NULL
 0001-12-31 (BC) 22:00:00

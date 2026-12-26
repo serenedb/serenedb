@@ -1,0 +1,164 @@
+# edit_distance and edit_similarity: every edit has a cost, NULL forbids an edit and leaves out a limit
+
+query
+SELECT edit_distance('kitten', 'sitting') AS plain, edit_distance('kitten', 'sitting', sub_cost := NULL) AS never_replaced, edit_distance('ab', 'ba') AS no_swaps, edit_distance('ab', 'ba', swap_cost := 1) AS swapped, edit_distance('ca', 'abc', swap_cost := 1) AS added_between, edit_distance('', '') AS empty, edit_distance('дом', 'дым') AS characters, edit_distance(encode('é'), encode('e')) AS bytes
+----
+plain	never_replaced	no_swaps	swapped	added_between	empty	characters	bytes
+3	5	2	1	2	0	1	2
+
+query
+SELECT edit_distance('', 'abc', NULL, 2, 3, 4) AS inserted, edit_distance('abc', '', NULL, 2, 3, 4) AS deleted, edit_distance('abc', 'xbz', NULL, 2, 3, 4) AS replaced, edit_distance('abc', 'xbz', NULL, 2, 3, 100) AS too_dear_to_replace, edit_distance('abc', 'xyz', NULL, 0, 0, 1) AS free, edit_distance('abcd', 'badc', NULL, 2, 2, 3, 2) AS swapped, edit_distance('abcd', 'badc', NULL, 2, 2, 1, 2) AS too_dear_to_swap, edit_distance('abc', 'abxc', del_cost := NULL) AS only_inserted, edit_distance('abc', 'abd', ins_cost := NULL, del_cost := NULL) AS only_replaced
+----
+inserted	deleted	replaced	too_dear_to_replace	free	swapped	too_dear_to_swap	only_inserted	only_replaced
+6	9	8	10	0	4	4	1	1
+
+query
+SELECT edit_distance('ab', 'cba', NULL, 1, 2, 3, 2) AS a, edit_distance('xaby', 'ybax', NULL, 1, 1, 5, 1) AS b, edit_distance('abcdef', 'badcfe', NULL, 3, 1, 2147483647, 2) AS c, edit_distance('ab', 'bxyzwa', NULL, 1, 1, 9, 1) AS d, edit_distance('axyzwb', 'ba', NULL, 1, 1, 9, 1) AS e, edit_distance('acb', 'bca', NULL, 4, 4, 3, 4) AS edits_on_both_sides
+----
+a	b	c	d	e	edits_on_both_sides
+3	5	6	5	5	6
+
+query
+SELECT edit_distance('kitten', 'sitting', 3) AS reached, edit_distance('kitten', 'sitting', 2) AS above, edit_distance('kitten', 'sitting', max := 0) AS not_equal, edit_distance('kitten', 'kitten', 0) AS equal, edit_distance('kitten', 'sitting', NULL) AS no_limit, edit_distance('kitten', 'sitting', 6, 2, 2, 2) AS costs_reached, edit_distance('kitten', 'sitting', 5, 2, 2, 2) AS costs_above, edit_distance('kitten', 'sitting', 4, 2, 2, 3, 2) AS swaps_above
+----
+reached	above	not_equal	equal	no_limit	costs_reached	costs_above	swaps_above
+3	3	1	0	3	6	6	5
+
+query
+SELECT edit_similarity('kitten', 'sitting') AS plain, edit_similarity('kitten', 'sitting', sub_cost := NULL) AS never_replaced, edit_similarity('ab', 'ba', swap_cost := 1) AS swapped, edit_similarity('abc', 'xbz', NULL, 2, 3, 4) AS costs, edit_similarity('', '') AS empty, edit_similarity('', 'abc') AS one_empty, edit_similarity('abc', 'xyz') AS unrelated, edit_similarity('ab', 'ac', ins_cost := NULL, del_cost := NULL) AS only_replaced, edit_similarity('ab', 'ab', NULL, NULL, NULL, NULL) AS no_edits
+----
+plain	never_replaced	swapped	costs	empty	one_empty	unrelated	only_replaced	no_edits
+0.5714285714285714	0.6153846153846154	0.5	0.33333333333333337	1	0	0	0.5	1
+
+query
+SELECT edit_similarity('kitten', 'sitting', 0.6) AS below, edit_similarity('kitten', 'sitting', min := 0.5) AS above, edit_similarity('kitten', 'sitting', edit_similarity('kitten', 'sitting')) AS equal, edit_similarity('a', 'a', 1.5) AS unreachable, edit_similarity('a', 'ab', -1) AS negative, edit_similarity('a', 'a', 'NaN') AS not_a_number, edit_similarity('a', 'ab', NULL) AS no_limit
+----
+below	above	equal	unreachable	negative	not_a_number	no_limit
+0	0.5714285714285714	0.5714285714285714	0	0.5	0	0.5
+
+query
+SELECT i, edit_distance(s, t, most, ins, del, sub, swap) AS distance, edit_similarity(s, t, least, ins, del, sub, swap) AS similarity FROM (VALUES (1, 'abc', 'acb', 9, 0.1, 1, 1, 1, 1), (2, 'abc', 'acb', 9, 0.1, 1, 1, 1, NULL), (3, 'abc', 'acb', 9, 0.1, 1, 1, NULL, NULL), (4, 'abc', 'acb', 9, 0.1, NULL, NULL, 1, NULL), (5, 'abc', 'acb', NULL, NULL, 2, 2, 3, NULL), (6, 'abc', 'acb', 3, 0.9, 2, 2, 3, NULL), (7, NULL, 'acb', 9, 0.1, 1, 1, 1, 1), (8, 'abc', NULL, NULL, NULL, NULL, NULL, NULL, NULL), (9, 'abc', 'abc', 0, 1, NULL, NULL, NULL, NULL)) v(i, s, t, most, least, ins, del, sub, swap) ORDER BY i
+----
+i	distance	similarity
+1	1	0.6666666666666667
+2	2	0.33333333333333337
+3	2	0.6666666666666667
+4	2	0.33333333333333337
+5	4	0.5555555555555556
+6	4	0
+7	NULL	NULL
+8	NULL	NULL
+9	0	1
+
+statement ok
+PREPARE distance AS SELECT edit_distance($1, $2, $3, swap_cost := $4) AS distance, edit_similarity($1, $2, $5) AS similarity
+
+query
+EXECUTE distance('ab', 'ba', 5, 1, 0.5)
+----
+distance	similarity
+1	0
+
+query
+EXECUTE distance('ab', 'ba', NULL, NULL, NULL)
+----
+distance	similarity
+2	0
+
+statement error
+EXECUTE distance('ab', 'ba', -1, NULL, NULL)
+----
+db error: ERROR: max must not be negative
+
+
+statement error
+SELECT edit_distance('a', 'b', -1)
+----
+db error: ERROR: max must not be negative
+
+
+statement error
+SELECT edit_distance('a', 'b', most) FROM (VALUES (1), (-1)) v(most)
+----
+db error: ERROR: max must not be negative
+
+
+statement error
+SELECT edit_distance('a', 'b', del_cost := -1)
+----
+db error: ERROR: edit costs must be between 0 and 2147483647
+
+
+statement error
+SELECT edit_similarity('a', 'b', sub_cost := cost) FROM (VALUES (1), (2147483648)) v(cost)
+----
+db error: ERROR: edit costs must be between 0 and 2147483647
+
+
+statement error
+SELECT edit_distance('a', 'b', ins_cost := 9223372036854775807)
+----
+db error: ERROR: edit costs must be between 0 and 2147483647
+
+
+statement error
+SELECT edit_distance('a', 'b', NULL, 2, 3, 1, 2)
+----
+db error: ERROR: swap_cost needs ins_cost and del_cost, and must be at least half of their sum
+
+
+statement error
+SELECT edit_distance('a', 'b', ins_cost := NULL, swap_cost := 1)
+----
+db error: ERROR: swap_cost needs ins_cost and del_cost, and must be at least half of their sum
+
+
+statement error
+SELECT edit_distance('a', 'ab', ins_cost := NULL)
+----
+db error: ERROR: the allowed edits can't turn one string into the other
+
+
+statement error
+SELECT edit_distance('a', 'b', 0, NULL, NULL, NULL)
+----
+db error: ERROR: the allowed edits can't turn one string into the other
+
+
+statement error
+SELECT edit_similarity(s, 'abc', del_cost := NULL) FROM (VALUES ('ab'), ('abcd')) v(s)
+----
+db error: ERROR: the allowed edits can't turn one string into the other
+
+
+statement ok
+CREATE TABLE names AS SELECT i, s, CASE WHEN i % 5 = 0 THEN NULL WHEN i % 5 = 1 THEN s WHEN i % 5 = 2 THEN replace(s, 'a', 'ä') WHEN i % 5 = 3 THEN reverse(s) ELSE left(s, i % 40) END AS t FROM (SELECT i, CASE i % 4 WHEN 0 THEN 'Bahnhofstrasse ' || i WHEN 1 THEN repeat('Zürich ', i % 60) || i WHEN 2 THEN '' ELSE md5(i::VARCHAR) || md5((i + 1)::VARCHAR) || md5((i + 2)::VARCHAR) END AS s FROM range(3000) r(i))
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE edit_distance(s, t, i % 40, swap_cost := 1) IS DISTINCT FROM CASE WHEN t IS NOT NULL THEN least(edit_distance(s, t, swap_cost := 1), i % 40 + 1) END) AS limited, count(*) FILTER (WHERE edit_distance(s, t, i % 90, 2, 2, 3, 2) <> least(edit_distance(s, t, NULL, 2, 2, 3, 2), i % 90 + 1)) AS costs_limited, count(*) FILTER (WHERE edit_distance(s, t, NULL, 2, 5, 4, 4) <> edit_distance(t, s, NULL, 5, 2, 4, 4)) AS mirrored, count(*) FILTER (WHERE edit_distance(s, t, NULL, 2, 2, 2, 3) NOT BETWEEN 2 * edit_distance(s, t, swap_cost := 1) AND 2 * edit_distance(s, t)) AS dear_swaps, count(*) FILTER (WHERE edit_distance(s, t, NULL, 1 + i % 2, 2, 2, CASE WHEN i % 3 = 0 THEN 2 END) <> CASE WHEN i % 2 = 0 THEN CASE WHEN i % 3 = 0 THEN edit_distance(s, t, NULL, 1, 2, 2, 2) ELSE edit_distance(s, t, NULL, 1, 2, 2) END ELSE CASE WHEN i % 3 = 0 THEN edit_distance(s, t, NULL, 2, 2, 2, 2) ELSE edit_distance(s, t, NULL, 2, 2, 2) END END) AS costs_by_row, count(*) FILTER (WHERE edit_distance(s, 'Zürich 1000', NULL, 2, 1, 2, 2) <> edit_distance('Zürich 1000', s, NULL, 1, 2, 2, 2)) AS constant FROM names
+----
+rows	limited	costs_limited	mirrored	dear_swaps	costs_by_row	constant
+3000	0	0	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE edit_similarity(s, t) IS DISTINCT FROM CASE WHEN t IS NOT NULL THEN 1 - edit_distance(s, t)::DOUBLE / nullif(greatest(length(s), length(t)), 0) END AND s || t <> '') AS plain, count(*) FILTER (WHERE edit_similarity(s, t, sub_cost := NULL) IS DISTINCT FROM CASE WHEN t IS NOT NULL THEN 1 - edit_distance(s, t, sub_cost := NULL)::DOUBLE / nullif(length(s) + length(t), 0) END AND s || t <> '') AS never_replaced, count(*) FILTER (WHERE edit_similarity(s, t, least, swap_cost := 1) <> CASE WHEN edit_similarity(s, t, swap_cost := 1) >= least THEN edit_similarity(s, t, swap_cost := 1) ELSE 0 END) AS limited, count(*) FILTER (WHERE edit_similarity(s, t, edit_similarity(s, t, NULL, 3, 1, 2), 3, 1, 2) <> edit_similarity(s, t, NULL, 3, 1, 2)) AS own_similarity, count(*) FILTER (WHERE edit_similarity(s, s, NULL, i % 7, i % 5, i % 3) <> 1) AS equal FROM (SELECT *, (i % 101) / 100.0 AS least FROM names) n
+----
+rows	plain	never_replaced	limited	own_similarity	equal
+3000	0	0	0	0	0
+
+query
+SELECT count(edit_distance(l.s, r.s)) AS distance, count(edit_similarity(r.s, l.s, 0.5)) AS similarity, count(*) AS rows FROM names l LEFT JOIN names r ON l.i = r.i + 100000
+----
+distance	similarity	rows
+0	0	3000
+
+# Strings that a join takes from all over a table
+
+statement ok
+CREATE TABLE digits AS SELECT i, repeat(md5(i::VARCHAR), 4) AS s FROM range(30000) r(i)
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE edit_similarity(l.s, r.s) <> 1 - edit_distance(l.s, r.s)::DOUBLE / 128) AS different FROM digits l JOIN digits r ON r.i = (l.i * 7919) % 30000
+----
+rows	different
+30000	0

@@ -2,14 +2,8 @@ control substitution on
 
 # ----------------------------------------------------------------------
 # The catalog is transactional, and it stays transactional across a
-# restart.
-#
-# A SereneDB object is a CatalogEntry in a CatalogSet: a DDL statement
-# makes the next version of the entry, and the transaction that made it
-# is what publishes it. So every property below is CatalogSet MVCC's,
-# not something the catalog arranges for itself -- and the log is written
-# from the commit, which is why each case is asserted twice: once in
-# memory, and once against a serened that read the log back.
+# restart. Each case is asserted twice: once in memory, and once against
+# a serened that read the log back.
 #
 # What a rollback leaves behind is the interesting half. Nothing may
 # reach the log for a transaction that did not commit, so an aborted DDL
@@ -23,7 +17,7 @@ CREATE SCHEMA ctx_cascade
 
 
 # ----------------------------------------------------------------------
-# A rolled-back CREATE leaves nothing -- no entry, and no record.
+# A rolled-back CREATE leaves nothing -- no table, and no record.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -45,7 +39,7 @@ ROLLBACK
 statement error
 SELECT * FROM ctx_rolled
 ----
-db error: ERROR: Table with name ctx_rolled does not exist!<slt:ignore>
+db error: ERROR: relation "ctx_rolled" does not exist<slt:ignore>
 
 
 # ----------------------------------------------------------------------
@@ -80,8 +74,8 @@ a
 
 
 # ----------------------------------------------------------------------
-# DDL and DML in one transaction: the entry and the rows it holds are the
-# same commit, so neither can survive without the other.
+# DDL and DML in one transaction: the table and its rows are the same
+# commit, so neither can survive without the other.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -110,8 +104,7 @@ a b
 
 # ----------------------------------------------------------------------
 # The same name dropped and created again inside one transaction. What
-# commits is the last version, and the rows of the first one go with the
-# entry that held them.
+# commits is the last table, and the rows of the first one go with it.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -150,8 +143,7 @@ second
 
 
 # ----------------------------------------------------------------------
-# CASCADE removes the dependents in the same commit. Each one is its own
-# tombstone, so each writes its own record.
+# CASCADE removes the dependents in the same commit.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -232,9 +224,8 @@ v
 
 
 # ----------------------------------------------------------------------
-# ALTER SCHEMA ... RENAME TO moves the name and nothing else. The schema
-# keeps its id and its contents' sets, so its tables are still found --
-# by name, and by the oid every by-id reader resolves through.
+# ALTER SCHEMA ... RENAME TO moves the name and nothing else: its tables
+# are still found, by name and by oid.
 # ----------------------------------------------------------------------
 
 statement ok
@@ -267,7 +258,7 @@ by_oid
 t
 
 
-# A rename is a version of the entry like any other, so it rolls back.
+# A rename is a change like any other, so it rolls back.
 statement ok
 BEGIN
 
@@ -338,7 +329,7 @@ connection after_crash
 statement error
 SELECT * FROM ctx_rolled
 ----
-db error: ERROR: Table with name ctx_rolled does not exist!<slt:ignore>
+db error: ERROR: relation "ctx_rolled" does not exist<slt:ignore>
 
 
 connection after_crash

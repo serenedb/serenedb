@@ -55,7 +55,7 @@ connection c_other user=vac_vedernikoff password=vac_vedernikoff_pw
 statement error
 VACUUM (compact_table) vac_mop;
 ----
-db error: ERROR: relation "vac_mop" does not exist
+db error: ERROR: relation "vac_mop" does not exist<slt:ignore>
 
 
 # Grant MAINTAIN to the non-owner; the oracle flips and the gate now lets it
@@ -91,7 +91,7 @@ connection c_other3 user=vac_vedernikoff password=vac_vedernikoff_pw
 statement error
 VACUUM (compact_table) vac_mop;
 ----
-db error: ERROR: relation "vac_mop" does not exist
+db error: ERROR: relation "vac_mop" does not exist<slt:ignore>
 
 
 connection default

@@ -1,61 +1,47 @@
-//===----------------------------------------------------------------------===//
-//
-//                         DuckDB
-//
-// dsdgen.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-
-#include <cstdint>
+#include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 
-namespace duckdb {
-class ClientContext;
-}
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/tpch/tpc_tables.hpp"
 
 namespace tpcds {
 
-struct DSDGenWrapper {
-	//! Create the TPC-DS tables in the given schema with the given suffix; a partial generation keeps tables that exist
-	static void CreateTPCDSSchema(duckdb::ClientContext &context, const duckdb::Identifier &catalog,
-	                              const std::vector<duckdb::Identifier> &schema, std::string suffix, bool keys,
-	                              bool overwrite, bool partial);
-	//! Throws when children and step do not describe a part of the data
-	static void ValidateSteps(uint32_t children, std::optional<uint32_t> step);
+struct Benchmark {
+  static constexpr const char* kName = "tpcds";
+  static constexpr const char* kTitle = "TPC-DS";
+  static constexpr const char* kGenerator = "dsdgen";
+  static constexpr bool kHasKeys = true;
+  static constexpr int kQueries = 99;
+  static constexpr double kScales[] = {0.01, 1};
 
-	static uint32_t QueriesCount();
-	//! Gets the specified TPC-DS Query number as a string
-	static std::string GetQuery(int query);
-	//! Gets the specified TPC-DS Query number with the substitution parameters for the given scale factor
-	static std::string GetQuery(int query, double sf);
-	//! Returns the CSV answer of a TPC-DS query
-	static std::string GetAnswer(double sf, int query);
+  static std::string Query(int number, std::optional<double> sf);
+  static std::string_view Answer(int number, double sf);
+  static std::unique_ptr<duckdb::TpcGenerator> Start(
+    duckdb::ClientContext& context, const duckdb::TpcOptions& options);
 };
 
-class DSDGenGenerator {
-public:
-	virtual ~DSDGenGenerator();
-
-	//! Generate the next batch of data, returning true when generation is complete
-	virtual bool GenerateNext() = 0;
-	//! Returns the progress percentage in [0, 100]
-	virtual double Progress() const = 0;
-	//! Returns whether generation can safely be resumed by a different async task
-	virtual bool CanYield() const = 0;
-};
-
-//! Generates the data of a scale factor, or with step only the step-th of children parts of every table
-std::unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(duckdb::ClientContext &context, double sf,
-                                                       const duckdb::Identifier &catalog,
-                                                       const std::vector<duckdb::Identifier> &schema,
-                                                       std::string suffix,
-                                                       uint32_t children, std::optional<uint32_t> step);
-
-} // namespace tpcds
+}  // namespace tpcds

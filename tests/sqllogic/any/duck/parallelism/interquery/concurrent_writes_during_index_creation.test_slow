@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2208
-
 # description: Test concurrent writes during index creation
 
 statement ok

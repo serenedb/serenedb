@@ -772,6 +772,8 @@ When a name inside a lambda could mean more than one thing, it is looked up in t
 - column names
 - macro parameters
 
+A name with a dot follows the same order: `x.a` is the field `a` of a parameter `x` that has one, and otherwise the column `a` of a table `x`.
+
 In the query below, `x` in the inner lambda is the inner parameter, and the table column is reached through its table name:
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/lambda_003" />

@@ -12,15 +12,14 @@ SET threads = 1;
 statement error
 PRAGMA disable_checkpoint_on_shutdown;
 ----
-db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
-Did you mean "disable_optimizer"?
+db error: ERROR: pragma "disable_checkpoint_on_shutdown" does not exist
 
 
 statement ok
 CREATE DATABASE acp_db;
 
 statement ok
-CREATE TABLE acp_db.tbl(id INTEGER);
+CREATE TABLE acp_db.public.tbl(id INTEGER);
 
 statement ok
 CHECKPOINT acp_db;
@@ -40,7 +39,7 @@ SET profiling_coverage='ALL';
 # A simple INSERT with no auto-checkpoint should have checkpoint_latency absent (not recorded) and total_bytes_written == 0.
 # COMMIT_LOCAL_STORAGE_LATENCY and WRITE_TO_WAL_LATENCY will be > 0 since the INSERT still commits and writes WAL.
 statement ok
-INSERT INTO acp_db.tbl VALUES (1);
+INSERT INTO acp_db.public.tbl VALUES (1);
 
 statement ok
 PRAGMA disable_profiling;
@@ -76,7 +75,7 @@ SET profiling_output = '${__TEST_DIR__}/acp_after.json';
 
 # This INSERT should trigger auto-checkpoint on commit.
 statement ok
-INSERT INTO acp_db.tbl VALUES (2);
+INSERT INTO acp_db.public.tbl VALUES (2);
 
 statement ok
 PRAGMA disable_profiling;

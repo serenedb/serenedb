@@ -1,0 +1,81 @@
+# The name of a macro in FROM stands for its rows only where nothing else has it, and two calls of one macro can stand
+# side by side.
+statement ok
+CREATE MACRO mnf(p) AS TABLE SELECT p AS a, p + 1 AS c;
+
+
+statement ok
+CREATE TABLE mnf (a INT, b INT);
+
+
+statement ok
+INSERT INTO mnf VALUES (100, 200);
+
+
+query
+SELECT mnf.c, mnf.a FROM mnf(1);
+----
+c	a
+2	1
+
+
+query
+SELECT * FROM mnf(1), mnf(2);
+----
+a	c	a	c
+1	2	2	3
+
+
+query
+SELECT * FROM mnf(1) JOIN mnf(1) USING (a);
+----
+a	c	c
+1	2	2
+
+
+query
+SELECT mnf.a, mnf.b, c FROM mnf, mnf(1);
+----
+a	b	c
+100	200	2
+
+
+query
+SELECT mnf.* FROM mnf, mnf(1);
+----
+a	b
+100	200
+
+
+query
+SELECT * EXCLUDE (mnf.c) FROM mnf(1);
+----
+a
+1
+
+
+query
+SELECT * RENAME (mnf.c AS z) FROM mnf(1);
+----
+a	z
+1	2
+
+
+statement error Values list "mnf" does not have a column named "b"
+SELECT mnf.b FROM mnf(1);
+
+
+statement error Ambiguous reference to table "mnf"
+SELECT a FROM mnf(1), mnf(2);
+
+
+statement error Ambiguous reference to column name "a"
+SELECT a FROM mnf, mnf(1);
+
+
+statement ok
+DROP TABLE mnf;
+
+
+statement ok
+DROP MACRO mnf;

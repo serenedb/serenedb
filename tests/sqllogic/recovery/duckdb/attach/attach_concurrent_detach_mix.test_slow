@@ -9,20 +9,20 @@ concurrentloop i 0 40
 
 loop k 0 10
 
-# serened's writers don't wait for each other: creating a database another transaction creates or drops fails, as sdb/pg/ddl/create_database_uncommitted_visibility.test and sdb/pg/system/catalog_concurrent_drop.test expect
-statement maybe (is being created by another transaction|could not serialize access due to concurrent update)
+# serened's writers don't wait for each other: of two that create a database the first to commit wins, as sdb/pg/ddl/create_database_uncommitted_visibility.test expects
+statement maybe could not serialize access due to concurrent update
 CREATE DATABASE IF NOT EXISTS attach_mix_${k};
 
 onlyif i<20
 statement maybe .*
-CREATE TABLE attach_mix_${k}.tbl${i} AS SELECT * FROM range(${k} * ${i}) t(i)
+CREATE TABLE attach_mix_${k}.public.tbl${i} AS SELECT * FROM range(${k} * ${i}) t(i)
 
 onlyif i>=20
 statement maybe .*
-SELECT COUNT(*) FROM attach_mix_${k}.tbl${k}
+SELECT COUNT(*) FROM attach_mix_${k}.public.tbl${k}
 
-# as above, and a database another loop dropped is gone, as in PostgreSQL
-statement maybe (does not exist|could not serialize access due to concurrent update)
+# a database another loop drops can't be dropped again, and one it dropped is gone, as in PostgreSQL
+statement maybe (does not exist|is being dropped by another session|could not serialize access due to concurrent update)
 DROP DATABASE attach_mix_${k};
 
 endloop

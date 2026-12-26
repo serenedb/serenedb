@@ -104,7 +104,7 @@ NULL
 # clear cache, then query again
 # this forces us to load the metadata from postgres itself
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 query
 SELECT * FROM two_dimensional_array ORDER BY i NULLS FIRST

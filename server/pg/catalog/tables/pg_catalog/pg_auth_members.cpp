@@ -18,57 +18,46 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include "pg/catalog/tables/tables.hpp"
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+using sdb::catalog::MembershipDefinition;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
-struct AuthMember {
-  const duckdb::RoleEntry& role;
-  const duckdb::Membership& edge;
-  int64_t oid;
+constexpr catalog::Kind kMemberships[] = {catalog::Kind::Membership};
+
+template<auto Field>
+constexpr auto kField = [](const Object& membership) {
+  return membership.As<MembershipDefinition>().*Field;
 };
 
 class PgAuthMembers final : public SystemTableScan<kPgAuthMembersSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Cluster, duckdb::CatalogType::ROLE_ENTRY, {}}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kMemberships,
+    .builtin = true,
+  }};
 
-  static constexpr auto kMember = Shape<kSql, const AuthMember>(
-    Col<"oid">(&AuthMember::oid),
-    Col<"roleid">([](const auto& row) { return row.edge.role; }),
-    Col<"member">([](const auto& row) { return row.role.oid; }),
-    Col<"grantor">([](const auto& row) { return row.edge.grantor; }),
-    Col<"admin_option">([](const auto& row) { return row.edge.admin_option; }),
-    Col<"inherit_option">(
-      [](const auto& row) { return row.edge.inherit_option; }),
-    Col<"set_option">([](const auto& row) { return row.edge.set_option; }));
+  static constexpr auto kMember = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"roleid">(kField<&MembershipDefinition::role>),
+    Col<"member">(kField<&MembershipDefinition::member>),
+    Col<"grantor">(kField<&MembershipDefinition::grantor>),
+    Col<"admin_option">(kField<&MembershipDefinition::admin_option>),
+    Col<"inherit_option">(kField<&MembershipDefinition::inherit_option>),
+    Col<"set_option">(kField<&MembershipDefinition::set_option>));
 
-  void Row(const duckdb::RoleEntry& role) {
-    if (&role != _role) {
-      _role = &role;
-      _first = _next;
-      _next += static_cast<int64_t>(role.MemberOf().size());
-    }
-    auto oid = _first;
-    for (const auto& edge : role.MemberOf()) {
-      Emit<kMember>({role, edge, oid++});
-    }
+  void Row(const Object& object, const MembershipDefinition&) {
+    Emit<kMember>(object);
   }
-
- private:
-  const duckdb::RoleEntry* _role = nullptr;
-  int64_t _first = 1;
-  int64_t _next = 1;
 };
 
 }  // namespace
 
-SystemTable gPgAuthMembers = SystemTableOf<PgAuthMembers>();
+constinit const SystemTable gPgAuthMembers = SystemTableOf<PgAuthMembers>();
 
 }  // namespace sdb::pg

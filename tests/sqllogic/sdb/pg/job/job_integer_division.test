@@ -1,0 +1,137 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE jid_from_${__DATABASE__};
+
+
+statement ok
+USE jid_from_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE jid_log (via TEXT, v TEXT);
+
+
+statement ok
+CREATE JOB jid_integers AFTER 1 HOUR SUSPENDED AS INSERT INTO jid_log SELECT 'integers', (7 / 2)::TEXT;
+
+
+statement ok
+SET integer_division = false;
+
+
+statement ok
+CREATE JOB jid_fractions AFTER 1 HOUR SUSPENDED AS 'INSERT INTO jid_log SELECT ''fractions'', (7 / 2)::TEXT; INSERT INTO jid_log SELECT ''query'', v::TEXT FROM query(''SELECT 7 / 2 AS v'')';
+
+
+statement ok
+EXECUTE JOB jid_integers;
+
+
+statement ok
+EXECUTE JOB jid_fractions;
+
+
+query
+SELECT via, v FROM jid_log ORDER BY via;
+----
+via	v
+fractions	3.5
+integers	3
+query	3.5
+
+
+statement ok
+RESET integer_division;
+
+
+statement ok
+ALTER JOB jid_fractions SET SCHEDULE AFTER 2 HOURS;
+
+
+statement ok
+TRUNCATE jid_log;
+
+
+statement ok
+EXECUTE JOB jid_fractions;
+
+
+query
+SELECT via, v FROM jid_log ORDER BY via;
+----
+via	v
+fractions	3.5
+query	3.5
+
+
+statement ok
+TRUNCATE jid_log;
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/jid';
+
+
+statement ok
+CREATE DATABASE jid_to_${__DATABASE__};
+
+
+statement ok
+USE jid_to_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/jid';
+
+
+query
+SELECT 7 / 2 AS v;
+----
+v
+3
+
+
+statement ok
+EXECUTE JOB jid_integers;
+
+
+statement ok
+EXECUTE JOB jid_fractions;
+
+
+query
+SELECT via, v FROM jid_log ORDER BY via;
+----
+via	v
+fractions	3.5
+integers	3
+query	3.5
+
+
+statement ok
+CREATE OR REPLACE JOB jid_fractions AFTER 1 HOUR SUSPENDED AS INSERT INTO jid_log SELECT 'replaced', (7 / 2)::TEXT;
+
+
+statement ok
+EXECUTE JOB jid_fractions;
+
+
+query
+SELECT v FROM jid_log WHERE via = 'replaced';
+----
+v
+3
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE jid_from_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE jid_to_${__DATABASE__};

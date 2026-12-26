@@ -22,7 +22,7 @@
 
 #include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
 
-#include "bench_token_sink.h"
+#include "bench_token_sink.hpp"
 #include "test_resources.hpp"
 
 namespace {

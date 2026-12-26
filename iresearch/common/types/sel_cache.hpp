@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/types/sel_cache.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -15,7 +18,7 @@ namespace duckdb {
 
 //! Selection vector cache used for caching vector slices
 struct SelCache {
-	irs::containers::NodeHashMap<sel_t *, buffer_ptr<VectorBuffer>> cache;
+  irs::containers::NodeHashMap<sel_t*, std::shared_ptr<VectorBuffer>> cache;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

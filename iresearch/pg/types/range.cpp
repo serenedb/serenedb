@@ -26,8 +26,10 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace irs::pg {
 namespace ranges {
@@ -263,7 +265,8 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<RangeCastState>();
-  const auto& element = parameters.cast_data->Cast<RangeCastData>().element;
+  const auto& element =
+    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
   if (element.HasInitLocalState()) {
     duckdb::CastLocalStateParameters element_parameters{parameters,
                                                         element.GetCastData()};
@@ -274,9 +277,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
 
 bool CastElements(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& element = parameters.cast_data->Cast<RangeCastData>().element;
+  const auto& element =
+    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
   SDB_ASSERT(parameters.local_state);
-  auto& state = parameters.local_state->Cast<RangeCastState>();
+  auto& state = irs::utils::downCast<RangeCastState>(*parameters.local_state);
   duckdb::CastParameters element_parameters{parameters, element.GetCastData(),
                                             state.element.get()};
   return element.Cast(source, result, count, element_parameters);
@@ -285,53 +289,34 @@ bool CastElements(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace ranges
 
 duckdb::LogicalType INT4RANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::INTEGER)
-      .WithAlias(std::string{kInt4rangeAlias});
-  return kType;
+  return NamedType<kInt4Range>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::INTEGER); });
 }
 
 duckdb::LogicalType INT8RANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::BIGINT)
-      .WithAlias(std::string{kInt8rangeAlias});
-  return kType;
+  return NamedType<kInt8Range>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::BIGINT); });
 }
 
 duckdb::LogicalType NUMRANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::DECIMAL(18, 3))
-      .WithAlias(std::string{kNumrangeAlias});
-  return kType;
+  return NamedType<kNumrange>([] {
+    return ranges::RangeStorageType(duckdb::LogicalType::DECIMAL(18, 3));
+  });
 }
 
 duckdb::LogicalType DATERANGE() {
-  static const auto kType = ranges::RangeStorageType(duckdb::LogicalType::DATE)
-                              .WithAlias(std::string{kDaterangeAlias});
-  return kType;
+  return NamedType<kDaterange>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::DATE); });
 }
 
 duckdb::LogicalType TSRANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP)
-      .WithAlias(std::string{kTsrangeAlias});
-  return kType;
+  return NamedType<kTsrange>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP); });
 }
 
 duckdb::LogicalType TSTZRANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP_TZ)
-      .WithAlias(std::string{kTstzrangeAlias});
-  return kType;
-}
-
-bool IsRange(const duckdb::LogicalType& type) {
-  static constexpr std::array kAliases = {
-    kInt4rangeAlias, kInt8rangeAlias, kNumrangeAlias,
-    kDaterangeAlias, kTsrangeAlias,   kTstzrangeAlias,
-  };
-  return type.id() == duckdb::LogicalTypeId::STRUCT && type.HasAlias() &&
-         absl::c_linear_search(kAliases, type.GetAlias());
+  return NamedType<kTstzrange>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP_TZ); });
 }
 
 uint8_t ReadRangeFlags(const duckdb::RecursiveUnifiedVectorFormat& range,

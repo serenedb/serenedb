@@ -45,7 +45,7 @@ SET sdb_faults = 'pause_checkpoint';
 
 connection default
 statement ok
-SET debug_checkpoint_abort = 'before_header';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 
 connection donsimon

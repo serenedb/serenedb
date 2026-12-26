@@ -14,7 +14,10 @@ add_library_unity(
   struct_vector.cpp
   unified_vector_format.cpp
   union_vector.cpp
-  variant_vector.cpp)
+  variant_vector.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_vector_types>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common_vector_types>
+    PARENT_SCOPE
+)

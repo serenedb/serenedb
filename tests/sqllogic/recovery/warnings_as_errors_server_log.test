@@ -12,11 +12,11 @@ SET warnings_as_errors = true;
 
 # Arming a fault point makes the server log a warning.
 statement ok
-SET sdb_faults = 'log_notice_fails';
+SET sdb_faults = 'log_write_fails';
 
 
 statement ok
-SET sdb_faults = '-log_notice_fails';
+SET sdb_faults = '-log_write_fails';
 
 
 query

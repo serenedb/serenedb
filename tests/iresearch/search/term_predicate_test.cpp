@@ -393,7 +393,7 @@ TEST(term_predicate_test, edit_distance_compares_bytes) {
   irs::ByEditDistance f;
   f.mutable_options()->term = irs::bstring{B("a\xC3\xA9")};
   f.mutable_options()->max_distance = 1;
-  f.mutable_options()->bytes = true;
+  f.mutable_options()->unit = irs::TextUnit::Byte;
 
   const auto pred = f.CompileTermPredicate();
   ASSERT_NE(nullptr, pred);
@@ -408,7 +408,7 @@ TEST(term_predicate_test, edit_distance_starts_with_compares_bytes) {
   f.mutable_options()->term = irs::bstring{B("a\xC3\xA9")};
   f.mutable_options()->max_distance = 1;
   f.mutable_options()->starts_with = true;
-  f.mutable_options()->bytes = true;
+  f.mutable_options()->unit = irs::TextUnit::Byte;
 
   const auto pred = f.CompileTermPredicate();
   ASSERT_NE(nullptr, pred);

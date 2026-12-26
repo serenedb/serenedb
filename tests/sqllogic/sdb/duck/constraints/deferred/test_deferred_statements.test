@@ -201,5 +201,8 @@ statement error
 INSERT INTO both_child VALUES (2);
 
 # a self-referencing foreign key cannot reference a deferred primary key
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+# serened words this error as PostgreSQL does
+statement error
 CREATE TABLE employee(id INTEGER PRIMARY KEY DEFERRED, manager INTEGER REFERENCES employee(id));
+----
+db error: ERROR: cannot use a deferrable unique constraint for referenced table "employee"

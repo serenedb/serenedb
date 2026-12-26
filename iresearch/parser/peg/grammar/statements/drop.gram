@@ -2,44 +2,46 @@ DropStatement <- 'DROP' DropEntries DropBehavior?
 
 DropEntries <-
 	DropTable /
-	DropTableFunction /
+	DropMacroTable /
 	DropFunction /
 	DropSchema /
 	DropIndex /
 	DropSequence /
 	DropCollation /
 	DropType /
-	DropDomain /
+	DropNamed /
 	DropSecret /
 	DropTrigger /
-	DropJob
-
-DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
-DropJob <- 'JOB' IfExists? List(QualifiedName)
+	DropPlace /
+	DropDatabase /
+	DropRole /
+	DropPolicy
 
 DropTable <- TableOrView IfExists? List(BaseTableName)
-DropTableFunction <- CommentMacroTable IfExists? List(RoutineSignature)
-DropFunction <- FunctionTypeMacro IfExists? List(DropFunctionItem)
-DropFunctionItem <- FunctionIdentifier FuncArgSignature?
+TableOrView <- 'TABLE' / 'VIEW'
+DropMacroTable <- 'MACRO' 'TABLE' IfExists? List(RoutineSignature)
+DropFunction <- RoutineOrMacro IfExists? List(RoutineSignature)
+RoutineOrMacro <- 'MACRO' / 'FUNCTION' / 'PROCEDURE' / 'ROUTINE'
 DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)
 DropIndex <- 'INDEX' IfExists? List(QualifiedIndexName)
 QualifiedIndexName <- CatalogReservedSchemaIndex / SchemaReservedIndex / QualifiedIndexNameString
 QualifiedIndexNameString <- IndexName
 SchemaReservedIndex <- SchemaQualification ReservedIndexName
-CatalogReservedSchemaIndex <- CatalogQualification ReservedSchemaQualification ReservedIndexName
+CatalogReservedSchemaIndex <- CatalogQualification ReservedSchemaQualification+ ReservedIndexName
 DropSequence <- 'SEQUENCE' IfExists? List(QualifiedSequenceName)
 DropCollation <- 'COLLATION' IfExists? List(CollationName)
-DropType <- 'TYPE' IfExists? List(QualifiedTypeName)
-DropDomain <- 'DOMAIN' IfExists? List(QualifiedTypeName)
-DropSecret <- Temporary? 'SECRET' IfExists? SecretName DropSecretStorage?
-
-TableOrView <- CommentTable / CommentView / MaterializedViewEntry
-MaterializedViewEntry <- 'MATERIALIZED' 'VIEW'
-FunctionTypeMacro <- FunctionTypeMacroKeyword / FunctionTypeFunction / FunctionTypeProcedure / FunctionTypeRoutine
-FunctionTypeMacroKeyword <- 'MACRO'
-FunctionTypeFunction <- 'FUNCTION'
-FunctionTypeProcedure <- 'PROCEDURE'
-FunctionTypeRoutine <- 'ROUTINE'
+DropType <- TypeOrDomain IfExists? List(QualifiedTypeName)
+TypeOrDomain <- 'TYPE' / 'DOMAIN'
+DropNamed <- JobOrDictionary IfExists? List(QualifiedName)
+JobOrDictionary <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'JOB'
+DropSecret <- Persistence? 'SECRET' IfExists? SecretName
+DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
+DropPlace <- DroppedPlaceType IfExists? List(PlaceName)
+DroppedPlaceType <- 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
+DropDatabase <- 'DATABASE' IfExists? PlaceName DropDatabaseForce?
+DropDatabaseForce <- 'WITH'? '(' 'FORCE' ')'
+DropRole <- RoleOrUser IfExists? List(OwnerRoleSpec)
+DropPolicy <- 'POLICY' IfExists? ColId 'ON' QualifiedName
 
 DropBehavior <- CascadeDropBehavior / RestrictDropBehavior
 CascadeDropBehavior <- 'CASCADE'
@@ -47,4 +49,5 @@ RestrictDropBehavior <- 'RESTRICT'
 
 IfExists <- 'IF' 'EXISTS'
 
-DropSecretStorage <- 'FROM' Identifier
+DropOwnedStatement <- 'DROP' 'OWNED' 'BY' List(OwnerRoleSpec) DropBehavior?
+ReassignOwnedStatement <- 'REASSIGN' 'OWNED' 'BY' List(OwnerRoleSpec) 'TO' OwnerRoleSpec

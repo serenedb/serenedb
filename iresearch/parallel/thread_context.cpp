@@ -1,31 +1,49 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/database.hpp"
+
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/logging/log_manager.hpp"
+#include "iresearch/logging/logger.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
-ThreadContext::ThreadContext(ClientContext &context) : profiler(context) {
-	LoggingContext log_context(LogContextScope::THREAD);
+ThreadContext::ThreadContext(ClientContext& context)
+  : profiler{context},
+    logger{irs::Runtime::Get().Logs().CreateLogger({
+      .scope = LogContextScope::THREAD,
+      .thread_id = TaskScheduler::GetEstimatedCPUId(),
+      .connection_id = context.GetConnectionId(),
+      .transaction_id = context.Session().HasTransaction()
+                          ? optional_idx{context.Transaction().Id()}
+                          : optional_idx{},
+      .query_id = context.CurrentQueryNumber() != 0
+                    ? optional_idx{context.CurrentQueryNumber()}
+                    : optional_idx{},
+    })} {}
 
-	log_context.connection_id = context.GetConnectionId();
-	if (context.transaction.HasActiveTransaction()) {
-		log_context.transaction_id = context.transaction.ActiveTransaction().global_transaction_id;
-		auto query_id = context.transaction.GetActiveQuery();
-		if (query_id == DConstants::INVALID_INDEX) {
-			log_context.query_id = optional_idx();
-		} else {
-			log_context.query_id = query_id;
-		}
-	}
+ThreadContext::~ThreadContext() = default;
 
-	log_context.thread_id = TaskScheduler::GetEstimatedCPUId();
-	logger = LogManager::Get(context).CreateLogger(log_context, context.log_config.config);
-}
-
-ThreadContext::~ThreadContext() {
-}
-
-} // namespace duckdb
+}  // namespace duckdb

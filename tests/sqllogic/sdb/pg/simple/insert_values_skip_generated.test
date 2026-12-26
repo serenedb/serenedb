@@ -1,0 +1,205 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE gcs_mid (a INT, v INT GENERATED ALWAYS AS (a * 2) VIRTUAL, s INT GENERATED ALWAYS AS (a * 3) STORED, c INT);
+
+
+statement count 1
+INSERT INTO gcs_mid VALUES (1, 10);
+
+
+statement count 1
+INSERT INTO gcs_mid VALUES (3, DEFAULT, DEFAULT, 30);
+
+
+statement count 1
+INSERT INTO gcs_mid SELECT 4, 40;
+
+
+statement count 1
+MERGE INTO gcs_mid t USING (VALUES (5, 50)) AS x (a, c) ON t.a = x.a WHEN NOT MATCHED THEN INSERT;
+
+
+statement count 1
+MERGE INTO gcs_mid t USING (VALUES (6, 60)) AS x (a, c) ON t.a = x.a WHEN NOT MATCHED THEN INSERT *;
+
+
+statement count 1
+MERGE INTO gcs_mid t USING (VALUES (7, 70)) AS x (a, c) ON t.a = x.a WHEN NOT MATCHED THEN INSERT VALUES (x.a, x.c);
+
+
+statement count 1
+MERGE INTO gcs_mid t USING (VALUES (1, 100)) AS x (a, c) ON t.a = x.a WHEN MATCHED THEN UPDATE;
+
+
+statement count 1
+INSERT INTO gcs_mid VALUES (8);
+
+
+statement count 1
+INSERT INTO gcs_mid VALUES (9, DEFAULT);
+
+
+statement count 1
+MERGE INTO gcs_mid t USING (VALUES (9, 90)) AS x (a, c) ON t.a = x.a WHEN MATCHED THEN UPDATE SET *;
+
+
+statement error
+INSERT INTO gcs_mid VALUES (2, DEFAULT, 20);
+----
+db error: ERROR: cannot insert a non-DEFAULT value into column "s"
+DETAIL: Column "s" is a generated column.
+
+
+statement error
+INSERT INTO gcs_mid SELECT 2, 4, 6;
+----
+db error: ERROR: cannot insert a non-DEFAULT value into column "v"
+DETAIL: Column "v" is a generated column.
+
+
+statement error
+INSERT INTO gcs_mid VALUES (2, DEFAULT, DEFAULT, 20, 21);
+----
+db error: ERROR: table "gcs_mid" has 4 columns but 5 values were supplied
+
+
+statement error
+MERGE INTO gcs_mid t USING (VALUES (2)) AS x (a) ON t.a = x.a WHEN NOT MATCHED THEN INSERT;
+----
+db error: ERROR: table "gcs_mid" has 2 columns but 1 values were supplied
+
+
+statement error
+MERGE INTO gcs_mid t USING (VALUES (8)) AS x (a) ON t.a = x.a WHEN MATCHED THEN UPDATE;
+----
+db error: ERROR: Data provided for UPDATE did not match column count in table - expected 2 columns but got 1
+
+
+query
+SELECT * FROM gcs_mid ORDER BY a;
+----
+a	v	s	c
+1	2	3	100
+3	6	9	30
+4	8	12	40
+5	10	15	50
+6	12	18	60
+7	14	21	70
+8	16	24	NULL
+9	18	27	90
+
+
+statement ok
+CREATE TABLE gcs_order (a INT, g INT GENERATED ALWAYS AS (a * 2) STORED, c INT DEFAULT 5, d INT DEFAULT 6);
+
+
+query
+INSERT INTO gcs_order VALUES (1, DEFAULT, 3) RETURNING *;
+----
+a	g	c	d
+1	2	3	6
+
+
+query
+INSERT INTO gcs_order VALUES (1, 3) RETURNING *;
+----
+a	g	c	d
+1	2	3	6
+
+
+query rowsort
+INSERT INTO gcs_order VALUES (1, DEFAULT, 3), (2, 7, 8) RETURNING *;
+----
+a	g	c	d
+1	2	5	3
+2	4	7	8
+
+
+query
+INSERT INTO gcs_order SELECT 3, 4, 5 RETURNING *;
+----
+a	g	c	d
+3	6	4	5
+
+
+statement count 8
+COPY gcs_mid TO '${__TEST_DIR__}/insert_values_skip_generated.parquet' (FORMAT parquet);
+
+
+query
+SELECT string_agg(name, ', ') AS columns FROM (SELECT name FROM parquet_schema('${__TEST_DIR__}/insert_values_skip_generated.parquet') WHERE num_children IS NULL ORDER BY name);
+----
+columns
+a, c
+
+
+statement count 8
+COPY gcs_mid FROM '${__TEST_DIR__}/insert_values_skip_generated.parquet' (FORMAT parquet);
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v = a * 2 AND s = a * 3) AS computed FROM gcs_mid;
+----
+n	computed
+16	16
+
+
+statement ok
+CREATE TABLE gcs_log (id INT GENERATED ALWAYS AS (length(what)) STORED, what TEXT, at INT DEFAULT 1);
+
+
+statement ok
+CREATE TRIGGER gcs_logged AFTER INSERT ON gcs_order FOR EACH STATEMENT INSERT INTO gcs_log VALUES (DEFAULT, 'order');
+
+
+statement ok
+INSERT INTO gcs_order VALUES (10);
+
+
+statement ok
+ALTER TABLE gcs_log ADD COLUMN late INT DEFAULT 2;
+
+
+statement ok
+INSERT INTO gcs_order VALUES (11);
+
+
+query
+SELECT * FROM gcs_log;
+----
+id	what	at	late
+5	order	1	2
+5	order	1	2
+
+
+statement ok
+CREATE TRIGGER gcs_named AFTER UPDATE ON gcs_order FOR EACH STATEMENT INSERT INTO gcs_log BY NAME SELECT 'named' AS what;
+
+
+statement ok
+ALTER TABLE gcs_log RENAME COLUMN what TO kind;
+
+
+query
+SELECT tgname, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgname IN ('gcs_logged', 'gcs_named') ORDER BY tgname;
+----
+tgname	def
+gcs_logged	CREATE TRIGGER gcs_logged AFTER INSERT ON public.gcs_order FOR EACH STATEMENT INSERT INTO gcs_log (id, kind) VALUES (DEFAULT, 'order')
+gcs_named	CREATE TRIGGER gcs_named AFTER UPDATE ON public.gcs_order FOR EACH STATEMENT INSERT INTO gcs_log (kind) SELECT 'named' AS what
+
+
+statement ok
+UPDATE gcs_order SET c = 1 WHERE a = 10;
+
+
+query
+SELECT * FROM gcs_log WHERE kind = 'named';
+----
+id	kind	at	late
+5	named	1	2
+
+
+statement ok
+DROP TABLE gcs_mid, gcs_order, gcs_log;

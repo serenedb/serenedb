@@ -41,6 +41,12 @@ INSERT INTO my_datalake.default_${__DATABASE__}.quickstart_table VALUES
 concurrentloop i 1 10
 
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
 SELECT schema_name FROM information_schema.schemata;
 
 statement ok

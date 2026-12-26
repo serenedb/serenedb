@@ -1,3 +1,6 @@
+# A database that another transaction creates isn't there before its COMMIT, and of two
+# transactions that create a database of the same name the first commit wins.
+
 statement ok
 DROP DATABASE IF EXISTS papich_ghost;
 
@@ -24,26 +27,9 @@ connection donsimon
 statement error
 CREATE TABLE papich_ghost.public.ghost_t (x INT);
 ----
-db error: ERROR: database "papich_ghost" does not exist
-
-
-connection donsimon
-statement error
-CREATE DATABASE papich_ghost;
-----
-db error: ERROR: database "papich_ghost" is being created by another transaction
-
-
-connection donsimon
-statement error
-CREATE DATABASE IF NOT EXISTS papich_ghost;
-----
-db error: ERROR: database "papich_ghost" is being created by another transaction
-
-
-connection pudge
-statement ok
-ROLLBACK;
+db error: ERROR: schema "papich_ghost.public" does not exist
+DETAIL: There is no database or server "papich_ghost" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection donsimon
@@ -59,6 +45,13 @@ CREATE TABLE papich_ghost.public.ghost_t (x INT);
 connection donsimon
 statement ok
 INSERT INTO papich_ghost.public.ghost_t VALUES (1);
+
+
+connection pudge
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "papich_ghost"
 
 
 connection donsimon
@@ -89,6 +82,44 @@ ROLLBACK;
 connection donsimon
 query
 SELECT count(*) AS n FROM papich_ghost.public.ghost_t;
+----
+n
+1
+
+
+connection donsimon
+statement ok
+DROP DATABASE papich_ghost;
+
+
+connection pudge
+statement ok
+BEGIN;
+
+
+connection pudge
+statement ok
+CREATE DATABASE papich_ghost;
+
+
+connection donsimon
+statement ok
+CREATE DATABASE IF NOT EXISTS papich_ghost;
+
+
+connection pudge
+statement ok
+ROLLBACK;
+
+
+connection donsimon
+statement ok
+CREATE DATABASE IF NOT EXISTS papich_ghost;
+
+
+connection donsimon
+query
+SELECT count(*) AS n FROM pg_database WHERE datname = 'papich_ghost';
 ----
 n
 1

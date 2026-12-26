@@ -40,28 +40,31 @@ statement ok
 GRANT SELECT ON public.ecdg_here TO ecdg_user WITH GRANT OPTION;
 
 
+# Each object has its own grantor: the user's grant option here, its database there.
 connection c_ecdg user=ecdg_user password=ecdg_pw
-statement error
+statement ok
 GRANT SELECT ON public.ecdg_here, ecdg_db.public.ecdg_owned_db TO ecdg_reader;
-----
-db error: ERROR: GRANT and REVOKE cannot name objects of databases with different grantors
-
-
-connection c_ecdg user=ecdg_user password=ecdg_pw
-statement ok
-GRANT SELECT ON public.ecdg_here TO ecdg_reader;
-
-
-connection c_ecdg user=ecdg_user password=ecdg_pw
-statement ok
-GRANT SELECT ON ecdg_db.public.ecdg_owned_db TO ecdg_reader;
 
 
 query
-SELECT has_table_privilege('ecdg_reader', 'public.ecdg_here', 'SELECT') AS here;
+SELECT has_table_privilege('ecdg_reader', 'public.ecdg_here', 'SELECT') AS here,
+       has_table_privilege('ecdg_reader', 'ecdg_db.public.ecdg_owned_db', 'SELECT') AS there;
 ----
-here
-t
+here	there
+t	t
+
+
+connection c_ecdg user=ecdg_user password=ecdg_pw
+statement ok
+REVOKE SELECT ON public.ecdg_here, ecdg_db.public.ecdg_owned_db FROM ecdg_reader;
+
+
+query
+SELECT has_table_privilege('ecdg_reader', 'public.ecdg_here', 'SELECT') AS here,
+       has_table_privilege('ecdg_reader', 'ecdg_db.public.ecdg_owned_db', 'SELECT') AS there;
+----
+here	there
+f	f
 
 
 statement ok

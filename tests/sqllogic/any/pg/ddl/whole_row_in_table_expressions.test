@@ -1,0 +1,189 @@
+# A check, a generated column or an index can name the table it belongs to: the
+# whole row, a field of it, or a column with the schema in front. It goes on
+# after the table or the column got another name.
+
+statement ok
+CREATE TABLE wte (a INT, n INT, CHECK (row_to_json(wte)::text <> '{"a":0,"n":0}'), CHECK ((wte).n > -5), CHECK (public.wte.a < 100));
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'wte'::regclass ORDER BY 1;
+----
+conname
+wte_a_check
+wte_check
+wte_n_check
+
+
+statement ok
+CREATE INDEX wte_i ON wte (a) WHERE (wte).n > 1;
+
+
+statement ok
+INSERT INTO wte VALUES (1, 1), (2, 2);
+
+
+statement error
+INSERT INTO wte VALUES (0, 0);
+----
+db error: ERROR: new row for relation "wte" violates check constraint "wte_check"
+DETAIL: Failing row contains (0, 0).
+
+
+statement error
+INSERT INTO wte VALUES (100, 5);
+----
+db error: ERROR: new row for relation "wte" violates check constraint "wte_a_check"
+DETAIL: Failing row contains (100, 5).
+
+
+statement ok
+ALTER TABLE wte RENAME TO wte_now;
+
+
+statement ok
+INSERT INTO wte_now VALUES (3, 3);
+
+
+statement error
+INSERT INTO wte_now VALUES (0, 0);
+----
+db error: ERROR: new row for relation "wte_now" violates check constraint "wte_check"
+DETAIL: Failing row contains (0, 0).
+
+
+statement error
+UPDATE wte_now SET a = 0, n = 0 WHERE a = 1;
+----
+db error: ERROR: new row for relation "wte_now" violates check constraint "wte_check"
+DETAIL: Failing row contains (0, 0).
+
+
+statement ok
+ALTER TABLE wte_now RENAME COLUMN n TO m;
+
+
+statement error
+INSERT INTO wte_now VALUES (4, -5);
+----
+db error: ERROR: new row for relation "wte_now" violates check constraint "wte_n_check"
+DETAIL: Failing row contains (4, -5).
+
+
+# The row has the names of now.
+statement ok
+INSERT INTO wte_now VALUES (0, 0);
+
+
+query
+SELECT a, m FROM wte_now WHERE m > 1 ORDER BY a;
+----
+a	m
+2	2
+3	3
+
+
+onlyif postgres
+query
+SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'wte_now'::regclass ORDER BY conname;
+----
+definition
+CHECK ((a < 100))
+CHECK (((row_to_json(wte_now.*))::text <> '{"a":0,"n":0}'::text))
+CHECK ((m > '-5'::integer))
+
+
+skipif postgres
+query
+SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'wte_now'::regclass ORDER BY conname;
+----
+definition
+CHECK ((a < 100))
+CHECK ((CAST(row_to_json(wte_now) AS text) != '{"a":0,"n":0}'))
+CHECK ((m > -5))
+
+
+statement ok
+ALTER TABLE wte_now ADD COLUMN c INT DEFAULT 7;
+
+
+query
+SELECT row_to_json(wte_now)::text AS wte_row FROM wte_now ORDER BY a;
+----
+wte_row
+{"a":0,"m":0,"c":7}
+{"a":1,"m":1,"c":7}
+{"a":2,"m":2,"c":7}
+{"a":3,"m":3,"c":7}
+
+
+# The check and the index that read the column go with it, the check of the
+# whole row stays.
+statement ok
+ALTER TABLE wte_now DROP COLUMN m;
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'wte_now'::regclass ORDER BY 1;
+----
+conname
+wte_a_check
+wte_check
+
+
+query
+SELECT count(*) AS indexes FROM pg_indexes WHERE tablename = 'wte_now';
+----
+indexes
+0
+
+
+statement ok
+INSERT INTO wte_now VALUES (5, 1);
+
+
+statement ok
+DROP TABLE wte_now;
+
+
+statement error
+CREATE TABLE wtg (a INT, g TEXT GENERATED ALWAYS AS (row_to_json(wtg)::text) STORED);
+----
+db error: ERROR: cannot use whole-row variable in column generation expression
+DETAIL: This would cause the generated column to depend on its own value.
+
+
+statement error cannot use generated column "g" in column generation expression
+CREATE TABLE wtg (a INT, g INT GENERATED ALWAYS AS ((wtg).g + 1) STORED);
+
+
+statement ok
+CREATE TABLE wtg (a INT, g INT GENERATED ALWAYS AS ((wtg).a + 1) STORED, h INT GENERATED ALWAYS AS (public.wtg.a + 2) STORED);
+
+
+statement ok
+INSERT INTO wtg VALUES (1);
+
+
+statement ok
+ALTER TABLE wtg RENAME TO wtg_now;
+
+
+statement ok
+ALTER TABLE wtg_now RENAME COLUMN a TO b;
+
+
+statement ok
+INSERT INTO wtg_now VALUES (2);
+
+
+query
+SELECT * FROM wtg_now ORDER BY b;
+----
+b	g	h
+1	2	3
+2	3	4
+
+
+statement ok
+DROP TABLE wtg_now;

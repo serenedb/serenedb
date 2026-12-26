@@ -21,9 +21,19 @@ statement ok
 create table foo.bar as select 42;
 
 # This now fails because the 'create table' was committed
+onlyif duckdb
 connection con2
 statement error Could not commit DROP
 COMMIT;
+
+# DUCKDB_ERROR: Could not commit DROP
+skipif duckdb
+connection con2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "foo"
+
 
 statement ok
 DROP SCHEMA foo CASCADE;

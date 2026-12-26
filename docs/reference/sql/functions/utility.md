@@ -466,6 +466,8 @@ A prepared statement can take the table name as a parameter:
 
 <SqlLogicTest id="reference/sql/functions/utility/query_table_prepared" />
 
+A table's name that a macro or a function takes as an argument and hands to `query_table` belongs to the caller: it finds the caller's tables, temporary ones included, also when the macro is in another database or has a `search_path` of its own. The default of a parameter, and a name that the body builds, are looked up like the other names in strings of the body.
+
 With the [`COLUMNS` expression](../expressions/star.md#columns-expression), `query_table` makes table macros that work on any table. This one returns the largest value of every column:
 
 <SqlLogicTest id="reference/sql/functions/utility/query_table_macro" />

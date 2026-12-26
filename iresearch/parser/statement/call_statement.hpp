@@ -1,32 +1,47 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/statement/call_statement.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <string>
+
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/parser/statement/statement_of.hpp"
 
 namespace duckdb {
 
-class CallStatement : public SQLStatement {
-public:
-	static constexpr const StatementType TYPE = StatementType::CALL_STATEMENT;
+class CallStatement final
+  : public StatementOf<CallStatement, StatementType::CALL_STATEMENT> {
+ public:
+  CallStatement() = default;
+  CallStatement(const CallStatement& other)
+    : StatementOf{other}, function{other.function->Copy()} {}
 
-public:
-	CallStatement();
+  std::string ToString() const final {
+    return absl::StrCat("CALL ", function->ToString(), ";");
+  }
 
-	std::unique_ptr<ParsedExpression> function;
-
-protected:
-	CallStatement(const CallStatement &other);
-
-public:
-	std::unique_ptr<SQLStatement> Copy() const override;
-	std::string ToString() const override;
+  std::unique_ptr<ParsedExpression> function;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

@@ -20,34 +20,41 @@
 
 #pragma once
 
+#include <absl/functional/overload.h>
+
+#include <optional>
+
 #include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
+#include "iresearch/common/operator/bucket_batch.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
 namespace duckdb {
 
 struct DateTruncFast {
-	template <class TA, class TR, class OP>
-	struct FiniteOperator {
-		template <class INPUT_TYPE, class RESULT_TYPE>
-		static inline RESULT_TYPE Operation(INPUT_TYPE input) {
-			if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
-				return Cast::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
-			}
-			return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
-		}
-	};
+  template<typename TA, typename TR>
+  static void Execute(DatePartSpecifier part, const Vector& input,
+                      Vector& result, idx_t count) {
+    DateTruncUnit unit;
+    const BucketStartBatch batch(
+      DateTrunc::TryGetUnit(part, unit) ? std::optional(unit) : std::nullopt);
+    DateTrunc::Dispatch(part, [&](auto op) {
+      const auto truncate = [](TA value) {
+        return Value::IsFinite(value)
+                 ? decltype(op)::template Operation<TA, TR>(value)
+                 : Cast::template Operation<TA, TR>(value);
+      };
+      UnaryExecutor::Execute<TA, TR>(input, result, count,
+                                     absl::Overload{truncate, batch});
+    });
+  }
 
-	template <class TA, class TR, class OP>
-	static void Function(DataChunk &args, ExpressionState &state, Vector &result) {
-		UnaryExecutor::Execute<TA, TR, FiniteOperator<TA, TR, OP>>(args.data[1], result, args.size());
-	}
-
-	template <class TA, class TR>
-	static scalar_function_t Callback(DatePartSpecifier part) {
-		return DateTrunc::Dispatch(part, [](auto op) -> scalar_function_t { return Function<TA, TR, decltype(op)>; });
-	}
+  template<typename TA, typename TR>
+  static scalar_function_t Callback(DatePartSpecifier part) {
+    return [part](DataChunk& args, ExpressionState&, Vector& result) {
+      Execute<TA, TR>(part, args.data[1], result, args.size());
+    };
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

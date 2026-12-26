@@ -86,10 +86,10 @@ statement ok
 DELETE FROM list_ints_2
 
 statement ok
-INSERT INTO list_ints_2 SELECT LIST(a), NULL FROM range(2000) tbl(a, b) WHERE a % 2 = 0;
+INSERT INTO list_ints_2 SELECT LIST(a), NULL FROM range(2000) tbl(a) WHERE a % 2 = 0;
 
 statement ok
-INSERT INTO list_ints_2 SELECT LIST(a), NULL FROM range(2000) tbl(a, b) WHERE a % 2 = 1;
+INSERT INTO list_ints_2 SELECT LIST(a), NULL FROM range(2000) tbl(a) WHERE a % 2 = 1;
 
 query rowsort
 SELECT list_approx_count_distinct(a) from list_ints_2;

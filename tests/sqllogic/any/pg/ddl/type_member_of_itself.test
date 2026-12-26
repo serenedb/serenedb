@@ -1,0 +1,40 @@
+# The row type of a table can't be a member of itself.
+statement ok
+CREATE TABLE tmi_t (a int);
+
+statement error
+ALTER TABLE tmi_t ADD COLUMN b tmi_t;
+----
+db error: ERROR: composite type tmi_t cannot be made a member of itself
+
+
+statement error
+ALTER TABLE tmi_t ADD COLUMN b tmi_t[];
+----
+db error: ERROR: composite type tmi_t cannot be made a member of itself
+
+
+statement ok
+CREATE TYPE tmi_outer AS (x tmi_t);
+
+# serened refuses every new column while a type uses the row type.
+statement error (composite type tmi_t cannot be made a member of itself|cannot alter table "tmi_t" because type tmi_outer uses its row type)
+ALTER TABLE tmi_t ADD COLUMN b tmi_outer;
+
+
+query
+SELECT count(*) AS n FROM pg_attribute WHERE attrelid = 'tmi_t'::regclass AND attnum > 0;
+----
+n
+1
+
+statement error
+CREATE TABLE tmi_new (a tmi_new);
+----
+db error: ERROR: type "tmi_new" does not exist<slt:ignore>
+
+
+statement error
+CREATE TYPE tmi_new AS (a tmi_new);
+----
+db error: ERROR: type "tmi_new" does not exist<slt:ignore>

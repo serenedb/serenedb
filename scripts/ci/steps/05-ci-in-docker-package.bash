@@ -8,7 +8,6 @@ if docker run --rm \
 	--security-opt seccomp=unconfined \
 	--env-file ./docker.env \
 	-v "${WORKSPACE}:/serenedb" \
-	-v /mnt/data/.ccache:/.ccache \
 	"${BUILD_IMAGE}" /serenedb/scripts/ci/build_install.bash; then
 	echo "SDB_BUILD=PASSED"
 else

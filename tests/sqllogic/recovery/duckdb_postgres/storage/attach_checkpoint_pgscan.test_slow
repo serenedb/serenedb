@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Run CHECKPOINT for Postgres
+# description: CHECKPOINT is for a database of this server, Postgres runs its own as a statement
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
@@ -17,5 +17,8 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
-statement ok
+statement error database "s" does not exist
 CHECKPOINT s
+
+statement ok
+CALL postgres_execute('s', 'CHECKPOINT')

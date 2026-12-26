@@ -1,0 +1,43 @@
+# A parameter that only the text of query() names is known when the statement
+# is planned with its values.
+
+statement ok
+PREPARE in_text AS SELECT * FROM query('SELECT $a::INT + ' || $x || ' AS r');
+
+
+statement error
+EXECUTE in_text(x := '1');
+----
+db error: ERROR: Values were not provided for the following parameters: a
+
+
+statement ok
+SET VARIABLE a = 7;
+
+
+query
+EXECUTE in_text(x := '1');
+----
+r
+8
+
+
+query
+EXECUTE in_text(x := '2');
+----
+r
+9
+
+
+statement ok
+RESET VARIABLE a;
+
+
+statement error
+EXECUTE in_text(x := '1');
+----
+db error: ERROR: Values were not provided for the following parameters: a
+
+
+statement ok
+DEALLOCATE in_text;

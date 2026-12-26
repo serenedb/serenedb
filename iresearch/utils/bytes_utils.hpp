@@ -25,6 +25,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <bit>
+#include <concepts>
 #include <optional>
 #include <type_traits>
 
@@ -46,6 +47,19 @@ IRS_FORCE_INLINE inline uint64_t LoadPartial64(const uint8_t* in,
   }
   return uint64_t{in[0]} | (uint64_t{in[size / 2]} << (8 * (size / 2))) |
          (uint64_t{in[size - 1]} << (8 * (size - 1)));
+}
+
+template<typename Combine, std::same_as<uint8_t>... Bytes>
+IRS_FORCE_INLINE uint64_t CountSetBits(size_t size, Combine&& combine,
+                                       const Bytes*... bytes) noexcept {
+  constexpr size_t kStep = sizeof(uint64_t);
+  uint64_t total = 0;
+  size_t at = 0;
+  for (; at + kStep <= size; at += kStep) {
+    total += std::popcount(combine(absl::little_endian::Load64(bytes + at)...));
+  }
+  return total +
+         std::popcount(combine(LoadPartial64(bytes + at, size - at)...));
 }
 
 template<typename T, size_t N = sizeof(T)>

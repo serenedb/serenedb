@@ -20,128 +20,87 @@
 
 #pragma once
 
-#include <algorithm>
-#include <cstdint>
-#include <span>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/search/detail/boolean_planner.hpp"
-#include "iresearch/search/lead/family.hpp"
 #include "iresearch/search/lead/posting_scored.hpp"
 
 namespace irs::detail::builder {
 
 template<typename Family, typename Ctx, typename P>
-Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
+Result<Family> ExclusionMaker<Family, Ctx, P>::Make(SparseInclude& include,
+                                                    Exclusion& exclusion,
+                                                    const SegmentView& segment,
                                                     const Ctx& ctx,
-                                                    ScoreMergeType merge,
-                                                    score_t absorbed) {
-  const auto& segment = query.Segment();
-  const std::span must = query.Terms(Occur::Must);
-  const std::span must_filters = query.Queries(Occur::Must);
-  const std::span should = query.Terms(Occur::Should);
-  const std::span should_filters = query.Queries(Occur::Should);
-  const std::span excludes = query.Terms(Occur::MustNot);
-  const std::span exclude_filters = query.Queries(Occur::MustNot);
-  const auto min_match = query.MinShouldMatch();
-  SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
-  const bool no_must = must.empty() && must_filters.empty();
-  auto candidates = IncludeCandidates(must, must_filters, segment);
-  if (no_must && min_match != 0) {
-    candidates = std::min(candidates, LeadCandidates(should, should_filters));
+                                                    ScoreMergeType merge) {
+  const auto sparse = [&]<typename Head, typename Tail>(
+                        auto&& head, auto&& tail,
+                        auto score) -> Result<Family> {
+    return BuildExclusion<Result<Family>, P>(
+      exclusion, segment,
+      [&]<typename Exclude>(auto&& excluded) -> Result<Family> {
+        return Family::template MakeSparse<Head, Tail, utils::Empty, Exclude>(
+          ctx, merge, score, std::forward<decltype(head)>(head),
+          std::forward<decltype(tail)>(tail), std::forward_as_tuple(),
+          std::forward<decltype(excluded)>(excluded));
+      });
+  };
+  if (include.lead) {
+    const auto score = [&] {
+      if constexpr (!kScoredPlan<Family, Ctx>) {
+        return utils::Empty{};
+      } else if constexpr (Family::kRoot) {
+        return Scored{merge, 0};
+      } else {
+        return Inherited{};
+      }
+    }();
+    return sparse.template operator()<lead::Erased, utils::Empty>(
+      std::forward_as_tuple(std::move(include.lead)), std::forward_as_tuple(),
+      score);
   }
   if constexpr (kScoredPlan<Family, Ctx>) {
-    if constexpr (Family::kRoot) {
-      if (auto windowed = ExclusionWindowMaker<Family, Ctx, P>::Make(
-            query, ctx, merge, absorbed, candidates)) {
-        return windowed;
-      }
-    }
-    if (absorbed == 0 && should.empty() && should_filters.empty() &&
-        must.size() == 1 && must_filters.empty() &&
-        ScoresPerDocTerm(must.front())) {
-      const auto& posting = must.front();
-      const auto& own = *posting.state.reader;
-      const auto* const doc = DocOf(own);
-      const auto recipe = RecipeOf<Family>(segment, ctx);
-      return Resolve<P>(DocOf(own), [&]<typename Input> -> Result<Family> {
-        return BuildExcludesOf<Result<Family>, Input, P>(
-          Family::kRoot ? ExcludeUse::PerBlock : ExcludeUse::PerDoc, excludes,
-          exclude_filters, nullptr, segment, candidates, candidates,
-          [&]<typename Exclude>(auto&& negated) -> Result<Family> {
-            if constexpr (Family::kRoot) {
-              return Family::template MakeExcludedPosting<Input, Exclude>(
-                ctx, std::forward<decltype(negated)>(negated), posting, doc,
-                segment, own, recipe);
-            } else {
-              return Family::template MakeSparse<
-                PostingLeadScored<Input>, utils::Empty, utils::Empty, Exclude>(
-                ctx, merge, Inherited{},
-                std::forward_as_tuple(
-                  posting.state.cookie, doc, segment, own,
-                  recipe.Args(posting.stats, posting.boost)),
-                std::forward_as_tuple(), std::forward_as_tuple(),
-                std::forward<decltype(negated)>(negated));
-            }
+    const auto& posting = include.terms.front();
+    const auto& own = *posting.state.reader;
+    const auto* const doc = DocOf(own);
+    const auto recipe = RecipeOf<Family>(segment, ctx);
+    return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
+      if constexpr (Family::kRoot) {
+        return BuildExclusion<Result<Family>, P>(
+          exclusion, segment,
+          [&]<typename Exclude>(auto&& excluded) -> Result<Family> {
+            return Family::template MakeExcludedPosting<Input, Exclude>(
+              ctx, std::forward<decltype(excluded)>(excluded), posting, doc,
+              segment, own, recipe);
           });
+      } else {
+        return sparse
+          .template operator()<PostingLeadScored<Input>, utils::Empty>(
+            std::forward_as_tuple(posting.state.cookie, doc, segment, own,
+                                  recipe.Args(posting.stats, posting.boost)),
+            std::forward_as_tuple(), Inherited{});
+      }
+    });
+  } else if (include.terms.size() + include.filters.size() > 1) {
+    return BuildSparseConjunction<Family, P>(
+      include.terms, include.filters, segment, ctx, NoScoring{},
+      [&]<typename Head, typename Tail>(auto&& head,
+                                        auto&& tail) -> Result<Family> {
+        return sparse.template operator()<Head, Tail>(
+          std::forward<decltype(head)>(head),
+          std::forward<decltype(tail)>(tail), utils::Empty{});
       });
-    }
-    auto include =
-      RequiredMaker<lead::Family, ScoredCtx, Restrict<P, InputAxis>>::Make(
-        must, must_filters, should, should_filters,
-        query.Uniformity(Occur::Should), min_match, segment,
-        ScoredCtx{Family::Scoring(ctx)}, query.MergeType(), absorbed);
-    if (!include) {
-      return {};
-    }
-    if constexpr (Family::kRoot) {
-      return MakeSparseExclusionOf<Family, P>(
-        std::move(include), excludes, exclude_filters, segment, candidates, ctx,
-        merge, Scored{merge, 0});
-    } else {
-      return MakeSparseExclusionOf<Family, P>(
-        std::move(include), excludes, exclude_filters, segment, candidates, ctx,
-        merge, Inherited{});
-    }
   } else {
-    if (min_match == 0) {
-      if (no_must) {
-        if constexpr (requires {
-                        Family::MakeNegation(query, segment, candidates, ctx);
-                      }) {
-          return Family::MakeNegation(query, segment, candidates, ctx);
-        } else {
-          return NegationMaker<Family, Ctx>::Make(excludes, exclude_filters,
-                                                  segment, candidates, ctx);
-        }
-      }
-      if (auto folded =
-            MakeBitset<Family, P>({.must = must,
-                                   .must_filters = must_filters,
-                                   .must_not = excludes,
-                                   .must_not_filters = exclude_filters},
-                                  segment, ctx)) {
-        return folded;
-      }
-      if (auto windowed = ExclusionWindowMaker<Family, Ctx, P>::Make(
-            query, ctx, merge, absorbed, candidates)) {
-        return windowed;
-      }
-      return MakeSparseExclusion<Family, P>(must, must_filters, excludes,
-                                            exclude_filters, segment,
-                                            candidates, ctx);
-    }
-    auto include =
-      RequiredMaker<lead::Family, utils::Empty, Restrict<P, InputAxis>>::Make(
-        must, must_filters, should, should_filters, Terms::Mixed, min_match,
-        segment, utils::Empty{}, ScoreMergeType::Noop, score_t{0});
-    if (!include) {
-      return {};
-    }
-    return MakeSparseExclusionOf<Family, P>(
-      std::move(include), excludes, exclude_filters, segment, candidates, ctx,
-      merge, utils::Empty{});
+    const auto& term = include.terms.front();
+    const auto& own = *term.state.reader;
+    return Resolve<P>(DocOf(own), [&]<typename Input> -> Result<Family> {
+      return sparse.template operator()<PostingLead<Input>, utils::Empty>(
+        std::forward_as_tuple(term.state.cookie, DocOf(own), LayoutOf(own),
+                              BoundsOf(own)),
+        std::forward_as_tuple(), utils::Empty{});
+    });
   }
 }
 

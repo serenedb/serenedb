@@ -41,6 +41,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <vector>
 
 namespace irs::aws {
@@ -112,10 +113,10 @@ class Files {
     if (credentials.empty()) {
       credentials = cloud::HomePath(".aws/credentials");
     }
-    if (auto text = cloud::ReadFile(config)) {
+    if (auto text = ReadFile(config)) {
       _config = ParseIni(*text, true);
     }
-    if (auto text = cloud::ReadFile(credentials)) {
+    if (auto text = ReadFile(credentials)) {
       _credentials = ParseIni(*text, false);
     }
   }
@@ -227,7 +228,7 @@ Credentials Container() {
   auto authorization = cloud::Env("AWS_CONTAINER_AUTHORIZATION_TOKEN");
   if (auto file = cloud::Env("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE");
       !file.empty()) {
-    auto token = cloud::ReadFile(file);
+    auto token = ReadFile(file);
     if (!token) {
       Fail(absl::StrCat("Could not read the AWS token file \"", file, "\""));
     }
@@ -299,7 +300,7 @@ std::optional<Credentials> Instance() {
 Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
                         std::string_view session_name, std::string_view region,
                         std::string_view profile, const http::Proxy& proxy) {
-  auto token = cloud::ReadFile(std::string{token_file});
+  auto token = ReadFile(std::string{token_file});
   if (!token) {
     Fail(absl::StrCat("Could not read the AWS web identity token file \"",
                       token_file, "\""));
@@ -420,7 +421,7 @@ std::string SsoToken(const Files& files, std::string_view profile,
   const auto hex = irs::ToHex(hash.Finish());
   const auto path = cloud::HomePath(
     absl::StrCat(".aws/sso/cache/", std::string_view{hex}, ".json"));
-  auto text = cloud::ReadFile(path);
+  auto text = ReadFile(path);
   if (!text) {
     Fail(absl::StrCat("The SSO session of the AWS profile \"", profile,
                       "\" has no cached token; run aws sso login"));

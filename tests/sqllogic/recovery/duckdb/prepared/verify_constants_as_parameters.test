@@ -37,7 +37,7 @@ february	2
 statement error
 SELECT * FROM prices AT (VERSION => 1);
 ----
-db error: ERROR: Catalog type does not support time travel
+db error: ERROR: relation "prices" does not support time travel
 
 
 statement ok

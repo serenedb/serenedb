@@ -80,7 +80,7 @@ SELECT * FROM  gm('^m');
 statement error
 CREATE MACRO xt(a,b) as a+b;
 ----
-db error: ERROR: function xt(UNKNOWN, UNKNOWN) already exists in schema "public"
+db error: ERROR: function "xt" already exists with same argument types
 
 
 # drop table macro

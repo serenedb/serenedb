@@ -1,45 +1,23 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/storage/statistics/array_stats.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types.hpp"
-#include "iresearch/storage/statistics/stats_merge_type.hpp"
+#include "iresearch/storage/statistics/list_stats.hpp"
 
 namespace duckdb {
-class BaseStatistics;
-struct SelectionVector;
-class Vector;
-class Serializer;
-class Deserializer;
-class Value;
 
-struct ArrayStats {
-	DUCKDB_API static void Construct(BaseStatistics &stats);
-	DUCKDB_API static BaseStatistics CreateUnknown(LogicalType type);
-	DUCKDB_API static BaseStatistics CreateEmpty(LogicalType type);
-
-	DUCKDB_API static const BaseStatistics &GetChildStats(const BaseStatistics &stats);
-	DUCKDB_API static BaseStatistics &GetChildStats(BaseStatistics &stats);
-	DUCKDB_API static void SetChildStats(BaseStatistics &stats, std::unique_ptr<BaseStatistics> new_stats);
-
-	DUCKDB_API static void Serialize(const BaseStatistics &stats, Serializer &serializer);
-	DUCKDB_API static void Deserialize(Deserializer &deserializer, BaseStatistics &base);
-
-	DUCKDB_API static child_list_t<Value> ToStruct(const BaseStatistics &stats);
-
-	DUCKDB_API static void Merge(BaseStatistics &stats, const BaseStatistics &other,
-	                             StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
-	DUCKDB_API static void Copy(BaseStatistics &stats, const BaseStatistics &other);
-	DUCKDB_API static void Verify(const BaseStatistics &stats, const Vector &vector, const SelectionVector &sel,
-	                              idx_t count);
+struct ArrayStats : ElementStats<ArrayType> {
+  static void Verify(const BaseStatistics& stats, const Vector& vector,
+                     const SelectionVector& sel, idx_t count);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

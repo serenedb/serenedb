@@ -35,8 +35,7 @@ SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement ok
 SELECT operator[1].extra_info,
 	optimizer,
 	optimizer.total_time,
@@ -58,9 +57,6 @@ SELECT operator[1].extra_info,
 	system.peak_temp_dir_size,
 	system.total_memory_allocated
 FROM metrics_output;
-----
-<REGEX>:.*Referenced table "parser" not found.*
-
 
 # Test query.* glob: query metrics only
 statement ok
@@ -241,8 +237,7 @@ planner.*
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement ok
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -253,9 +248,6 @@ SELECT optimizer.total_time,
 	planner.binding_time,
 	planner.total_time
 FROM metrics_output;
-----
-<REGEX>:.*Referenced table "parser" not found.*
-
 
 # Test multiple globs combined
 statement ok
@@ -328,8 +320,7 @@ system.*
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-# a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement ok
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -344,5 +335,3 @@ SELECT optimizer.total_time,
 	system.peak_temp_dir_size,
 	system.total_memory_allocated
 FROM metrics_output;
-----
-<REGEX>:.*Referenced table "parser" not found.*

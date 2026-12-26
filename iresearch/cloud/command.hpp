@@ -39,8 +39,6 @@ CommandResult RunCommand(std::string_view command,
 
 std::string Env(const char* name);
 
-std::optional<std::string> ReadFile(const std::string& path);
-
 std::string HomePath(std::string_view relative);
 
 int64_t UnixNow();

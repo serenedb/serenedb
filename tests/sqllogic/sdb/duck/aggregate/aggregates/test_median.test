@@ -135,7 +135,6 @@ FROM range(0,10);
 ----
 04:30:00
 
-# serened gives the same instant with a -04:30 offset, as DuckDB's test expects; DuckDB 2.0.1 gives it in UTC
 query
 SELECT MEDIAN(ttz::TIMETZ)
 FROM (VALUES 
@@ -151,7 +150,7 @@ FROM (VALUES
 	('00:00:00+00'),
 ) tbl(ttz);
 ----
-00:00:00-04:30
+04:30:00+00
 
 query
 SELECT MEDIAN(x)

@@ -24,7 +24,7 @@ CREATE MACRO sbc_differing(answered, read) AS (
 
 # reverse() keeps the length of a text and is not answered from statistics.
 statement ok
-CREATE VIEW sbc_sums_read AS SELECT part, sum(octet_length(reverse(t))) AS s, avg(octet_length(reverse(t))) AS a, count(reverse(t)) AS c FROM sbc_source GROUP BY part;
+CREATE VIEW sbc_sums_read AS SELECT part, sum(octet_length(reverse(t))) AS s, avg(octet_length(reverse(t))) AS a, count(octet_length(reverse(t))) AS c FROM sbc_source GROUP BY part;
 
 
 statement ok
@@ -37,6 +37,10 @@ CREATE VIEW sbc_filled_read AS SELECT part, sum(octet_length(reverse(t))) AS s, 
 
 statement ok
 CREATE VIEW sbc_filled_part_read AS SELECT part, sum(length(reverse(t))) AS s, count(*) AS c FROM sbc_source WHERE reverse(t) > '' AND i >= 5000 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_present_read AS SELECT part, count(reverse(t)) AS c FROM sbc_source GROUP BY part;
 
 
 statement ok
@@ -66,7 +70,7 @@ t
 
 
 statement ok
-CREATE VIEW sbc_sums AS SELECT part, sum(octet_length(t)) AS s, avg(octet_length(t)) AS a, count(t) AS c FROM sbc GROUP BY part;
+CREATE VIEW sbc_sums AS SELECT part, sum(octet_length(t)) AS s, avg(octet_length(t)) AS a, count(octet_length(t)) AS c FROM sbc GROUP BY part;
 
 
 statement ok
@@ -79,6 +83,10 @@ CREATE VIEW sbc_filled AS SELECT part, sum(octet_length(t)) AS s, avg(octet_leng
 
 statement ok
 CREATE VIEW sbc_filled_part AS SELECT part, sum(length(t)) AS s, count(*) AS c FROM sbc WHERE t > '' AND i >= 5000 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbc_present AS SELECT part, count(t) AS c FROM sbc GROUP BY part;
 
 
 statement ok
@@ -108,7 +116,7 @@ QUERY PLAN
 
 
 query
-EXPLAIN (ANALYZE, FORMAT json) SELECT part, count(t) FROM sbc GROUP BY part;
+EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbc_present;
 ----
 QUERY PLAN
 <REGEX>:(?s).*"Answered Blocks": "[1-9].*
@@ -117,11 +125,12 @@ QUERY PLAN
 query
 SELECT sbc_differing('sbc_sums', 'sbc_sums_read') AS sums,
        sbc_differing('sbc_bounds', 'sbc_bounds_read') AS bounds,
+       sbc_differing('sbc_present', 'sbc_present_read') AS present,
        sbc_differing('sbc_filled', 'sbc_filled_read') AS filled,
        sbc_differing('sbc_filled_part', 'sbc_filled_part_read') AS filled_part;
 ----
-sums	bounds	filled	filled_part
-0	0	0	0
+sums	bounds	present	filled	filled_part
+0	0	0	0	0
 
 
 query

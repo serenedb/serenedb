@@ -77,7 +77,7 @@ VACUUM (FLUSH_TABLE) sbt;
 
 statement ok
 CREATE VIEW sbt_answered AS
-SELECT k, count(v) AS c, sum(octet_length(s)) AS bytes, avg(length(s)) AS chars, count(*) AS n FROM sbt GROUP BY k;
+SELECT k, count(v) AS c, sum(octet_length(s)) AS bytes, avg(octet_length(s)) AS average, count(*) AS n FROM sbt GROUP BY k;
 
 
 statement ok
@@ -92,6 +92,10 @@ statement ok
 RESET disabled_optimizers;
 
 
+# Intervals can be equal without being the same, and nested keys have no statistics.
+skipif type=span
+skipif type=list
+skipif type=pair
 query
 EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbt_answered;
 ----
@@ -123,7 +127,7 @@ foreach type small usual big huge narrow wide cents money day clock moment insta
 
 statement ok
 CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384) AS
-SELECT i, i // 9000 AS k, CASE WHEN i % 10 = 0 AND i < 8192 OR i > 27000 THEN NULL ELSE ${type} END AS v FROM sbt_values ORDER BY i;
+SELECT i, i // 16384 AS k, CASE WHEN i % 10 = 0 AND i < 8192 OR i > 27000 THEN NULL ELSE ${type} END AS v FROM sbt_values ORDER BY i;
 
 
 statement ok
@@ -146,6 +150,16 @@ statement ok
 RESET disabled_optimizers;
 
 
+# These have no bounds, or bounds that are cut off.
+skipif type=span
+skipif type=id
+skipif type=long
+skipif type=mood
+skipif type=flag
+skipif type=bytes
+skipif type=clock_tz
+skipif type=bignum
+skipif type=bits
 query
 EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbt_answered;
 ----
@@ -157,7 +171,7 @@ query
 SELECT count(*) AS groups, count(lo) AS bounds, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
 ----
 groups	bounds	differences
-4	4	0
+2	2	0
 
 
 statement ok

@@ -47,9 +47,10 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 		// the name is not a group of this query, but it may belong to an enclosing one
 		ErrorData local_error;
 		if (CreateColumnQualifier()->QualifyColumnName(col_ref, local_error) || !local_error.HasError()) {
-			local_error = ErrorData(ExceptionType::BINDER,
-			                        absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
-			                                     " must appear in the GROUP BY clause or be used in an aggregate function"));
+			local_error =
+			    ErrorData(ExceptionType::BINDER,
+				          absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
+				                       " must appear in the GROUP BY clause or be used in an aggregate function"));
 		}
 		auto result =
 		    BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));

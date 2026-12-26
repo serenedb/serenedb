@@ -247,8 +247,8 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			const bool is_row = extract_expr_type.id() == LogicalTypeId::TUPLE;
 			return BindResult(BinderException(
 			    Exception::InitializeExtraInfo(is_row ? "COLUMN_NOT_FOUND" : "WRONG_OBJECT_TYPE", {}),
-			    absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"", extract_exp.ToString(),
-			                 "\" because it is not a struct, union, map, json or geometry")));
+			    absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
+				             extract_exp.ToString(), "\" because it is not a struct, union, map, json or geometry")));
 		}
 		if (extract_expr_type.id() == LogicalTypeId::UNION) {
 			function_name = "union_extract";

@@ -118,7 +118,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 			        "this column is a partition column. Available column names: [%s]",
 			        written.GetIdentifierName(),
 			        absl::StrJoin(first_named, columns.end(), ", ",
-			                      [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.first); })));
+					              [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.first); })));
 		}
 		const auto &[col_name, col_type] = columns[found.position];
 		if (field_ids.ids->contains(col_name)) {

@@ -144,6 +144,27 @@ PROJECTION (est=1) Projections: different, a, every
       UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
         CTE_SCAN (est=63212) CTE Index: 40
 
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT c, bit_and(b), bit_or(b), bitstring_agg(c), approx_count_distinct(b) FROM rep_runs GROUP BY c
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=12, rows=12, time=0.000000s) Groups: #0; Aggregates: bit_and(#1), bit_or(#1), bitstring_agg(#0), approx_count_distinct(#1)
+      TABLE_SCAN (est=100000, rows=2009, time=0.000000s) Table: rep_runs; Projections: c, b
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (FORMAT compact) SELECT bit_or(DISTINCT b), approx_count_distinct(b ORDER BY a) FROM rep_runs
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: bit_or(#0), approx_count_distinct(#0)
+  IRESEARCH_SCAN (est=100000) Table: rep_runs; Projections: b
+
 foreach table rep_runs rep_rows
 
 query
@@ -245,6 +266,21 @@ SELECT min(b) AS low, max(b) AS high, bool_and(b >= 0) AS every, bool_or(a = 370
 ----
 low	high	every	some	a
 0	5997	t	t	2703
+
+query
+SELECT c, bit_and(b + 1) AS every, bit_or(b) AS some, bit_count(bitstring_agg(b % 100)) AS bits, approx_count_distinct(a) AS about FROM ${table} GROUP BY c ORDER BY c LIMIT 4
+----
+c	every	some	bits	about
+0	0	1023	100	239
+1	0	2047	100	239
+2	1024	2047	100	249
+3	0	4095	100	235
+
+query
+SELECT bit_and(b + 1024) AS every, bit_or(b) AS some, bitstring_agg(c) AS bits, approx_count_distinct(short) AS about, approx_count_distinct(DISTINCT f) AS f FROM ${table}
+----
+every	some	bits	about	f
+0	8191	111111111111	26307	247
 
 query
 SELECT count(DISTINCT a + b) AS sums, count(DISTINCT a % 1000) AS rests FROM ${table}

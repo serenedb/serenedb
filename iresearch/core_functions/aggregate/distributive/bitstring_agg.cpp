@@ -235,6 +235,8 @@ void BindBitString(AggregateFunctionSet &bitstring_agg, const LogicalTypeId &typ
 	function.SetDeserializeCallback(BitstringAggBindData::Deserialize);
 	function.SetStatisticsCallback(
 	    BitstringPropagateStats); // stores min and max from column stats in BitstringAggBindData
+	function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	function.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
 	function.GetSignature().GetParameter(0).SetName("arg");
 	bitstring_agg.AddFunction(function); // uses the BitstringAggBindData to access statistics for creating bitstring
 	function.GetSignature().AddParameter("min", type).AddParameter("max", type);

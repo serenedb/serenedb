@@ -275,7 +275,7 @@ A `count(DISTINCT x)` runs as a `HASH_GROUP_BY` on `x` and an aggregate above it
 
 In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. `rows_scanned` in the JSON output then counts the rows it went through. This happens
 
-- under a `SELECT DISTINCT`, a `GROUP BY` without aggregates, a `UNION`, `EXCEPT` or `INTERSECT` without `ALL`, and aggregates that are all `DISTINCT` or ignore repeated values by themselves: `min`, `max`, `bool_and` and `bool_or`;
+- under a `SELECT DISTINCT`, a `GROUP BY` without aggregates, a `UNION`, `EXCEPT` or `INTERSECT` without `ALL`, and aggregates that are all `DISTINCT` or ignore repeated values by themselves: `min`, `max`, `bool_and`, `bool_or`, `bit_and`, `bit_or`, `bitstring_agg` and `approx_count_distinct`;
 - in the subquery of an `IN`, `NOT IN`, `EXISTS` or `NOT EXISTS`.
 
 Filters, projections, unions, joins and cross products can sit in between when they call no volatile function such as `random()`. With a `LIMIT`, sorted or not, or a join such a query skips rows it doesn't need while it runs. Its scan then returns every row when an expression in between or a filter of the scan can fail, such as a division. A scan with a filter of its own leaves out repeated rows when it returns only the column of the filter, and otherwise where all or most of the rows pass. It returns every row with a `TABLESAMPLE` and in row groups with deleted rows.

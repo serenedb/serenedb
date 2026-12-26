@@ -59,14 +59,18 @@ struct JsonKeyHint {
 	std::string key;
 };
 
-enum class JsonKeyUse : uint8_t { TAKE, SKIP, UNKNOWN, DUPLICATE };
+enum class JsonKeyUse : uint8_t { TAKE, REPLACE, SKIP, UNKNOWN, DUPLICATE };
 
-enum class JsonFieldsEnd : uint8_t { DONE, STOPPED, SYNTAX, RETRY };
+enum class JsonFieldsEnd : uint8_t { DONE, STOPPED, SYNTAX, CONVERSION, RETRY };
 
 enum class JsonFieldIntercept : uint8_t { NONE, NEXT, STOP };
 
 class JsonKeyMap {
 public:
+	static constexpr uint8_t FOLDED = 1;
+	static constexpr uint8_t EXACT = 2;
+	static constexpr uint8_t OTHER = 3;
+
 	void Add(const std::string &name, idx_t column);
 	[[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(std::vector<JsonKeyHint> &hints, idx_t position,
 	                                                             std::string_view key) const;
@@ -82,8 +86,7 @@ public:
 		if (strength > hint.strength) {
 			return JsonKeyUse::SKIP;
 		}
-		strength = hint.strength;
-		return JsonKeyUse::TAKE;
+		return std::exchange(strength, hint.strength) == FOLDED ? JsonKeyUse::REPLACE : JsonKeyUse::TAKE;
 	}
 
 private:
@@ -320,6 +323,7 @@ public:
 	       bool unknown_error, bool duplicate_error, JsonObjectError &pending, std::string_view &pending_key,
 	       INTERCEPT &&intercept, SKIP &&skip, TAKE &&take) {
 		idx_t position = 0;
+		std::vector<std::pair<idx_t, std::string>> folded_failures;
 		for (auto field_result : object) {
 			simdjson::ondemand::field field;
 			if (std::move(field_result).get(field)) {
@@ -345,8 +349,8 @@ public:
 					}
 				}
 			}
-			if (NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key) !=
-			    JsonKeyUse::TAKE) {
+			const auto use = NoteKey(*hint, found, escaped, unknown_error, duplicate_error, pending, pending_key);
+			if (use != JsonKeyUse::TAKE && use != JsonKeyUse::REPLACE) {
 				if constexpr (RETRY_ON_PENDING) {
 					if (pending != JsonObjectError::NONE) {
 						return JsonFieldsEnd::RETRY;
@@ -357,11 +361,40 @@ public:
 				}
 				continue;
 			}
-			if (!take(hint->column, field)) {
-				return JsonFieldsEnd::STOPPED;
+			const auto column = hint->column;
+			const auto status = take(column, field, use == JsonKeyUse::REPLACE);
+			if (ABSL_PREDICT_FALSE(status != JsonFieldsEnd::DONE)) {
+				if (status != JsonFieldsEnd::CONVERSION || found[column] != JsonKeyMap::FOLDED) {
+					return status;
+				}
+				folded_failures.emplace_back(column, std::move(options.error_message));
+			}
+		}
+		for (auto &[column, message] : folded_failures) {
+			if (found[column] == JsonKeyMap::FOLDED) {
+				options.error_message = std::move(message);
+				return JsonFieldsEnd::CONVERSION;
 			}
 		}
 		return JsonFieldsEnd::DONE;
+	}
+	static JsonFieldsEnd EndOf(JsonDecodeStatus status) {
+		switch (status) {
+		case JsonDecodeStatus::DECODED:
+			return JsonFieldsEnd::DONE;
+		case JsonDecodeStatus::CONVERSION:
+			return JsonFieldsEnd::CONVERSION;
+		default:
+			return JsonFieldsEnd::SYNTAX;
+		}
+	}
+	[[gnu::always_inline]] JsonFieldsEnd DecodeField(idx_t id, simdjson::ondemand::field &field, idx_t row,
+	                                                 bool replaces) {
+		if (ABSL_PREDICT_FALSE(replaces)) {
+			Null(id, row);
+		}
+		auto value = std::move(field).value();
+		return ABSL_PREDICT_TRUE(Decode(id, value, row)) ? JsonFieldsEnd::DONE : EndOf(Failure());
 	}
 	void Null(idx_t id, idx_t row);
 	bool Finish(idx_t id, idx_t count);

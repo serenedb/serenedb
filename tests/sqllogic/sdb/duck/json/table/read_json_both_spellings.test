@@ -1,0 +1,70 @@
+control substitution on
+
+# A record has a key in the spelling of the column and in another one: only the first counts, whichever comes first.
+statement ok
+COPY (SELECT line FROM (VALUES
+  (1, '{"id": 1, "S": {"a": 1, "b": 5}, "s": {"a": 3}, "N": "x", "n": 7, "L": [1, 2], "l": [3]}'),
+  (2, '{"id": 2, "S": {"a": 4}, "s": null, "N": 6, "n": null, "l": [4], "L": "x"}'),
+  (3, '{"id": 3, "s": {"a": 5}, "S": {"a": 6, "b": 7}, "n": 8, "N": 9, "L": [[1]], "l": null}'),
+  (4, '{"id": 4, "S": {"a": 10, "b": 11}, "N": 12, "L": [13]}'),
+  (5, '{"id": 5, "s": {"A": "x", "a": 14, "B": 15}, "n": 16}')
+) t(id, line) ORDER BY id) TO '${__TEST_DIR__}/spellings.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT id, s, s.a, s.b, s IS NULL AS s_null, n, l FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) ORDER BY id;
+----
+id	s	a	b	s_null	n	l
+1	(3,)	3	NULL	f	7	{3}
+2	NULL	NULL	NULL	t	NULL	{4}
+3	(5,)	5	NULL	f	8	NULL
+4	(10,11)	10	11	f	12	{13}
+5	(14,15)	14	15	f	16	NULL
+
+
+query
+SELECT id, n, l FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) WHERE s.a = 3;
+----
+id	n	l
+1	7	{3}
+
+
+query
+SELECT id FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) WHERE s.a IN (1, 4, 6) OR n IN (6, 9);
+----
+id
+
+
+query
+SELECT id, s.b FROM read_json('${__TEST_DIR__}/spellings.json', columns = {'id': 'INTEGER', 's': 'STRUCT(a INTEGER, b INTEGER)', 'n': 'INTEGER', 'l': 'INTEGER[]'}) WHERE n = 7 OR n = 12 ORDER BY id;
+----
+id	b
+1	NULL
+4	11
+
+
+# A value that doesn't fit is an error only when it counts.
+statement ok
+COPY (SELECT '{"id": 1, "N": "x"}') TO '${__TEST_DIR__}/spelling_that_counts.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement error
+SELECT id, n FROM read_json('${__TEST_DIR__}/spelling_that_counts.json', columns = {'id': 'INTEGER', 'n': 'INTEGER'});
+----
+db error: ERROR: <slt:ignore>Could not convert string "x" to INTEGER<slt:ignore>
+
+
+query
+SELECT id, n FROM read_json('${__TEST_DIR__}/spelling_that_counts.json', columns = {'id': 'INTEGER', 'n': 'INTEGER'}, ignore_errors = true);
+----
+id	n
+NULL	NULL
+
+
+statement ok
+COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"N":"x","n":1,"S":{"a":1,"b":2},"s":{"a":3}},"geometry":{"type":"Point","coordinates":[1,2]}}]}') TO '${__TEST_DIR__}/spellings.geojson' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT * EXCLUDE (geom) FROM '${__TEST_DIR__}/spellings.geojson';
+----

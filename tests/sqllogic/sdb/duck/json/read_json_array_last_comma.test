@@ -39,17 +39,22 @@ sum
 statement error
 SELECT a FROM read_json('${__TEST_DIR__}/last_comma.json', strict = true);
 ----
-db error: ERROR: Malformed JSON in file "<slt:ignore>/last_comma.json", at byte 1 in record/value 3: input length is 0. <slt:ignore>
+db error: ERROR: Malformed JSON in file "<slt:ignore>/last_comma.json", at byte 1 in record/value 3: input length is 0.<slt:ignore>
 
 
-# Several threads read the array, and the comma is far from the end.
+# Several threads read the array, and the comma may be far from the end.
 statement ok
-COPY (SELECT '[' || string_agg('{"id": ' || i || ', "s": "a,]b"}', E',\n' ORDER BY i) || ',' || repeat(E' \n', gap) || ']' FROM range(200000) r(i), (VALUES (0), (3000000)) g(gap) GROUP BY gap ORDER BY gap)
-  TO '${__TEST_DIR__}/last_comma_large.json' (FORMAT csv, HEADER false, QUOTE '');
+COPY (SELECT '[' || string_agg('{"id": ' || i || ', "s": "a,]b"}', E',\n' ORDER BY i) || ',' || repeat(E' \n', 0) || ']' FROM range(200000) r(i))
+  TO '${__TEST_DIR__}/last_comma_near.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement ok
+COPY (SELECT '[' || string_agg('{"id": ' || i || ', "s": "a,]b"}', E',\n' ORDER BY i) || ',' || repeat(E' \n', 3000000) || ']' FROM range(200000) r(i))
+  TO '${__TEST_DIR__}/last_comma_far.json' (FORMAT csv, HEADER false, QUOTE '');
 
 
 query
-SELECT count(*), sum(id), count(*) FILTER (WHERE s = 'a,]b') FROM read_json('${__TEST_DIR__}/last_comma_large.json', format = 'array');
+SELECT count(*), sum(id), count(*) FILTER (WHERE s = 'a,]b') FROM read_json('${__TEST_DIR__}/last_comma_*r.json', format = 'array');
 ----
 count	sum	count
 400000	39999800000	400000
@@ -63,7 +68,7 @@ COPY (SELECT '[{"a": 1},,]') TO '${__TEST_DIR__}/two_commas.json' (FORMAT csv, H
 statement error
 SELECT * FROM read_json('${__TEST_DIR__}/two_commas.json', format = 'array');
 ----
-db error: ERROR: Malformed JSON in file "<slt:ignore>/two_commas.json", at byte 1 in record/value 2: input length is 0. <slt:ignore>
+db error: ERROR: Malformed JSON in file "<slt:ignore>/two_commas.json", at byte 1 in record/value 2: input length is 0.<slt:ignore>
 
 
 # A number with letters behind it is refused, also after a value that needed one of these forms.
@@ -104,3 +109,26 @@ kept	changed	skipped	elements
 
 statement ok
 RESET threads;
+
+
+# The comma stands right at the end of a batch of records, and in a GeoJSON file.
+statement ok
+COPY (SELECT '[' || string_agg('{"id": ' || i || '}', ',' ORDER BY i) || ',]' FROM range(2048) r(i)) TO '${__TEST_DIR__}/one_batch.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT count(*), sum(id) FROM read_json('${__TEST_DIR__}/one_batch.json', format = 'array');
+----
+count	sum
+2048	2096128
+
+
+statement ok
+COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"n":1},"geometry":{"type":"Point","coordinates":[1,2]}},]}') TO '${__TEST_DIR__}/last_comma.geojson' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT ST_AsText(geom) AS geom, n FROM '${__TEST_DIR__}/last_comma.geojson';
+----
+geom	n
+POINT(1 2)	1

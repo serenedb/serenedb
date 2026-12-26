@@ -111,17 +111,17 @@ void JsonKeyMap::Add(const std::string &name, idx_t column) {
 
 void JsonKeyMap::Classify(std::string_view key, JsonKeyHint &hint) const {
 	hint.column = DConstants::INVALID_INDEX;
-	hint.strength = 3;
+	hint.strength = OTHER;
 	auto exact = keys.find(key);
 	if (exact != keys.end()) {
 		hint.column = exact->second;
-		hint.strength = 2;
+		hint.strength = EXACT;
 		return;
 	}
 	auto folded = folded_keys.find(key);
 	if (folded != folded_keys.end()) {
 		hint.column = folded->second;
-		hint.strength = 1;
+		hint.strength = FOLDED;
 	}
 }
 
@@ -681,12 +681,11 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value &value, idx_t row) {
 		    auto child = std::move(field).value();
 		    return Accepts(child);
 	    },
-	    [&](idx_t column, ondemand::field &field) {
-		    auto child = std::move(field).value();
-		    return Decode(node.children[column], child, row);
+	    [&](idx_t column, ondemand::field &field, bool replaces) {
+		    return DecodeField(node.children[column], field, row, replaces);
 	    });
 	if (end != JsonFieldsEnd::DONE) {
-		return false;
+		return end == JsonFieldsEnd::CONVERSION && Fail(std::move(options.error_message));
 	}
 	if (pending == JsonObjectError::NONE && options.error_missing_key) {
 		for (idx_t i = 0; i < node.children.size(); i++) {

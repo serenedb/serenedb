@@ -1,0 +1,7 @@
+statement error
+SELECT arg_max(a, b, 1) FROM (VALUES
+	(repeat('a', 1500000000), 1),
+	(repeat('z', 2200000000), 2)
+) t(a, b);
+----
+<REGEX>:.*Resulting string/blob too large!\n

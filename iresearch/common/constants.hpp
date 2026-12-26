@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <compare>
 #include <memory>
 #include <string>
 #include "iresearch/common/winapi.hpp"
@@ -26,15 +27,7 @@ class ReadStream;
 using std::move;
 #endif
 
-// NOTE: there is a copy of this in the Postgres' parser grammar (gram.y)
-#define DEFAULT_SCHEMA  "main"
-#define INVALID_SCHEMA  ""
-#define INVALID_CATALOG ""
-#define SYSTEM_CATALOG  "system"
-#define TEMP_CATALOG    "temp"
 #define IN_MEMORY_PATH  ":memory:"
-
-DUCKDB_API bool IsInvalidCatalog(const std::string &str);
 
 //! Special value used to signify the ROW ID of a table
 DUCKDB_API extern const column_t COLUMN_IDENTIFIER_ROW_ID;
@@ -87,24 +80,17 @@ struct VisibilityBound {
 		return a.value < b.value ? a : b;
 	}
 
+	bool operator==(const VisibilityBound &other) const = default;
+
 private:
 	explicit VisibilityBound(transaction_t value_p) : value(value_p) {
 	}
 
-	friend bool operator==(VisibilityBound a, VisibilityBound b);
-	friend bool operator!=(VisibilityBound a, VisibilityBound b);
 	friend bool operator<(transaction_t timestamp, VisibilityBound bound);
 	friend bool operator>=(transaction_t timestamp, VisibilityBound bound);
 
 	transaction_t value = 0;
 };
-
-inline bool operator==(VisibilityBound a, VisibilityBound b) {
-	return a.value == b.value;
-}
-inline bool operator!=(VisibilityBound a, VisibilityBound b) {
-	return a.value != b.value;
-}
 
 //! Only < and >= exist; <= and > do not compile, so a bound stays exclusive.
 inline bool operator<(transaction_t timestamp, VisibilityBound bound) {
@@ -113,8 +99,6 @@ inline bool operator<(transaction_t timestamp, VisibilityBound bound) {
 inline bool operator>=(transaction_t timestamp, VisibilityBound bound) {
 	return !(timestamp < bound);
 }
-
-extern const double PI;
 
 struct DConstants {
 	//! The value used to signify an invalid index entry
@@ -129,15 +113,7 @@ struct LogicalIndex {
 
 	idx_t index;
 
-	inline bool operator==(const LogicalIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator!=(const LogicalIndex &rhs) const {
-		return index != rhs.index;
-	};
-	inline bool operator<(const LogicalIndex &rhs) const {
-		return index < rhs.index;
-	};
+	auto operator<=>(const LogicalIndex &rhs) const = default;
 	bool IsValid() const {
 		return index != DConstants::INVALID_INDEX;
 	}
@@ -149,22 +125,10 @@ struct PhysicalIndex {
 
 	idx_t index;
 
-	inline bool operator==(const PhysicalIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator!=(const PhysicalIndex &rhs) const {
-		return index != rhs.index;
-	};
-	inline bool operator<(const PhysicalIndex &rhs) const {
-		return index < rhs.index;
-	};
+	auto operator<=>(const PhysicalIndex &rhs) const = default;
 	bool IsValid() const {
 		return index != DConstants::INVALID_INDEX;
 	}
 };
-
-DUCKDB_API bool IsPowerOfTwo(uint64_t v);
-DUCKDB_API uint64_t NextPowerOfTwo(uint64_t v);
-DUCKDB_API uint64_t PreviousPowerOfTwo(uint64_t v);
 
 } // namespace duckdb

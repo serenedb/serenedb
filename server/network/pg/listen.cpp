@@ -29,6 +29,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
@@ -42,27 +43,7 @@ ABSL_FLAG(uint64_t, pg_max_message_bytes, sdb::network::kDefaultMaxMessageBytes,
 namespace sdb::network {
 namespace {
 
-SslMode ParseSslMode(std::string_view value, std::string_view url) {
-  if (value == "disable") {
-    return SslMode::Disable;
-  }
-  if (value == "allow") {
-    return SslMode::Allow;
-  }
-  if (value == "prefer") {
-    return SslMode::Prefer;
-  }
-  if (value == "require") {
-    return SslMode::Require;
-  }
-  if (value == "verify-ca") {
-    return SslMode::VerifyCa;
-  }
-  if (value == "verify-full") {
-    return SslMode::VerifyFull;
-  }
-  SDB_FATAL(GENERAL, "invalid sslmode in endpoint '", url, "': '", value, "'");
-}
+using irs::pg::SslMode;
 
 std::shared_ptr<const ListenOptions> ParsePg(
   const ListenSpec& spec, std::span<const ListenParam> params) {
@@ -74,7 +55,12 @@ std::shared_ptr<const ListenOptions> ParsePg(
         SDB_FATAL(GENERAL, "'sslmode' is not valid on a unix endpoint '",
                   spec.url, "' (unix sockets never use TLS)");
       }
-      options->sslmode = ParseSslMode(value, spec.url);
+      const auto mode = magic_enum::enum_cast<SslMode>(value);
+      if (!mode) {
+        SDB_FATAL(GENERAL, "invalid sslmode in endpoint '", spec.url, "': '",
+                  value, "'");
+      }
+      options->sslmode = *mode;
     } else if (key == "port") {
       if (!is_unix) {
         SDB_FATAL(GENERAL,
@@ -99,7 +85,6 @@ std::shared_ptr<const ListenOptions> ParsePg(
 class PgListener final : public AcceptorBase {
  public:
   PgListener(const ListenContext& context, const ListenSpec& spec) {
-    _deps.credentials = context.credentials;
     _deps.cancel = &context.cancel;
     _deps.max_message_bytes = static_cast<uint32_t>(std::min<uint64_t>(
       absl::GetFlag(FLAGS_pg_max_message_bytes), 0xFFFFFFFFull));

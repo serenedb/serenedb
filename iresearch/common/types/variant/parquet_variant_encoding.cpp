@@ -17,7 +17,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -31,6 +30,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/uhugeint.hpp"
+#include <limits>
 #include <memory>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -70,8 +70,8 @@ static uint8_t EncodeMetadataHeader(idx_t byte_length) {
 }
 
 static void CreateMetadata(UnifiedVariantVectorData &variant, Vector &metadata, idx_t count) {
-	//! NOTE: the parquet variant is limited to a max dictionary size of NumericLimits<uint32_t>::Maximum()
-	//! Whereas we can have NumericLimits<uint32_t>::Maximum() *per* string in DuckDB
+	//! NOTE: the parquet variant is limited to a max dictionary size of std::numeric_limits<uint32_t>::max()
+	//! Whereas we can have std::numeric_limits<uint32_t>::max() *per* string in DuckDB
 	auto metadata_data = FlatVector::GetDataMutable<string_t>(metadata);
 	for (idx_t row = 0; row < count; row++) {
 		uint64_t dictionary_count = 0;
@@ -83,7 +83,7 @@ static void CreateMetadata(UnifiedVariantVectorData &variant, Vector &metadata, 
 			auto &key = variant.GetKey(row, i);
 			dictionary_size += key.GetSize();
 		}
-		if (dictionary_size >= NumericLimits<uint32_t>::Maximum()) {
+		if (dictionary_size >= std::numeric_limits<uint32_t>::max()) {
 			throw InvalidInputException("The total length of the dictionary exceeds a 4 byte value (uint32_t), failed "
 			                            "to export VARIANT to Parquet");
 		}
@@ -266,14 +266,14 @@ static idx_t AnalyzeValueData(const UnifiedVariantVectorData &variant, idx_t row
 			offsets[offset_size + entry] = total_offset;
 
 			total_offset += AnalyzeValueData(variant, row, values_index, offsets, nullptr);
-			highest_keys_index = MaxValue(highest_keys_index, keys_index);
+			highest_keys_index = std::max(highest_keys_index, keys_index);
 		}
 		offsets[offset_size + num_elements] = total_offset;
 
 		//! Calculate the sizes for the objects value data
 		auto field_id_size = CalculateByteLength(highest_keys_index);
 		auto field_offset_size = CalculateByteLength(total_offset);
-		const bool is_large = num_elements > NumericLimits<uint8_t>::Maximum();
+		const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
 
 		//! Now add the sizes for the objects value data
 		if (is_large) {
@@ -301,7 +301,7 @@ static idx_t AnalyzeValueData(const UnifiedVariantVectorData &variant, idx_t row
 
 		auto field_offset_size = CalculateByteLength(total_offset);
 		auto num_elements = nested_data.child_count;
-		const bool is_large = num_elements > NumericLimits<uint8_t>::Maximum();
+		const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
 
 		if (is_large) {
 			total_size += sizeof(uint32_t);
@@ -646,7 +646,7 @@ static void WriteValueData(const UnifiedVariantVectorData &variant, idx_t row, u
 		uint32_t highest_keys_index = 0;
 		for (auto &i : child_indices) {
 			auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
-			highest_keys_index = MaxValue(highest_keys_index, keys_index);
+			highest_keys_index = std::max(highest_keys_index, keys_index);
 		}
 		auto field_id_size = CalculateByteLength(highest_keys_index);
 
@@ -657,7 +657,7 @@ static void WriteValueData(const UnifiedVariantVectorData &variant, idx_t row, u
 		offset_index += num_elements + 1;
 		auto field_offset_size = CalculateByteLength(last_offset);
 
-		const bool is_large = num_elements > NumericLimits<uint8_t>::Maximum();
+		const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
 
 		uint8_t value_header = 0;
 		value_header |= static_cast<uint8_t>(VariantBasicType::OBJECT);
@@ -721,7 +721,7 @@ static void WriteValueData(const UnifiedVariantVectorData &variant, idx_t row, u
 		auto field_offset_size = CalculateByteLength(last_offset);
 
 		auto num_elements = nested_data.child_count;
-		const bool is_large = num_elements > NumericLimits<uint8_t>::Maximum();
+		const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
 
 		uint8_t value_header = 0;
 		value_header |= static_cast<uint8_t>(VariantBasicType::ARRAY);

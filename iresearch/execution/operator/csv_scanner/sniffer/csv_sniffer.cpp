@@ -2,6 +2,7 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -87,8 +88,8 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
 	std::vector<LogicalType> return_types;
 	// Column Names detected
 	buffer_manager->sniffing = true;
-	const idx_t result_size = MinValue<idx_t>(
-	    MaxValue<idx_t>(Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1), STANDARD_VECTOR_SIZE);
+	const idx_t result_size = std::min<idx_t>(
+	    std::max<idx_t>(Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1), STANDARD_VECTOR_SIZE);
 
 	auto state_machine = std::make_shared<CSVStateMachine>(options, options.dialect_options.state_machine_options);
 	CsvColumnCounter count_scanner(buffer_manager, state_machine, error_handler, result_size);
@@ -212,7 +213,7 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 			if (set_names.size() == names.size()) {
 				bool match = true;
 				for (idx_t i = 0; i < set_columns.Size(); i++) {
-					if (set_names[i] != names[i]) {
+					if (!absl::EqualsIgnoreCase(set_names[i], names[i])) {
 						absl::StrAppend(
 						    &error,
 						    match ? "The Column names set by the user do not match the ones found by the sniffer. \n"

@@ -13,8 +13,11 @@
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
+#include <cstdlib>
 
 namespace duckdb {
+
+static constexpr idx_t YEAR_DIGITS = 4;
 
 static idx_t StrfTimepecifierSize(StrTimeSpecifier specifier) {
 	switch (specifier) {
@@ -44,11 +47,19 @@ static idx_t StrfTimepecifierSize(StrTimeSpecifier specifier) {
 		return 3;
 	case StrTimeSpecifier::DAY_OF_YEAR_PADDED:
 		return 3;
+	case StrTimeSpecifier::YEAR_DECIMAL:
 	case StrTimeSpecifier::YEAR_ISO:
-		return 4;
+		return YEAR_DIGITS;
 	default:
 		return 0;
 	}
+}
+
+static idx_t StrfTimeYearLength(int32_t year) {
+	if (0 <= year && year <= 9999) {
+		return YEAR_DIGITS;
+	}
+	return UnsafeNumericCast<idx_t>(NumericHelper::SignedLength<int32_t, uint32_t>(year));
 }
 
 static void StrfTimeSplitOffset(int offset, int &hh, int &mm, int &ss) {
@@ -89,15 +100,6 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 		return Date::DAY_NAMES[Date::ExtractISODayOfTheWeek(date) % 7].GetSize();
 	case StrTimeSpecifier::FULL_MONTH_NAME:
 		return Date::MONTH_NAMES[data[1] - 1].GetSize();
-	case StrTimeSpecifier::YEAR_DECIMAL: {
-		auto year = data[0];
-		// Be consistent with WriteStandardSpecifier
-		if (0 <= year && year <= 9999) {
-			return 4;
-		} else {
-			return UnsafeNumericCast<idx_t>(NumericHelper::SignedLength<int32_t, uint32_t>(year));
-		}
-	}
 	case StrTimeSpecifier::MONTH_DECIMAL: {
 		idx_t len = 1;
 		auto month = data[1];
@@ -152,7 +154,7 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(Date::ExtractDayOfTheYear(date))));
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
 		return UnsafeNumericCast<idx_t>(
-		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(AbsValue(data[0]) % 100)));
+		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100)));
 	default:
 		throw InternalException("Unimplemented specifier for GetSpecifierLength");
 	}
@@ -160,25 +162,33 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 
 //! Returns the total length of the date formatted by this format specifier
 idx_t StrfTimeFormat::GetLength(date_t date, int32_t data[8], const char *tz_name) const {
+	const bool four_digits = 0 < data[0] && data[0] < 9999;
+	if (four_digits && var_length_specifiers.empty()) {
+		return constant_size;
+	}
 	idx_t size = constant_size;
-	if (!var_length_specifiers.empty()) {
-		for (auto &specifier : var_length_specifiers) {
-			size += GetSpecifierLength(specifier, date, data, tz_name);
+	if (!four_digits) {
+		for (const auto specifier : specifiers) {
+			if (specifier == StrTimeSpecifier::YEAR_DECIMAL) {
+				size = size - YEAR_DIGITS + StrfTimeYearLength(data[0]);
+			} else if (specifier == StrTimeSpecifier::YEAR_ISO) {
+				size = size - YEAR_DIGITS + StrfTimeYearLength(Date::ExtractISOYearNumber(date));
+			}
 		}
+	}
+	for (auto &specifier : var_length_specifiers) {
+		size += GetSpecifierLength(specifier, date, data, tz_name);
 	}
 	return size;
 }
 
 idx_t StrfTimeFormat::GetLength(date_t date, dtime_t time, int32_t utc_offset, const char *tz_name) {
-	if (!var_length_specifiers.empty()) {
-		int32_t data[8];
-		Date::Convert(date, data[0], data[1], data[2]);
-		Time::Convert(time, data[3], data[4], data[5], data[6]);
-		data[6] *= Interval::NANOS_PER_MICRO;
-		data[7] = utc_offset;
-		return GetLength(date, data, tz_name);
-	}
-	return constant_size;
+	int32_t data[8];
+	Date::Convert(date, data[0], data[1], data[2]);
+	Time::Convert(time, data[3], data[4], data[5], data[6]);
+	data[6] *= Interval::NANOS_PER_MICRO;
+	data[7] = utc_offset;
+	return GetLength(date, data, tz_name);
 }
 
 char *StrfTimeFormat::WriteString(char *target, const string_t &str) const {
@@ -235,6 +245,18 @@ char *StrfTimeFormat::WritePadded(char *target, uint32_t value, size_t padding) 
 		value /= 100;
 	}
 	return target + width;
+}
+
+char *StrfTimeFormat::WriteYear(char *target, int32_t year) const {
+	if (0 <= year && year <= 9999) {
+		return WritePadded(target, UnsafeNumericCast<uint32_t>(year), YEAR_DIGITS);
+	}
+	const auto end = target + StrfTimeYearLength(year);
+	NumericHelper::FormatUnsigned(std::abs(year), end);
+	if (year < 0) {
+		*target = '-';
+	}
+	return end;
 }
 
 bool StrfTimeFormat::IsDateSpecifier(StrTimeSpecifier specifier) {
@@ -294,7 +316,7 @@ char *StrfTimeFormat::WriteDateSpecifier(StrTimeSpecifier specifier, date_t date
 		break;
 	}
 	case StrTimeSpecifier::YEAR_ISO:
-		target = WritePadded(target, UnsafeNumericCast<uint32_t>(Date::ExtractISOYearNumber(date)), 4);
+		target = WriteYear(target, Date::ExtractISOYearNumber(date));
 		break;
 	case StrTimeSpecifier::WEEKDAY_ISO:
 		*target = char('0' + uint8_t(Date::ExtractISODayOfTheWeek(date)));
@@ -325,22 +347,10 @@ char *StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t
 		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(data[1]));
 		break;
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED:
-		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(AbsValue(data[0]) % 100));
+		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100));
 		break;
 	case StrTimeSpecifier::YEAR_DECIMAL:
-		if (data[0] >= 0 && data[0] <= 9999) {
-			target = WritePadded(target, UnsafeNumericCast<uint32_t>(data[0]), 4);
-		} else {
-			int32_t year = data[0];
-			if (data[0] < 0) {
-				*target = '-';
-				year = -year;
-				target++;
-			}
-			auto len = NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(year));
-			NumericHelper::FormatUnsigned(year, target + len);
-			target += len;
-		}
+		target = WriteYear(target, data[0]);
 		break;
 	case StrTimeSpecifier::HOUR_24_PADDED: {
 		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(data[3]));
@@ -406,7 +416,7 @@ char *StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t
 		break;
 	}
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY: {
-		target = Write2(target, UnsafeNumericCast<uint8_t>(AbsValue(data[0]) % 100));
+		target = Write2(target, UnsafeNumericCast<uint8_t>(std::abs(data[0]) % 100));
 		break;
 	}
 	case StrTimeSpecifier::HOUR_24_DECIMAL: {
@@ -680,10 +690,10 @@ void StrfTimeFormat::ConvertDateVector(const Vector &input, Vector &result) {
 	auto &heap = StringVector::GetStringHeap(result);
 	UnaryExecutor::Execute<date_t, string_t>(input, result, [&](date_t input) {
 		if (input.IsFinite()) {
-			dtime_t time(0);
-			idx_t len = GetLength(input, time, 0, nullptr);
-			string_t target = heap.EmptyString(len);
-			FormatString(input, time, target.GetDataWriteable());
+			int32_t data[8] = {};
+			Date::Convert(input, data[0], data[1], data[2]);
+			string_t target = heap.EmptyString(GetLength(input, data, nullptr));
+			FormatStringNS(input, data, nullptr, target.GetDataWriteable());
 			target.Finalize();
 			return target;
 		} else {

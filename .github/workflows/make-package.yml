@@ -169,11 +169,13 @@ jobs:
         run: |
           DOCKER_USER="$(id -u):$(id -g)"
           EXTRA_FLAGS="${{ inputs.EXTRA_CMAKE_FLAGS }}"
+          source scripts/ci/ccache.sh
+          ccache_container
           docker run --rm \
             --label "serenedb.owner=$SDB_DOCKER_OWNER" \
             --user "$DOCKER_USER" \
             -e HOME=/serenedb \
-            -e CCACHE_DIR=/.ccache \
+            "${CCACHE_ARGS[@]}" \
             --cap-add=SYS_PTRACE \
             --security-opt seccomp=unconfined \
             --env-file ./docker.env \
@@ -188,7 +190,6 @@ jobs:
             -e BUILD_DIR=build \
             -e EXTRA_CMAKE_FLAGS="-DCMAKE_INSTALL_PREFIX=/usr${EXTRA_FLAGS:+ $EXTRA_FLAGS}" \
             -v "${WORKSPACE}:/serenedb" \
-            -v /mnt/data/.ccache:/.ccache \
             "${BUILD_IMAGE}" /serenedb/scripts/ci/build.bash serenedb
 
       - name: Package

@@ -22,3 +22,27 @@ query
 SELECT ST_Disjoint(a1.geom, a2.geom) FROM origin as a1, origin as a2 WHERE a1.id = 1 and a2.id = 0;
 ----
 NULL
+
+
+statement ok
+CREATE TABLE disjoint_points (id INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO disjoint_points VALUES (1, ST_GeomFromText('POINT(10 10)')), (2, ST_GeomFromText('POINT(11 11)'));
+
+query
+SELECT id FROM disjoint_points WHERE ST_Disjoint(geom, ST_GeomFromText('POLYGON((100 0, 101 0, 101 1, 100 1, 100 0))')) ORDER BY id;
+----
+1
+2
+
+query
+SELECT id FROM disjoint_points WHERE ST_Disjoint(ST_GeomFromText('POLYGON((9 9, 10.5 9, 10.5 10.5, 9 10.5, 9 9))'), geom) ORDER BY id;
+----
+2
+
+query
+SELECT id FROM disjoint_points WHERE ST_Disjoint(geom, ST_GeomFromText('POLYGON EMPTY')) ORDER BY id;
+----
+1
+2

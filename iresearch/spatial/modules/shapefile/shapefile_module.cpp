@@ -1,18 +1,14 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/spatial/modules/shapefile/shapefile_module.hpp"
-#include "iresearch/spatial/geometry/geometry_serialization.hpp"
-#include "iresearch/spatial/geometry/sgl.hpp"
+#include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/formats/shapefile.hpp"
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -289,7 +285,7 @@ struct ST_ReadSHP {
 			for (uint32_t part = 0; part < shape.part_count; part++) {
 				outer[part] = IsOuterRing(shape, part);
 				if (outer[part]) {
-					first_outer = MinValue(first_outer, part);
+					first_outer = std::min(first_outer, part);
 					outer_count++;
 				}
 			}
@@ -335,12 +331,7 @@ struct ST_ReadSHP {
 			sgl::geometry geom;
 			OP::Convert(geom, shape, arena);
 
-			// Serialize into a blob
-			const auto size = Serde::GetRequiredSize(geom);
-			auto blob = StringVector::EmptyString(result, size);
-			Serde::Serialize(geom, blob.GetDataWriteable(), size);
-			blob.Finalize();
-			result_data[row] = blob;
+			result_data[row] = GeometryLocalState::Serialize(result, geom);
 		}
 	}
 
@@ -530,7 +521,7 @@ struct ST_ReadSHP {
 		gstate.arena.Reset();
 
 		const auto first = gstate.shape_idx;
-		auto count = MinValue<uint32_t>(STANDARD_VECTOR_SIZE, bind_data.shape_count - first);
+		auto count = std::min<uint32_t>(STANDARD_VECTOR_SIZE, bind_data.shape_count - first);
 		std::span<const shp::Shape> shapes;
 		if (gstate.reads_shapes && count > 0) {
 			shapes = gstate.shapes.Read(first, count, kMaxShapeBytes);
@@ -574,19 +565,6 @@ struct ST_ReadSHP {
 		return result;
 	}
 
-	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-		const auto &table_name = input.name.Name();
-		if (!table_name.EndsWith(".shp")) {
-			return nullptr;
-		}
-
-		auto table_function = std::make_unique<TableFunctionRef>();
-		std::vector<std::unique_ptr<ParsedExpression>> children;
-		children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
-		table_function->function = std::make_unique<FunctionExpression>("ST_ReadSHP", std::move(children));
-		return std::move(table_function);
-	}
-
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
@@ -601,11 +579,7 @@ struct ST_ReadSHP {
 		read_func.cardinality = GetCardinality;
 		read_func.projection_pushdown = true;
 		read_func.parallelism = TableFunctionParallelism::SEQUENTIAL;
-		loader.AddFunction(read_func);
-
-		InsertionOrderPreservingMap<std::string> tags;
-		tags.insert("ext", "spatial");
-		FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadSHP", "Read a Shapefile into a table", "", tags);
+		FunctionBuilder::RegisterTable(loader, TableFunctionSet(std::move(read_func)), "Read a Shapefile into a table");
 	}
 };
 
@@ -655,17 +629,13 @@ struct Shapefile_Meta {
 			}
 		}
 
-		auto shape_type_count = sizeof(shape_type_map) / sizeof(ShapeTypeEntry);
-		auto varchar_vector = Vector(LogicalType::VARCHAR, shape_type_count);
-		auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
-		for (idx_t i = 0; i < shape_type_count; i++) {
-			auto str = string_t(shape_type_map[i].shp_name);
-			varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
-		}
-		auto shape_type_enum = LogicalType::ENUM(varchar_vector, shape_type_count).WithAlias("SHAPE_TYPE");
-
+		static const auto shape_type = [] {
+			std::string_view names[std::size(shape_type_map)];
+			absl::c_transform(shape_type_map, names, [](const ShapeTypeEntry &entry) { return entry.shp_name; });
+			return GeoTypes::ENUM(irs::pg::kSdbShapeKind, "SHAPE_TYPE", names);
+		}();
 		return_types.push_back(LogicalType::VARCHAR);
-		return_types.push_back(shape_type_enum);
+		return_types.push_back(shape_type);
 		return_types.push_back(GeoTypes::BOX_2D());
 		return_types.push_back(LogicalType::INTEGER);
 		names.push_back("name");
@@ -701,7 +671,7 @@ struct Shapefile_Meta {
 		auto &record_count_vector = output.data[3];
 		auto record_count_data = FlatVector::GetDataMutable<int32_t>(record_count_vector);
 
-		auto output_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, bind_data.files.size() - state.current_file_idx);
+		auto output_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, bind_data.files.size() - state.current_file_idx);
 
 		for (idx_t out_idx = 0; out_idx < output_count; out_idx++) {
 			auto &file = bind_data.files[state.current_file_idx + out_idx];
@@ -758,10 +728,6 @@ struct Shapefile_Meta {
 };
 
 } // namespace
-
-std::unique_ptr<TableRef> ReadShapefileReplacement(ClientContext &context, ReplacementScanInput &input) {
-	return ST_ReadSHP::GetReplacementScan(context, input);
-}
 
 //######################################################################################################################
 // Module Registration

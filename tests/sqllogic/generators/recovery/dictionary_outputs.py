@@ -26,6 +26,9 @@ SHAPES = [
 
 HITS = [("a few hits of an index", "few", "i % 5000 = 7"), ("hits in every fifth row", "some", "i % 5 = 0")]
 
+LONG = "repeat(md5((i * 7919 % 5003)::TEXT) || 'ё', 20)"
+LONG_SHAPES = [("a row of eleven", "i % 11 = 3"), ("a row of three", "i % 3 = 1"), ("a range", "i BETWEEN 1400 AND 1700")]
+
 READS = [
     ("The object cache has no room, so every read starts from the encoded dictionaries.",
      "SET GLOBAL sdb_object_cache_size = 1"),
@@ -60,6 +63,12 @@ t.statement("INSERT INTO hits SELECT i, 'all' || "
             + " || ".join(f"CASE WHEN {where} THEN ' {word}' ELSE '' END" for _, word, where in HITS) + ", "
             + ", ".join(name for _, _, name in columns) + " FROM plain")
 t.statement("VACUUM (FLUSH_TABLE) hits")
+long_columns = [(codec, codec, "long") for codec in CODECS]
+t.statement(f"CREATE TEMP TABLE plain_long AS SELECT i::INT AS i, {LONG} AS long FROM range(6000) r(i)")
+t.statement("CREATE TABLE encoded_long (i INT, " + ", ".join(f"{codec} TEXT USING COMPRESSION {codec}" for codec in CODECS)
+            + ") WITH (compaction_interval = 0)")
+t.statement("INSERT INTO encoded_long SELECT i, " + ", ".join("long" for _ in CODECS) + " FROM plain_long")
+t.statement("VACUUM (FLUSH_TABLE) encoded_long")
 for about, setting in READS:
     t.section(about)
     if setting:
@@ -73,6 +82,10 @@ for about, setting in READS:
         rows = {"encoded": f"hits_idx WHERE tag @@ '{word}'", "plain": f"plain WHERE {where}"}
         for form in FORMS:
             agree(columns, lambda name, table: f"(SELECT sum(hash(i, {form.format(name)})) FROM {rows[table]})")
+    for shape, where in LONG_SHAPES:
+        t.section(f"{shape[0].upper()}{shape[1:]} of long strings, whose blocks end inside the windows a scan reads.")
+        for form in FORMS:
+            agree(long_columns, lambda name, table: f"(SELECT sum(hash(i, {form.format(name)})) FROM {table}_long WHERE {where})")
     t.section("The first rows in the order of a column with empty strings, found with a bound that ends at them.")
     agree([column for column in columns if column[2] == "few"], lambda name, table:
           f"(SELECT string_agg(i || ':' || {name}, ',' ORDER BY i) FROM (SELECT i, {name} FROM {table} "

@@ -46,8 +46,8 @@ struct PublisherResult {
 
 PublisherResult CallPublisher(
   const duckdb::ClientContext& context, const irs::pg::ConnInfo& conninfo,
-  std::string_view application_name,
-  bool require_password, absl::FunctionRef<bool(irs::pg::Connection&)> body);
+  std::string_view application_name, bool require_password,
+  absl::FunctionRef<bool(irs::pg::Connection&)> body);
 
 struct Publisher {
   irs::pg::ConnInfo connection;

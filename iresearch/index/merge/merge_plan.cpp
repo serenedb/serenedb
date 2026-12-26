@@ -28,8 +28,8 @@
 #include <chrono>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -265,13 +265,11 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
     _tracker{tracker},
     _doc_map{doc_map},
     _scorer{options.scorer},
-    _db{_directory->Db()},
     _field_options{options.field_options},
     _serial{options.workers
               ? std::nullopt
               : std::optional<irs::Workers>{std::in_place,
-                                            duckdb::TaskScheduler::GetScheduler(
-                                              _db)}},
+                                            Runtime::Get().Scheduler()}},
     _workers{options.workers ? options.workers : &*_serial},
     _progress{[this, outer = progress] {
       if (Aborted()) {
@@ -537,7 +535,7 @@ void MergePlan::PlanTermSplits() {
       candidate.key, FieldProperties{.index_features = candidate.features},
       std::move(candidate.inputs), parts,
       SplitDict::Target{
-        .fs = _db.GetInternalFileSystem(),
+        .fs = irs::Runtime::Get().InternalFiles(),
         .root = _part_root,
         .norms = &_norms.norms,
         .scorer = _scorer,
@@ -888,7 +886,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
 
 bool MergePlan::Plan() {
   SDB_ASSERT(!_key_order || _key_order->Order().Rows() == _docs);
-  _col_writer = std::make_unique<ColWriter>(_db, _tracker, WriteTier::Merge);
+  _col_writer = std::make_unique<ColWriter>(_tracker, WriteTier::Merge);
   _col_writer->SetFieldOptions(_field_options);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);

@@ -18,51 +18,102 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/search_sink_rows.h"
+#include "connector/search_sink_rows.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <utility>
 
-#include "search/search_table_changes.h"
+#include "catalog/definition.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/table_columns.hpp"
+#include "search/search_table_changes.hpp"
 
 namespace sdb::connector {
 namespace {
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
-  SearchSinkWriter writer{
-    .trx = std::make_unique<irs::SegmentSession>(table.store->Session()),
-  };
-  auto made = MakeSearchTableInsertSink(*writer.trx, *table.store,
-                                        *table.catalog, context);
-  writer.sink = std::move(made.sink);
-  writer.version = made.version;
+  SearchSinkWriter writer{.layout = table.layout};
+  if (!writer.layout) {
+    SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
+    writer.layout = context.Transaction().Writes().LayoutToWrite(*table.store);
+    SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
+  }
+  writer.trx =
+    std::make_unique<irs::SegmentSession>(table.store->Session(*writer.layout));
+  writer.sink = MakeTableSink(*writer.trx, *writer.layout, context);
   return writer;
 }
 
-void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
-               SearchSinkWriter& writer, duckdb::ColumnDataCollection& rows) {
+void WriteRows(const SearchSinkTable& table, SearchSinkWriter& writer,
+               duckdb::ColumnDataCollection& rows) {
   for (auto& chunk : rows.Chunks()) {
-    WriteChunkToSearchSink(*writer.sink, chunk, table.column_ids,
-                           table.table_id, context);
+    WriteChunkToSearchSink(*writer.sink, chunk, table.column_ids);
   }
 }
 
-void HandOver(const SearchSinkTable& table, SearchSinkWriter& writer,
-              search::Writes& writes) {
-  writer.sink.reset();
-  const auto flushed = writer.trx->Flush(true);
-  writes.AddOwnSegments(table.store, std::move(writer.trx), flushed,
-                        writer.version);
+void SealWriter(SearchSinkWriter& writer) {
+  if (writer.sink) {
+    writer.sink.reset();
+    writer.flushed = writer.trx->Flush(true);
+  }
+}
+
+void AddSegments(duckdb::ClientContext& context, const SearchSinkTable& table,
+                 SearchSinkWriter& writer) {
+  context.Transaction().Writes().AddOwnSegments(
+    table.store, std::move(writer.trx), writer.flushed, writer.layout->Holds());
+}
+
+void HandOver(duckdb::ClientContext& context, SearchSinkTable& table,
+              SearchSinkWriter& writer) {
+  SealWriter(writer);
+  if (!table.layout) {
+    AddSegments(context, table, writer);
+    return;
+  }
+  absl::MutexLock lock{&table.pool_mutex};
+  table.sealed.push_back(std::move(writer));
 }
 
 }  // namespace
 
+std::string NamesOf(std::span<const PatchedColumn> columns) {
+  return absl::StrJoin(columns, ", ",
+                       [](std::string* out, const PatchedColumn& column) {
+                         absl::StrAppend(out, column.name);
+                       });
+}
+
+SearchSinkTable::SearchSinkTable(duckdb::ClientContext& context,
+                                 const catalog::Object& table)
+  : SearchSinkTable{std::static_pointer_cast<search::Store>(table.running),
+                    table.As<catalog::TableDefinition>(), nullptr} {
+  context.Transaction().Writes().RegisterWriter(store, table);
+}
+
+SearchSinkTable::SearchSinkTable(std::shared_ptr<search::Store> written,
+                                 const catalog::TableDefinition& definition,
+                                 search::LayoutPtr written_layout)
+  : store{std::move(written)},
+    layout{std::move(written_layout)},
+    buffer_bytes{store->InlineRowsMax()} {
+  column_ids.reserve(definition.columns.size());
+  types.reserve(definition.columns.size());
+  for (const auto& column : RowColumns(definition)) {
+    column_ids.emplace_back(column.storage);
+    types.push_back(column.type);
+  }
+}
+
 void SearchSinkRows::Append(duckdb::ClientContext& context,
                             SearchSinkTable& table, duckdb::DataChunk& rows) {
   if (_writer.sink) {
-    WriteChunkToSearchSink(*_writer.sink, rows, table.column_ids,
-                           table.table_id, context);
+    WriteChunkToSearchSink(*_writer.sink, rows, table.column_ids);
     return;
   }
   if (!_rows) {
@@ -75,25 +126,17 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
     return;
   }
   _writer = OpenWriter(context, table);
-  WriteRows(context, table, _writer, *_rows);
+  WriteRows(table, _writer, *_rows);
   _rows.reset();
   _bytes = 0;
 }
 
-void SearchSinkRows::Seal() {
-  if (!_writer.sink) {
-    return;
-  }
-  _writer.sink.reset();
-  _flushed = _writer.trx->Flush(true);
-}
+void SearchSinkRows::Seal() { SealWriter(_writer); }
 
 void SearchSinkRows::Combine(duckdb::ClientContext& context,
-                             SearchSinkTable& table, search::Writes& writes) {
+                             SearchSinkTable& table) {
   if (_writer.trx) {
-    Seal();
-    writes.AddOwnSegments(table.store, std::move(_writer.trx), _flushed,
-                          _writer.version);
+    HandOver(context, table, _writer);
     return;
   }
   if (!_rows) {
@@ -111,19 +154,21 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
   }
   if (full) {
     auto writer = OpenWriter(context, table);
-    WriteRows(context, table, writer, *full);
-    HandOver(table, writer, writes);
+    WriteRows(table, writer, *full);
+    HandOver(context, table, writer);
   }
 }
 
-void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table,
-                      search::Writes& writes) {
+void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table) {
   absl::MutexLock lock{&table.pool_mutex};
+  for (auto& writer : table.sealed) {
+    AddSegments(context, table, writer);
+  }
+  table.sealed.clear();
   if (table.pool) {
-    writes.AddInlineRows(context, table.store, table.column_ids, *table.catalog,
-                         std::move(table.pool),
-                         std::exchange(table.pool_bytes, 0),
-                         table.buffer_bytes);
+    context.Transaction().Writes().AddInlineRows(
+      context, table.store, table.column_ids, std::move(table.pool),
+      std::exchange(table.pool_bytes, 0), table.buffer_bytes);
   }
 }
 

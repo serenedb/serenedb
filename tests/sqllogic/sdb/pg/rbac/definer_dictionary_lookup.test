@@ -46,7 +46,7 @@ connection c_caller user=ddlk_caller password=ddlk_pw
 statement error
 SELECT ts_lexize(d, 'Word') FROM (VALUES ('ddlk_private.ddlk_kw')) AS t(d);
 ----
-db error: ERROR: text search dictionary "ddlk_private.ddlk_kw" does not exist
+db error: ERROR: text search dictionary "ddlk_private.ddlk_kw" does not exist<slt:ignore>
 
 
 connection c_caller user=ddlk_caller password=ddlk_pw

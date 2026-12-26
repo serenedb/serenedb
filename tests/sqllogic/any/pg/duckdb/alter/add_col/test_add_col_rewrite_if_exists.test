@@ -16,4 +16,4 @@ ALTER TABLE IF EXISTS missing ADD COLUMN p INTEGER PRIMARY KEY
 statement error
 ALTER TABLE missing ADD COLUMN r DOUBLE DEFAULT random()
 ----
-<REGEX>:.*(relation "missing" does not exist|Table with name missing does not exist!).*
+<REGEX>:.*relation "missing" does not exist.*

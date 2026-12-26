@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: A DML transaction must fail to commit if another connection drops a column concurrently
+# description: A transaction that only deletes rows commits though another connection drops a column concurrently; DuckDB fails it
 
 statement ok
 CREATE TABLE t1 (id INTEGER PRIMARY KEY, val INTEGER, extra INTEGER)
@@ -20,8 +20,7 @@ connection con2
 statement ok
 ALTER TABLE t1 DROP COLUMN extra
 
-# serened commits a transaction that only deletes rows after another transaction's ALTER TABLE, though the docs say
-# it fails: https://github.com/serenedb/serenedb/issues/3650
+# in serened only rows written without a column that the table has now fail
 connection con1
 statement ok
 COMMIT

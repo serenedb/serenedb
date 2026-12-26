@@ -20,11 +20,11 @@ loop i 0 3000
 
 onlyif threadid=16
 statement ok
-SET sdb_faults = 'force_commit_failure'
+SET sdb_faults = 'catalog_append_fails'
 
 onlyif threadid=16
 statement ok
-SET sdb_faults = '-force_commit_failure'
+SET sdb_faults = '-catalog_append_fails'
 
 endloop
 
@@ -43,7 +43,7 @@ statement ok
 INSERT INTO keys VALUES (${threadid} * 1000 + ${i})
 
 onlyif threadid<16
-statement maybe Forced commit failure
+statement maybe could not append the transaction
 COMMIT
 
 endloop

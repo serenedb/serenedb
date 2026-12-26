@@ -5,6 +5,6 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "context": "user"
   }
 ]

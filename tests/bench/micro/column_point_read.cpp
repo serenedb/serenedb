@@ -237,8 +237,6 @@ struct Generator {
   }
 };
 
-duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
-
 std::filesystem::path BenchDir(Codec codec) {
   std::filesystem::path root = std::filesystem::temp_directory_path();
   if (const char* e = std::getenv("SDB_BENCH_DIR")) {
@@ -265,7 +263,7 @@ uint32_t SegmentTarget() {
 
 std::unique_ptr<Seg> BuildSeg(Codec codec) {
   auto seg = std::make_unique<Seg>();
-  auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+  auto& fs = irs::Runtime::Get().Files();
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
@@ -273,7 +271,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{fs, root, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker, irs::WriteTier::Merge};
     auto& cw =
       w.OpenColumn(kField, type,
                    {.compression = CompressionOf(codec),
@@ -290,7 +288,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     }
     w.Commit(rows);
     const auto reader = w.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);
@@ -298,7 +296,6 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   seg->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
                                  col_size, {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),

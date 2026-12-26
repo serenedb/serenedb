@@ -1,34 +1,59 @@
-show-column-names false
-control comparemode duckdb
-
 # description: bind-time validation for iceberg_rollback_to_snapshot parameters
 
 statement error
 SELECT * FROM iceberg_rollback_to_snapshot('bad', 1);
 ----
-<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+db error: ERROR: relation "bad" does not exist<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_rollback_to_snapshot('a.b', 1);
 ----
-<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+db error: ERROR: relation "a.b" does not exist<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_rollback_to_snapshot('a.b.c.d', 1);
 ----
-<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 
 
-statement error table identifier must be 'catalog.schema.table'
+statement error
 SELECT * FROM iceberg_rollback_to_snapshot('.b.c', 1);
+----
+db error: ERROR: invalid name syntax
 
-statement error table identifier must be 'catalog.schema.table'
+
+statement error
 SELECT * FROM iceberg_rollback_to_snapshot('a..c', 1);
+----
+db error: ERROR: invalid name syntax
 
-statement error Catalog "cat" does not exist
+
+statement error
 SELECT * FROM iceberg_rollback_to_snapshot('cat.sch.tbl', 1);
+----
+db error: ERROR: relation "cat.sch.tbl" does not exist
+DETAIL: There is no database or server "cat" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
-statement error snapshot_id cannot be NULL
+
+statement error
 SELECT * FROM iceberg_rollback_to_snapshot('cat.sch.tbl', NULL);
+----
+db error: ERROR: iceberg_rollback_to_snapshot: snapshot_id cannot be NULL
+
+
+# A table that isn't one of Iceberg
+
+statement ok
+CREATE TABLE rollback_validation_local (i INTEGER);
+
+statement error
+SELECT * FROM iceberg_rollback_to_snapshot('rollback_validation_local', 1);
+----
+db error: ERROR: Cannot call iceberg_rollback_to_snapshot on non-iceberg table
+
+
+statement ok
+DROP TABLE rollback_validation_local;

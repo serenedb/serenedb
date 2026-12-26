@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -45,6 +45,7 @@ constexpr auto kRange = Shape<kPgRangeSql, const Range>(
 
 }  // namespace
 
-SystemTable gPgRange = SystemTableOf<StaticTable<kRange, kRanges>>();
+constinit const SystemTable gPgRange =
+  SystemTableOf<StaticTable<kRange, kRanges>>();
 
 }  // namespace sdb::pg

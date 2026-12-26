@@ -7,7 +7,10 @@ add_library_unity(
   tuple_data_iterator.cpp
   tuple_data_layout.cpp
   tuple_data_scatter_gather.cpp
-  tuple_data_segment.cpp)
+  tuple_data_segment.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_types_row>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common_types_row>
+    PARENT_SCOPE
+)

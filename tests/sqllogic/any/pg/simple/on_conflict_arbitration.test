@@ -232,12 +232,18 @@ statement ok
 CREATE TABLE oca_chk (a INT PRIMARY KEY, b INT CHECK (b > 0), c INT NOT NULL, d INT);
 
 
-statement error constraint
+statement error
 INSERT INTO oca_chk VALUES (1, -1, 1, 1) ON CONFLICT DO NOTHING;
+----
+db error: ERROR: new row for relation "oca_chk" violates check constraint "oca_chk_b_check"
+DETAIL: Failing row contains (1, -1, 1, 1).
 
 
-statement error null value|NOT NULL constraint failed
+statement error
 INSERT INTO oca_chk VALUES (1, 1, NULL, 1) ON CONFLICT DO NOTHING;
+----
+db error: ERROR: null value in column "c" of relation "oca_chk" violates not-null constraint
+DETAIL: Failing row contains (1, 1, null, 1).
 
 
 statement error matching the ON CONFLICT specification|not referenced by a UNIQUE/PRIMARY KEY

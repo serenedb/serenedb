@@ -20,9 +20,8 @@
 
 #include <string_view>
 
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "server/utils/credits.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "server/utils/credits.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -40,7 +39,7 @@ constexpr SystemSql kSdbContributorsSql{
   .columns = kSdbContributorsColumns,
 };
 
-SystemRows<std::string_view> LoadContributors(SystemScan&) {
+SystemRows<std::string_view> LoadContributors(duckdb::ClientContext&) {
   return credits::Contributors();
 }
 
@@ -50,7 +49,7 @@ constexpr auto kContributor =
 
 }  // namespace
 
-SystemTable gSdbContributors =
+constinit const SystemTable gSdbContributors =
   SystemTableOf<ArrayTable<kContributor, &LoadContributors>>();
 
 }  // namespace sdb::pg

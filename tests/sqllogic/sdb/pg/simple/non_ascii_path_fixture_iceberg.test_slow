@@ -1,0 +1,79 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER nap_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA nap_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TABLE nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" (id INTEGER) WITH ('format-version' = 2);
+
+statement count 3
+INSERT INTO nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" VALUES (1), (2), (3);
+
+statement count 3
+INSERT INTO nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" VALUES (4), (5), (6);
+
+statement count 2
+DELETE FROM nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" WHERE id IN (1, 4);
+
+statement count 2
+UPDATE nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" SET id = id + 10 WHERE id IN (2, 5);
+
+query
+SELECT id FROM nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" ORDER BY id;
+----
+id
+3
+6
+12
+15
+
+statement ok
+SET VARIABLE nap_manifests = (SELECT list(DISTINCT manifest_path) FROM iceberg_metadata('nap_${__DATABASE__}.${__DATABASE__}.größe_таблицы') WHERE manifest_content = 'DELETE');
+
+query
+SELECT count(*) AS files, bool_and(map_keys(data_file.lower_bounds) = [2147483546] AND map_keys(data_file.upper_bounds) = [2147483546]) AS ids, bool_and(map_values(data_file.lower_bounds) = [encode(data_file.referenced_data_file)] AND map_values(data_file.upper_bounds) = [encode(data_file.referenced_data_file)]) AS paths FROM read_avro(getvariable('nap_manifests')) WHERE data_file.content = 1 AND status <> 2;
+----
+files	ids	paths
+4	t	t
+
+statement ok
+SET VARIABLE nap_files = (SELECT list(file_path) FROM iceberg_metadata('nap_${__DATABASE__}.${__DATABASE__}.größe_таблицы') WHERE manifest_content = 'DELETE' AND status <> 'DELETED');
+
+query
+SELECT DISTINCT name, field_id FROM parquet_schema(getvariable('nap_files')) WHERE field_id IS NOT NULL ORDER BY name;
+----
+name	field_id
+file_path	2147483546
+pos	2147483545
+
+statement ok
+ALTER TABLE nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" SET ('format-version' = 3);
+
+statement count 1
+DELETE FROM nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" WHERE id = 3;
+
+statement count 1
+MERGE INTO nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" AS t USING (SELECT 6 AS id) AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET id = 16;
+
+query
+SELECT id FROM nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы" ORDER BY id;
+----
+id
+12
+15
+16
+
+statement ok
+DROP TABLE nap_${__DATABASE__}.${__DATABASE__}."größe_таблицы";
+
+statement ok
+DROP SCHEMA nap_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+DROP SERVER nap_${__DATABASE__};

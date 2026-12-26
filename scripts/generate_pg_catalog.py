@@ -9,6 +9,8 @@ hand, from the PostgreSQL source in third_party/postgres:
                                    table shapes, index keys
   src/backend/catalog/*.sql        what initdb creates after bootstrap:
                                    views, information_schema, privileges
+  src/backend/catalog/sql_features.txt
+                                   information_schema.sql_features
   src/bin/initdb/initdb.c          the privileges initdb sets itself
   src/include/parser/kwlist.h      keywords
   src/backend/catalog/objectaddress.c
@@ -38,12 +40,12 @@ types SereneDB supports), in server/pg/catalog/tables/<schema>/<table>.cpp (whic
 views are tables), in server/pg/catalog/table_functions/pg_catalog/<name>.cpp
 (the set-returning functions behind PostgreSQL views), in
 server/pg/catalog/views/<schema>/<view>.cpp (view bodies SereneDB writes) and
-in scripts/pg_catalog/privileges.py (which PostgreSQL object type each of
-DuckDB's catalog entry types is, where SereneDB keeps it, and what each
-predefined role allows).
+in scripts/pg_catalog/privileges.py (which PostgreSQL object type each kind of
+object is, on which level SereneDB keeps it, and what each predefined role
+allows).
 Those outputs live in third_party/postgres-cmake, at the paths that the code
 including them spells: server/pg/catalog/generated/*.gen.inc,
-iresearch/pg/catalog/generated/*.gen.inc, iresearch/catalog/privileges.hpp and
+iresearch/pg/catalog/generated/*.gen.inc, server/catalog/privileges.hpp and
 iresearch/common/enums/role_capability.hpp.
 
 Three outputs come from this repository alone and stay in

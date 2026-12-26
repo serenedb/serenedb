@@ -42,7 +42,7 @@ The same applies to data that lives in another **database** rather than in files
 | JSON / NDJSON | `read_json` / `read_ndjson` (`*_auto`) | Byte-offset PK |
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
 | Avro | `read_avro` | Single file or glob; `file_row_number` PK |
-| Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
+| Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; see [Referencing the source](./views.md#referencing-the-source) |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
@@ -93,7 +93,7 @@ Only the columns the index needs are read from the files at build time — proje
 
 ## External databases
 
-The source does not have to be a file. An inverted index can be built over a table in an **attached PostgreSQL or ClickHouse database** — reached with [`ATTACH`](../reference/sql/statements/attach.md) until `DETACH` or a restart of the server, or with a persistent [`CREATE SERVER`](../reference/sql/statements/create-server.md). Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
+The source does not have to be a file. An inverted index can be built over a table in a **PostgreSQL or ClickHouse database** — reached with [`CREATE SERVER`](../reference/sql/statements/create-server.md), or with [`ATTACH`](../reference/sql/statements/attach.md) for a view and an index that belong to the current session alone. Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw

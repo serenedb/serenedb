@@ -36,7 +36,10 @@ statement ok
 DETACH pg_tpch_${__DATABASE__};
 
 statement ok
-CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', source_schema='tpch', filter_pushdown=true, sink_schema='${__DATABASE__}');
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA 'tpch');
+
+statement ok
+USE s;
 
 loop i 1 9
 

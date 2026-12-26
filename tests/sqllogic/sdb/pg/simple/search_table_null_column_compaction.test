@@ -1,5 +1,5 @@
 statement ok
-CREATE TABLE stnc (id INTEGER PRIMARY KEY, a "NULL", b INTEGER)
+CREATE TABLE stnc (id INTEGER PRIMARY KEY, a "null", b INTEGER)
 WITH (compaction_interval = 0);
 
 

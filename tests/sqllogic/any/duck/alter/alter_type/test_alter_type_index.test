@@ -11,8 +11,25 @@ INSERT INTO test VALUES (1, 1), (2, 2)
 statement ok
 CREATE INDEX i_index ON test(i)
 
+onlyif duckdb
 statement error
 ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+# SereneDB converts the index along with the column, as PostgreSQL does
+skipif duckdb
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+skipif duckdb
+statement ok
+INSERT INTO test VALUES ('two', 3)
+
+skipif duckdb
+query
+SELECT j FROM test WHERE i IN ('2', 'two') ORDER BY j
+----
+2
+3
 
 statement ok
 DROP INDEX i_index

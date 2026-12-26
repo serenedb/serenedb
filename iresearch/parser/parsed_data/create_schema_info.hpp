@@ -1,45 +1,38 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_schema_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <string>
+
 #include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/parser/role_spec.hpp"
 
 namespace duckdb {
 
-struct CreateSchemaInfo : public CreateInfo {
-	CreateSchemaInfo();
+struct CreateSchemaInfo final
+  : CreateInfoOf<CreateSchemaInfo, sdb::catalog::Kind::Schema> {
+  std::string ToString() const final;
 
-	//! Extra schema options if any
-	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
-	RoleSpec authorization;
-
-public:
-	//! The qualified name encodes the full path as [catalog, parent_schemas..., new_schema, <empty name>]. The empty
-	//! trailing name keeps the new schema in the Schema() slot (so catalog/schema serialization stays correct). These
-	//! helpers interpret it. For a top-level schema the path is [catalog, new_schema, <empty name>].
-	//! The name of the schema being created (the last component of the path)
-	const Identifier &SchemaName() const;
-	//! The catalog the schema is created in (empty if the path carries no catalog component)
-	const Identifier &SchemaCatalog() const;
-	//! The chain of parent schemas (outermost first); empty for a top-level schema
-	std::vector<Identifier> ParentSchemas() const;
-	//! Whether this is a nested schema (i.e. it has at least one parent schema)
-	bool IsNested() const;
-
-public:
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
-	std::unique_ptr<CreateInfo> Copy() const override;
-	std::string ToString() const override;
+  RoleSpec owner;
+  ParsedOptions options;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

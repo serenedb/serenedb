@@ -16,7 +16,7 @@ statement ok
 INSERT INTO word_aligned SELECT CASE WHEN x % 3 = 0 THEN NULL ELSE x END FROM range(128) r(x);
 
 statement ok
-SET sdb_faults = 'force_commit_failure';
+SET sdb_faults = 'catalog_append_fails';
 
 statement ok
 BEGIN
@@ -27,11 +27,11 @@ INSERT INTO inside_word SELECT NULL FROM range(1000);
 statement ok
 INSERT INTO word_aligned SELECT NULL FROM range(1000);
 
-statement error Forced commit failure
+statement error could not append the transaction
 COMMIT
 
 statement ok
-SET sdb_faults = '-force_commit_failure';
+SET sdb_faults = '-catalog_append_fails';
 
 statement ok
 INSERT INTO inside_word SELECT x FROM range(1000) r(x);

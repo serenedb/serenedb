@@ -37,9 +37,7 @@ struct ByNGramSimilarityOptions {
   std::vector<bstring> ngrams;
   float threshold{1.F};
 
-  bool operator==(const ByNGramSimilarityOptions& rhs) const noexcept {
-    return ngrams == rhs.ngrams && threshold == rhs.threshold;
-  }
+  bool operator==(const ByNGramSimilarityOptions& rhs) const noexcept = default;
 };
 
 class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {

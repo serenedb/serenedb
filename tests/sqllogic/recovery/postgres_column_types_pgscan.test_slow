@@ -106,7 +106,7 @@ statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.fixed_length(b bit(5), bits bit(5)[])');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement ok
 INSERT INTO pg.${__DATABASE__}.fixed_length VALUES (B'00000', NULL);

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/listen_spec.h"
+#include "network/listen_spec.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -34,7 +34,7 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 
-#include "network/listen_protocol.h"
+#include "network/listen_protocol.hpp"
 
 namespace sdb::network {
 namespace {

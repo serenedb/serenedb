@@ -59,7 +59,7 @@ statement ok
 COMMIT
 
 connection con1
-statement error dropped
+statement error could not serialize access due to concurrent update
 COMMIT
 
 statement ok

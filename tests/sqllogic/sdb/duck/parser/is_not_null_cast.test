@@ -3,31 +3,31 @@
 query
 SELECT 10 IS NOT NULL::VARCHAR;
 ----
-text
+varchar
 true
 
 query
 SELECT 10 IS NULL::VARCHAR, typeof(10 IS NULL::VARCHAR);
 ----
-text	typeof
+varchar	typeof
 false	VARCHAR
 
 query
 SELECT 10 NOTNULL::VARCHAR, 10 ISNULL::VARCHAR;
 ----
-text	text
+varchar	varchar
 true	false
 
 query
 SELECT true IS TRUE::VARCHAR, true IS NOT FALSE::VARCHAR, NULL IS UNKNOWN::VARCHAR;
 ----
-text	text	text
+varchar	varchar	varchar
 true	true	true
 
 query
 SELECT NULL IS NULL::INT::VARCHAR;
 ----
-text
+varchar
 1
 
 query
@@ -45,7 +45,7 @@ f
 query
 SELECT 1 IN (1, 2)::VARCHAR, typeof(1 IN (1, 2)::VARCHAR);
 ----
-text	typeof
+varchar	typeof
 true	VARCHAR
 
 query

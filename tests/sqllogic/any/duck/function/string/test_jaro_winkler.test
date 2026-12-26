@@ -228,13 +228,23 @@ FROM (VALUES ('duck'), ('db')) strings(other);
 NULL
 NULL
 
-# NULL rows and NULL cutoffs give NULL on the cached and the pair path
+# NULL rows give NULL on the cached and the pair path; a NULL cutoff does in DuckDB, in SereneDB it is no cutoff
+onlyif duckdb
 query rowsort
 SELECT jaro_similarity('duck', s), jaro_similarity(s, 'duck'), jaro_similarity(s, s), jaro_similarity('duck', s, c)
 FROM (VALUES ('duck', 0.5), (NULL, 0.5), ('duck', NULL)) t(s, c);
 ----
 1	1	1	1
 1	1	1	NULL
+NULL	NULL	NULL	NULL
+
+skipif duckdb
+query rowsort
+SELECT jaro_similarity('duck', s), jaro_similarity(s, 'duck'), jaro_similarity(s, s), jaro_similarity('duck', s, c)
+FROM (VALUES ('duck', 0.5), (NULL, 0.5), ('duck', NULL)) t(s, c);
+----
+1	1	1	1
+1	1	1	1
 NULL	NULL	NULL	NULL
 
 # The functions compare characters, not the bytes of their UTF-8 encoding

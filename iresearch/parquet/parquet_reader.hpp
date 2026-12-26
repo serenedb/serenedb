@@ -1,69 +1,75 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// parquet_reader.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
 #include <stdint.h>
-#include <exception>
+
 #include <atomic>
+#include <exception>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
+#include "iresearch/common/column_index.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
-#include <absl/synchronization/mutex.h>
+#include "iresearch/common/helper.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_adaptive_filter_cache.hpp"
-#include "iresearch/common/multi_file/multi_file_options.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/parquet/column_reader.hpp"
-#include "iresearch/parquet/parquet_prefetch_cost_model.hpp"
-#include "iresearch/parquet/parquet_file_metadata_cache.hpp"
-#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
-#include "parquet_types.h"
-#include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/execution/adaptive_filter.hpp"
-#include "iresearch/common/column_index.hpp"
-#include "iresearch/common/random_engine.hpp"
-#include "iresearch/storage/table/scan_state.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
+#include "iresearch/common/multi_file/multi_file_options.hpp"
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/projection_index.hpp"
+#include "iresearch/common/random_engine.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/value.hpp"
-#include <vector>
+#include "iresearch/execution/adaptive_filter.hpp"
 #include "iresearch/parallel/async_result.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/parquet/parquet_file_metadata_cache.hpp"
+#include "iresearch/parquet/parquet_prefetch_cost_model.hpp"
+#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
 #include "iresearch/parquet/reader/string_column_reader.hpp"
+#include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
+#include "iresearch/storage/table/scan_state.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "parquet_types.h"
 
 namespace duckdb_parquet {
+
 struct EncryptionAlgorithm;
 struct FileMetaData;
 struct RowGroup;
 struct SchemaElement;
 
 namespace format {
+
 struct FileMetaData;
 }
-} // namespace duckdb_parquet
 
+}  // namespace duckdb_parquet
 namespace duckdb {
+
 class Allocator;
 class ClientContext;
 class BaseStatistics;
@@ -71,10 +77,8 @@ class TableFilterSet;
 class ParquetEncryptionConfig;
 class ParquetReader;
 class DataChunk;
-class Deserializer;
 enum class ParquetIntervalBloomFilterVersion : uint8_t;
 class PhysicalOperator;
-class Serializer;
 class TableFilter;
 class ThriftFileTransport;
 struct CryptoMetaData;
@@ -84,399 +88,425 @@ struct PartitionStatistics;
 struct TableFilterState;
 
 struct ParquetReaderPrefetchConfig {
-	//! Percentage of data in a row group span that should be scanned for enabling whole group prefetch
-	static constexpr double WHOLE_GROUP_PREFETCH_MINIMUM_SCAN = 0.95;
-	//! How many row groups need to produce at least one surviving row (from filtering)
-	static constexpr double PREFETCH_FILTER_MINIMUM_MATCH_RATIO = 0.9;
+  //! Percentage of data in a row group span that should be scanned for enabling
+  //! whole group prefetch
+  static constexpr double WHOLE_GROUP_PREFETCH_MINIMUM_SCAN = 0.95;
+  //! How many row groups need to produce at least one surviving row (from
+  //! filtering)
+  static constexpr double PREFETCH_FILTER_MINIMUM_MATCH_RATIO = 0.9;
 };
 
 enum class ParquetPrefetchStrategy : uint8_t {
-	NONE,
-	WHOLE_GROUP,      //! Prefetches the whole group
-	PREFETCH_FILTERS, //! Used when we have fully selective filters, so they are prefetched earlier
-	COLUMN_WISE_EAGER //! Used when we have projections and optional only filters
+  NONE,
+  WHOLE_GROUP,        //! Prefetches the whole group
+  PREFETCH_FILTERS,   //! Used when we have fully selective filters, so they are
+                      //! prefetched earlier
+  COLUMN_WISE_EAGER,  //! Used when we have projections and optional only
+                      //! filters
 };
 
-const char *ParquetPrefetchStrategyToString(ParquetPrefetchStrategy strategy);
+const char* ParquetPrefetchStrategyToString(ParquetPrefetchStrategy strategy);
 
 enum class ParquetPrefetchStrategyOption : uint8_t {
-	AUTO,        //! Uses the runtime strategy to pick between ParquetPrefetchStrategy
-	WHOLE_GROUP, //! Always do the whole row group
+  AUTO,  //! Uses the runtime strategy to pick between ParquetPrefetchStrategy
+  WHOLE_GROUP,  //! Always do the whole row group
 };
 
-ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const std::string &value);
+ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(
+  const std::string& value);
 
 struct ParquetScanFilter {
-	ParquetScanFilter(ClientContext &context, ProjectionIndex filter_idx, TableFilter &filter);
-	~ParquetScanFilter();
-	ParquetScanFilter(ParquetScanFilter &&) = default;
+  ParquetScanFilter(ClientContext& context, ProjectionIndex filter_idx,
+                    TableFilter& filter);
+  ~ParquetScanFilter();
+  ParquetScanFilter(ParquetScanFilter&&) = default;
 
-	ProjectionIndex filter_idx;
-	TableFilter &filter;
-	std::unique_ptr<TableFilterState> filter_state;
-	bool always_true = false;
+  ProjectionIndex filter_idx;
+  TableFilter& filter;
+  std::unique_ptr<TableFilterState> filter_state;
+  bool always_true = false;
 };
 
 struct ParquetPrefetchColumn {
-	std::string name;
-	idx_t offset;
+  std::string name;
+  idx_t offset;
 
-	ParquetPrefetchColumn(std::string name_p, idx_t offset_p) : name(std::move(name_p)), offset(offset_p) {
-	}
+  ParquetPrefetchColumn(std::string name_p, idx_t offset_p)
+    : name(std::move(name_p)), offset(offset_p) {}
 
-	bool operator<(const ParquetPrefetchColumn &other) const {
-		return offset < other.offset;
-	}
+  bool operator<(const ParquetPrefetchColumn& other) const {
+    return offset < other.offset;
+  }
 };
-//! Logger-only prefetch metrics: populated only when ParquetPrefetch logging is enabled.
+//! Logger-only prefetch metrics: populated only when ParquetPrefetch logging is
+//! enabled.
 struct ParquetLoggerPrefetchMetrics {
-	//! Physical prefetch groups (column-name batches) issued for the current row group, in order
-	std::vector<std::vector<std::string>> prefetch_groups;
-	//! Tracks which scan_filters were evaluated in the current row group (indexed by scan_filter position)
-	std::vector<bool> filters_used;
-	//! Prefetch strategy chosen for the current row group
-	ParquetPrefetchStrategy strategy = ParquetPrefetchStrategy::NONE;
-	//! Accepted column gap (bytes)
-	uint64_t accepted_column_gap = 0;
+  //! Physical prefetch groups (column-name batches) issued for the current row
+  //! group, in order
+  std::vector<std::vector<std::string>> prefetch_groups;
+  //! Tracks which scan_filters were evaluated in the current row group (indexed
+  //! by scan_filter position)
+  std::vector<bool> filters_used;
+  //! Prefetch strategy chosen for the current row group
+  ParquetPrefetchStrategy strategy = ParquetPrefetchStrategy::NONE;
+  //! Accepted column gap (bytes)
+  uint64_t accepted_column_gap = 0;
 
-	void Reset() {
-		prefetch_groups.clear();
-		absl::c_fill(filters_used, false);
-		strategy = ParquetPrefetchStrategy::NONE;
-		accepted_column_gap = 0;
-	}
+  void Reset() {
+    prefetch_groups.clear();
+    absl::c_fill(filters_used, false);
+    strategy = ParquetPrefetchStrategy::NONE;
+    accepted_column_gap = 0;
+  }
 
-	//! Build a prefetch group
-	void GeneratePrefetchGroup(ThriftFileTransport &trans, std::vector<ParquetPrefetchColumn> &requested_columns,
-	                           const ArenaSpan<duckdb_parquet::ColumnChunk> &all_chunks);
+  //! Build a prefetch group
+  void GeneratePrefetchGroup(
+    ThriftFileTransport& trans,
+    std::vector<ParquetPrefetchColumn>& requested_columns,
+    const ArenaSpan<duckdb_parquet::ColumnChunk>& all_chunks);
 };
 
 struct ParquetPrefetchMetrics {
-	//! Whether any filter was evaluated against the current row group
-	bool filter_ran = false;
-	//! Whether the current row group produced at least one surviving row after filtering
-	bool had_match = false;
-	//! Total number of row groups for which filters were evaluated across the scan
-	idx_t row_groups_executed = 0;
-	//! Number of those row groups that produced at least one surviving row
-	idx_t row_groups_with_matches = 0;
+  //! Whether any filter was evaluated against the current row group
+  bool filter_ran = false;
+  //! Whether the current row group produced at least one surviving row after
+  //! filtering
+  bool had_match = false;
+  //! Total number of row groups for which filters were evaluated across the
+  //! scan
+  idx_t row_groups_executed = 0;
+  //! Number of those row groups that produced at least one surviving row
+  idx_t row_groups_with_matches = 0;
 
-	ParquetLoggerPrefetchMetrics logger;
+  ParquetLoggerPrefetchMetrics logger;
 
-	void FinalizeRowGroupSelectivity() {
-		if (filter_ran) {
-			row_groups_executed++;
-			if (had_match) {
-				row_groups_with_matches++;
-			}
-		}
-		filter_ran = false;
-		had_match = false;
-		logger.Reset();
-	}
+  void FinalizeRowGroupSelectivity() {
+    if (filter_ran) {
+      row_groups_executed++;
+      if (had_match) {
+        row_groups_with_matches++;
+      }
+    }
+    filter_ran = false;
+    had_match = false;
+    logger.Reset();
+  }
 };
 
 struct ParquetReaderScanState {
-public:
-	ColumnReader &GetColumnReader(idx_t i);
-	optional_ptr<ParquetScanFilter> GetScanFilter(idx_t column);
+ public:
+  ColumnReader& GetColumnReader(idx_t i);
+  optional_ptr<ParquetScanFilter> GetScanFilter(idx_t column);
 
-public:
-	//! The row group index this scan state decodes
-	idx_t group_index;
-	idx_t offset_in_group;
-	idx_t group_offset;
-	//! Absolute file row of the first row of the chunk most recently produced by Process(), captured before
-	//! offset_in_group advances -- lets a consumer derive each row's file position (base + r when dense,
-	//! base + sel[r] when pushed filters compacted the chunk) without a file_row_number column.
-	idx_t chunk_row_base = 0;
-	std::shared_ptr<CachingFileHandle> file_handle;
-	std::vector<std::unique_ptr<ColumnReader>> column_readers;
-	std::unique_ptr<ThriftFileTransport> transport;
+ public:
+  //! The row group index this scan state decodes
+  idx_t group_index;
+  idx_t offset_in_group;
+  idx_t group_offset;
+  //! Absolute file row of the first row of the chunk most recently produced by
+  //! Process(), captured before offset_in_group advances -- lets a consumer
+  //! derive each row's file position (base + r when dense, base + sel[r] when
+  //! pushed filters compacted the chunk) without a file_row_number column.
+  idx_t chunk_row_base = 0;
+  std::shared_ptr<CachingFileHandle> file_handle;
+  std::vector<std::unique_ptr<ColumnReader>> column_readers;
+  std::unique_ptr<ThriftFileTransport> transport;
 
-	//! Set while resuming payload-column decode after the filter-column I/O blocked (vs a fresh row-group pass)
-	bool resuming_payload = false;
-	SelectionVector sel;
-	std::span<const sel_t> lookup_rows;
-	//! The random numbers of a percentage-based sample pushed into the scan, and the rows a row-count based one
-	//! keeps of the current chunk
-	RandomEngine sample_random {-1};
-	SelectionVector sample_sel;
-	bool sample_random_seeded = false;
+  //! Set while resuming payload-column decode after the filter-column I/O
+  //! blocked (vs a fresh row-group pass)
+  bool resuming_payload = false;
+  SelectionVector sel;
+  std::span<const sel_t> lookup_rows;
+  //! The random numbers of a percentage-based sample pushed into the scan, and
+  //! the rows a row-count based one keeps of the current chunk
+  RandomEngine sample_random{-1};
+  SelectionVector sample_sel;
+  bool sample_random_seeded = false;
 
-	ResizeableBuffer define_buf;
-	ResizeableBuffer repeat_buf;
+  ResizeableBuffer define_buf;
+  ResizeableBuffer repeat_buf;
 
-	bool prefetch_mode = false;
-	//! Number of filter head counts, used for prefetching
-	idx_t filter_head_count = 0;
-	//! Surviving row count
-	idx_t filter_count = 0;
+  bool prefetch_mode = false;
+  //! Number of filter head counts, used for prefetching
+  idx_t filter_head_count = 0;
+  //! Surviving row count
+  idx_t filter_count = 0;
 
-	ParquetPrefetchMetrics prefetch_metrics;
+  ParquetPrefetchMetrics prefetch_metrics;
 
-	//! Per-thread adaptive filter cache
-	MultiFileAdaptiveFilterCache adaptive_filter_cache;
-	optional_ptr<AdaptiveFilter> filter_order;
+  //! Per-thread adaptive filter cache
+  MultiFileAdaptiveFilterCache adaptive_filter_cache;
+  optional_ptr<AdaptiveFilter> filter_order;
 
-	AdaptiveFilter &FilterOrder() {
-		return filter_order ? *filter_order : adaptive_filter_cache.GetAdaptiveFilter();
-	}
-	//! Table filter list
-	std::vector<ParquetScanFilter> scan_filters;
-	//! The position in scan_filters of the filter on each column
-	std::vector<optional_idx> column_scan_filters;
-	//! true once the filter at this index has driven the surviving row count to zero
-	std::vector<bool> filter_eliminated_all_rows;
+  AdaptiveFilter& FilterOrder() {
+    return filter_order ? *filter_order
+                        : adaptive_filter_cache.GetAdaptiveFilter();
+  }
+  //! Table filter list
+  std::vector<ParquetScanFilter> scan_filters;
+  //! The position in scan_filters of the filter on each column
+  std::vector<optional_idx> column_scan_filters;
+  //! true once the filter at this index has driven the surviving row count to
+  //! zero
+  std::vector<bool> filter_eliminated_all_rows;
 
-	//! (optional) pointer to the PhysicalOperator for logging
-	optional_ptr<const PhysicalOperator> op;
+  //! (optional) pointer to the PhysicalOperator for logging
+  optional_ptr<const PhysicalOperator> op;
 
-	//! Per-thread counters for row groups whose data was read / skipped, incremented as row groups are processed.
-	//! Surfaced as the standard total_row_groups_to_scan profiling metric (the profiler sums them across threads).
-	idx_t row_groups_read = 0;
-	idx_t row_groups_skipped = 0;
-	//! Row groups whose decoding started, surfaced as row_groups_scanned - a row group whose data was read can still be
-	//! skipped before its decoding (DynamicFiltersExclude)
-	idx_t row_groups_decoded = 0;
+  //! Per-thread counters for row groups whose data was read / skipped,
+  //! incremented as row groups are processed. Surfaced as the standard
+  //! total_row_groups_to_scan profiling metric (the profiler sums them across
+  //! threads).
+  idx_t row_groups_read = 0;
+  idx_t row_groups_skipped = 0;
+  //! Row groups whose decoding started, surfaced as row_groups_scanned - a row
+  //! group whose data was read can still be skipped before its decoding
+  //! (DynamicFiltersExclude)
+  idx_t row_groups_decoded = 0;
 
-	//! Prefetch cost model
-	PrefetchCostModelState cost_model_state;
-};
-
-//! A column of the "schema" option, as plans serialized before that became an option of every multi-file reader
-//! store it - see ParquetOptionsSerialization::legacy_schema
-struct ParquetColumnDefinition {
-public:
-	bool operator==(const ParquetColumnDefinition &other) const {
-		return field_id == other.field_id && name == other.name && type == other.type &&
-		       default_value == other.default_value && identifier == other.identifier && children == other.children;
-	}
-
-public:
-	// DEPRECATED, use 'identifier' instead
-	int32_t field_id;
-	std::string name;
-	LogicalType type;
-	Value default_value;
-	Value identifier;
-	std::vector<ParquetColumnDefinition> children;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static ParquetColumnDefinition Deserialize(Deserializer &deserializer);
+  //! Prefetch cost model
+  PrefetchCostModelState cost_model_state;
 };
 
 struct ParquetOptions {
-	explicit ParquetOptions() {
-	}
-	explicit ParquetOptions(ClientContext &context);
+  explicit ParquetOptions() {}
+  explicit ParquetOptions(ClientContext& context);
 
-	bool binary_as_string = false;
-	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
+  bool binary_as_string = false;
+  std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 
-	idx_t explicit_cardinality = 0;
-	bool can_have_nan = false; // if floats or doubles can contain NaN values (ignored if nan_count is present)
-	ParquetPrefetchStrategyOption prefetch_strategy = ParquetPrefetchStrategyOption::AUTO;
-	Utf8Validation utf8_validation_option = Utf8Validation::STRICT_UTF8;
-};
-
-struct ParquetOptionsSerialization {
-	ParquetOptionsSerialization() = default;
-	ParquetOptionsSerialization(ParquetOptions parquet_options_p, MultiFileOptions file_options_p)
-	    : parquet_options(std::move(parquet_options_p)), file_options(std::move(file_options_p)) {
-	}
-
-	ParquetOptions parquet_options;
-	MultiFileOptions file_options;
-	//! Only read from plans serialized before "file_row_number" and "schema" became options of every multi-file
-	//! reader - they are then moved into the file options
-	bool legacy_file_row_number = false;
-	std::vector<ParquetColumnDefinition> legacy_schema;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static ParquetOptionsSerialization Deserialize(Deserializer &deserializer);
+  idx_t explicit_cardinality = 0;
+  bool can_have_nan = false;  // if floats or doubles can contain NaN values
+                              // (ignored if nan_count is present)
+  ParquetPrefetchStrategyOption prefetch_strategy =
+    ParquetPrefetchStrategyOption::AUTO;
+  Utf8Validation utf8_validation_option = Utf8Validation::STRICT_UTF8;
 };
 
 enum class ParquetReaderProjectionExpressionType : uint8_t {
-	BYTE_LENGTH,
+  BYTE_LENGTH,
 };
 
 struct ParquetReaderProjectionExpression {
-	ParquetReaderProjectionExpressionType type;
-	LogicalType return_type;
-
-	void Serialize(Serializer &serializer) const;
-	static ParquetReaderProjectionExpression Deserialize(Deserializer &deserializer);
+  ParquetReaderProjectionExpressionType type;
+  LogicalType return_type;
 };
 
 class ParquetReader : public BaseFileReader {
-public:
-	//! Virtual column identifier for the "file_row_group_number" column (the file-relative row group index of each row)
-	static constexpr column_t COLUMN_IDENTIFIER_FILE_ROW_GROUP_NUMBER = UINT64_C(9223372036854775820);
+ public:
+  //! Virtual column identifier for the "file_row_group_number" column (the
+  //! file-relative row group index of each row)
+  static constexpr column_t COLUMN_IDENTIFIER_FILE_ROW_GROUP_NUMBER =
+    UINT64_C(9223372036854775820);
 
-public:
-	ParquetReader(ClientContext &context, OpenFileInfo file, ParquetOptions parquet_options,
-	              std::shared_ptr<ParquetFileMetadataCache> metadata = nullptr,
-	              irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression> projection_expressions = {});
-	~ParquetReader() override;
+ public:
+  ParquetReader(
+    ClientContext& context, OpenFileInfo file, ParquetOptions parquet_options,
+    std::shared_ptr<ParquetFileMetadataCache> metadata = nullptr,
+    irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+      projection_expressions = {});
+  ~ParquetReader() override;
 
-	mutable CachingFileSystem fs;
-	Allocator &allocator;
-	std::shared_ptr<ParquetFileMetadataCache> metadata;
-	ParquetOptions parquet_options;
-	std::unique_ptr<ParquetColumnSchema> root_schema;
-	bool can_use_metadata_statistics = false;
-	//! How many rows have been read from this file
-	std::atomic<idx_t> rows_read {0};
-	ParquetIntervalBloomFilterVersion interval_bloom_filter_version {};
-	//! Storage indices of columns where expressions like strlen/octet_length are pushed down
-	irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression> projection_expressions;
-	//! The TABLESAMPLE pushed into the scan, and the seed of its percentage-based random numbers
-	ScanSamplingInfo sampling;
-	optional_idx sample_seed;
+  mutable CachingFileSystem fs;
+  Allocator& allocator;
+  std::shared_ptr<ParquetFileMetadataCache> metadata;
+  ParquetOptions parquet_options;
+  std::unique_ptr<ParquetColumnSchema> root_schema;
+  bool can_use_metadata_statistics = false;
+  //! How many rows have been read from this file
+  std::atomic<idx_t> rows_read{0};
+  ParquetIntervalBloomFilterVersion interval_bloom_filter_version{};
+  //! Storage indices of columns where expressions like strlen/octet_length are
+  //! pushed down
+  irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression>
+    projection_expressions;
+  //! The TABLESAMPLE pushed into the scan, and the seed of its percentage-based
+  //! random numbers
+  ScanSamplingInfo sampling;
+  optional_idx sample_seed;
 
-public:
-	std::string GetReaderType() const override {
-		return "Parquet";
-	}
+ public:
+  std::string GetReaderType() const override { return "Parquet"; }
 
+  bool TryInitializeScan(ClientContext& context,
+                         GlobalTableFunctionState& gstate,
+                         LocalTableFunctionState& lstate) override;
+  void PrepareScan(ClientContext& context, GlobalTableFunctionState& gstate_p,
+                   LocalTableFunctionState& lstate_p) override;
+  AsyncResult ScheduleIO(ClientContext& context,
+                         GlobalTableFunctionState& gstate,
+                         LocalTableFunctionState& lstate) override;
+  AsyncResult Scan(ClientContext& context,
+                   GlobalTableFunctionState& global_state,
+                   LocalTableFunctionState& local_state, DataChunk& chunk,
+                   optional_ptr<const InterruptState> interrupt_state) override;
+  void FinishFile(ClientContext& context,
+                  GlobalTableFunctionState& gstate_p) override;
+  //! Skip `num_rows` forward in the currently-open row group WITHOUT decoding
+  //! them -- each column reader walks page headers (ColumnReader::Skip) instead
+  //! of decompressing -- and advance offset_in_group. Lets the lookup jump
+  //! straight to a target row's vector rather than decoding every intervening
+  //! row, like the native storage lookup's skip-to-vector. Only valid on the
+  //! no-filter scan path (dense decode).
+  void SkipRows(ParquetReaderScanState& state, idx_t num_rows);
+  double GetProgressInFile(ClientContext& context) override;
+  void PrepareReadAhead(ClientContext& context,
+                        GlobalTableFunctionState& gstate) override;
 
-	bool TryInitializeScan(ClientContext &context, GlobalTableFunctionState &gstate,
-	                       LocalTableFunctionState &lstate) override;
-	void PrepareScan(ClientContext &context, GlobalTableFunctionState &gstate_p,
-	                 LocalTableFunctionState &lstate_p) override;
-	AsyncResult ScheduleIO(ClientContext &context, GlobalTableFunctionState &gstate,
-	                       LocalTableFunctionState &lstate) override;
-	AsyncResult Scan(ClientContext &context, GlobalTableFunctionState &global_state,
-	                 LocalTableFunctionState &local_state, DataChunk &chunk,
-	                 optional_ptr<const InterruptState> interrupt_state) override;
-	void FinishFile(ClientContext &context, GlobalTableFunctionState &gstate_p) override;
-	//! Skip `num_rows` forward in the currently-open row group WITHOUT decoding them -- each column reader
-	//! walks page headers (ColumnReader::Skip) instead of decompressing -- and advance offset_in_group. Lets
-	//! the lookup jump straight to a target row's vector rather than decoding every intervening row, like the
-	//! native storage lookup's skip-to-vector. Only valid on the no-filter scan path (dense decode).
-	void SkipRows(ParquetReaderScanState &state, idx_t num_rows);
-	double GetProgressInFile(ClientContext &context) override;
-	void PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &gstate) override;
+ public:
+  //! Initialize the state for the next rowgroup to read
+  void InitializeScan(ClientContext& context, ParquetReaderScanState& state,
+                      idx_t group_to_read) const;
 
-public:
-	//! Initialize the state for the next rowgroup to read
-	void InitializeScan(ClientContext &context, ParquetReaderScanState &state, idx_t group_to_read) const;
+  idx_t NumRows() const;
+  idx_t NumRowGroups() const;
 
-	idx_t NumRows() const;
-	idx_t NumRowGroups() const;
+  const duckdb_parquet::FileMetaData* GetFileMetadata() const;
+  ParquetIntervalBloomFilterVersion GetIntervalBloomFilterVersion() const {
+    return interval_bloom_filter_version;
+  }
 
-	const duckdb_parquet::FileMetaData *GetFileMetadata() const;
-	ParquetIntervalBloomFilterVersion GetIntervalBloomFilterVersion() const {
-		return interval_bloom_filter_version;
-	}
+  AllocatedData ReadEncrypted(ThriftFileTransport& transport,
+                              CryptoMetaData& aad_crypto_metadata) const;
+  uint32_t ReadData(ThriftFileTransport& transport, const data_ptr_t buffer,
+                    const uint32_t buffer_size) const;
+  uint32_t ReadDataEncrypted(ThriftFileTransport& transport,
+                             const data_ptr_t buffer,
+                             const uint32_t buffer_size,
+                             CryptoMetaData& aad_crypto_metadata) const;
 
-	AllocatedData ReadEncrypted(ThriftFileTransport &transport, CryptoMetaData &aad_crypto_metadata) const;
-	uint32_t ReadData(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size) const;
-	uint32_t ReadDataEncrypted(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
-	                           CryptoMetaData &aad_crypto_metadata) const;
+  std::unique_ptr<BaseStatistics> ReadStatistics(idx_t file_col_idx);
 
-	std::unique_ptr<BaseStatistics> ReadStatistics(idx_t file_col_idx);
+  CachingFileHandle& GetHandle() { return *file_handle; }
 
-	CachingFileHandle &GetHandle() {
-		return *file_handle;
-	}
+  //! The statistics of a virtual column of a file, read from its metadata
+  static std::unique_ptr<BaseStatistics> ReadVirtualColumnStatistics(
+    const ParquetOptions& parquet_options,
+    const std::shared_ptr<ParquetFileMetadataCache>& metadata,
+    column_t virtual_column_id);
 
-	//! The statistics of a virtual column of a file, read from its metadata
-	static std::unique_ptr<BaseStatistics> ReadVirtualColumnStatistics(const ParquetOptions &parquet_options,
-	                                                              const std::shared_ptr<ParquetFileMetadataCache> &metadata,
-	                                                              column_t virtual_column_id);
+  LogicalType DeriveLogicalType(const SchemaElement& s_ele,
+                                ParquetColumnSchema& schema) const;
+  static LogicalType DeriveLogicalType(const SchemaElement& s_ele,
+                                       const ParquetOptions& options,
+                                       ParquetColumnSchema& schema);
 
-	LogicalType DeriveLogicalType(const SchemaElement &s_ele, ParquetColumnSchema &schema) const;
-	static LogicalType DeriveLogicalType(const SchemaElement &s_ele, const ParquetOptions &options,
-	                                     ParquetColumnSchema &schema);
+  void AddVirtualColumn(column_t virtual_column_id) override;
 
-	void AddVirtualColumn(column_t virtual_column_id) override;
+  void GetPartitionStats(std::vector<PartitionStatistics>& result);
+  //! Construct a reader over the metadata of a file without opening the file -
+  //! it can describe the schema and the statistics of the file, but not read it
+  static std::shared_ptr<ParquetReader> CreateMetadataReader(
+    ClientContext& context, ParquetOptions parquet_options,
+    std::shared_ptr<ParquetFileMetadataCache> metadata);
+  static void GetPartitionStats(
+    const duckdb_parquet::FileMetaData& metadata,
+    std::vector<PartitionStatistics>& result,
+    optional_ptr<ParquetColumnSchema> root_schema = nullptr,
+    optional_ptr<ParquetOptions> parquet_options = nullptr);
+  static bool MetadataCacheEnabled(ClientContext& context);
+  static std::shared_ptr<ParquetFileMetadataCache> GetMetadataCacheEntry(
+    ClientContext& context, const OpenFileInfo& file);
 
-	void GetPartitionStats(std::vector<PartitionStatistics> &result);
-	//! Construct a reader over the metadata of a file without opening the file - it can describe the schema and the
-	//! statistics of the file, but not read it
-	static std::shared_ptr<ParquetReader> CreateMetadataReader(ClientContext &context, ParquetOptions parquet_options,
-	                                                      std::shared_ptr<ParquetFileMetadataCache> metadata);
-	static void GetPartitionStats(const duckdb_parquet::FileMetaData &metadata, std::vector<PartitionStatistics> &result,
-	                              optional_ptr<ParquetColumnSchema> root_schema = nullptr,
-	                              optional_ptr<ParquetOptions> parquet_options = nullptr);
-	static bool MetadataCacheEnabled(ClientContext &context);
-	static std::shared_ptr<ParquetFileMetadataCache> GetMetadataCacheEntry(ClientContext &context, const OpenFileInfo &file);
+ private:
+  //! Construct a parquet reader but **do not** open a file, used in
+  //! ReadStatistics only
+  ParquetReader(ClientContext& context, ParquetOptions parquet_options,
+                std::shared_ptr<ParquetFileMetadataCache> metadata);
 
-private:
-	//! Construct a parquet reader but **do not** open a file, used in ReadStatistics only
-	ParquetReader(ClientContext &context, ParquetOptions parquet_options,
-	              std::shared_ptr<ParquetFileMetadataCache> metadata);
+  void InitializeSchema(ClientContext& context);
+  //! Parse the schema of the file
+  std::unique_ptr<ParquetColumnSchema> ParseSchema(ClientContext& context);
+  ParquetColumnSchema ParseSchemaRecursive(idx_t depth, idx_t max_define,
+                                           idx_t max_repeat,
+                                           idx_t& next_schema_idx,
+                                           idx_t& next_file_idx,
+                                           ClientContext& context);
 
-	void InitializeSchema(ClientContext &context);
-	//! Parse the schema of the file
-	std::unique_ptr<ParquetColumnSchema> ParseSchema(ClientContext &context);
-	ParquetColumnSchema ParseSchemaRecursive(idx_t depth, idx_t max_define, idx_t max_repeat, idx_t &next_schema_idx,
-	                                         idx_t &next_file_idx, ClientContext &context);
+  std::unique_ptr<ColumnReader> CreateReaderRecursive(
+    ClientContext& context, const ColumnIndex& index,
+    const ParquetColumnSchema& schema) const;
+  const duckdb_parquet::RowGroup& GetGroup(ParquetReaderScanState& state);
+  uint64_t GetGroupCompressedSize(ParquetReaderScanState& state);
+  idx_t GetGroupOffset(ParquetReaderScanState& state);
+  //! Group span is the distance between the min page offset and the max page
+  //! offset plus the max page compressed size
+  uint64_t GetGroupSpan(ParquetReaderScanState& state);
+  void PrepareRowGroupBuffer(ClientContext& context,
+                             ParquetReaderScanState& state, idx_t out_col_idx);
+  //! What the statistics of a column in the row group being scanned say about
+  //! its filter
+  FilterPropagateResult CheckRowGroupStatistics(ParquetReaderScanState& state,
+                                                ColumnReader& column_reader,
+                                                ParquetScanFilter& scan_filter);
+  //! Whether the bounds of the dynamic filters rule out the row group being
+  //! scanned. They tighten while the scan runs, after the reads of a row group
+  //! were scheduled - well before its decoding, when it was read ahead
+  bool DynamicFiltersExclude(ParquetReaderScanState& state);
+  //! Whole-group prefetch strategy.
+  ParquetPrefetchStrategy WholeGroupPrefetch(
+    ParquetReaderScanState& state, ThriftFileTransport& trans,
+    const duckdb_parquet::RowGroup& group, uint64_t total_row_group_span,
+    bool log_prefetch);
+  //! Column-wise prefetch strategy.
+  ParquetPrefetchStrategy ColumnWisePrefetch(
+    ParquetReaderScanState& state, ThriftFileTransport& trans,
+    const duckdb_parquet::RowGroup& group, bool filters_look_unselective,
+    bool log_prefetch) const;
+  //! Register the read-heads to fetch, and select prefetch strategy
+  ParquetPrefetchStrategy RegisterRowGroupReads(ClientContext& context,
+                                                ParquetReaderScanState& state);
+  //! Build the async I/O tasks for the registered read-heads
+  AsyncResult ScheduleRowGroupReads(ParquetReaderScanState& state,
+                                    ParquetPrefetchStrategy strategy);
+  //! Process up to STANDARD_VECTOR_SIZE rows of the current row group into
+  //! result.
+  AsyncResult Process(ClientContext& context, ParquetReaderScanState& state,
+                      DataChunk& result);
+  //! Log and finalize the row group's prefetch metrics
+  void FinishRowGroup(ClientContext& context, ParquetReaderScanState& state,
+                      bool log_prefetch);
+  //! Process filters
+  AsyncResult ProcessFilters(ParquetReaderScanState& state, DataChunk& result,
+                             idx_t scan_count, uint8_t* define_ptr,
+                             uint8_t* repeat_ptr, bool log_prefetch);
+  //! Run the filters into state.sel; returns the surviving row count. Advances
+  //! every filter column.
+  idx_t EvaluateFilters(ParquetReaderScanState& state, DataChunk& result,
+                        idx_t scan_count, uint8_t* define_ptr,
+                        uint8_t* repeat_ptr, bool log_prefetch);
+  //! Async-fetch the surviving payload columns (stashing the filter columns);
+  //! empty if no fetch is needed.
+  std::vector<std::unique_ptr<AsyncTask>> ScheduleRemainingColumns(
+    ParquetReaderScanState& state, DataChunk& result, idx_t scan_count);
+  //! Read the remaining (non-filter) columns into result.
+  void DecodeRemainingColumns(ParquetReaderScanState& state, DataChunk& result,
+                              idx_t filter_count, uint8_t* define_ptr,
+                              uint8_t* repeat_ptr);
+  ParquetColumnSchema ParseColumnSchema(
+    const SchemaElement& s_ele, idx_t max_define, idx_t max_repeat,
+    idx_t schema_index, idx_t column_index,
+    ParquetColumnSchemaType type = ParquetColumnSchemaType::COLUMN);
 
-	std::unique_ptr<ColumnReader> CreateReaderRecursive(ClientContext &context, const ColumnIndex &index,
-	                                               const ParquetColumnSchema &schema) const;
-	const duckdb_parquet::RowGroup &GetGroup(ParquetReaderScanState &state);
-	uint64_t GetGroupCompressedSize(ParquetReaderScanState &state);
-	idx_t GetGroupOffset(ParquetReaderScanState &state);
-	//! Group span is the distance between the min page offset and the max page offset plus the max page compressed size
-	uint64_t GetGroupSpan(ParquetReaderScanState &state);
-	void PrepareRowGroupBuffer(ClientContext &context, ParquetReaderScanState &state, idx_t out_col_idx);
-	//! What the statistics of a column in the row group being scanned say about its filter
-	FilterPropagateResult CheckRowGroupStatistics(ParquetReaderScanState &state, ColumnReader &column_reader,
-	                                              ParquetScanFilter &scan_filter);
-	//! Whether the bounds of the dynamic filters rule out the row group being scanned. They tighten while the scan
-	//! runs, after the reads of a row group were scheduled - well before its decoding, when it was read ahead
-	bool DynamicFiltersExclude(ParquetReaderScanState &state);
-	//! Whole-group prefetch strategy.
-	ParquetPrefetchStrategy WholeGroupPrefetch(ParquetReaderScanState &state, ThriftFileTransport &trans,
-	                                           const duckdb_parquet::RowGroup &group, uint64_t total_row_group_span,
-	                                           bool log_prefetch);
-	//! Column-wise prefetch strategy.
-	ParquetPrefetchStrategy ColumnWisePrefetch(ParquetReaderScanState &state, ThriftFileTransport &trans,
-	                                           const duckdb_parquet::RowGroup &group, bool filters_look_unselective,
-	                                           bool log_prefetch) const;
-	//! Register the read-heads to fetch, and select prefetch strategy
-	ParquetPrefetchStrategy RegisterRowGroupReads(ClientContext &context, ParquetReaderScanState &state);
-	//! Build the async I/O tasks for the registered read-heads
-	AsyncResult ScheduleRowGroupReads(ParquetReaderScanState &state, ParquetPrefetchStrategy strategy);
-	//! Process up to STANDARD_VECTOR_SIZE rows of the current row group into result.
-	AsyncResult Process(ClientContext &context, ParquetReaderScanState &state, DataChunk &result);
-	//! Log and finalize the row group's prefetch metrics
-	void FinishRowGroup(ClientContext &context, ParquetReaderScanState &state, bool log_prefetch);
-	//! Process filters
-	AsyncResult ProcessFilters(ParquetReaderScanState &state, DataChunk &result, idx_t scan_count, uint8_t *define_ptr,
-	                           uint8_t *repeat_ptr, bool log_prefetch);
-	//! Run the filters into state.sel; returns the surviving row count. Advances every filter column.
-	idx_t EvaluateFilters(ParquetReaderScanState &state, DataChunk &result, idx_t scan_count, uint8_t *define_ptr,
-	                      uint8_t *repeat_ptr, bool log_prefetch);
-	//! Async-fetch the surviving payload columns (stashing the filter columns); empty if no fetch is needed.
-	std::vector<std::unique_ptr<AsyncTask>> ScheduleRemainingColumns(ParquetReaderScanState &state, DataChunk &result,
-	                                                       idx_t scan_count);
-	//! Read the remaining (non-filter) columns into result.
-	void DecodeRemainingColumns(ParquetReaderScanState &state, DataChunk &result, idx_t filter_count,
-	                            uint8_t *define_ptr, uint8_t *repeat_ptr);
-	ParquetColumnSchema ParseColumnSchema(const SchemaElement &s_ele, idx_t max_define, idx_t max_repeat,
-	                                      idx_t schema_index, idx_t column_index,
-	                                      ParquetColumnSchemaType type = ParquetColumnSchemaType::COLUMN);
+  MultiFileColumnDefinition ParseColumnDefinition(
+    const duckdb_parquet::FileMetaData& file_meta_data,
+    ParquetColumnSchema& element);
+  optional_ptr<const BaseStatistics> GetVariantStats(
+    const ParquetColumnSchema& schema) const;
+  std::shared_ptr<CachingFileHandle> OpenScanHandle(
+    ClientContext& context) const;
 
-	MultiFileColumnDefinition ParseColumnDefinition(const duckdb_parquet::FileMetaData &file_meta_data,
-	                                                ParquetColumnSchema &element);
-	optional_ptr<const BaseStatistics> GetVariantStats(const ParquetColumnSchema &schema) const;
-	std::shared_ptr<CachingFileHandle> OpenScanHandle(ClientContext &context) const;
-
-private:
-	std::shared_ptr<CachingFileHandle> file_handle;
-	//! Scan handle pre-opened by PrepareReadAhead while the file was opened, adopted by the first InitializeScan
-	mutable absl::Mutex prewarm_lock;
-	mutable std::shared_ptr<CachingFileHandle> prewarmed_scan_handle;
-	//! Scan handle shared by all scan states of this reader
-	mutable std::shared_ptr<CachingFileHandle> shared_scan_handle;
-	mutable absl::Mutex variant_stats_lock;
-	mutable irs::containers::NodeHashMap<idx_t, std::unique_ptr<BaseStatistics>> variant_stats_cache;
+ private:
+  std::shared_ptr<CachingFileHandle> file_handle;
+  //! Scan handle pre-opened by PrepareReadAhead while the file was opened,
+  //! adopted by the first InitializeScan
+  mutable absl::Mutex prewarm_lock;
+  mutable std::shared_ptr<CachingFileHandle> prewarmed_scan_handle;
+  //! Scan handle shared by all scan states of this reader
+  mutable std::shared_ptr<CachingFileHandle> shared_scan_handle;
+  mutable absl::Mutex variant_stats_lock;
+  mutable irs::containers::NodeHashMap<idx_t, std::unique_ptr<BaseStatistics>>
+    variant_stats_cache;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

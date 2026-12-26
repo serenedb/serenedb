@@ -525,3 +525,21 @@ SELECT * FROM limited_atomic();
 ----
 limited_atomic
 10
+
+
+# Two functions can call each other, a call that never comes to an end fails
+statement ok
+CREATE FUNCTION itcallspong(x INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION itcallsping(x INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT itcallspong(x) + 1';
+
+
+statement ok
+CREATE OR REPLACE FUNCTION itcallspong(x INTEGER) RETURNS INTEGER
+LANGUAGE sql AS 'SELECT CASE WHEN x > 3 THEN x ELSE itcallsping(x) END';
+
+
+statement error stack depth limit exceeded
+SELECT itcallspong(1);

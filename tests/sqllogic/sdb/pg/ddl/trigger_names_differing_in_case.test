@@ -1,0 +1,72 @@
+# The body of a trigger writes to the table that its name found when the trigger
+# was made, also beside tables whose names differ only in case.
+
+statement ok
+CREATE SCHEMA tdc_1;
+
+
+statement ok
+CREATE SCHEMA tdc_2;
+
+
+statement ok
+CREATE TABLE tdc_1."LogT" (n INT);
+
+
+statement ok
+CREATE TABLE public."LogT" (n INT);
+
+
+statement ok
+CREATE TABLE tdc_2.logt (n INT);
+
+
+statement ok
+INSERT INTO tdc_2.logt VALUES (5);
+
+
+statement ok
+CREATE TABLE tdc_t (i INT);
+
+
+statement ok
+SET search_path TO tdc_1, tdc_2, public;
+
+
+statement ok
+CREATE TRIGGER tdc_tr AFTER INSERT ON public.tdc_t FOR EACH STATEMENT INSERT INTO "LogT" SELECT n FROM logt;
+
+
+statement ok
+INSERT INTO public.tdc_t VALUES (1);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+INSERT INTO tdc_t VALUES (2);
+
+
+query
+SELECT (SELECT count(*) FROM tdc_1."LogT") AS first, (SELECT count(*) FROM public."LogT") AS public;
+----
+first	public
+2	0
+
+
+statement ok
+DROP TABLE tdc_t;
+
+
+statement ok
+DROP TABLE public."LogT";
+
+
+statement ok
+DROP SCHEMA tdc_1 CASCADE;
+
+
+statement ok
+DROP SCHEMA tdc_2 CASCADE;

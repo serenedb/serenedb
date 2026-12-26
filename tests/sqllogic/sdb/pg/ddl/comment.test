@@ -45,8 +45,7 @@ NULL
 statement error
 COMMENT ON COLUMN cmt_t.nope IS 'x';
 ----
-db error: ERROR: Table "cmt_t" does not have a column with name "nope"
-<slt:ignore>
+db error: ERROR: column "nope" of relation "cmt_t" does not exist
 
 
 # the table comment survives an unrelated ALTER

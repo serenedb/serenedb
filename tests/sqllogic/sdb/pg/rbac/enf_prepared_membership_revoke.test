@@ -91,21 +91,41 @@ connection c_epod_on user=epod_user password=epod_pw
 statement error
 EXECUTE epod_q(1);
 ----
-db error: ERROR: Table with name epod_t does not exist!<slt:ignore>
+db error: ERROR: relation "epod_t" does not exist<slt:ignore>
 
 
 connection c_epod_off user=epod_user password=epod_pw
 statement error
 EXECUTE epod_q(1);
 ----
-db error: ERROR: Table with name epod_t does not exist!<slt:ignore>
+db error: ERROR: relation "epod_t" does not exist<slt:ignore>
 
 
 connection c_epod_explain user=epod_user password=epod_pw
 statement error
 EXECUTE epod_q(2);
 ----
-db error: ERROR: Table with name epod_t does not exist!<slt:ignore>
+db error: ERROR: relation "epod_t" does not exist<slt:ignore>
+
+
+statement ok
+GRANT epod_group TO epod_user;
+
+
+connection c_epod_on user=epod_user password=epod_pw
+query
+EXECUTE epod_q(1);
+----
+a
+1
+
+
+connection c_epod_explain user=epod_user password=epod_pw
+query
+EXECUTE epod_q(2);
+----
+a
+2
 
 
 connection c_epod_on user=epod_user password=epod_pw

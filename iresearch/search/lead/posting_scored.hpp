@@ -49,14 +49,7 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                const SegmentView& segment, const TermReader& field,
-               const ScoreArgs& args) {
-    SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
-    this->SetRecipe(segment, field, args);
-    if (!this->OpenList(meta, doc_in, field.meta().index_features,
-                        field.HasScoreBounds())) {
-      this->SetInline(meta);
-    }
-  }
+               const ScoreArgs& args);
 
   ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
 
@@ -64,5 +57,30 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
     _gather.data[slot] = _freqs.data[kBlock - _left_in_leaf - 1];
   }
 };
+
+template<typename InputType>
+void PostingLeadScored<InputType>::Prepare(const PostingMeta& meta,
+                                           const duckdb::InputFile* doc_in,
+                                           const SegmentView& segment,
+                                           const TermReader& field,
+                                           const ScoreArgs& args) {
+  SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));
+  this->SetRecipe(segment, field, args);
+  if (!this->OpenList(meta, doc_in, field.meta().index_features,
+                      field.HasScoreBounds())) {
+    this->SetInline(meta);
+  }
+}
+
+extern template void PostingLeaf<duckdb::MemoryReader,
+                                 kCursorScoredShape>::ReadLeafDelta(doc_id_t);
+extern template bool
+  PostingLeaf<duckdb::MemoryReader, kCursorScoredShape>::ReadToDelta(doc_id_t);
+extern template void PostingLeaf<duckdb::InputFileReader,
+                                 kCursorScoredShape>::ReadLeafDelta(doc_id_t);
+extern template bool PostingLeaf<duckdb::InputFileReader,
+                                 kCursorScoredShape>::ReadToDelta(doc_id_t);
+extern template class PostingLeadScored<duckdb::MemoryReader>;
+extern template class PostingLeadScored<duckdb::InputFileReader>;
 
 }  // namespace irs::detail

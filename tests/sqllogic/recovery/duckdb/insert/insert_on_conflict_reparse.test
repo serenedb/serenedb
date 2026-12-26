@@ -26,12 +26,16 @@ query
 INSERT INTO stock VALUES (1, 6) ON CONFLICT (id) DO UPDATE SET "in stock" = stock."in stock" + excluded."in stock" WHERE stock."in stock" < 10 RETURNING *;
 ----
 
-statement error
+statement count 0
 INSERT INTO stock VALUES (1, 6) ON CONFLICT (id) WHERE id > 0 DO NOTHING;
-----
-db error: ERROR: ON CONFLICT WHERE clause is only supported in DO UPDATE SET ... WHERE ...
-The WHERE clause after the conflict columns is used for partial indexes which are not supported.
 
+statement ok
+CREATE UNIQUE INDEX stock_large ON stock (("in stock" + 1), id) WHERE "in stock" > 10;
+
+query
+INSERT INTO stock VALUES (1, 11) ON CONFLICT (id, ("in stock" + 1)) WHERE id > 0 AND "in stock" > 10 DO UPDATE SET "in stock" = excluded."in stock" RETURNING *;
+----
+1	11
 
 statement ok
 SET sdb_faults = '-verify_statement_reparse';

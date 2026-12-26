@@ -16,7 +16,7 @@ CREATE DATABASE dfo_own;
 
 
 statement ok
-CREATE TABLE dfo_own.grouped AS
+CREATE TABLE dfo_own.public.grouped AS
   SELECT 'prefix_' || (i % 500)::VARCHAR || '_body_' || i::VARCHAR AS c FROM range(3000000) t(i);
 
 
@@ -27,10 +27,10 @@ CHECKPOINT dfo_own;
 # every row survived, and the bytes match the same expression recomputed from range()
 query
 SELECT count(*) AS n,
-       (SELECT sum(hash(c)) FROM dfo_own.grouped)
+       (SELECT sum(hash(c)) FROM dfo_own.public.grouped)
          = (SELECT sum(hash('prefix_' || (i % 500)::VARCHAR || '_body_' || i::VARCHAR))
               FROM range(3000000) t(i)) AS bytes_match
-  FROM dfo_own.grouped;
+  FROM dfo_own.public.grouped;
 ----
 n	bytes_match
 3000000	t
@@ -38,7 +38,7 @@ n	bytes_match
 
 # the column is stored as fsst, over many segments
 query
-SELECT bool_and(compression = 'FSST') AS fsst, count(*) > 10 AS many_segments FROM pragma_storage_info('dfo_own.grouped', include_segment_info=true)
+SELECT bool_and(compression = 'FSST') AS fsst, count(*) > 10 AS many_segments FROM pragma_storage_info('dfo_own.public.grouped', include_segment_info=true)
   WHERE column_name='c' AND segment_type='VARCHAR';
 ----
 fsst	many_segments
@@ -47,7 +47,7 @@ t	t
 
 # random access into the segments still reconstructs prefix + suffix correctly
 query
-SELECT c FROM dfo_own.grouped WHERE rowid IN (0, 499, 500, 1499999, 2999999) ORDER BY c;
+SELECT c FROM dfo_own.public.grouped WHERE rowid IN (0, 499, 500, 1499999, 2999999) ORDER BY c;
 ----
 c
 prefix_0_body_0
@@ -58,7 +58,7 @@ prefix_499_body_499
 
 
 statement ok
-DROP TABLE dfo_own.grouped;
+DROP TABLE dfo_own.public.grouped;
 
 
 statement ok

@@ -27,9 +27,7 @@ def commit(repo, name, size=0):
     return git("rev-parse", "HEAD", cwd=repo)
 
 
-@pytest.fixture(autouse=True)
-def config(tmp_path, monkeypatch):
-    path = tmp_path / "gitconfig"
+def use_config(path, monkeypatch):
     path.write_text("[user]\n\tname = test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n"
                     "[protocol \"file\"]\n\tallow = always\n[uploadpack]\n\tallowAnySHA1InWant = true\n"
                     "\tallowFilter = true\n[receive]\n\tdenyCurrentBranch = ignore\n")
@@ -39,20 +37,33 @@ def config(tmp_path, monkeypatch):
     return path
 
 
-@pytest.fixture()
-def fork(tmp_path):
-    work = tmp_path / "fork"
-    git("init", "-q", str(work), cwd=tmp_path)
-    commit(work, "base")
-    commit(work, "data", 400_000)
-    git("switch", "-q", "-c", VERSION, cwd=work)
-    for i in range(12):
-        commit(work, "data", 40_000)
-    git("rm", "-q", "data", cwd=work)
-    git("commit", "-q", "-m", "leave out data", cwd=work)
-    commit(work, "code")
-    git("switch", "-q", "main", cwd=work)
+@pytest.fixture(autouse=True)
+def config(tmp_path, monkeypatch):
+    return use_config(tmp_path / "gitconfig", monkeypatch)
+
+
+@pytest.fixture(scope="session")
+def fork_once(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("fork")
+    work = directory / "fork"
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        use_config(directory / "gitconfig", monkeypatch)
+        git("init", "-q", str(work), cwd=directory)
+        commit(work, "base")
+        commit(work, "data", 400_000)
+        git("switch", "-q", "-c", VERSION, cwd=work)
+        for i in range(12):
+            commit(work, "data", 40_000)
+        git("rm", "-q", "data", cwd=work)
+        git("commit", "-q", "-m", "leave out data", cwd=work)
+        commit(work, "code")
+        git("switch", "-q", "main", cwd=work)
     return work
+
+
+@pytest.fixture()
+def fork(tmp_path, fork_once):
+    return Path(shutil.copytree(fork_once, tmp_path / "fork"))
 
 
 @pytest.fixture()

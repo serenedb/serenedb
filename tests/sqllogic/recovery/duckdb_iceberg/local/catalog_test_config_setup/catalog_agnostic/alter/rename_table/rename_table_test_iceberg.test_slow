@@ -10,16 +10,12 @@ statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 set enable_logging=true
 
 statement ok
 set logging_level='debug'
 
 # Clean up any existing tables
-# A catalog hint may even suggest the hidden name (#4060). Check the missing name itself.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.renamed_table1;
 
@@ -52,10 +48,12 @@ i
 2
 3
 
+# The hint names a table that is there, never the old name of the renamed one (#4060).
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
-db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
+db error: ERROR: relation "my_datalake.default_<slt:ignore>.renamed_table1" does not exist
+HINT: Did you mean "my_datalake.default_<slt:ignore>.renamed_table2"?
 
 
 statement ok
@@ -90,7 +88,7 @@ i
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
-db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table1" does not exist<slt:ignore>
 
 
 # Test 3: Multiple renames in same transaction with commit
@@ -123,7 +121,7 @@ i
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table3
 ----
-db error: ERROR: Table with name renamed_table3 does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table3" does not exist<slt:ignore>
 
 
 # The REST catalog rejects a second rename in one transaction.
@@ -150,7 +148,7 @@ i
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table3
 ----
-db error: ERROR: Table with name renamed_table3 does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table3" does not exist<slt:ignore>
 
 
 # Test 4: Rename to existing table name (should fail)
@@ -163,7 +161,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (1), (2), 
 statement error
 alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed_table2
 ----
-db error: ERROR: Table with name "renamed_table2" already exists!
+db error: ERROR: relation "renamed_table2" already exists
 
 
 # Test 5: Rename and create table with same name in same transaction
@@ -312,7 +310,23 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (100);
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin transaction
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -333,7 +347,7 @@ connection con1
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
-db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table1" does not exist<slt:ignore>
 
 
 connection con2
@@ -347,7 +361,7 @@ connection con2
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
-db error: ERROR: Table with name renamed_table2 does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.renamed_table2" does not exist<slt:ignore>
 
 
 # Both lookups failed in their own snapshots. Repeat the rename in a live transaction

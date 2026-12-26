@@ -1,0 +1,129 @@
+statement ok
+CREATE TABLE sd_g (k int);
+
+
+statement ok
+INSERT INTO sd_g VALUES (1);
+
+
+statement ok
+CREATE TABLE sd_x (x int);
+
+
+statement ok
+INSERT INTO sd_x VALUES (1), (2), (NULL);
+
+
+statement ok
+CREATE TABLE sd_o (k int, v int);
+
+
+statement ok
+INSERT INTO sd_o VALUES (1, 30), (2, 20), (3, 10);
+
+
+query
+SELECT (SELECT c FROM (SELECT 1, 2) s (c, d)) AS own FROM sd_g GROUP BY (SELECT c FROM (SELECT 1, 2) s (d, c));
+----
+own
+1
+
+
+query
+SELECT (SELECT c FROM (VALUES (1, 2)) s (c, d)) AS own FROM sd_g GROUP BY (SELECT c FROM (VALUES (1, 2)) s (d, c));
+----
+own
+1
+
+
+query
+SELECT (SELECT c FROM (SELECT 1 AS c, 2 AS d) s) AS own FROM sd_g GROUP BY (SELECT c FROM (SELECT 1 AS d, 2 AS c) s);
+----
+own
+1
+
+
+query
+SELECT (WITH s AS (SELECT 1 AS c, 2 AS d) SELECT c FROM s) AS own FROM sd_g GROUP BY (WITH s AS (SELECT 1 AS d, 2 AS c) SELECT c FROM s);
+----
+own
+1
+
+
+query
+SELECT (WITH s (c, d) AS (SELECT 1, 2) SELECT c FROM s) AS own FROM sd_g GROUP BY (WITH s (d, c) AS (SELECT 1, 2) SELECT c FROM s);
+----
+own
+1
+
+
+query
+SELECT (SELECT d FROM generate_series(5, 5) WITH ORDINALITY s (c, d)) AS own FROM sd_g GROUP BY (SELECT d FROM generate_series(5, 5) WITH ORDINALITY s (d, c));
+----
+own
+1
+
+
+query
+SELECT (SELECT count(*) FROM unnest(ARRAY[1, 2, 3]) WITH ORDINALITY u NATURAL JOIN (SELECT 1 AS ordinality) o) AS own FROM sd_g GROUP BY (SELECT count(*) FROM unnest(ARRAY[1, 2, 3]) u NATURAL JOIN (SELECT 1 AS ordinality) o);
+----
+own
+1
+
+
+query
+SELECT (SELECT x FROM sd_x ORDER BY x NULLS FIRST LIMIT 1) AS own FROM sd_g GROUP BY (SELECT x FROM sd_x ORDER BY x NULLS LAST LIMIT 1);
+----
+own
+NULL
+
+
+query
+SELECT (SELECT array_agg(x ORDER BY x NULLS FIRST) FROM sd_x) AS own FROM sd_g GROUP BY (SELECT array_agg(x ORDER BY x NULLS LAST) FROM sd_x);
+----
+own
+{NULL,1,2}
+
+
+query
+SELECT (SELECT count(*) FROM sd_x TABLESAMPLE BERNOULLI (100)) AS own FROM sd_g GROUP BY (SELECT count(*) FROM sd_x TABLESAMPLE BERNOULLI (0));
+----
+own
+3
+
+
+query
+SELECT k, (SELECT c FROM (SELECT v, k) s (d, c)) AS own FROM sd_o ORDER BY (SELECT c FROM (SELECT v, k) s (c, d));
+----
+k	own
+3	3
+2	2
+1	1
+
+
+query
+SELECT max(k) AS highest FROM sd_o GROUP BY (SELECT c FROM (SELECT 1, 2) s (c, d)) HAVING (SELECT c FROM (SELECT 1, 2) s (d, c)) = 2;
+----
+highest
+3
+
+
+query
+SELECT (SELECT o.k + max(x) FROM sd_x) AS kept FROM sd_o o GROUP BY (SELECT o.k + max(x) FROM sd_x) ORDER BY 1;
+----
+kept
+3
+4
+5
+
+
+statement ok
+DROP TABLE sd_o;
+
+
+statement ok
+DROP TABLE sd_x;
+
+
+statement ok
+DROP TABLE sd_g;

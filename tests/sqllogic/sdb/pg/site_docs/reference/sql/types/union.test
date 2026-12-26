@@ -185,7 +185,7 @@ db error: ERROR: Could not convert string 'ten' to INT32
 statement error
 INSERT INTO customers VALUES ('Ada', 'ada@example.com');
 ----
-db error: ERROR: Type VARCHAR can't be cast as UNION(email VARCHAR, phone VARCHAR). The cast is ambiguous, multiple possible members in target: 'email (VARCHAR)', 'phone (VARCHAR)'. Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the source value to a single member union before casting.
+db error: ERROR: Type VARCHAR can't be cast as contact_point. The cast is ambiguous, multiple possible members in target: 'email (VARCHAR)', 'phone (VARCHAR)'. Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the source value to a single member union before casting.
 
 
 # DOCS_TEST: same_type_named
@@ -260,6 +260,22 @@ SELECT union_value(a := 1)::UNION(a DATE);
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
 
+
+# DOCS_TEST: combine_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT value, union_tag(value) AS tag, typeof(value) AS type
+FROM (
+    SELECT union_value(percent_off := 15) AS value
+    UNION ALL
+    SELECT union_value(gift := 'Mug')
+);
+----
+value	tag	type
+15	percent_off	UNION(percent_off INTEGER, gift VARCHAR)
+Mug	gift	UNION(percent_off INTEGER, gift VARCHAR)
 
 # DOCS_TEST: to_text_and_json
 

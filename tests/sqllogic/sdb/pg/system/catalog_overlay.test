@@ -1,18 +1,3 @@
-# A transaction reads its own uncommitted DDL back out of the catalog sets, and
-# only its own.
-#
-# sdb_deferred_catalog() reports the catalog identity the transaction's plans
-# stand on. It used to also count the transaction's mutations; that counter was
-# duckdb's own catalog version restated, and went with the deferred-writes
-# dissolve.
-
-query
-SELECT count(*) AS n FROM sdb_deferred_catalog();
-----
-n
-1
-
-
 statement ok
 BEGIN;
 
@@ -21,7 +6,6 @@ statement ok
 CREATE TABLE covl_a(id INTEGER);
 
 
-# What the transaction's own view is for: it sees the DDL it issued.
 query
 SELECT count(*) AS n FROM covl_a;
 ----

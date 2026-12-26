@@ -90,8 +90,7 @@ connection con2
 statement error
 UPDATE test SET i=1000
 ----
-db error: ERROR: table "test" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "test"
 
 
 # serened words this conflict as documented
@@ -99,8 +98,7 @@ connection con2
 statement error
 UPDATE test SET j=100
 ----
-db error: ERROR: table "test" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "test"
 
 
 connection con1
@@ -153,8 +151,7 @@ connection con2
 statement error
 COMMIT
 ----
-db error: ERROR: table "test" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "test"
 
 
 connection con1
@@ -186,4 +183,5 @@ statement error
 CREATE INDEX i_index ON test(j)
 ----
 db error: ERROR: table "test" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.

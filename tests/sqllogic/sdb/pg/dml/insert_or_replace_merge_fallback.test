@@ -87,3 +87,32 @@ INSERT OR REPLACE INTO iormf_checked BY NAME SELECT k FROM (VALUES (1)) s(k) RET
 ----
 b
 one
+
+
+statement ok
+CREATE TABLE iormf_struct (k INT PRIMARY KEY, s STRUCT(f INT), f INT);
+
+
+statement ok
+INSERT INTO iormf_struct VALUES (1, {'f': 7}, 1);
+
+
+query
+INSERT OR REPLACE INTO iormf_struct (k, f) VALUES (1, 8) RETURNING s.f AS dotted, iormf_struct.s.f AS qualified, f;
+----
+dotted	qualified	f
+7	7	8
+
+
+query
+INSERT OR REPLACE INTO iormf_struct (k, f) VALUES (1, 9) RETURNING iormf_struct.f AS f, iormf_struct.k AS k;
+----
+f	k
+9	1
+
+
+query
+SELECT k, (s).f AS sf, f FROM iormf_struct;
+----
+k	sf	f
+1	7	9

@@ -8,11 +8,30 @@ CREATE TABLE t1(i INTEGER)
 statement ok
 CREATE TABLE t2(i INTEGER PRIMARY KEY)
 
+onlyif duckdb
 statement error Adding columns with CHECK constraints is not supported yet
 ALTER TABLE t1 ADD COLUMN j INTEGER CHECK (j > 0)
 
+onlyif duckdb
 statement error Adding columns with FOREIGN KEY constraints is not supported yet
 ALTER TABLE t1 ADD COLUMN j INTEGER REFERENCES t2(i)
+
+# SereneDB adds such columns with their constraints, as PostgreSQL does
+skipif duckdb
+statement ok
+ALTER TABLE t1 ADD COLUMN j INTEGER CHECK (j > 0)
+
+skipif duckdb
+statement ok
+ALTER TABLE t1 ADD COLUMN k INTEGER REFERENCES t2(i)
+
+skipif duckdb
+statement error new row for relation "t1" violates check constraint "t1_j_check"
+INSERT INTO t1 VALUES (1, -1, NULL)
+
+skipif duckdb
+statement error insert or update on table "t1" violates foreign key constraint "t1_k_fkey"
+INSERT INTO t1 VALUES (1, 1, 1)
 
 onlyif duckdb
 query
@@ -24,4 +43,4 @@ skipif duckdb
 query
 SELECT count(*) FROM information_schema.columns WHERE table_name = 't1'
 ----
-1
+3

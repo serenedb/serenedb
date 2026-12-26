@@ -18,7 +18,7 @@ current_setting
 statement error must be a non-negative number of milliseconds
 set iceberg_metadata_log_clock_skew_ms = -1;
 
-statement error must be a non-negative number of milliseconds
+statement error (must be a non-negative number of milliseconds|iceberg_metadata_log_clock_skew_ms setting cannot be NULL)
 set iceberg_metadata_log_clock_skew_ms = NULL;
 
 statement ok

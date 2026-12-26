@@ -5,6 +5,4 @@ add_subdirectory(nested)
 add_subdirectory(regression)
 add_subdirectory(variant)
 
-set(CORE_FUNCTION_FILES
-    ${CORE_FUNCTION_FILES}
-    PARENT_SCOPE)
+set(CORE_FUNCTION_FILES ${CORE_FUNCTION_FILES} PARENT_SCOPE)

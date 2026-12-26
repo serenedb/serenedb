@@ -174,27 +174,15 @@ def _failed(method, path, e):
     return RuntimeError(f"{method} {url(path)}: HTTP {e.code} {body}".rstrip())
 
 
-def _fetch(path, timeout, use):
-    try:
-        with _open(path, timeout) as r:
-            return use(r)
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise _failed("GET", path, e) from e
-
-
 def get(path, dest, timeout=600):
-    def save(r):
-        with open(dest, "wb") as fh:
+    try:
+        with _open(path, timeout) as r, open(dest, "wb") as fh:
             shutil.copyfileobj(r, fh, 1 << 20)
         return True
-
-    return bool(_fetch(path, timeout, save))
-
-
-def read(path, timeout=60):
-    return _fetch(path, timeout, lambda r: r.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return False
+        raise _failed("GET", path, e) from e
 
 
 def exists(path, timeout=30):
@@ -207,22 +195,15 @@ def exists(path, timeout=30):
         raise _failed("HEAD", path, e) from e
 
 
-def _put(path, data, size, timeout):
-    try:
-        with _open(path, timeout, method="PUT", data=data,
-                   headers={"Content-Length": str(size), "Content-Type": "application/octet-stream"}):
-            pass
-    except urllib.error.HTTPError as e:
-        raise _failed("PUT", path, e) from e
-
-
 def put(path, src, timeout=1800):
+    size = os.path.getsize(src)
     with open(src, "rb") as fh:
-        _put(path, fh, os.path.getsize(src), timeout)
-
-
-def write(path, data, timeout=300):
-    _put(path, data, len(data), timeout)
+        try:
+            with _open(path, timeout, method="PUT", data=fh,
+                       headers={"Content-Length": str(size), "Content-Type": "application/octet-stream"}):
+                pass
+        except urllib.error.HTTPError as e:
+            raise _failed("PUT", path, e) from e
 
 
 def _s3_files(s3, path, timeout):

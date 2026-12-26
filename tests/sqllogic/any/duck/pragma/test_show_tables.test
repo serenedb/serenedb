@@ -130,9 +130,19 @@ DESCRIBE v1
 k	DATE	YES	NULL	NULL	NULL
 
 # view over show tables
+onlyif duckdb
 statement ok
 CREATE VIEW show_tables_view AS ( SHOW TABLES );
 
+# serened stores no SHOW: what it lists depends on who asks
+skipif duckdb
+statement error
+CREATE VIEW show_tables_view AS ( SHOW TABLES );
+----
+db error: ERROR: SHOW is not allowed in a stored definition
+
+
+onlyif duckdb
 query
 SELECT * FROM show_tables_view ORDER BY ALL
 ----

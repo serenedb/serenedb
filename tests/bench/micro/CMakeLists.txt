@@ -27,7 +27,9 @@ function(add_bench name)
         SOURCE ${name}.cpp
         APPEND
         PROPERTY
-            COMPILE_OPTIONS -include ${CMAKE_CURRENT_SOURCE_DIR}/bench_module.h
+            COMPILE_OPTIONS
+                -include
+                ${CMAKE_CURRENT_SOURCE_DIR}/bench_module.hpp
     )
 endfunction()
 
@@ -123,6 +125,7 @@ add_bench(virtual_column_map)
 add_bench(tokenizer_fill)
 add_bench(geo_wkb)
 add_bench(stemming)
+add_bench(string_distance)
 add_bench(unicode_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)

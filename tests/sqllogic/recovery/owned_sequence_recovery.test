@@ -1,10 +1,7 @@
 control substitution on
 
-# A sequence a table owns -- a SERIAL's -- is read back from the record that
-# created the table, not from a record of its own. The sequence is a relation of
-# its schema like any other. It hangs off the table in the containment tree, so
-# a boot that seeds the catalog sets from the schema's own children alone leaves
-# it out of pg_class entirely, which no other test asserts.
+# A sequence a table owns -- a SERIAL's -- is a relation of its schema like any
+# other, also after a restart.
 
 statement ok
 CREATE SCHEMA ows;
@@ -39,24 +36,21 @@ relname	relkind
 ser_id_seq	S
 
 
-# The entries as the statements that created them left them, so the comparison
-# after the restart is against what this session actually holds rather than a
-# literal.
+# What the statements left, so the comparison after the restart is against what
+# this session actually holds rather than a literal.
 statement ok
-CREATE TABLE ows.before(entry_type TEXT, name TEXT,
-                        PRIMARY KEY (entry_type, name));
+CREATE TABLE ows.before(kind TEXT, name TEXT, PRIMARY KEY (kind, name));
 
 statement ok
 INSERT INTO ows.before
-SELECT entry_type, name FROM sdb_catalog_sets()
-WHERE schema_name = 'ows' AND name NOT LIKE 'before%';
+SELECT relkind::text, relname::text FROM pg_class
+WHERE relnamespace = 'ows'::regnamespace AND relname NOT LIKE 'before%';
 
 query
-SELECT entry_type, name FROM ows.before
-WHERE entry_type = 'Sequence' ORDER BY name;
+SELECT kind, name FROM ows.before WHERE kind = 'S' ORDER BY name;
 ----
-entry_type	name
-Sequence	ser_id_seq
+kind	name
+S	ser_id_seq
 
 
 statement ok
@@ -86,17 +80,16 @@ ser_id_seq	S
 
 connection after_crash
 query
-SELECT b.entry_type, b.name,
-       (SELECT count(*) FROM sdb_catalog_sets() s
-        WHERE s.schema_name = 'ows' AND s.entry_type = b.entry_type
-          AND s.name = b.name) AS after
+SELECT b.kind, b.name,
+       (SELECT count(*) FROM pg_class c
+        WHERE c.relnamespace = 'ows'::regnamespace AND c.relkind::text = b.kind
+          AND c.relname = b.name) AS after
 FROM ows.before b ORDER BY 1, 2;
 ----
-entry_type	name	after
-Schema	ows	1
-Sequence	ser_id_seq	1
-Table	ser	1
-Table	st	1
+kind	name	after
+S	ser_id_seq	1
+r	ser	1
+r	st	1
 
 
 # The counter came back with it, so the next value is past every value handed

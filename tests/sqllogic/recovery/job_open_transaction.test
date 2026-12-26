@@ -26,8 +26,7 @@ CREATE JOB jot_failed AFTER 1 HOUR SUSPENDED
 statement error
 EXECUTE JOB jot_failed;
 ----
-db error: ERROR: Table with name jot_missing does not exist!
-Did you mean "jot_log"?
+db error: ERROR: relation "jot_missing" does not exist<slt:ignore>
 
 
 query

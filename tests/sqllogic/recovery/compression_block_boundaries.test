@@ -38,7 +38,7 @@ SET force_compression='bitpacking';
 
 
 statement ok
-CREATE TABLE cbb.t_bitpacking AS
+CREATE TABLE cbb.public.t_bitpacking AS
   SELECT ord, CASE WHEN ord = 390000 THEN 4611686018427387904
               ELSE (ord % 200) * (1::BIGINT << LEAST(54, (ord // 100000) * 18)::INT) END::BIGINT AS v
   FROM range(400000) t(ord) ORDER BY ord;
@@ -53,7 +53,7 @@ SET force_compression='rle';
 
 
 statement ok
-CREATE TABLE cbb.t_rle AS
+CREATE TABLE cbb.public.t_rle AS
   SELECT ord, CASE WHEN ord % 13 = 7 THEN NULL
               WHEN ord < 300000 THEN (ord // 1000)::BIGINT
               ELSE ord::BIGINT END AS v
@@ -69,7 +69,7 @@ SET force_compression='dictionary';
 
 
 statement ok
-CREATE TABLE cbb.t_dictionary AS
+CREATE TABLE cbb.public.t_dictionary AS
   SELECT ord, CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0')
                    ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END AS v
   FROM range(300000) t(ord) ORDER BY ord;
@@ -84,7 +84,7 @@ SET force_compression='fsst';
 
 
 statement ok
-CREATE TABLE cbb.t_fsst AS
+CREATE TABLE cbb.public.t_fsst AS
   SELECT ord, CASE WHEN ord % 40000 = 39999 THEN repeat('L', 400 + (ord // 40000) * 400) || ord::VARCHAR
               ELSE 'shared/prefix/' || md5(ord::VARCHAR) END AS v
   FROM range(200000) t(ord) ORDER BY ord;
@@ -99,7 +99,7 @@ SET force_compression='zstd';
 
 
 statement ok
-CREATE TABLE cbb.t_zstd AS
+CREATE TABLE cbb.public.t_zstd AS
   SELECT ord, CASE WHEN ord % 50000 > 48000
               THEN md5(ord::VARCHAR) || md5((ord * 3)::VARCHAR) || md5((ord * 7)::VARCHAR)
               ELSE repeat('the quick brown fox jumps over the lazy dog ', 3) || (ord % 500)::VARCHAR END AS v
@@ -115,7 +115,7 @@ SET force_compression='uncompressed';
 
 
 statement ok
-CREATE TABLE cbb.t_uncompressed AS
+CREATE TABLE cbb.public.t_uncompressed AS
   SELECT ord, CASE WHEN ord = 100000 THEN repeat('H', 60000)
               ELSE 'plain-' || md5(ord::VARCHAR) END AS v
   FROM range(200000) t(ord) ORDER BY ord;
@@ -130,7 +130,7 @@ SET force_compression='alp';
 
 
 statement ok
-CREATE TABLE cbb.t_alp AS
+CREATE TABLE cbb.public.t_alp AS
   SELECT ord, CASE WHEN ord % 60000 > 57000 THEN sqrt(ord::DOUBLE) * pi()
               ELSE round(ord * 0.01, 2) END AS v
   FROM range(400000) t(ord) ORDER BY ord;
@@ -145,7 +145,7 @@ SET force_compression='alprd';
 
 
 statement ok
-CREATE TABLE cbb.t_alprd AS
+CREATE TABLE cbb.public.t_alprd AS
   SELECT ord, sqrt(ord::DOUBLE + 0.1) * exp(1) AS v
   FROM range(400000) t(ord) ORDER BY ord;
 
@@ -159,7 +159,7 @@ SET force_compression='roaring';
 
 
 statement ok
-CREATE TABLE cbb.t_roaring AS
+CREATE TABLE cbb.public.t_roaring AS
   SELECT ord, CASE WHEN ord < 300000 AND (ord // 5000) % 2 = 0 THEN NULL
                    WHEN ord >= 300000 AND ord < 600000 AND ord % 97 = 0 THEN NULL
                    WHEN ord >= 600000 AND ord % 2 = 0 THEN NULL
@@ -179,31 +179,31 @@ SET force_compression='auto';
 query
 SELECT 'bitpacking' AS codec, count(*) AS n,
        bool_and(v = CASE WHEN ord = 390000 THEN 4611686018427387904 ELSE (ord % 200) * (1::BIGINT << LEAST(54, (ord // 100000) * 18)::INT) END::BIGINT) AS rows_match
-  FROM cbb.t_bitpacking
+  FROM cbb.public.t_bitpacking
 UNION ALL SELECT 'rle', count(*),
        bool_and(v IS NOT DISTINCT FROM CASE WHEN ord % 13 = 7 THEN NULL WHEN ord < 300000 THEN (ord // 1000)::BIGINT ELSE ord::BIGINT END)
-  FROM cbb.t_rle
+  FROM cbb.public.t_rle
 UNION ALL SELECT 'dictionary', count(*),
        bool_and(v = CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0') ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END)
-  FROM cbb.t_dictionary
+  FROM cbb.public.t_dictionary
 UNION ALL SELECT 'fsst', count(*),
        bool_and(v = CASE WHEN ord % 40000 = 39999 THEN repeat('L', 400 + (ord // 40000) * 400) || ord::VARCHAR ELSE 'shared/prefix/' || md5(ord::VARCHAR) END)
-  FROM cbb.t_fsst
+  FROM cbb.public.t_fsst
 UNION ALL SELECT 'zstd', count(*),
        bool_and(v = CASE WHEN ord % 50000 > 48000 THEN md5(ord::VARCHAR) || md5((ord * 3)::VARCHAR) || md5((ord * 7)::VARCHAR) ELSE repeat('the quick brown fox jumps over the lazy dog ', 3) || (ord % 500)::VARCHAR END)
-  FROM cbb.t_zstd
+  FROM cbb.public.t_zstd
 UNION ALL SELECT 'uncompressed', count(*),
        bool_and(v = CASE WHEN ord = 100000 THEN repeat('H', 60000) ELSE 'plain-' || md5(ord::VARCHAR) END)
-  FROM cbb.t_uncompressed
+  FROM cbb.public.t_uncompressed
 UNION ALL SELECT 'alp', count(*),
        bool_and(v = CASE WHEN ord % 60000 > 57000 THEN sqrt(ord::DOUBLE) * pi() ELSE round(ord * 0.01, 2) END)
-  FROM cbb.t_alp
+  FROM cbb.public.t_alp
 UNION ALL SELECT 'alprd', count(*),
        bool_and(v = sqrt(ord::DOUBLE + 0.1) * exp(1))
-  FROM cbb.t_alprd
+  FROM cbb.public.t_alprd
 UNION ALL SELECT 'roaring', count(*),
        bool_and(v IS NOT DISTINCT FROM CASE WHEN ord < 300000 AND (ord // 5000) % 2 = 0 THEN NULL WHEN ord >= 300000 AND ord < 600000 AND ord % 97 = 0 THEN NULL WHEN ord >= 600000 AND ord % 2 = 0 THEN NULL ELSE ord END::BIGINT)
-  FROM cbb.t_roaring
+  FROM cbb.public.t_roaring
 ORDER BY codec;
 ----
 codec	n	rows_match
@@ -222,15 +222,15 @@ zstd	150000	t
 # constant stretches; the forced codec must be present), and roaring landed on the VALIDITY layer.
 # 'dictionary' names no columnstore codec: that column is compressed with a codec of the writer's choice.
 query
-SELECT 'bitpacking' AS codec, bool_or(compression = 'BitPacking') AS used FROM pragma_storage_info('cbb.t_bitpacking', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'rle', bool_or(compression = 'RLE') FROM pragma_storage_info('cbb.t_rle', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'dictionary_left_to_writer', NOT bool_or(compression IN ('Uncompressed', 'Dictionary')) FROM pragma_storage_info('cbb.t_dictionary', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'fsst', bool_or(compression = 'FSST') FROM pragma_storage_info('cbb.t_fsst', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'zstd', bool_or(compression = 'ZSTD') FROM pragma_storage_info('cbb.t_zstd', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'uncompressed', bool_or(compression = 'Uncompressed') FROM pragma_storage_info('cbb.t_uncompressed', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'alp', bool_or(compression = 'ALP') FROM pragma_storage_info('cbb.t_alp', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'alprd', bool_or(compression = 'ALPRD') FROM pragma_storage_info('cbb.t_alprd', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
-UNION ALL SELECT 'roaring', bool_or(compression = 'Roaring') FROM pragma_storage_info('cbb.t_roaring', include_segment_info=true) WHERE column_name='v' AND segment_type = 'VALIDITY'
+SELECT 'bitpacking' AS codec, bool_or(compression = 'BitPacking') AS used FROM pragma_storage_info('cbb.public.t_bitpacking', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'rle', bool_or(compression = 'RLE') FROM pragma_storage_info('cbb.public.t_rle', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'dictionary_left_to_writer', NOT bool_or(compression IN ('Uncompressed', 'Dictionary')) FROM pragma_storage_info('cbb.public.t_dictionary', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'fsst', bool_or(compression = 'FSST') FROM pragma_storage_info('cbb.public.t_fsst', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'zstd', bool_or(compression = 'ZSTD') FROM pragma_storage_info('cbb.public.t_zstd', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'uncompressed', bool_or(compression = 'Uncompressed') FROM pragma_storage_info('cbb.public.t_uncompressed', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'alp', bool_or(compression = 'ALP') FROM pragma_storage_info('cbb.public.t_alp', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'alprd', bool_or(compression = 'ALPRD') FROM pragma_storage_info('cbb.public.t_alprd', include_segment_info=true) WHERE column_name='v' AND segment_type != 'VALIDITY'
+UNION ALL SELECT 'roaring', bool_or(compression = 'Roaring') FROM pragma_storage_info('cbb.public.t_roaring', include_segment_info=true) WHERE column_name='v' AND segment_type = 'VALIDITY'
 ORDER BY codec;
 ----
 codec	used
@@ -247,11 +247,11 @@ zstd	t
 
 # aggregate invariants against silent row loss, and the null patterns survived exactly
 query
-SELECT (SELECT count(*) FROM cbb.t_rle WHERE v IS NULL) AS rle_nulls,
-       (SELECT count(*) FROM cbb.t_roaring WHERE v IS NULL) AS roaring_nulls,
-       (SELECT count(DISTINCT v) FROM cbb.t_dictionary) AS dict_distinct,
-       (SELECT max(length(v)) FROM cbb.t_uncompressed) AS unc_maxlen,
-       (SELECT max(length(v)) FROM cbb.t_fsst) AS fsst_maxlen;
+SELECT (SELECT count(*) FROM cbb.public.t_rle WHERE v IS NULL) AS rle_nulls,
+       (SELECT count(*) FROM cbb.public.t_roaring WHERE v IS NULL) AS roaring_nulls,
+       (SELECT count(DISTINCT v) FROM cbb.public.t_dictionary) AS dict_distinct,
+       (SELECT max(length(v)) FROM cbb.public.t_uncompressed) AS unc_maxlen,
+       (SELECT max(length(v)) FROM cbb.public.t_fsst) AS fsst_maxlen;
 ----
 rle_nulls	roaring_nulls	dict_distinct	unc_maxlen	fsst_maxlen
 30769	353093	128	60000	2006

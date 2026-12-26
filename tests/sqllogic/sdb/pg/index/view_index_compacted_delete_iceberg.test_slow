@@ -328,3 +328,6 @@ SELECT count(*) FROM cmd_idx;
 ----
 count
 3428
+
+statement ok
+DROP SERVER cmd CASCADE;

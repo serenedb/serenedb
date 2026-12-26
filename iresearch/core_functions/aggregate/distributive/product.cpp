@@ -1,48 +1,62 @@
-#include "iresearch/core_functions/aggregate/distributive_functions.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/function/function_set.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
 namespace duckdb {
-
 namespace {
 
 struct ProductState {
-	using STATE_TYPE = OptionalStateType<double>;
+  using STATE_TYPE = OptionalStateType<double>;
 
-	double val;
-	bool is_set;
+  double val;
+  bool is_set;
 };
 
 struct ProductReduce {
-	template <class T>
-	static T Operation(T left, T right) {
-		return MultiplyOperator::template Operation<T, T, T>(left, right);
-	}
+  template<typename T>
+  static T Operation(T left, T right) {
+    return MultiplyOperator::template Operation<T, T, T>(left, right);
+  }
 };
 
-struct ProductFunction : public EmptyValAggregate<ProductReduce, ConstantInit<1>> {
-	using EmptyValAggregate<ProductReduce, ConstantInit<1>>::UpdateClusteredLocal;
+struct ProductFunction
+  : public EmptyValAggregate<ProductReduce, ConstantInit<1>> {
+  using EmptyValAggregate<ProductReduce, ConstantInit<1>>::UpdateClusteredLocal;
 
-	template <class INPUT_TYPE, class STATE>
-	static void UpdateClusteredLocal(STATE &local, const INPUT_TYPE &input, idx_t count) {
-		for (idx_t i = 0; i < count; i++) {
-			EmptyValAggregate<ProductReduce, ConstantInit<1>>::template UpdateClusteredLocal<INPUT_TYPE>(local, input);
-		}
-	}
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count) {
+    for (idx_t i = 0; i < count; i++) {
+      EmptyValAggregate<ProductReduce, ConstantInit<1>>::
+        template UpdateClusteredLocal<INPUT_TYPE>(local, input);
+    }
+  }
 };
 
-} // namespace
+}  // namespace
 
 AggregateFunction ProductFun::GetFunction() {
-	auto fun = AggregateFunction::UnaryAggregate<ProductState, double, double, ProductFunction>(
-	    LogicalType(LogicalTypeId::DOUBLE), LogicalType::DOUBLE);
-	fun.GetSignature().GetParameter(0).SetName("arg");
-	return fun;
+  auto fun = AggregateFunction::UnaryAggregate<ProductState, double, double,
+                                               ProductFunction>(
+    LogicalType(LogicalTypeId::DOUBLE), LogicalType::DOUBLE);
+  fun.GetSignature().GetParameter(0).SetName("arg");
+  return fun;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

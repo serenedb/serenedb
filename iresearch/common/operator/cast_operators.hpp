@@ -1081,7 +1081,10 @@ bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t& result,
 struct CastFromBitToBlob {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    return heap.AddBlob(Bit::BitToBlob(input));
+    string_t result = heap.EmptyString(input.GetSize() - 1);
+    Bit::BitToBlob(input, result);
+    result.Finalize();
+    return result;
   }
 };
 

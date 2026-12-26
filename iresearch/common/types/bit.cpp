@@ -247,14 +247,6 @@ void Bit::BlobToBit(string_t blob, bitstring_t& output_str) {
   memcpy(output + 1, data, size);
 }
 
-std::string Bit::BlobToBit(string_t blob) {
-  auto buffer = std::make_unique_for_overwrite<char[]>(blob.GetSize() + 1);
-  bitstring_t output_str(buffer.get(),
-                         UnsafeNumericCast<uint32_t>(blob.GetSize() + 1));
-  Bit::BlobToBit(blob, output_str);
-  return output_str.GetString();
-}
-
 void Bit::BitToBlob(bitstring_t bit, string_t& output_blob) {
   D_ASSERT(bit.GetSize() == output_blob.GetSize() + 1);
 
@@ -273,14 +265,6 @@ void Bit::BitToBlob(bitstring_t bit, string_t& output_blob) {
     // therefore the rest of the data starts at data + 2 (third byte)
     memcpy(output, data + 2, size - 1);
   }
-}
-
-std::string Bit::BitToBlob(bitstring_t bit) {
-  auto buffer = std::make_unique_for_overwrite<char[]>(bit.GetSize() - 1);
-  string_t output_str(buffer.get(),
-                      UnsafeNumericCast<uint32_t>(bit.GetSize() - 1));
-  Bit::BitToBlob(bit, output_str);
-  return output_str.GetString();
 }
 
 // **** scalar functions ****
@@ -323,6 +307,30 @@ void Bit::ExtendBitString(const bitstring_t& input, idx_t bit_length,
     }
   }
   Bit::Finalize(result);
+}
+
+void Bit::CopyBits(const bitstring_t& source, idx_t from, idx_t count,
+                   bitstring_t& target, idx_t to) {
+  D_ASSERT(from + count <= BitLength(source) &&
+           to + count <= BitLength(target));
+  const auto input = const_data_ptr_cast(source.GetData()) + 1;
+  const auto output = data_ptr_cast(target.GetDataWriteable()) + 1;
+  auto read = from + GetBitPadding(source);
+  auto write = to + GetBitPadding(target);
+  while (count > 0) {
+    const auto room = 8 - write % 8;
+    const auto ready = 8 - read % 8;
+    const auto size = std::min({count, ready, room});
+    const auto mask = (0xFFU >> (8 - size)) << (room - size);
+    const auto bits = (static_cast<uint32_t>(input[read / 8]) >> (ready - size))
+                      << (room - size);
+    auto& byte = output[write / 8];
+    byte = static_cast<uint8_t>((byte & ~mask) | (bits & mask));
+    read += size;
+    write += size;
+    count -= size;
+  }
+  Bit::Finalize(target);
 }
 
 bool Bit::ValidateInputBitString(const string_t& input,

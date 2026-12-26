@@ -555,7 +555,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
       duckdb::FlatVector::SetSize(v, take);
       cw.Append(v, take);
     }
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal("seg", *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");

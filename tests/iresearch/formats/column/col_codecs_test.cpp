@@ -152,7 +152,7 @@ class ColCodecsTest : public TestBase {
                              .compression = codec,
                              .codec_params = params});
     AppendValues(cw, rows, value);
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal(kSeg, *w.TakeReader());
   }
 
@@ -983,7 +983,7 @@ TEST_F(ColCodecsTest, ColumnLevelOverridesTableLevel) {
       }
       duckdb::FlatVector::SetSize(vec, 500);
       cw.Append(vec, 500);
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
     }
     EXPECT_EQ(level_of(dir), column_level == 0 ? "2" : "9");
@@ -1995,7 +1995,7 @@ TEST_F(ColCodecsTest, TwelveBitSymbolTablesAreStoredOncePerRowGroup) {
       ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
       ASSERT_TRUE(
         cw.CopyRows(kRows, from, kFirst, kCount, [] { return true; }));
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal("copy", *w.TakeReader());
     }
     irs::SegmentReader dst = irs::tests::OpenColReader(dir, "copy");
@@ -2949,7 +2949,7 @@ TEST_F(ColCodecsTest, ACompactionCopiesConstantRowGroupsUnderANamedCodec) {
                      {.row_group_size = kRowGroup, .compression = codec});
       irs::ColumnSource from{*source, src.Ctx()};
       ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal("copy", *w.TakeReader());
     }
     irs::SegmentReader dst = irs::tests::OpenColReader(dir, "copy");
@@ -3953,7 +3953,7 @@ TEST_F(ColCodecsTest, MappedFileNumericCodecs) {
       bools.Append(v_bool, take);
       pos += take;
     }
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal(kSeg, *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -4056,7 +4056,7 @@ TEST_F(ColCodecsTest, RleLookupsInEveryOrder) {
       numeric.Append(v_num, take);
       pos += take;
     }
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal(kSeg, *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -5268,7 +5268,7 @@ TEST_F(ColCodecsTest, AlpRdSplitsDoublesWhereTheFewestBitsRemain) {
         duckdb::FlatVector::SetSize(v, STANDARD_VECTOR_SIZE);
         cw.Append(v, STANDARD_VECTOR_SIZE);
       }
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -5340,7 +5340,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentHeadersAreIndexCorruption) {
         duckdb::FlatVector::SetSize(v, take);
         cw.Append(v, take);
       }
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -5451,7 +5451,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentBodiesAreIndexCorruption) {
         duckdb::FlatVector::SetSize(v, STANDARD_VECTOR_SIZE);
         cw.Append(v, STANDARD_VECTOR_SIZE);
       }
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -5799,7 +5799,7 @@ TEST_F(ColCodecsTest, TheWritersTierDecidesOverTheColumnsParams) {
                       .codec_params = {.segment_target = 64 * 1024,
                                        .tier = irs::WriteTier::Merge}});
       AppendValues(cw, kRows, vocabulary);
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
     }
     bool above_fast = false;
@@ -6160,7 +6160,7 @@ TEST_F(ColCodecsTest, SealedRowGroupsReleaseTheirInputs) {
     EXPECT_LT(1, aux.use_count());
     cw.Append(source, kHalf);
     EXPECT_EQ(1, aux.use_count());
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal(kSeg, *w.TakeReader());
   }
   Verify(dir, COMPRESSION_LZ4, 2 * kHalf, value);
@@ -6555,7 +6555,7 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
       duckdb::FlatVector::SetSize(v, STANDARD_VECTOR_SIZE);
       cw.Append(v, STANDARD_VECTOR_SIZE);
     }
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal(kSeg, *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -6908,7 +6908,7 @@ TEST_F(ColCodecsTest, DictionaryFiltersOnABlobColumnMatchTheBytes) {
         duckdb::FlatVector::SetSize(vec, take);
         cw.Append(vec, take);
       }
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
@@ -7045,7 +7045,7 @@ TEST_F(ColCodecsTest, ACompactionUnderANumericCodecNameCopiesTheTextBlocks) {
                      {.row_group_size = kRowGroup, .compression = codec});
       irs::ColumnSource from{*source, src.Ctx()};
       ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(name, *w.TakeReader());
     }
     irs::SegmentReader dst = irs::tests::OpenColReader(dir, name);
@@ -7113,7 +7113,7 @@ TEST_F(ColCodecsTest, ListElementsFillAnUncompressedBlockAtTheEndOfAVector) {
       duckdb::FlatVector::SetSize(vec, STANDARD_VECTOR_SIZE);
       cw.Append(vec, STANDARD_VECTOR_SIZE);
     }
-    ASSERT_TRUE(w.Commit(0));
+    w.Commit(0);
     dir.Seal(kSeg, *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);

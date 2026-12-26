@@ -116,7 +116,7 @@ class ColWriter final {
     return std::move(_reader);
   }
 
-  bool Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
+  void Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
 
   void Rollback() noexcept;
 

@@ -1,0 +1,48 @@
+# A function called by another of its names gets the same rewrites.
+statement ok
+CREATE TABLE rka_t (id INT, body TEXT, d DATE);
+
+
+statement ok
+INSERT INTO rka_t SELECT i, 'Order ' || i || ' shipped', DATE '2024-01-01' + i FROM generate_series(1, 1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_like(body, 'shipped');
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_matches(body, 'shipped');
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_like(body, '^Order 7');
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE ends_with(body, '');
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT datepart('year', d) AS a, date_part('year', d) AS b FROM rka_t;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list_element([id, id + 1], 2) AS a, list_extract([id, id + 1], 2) AS b FROM rka_t;
+----
+
+
+query
+SELECT count(*) FILTER (WHERE regexp_like(body, 'shipped')) AS shipped, count(*) FILTER (WHERE regexp_like(body, '^order 7', 'i')) AS sevens, sum(datepart('year', d)) = sum(extract(year FROM d)) AS years FROM rka_t;
+----
+shipped	sevens	years
+1000	111	t
+
+
+statement ok
+DROP TABLE rka_t;

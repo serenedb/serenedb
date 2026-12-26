@@ -21,17 +21,13 @@
 
 namespace duckdb {
 
-//! Matches the overloads of some functions whose first arguments have the given types, LogicalTypeId::ANY for any type
+//! Matches the overloads of some functions, under any of their names, whose first arguments have the given types,
+//! LogicalTypeId::ANY for any type
 class FunctionMatcher {
 public:
-	FunctionMatcher(std::span<const std::string_view> names, std::span<const LogicalTypeId> arguments) {
-		_overloads.emplace_back(std::vector(names.begin(), names.end()), std::vector(arguments.begin(), arguments.end()));
-	}
+	FunctionMatcher(std::span<const std::string_view> names, std::span<const LogicalTypeId> arguments);
 
-	FunctionMatcher &&Or(std::span<const std::string_view> names, std::span<const LogicalTypeId> arguments) && {
-		_overloads.emplace_back(std::vector(names.begin(), names.end()), std::vector(arguments.begin(), arguments.end()));
-		return std::move(*this);
-	}
+	FunctionMatcher &&Or(std::span<const std::string_view> names, std::span<const LogicalTypeId> arguments) &&;
 
 	bool MatchName(const Identifier &name) const {
 		return absl::c_any_of(_overloads, [&](const Overloads &overloads) { return overloads.Named(name); });

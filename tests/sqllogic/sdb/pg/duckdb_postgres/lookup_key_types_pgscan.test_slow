@@ -1,0 +1,456 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgkty_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgkty_${__DATABASE__}.s${__DATABASE__}_kty;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgkty_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_kty.mood AS ENUM (''sad'', ''ok'', ''happy'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_kty.spot AS (host inet, port int)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE DOMAIN s${__DATABASE__}_kty.port AS int CHECK (VALUE > 0)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.inet (k inet PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.inet VALUES (''10.0.0.1'', ''doc 1''), (''192.168.1.5/24'', ''doc 2''), (''::1'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.cidr (k cidr PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.cidr VALUES (''10.0.0.0/8'', ''doc 1''), (''192.168.1.0/24'', ''doc 2''), (''2001:db8::/32'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.mac (k macaddr PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.mac VALUES (''08:00:2b:01:02:03'', ''doc 1''), (''08:00:2b:01:02:04'', ''doc 2''), (''ff:ff:ff:ff:ff:ff'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.mac8 (k macaddr8 PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.mac8 VALUES (''08:00:2b:01:02:03:04:05'', ''doc 1''), (''08:00:2b:01:02:03:04:06'', ''doc 2''), (''ff:ff:ff:ff:ff:ff:ff:ff'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.lsn (k pg_lsn PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.lsn VALUES (''0/0'', ''doc 1''), (''16/B374D848'', ''doc 2''), (''FFFFFFFF/FFFFFFFF'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.rng (k int4range PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.rng VALUES (''empty'', ''doc 1''), (''[1,5)'', ''doc 2''), (''[10,)'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.uuid (k uuid PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.uuid VALUES (''00000000-0000-0000-0000-000000000000'', ''doc 1''), (''a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'', ''doc 2''), (''ffffffff-ffff-ffff-ffff-ffffffffffff'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.num (k numeric(12, 3) PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.num VALUES (''-0.001'', ''doc 1''), (''1.500'', ''doc 2''), (''123456789.123'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.txt (k text COLLATE "C" PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.txt VALUES ('''', ''doc 1''), (''a, b'', ''doc 2''), (''q"\x'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.bpc (k char(5) PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.bpc VALUES (''a'', ''doc 1''), (''ab'', ''doc 2''), (''abcde'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.enm (k s${__DATABASE__}_kty.mood PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.enm VALUES (''sad'', ''doc 1''), (''ok'', ''doc 2''), (''happy'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.pair (host inet, port int, body text, PRIMARY KEY (host, port))');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.pair VALUES (''10.0.0.1'', 80, ''doc 1''), (''10.0.0.1'', 443, ''doc 2''), (''10.0.0.2'', 80, ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.arr (k int[] PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.arr VALUES (''{}'', ''doc 1''), (''{1,2}'', ''doc 2''), (''{1,NULL,3}'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.row (k s${__DATABASE__}_kty.spot PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.row VALUES (''(10.0.0.1,80)'', ''doc 1''), (''(10.0.0.1,443)'', ''doc 2''), (''(::1,80)'', ''doc 3'')');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.dom (k s${__DATABASE__}_kty.port PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.dom VALUES (''80'', ''doc 1''), (''443'', ''doc 2''), (''8080'', ''doc 3'')');
+
+
+statement ok
+CREATE VIEW pgkty_inet AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.inet;
+
+
+statement ok
+CREATE INDEX pgkty_inet_idx ON pgkty_inet USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_inet_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+10.0.0.1	doc 1
+192.168.1.5/24	doc 2
+::1	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_cidr AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.cidr;
+
+
+statement ok
+CREATE INDEX pgkty_cidr_idx ON pgkty_cidr USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_cidr_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+10.0.0.0/8	doc 1
+192.168.1.0/24	doc 2
+2001:db8::/32	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_mac AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.mac;
+
+
+statement ok
+CREATE INDEX pgkty_mac_idx ON pgkty_mac USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_mac_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+08:00:2b:01:02:03	doc 1
+08:00:2b:01:02:04	doc 2
+ff:ff:ff:ff:ff:ff	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_mac8 AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.mac8;
+
+
+statement ok
+CREATE INDEX pgkty_mac8_idx ON pgkty_mac8 USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_mac8_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+08:00:2b:01:02:03:04:05	doc 1
+08:00:2b:01:02:03:04:06	doc 2
+ff:ff:ff:ff:ff:ff:ff:ff	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_lsn AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.lsn;
+
+
+statement ok
+CREATE INDEX pgkty_lsn_idx ON pgkty_lsn USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_lsn_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+0/0	doc 1
+16/B374D848	doc 2
+FFFFFFFF/FFFFFFFF	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_rng AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.rng;
+
+
+statement ok
+CREATE INDEX pgkty_rng_idx ON pgkty_rng USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_rng_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+empty	doc 1
+[1,5)	doc 2
+[10,)	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_uuid AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.uuid;
+
+
+statement ok
+CREATE INDEX pgkty_uuid_idx ON pgkty_uuid USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_uuid_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+00000000-0000-0000-0000-000000000000	doc 1
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11	doc 2
+ffffffff-ffff-ffff-ffff-ffffffffffff	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_num AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.num;
+
+
+statement ok
+CREATE INDEX pgkty_num_idx ON pgkty_num USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_num_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+-0.001	doc 1
+1.500	doc 2
+123456789.123	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_txt AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.txt;
+
+
+statement ok
+CREATE INDEX pgkty_txt_idx ON pgkty_txt USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_txt_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+(empty)	doc 1
+a, b	doc 2
+q"\\x	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_bpc AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.bpc;
+
+
+statement ok
+CREATE INDEX pgkty_bpc_idx ON pgkty_bpc USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_bpc_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+a	doc 1
+ab	doc 2
+abcde	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_enm AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.enm;
+
+
+statement ok
+CREATE INDEX pgkty_enm_idx ON pgkty_enm USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_enm_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+sad	doc 1
+ok	doc 2
+happy	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_pair AS SELECT host, port, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.pair;
+
+
+statement ok
+CREATE INDEX pgkty_pair_idx ON pgkty_pair USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'host, port');
+
+
+query
+SELECT host, port, body FROM pgkty_pair_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+host	port	body
+10.0.0.1	80	doc 1
+10.0.0.1	443	doc 2
+10.0.0.2	80	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_arr AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.arr;
+
+
+statement ok
+CREATE INDEX pgkty_arr_idx ON pgkty_arr USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_arr_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+{}	doc 1
+{1,2}	doc 2
+{1,NULL,3}	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_row AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.row;
+
+
+statement ok
+CREATE INDEX pgkty_row_idx ON pgkty_row USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_row_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+(10.0.0.1,80)	doc 1
+(10.0.0.1,443)	doc 2
+(::1,80)	doc 3
+
+
+statement ok
+CREATE VIEW pgkty_dom AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.dom;
+
+
+statement ok
+CREATE INDEX pgkty_dom_idx ON pgkty_dom USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+query
+SELECT k, body FROM pgkty_dom_idx WHERE body @@ ts_phrase('doc') ORDER BY body;
+----
+k	body
+80	doc 1
+443	doc 2
+8080	doc 3
+
+
+statement ok
+DROP VIEW pgkty_inet CASCADE;
+
+statement ok
+DROP VIEW pgkty_cidr CASCADE;
+
+statement ok
+DROP VIEW pgkty_mac CASCADE;
+
+statement ok
+DROP VIEW pgkty_mac8 CASCADE;
+
+statement ok
+DROP VIEW pgkty_lsn CASCADE;
+
+statement ok
+DROP VIEW pgkty_rng CASCADE;
+
+statement ok
+DROP VIEW pgkty_uuid CASCADE;
+
+statement ok
+DROP VIEW pgkty_num CASCADE;
+
+statement ok
+DROP VIEW pgkty_txt CASCADE;
+
+statement ok
+DROP VIEW pgkty_bpc CASCADE;
+
+statement ok
+DROP VIEW pgkty_enm CASCADE;
+
+statement ok
+DROP VIEW pgkty_pair CASCADE;
+
+statement ok
+DROP VIEW pgkty_arr CASCADE;
+
+statement ok
+DROP VIEW pgkty_row CASCADE;
+
+statement ok
+DROP VIEW pgkty_dom CASCADE;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgkty_en_${__DATABASE__};
+
+statement ok
+DROP SCHEMA pgkty_${__DATABASE__}.s${__DATABASE__}_kty CASCADE;
+
+statement ok
+DETACH pgkty_${__DATABASE__};

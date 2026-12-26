@@ -1,0 +1,48 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pglim_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pglim_${__DATABASE__}.s${__DATABASE__}_lim;
+
+
+statement ok
+CALL postgres_execute('pglim_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_lim.mood AS ENUM (''sad'', ''happy'')');
+
+
+statement ok
+CALL postgres_execute('pglim_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_lim.t AS SELECT i AS id, (CASE WHEN i > 5 THEN ''happy'' ELSE ''sad'' END)::s${__DATABASE__}_lim.mood AS m FROM generate_series(1, 10) i');
+
+
+query
+SELECT count(*) AS n FROM (SELECT id FROM pglim_${__DATABASE__}.s${__DATABASE__}_lim.t WHERE m = 'happy' LIMIT 3) q;
+----
+n
+3
+
+
+query
+SELECT id FROM pglim_${__DATABASE__}.s${__DATABASE__}_lim.t WHERE m = 'happy' ORDER BY id LIMIT 3 OFFSET 1;
+----
+id
+7
+8
+9
+
+
+query
+SELECT id FROM pglim_${__DATABASE__}.s${__DATABASE__}_lim.t WHERE id > 5 ORDER BY id LIMIT 3;
+----
+id
+6
+7
+8
+
+
+statement ok
+DROP SCHEMA pglim_${__DATABASE__}.s${__DATABASE__}_lim CASCADE;
+
+statement ok
+DETACH pglim_${__DATABASE__};

@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdrc_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgdrc_${__DATABASE__}.s${__DATABASE__}_drc;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgdrc_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE pgdrc_${__DATABASE__}.s${__DATABASE__}_drc.docs (id INTEGER PRIMARY KEY, body VARCHAR, a INTEGER, b VARCHAR);
+
+
+statement ok
+INSERT INTO pgdrc_${__DATABASE__}.s${__DATABASE__}_drc.docs VALUES (1, 'red fox', 10, 'b1'), (2, 'red cat', 20, 'b2'), (3, 'blue dog', 30, 'b3');
+
+
+statement ok
+CREATE VIEW pgdrc_docs AS SELECT * FROM pgdrc_${__DATABASE__}.s${__DATABASE__}_drc.docs;
+
+
+statement ok
+CREATE INDEX pgdrc_docs_idx ON pgdrc_docs USING inverted(body pgdrc_en_${__DATABASE__}) WITH (key_columns = 'id');
+
+
+query
+SELECT id, a, b FROM pgdrc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+id	a	b
+1	10	b1
+2	20	b2
+
+
+statement ok
+CALL postgres_execute('pgdrc_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_drc.docs DROP COLUMN a');
+
+
+statement ok
+SELECT count(*) FROM sdb_clear_server_cache();
+
+
+query
+SELECT id, b FROM pgdrc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+id	b
+1	b1
+2	b2
+
+
+statement error
+SELECT a FROM pgdrc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY a;
+----
+db error: ERROR: column "a" of the indexed view is not a column of its source
+
+
+statement ok
+DROP VIEW pgdrc_docs CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgdrc_en_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA pgdrc_${__DATABASE__}.s${__DATABASE__}_drc CASCADE;
+
+
+statement ok
+DETACH pgdrc_${__DATABASE__};

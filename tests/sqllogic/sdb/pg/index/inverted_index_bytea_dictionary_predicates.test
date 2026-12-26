@@ -1,0 +1,141 @@
+statement ok
+CREATE TABLE bdp (id INT, b BYTEA, l BYTEA[]);
+
+
+statement ok
+INSERT INTO bdp VALUES (1, 'quick', ARRAY['quick'::BYTEA]), (2, 'quick brown fox', ARRAY['quick brown fox'::BYTEA, 'x']), (3, 'lazy', ARRAY['lazy'::BYTEA]), (4, NULL, NULL);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bdp_words AS split_by_non_alpha(break := 'whitespace');
+
+
+statement ok
+CREATE INDEX bdp_idx ON bdp USING inverted (id, b bdp_words, l bdp_words);
+
+
+query
+SELECT id FROM bdp WHERE b = 'quick brown fox';
+----
+id
+2
+
+
+query
+SELECT id FROM bdp WHERE b = 'quick';
+----
+id
+1
+
+
+query
+EXPLAIN SELECT id FROM bdp WHERE b = 'quick';
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────────────╮
+│ Table: bdp                              │
+│ Projections: id                         │
+│ Column Filter: b = '\\x717569636b'::BLOB │
+│ ~1 row                                  │
+╰─────────────────────────────────────────╯
+
+
+query
+SELECT id FROM bdp WHERE b <> 'quick' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM bdp WHERE b IN ('quick', 'lazy') ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id FROM bdp WHERE b NOT IN ('quick', 'lazy') ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id FROM bdp WHERE b LIKE 'quick' ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM bdp WHERE b > 'quick' ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id FROM bdp WHERE 'quick'::BYTEA = ANY (l) ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM bdp_idx WHERE b = 'quick' ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM bdp WHERE b @@ 'quick'::BYTEA ORDER BY id;
+----
+id
+1
+2
+
+
+statement count 1
+DELETE FROM bdp WHERE b = 'quick';
+
+
+query
+SELECT id FROM bdp ORDER BY id;
+----
+id
+2
+3
+4
+
+
+statement ok
+CREATE TABLE bdp_grams (id INT, b BYTEA);
+
+
+statement ok
+INSERT INTO bdp_grams VALUES (1, 'ab'), (2, 'abc'), (3, 'xab');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bdp_wild AS generate_wildcard_ngrams(keyword(), 2);
+
+
+statement ok
+CREATE INDEX bdp_grams_idx ON bdp_grams USING inverted (id, b bdp_wild);
+
+
+statement count 1
+UPDATE bdp_grams SET id = id + 10 WHERE b = '\x6162';
+
+
+query
+SELECT id FROM bdp_grams ORDER BY id;
+----
+id
+2
+3
+11

@@ -299,6 +299,16 @@ std::optional<uint32_t> TryGetMinMatchModifier(
   return mod->GetValue<uint32_t>();
 }
 
+bool TermsAreValues(const SearchColumnInfo& info) {
+  const auto element = irs::analysis::ElementType(info.logical_type).id();
+  if (element != duckdb::LogicalTypeId::VARCHAR &&
+      element != duckdb::LogicalTypeId::BLOB) {
+    return true;
+  }
+  return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
+                                       irs::Type<irs::KeywordTokenizer>::id();
+}
+
 namespace {
 
 bool IsComparisonExpr(const duckdb::Expression& expr) {
@@ -308,9 +318,7 @@ bool IsComparisonExpr(const duckdb::Expression& expr) {
 
 absl::Status RequireKeywordAnalyzed(const SearchColumnInfo& info,
                                     std::string_view hint) {
-  if (info.logical_type.id() == duckdb::LogicalTypeId::VARCHAR &&
-      info.tokenizer.analyzer->type() !=
-        irs::Type<irs::KeywordTokenizer>::id()) {
+  if (!TermsAreValues(info)) {
     return absl::InvalidArgumentError(
       absl::StrCat("Field is not indexed by keyword analyzer. ", hint));
   }
@@ -1737,7 +1745,7 @@ absl::Status FromFunctionExpression(
       }
       const auto& analyzer = *column_info->tokenizer.analyzer;
       StringBuiltinBuilder builder = nullptr;
-      if (analyzer.type() == irs::Type<irs::KeywordTokenizer>::id()) {
+      if (TermsAreValues(*column_info)) {
         builder = builtin->second.keyword;
       } else if (analyzer.type() ==
                    irs::Type<irs::analysis::WildcardTokenizer>::id() &&

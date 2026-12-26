@@ -64,6 +64,8 @@ struct SearchColumnInfo {
   const FieldSetGetter* index_fields = nullptr;
 };
 
+bool TermsAreValues(const SearchColumnInfo& info);
+
 // Resolves a DuckDB bound column reference (by table_index + column_index,
 // the same information the filter combiner will pass through) to a
 // SearchColumnInfo. Returns nullopt if the reference does not belong to

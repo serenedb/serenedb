@@ -3,7 +3,7 @@ query
 SELECT daterange('0044-03-15 BC', '2000-01-01') AS dates, tsrange('0044-03-15 12:00 BC', 'infinity') AS timestamps, tstzrange('-infinity', '0044-03-15 12:00+00 BC') AS moments;
 ----
 dates	timestamps	moments
-["0044-03-15 (BC)",2000-01-01)	["0044-03-15 (BC) 12:00:00",infinity)	[-infinity,"0044-03-15 (BC) 12:00:00+00")
+["0044-03-15 BC",2000-01-01)	["0044-03-15 12:00:00 BC",infinity)	[-infinity,"0044-03-15 12:00:00+00 BC")
 
 
 query

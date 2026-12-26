@@ -27,6 +27,10 @@ def _cstr(x: str) -> bytes:
     return x.encode() + b"\0"
 
 
+def _frame(t: str, payload: bytes = b"") -> bytes:
+    return t.encode() + struct.pack("!I", len(payload) + 4) + payload
+
+
 class WireConn:
     """Minimal pg-wire v3 client: framed messages, no driver logic."""
 
@@ -41,12 +45,23 @@ class WireConn:
             + b"\0"
         )
         self.sock.sendall(struct.pack("!II", len(params) + 8, 196608) + params)
+        self.cancel_key = b""
         while True:
             t, p = self.read_msg()
             if t == "Z":
                 break
+            if t == "K":
+                self.cancel_key = p
             if t == "E":
                 raise RuntimeError(f"startup error: {p!r}")
+
+    def cancel(self):
+        """CancelRequest on a connection of its own; returns once the server took it."""
+        kw = conn_kwargs()
+        with socket.create_connection((kw["host"], kw["port"])) as sock:
+            sock.sendall(struct.pack("!II", 8 + len(self.cancel_key), 80877102)
+                         + self.cancel_key)
+            assert sock.recv(1) == b""
 
     def close(self):
         try:
@@ -69,7 +84,7 @@ class WireConn:
         return t.decode(), self._recv_exact(ln - 4)
 
     def send(self, t: str, payload: bytes = b""):
-        self.sock.sendall(t.encode() + struct.pack("!I", len(payload) + 4) + payload)
+        self.sock.sendall(_frame(t, payload))
 
     def parse(self, name: str, query: str, oids=()):
         payload = _cstr(name) + _cstr(query) + struct.pack("!H", len(oids))
@@ -190,8 +205,9 @@ def param_status(msgs):
     return out
 
 
-def row_description(msgs):
-    """RowDescription ('T') columns as (name, type_oid, type_modifier) tuples."""
+def described_columns(msgs):
+    """RowDescription ('T') columns as (name, table_oid, attnum, type_oid,
+    type_len, type_modifier, format) tuples."""
     for t, p in msgs:
         if t == "T":
             (ncols,) = struct.unpack("!H", p[:2])
@@ -200,13 +216,16 @@ def row_description(msgs):
                 e = p.index(b"\0", off)
                 name = p[off:e].decode()
                 off = e + 1
-                _toid, _attnum, typoid, _typlen, typmod, _fmt = struct.unpack(
-                    "!IhIhih", p[off : off + 18]
-                )
+                cols.append((name, *struct.unpack("!IhIhih", p[off : off + 18])))
                 off += 18
-                cols.append((name, typoid, typmod))
             return cols
     return None
+
+
+def row_description(msgs):
+    """RowDescription ('T') columns as (name, type_oid, type_modifier) tuples."""
+    cols = described_columns(msgs)
+    return cols and [(name, oid, typmod) for name, _, _, oid, _, typmod, _ in cols]
 
 
 def await_copied(poller, table, count, at_least=False):
@@ -858,6 +877,75 @@ def test_terminate_closes_a_client_that_is_not_reading(conn):
         victim.sock.close()
 
 
+@pytest.mark.parametrize("signal, created", [
+    ("cancel", [b"raw_behind_next", b"raw_behind_pipelined"]),
+    ("terminate", []),
+])
+def test_what_arrived_behind_a_statement_runs_after_a_cancel_only(conn, signal,
+                                                                 created):
+    tables = ("raw_behind_same", "raw_behind_next", "raw_behind_pipelined")
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        session = f"from pg_stat_activity where pid = {pid}"
+        victim.sock.sendall(
+            _frame("Q", _cstr(f"select pg_sleep(60); create table {tables[0]}(a int)"))
+            + _frame("Q", _cstr(f"create table {tables[1]}(a int)"))
+            + _frame("P", _cstr("") + _cstr(f"create table {tables[2]}(a int)") + bytes(2))
+            + _frame("B", bytes(8))
+            + _frame("E", bytes(5))
+            + _frame("S"))
+        deadline = time.monotonic() + 30
+        while first_field(conn.run_ok(
+                f"select count(*) {session} and state = 'active' "
+                "and query like 'select pg_sleep%'")) == b"0":
+            assert time.monotonic() < deadline, "the statement never started"
+            time.sleep(0.05)
+        conn.run_ok(f"select pg_{signal}_backend({pid})")
+        if signal == "cancel":
+            assert sqlstates(victim.drain_to_ready()) == ["57014"]
+            for _ in created:
+                assert tags(victim.drain_to_ready()) == [b"CREATE TABLE\0"]
+        else:
+            while first_field(conn.run_ok(f"select count(*) {session}")) != b"0":
+                assert time.monotonic() < deadline, "the session never ended"
+                time.sleep(0.05)
+        found = conn.run_ok(
+            f"select relname from pg_class where relname in {tables} order by relname")
+        assert [first_field([("D", row)]) for row in rows(found)] == created
+    finally:
+        victim.sock.close()
+        for table in tables:
+            conn.run_ok(f"drop table if exists {table}")
+
+
+@pytest.mark.parametrize("query", ["", "select pg_sleep(30)"])
+def test_terminated_session_learns_why(conn, query):
+    # As PostgreSQL: the last message of a session that an administrator ends is
+    # a FATAL 57P01, whether it waited for a command or was running one.
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        if query:
+            victim.send("Q", _cstr(query))
+            running = f"select 1 from pg_stat_activity where pid = {pid} and state = 'active'"
+            deadline = time.time() + 10
+            while not rows(conn.run(running)):
+                assert time.time() < deadline, "the query never started"
+                time.sleep(0.05)
+        conn.run_ok(f"select pg_terminate_backend({pid})")
+        victim.sock.settimeout(10)
+        received = [victim.read_msg()]
+        while received[-1][0] != "E":
+            received.append(victim.read_msg())
+        [error] = errors(received)
+        assert (error["S"], error["C"]) == ("FATAL", "57P01"), error
+        assert error["M"] == "terminating connection due to administrator command"
+        assert victim.sock.recv(1) == b""
+    finally:
+        victim.sock.close()
+
+
 def test_set_local_revert_not_reported(conn):
     # PG emits GUC ParameterStatus only at ReadyForQuery, after the implicit
     # block commit reverts a SET LOCAL -- so a set-then-reverted SET LOCAL nets
@@ -896,9 +984,8 @@ def test_set_local_revert_not_reported(conn):
 
 
 def test_rowdescription_domain_sends_base_type(conn):
-    # A domain over a builtin type is sent as that type, so clients decode it without knowing the domain, a
-    # domain over a domain as the bottom base, an array of a domain as the base's array type, and a domain over a
-    # user type as the domain itself.
+    # A domain is sent as its base type, so clients decode it without knowing the domain, a domain over a domain as
+    # the bottom base, and an array of a domain as the base's array type (PG sends the array type of the domain).
     setup = [
         "create type wire_dom_enum as enum ('x', 'y')",
         "create domain wire_dom_int as int4",
@@ -909,13 +996,13 @@ def test_rowdescription_domain_sends_base_type(conn):
         for sql in setup:
             m = conn.run(sql)
             assert "E" not in types(m), errors(m)
-        domain_oid = int(first_field(conn.run("select 'wire_dom_e'::regtype::oid")))
+        enum_oid = int(first_field(conn.run("select 'wire_dom_enum'::regtype::oid")))
         conn.send("Q", _cstr(
             "select 1::wire_dom_int as a, 2::wire_dom_over as b, 'x'::wire_dom_e as c, array[1]::wire_dom_int[] as d"))
         m = conn.drain_to_ready()
         assert "E" not in types(m), errors(m)
         cols = row_description(m)
-        assert cols == [("a", 23, -1), ("b", 23, -1), ("c", domain_oid, -1), ("d", 1007, -1)], cols
+        assert cols == [("a", 23, -1), ("b", 23, -1), ("c", enum_oid, -1), ("d", 1007, -1)], cols
     finally:
         for name in ("wire_dom_e", "wire_dom_over", "wire_dom_int"):
             conn.run(f"drop domain if exists {name}")
@@ -2515,7 +2602,7 @@ def test_paged_records_of_every_shape_match_an_unpaged_read(conn, result_format)
         assert payload == expected[key], key
 
 
-def _soak(conn, query, others, seconds=15):
+def _soak(conn, query, others, seconds=15, clients=()):
     references = {fmt: _read_all(conn, query, fmt) for fmt in (0, 1)}
     stop = threading.Event()
     failures = []
@@ -2567,7 +2654,7 @@ def _soak(conn, query, others, seconds=15):
         return True
 
     works = [pager(s) for s in range(3)] + [reader(s) for s in range(2)]
-    works += [other] * 3
+    works += [other] * 3 + [client(check) for client in clients]
     threads = [threading.Thread(target=session, args=(w,)) for w in works]
     for t in threads:
         t.start()
@@ -3951,6 +4038,28 @@ def test_txn_begin_then_sync(conn):
     conn.drain_to_ready()
 
 
+def test_txn_begin_behind_a_statement_of_the_same_query(conn):
+    # BEGIN makes the implicit block of a query string a regular transaction
+    # with the modes it names, without a warning.
+    def simple(sql):
+        conn.send("Q", _cstr(sql))
+        return conn.drain_to_ready()
+
+    _fresh_pt(conn)
+    m = simple("SELECT 1; BEGIN READ ONLY; INSERT INTO pt VALUES (1); COMMIT")
+    assert sqlstates(m) == ["25006"], errors(m)
+    assert notices(m) == []
+    assert statuses(m) == ["E"]
+    simple("ROLLBACK")
+    assert _pt_count(conn) == 0
+
+    m = simple("SET application_name = 'x'; BEGIN ISOLATION LEVEL READ COMMITTED; "
+               "SHOW transaction_isolation; COMMIT")
+    assert errors(m) == [] and notices(m) == []
+    assert statuses(m) == ["I"]
+    assert first_field(m) == b"read committed"
+
+
 def test_txn_begin_first_no_spurious_notice(conn):
     # A batch whose FIRST command is BEGIN must reach the transaction operator
     # directly (not be wrapped in our implicit block): a wrapped BEGIN would
@@ -4336,15 +4445,6 @@ def test_application_name_ascii_sanitized():
     assert dict(param_status(m)).get("application_name") == "ab\\x01cd\\x7f", param_status(m)
 
 
-# PIVOT over the wire, both protocols.
-#
-# A PIVOT without an IN-list extracts the distinct pivot values from the data,
-# which the parser rewrites into a multi-statement [CREATE ENUM ...; SELECT].
-# Over the wire that is one user command: the simple Query path runs the whole
-# body; the extended path treats it as a compound (CREATE ENUM as a side effect,
-# then the trailing SELECT streamed under one CommandComplete). Both must return
-# the pivoted row. (sqllogictest-rs cannot drive this -- its tokio-postgres
-# simple_query rejects the PIVOT keyword -- so it is pinned here instead.)
 def _pivot_setup(conn, table):
     for sql in (
         f"DROP TABLE IF EXISTS {table}",
@@ -4356,8 +4456,6 @@ def _pivot_setup(conn, table):
 
 
 def _assert_pivot_result(msgs):
-    # The SELECT is the result; row_description / all_fields pick the first
-    # RowDescription / DataRow (the CREATE ENUM emits neither).
     assert not errors(msgs), errors(msgs)
     names = [c[0] for c in (row_description(msgs) or [])]
     # PIVOT column names come from the data values, not from written
@@ -4377,15 +4475,65 @@ def test_pivot_simple_protocol(conn):
 
 def test_pivot_extended_protocol(conn):
     _pivot_setup(conn, "pivot_raw_ext")
-    # Full extended round-trip with a portal Describe: the temp enum is stripped
-    # and run at Parse, so the PIVOT is a single prepared SELECT -- Describe must
-    # return the Q1/Q2/Q3 RowDescription before Execute streams the row.
     conn.parse("", "PIVOT pivot_raw_ext ON q USING sum(a)")
     conn.bind("", "")
     conn.describe("P", "")
     conn.execute("")
     conn.sync()
     _assert_pivot_result(conn.drain_to_ready())
+
+
+def _run_pivot(conn, query, describe="P", params=()):
+    conn.parse("", query)
+    if describe == "S":
+        conn.describe("S", "")
+    conn.bind("", "", params=params)
+    if describe == "P":
+        conn.describe("P", "")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), (query, errors(msgs))
+    return [c[0] for c in row_description(msgs)], [f.decode() for f in all_fields(msgs)]
+
+
+@pytest.mark.parametrize("describe", ["P", "S"])
+def test_pivot_takes_columns_and_rows_from_one_read(conn, describe):
+    conn.run_ok("DROP TABLE IF EXISTS pivot_once")
+    conn.run_ok("CREATE TABLE pivot_once AS SELECT i AS k FROM range(1000) r(i)")
+    conn.run_ok("DROP SEQUENCE IF EXISTS pivot_once_reads")
+    conn.run_ok("CREATE SEQUENCE pivot_once_reads")
+    for _ in range(3):
+        names, values = _run_pivot(
+            conn, "PIVOT pivot_once TABLESAMPLE 3 ROWS ON k USING count(*)", describe)
+        assert len(names) == 3 and values == ["1", "1", "1"], (names, values)
+    drawn = "(SELECT nextval('pivot_once_reads') AS k FROM range(3))"
+    assert _run_pivot(conn, f"PIVOT {drawn} ON k USING count(*)", describe) == (
+        ["1", "2", "3"], ["1", "1", "1"])
+    assert _run_pivot(conn, f"SELECT p.*, $1::int AS x FROM (PIVOT {drawn} ON k USING count(*)) p",
+                      describe, params=(b"7",)) == (["4", "5", "6", "x"], ["1", "1", "1", "7"])
+    assert first_field(conn.run_ok("SELECT currval('pivot_once_reads')")) == b"6"
+    conn.run_ok("DROP SEQUENCE pivot_once_reads")
+    conn.run_ok("DROP TABLE pivot_once")
+
+
+def test_pivot_reads_again_when_something_ran_in_between(conn):
+    _pivot_setup(conn, "pivot_between")
+    conn.run_ok("BEGIN")
+    conn.parse("pivot_between_s", "PIVOT pivot_between ON q USING sum(a)")
+    conn.sync()
+    assert not errors(conn.drain_to_ready())
+    conn.run_ok("INSERT INTO pivot_between VALUES ('Q4', 40)")
+    conn.bind("", "pivot_between_s")
+    conn.describe("P", "")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert [c[0] for c in row_description(msgs)] == ["Q1", "Q2", "Q3", "Q4"]
+    assert [f.decode() for f in all_fields(msgs)] == ["15", "20", "30", "40"]
+    conn.run_ok("ROLLBACK")
+    conn.run_ok("DROP TABLE pivot_between")
 
 
 # ---------------------------------------------------------------------------
@@ -4479,11 +4627,8 @@ def test_dml_then_ddl_one_implicit_block(conn):
 
 
 def test_dml_then_ddl_one_implicit_block_inverted_index(conn):
-    # The same shape on a table carrying an inverted index, which is what
-    # actually reached the abort: the commit-time index flush
-    # (LocalStorage::Flush -> AppendToIndexes ->
-    # InvertedStoreIndex::EnsureInvertedFeedSession) reads the catalog snapshot
-    # the trailing DDL had already replaced.
+    # The same shape on a table carrying an inverted index: the commit writes the
+    # rows into the index after the trailing DDL has changed the catalog.
     #
     # sdb/pg/index/inverted_index_dml_then_ddl.test asserts this too, but its
     # multi-statement blocks only run over the simple protocol -- the extended
@@ -4841,18 +4986,228 @@ def test_rolled_back_drop_leaves_the_table(conn):
     _drop(conn, "ddl_rd")
 
 
-# A suspended portal does not survive any intervening statement on the same
-# connection -- not just DDL. DuckDB's ClientContext holds one active query at
-# a time, so the next Execute closes the pending result and resuming reports
-# 22023 "Attempting to execute an unsuccessful or closed pending query result".
-# PG lets several portals stay open inside one transaction. Pre-existing and
-# unrelated to the catalog migration; the DDL framing is kept because that is
-# the boundary this suite is here to pin.
-@pytest.mark.xfail(
-    strict=True,
-    reason="a suspended portal is closed by the next statement on the "
-    "connection (one active query per ClientContext)",
-)
+def _simple(conn, query):
+    conn.send("Q", _cstr(query))
+    return conn.drain_to_ready()
+
+
+def _suspend(conn, name, query, max_rows=2):
+    conn.parse(name, query)
+    conn.bind(name, name)
+    page = _page(conn, name, max_rows)
+    assert types(page).count("s") == 1, errors(page)
+    assert len(rows(page)) == max_rows
+    return page
+
+
+def _page(conn, portal, max_rows=0):
+    conn.execute(portal, max_rows)
+    conn.sync()
+    return conn.drain_to_ready()
+
+
+def _numbers(msgs):
+    return [int(first_field([("D", row)])) for row in rows(msgs)]
+
+
+def test_suspended_portals_survive_other_statements(conn):
+    _drop(conn, "sp_rows")
+    conn.run_ok("CREATE TABLE sp_rows AS SELECT i::int4 AS i FROM generate_series(1, 5000) g(i)")
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        query = "SELECT i FROM sp_rows ORDER BY i"
+        assert _numbers(_suspend(conn, "sp_a", query, 3)) == [1, 2, 3]
+        assert _numbers(_suspend(conn, "sp_b", query, 2)) == [1, 2]
+        assert tags(_simple(conn, "UPDATE sp_rows SET i = i + 10000")) == [b"UPDATE 5000\0"]
+        conn.run_ok("DELETE FROM sp_rows WHERE i > 10010")
+        conn.run_ok("BEGIN")
+        page = _page(conn, "sp_a", 2)
+        assert types(page).count("s") == 1 and _numbers(page) == [4, 5]
+        page = _page(conn, "sp_b")
+        assert _numbers(page) == list(range(3, 5001))
+        assert tags(page) == [b"SELECT 4998\0"]
+        assert _numbers(_page(conn, "sp_a", 2500)) == list(range(6, 2506))
+        page = _page(conn, "sp_a", 2495)
+        assert types(page).count("s") == 1 and _numbers(page) == list(range(2506, 5001))
+        assert tags(_page(conn, "sp_a")) == [b"SELECT 0\0"]
+        assert _numbers(conn.run_ok(query)) == list(range(10001, 10011))
+        assert statuses(_simple(conn, "COMMIT")) == ["I"]
+        assert sqlstates(_page(conn, "sp_a")) == ["34000"]
+    finally:
+        _simple(conn, "ROLLBACK")
+        _drop(conn, "sp_rows")
+
+
+@pytest.mark.parametrize("result_format, rendering", [
+    (0, "postgres"), (1, "postgres"), (0, "duckdb")])
+def test_kept_pages_match_an_unpaged_read(conn, result_format, rendering):
+    query = RECORD_SHAPES.format(rows=4500)
+    conn.run_ok(f"SET sdb_rendering = '{rendering}'")
+    try:
+        expected = _read_all(conn, query, result_format)
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("kept", query)
+        conn.bind("kept", "kept", result_format=result_format)
+        page = _page(conn, "kept", 1000)
+        read = rows(page)
+        assert not errors(_simple(conn, "SELECT 1"))
+        while "s" in types(page):
+            page = _page(conn, "kept", 700)
+            read += rows(page)
+        assert not errors(page), errors(page)
+        assert len(read) == len(expected) > 2 * 1000
+        for payload in read:
+            assert payload == expected[_data_row(payload)[0]]
+    finally:
+        _simple(conn, "ROLLBACK")
+        conn.run_ok("RESET sdb_rendering")
+
+
+def test_an_error_in_the_rest_belongs_to_its_portal(conn):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_fails", "SELECT 10 / (3000 - i) FROM generate_series(1, 5000) g(i)")
+        assert statuses(conn.run_ok("SELECT 1")) == ["T"]
+        page = _page(conn, "sp_fails", 100)
+        assert len(rows(page)) == 100 and statuses(page) == ["T"]
+        page = _page(conn, "sp_fails")
+        assert sqlstates(page) == ["22012"] and statuses(page) == ["E"]
+    finally:
+        _simple(conn, "ROLLBACK")
+
+
+@pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
+@pytest.mark.parametrize("run", [_simple, WireConn.run])
+def test_the_end_of_a_block_computes_no_rest(conn, run, end):
+    conn.run("DROP SEQUENCE IF EXISTS sp_numbers")
+    conn.run_ok("CREATE SEQUENCE sp_numbers")
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_draws", "SELECT nextval('sp_numbers') FROM range(100000)")
+        assert statuses(run(conn, end)) == ["I"]
+        assert first_field(conn.run("SELECT currval('sp_numbers')")) == b"2048"
+    finally:
+        _simple(conn, "ROLLBACK")
+        conn.run("DROP SEQUENCE IF EXISTS sp_numbers")
+
+
+@pytest.mark.parametrize("run", [_simple, WireConn.run])
+def test_the_unnamed_portal_ends_with_the_next_statement(conn, run):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "", "SELECT i FROM generate_series(1, 5000) g(i)")
+        assert statuses(_simple(conn, "SELECT 42")) == ["T"]
+        page = _page(conn, "", 2)
+        assert sqlstates(page) == ["34000"], errors(page)
+    finally:
+        _simple(conn, "ROLLBACK")
+
+
+@pytest.mark.parametrize("query", [
+    "INSERT INTO sp_written SELECT i FROM generate_series(1, 5000) g(i) RETURNING i",
+    "WITH w AS (INSERT INTO sp_written SELECT i FROM generate_series(1, 5000) g(i) RETURNING i) "
+    "SELECT i FROM generate_series(1, 5000) s(i)",
+])
+def test_a_writing_statement_ends_at_its_first_page(conn, query):
+    _drop(conn, "sp_written")
+    conn.run_ok("CREATE TABLE sp_written(i int4)")
+    try:
+        _suspend(conn, "", query)
+        assert first_field(conn.run_ok("SELECT count(*) FROM sp_written")) == b"5000"
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_writes", query)
+        assert statuses(_simple(conn, "COMMIT")) == ["I"]
+        assert first_field(conn.run_ok("SELECT count(*) FROM sp_written")) == b"10000"
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.bind("sp_writes", "sp_writes")
+        page = _page(conn, "sp_writes", 1)
+        read = _numbers(page)
+        while "s" in types(page):
+            page = _page(conn, "sp_writes", 1700)
+            read += _numbers(page)
+        assert sorted(read) == list(range(1, 5001))
+    finally:
+        _simple(conn, "ROLLBACK")
+        _drop(conn, "sp_written")
+
+
+def test_a_cancel_reaches_the_rest_of_a_suspended_portal(conn):
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("SELECT pg_backend_pid()")))
+        assert statuses(_simple(victim, "BEGIN")) == ["T"]
+        _suspend(victim, "sp_sleeps", "SELECT i, CASE WHEN i > 3000 THEN pg_sleep(60) END "
+                 "FROM generate_series(1, 4000) g(i)")
+        victim.send("Q", _cstr("SELECT 1"))
+        deadline = time.monotonic() + 30
+        while not rows(conn.run_ok(
+                f"SELECT 1 FROM pg_stat_activity WHERE pid = {pid} AND state = 'active' "
+                "AND query LIKE '%pg_sleep(60)%'")):
+            assert time.monotonic() < deadline, "the rest was never computed"
+            time.sleep(0.05)
+        conn.run_ok(f"SELECT pg_cancel_backend({pid})")
+        answer = victim.drain_to_ready()
+        assert sqlstates(answer) == ["57014"] and statuses(answer) == ["E"]
+    finally:
+        victim.sock.close()
+
+
+def test_the_time_between_two_pages_does_not_count(conn):
+    conn.run_ok("SET max_execution_time = 1500")
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_waits", "SELECT i FROM generate_series(1, 5000) g(i)")
+        time.sleep(1.6)
+        assert _numbers(_page(conn, "sp_waits", 2)) == [3, 4]
+        time.sleep(1.6)
+        assert not errors(_simple(conn, "SELECT 1"))
+        assert _numbers(_page(conn, "sp_waits")) == list(range(5, 5001))
+    finally:
+        _simple(conn, "ROLLBACK")
+        conn.run_ok("RESET max_execution_time")
+
+
+def test_a_prepare_sent_over_the_extended_protocol_follows_its_table(conn):
+    _drop(conn, "ps_followed")
+    try:
+        conn.run_ok("CREATE TABLE ps_followed(a int4)")
+        conn.run_ok("INSERT INTO ps_followed VALUES (1)")
+        conn.run_ok("PREPARE ps_follows AS SELECT * FROM ps_followed")
+        assert first_field(conn.run_ok("EXECUTE ps_follows")) == b"1"
+        conn.run_ok("DROP TABLE ps_followed")
+        conn.run_ok("CREATE TABLE ps_followed(a int4)")
+        conn.run_ok("INSERT INTO ps_followed VALUES (2)")
+        assert first_field(conn.run_ok("EXECUTE ps_follows")) == b"2"
+    finally:
+        conn.run("DEALLOCATE ALL")
+        _drop(conn, "ps_followed")
+
+
+def test_a_prepare_planned_at_every_execution_is_sent_over_the_extended_protocol(conn):
+    try:
+        conn.run_ok("PREPARE ps_planned AS SELECT count(*) FROM (SELECT unnest($1::int4[]) AS x) t WHERE x > 1")
+        for _ in range(2):
+            assert first_field(conn.run_ok("EXECUTE ps_planned('{1,2,3}')")) == b"2"
+    finally:
+        conn.run("DEALLOCATE ALL")
+
+
+def test_a_cancel_between_two_pages_does_nothing(conn):
+    other = WireConn()
+    try:
+        pid = int(first_field(conn.run_ok("SELECT pg_backend_pid()")))
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_idle", "SELECT i FROM generate_series(1, 5000) g(i)")
+        conn.cancel()
+        assert _numbers(_page(conn, "sp_idle", 2)) == [3, 4]
+        assert first_field(other.run_ok(f"SELECT pg_cancel_backend({pid})")) == b"t"
+        assert _numbers(_page(conn, "sp_idle")) == list(range(5, 5001))
+        assert statuses(_simple(conn, "COMMIT")) == ["I"]
+    finally:
+        _simple(conn, "ROLLBACK")
+        other.sock.close()
+
+
 def test_suspended_portal_survives_ddl_in_same_transaction(conn):
     # A portal suspended mid-scan while DDL runs in the same transaction: the
     # DDL replaces the transaction's catalog view under an already-open scan.
@@ -4960,11 +5315,6 @@ def test_binary_fixed_size_array_parameter_of_the_wrong_length(conn):
     conn.sync()
     m = conn.drain_to_ready()
     assert sqlstates(m) == ["22P03"], errors(m)
-
-
-def _simple(conn, sql):
-    conn.send("Q", _cstr(sql))
-    return conn.drain_to_ready()
 
 
 def _parse_ok(conn, name, query, oids=()):
@@ -5233,7 +5583,7 @@ def test_pg_prepared_statements_counts_protocol_plans(conn):
     assert {name: plans[:2] for name, plans in after_write.items()} == {
         "pc_point": (3, 0),
         "pc_scan": (3, 1),
-        "pc_sql": (3, 1),
+        "pc_sql": (4, 0),
     }, after_write
 
     assert not errors(_simple(conn, "INSERT INTO pc_wire VALUES (12, 12)"))
@@ -5251,7 +5601,7 @@ def test_pg_prepared_statements_counts_protocol_plans(conn):
     assert not errors(m), errors(m)
     assert rows(m) and rows(m)[0].endswith(b"4"), rows(m)
     after_ddl = _plans(conn, "pc_point")
-    assert after_ddl["pc_point"][:2] == (5, 1), after_ddl
+    assert after_ddl["pc_point"][:2] == (6, 0), after_ddl
     assert after_ddl["pc_point"][2] == before["pc_point"][2], (before, after_ddl)
 
 
@@ -5445,7 +5795,7 @@ def test_missing_object_is_undefined_object(conn, query):
 def test_deallocate_all_releases_protocol_statements(conn):
     handles = (
         "SELECT count(*) FROM sdb_prepared_statements()"
-        " WHERE name LIKE 'duckdb_prepare_internal_%'"
+        " WHERE name LIKE 'sdb_prepared_%'"
     )
     _parse_ok(conn, "ns_release_a", "select 1")
     _parse_ok(conn, "ns_release_b", "select 2")
@@ -5631,6 +5981,24 @@ def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_b
         ("SELECT '\u00e9', nocol", "13"),
         ("CREATE VIEW \u00e9 AS SELECT nocol", "25"),
         ("COPY (SELECT '\u00e9', nocol) TO STDOUT", "19"),
+        ("SELECT * FROM nosuch(1)", "15"),
+        ("SELECT * FROM pg_catalog.nosuch(1)", "15"),
+        ("SELECT * FROM (SELECT 1) t, LATERAL nosuch(1)", "37"),
+        ("SELECT * FROM (SELECT 1) t CROSS JOIN nosuch(1)", "39"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM nosuch(1)", "47"),
+        ("CALL nosuch(1)", "6"),
+        ("CALL pg_catalog.nosuch(1)", "6"),
+        ("SELECT a.b 1", "12"),
+        ("SELECT a.b.c 1", "14"),
+        ("SELECT a.select 1", "17"),
+        ("SELECT a.left 1", "15"),
+        ("SELECT left.x 1", "12"),
+        ("SELECT * FROM left.x 1", "19"),
+        ("SELECT a.b.c(1) 2", "17"),
+        ("SELECT a.b[1 2]", "14"),
+        ("SELECT a.b FROM t.u.v 1", "23"),
+        ("CREATE TABLE a.b c.d", "18"),
+        ("SELECT 1::float(0)", "17"),
     ],
 )
 def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):
@@ -5641,6 +6009,18 @@ def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, 
 def test_an_error_position_counts_the_characters_of_the_whole_simple_query(conn):
     msgs = _simple(conn, "SELECT '\u00e9'; SELECT nocol")
     assert [error.get("P") for error in errors(msgs)] == ["20"]
+
+
+def test_unicode_spaces_around_a_statement_belong_neither_to_it_nor_to_its_names(conn):
+    msgs = _simple(conn, "SELECT 1;\u00a0\u2003SELECT current_query();")
+    assert not errors(msgs), errors(msgs)
+    assert [first_field([("D", row)]) for row in rows(msgs)] == [b"1", b"SELECT current_query();"]
+    conn.parse("", "SELECT 42\u00a0")
+    conn.describe("S", "")
+    conn.sync()
+    for msgs in (conn.drain_to_ready(), _simple(conn, "SELECT 42\u00a0")):
+        assert not errors(msgs), errors(msgs)
+        assert [name for name, *_ in row_description(msgs)] == ["?column?"]
 
 
 def test_an_error_after_copy_from_stdin_has_its_position_in_the_simple_query(conn):
@@ -5743,13 +6123,17 @@ def domain_table(conn):
         ("insert into pw_dom_t (id, v, n) values (1, $1, 1)",
          (struct.pack("!i", -1),), (1,), "23514"),
         ("update pw_dom_t set v = $1", (b"-7",), (), "23514"),
+        ("select $1::pw_dom_pos", (b"-1",), (), "23514"),
+        ("select $1::pw_dom_pos", (struct.pack("!i", -1),), (1,), "23514"),
+        ("select $1::pw_dom_nn", (None,), (), "23502"),
+        ("select $1::pw_dom_pos[]", (b"{1,-1}",), (), "23514"),
     ],
 )
 def test_domain_parameter_is_checked(conn, domain_table, query, params, formats,
                                      sqlstate):
-    # A parameter written to a domain column is checked against the domain,
-    # whatever the format: PG rejects it at Bind, serenedb when the table checks
-    # the row.
+    # A parameter written to a domain column or cast to the domain is checked
+    # against the domain, whatever the format: PG rejects it at Bind, serenedb
+    # when it casts the value or the table checks the row.
     conn.run_ok("insert into pw_dom_t (id, v, n) values (0, 1, 1)")
     m = run_params(conn, query, params, formats)
     assert sqlstates(m) == [sqlstate], errors(m)
@@ -5793,3 +6177,40 @@ def test_domain_parameter_error_aborts_the_transaction(conn, domain_table):
     m = conn.run("select 1")
     assert sqlstates(m) == ["25P02"]
     conn.run_ok("rollback")
+
+
+def _origins(conn, query):
+    conn.parse("", query)
+    conn.describe("S")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), (query, errors(m))
+    return [column[:3] for column in described_columns(m)]
+
+
+def test_columns_name_the_relation_they_come_from(conn):
+    conn.run_ok("DROP TABLE IF EXISTS rd_origin CASCADE")
+    conn.run_ok("CREATE TABLE rd_origin (id int4 PRIMARY KEY, n text)")
+    conn.run_ok("CREATE VIEW rd_origin_view AS SELECT n, id FROM rd_origin")
+    table = int(first_field(conn.run_ok("SELECT 'rd_origin'::regclass::oid")))
+    view = int(first_field(conn.run_ok("SELECT 'rd_origin_view'::regclass::oid")))
+    assert _origins(conn, "SELECT n, id AS key, id + 1 AS next FROM rd_origin") == [
+        ("n", table, 2),
+        ("key", table, 1),
+        ("next", 0, 0),
+    ]
+    assert _origins(
+        conn,
+        "SELECT s.id, count(*) AS c"
+        " FROM (SELECT * FROM rd_origin ORDER BY n) s GROUP BY s.id",
+    ) == [("id", table, 1), ("c", 0, 0)]
+    assert _origins(conn, "SELECT * FROM rd_origin_view") == [
+        ("n", view, 1),
+        ("id", view, 2),
+    ]
+    assert _origins(
+        conn, "INSERT INTO rd_origin VALUES (1, 'a') RETURNING n, id"
+    ) == [("n", table, 2), ("id", table, 1)]
+    assert _origins(conn, "SELECT ctid FROM rd_origin") == [("ctid", table, -1)]
+    assert _origins(conn, "SELECT relname FROM pg_class") == [("relname", 1259, 2)]
+    conn.run_ok("DROP TABLE rd_origin CASCADE")

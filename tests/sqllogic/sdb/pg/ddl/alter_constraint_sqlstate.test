@@ -1,0 +1,117 @@
+# The violations that ALTER TABLE ADD CONSTRAINT CHECK and SET NOT NULL find have
+# PostgreSQL's SQLSTATEs, whoever finds them: the ALTER itself, its COMMIT, or the
+# COMMIT of a writer.
+
+statement ok
+CREATE TABLE acs (a int, b int)
+
+
+statement ok
+INSERT INTO acs SELECT g, g FROM generate_series(1, 2000) g
+
+
+statement ok
+INSERT INTO acs VALUES (2001, NULL), (2002, 5)
+
+
+# Existing rows.
+statement error (23514)
+ALTER TABLE acs ADD CONSTRAINT acs_b_small CHECK (b < 100)
+
+
+statement error (23502)
+ALTER TABLE acs ALTER COLUMN b SET NOT NULL
+
+
+statement ok
+DELETE FROM acs WHERE a > 2000
+
+
+# Rows committed while the ALTER's transaction is open fail its COMMIT.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE acs ADD CONSTRAINT acs_b_small CHECK (b < 100000)
+
+
+connection writer
+statement ok
+INSERT INTO acs VALUES (3000, 200000)
+
+
+connection default
+statement error (23514)
+COMMIT
+
+
+statement ok
+DELETE FROM acs WHERE a = 3000
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE acs ALTER COLUMN b SET NOT NULL
+
+
+connection writer
+statement ok
+INSERT INTO acs VALUES (3001, NULL)
+
+
+connection default
+statement error (23502)
+COMMIT
+
+
+statement ok
+DELETE FROM acs WHERE a = 3001
+
+
+# A writer from before the constraint fails its own COMMIT.
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO acs VALUES (3003, 300000)
+
+
+connection default
+statement ok
+ALTER TABLE acs ADD CONSTRAINT acs_b_small CHECK (b < 100000)
+
+
+connection writer
+statement error (23514)
+COMMIT
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO acs VALUES (3004, NULL)
+
+
+connection default
+statement ok
+ALTER TABLE acs ALTER COLUMN b SET NOT NULL
+
+
+connection writer
+statement error (23502)
+COMMIT
+
+
+statement ok
+DROP TABLE acs

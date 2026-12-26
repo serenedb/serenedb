@@ -41,17 +41,22 @@ SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/moved/${table}');
 endloop
 
 # A path under the recorded location is read relative to it, and only when a directory boundary
-# follows the location. Other paths are read from their last data or metadata directory, which
-# may start a path recorded relative to the table; a path with neither is refused.
+# follows the location, of one slash or more (serenedb/serenedb#4574). Other paths are read from
+# their last data or metadata directory, which may start a path recorded relative to the table; a
+# path with neither is refused.
 statement count 1
 COPY (SELECT 42::BIGINT AS a, 'x' AS b) TO '${__TEST_DIR__}/edge/t_old' (FORMAT ICEBERG);
 
 system ok
-mkdir -p "$__TEST_DIR__/edge_moved" && for c in prefix metadata data unplaced; do cp -R "$__TEST_DIR__/edge/t_old" "$__TEST_DIR__/edge_moved/$c"; done
+mkdir -p "$__TEST_DIR__/edge_moved" && for c in prefix slashes metadata data unplaced; do cp -R "$__TEST_DIR__/edge/t_old" "$__TEST_DIR__/edge_moved/$c"; done
 
 # The metadata records the location .../t, a prefix of the directory .../t_old its files are in.
 system ok
 sed -i.bak -e 's#/edge/t_old"#/edge/t"#' "$__TEST_DIR__"/edge_moved/prefix/metadata/*.metadata.json
+
+# Iceberg 0.13 puts its own slash after a location that already ends with one.
+system ok
+sed -i.bak -e 's#/edge/t_old"#/edge/t_old/"#' -e 's#/edge/t_old/metadata/#/edge/t_old//metadata/#' "$__TEST_DIR__"/edge_moved/slashes/metadata/*.metadata.json
 
 system ok
 sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"metadata/\1"#' "$__TEST_DIR__"/edge_moved/metadata/metadata/*.metadata.json
@@ -65,7 +70,7 @@ sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"/elsewhere/\1"#' "
 system ok
 mv "$__TEST_DIR__/edge" "$__TEST_DIR__/edge_gone"
 
-foreach case prefix metadata data
+foreach case prefix slashes metadata data
 
 query
 SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/edge_moved/${case}', allow_moved_paths = true);
@@ -114,3 +119,19 @@ a
 42
 
 endloop
+
+# The directory of a new table can also be the one for its metadata.
+statement count 1
+COPY (SELECT 42::BIGINT AS a) TO '${__TEST_DIR__}/flat' (FORMAT ICEBERG, "write.metadata.path" '${__TEST_DIR__}/flat');
+
+statement error
+COPY (SELECT 43::BIGINT AS a) TO '${__TEST_DIR__}/flat' (FORMAT ICEBERG, "write.metadata.path" '${__TEST_DIR__}/flat');
+----
+db error: ERROR: Cannot COPY to "<slt:ignore>/flat": an Iceberg table already exists at this location, and COPY ... (FORMAT ICEBERG) only creates new tables
+
+
+query
+SELECT (SELECT count(*) FROM glob('${__TEST_DIR__}/flat/*.metadata.json')) AS metadata, (SELECT count(*) FROM glob('${__TEST_DIR__}/flat/data/*.parquet')) AS data;
+----
+metadata	data
+1	1

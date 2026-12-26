@@ -182,7 +182,7 @@ void VariantUtils::VariantExtract(const Vector &variant_vec, const std::vector<V
 	}
 
 	const auto owned_nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
-	array_ptr nested_data(owned_nested_data.get(), count);
+	std::span nested_data(owned_nested_data.get(), count);
 
 	//! Perform the extract
 	ValidityMask validity(count);

@@ -98,7 +98,6 @@ struct MatchRecognizePattern {
 	}
 
 	void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<MatchRecognizePattern> Deserialize(Deserializer &deserializer);
 };
 
 struct MatchRecognizeFunctionData : FunctionData {

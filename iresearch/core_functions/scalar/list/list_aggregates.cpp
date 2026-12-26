@@ -1,8 +1,7 @@
 #include "iresearch/core_functions/scalar/list_distinct_strings.hpp"
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "catalog/builtin.h"
 #include "iresearch/common/owning_string_map.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -16,6 +15,10 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -99,8 +102,7 @@ ListAggregatesBindData::ListAggregatesBindData(const LogicalType &stype_p, std::
     : stype(stype_p), aggr_expr(std::move(aggr_expr_p)) {
 }
 
-ListAggregatesBindData::~ListAggregatesBindData() {
-}
+ListAggregatesBindData::~ListAggregatesBindData() = default;
 
 std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                             FunctionData *bind_data) {
@@ -174,18 +176,18 @@ struct FinalizeGenericValueFunctor {
 };
 
 struct AggregateFunctor {
-	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	template <typename OP, typename T, typename Map = sql_value_map_t<T, idx_t>>
 	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count, ExpressionState &state) {
 	}
 };
 
 struct DistinctFunctor {
-	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	template <typename OP, typename T, typename Map = sql_value_map_t<T, idx_t>>
 	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count,
 	                                ExpressionState &expr_state) {
 		UnifiedVectorFormat sdata;
 		state_vector.ToUnifiedFormat(sdata);
-		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, MAP_TYPE> *>(sdata);
+		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, Map> *>(sdata);
 
 		auto old_len = ListVector::GetListSize(result);
 		idx_t new_entries = 0;
@@ -232,11 +234,11 @@ struct DistinctFunctor {
 };
 
 struct UniqueFunctor {
-	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	template <typename OP, typename T, typename Map = sql_value_map_t<T, idx_t>>
 	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count, ExpressionState &state) {
 		UnifiedVectorFormat sdata;
 		state_vector.ToUnifiedFormat(sdata);
-		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, MAP_TYPE> *>(sdata);
+		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, Map> *>(sdata);
 
 		auto result_data = FlatVector::Writer<uint64_t>(result, count);
 		for (idx_t i = 0; i < count; i++) {
@@ -532,14 +534,14 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 	}
 	auto child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 
-	std::string function_name = "histogram";
-	if (IS_AGGR) { // get the name of the aggregate function
-		function_name = input.GetConstant(1).ToString();
+	const auto function_name =
+	    IS_AGGR ? absl::AsciiStrToLower(input.GetConstant(1).ToString()) : std::string("histogram");
+	const auto *aggregate = sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Aggregate, function_name);
+	if (!aggregate) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("aggregate ", function_name, " does not exist"));
 	}
-
-	// look up the aggregate function in the catalog
-	auto &func = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(function_name));
-	D_ASSERT(func.type == CatalogType::AGGREGATE_FUNCTION_ENTRY);
+	const auto &functions = aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
 	// find a matching aggregate function
 	ErrorData error;
@@ -551,13 +553,13 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 	}
 
 	FunctionBinder function_binder(context);
-	auto best_function_idx = function_binder.BindFunction(func.name, func.functions, types, error);
+	auto best_function_idx = function_binder.BindFunction(functions.name, functions, types, error);
 	if (!best_function_idx.IsValid()) {
 		throw BinderException("No matching aggregate function\n%s", error.Message());
 	}
 
 	// found a matching function, bind it as an aggregate
-	const auto &best_function = *func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
+	const auto &best_function = *functions.GetFunctionByOffset(best_function_idx.GetIndex());
 	if (IS_AGGR) {
 		if (best_function.GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
 			// never clear the error mode here - executing the aggregate can throw regardless of how it is declared

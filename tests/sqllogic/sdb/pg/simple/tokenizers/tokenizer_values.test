@@ -329,8 +329,8 @@ SELECT split_text_csv(delimiter := ',', delimiter := ';');
 ----
 db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	split_text_csv("value" ANY, "delimiter" VARCHAR) -> ANY[]
-	split_text_csv("delimiter" VARCHAR) -> tokenizer
+	split_text_csv(value ANY, delimiter VARCHAR) -> ANY[]
+	split_text_csv(delimiter VARCHAR) -> tokenizer
 
 
 statement error
@@ -344,7 +344,7 @@ SELECT generate_wildcard_ngrams(split_text(), [1]);
 ----
 db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
 	Candidate functions:
-	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> ANY[]
+	generate_wildcard_ngrams(value ANY, ngram_size INTEGER := 3) -> ANY[]
 	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
 
 
@@ -378,7 +378,7 @@ DROP TEXT SEARCH DICTIONARY tv_prepared;
 statement error
 EXECUTE tv_dictionary_plan;
 ----
-db error: ERROR: text search dictionary "tv_prepared" does not exist
+db error: ERROR: text search dictionary "tv_prepared" does not exist<slt:ignore>
 
 
 statement ok
@@ -479,7 +479,7 @@ db error: ERROR: No function matches the given name and argument types 'ts_lexiz
 statement error
 SELECT (lambda x: x) | 'x';
 ----
-db error: ERROR: text search dictionary "x" does not exist
+db error: ERROR: text search dictionary "x" does not exist<slt:ignore>
 
 
 query
@@ -539,7 +539,7 @@ tokens
 statement error
 CREATE TEXT SEARCH DICTIONARY tv_missing AS tv_nope | keyword();
 ----
-db error: ERROR: text search dictionary "tv_nope" does not exist
+db error: ERROR: text search dictionary "tv_nope" does not exist<slt:ignore>
 
 
 statement error
@@ -553,7 +553,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
 ----
 db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
-HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
+HINT: chain analyzers with |, or call the SQL function as pg_catalog.split_text(...)
 
 
 statement error

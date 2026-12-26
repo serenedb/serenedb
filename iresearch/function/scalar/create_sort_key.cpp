@@ -7,18 +7,19 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/radix.hpp"
 #include "iresearch/common/swar.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/base/internal/endian.h>
 
 namespace duckdb {
 
@@ -856,7 +857,7 @@ void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_l
 	case LogicalTypeId::BIGINT: {
 		auto result_data = FlatVector::GetDataMutable<int64_t>(result);
 		for (idx_t r = 0; r < size; r++) {
-			result_data[r] = BSwapIfLE(result_data[r]);
+			result_data[r] = absl::big_endian::ToHost(result_data[r]);
 		}
 		break;
 	}
@@ -923,7 +924,7 @@ static void AssertSortKeyRoundTrip(std::vector<std::unique_ptr<SortKeyVectorData
 		if (result_is_blob) {
 			full_key = result_blob_data[key_idx];
 		} else {
-			bswapped_key = BSwapIfLE(result_int_data[key_idx]);
+			bswapped_key = absl::big_endian::FromHost(result_int_data[key_idx]);
 			full_key = string_t(const_char_ptr_cast(reinterpret_cast<const char *>(&bswapped_key)), sizeof(int64_t));
 		}
 
@@ -1018,6 +1019,44 @@ void CreateSortKeyHelpers::CreateSortKey(const Vector &input, idx_t input_count,
 	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
 	sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
 	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+}
+
+static void NormalizeOwnIntervals(Vector &vector) {
+	switch (vector.GetType().InternalType()) {
+	case PhysicalType::INTERVAL: {
+		const auto values = FlatVector::GetDataMutable<interval_t>(vector);
+		const auto &validity = FlatVector::Validity(vector);
+		for (idx_t i = 0; i < vector.size(); i++) {
+			if (validity.RowIsValid(i)) {
+				values[i] = values[i].Normalize();
+			}
+		}
+		break;
+	}
+	case PhysicalType::STRUCT:
+		for (auto &child : StructVector::GetEntries(vector)) {
+			NormalizeOwnIntervals(child);
+		}
+		break;
+	case PhysicalType::LIST:
+		NormalizeOwnIntervals(ListVector::GetChildMutable(vector));
+		break;
+	case PhysicalType::ARRAY:
+		NormalizeOwnIntervals(ArrayVector::GetChildMutable(vector));
+		break;
+	default:
+		break;
+	}
+}
+
+void CreateSortKeyHelpers::NormalizeIntervals(const Vector &input, Vector &result) {
+	if (input.GetType().InternalType() == PhysicalType::INTERVAL) {
+		UnaryExecutor::Execute<interval_t, interval_t>(input, result, input.size(),
+		                                               [](interval_t value) { return value.Normalize(); });
+		return;
+	}
+	result.Append(input, input.size(), VectorAppendMode::ALLOW_RESIZE);
+	NormalizeOwnIntervals(result);
 }
 
 void CreateSortKeyHelpers::CreateSortKeyWithValidity(const Vector &input, Vector &result,
@@ -1446,13 +1485,13 @@ static void DecodeSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 			for (idx_t i = 0; i < count; i++) {
 				const auto idx = sort_key_vec_format.sel->get_index(i);
 				D_ASSERT(sort_key_vec_format.validity.RowIsValid(idx));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[idx]);
+				bswapped_ints[i] = absl::big_endian::FromHost(sort_keys[idx]);
 				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
 			}
 		} else {
 			for (idx_t i = 0; i < count; i++) {
 				D_ASSERT(sort_key_vec_format.validity.RowIsValid(i));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[i]);
+				bswapped_ints[i] = absl::big_endian::FromHost(sort_keys[i]);
 				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
 			}
 		}

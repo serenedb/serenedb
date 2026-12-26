@@ -1,6 +1,5 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -10,6 +9,7 @@
 #include "iresearch/function/aggregate/list_aggregate.hpp"
 
 #include <cmath>
+#include <limits>
 
 namespace duckdb {
 
@@ -196,9 +196,9 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 	// If a list contains more points than the target, we will downsample
 	if (max_v > n) {
 		// The selected point indices must fit in the selection vector entries
-		if (max_v > NumericLimits<sel_t>::Maximum()) {
+		if (max_v > std::numeric_limits<sel_t>::max()) {
 			throw OutOfRangeException("lttb: cannot downsample a group of more than %llu points",
-			                          static_cast<uint64_t>(NumericLimits<sel_t>::Maximum()));
+			                          static_cast<uint64_t>(std::numeric_limits<sel_t>::max()));
 		}
 
 		// Initialize the selection vector

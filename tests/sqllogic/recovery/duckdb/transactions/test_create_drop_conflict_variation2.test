@@ -45,7 +45,7 @@ DROP SCHEMA foo CASCADE;
 statement error
 select * from foo.bar;
 ----
-<slt:ignore>Table with name "foo.bar" does not exist because schema "foo" does not exist.<slt:ignore>
+db error: ERROR: relation "foo.bar" does not exist<slt:ignore>
 
 
 query

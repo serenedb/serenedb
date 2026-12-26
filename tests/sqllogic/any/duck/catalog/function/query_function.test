@@ -130,10 +130,19 @@ SELECT * FROM query('SELECT * FROM (PIVOT (SELECT 1 AS col) ON col IN (1) using 
 1
 
 # PIVOT without explicit IN clause should give helpful error message
+onlyif duckdb
 statement error
 SELECT * FROM query('SELECT * FROM (PIVOT (SELECT 1 AS col) ON col using first(col))');
 ----
 <slt:ignore>PIVOT statements without explicit IN clauses are not supported in query() function. Please specify the pivot values explicitly, e.g.: PIVOT ... ON col IN (val1, val2, ...)<slt:ignore>
+
+
+# serened looks for the values itself
+skipif duckdb
+query
+SELECT * FROM query('SELECT * FROM (PIVOT (SELECT 1 AS col) ON col using first(col))');
+----
+1
 
 
 # test query_table()
@@ -201,11 +210,11 @@ FROM query_table(NULL);
 statement error Input list is empty
 FROM query_table([]);
 
-# DuckDB 2.0.1 reports a zero-length identifier, serened a syntax error, as DuckDB's own test expects
+# DuckDB 2.0.1 reports a zero-length identifier, serened what PostgreSQL says about an empty name in a string
 statement error
 FROM query_table(['']);
 ----
-<REGEX>:.*(Zero-length identifier|syntax error at or near).*
+<REGEX>:.*(Zero-length identifier|invalid name syntax).*
 
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
@@ -220,25 +229,25 @@ statement error Set operations can only apply to expressions with the same numbe
 FROM query_table(['tbl_int', 'tbl2']);
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error Table with name not_defined_tbl does not exist!
+statement error (Table with name not_defined_tbl does not exist!|relation "not_defined_tbl" does not exist)
 FROM query_table('not_defined_tbl');
 
 statement error
 FROM query_table('FROM query(''select 1 + 2;'')');
 ----
-<slt:ignore>Table with name FROM query('select 1 + 2;') does not exist!<slt:ignore>
+<REGEX>:.*(Table with name FROM query\('select 1 \+ 2;'\) does not exist!|invalid name syntax).*
 
 
 statement error
 FROM query_table('FROM query("select 1 + 2;")');
 ----
-<slt:ignore>Unexpected quote in the middle of a qualified name component! (input: FROM query("select 1 + 2;"))<slt:ignore>
+<REGEX>:.*(Unexpected quote in the middle of a qualified name component!|invalid name syntax).*
 
 
 statement error
 FROM query_table('(SELECT 17 + 25)');
 ----
-<slt:ignore>Table with name (SELECT 17 + 25) does not exist!<slt:ignore>
+<REGEX>:.*(Table with name \(SELECT 17 \+ 25\) does not exist!|invalid name syntax).*
 
 
 # tables with special table names
@@ -259,10 +268,19 @@ FROM query_table('"(SELECT 17 + 25)"');
 ----
 100
 
+onlyif duckdb
 query
 FROM query_table('(SELECT 17 + 25)');
 ----
 100
+
+# a text names a table as SQL does in serened, as in PostgreSQL, so this name needs its quotes
+skipif duckdb
+statement error
+FROM query_table('(SELECT 17 + 25)');
+----
+db error: ERROR: invalid name syntax
+
 
 # serened reports the syntax error at "17", as DuckDB's own test expects; DuckDB 2.0.1 reports it at "SELECT"
 statement error
@@ -275,13 +293,13 @@ FROM query_table(SELECT 17 + 25);
 statement error
 FROM query_table('"SELECT 4 + 2"');
 ----
-<slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
+<REGEX>:.*(Table with name SELECT 4 \+ 2 does not exist!|relation "SELECT 4 \+ 2" does not exist).*
 
 
 statement error
 FROM query_table('SELECT 4 + 2');
 ----
-<slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
+<REGEX>:.*(Table with name SELECT 4 \+ 2 does not exist!|invalid name syntax).*
 
 
 query
@@ -331,4 +349,4 @@ FROM query_table('tbl2', true);
 statement error
 FROM query_table(['tbl_int', 'tbl_varchar', 'tbl_empty', '(select ''I am a subquery'')'], false);
 ----
-<slt:ignore>Table with name (select 'I am a subquery') does not exist!<slt:ignore>
+<REGEX>:.*(Table with name \(select 'I am a subquery'\) does not exist!|invalid name syntax).*

@@ -72,7 +72,7 @@ statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}_kept.child(i INT REFERENCES ${__DATABASE__}_kept.parent DEFERRABLE INITIALLY DEFERRED)');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement ok
 BEGIN;

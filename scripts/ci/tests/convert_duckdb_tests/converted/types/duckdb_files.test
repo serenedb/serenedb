@@ -8,10 +8,10 @@ statement ok
 CREATE DATABASE other;
 
 statement ok
-CREATE TABLE other.t(i INTEGER)
+CREATE TABLE other.public.t(i INTEGER)
 
 query
-SELECT count(*) FROM other.t
+SELECT count(*) FROM other.public.t
 ----
 0
 

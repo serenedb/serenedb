@@ -70,7 +70,7 @@ SET filter_reorder = 'sometimes';
 ----
 db error: ERROR: Enum value: unrecognized value "sometimes" for enum "FilterReorder"
 
-Candidates: "ALWAYS"
+Candidates: "FAST", "SAFE"
 
 
 statement ok

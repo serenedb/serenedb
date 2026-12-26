@@ -21,7 +21,8 @@ statement ok
 ATTACH '${ICEBERG_WAREHOUSE}' AS iceberg_${__DATABASE__} (
   TYPE ICEBERG,
   URI '${ICEBERG_REST_URL}',
-  AUTHORIZATION_TYPE 'none'
+  AUTHORIZATION_TYPE 'none',
+  TABLE_RESOLUTION 'eager'
 );
 
 

@@ -25,7 +25,6 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -410,13 +409,8 @@ std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   const auto batch_size = FoldArgument(input, 6);
 
   auto bind = std::make_unique<SystemOneBindData>();
-  bind->endpoint = {
-    .fn = std::string{kFn},
-    .api = &kSystemOneApi,
-    .secret_name = FoldString(input, 8),
-    .model = FoldString(input, 7),
-    .superuser = input.Role().is_superuser,
-  };
+  bind->endpoint = BindEndpoint(input, BinderOf(input), kFn, kSystemOneApi, 8,
+                                FoldString(input, 7));
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};
   if (questions) {

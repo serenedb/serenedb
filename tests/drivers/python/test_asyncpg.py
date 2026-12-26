@@ -210,6 +210,25 @@ async def test_fixed_size_array_parameters(conn):
 
 
 @pytest.mark.asyncio
+async def test_other_statements_run_while_a_cursor_is_open(conn):
+    await conn.execute("CREATE TABLE cursor_log(i INTEGER)")
+    try:
+        async with conn.transaction():
+            read = []
+            async for record in conn.cursor(
+                    "SELECT i::int4 AS i FROM generate_series(1, 5000) g(i)", prefetch=700):
+                read.append(record["i"])
+                if record["i"] % 1000 == 0:
+                    await conn.execute("INSERT INTO cursor_log VALUES ($1)", record["i"])
+                    first = await conn.fetchrow("SELECT i FROM cursor_log ORDER BY i")
+                    assert first["i"] == 1000
+        assert read == list(range(1, 5001))
+        assert await conn.fetchval("SELECT count(*) FROM cursor_log") == 5
+    finally:
+        await conn.execute("DROP TABLE cursor_log")
+
+
+@pytest.mark.asyncio
 async def test_fixed_size_array_parameter_of_the_wrong_length(conn):
     with pytest.raises(asyncpg.exceptions.InvalidBinaryRepresentationError):
         await conn.fetchval("SELECT $1::FLOAT[3]", [1.0, 2.0])

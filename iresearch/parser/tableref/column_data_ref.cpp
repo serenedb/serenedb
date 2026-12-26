@@ -40,11 +40,7 @@ bool ColumnDataRef::Equals(const TableRef &other_p) const {
 			return false;
 		}
 	}
-	std::string unused;
-	if (!ColumnDataCollection::ResultEquals(*collection, *other.collection, unused, true)) {
-		return false;
-	}
-	return true;
+	return ColumnDataCollection::ResultEquals(*collection, *other.collection);
 }
 
 optionally_owned_ptr<ColumnDataCollection>

@@ -14,7 +14,6 @@
 #include "iresearch/common/multi_file/multi_file_options.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
-#include "iresearch/common/windows_undefs.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/function/table_function.hpp"

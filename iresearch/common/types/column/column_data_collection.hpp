@@ -142,11 +142,9 @@ public:
 	//! Scans the chunk that holds the row on each call, so read many values through GetRows or a scan instead
 	DUCKDB_API Value GetValue(idx_t column, idx_t index) const;
 
-	//! Compare two column data collections to another. If they are equal according to result equality rules,
-	//! return true. That means null values are equal, and approx equality is used for floating point values.
-	//! If they are not equal, return false and fill in the error message.
-	static bool ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right, std::string &error_message,
-	                         bool ordered = false);
+	//! Whether the collections have equal rows in the same order according to result equality rules: null values
+	//! are equal, and approx equality is used for floating point values.
+	static bool ResultEquals(const ColumnDataCollection &left, const ColumnDataCollection &right);
 
 	//! Obtains the next scan index to scan from
 	bool NextScanIndex(ColumnDataScanState &state, idx_t &chunk_index, idx_t &segment_index, idx_t &row_index) const;

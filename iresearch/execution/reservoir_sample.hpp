@@ -12,7 +12,6 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/windows_undefs.hpp"
 
 #include <queue>
 

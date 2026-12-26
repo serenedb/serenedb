@@ -21,6 +21,7 @@
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/function/function_set.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {

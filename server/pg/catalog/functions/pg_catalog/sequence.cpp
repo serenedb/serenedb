@@ -29,7 +29,7 @@
 #include <optional>
 
 #include "catalog/definition.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/rights.h"
 #include "catalog/session.h"
 #include "pg/catalog/functions/functions.h"

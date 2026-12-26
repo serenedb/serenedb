@@ -23,6 +23,7 @@
 #pragma once
 
 #include "iresearch/utils/type_id.hpp"
+#include <absl/base/nullability.h>
 
 namespace irs {
 

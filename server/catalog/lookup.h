@@ -39,7 +39,7 @@
 #include "catalog/names.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/relation.h"
 #include "catalog/rights.h"
 #include "catalog/role_graph.h"

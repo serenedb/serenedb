@@ -40,6 +40,7 @@
 #include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 
 namespace irs::codecs::numeric {
 

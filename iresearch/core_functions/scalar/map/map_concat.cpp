@@ -8,7 +8,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/core_functions/scalar/map_functions.hpp"
 
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -101,7 +101,7 @@ void MapConcatFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	}
 	std::vector<MapConcatSource> key_sources;
 	std::vector<MapConcatSource> value_sources;
-	absl::flat_hash_map<string_t, idx_t, StringHash> positions;
+	irs::containers::FlatHashMap<string_t, idx_t, StringHash> positions;
 	auto result_data = FlatVector::Writer<list_entry_t>(result, count);
 	for (idx_t row = 0; row < count; row++) {
 		const auto row_start = key_sources.size();

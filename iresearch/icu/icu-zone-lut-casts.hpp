@@ -30,6 +30,7 @@
 #include "iresearch/icu/icu-zone-lut.hpp"
 
 #include <limits>
+#include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
 

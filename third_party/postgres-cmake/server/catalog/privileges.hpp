@@ -9,8 +9,8 @@
 #include <string_view>
 #include <type_traits>
 
-#include "catalog/kind.h"
-#include "catalog/oid.h"
+#include "catalog/kind.hpp"
+#include "catalog/oid.hpp"
 
 namespace sdb::catalog {
 

@@ -7,7 +7,6 @@
 
 #include <string.h>
 #include <ctype.h>
-#include <unordered_map>
 
 namespace duckdb {
 

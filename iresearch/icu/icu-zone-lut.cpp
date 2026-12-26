@@ -168,8 +168,9 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
 	if (fixed) {
 		return {fixed_offset, fixed_offset, fixed_offset, 0};
 	}
-	auto next = std::ranges::upper_bound(transitions, first, {}, &ZoneDay::transition);
-	const auto end = std::ranges::upper_bound(transitions, last, {}, &ZoneDay::transition);
+	const auto before = [](int64_t instant, const ZoneDay &day) { return instant < day.transition; };
+	auto next = absl::c_upper_bound(transitions, first, before);
+	const auto end = absl::c_upper_bound(transitions, last, before);
 	if (DayIndex(last) >= DateTruncTable::DAY_COUNT) {
 		next = std::min(next, transitions.end() - std::min<ptrdiff_t>(std::ssize(transitions), 2));
 	}

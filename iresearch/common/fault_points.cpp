@@ -4,7 +4,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
-#include "absl/container/flat_hash_set.h"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -17,7 +17,7 @@ namespace {
 
 struct Registry {
 	absl::Mutex lock;
-	absl::flat_hash_set<std::string> armed ABSL_GUARDED_BY(lock);
+	irs::containers::FlatHashSet<std::string> armed ABSL_GUARDED_BY(lock);
 	uint64_t clears ABSL_GUARDED_BY(lock) = 0;
 	std::atomic<bool> any {false};
 

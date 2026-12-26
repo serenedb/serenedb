@@ -35,7 +35,7 @@
 #include "catalog/kind.h"
 #include "catalog/names.h"
 #include "catalog/print.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/search_path.h"
 
 namespace sdb::catalog {

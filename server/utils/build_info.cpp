@@ -22,8 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "build_commit.h"
-#include "server/utils/build.h"
+#include "build_commit.hpp"
+#include "server/utils/build.hpp"
 
 namespace sdb::build {
 

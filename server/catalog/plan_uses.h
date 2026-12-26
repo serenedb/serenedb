@@ -38,7 +38,7 @@
 #include "catalog/login.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/role_graph.h"
 #include "catalog/version.h"
 #include "catalog/view.h"

@@ -48,7 +48,7 @@
 
 #include "catalog/builtin.h"
 #include "catalog/names.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/relation.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -59,7 +60,7 @@ std::vector<ParsedColumn> ColumnsOfQuery(const CreateTableInfo& info,
   }
   auto listed = info.columns | std::views::transform(&ParsedColumn::name);
   CheckColumnNames(listed);
-  std::ranges::copy(listed, query.names.begin());
+  absl::c_copy(listed, query.names.begin());
   MakeDistinct(query.names);
   std::vector<ParsedColumn> columns;
   columns.reserve(query.names.size());

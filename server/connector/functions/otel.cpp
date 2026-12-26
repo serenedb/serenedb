@@ -50,7 +50,7 @@
 #include "otel/mapper.h"
 #include "otel/protobuf.h"
 #include "otel/protojson.h"
-#include "otel/schema_sql.h"
+#include "otel/schema_sql.hpp"
 #include "pg/connection_context.h"
 
 namespace sdb::connector {

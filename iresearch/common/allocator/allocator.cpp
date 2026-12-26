@@ -8,11 +8,12 @@
 #include "iresearch/utils/assert.hpp"
 
 #include <cstdint>
+#include <string_view>
 #include <utility>
 
 #if defined(__linux__) && INTPTR_MAX == INT64_MAX
-#include <cinttypes>
 #include <cstdio>
+#include <fast_float/fast_float.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
@@ -65,12 +66,13 @@ static idx_t GetHugePageSize() {
 	if (!file) {
 		return 0;
 	}
-	int64_t huge_page_size = 0;
-	char trailing;
-	auto fields = fscanf(file, "%" SCNd64 " %c", &huge_page_size, &trailing);
+	char buffer[32];
+	const std::string_view text(buffer, fread(buffer, 1, sizeof(buffer), file));
 	fclose(file);
+	int64_t huge_page_size = 0;
+	const auto parsed = fast_float::from_chars(text.data(), text.data() + text.size(), huge_page_size);
 	auto page_size = sysconf(_SC_PAGESIZE);
-	if (fields != 1 || page_size <= 0 || huge_page_size < page_size || (huge_page_size & (huge_page_size - 1)) != 0 ||
+	if (parsed.ec != std::errc {} || page_size <= 0 || huge_page_size < page_size || (huge_page_size & (huge_page_size - 1)) != 0 ||
 	    huge_page_size % page_size != 0) {
 		return 0;
 	}

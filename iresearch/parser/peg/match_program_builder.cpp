@@ -1,6 +1,7 @@
 #include "iresearch/parser/peg/match_program.hpp"
 #include "iresearch/parser/peg/matcher/list.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
@@ -306,7 +307,7 @@ private:
 			AddBit(filter.start, SetBit::FromSymbol(matcher.Cast<KeywordMatcher>().Symbol()));
 			break;
 		case MatcherType::LIST:
-			entry.nullable = std::ranges::all_of(matcher.Cast<ListMatcher>().matchers, add_child);
+			entry.nullable = absl::c_all_of(matcher.Cast<ListMatcher>().matchers, add_child);
 			break;
 		case MatcherType::CHOICE:
 			for (auto &child : matcher.Cast<ChoiceMatcher>().matchers) {
@@ -854,7 +855,7 @@ private:
 				continue;
 			}
 			const auto row = Row(symbol);
-			const auto same = std::ranges::find(distinct, bits, [&](uint16_t other) { return class_bits[other]; });
+			const auto same = absl::c_find_if(distinct, [&](uint16_t other) { return class_bits[other] == bits; });
 			if (same != distinct.end()) {
 				std::copy_n(Row(*same), program.row_words, row);
 				continue;

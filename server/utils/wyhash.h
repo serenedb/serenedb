@@ -1,18 +1,24 @@
-// This is free and unencumbered software released into the public domain under
-// The Unlicense (http://unlicense.org/) main repo:
-// https://github.com/wangyi-fudan/wyhash author: 王一 Wang Yi
-// <godspeed_china@yeah.net> contributors: Reini Urban, Dietrich Epp, Joshua
-// Haberman, Tommy Ettinger, Daniel Lemire, Otmar Ertl, cocowalla, leo-yuriev,
-// Diego Barrios Romero, paulie-g, dumblob, Yann Collet, ivte-ms, hyb, James
-// Z.M. Gao, easyaspi314 (Devin), TheOneric
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Author Wang Yi <godspeed_china@yeah.net>, released into the public domain
+///
+/// Released under The Unlicense, the text of which is in
+/// resources/licenses/wyhash/LICENSE
+///
+/// Main repository https://github.com/wangyi-fudan/wyhash
+/// Contributors Reini Urban, Dietrich Epp, Joshua Haberman, Tommy Ettinger,
+/// Daniel Lemire, Otmar Ertl, cocowalla, leo-yuriev, Diego Barrios Romero,
+/// paulie-g, dumblob, Yann Collet, ivte-ms, hyb, James Z.M. Gao, easyaspi314
+/// (Devin), TheOneric
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
 
 /* quick example:
    string s="fjsakfdsjkf";
    uint64_t hash=wyhash(s.c_str(), s.size(), 0, _wyp);
 */
-
-#ifndef wyhash_final_version_4_2
-#define wyhash_final_version_4_2
 
 #ifndef WYHASH_CONDOM
 // protections that produce different results:
@@ -222,8 +228,6 @@ inline uint64_t wyhash64(uint64_t A, uint64_t B) {
   return _wymix(A ^ 0x2d358dccaa6c78a5ull, B ^ 0x8bb84b93962eacc9ull);
 }
 
-#endif
-
 /* The Unlicense
 This is free and unencumbered software released into the public domain.
 
@@ -250,8 +254,6 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <http://unlicense.org/>
 */
-
-#pragma once
 
 #include <cstddef>
 #include <cstdint>

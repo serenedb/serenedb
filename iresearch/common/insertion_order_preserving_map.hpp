@@ -21,7 +21,7 @@
 #pragma once
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/flat_hash_set.h>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <absl/hash/hash.h>
 
 #include <cstddef>
@@ -173,7 +173,7 @@ class InsertionOrderPreservingMap {
   };
 
   std::vector<value_type> _entries;
-  absl::flat_hash_set<Slot, Hash, Equal> _index;
+  irs::containers::FlatHashSet<Slot, Hash, Equal> _index;
 };
 
 }  // namespace duckdb

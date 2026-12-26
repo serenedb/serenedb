@@ -45,7 +45,7 @@
 #include "catalog/definition.h"
 #include "catalog/directory.h"
 #include "catalog/log.h"
-#include "catalog/privileges.h"
+#include "catalog/privileges.hpp"
 #include "catalog/rights.h"
 #include "catalog/transactions.h"
 #include "catalog/version.h"

@@ -9,7 +9,7 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -75,7 +75,7 @@ struct ListSearchState : public FunctionLocalState {
 	bool built = false;
 	idx_t scanned_rows = 0;
 	std::unique_ptr<Vector> keys;
-	absl::flat_hash_map<string_t, int32_t, StringHash> positions;
+	irs::containers::FlatHashMap<string_t, int32_t, StringHash> positions;
 	int32_t null_position = 0;
 };
 

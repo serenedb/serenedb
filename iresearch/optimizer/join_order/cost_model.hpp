@@ -9,6 +9,7 @@
 
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
+#include "iresearch/optimizer/join_order/query_graph.hpp"
 
 namespace duckdb {
 

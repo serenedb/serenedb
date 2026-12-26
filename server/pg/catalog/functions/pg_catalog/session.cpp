@@ -49,7 +49,7 @@
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 #include "pg/version.h"
-#include "server/utils/build.h"
+#include "server/utils/build.hpp"
 
 namespace sdb::pg {
 namespace {

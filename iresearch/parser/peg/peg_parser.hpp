@@ -3,7 +3,6 @@
 #include "iresearch/common/string_map_set.hpp"
 #include <vector>
 #include <string>
-#include "iresearch/common/windows_undefs.hpp"
 
 namespace duckdb {
 

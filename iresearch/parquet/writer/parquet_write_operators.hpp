@@ -15,6 +15,8 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/uuid.hpp"
+#include "iresearch/common/serializer/write_stream.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 
 namespace duckdb {
 

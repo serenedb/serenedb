@@ -15,12 +15,10 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/text_parse.hpp"
 
-#include <absl/container/flat_hash_map.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 namespace variant {
-
-namespace {
 
 struct JSONObjectMembers {
 public:
@@ -59,7 +57,7 @@ public:
 
 public:
 	std::vector<Member> members;
-	absl::flat_hash_map<string_t, idx_t, StringHash> positions;
+	irs::containers::FlatHashMap<string_t, idx_t, StringHash> positions;
 };
 
 //! Traversal state of an ARRAY or OBJECT whose children are still being converted
@@ -82,8 +80,6 @@ struct JSONConversionStack {
 	std::vector<JSONConversionFrame> frames;
 	JSONObjectMembers object_members;
 };
-
-} // namespace
 
 template <bool WRITE_DATA>
 static JSONConversionFrame ConvertJSONArray(const JSONNode &arr, ToVariantGlobalResultData &result,

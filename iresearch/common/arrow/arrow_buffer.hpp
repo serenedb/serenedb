@@ -11,6 +11,8 @@
 #include "iresearch/common/common.hpp"
 
 #include <bit>
+#include <cstdlib>
+#include "iresearch/common/exception.hpp"
 
 struct ArrowSchema;
 

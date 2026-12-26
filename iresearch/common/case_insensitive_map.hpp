@@ -16,8 +16,8 @@
 #include <map>
 #include "iresearch/common/types/hash.hpp"
 
-#include <absl/container/flat_hash_map.h>
-#include <absl/container/flat_hash_set.h>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <absl/strings/match.h>
 
 namespace duckdb {
@@ -60,11 +60,11 @@ using case_insensitive_tree_t = std::map<std::string, T, CaseInsensitiveStringCo
 // and no node indirection, so faster than the node_hash<string> variants above.
 // The views must point at storage that outlives the container.
 using case_insensitive_set_view_t =
-    absl::flat_hash_set<std::string_view, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
+    irs::containers::FlatHashSet<std::string_view, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
 
 template <typename T>
 using case_insensitive_map_view_t =
-    absl::flat_hash_map<std::string_view, T, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
+    irs::containers::FlatHashMap<std::string_view, T, CaseInsensitiveStringHashFunction, CaseInsensitiveStringEquality>;
 
 struct CaseInsensitivePairHash {
 	uint64_t operator()(const std::pair<std::string_view, std::string_view> &key) const {

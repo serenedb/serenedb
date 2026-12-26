@@ -24,6 +24,7 @@
 
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace irs::docs {
 

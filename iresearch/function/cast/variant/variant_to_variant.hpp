@@ -6,8 +6,6 @@
 namespace duckdb {
 namespace variant {
 
-namespace {
-
 struct AnalyzeState {
 public:
 	explicit AnalyzeState(uint32_t &children_offset) : children_offset(children_offset) {
@@ -246,8 +244,6 @@ struct VariantToVariantDataWriter {
 		throw InternalException("Unrecognized VariantLogicalType: %s", magic_enum::enum_name(type_id));
 	}
 };
-
-} // namespace
 
 template <bool WRITE_DATA, bool IGNORE_NULLS>
 bool ConvertVariantToVariant(ToVariantSourceData &source_data, ToVariantGlobalResultData &result_data, idx_t count,

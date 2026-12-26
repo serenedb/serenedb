@@ -10,6 +10,7 @@
 
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 
 namespace duckdb {
 

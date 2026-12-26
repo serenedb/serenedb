@@ -16,7 +16,7 @@ CREATE TABLE rgs_far (k INT)
 
 statement ok
 CREATE TABLE rgs_text (k INT, t TEXT USING COMPRESSION dict_fsst)
-  WITH (compaction_interval = 0, row_group_size = 2048);
+  WITH (compaction_interval = 0, row_group_size = 8192);
 
 
 statement ok

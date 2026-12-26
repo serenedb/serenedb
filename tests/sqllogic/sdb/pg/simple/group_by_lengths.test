@@ -145,6 +145,37 @@ groups	mismatches
 30	0
 
 
+# one group for a whole chunk: with aggregates that take all its rows at once, and mixed with others
+query
+WITH entries AS (SELECT c AS k0, count(*) AS c, sum(n) AS s, avg(n) AS a, sum(n::DOUBLE / 8) AS e FROM gbl GROUP BY 1),
+     rows AS (SELECT c || repeat('', n) AS k0, count(*) AS c, sum(n) AS s, avg(n) AS a, sum(n::DOUBLE / 8) AS e FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+2	0
+
+
+query
+WITH entries AS (SELECT c AS k0, count(*) AS c, sum(n) AS s, count(*) FILTER (WHERE n < 10) AS few, min(d) AS lo, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1),
+     rows AS (SELECT c || repeat('', n) AS k0, count(*) AS c, sum(n) AS s, count(*) FILTER (WHERE n < 10) AS few, min(d) AS lo, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+2	0
+
+
+query
+WITH entries AS (SELECT c AS k0, count(*) AS c FROM gbl GROUP BY 1),
+     rows AS (SELECT c || repeat('', n) AS k0, count(*) AS c FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+2	0
+
+
 # two scans feed one table of groups, each with dictionaries of its own
 query
 WITH entries AS (SELECT l, count(*) AS c, sum(n) AS s FROM (SELECT length(d) AS l, n FROM gbl UNION ALL SELECT octet_length(d) AS l, n FROM gbl) GROUP BY 1),

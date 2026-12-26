@@ -190,7 +190,9 @@ bool PerfectAggregateHashTable::FindStates(DataChunk &groups, ClusteredAggr &clu
 	if (count > 1 && groups.AllConstant()) {
 		FindGroupIds(groups, 1);
 		FindGroupStates(1);
-		std::fill_n(address_data + 1, count - 1, address_data[0]);
+		if (!clustered_state.all_clustered) {
+			std::fill_n(address_data + 1, count - 1, address_data[0]);
+		}
 		clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address_data[0]), count);
 		return true;
 	}

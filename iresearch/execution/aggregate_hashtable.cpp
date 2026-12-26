@@ -814,21 +814,22 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 	}
 
 	// process the aggregates
-	// FIXME: This should just be a CONSTANT_VECTOR but subsequent operations assume FLAT_VECTOR
-	auto new_dict_addresses = FlatVector::GetData<uintptr_t>(new_dictionary_pointers);
-	auto result_addresses = FlatVector::Writer<uintptr_t>(state.addresses, row_count);
-	uintptr_t aggregate_address = new_dict_addresses[0] + layout_ptr->GetAggrOffset();
-	static constexpr uint64_t GID_HIGH_MASK = ~(ClusteredAggr::MAX_GID_COUNT - 1);
-	dict_state.address_high_bits_uniform = (sizeof(uintptr_t) == sizeof(uint64_t));
-	dict_state.address_high_bits = static_cast<uint64_t>(aggregate_address) & GID_HIGH_MASK;
-	for (idx_t i = 0; i < row_count; i++) {
-		result_addresses.WriteValue(aggregate_address);
+	const auto aggregate_address = FlatVector::GetData<uintptr_t>(new_dictionary_pointers)[0] + layout_ptr->GetAggrOffset();
+	if (!clustered_state.all_clustered) {
+		// FIXME: This should just be a CONSTANT_VECTOR but subsequent operations assume FLAT_VECTOR
+		auto result_addresses = FlatVector::Writer<uintptr_t>(state.addresses, row_count);
+		for (idx_t i = 0; i < row_count; i++) {
+			result_addresses.WriteValue(aggregate_address);
+		}
+		FlatVector::SetSize(state.addresses, row_count);
+		state.addresses.SetVectorType(VectorType::CONSTANT_VECTOR);
 	}
-	FlatVector::SetSize(state.addresses, row_count);
-	state.addresses.SetVectorType(VectorType::CONSTANT_VECTOR);
-	// ht_offsets are only valid for the single constant group, not the full payload
-	UpdateAggregates(payload, filter, row_count, false);
+	ClusteredAggr clustered;
+	clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(aggregate_address), row_count);
+	RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses, payload,
+	                                     clustered, clustered_state.all_clustered);
 	state.addresses.SetVectorType(VectorType::FLAT_VECTOR);
+	Verify();
 
 	return new_group_count;
 }

@@ -689,6 +689,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   uint32_t finished = 0;
+  duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   bool has_unit = false;

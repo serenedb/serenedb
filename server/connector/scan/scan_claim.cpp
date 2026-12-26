@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
@@ -531,6 +532,28 @@ bool GainsFromSiblings(const ScanGlobalState& g) {
          std::saturating_add(CostOfFilters(g), order.cost_above) >= kCostly;
 }
 
+bool OrderColumnIsAtHand(const ScanGlobalState& g) {
+  constexpr size_t kBlocksAsked = 8;
+  for (size_t i = 0; i != kBlocksAsked; ++i) {
+    const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
+    const auto* const file = g.reader[seg].Base().Reader().File();
+    const auto* const column = OrderColumn(g, seg);
+    if (!file || !column || column->DataBlocks().empty()) {
+      continue;
+    }
+    const auto blocks = column->DataBlocks();
+    const auto& block =
+      blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
+    const auto codec = block.codec->type;
+    if ((irs::codecs::IsForm(codec) &&
+         irs::codecs::LeafOf(codec) != irs::codecs::ByteCodec::None) ||
+        (block.byte_size != 0 && !file->IsResident(block.file_offset, 1))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -547,7 +570,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
   if (ordered && g.shape == ScanShape::ColScan && !g.remote &&
-      !GainsFromSiblings(g)) {
+      g.total_segments != 0 && !GainsFromSiblings(g) &&
+      OrderColumnIsAtHand(g)) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }
@@ -697,6 +721,9 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
     return false;
+  }
+  if (l.bound_keeper) {
+    l.bound_keeper->Tighten();
   }
   auto& claimed = l.claimed;
   if (claimed.next == claimed.end) {

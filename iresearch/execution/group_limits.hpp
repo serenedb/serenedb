@@ -401,6 +401,7 @@ bool ComeInOrder(duckdb::Allocator& allocator, const GroupBound& bound,
 struct LimitedInput {
   size_t threads;
   bool threads_share_cores;
+  bool threads_share_caches;
   bool is_partitioned;
   bool in_key_order;
   bool has_bound;
@@ -427,13 +428,15 @@ class RowSample {
 
   void Add(std::span<const duckdb::hash_t> hashes, size_t rows);
   bool KnowsEnough() const;
+  bool LooksEven() const;
   bool IsFrequent(duckdb::hash_t hash) const;
   double RarePart() const;
-  double RowsPerRareGroup() const;
+  double RowsPerRareGroup(double deviations = 0) const;
 
  private:
   using Slot = std::atomic<uint16_t>;
 
+  static constexpr size_t kLeast = 2 * STANDARD_VECTOR_SIZE;
   static constexpr uint16_t kRepeats = 3;
   static constexpr size_t kMostCounted = kRepeats + 1;
   static constexpr size_t kOften = 3;
@@ -444,6 +447,7 @@ class RowSample {
     size_t Once() const { return seen[0]; }
     size_t Twice() const { return seen[1]; }
     size_t Thrice() const { return seen[2]; }
+    size_t RareGroups() const { return Once() + Twice(); }
     size_t RareRows() const { return Once() + 2 * Twice(); }
   };
 
@@ -603,6 +607,7 @@ class BoundedGroups {
   size_t CountAhead(duckdb::GroupedAggregateHashTable& table,
                     GroupsInBound& in_bound, duckdb::DataChunk& groups,
                     duckdb::DataChunk& payload);
+  void Tighten(duckdb::GroupedAggregateHashTable& table);
   void ReadNewGroups(duckdb::GroupedAggregateHashTable& table);
   void KnowOwnBest(duckdb::GroupedAggregateHashTable& table);
   void KeepAllGroups(duckdb::GroupedAggregateHashTable& table, bool keeps_all);
@@ -614,7 +619,8 @@ class BoundedGroups {
     duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> BestRows(
     duckdb::GroupedAggregateHashTable& table);
-  void MovedTo(std::span<const duckdb::data_ptr_t> best_rows);
+  void MovedTo(duckdb::GroupedAggregateHashTable& table);
+  size_t AllocatedBytes() const { return _own ? _own->AllocatedBytes() : 0; }
 
  private:
   enum class Counting : uint8_t {
@@ -668,6 +674,7 @@ class BoundedGroups {
   GroupBoundFilter _filter;
 
   bool _may_repeat = false;
+  size_t _requests = 0;
   size_t _uncounted_batches = 0;
   size_t _next_uncounted = 1;
   const size_t _most_uncounted;
@@ -744,6 +751,7 @@ class FirstGroups {
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
                 duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                 const std::vector<duckdb::idx_t>& filter);
+  size_t SpareGroups() const;
 
   SharedGroups& _first;
   const size_t _threads;

@@ -43,8 +43,15 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
 
   static void DecideLimit(GlobalSinkState& gstate, irs::GroupLimiter limiter,
                           double expected_groups);
+  static void LeaveMemoryWithin(GlobalSinkState& gstate,
+                                std::shared_ptr<irs::GroupBound> bound);
   void TakeTable(GlobalSinkState& gstate, LocalSinkState& lstate,
                  std::unique_ptr<GroupedAggregateHashTable> table) const;
+  void TakeGroups(ExecutionContext& context, GlobalSinkState& gstate,
+                  LocalSinkState& lstate,
+                  std::unique_ptr<GroupedAggregateHashTable> groups) const;
+  void TakeRows(ExecutionContext& context, GlobalSinkState& gstate,
+                LocalSinkState& lstate, std::span<data_ptr_t> rows) const;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input,
                       DataChunk& aggregate_input_chunk,

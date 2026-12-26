@@ -1,0 +1,82 @@
+control substitution on
+
+# description: A LIMIT over groups keeps whole groups when their keys or lists outgrow the memory limit
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+CREATE TABLE numbers AS SELECT i * 7919 % 60000 AS g, i * 7919 % 60000 * 10 + i // 60000 AS v FROM range(240000) t(i);
+
+statement ok
+SET memory_limit = '160MB';
+
+foreach threads 1 2 4 16
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 1500 20000 40000
+
+query
+SELECT count(*) = ${limit} AS has_all, count(*) FILTER (WHERE c <> 4 OR s <> 40 * g + 6 OR m <> 10 * g + 1.5) AS wrong
+FROM (
+  SELECT left(k, 6)::BIGINT AS g, c, s, m
+  FROM (SELECT lpad(g::VARCHAR, 6, '0') || repeat('text', 250) AS k, count(*) AS c, sum(v) AS s, median(v) AS m FROM numbers GROUP BY 1 LIMIT ${limit}) q
+) l;
+----
+has_all	wrong
+true	0
+
+query
+SELECT max(g) + 1 = ${limit} AS are_first, count(*) FILTER (WHERE c <> 4 OR s <> 40 * g + 6 OR m <> 10 * g + 1.5) AS wrong
+FROM (
+  SELECT left(k, 6)::BIGINT AS g, c, s, m
+  FROM (SELECT lpad(g::VARCHAR, 6, '0') || repeat('text', 250) AS k, count(*) AS c, sum(v) AS s, median(v) AS m FROM numbers GROUP BY 1 ORDER BY 1 LIMIT ${limit}) q
+) l;
+----
+are_first	wrong
+true	0
+
+query
+SELECT count(*) = ${limit} AS has_all, count(*) FILTER (WHERE len(texts) <> 4 OR s <> 40 * g + 6) AS wrong
+FROM (SELECT g, list(repeat(v::VARCHAR, 50)) AS texts, sum(v) AS s FROM numbers GROUP BY g LIMIT ${limit}) q;
+----
+has_all	wrong
+true	0
+
+query
+SELECT max(g) + 1 = ${limit} AS are_first, count(*) FILTER (WHERE len(texts) <> 4 OR s <> 40 * g + 6) AS wrong
+FROM (SELECT g, list(repeat(v::VARCHAR, 50)) AS texts, sum(v) AS s FROM numbers GROUP BY g ORDER BY g LIMIT ${limit}) q;
+----
+are_first	wrong
+true	0
+
+endloop
+
+endloop
+
+# A thread whose rows have just gone to disk holds no rows, although it expects groups
+
+statement ok
+CREATE TABLE denser AS SELECT i * 7919 % 30000 AS g, i * 7919 % 30000 * 10 + i // 30000 AS v FROM range(240000) t(i);
+
+statement ok
+SET memory_limit = '100MB';
+
+foreach threads 3 4 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE len(numbers) <> 8 OR s <> 80 * g + 28 OR m <> 10 * g + 3.5) AS wrong
+FROM (
+  SELECT left(k, 6)::BIGINT AS g, numbers, s, m
+  FROM (SELECT lpad(g::VARCHAR, 6, '0') || repeat('text', 25) AS k, list(v::VARCHAR) AS numbers, sum(v) AS s, median(v) AS m FROM denser GROUP BY 1 LIMIT 20000) q
+) l;
+----
+groups	wrong
+20000	0
+
+endloop

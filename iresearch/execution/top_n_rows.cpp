@@ -37,15 +37,21 @@
 namespace irs {
 namespace {
 
-constexpr size_t kCutsPerLimit = 4;
 constexpr size_t kLeastRowsToDrop = 5 * STANDARD_VECTOR_SIZE;
+
+size_t RowsPerCut(size_t limit) {
+  constexpr size_t kCutsPerLimit = 4;
+  constexpr size_t kCutAtOnce = 128;
+  return limit <= kCutAtOnce ? 1 : limit / kCutsPerLimit;
+}
 
 }  // namespace
 
 TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
-                   size_t threads, KnownRows& known)
+                   Texts texts, size_t threads, KnownRows& known)
   : _allocator{allocator},
     _columns{columns},
+    _texts{texts},
     _known{known},
     _limit{known.Limit()},
     _shares{threads > 1},
@@ -54,13 +60,21 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
     _input_keys{columns.KeyTypes(), columns.KeyModifiers(),
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
-    _cut_after{_limit / kCutsPerLimit},
+    _cut_after{RowsPerCut(_limit)},
     _batch_keys{columns, _limit} {
   SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
   if (!_shares) {
     _input_keys.ClearRanges();
     _keys.ClearRanges();
+  }
+}
+
+void TopNRows::Initialize(duckdb::DataChunk& rows, size_t least) const {
+  rows.Initialize(_allocator, _columns.Types(),
+                  std::bit_ceil(std::max<size_t>(least, STANDARD_VECTOR_SIZE)));
+  if (_texts == Texts::Borrowed) {
+    _columns.BorrowTexts(rows);
   }
 }
 
@@ -87,9 +101,7 @@ void TopNRows::ShareKeys(TopNRows& other) {
 void TopNRows::Expect(size_t rows) {
   containers::ReserveMore(_best, rows);
   if (_rows.ColumnCount() == 0) {
-    _rows.Initialize(
-      _allocator, _columns.Types(),
-      std::bit_ceil(std::max<size_t>(rows, STANDARD_VECTOR_SIZE)));
+    Initialize(_rows, rows);
   }
 }
 
@@ -171,6 +183,7 @@ void TopNRows::Cut() {
   SpaceCuts(added);
   _is_cut = true;
   _uncut = 0;
+  _requests = 0;
   const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
   _known.Boundary().Update(duckdb::string_t{last});
   if (_rows.size() >=
@@ -178,6 +191,16 @@ void TopNRows::Cut() {
     DropCutRows();
   }
   _rows_at_cut = _rows.size();
+}
+
+void TopNRows::Tighten() {
+  if (_shares) {
+    if (_shared != _rows.size()) {
+      Share();
+    }
+  } else if (++_requests > RequestsPerCut(_limit)) {
+    Cut();
+  }
 }
 
 bool TopNRows::AreBestIn(const duckdb::SortKeyBoundary& boundary) const {
@@ -201,7 +224,7 @@ void TopNRows::SpaceCuts(size_t added) {
   const bool gets_better = kFewDropped * (dropped + added - kept) <= added;
   _cut_after = gets_better
                  ? std::min(2 * _cut_after, _limit / kFewestCutsPerLimit)
-                 : _limit / kCutsPerLimit;
+                 : RowsPerCut(_limit);
 }
 
 void TopNRows::DropCutRows() {
@@ -211,7 +234,7 @@ void TopNRows::DropCutRows() {
     _best[i].row = i;
   }
   duckdb::DataChunk rows;
-  rows.Initialize(_allocator, _columns.Types(), std::bit_ceil(_rows.size()));
+  Initialize(rows, _rows.size());
   rows.Append(_rows, kept, _best.size());
   _rows.Move(rows);
   SetKeys(_keys, _rows);
@@ -269,8 +292,9 @@ void TopNRows::Clear() {
   _rows.Destroy();
   _is_cut = false;
   _uncut = 0;
+  _requests = 0;
   _dropped = 0;
-  _cut_after = _limit / kCutsPerLimit;
+  _cut_after = RowsPerCut(_limit);
   _rows_at_cut = 0;
   _shared = 0;
 }

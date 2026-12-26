@@ -2279,6 +2279,9 @@ class MultiFileFunction : public TableFunction {
     do {
       // Acquire a job whenever we don't hold one ready to decode
       if (data.job_state != MultiFileJobState::DECODE) {
+        if (data_p.bound_keeper) {
+          data_p.bound_keeper->Tighten();
+        }
         const bool enough_rows =
           data.job_state == MultiFileJobState::NONE && data_p.enough_rows &&
           data_p.enough_rows->load(std::memory_order_relaxed);

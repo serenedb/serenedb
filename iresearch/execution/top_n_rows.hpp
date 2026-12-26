@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -42,7 +43,12 @@ namespace irs {
 
 class TopNRows {
  public:
-  TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
+  enum class Texts : uint8_t {
+    Copied,
+    Borrowed,
+  };
+
+  TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns, Texts texts,
            size_t threads, KnownRows& known);
 
   TopNRows(const TopNRows&) = delete;
@@ -51,7 +57,13 @@ class TopNRows {
   void Expect(size_t rows);
   void CountDropped(size_t rows) { _dropped += rows; }
   void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders);
+  static size_t RequestsPerCut(size_t limit) {
+    constexpr size_t kKeptPerRequest = 1024;
+    return limit / kKeptPerRequest;
+  }
+
   void Cut();
+  void Tighten();
   void ShareKeys(TopNRows& other);
   bool IsBetterBaseThan(const TopNRows& other) const;
   void Merge(const TopNRows& other);
@@ -59,6 +71,9 @@ class TopNRows {
   void Clear();
 
   duckdb::DataChunk& Rows() { return _rows; }
+  size_t AllocatedBytes() const {
+    return _rows.GetAllocationSize() + _best.capacity() * sizeof(WordRow);
+  }
   std::span<const ordering::WordRow> Best() const { return _best; }
   bool AreBestIn(const duckdb::SortKeyBoundary& boundary) const;
   template<typename ComesFirst>
@@ -69,6 +84,7 @@ class TopNRows {
  private:
   using WordRow = ordering::WordRow;
 
+  void Initialize(duckdb::DataChunk& rows, size_t least) const;
   void SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const;
   void ReloadWords();
   void Append(const duckdb::DataChunk& source, std::span<const WordRow> added);
@@ -80,6 +96,7 @@ class TopNRows {
 
   duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
+  const Texts _texts;
   KnownRows& _known;
   const size_t _limit;
   const bool _shares;
@@ -94,6 +111,7 @@ class TopNRows {
   KeyVectors _keys;
   ScratchVector<WordRow> _best;
   size_t _uncut = 0;
+  size_t _requests = 0;
   size_t _dropped = 0;
   size_t _cut_after;
   size_t _rows_at_cut = 0;

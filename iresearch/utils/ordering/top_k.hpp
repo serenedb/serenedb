@@ -75,6 +75,20 @@ void VisitBest(std::span<T> items, size_t sorted_at_once, Better better,
   }
 }
 
+template<typename T, typename Better>
+size_t TakeBest(T* values, size_t size, size_t k, const T& value,
+                Better better) {
+  if (size == k) {
+    ReplaceWorst(std::span{values, k}, value, better);
+    return k;
+  }
+  values[size] = value;
+  if (++size == k) {
+    std::make_heap(values, values + k, better);
+  }
+  return size;
+}
+
 template<typename T, typename Better = std::greater<>>
 class TopValues {
  public:
@@ -100,14 +114,11 @@ class TopValues {
   }
 
   void Take(const T& value) {
-    if (Full()) {
-      ReplaceWorst(std::span{_values}, value, _better);
-      return;
+    const size_t size = _values.size();
+    if (size != _k) {
+      _values.emplace_back();
     }
-    _values.push_back(value);
-    if (Full()) {
-      absl::c_make_heap(_values, _better);
-    }
+    TakeBest(_values.data(), size, _k, value, _better);
   }
 
   bool Push(const T& value) {

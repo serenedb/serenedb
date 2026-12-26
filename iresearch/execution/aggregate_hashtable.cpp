@@ -143,7 +143,7 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
 
   partitioned_data->InitializeAppendState(
     partitioned_append, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
-  new_rows.clear();
+  ForgetNewRows();
   state.dict_state.dictionary_id.clear();
 }
 
@@ -188,6 +188,7 @@ void GroupedAggregateHashTable::Abandon() {
   ClearPointerTable();
   count = 0;
   adopted_rows = false;
+  new_rows_repeat = !new_rows.empty();
 
   // Resetting the id ensures the dict state is reset properly when needed
   state.dict_state.dictionary_id.clear();
@@ -200,6 +201,7 @@ void GroupedAggregateHashTable::Abandon(const idx_t new_capacity) {
   }
   count = 0;
   adopted_rows = false;
+  new_rows_repeat = !new_rows.empty();
   state.dict_state.dictionary_id.clear();
   Resize(new_capacity);
 }
@@ -574,8 +576,7 @@ void GroupedAggregateHashTable::CompactRows(TupleDataChunkState& input,
   KeepRows(rows, row_count, new_capacity);
 }
 
-void GroupedAggregateHashTable::CopyRows(GroupedAggregateHashTable& source,
-                                         data_ptr_t* rows,
+void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
                                          const idx_t row_count) {
   auto group_types = layout_ptr->GetTypes();
   group_types.pop_back();
@@ -590,9 +591,9 @@ void GroupedAggregateHashTable::CopyRows(GroupedAggregateHashTable& source,
       std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
     memcpy(source_data, rows + offset, chunk_count * sizeof(data_ptr_t));
     FlatVector::SetSize(sources, chunk_count);
-    source.GatherGroups(lookup_state, sources,
-                        *FlatVector::IncrementalSelectionVector(), chunk_count,
-                        groups);
+    GatherGroups(lookup_state, sources,
+                 *FlatVector::IncrementalSelectionVector(), chunk_count,
+                 groups);
     FindOrCreateGroups(groups, targets);
     FlatVector::SetSize(targets, chunk_count);
     RowOperations::CombineStates(state.row_state, *layout_ptr, sources, targets,

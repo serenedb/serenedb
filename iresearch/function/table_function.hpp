@@ -168,6 +168,7 @@ struct TableFunctionInput {
   optional_ptr<const InterruptState> interrupt_state = {};
   optional_ptr<StateWithBlockableTasks> blockable = {};
   optional_ptr<const std::atomic<bool>> enough_rows = {};
+  optional_ptr<BoundKeeper> bound_keeper = {};
   optional_ptr<AdaptiveFilter> filter_order = {};
   std::span<const int64_t> pk_lookups = {};
   std::span<idx_t> pk_survivors = {};

@@ -82,6 +82,7 @@ class KeyedRows {
   std::optional<size_t> ExactColumn(size_t encoded) const;
 
   void Initialize(duckdb::Allocator& allocator, duckdb::DataChunk& rows) const;
+  void BorrowTexts(duckdb::DataChunk& rows) const;
   void Fill(const duckdb::DataChunk& input, const duckdb::DataChunk& orders,
             duckdb::DataChunk& rows) const;
   std::string SortKeyOf(const duckdb::DataChunk& rows, size_t row) const;

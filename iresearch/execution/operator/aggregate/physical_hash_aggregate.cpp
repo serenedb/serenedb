@@ -416,7 +416,7 @@ bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
     data.group_limit.limit = group_limit.limit;
   }
   const auto group_validity = grouping.Table().group_validity;
-  const auto is_sorted = GroupTopNTable::Sorts(context, group_limit);
+  const auto is_sorted = GroupTopNTable::Sorts(context, data, group_limit);
   grouping.table_data.emplace<GroupTopNTable>(
     grouping_sets[0], data, group_validity, std::move(group_limit), is_sorted,
     is_sorted ? offset : 0);

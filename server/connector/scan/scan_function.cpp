@@ -549,6 +549,7 @@ void IResearchScanFunction(duckdb::ClientContext& context,
   }
   const bool reorder = !g.output_projection_ids.empty();
   auto& base = irs::utils::downCast<ScanLocalState>(*data.local_state);
+  base.bound_keeper = data.bound_keeper;
   if (reorder) {
     if (base.scan_chunk.ColumnCount() == 0) {
       base.scan_chunk.Initialize(context, g.projected_types);

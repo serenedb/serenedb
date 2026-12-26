@@ -25,13 +25,15 @@ class GroupTopNTable final : public GroupingSetTable {
 
   static bool Fits(ClientContext& context, const GroupedAggregateData& data,
                    const TupleDataLayout& layout);
-  static bool Sorts(ClientContext& context, const GroupLimit& group_limit);
+  static bool Sorts(ClientContext& context, const GroupedAggregateData& data,
+                    const GroupLimit& group_limit);
 
   bool IsSorted() const { return is_sorted; }
   idx_t Offset() const { return offset; }
   const GroupLimit& Limit() const { return group_limit; }
-  optional_ptr<const RadixPartitionedHashTable> TableOfFirstGroups() const {
-    return first_groups.get();
+  bool MayTakeFirstGroups() const {
+    return group_limit.MayTakeFirstGroups() &&
+           group_limit.limit.GetIndex() > STANDARD_VECTOR_SIZE;
   }
 
  public:
@@ -77,7 +79,6 @@ class GroupTopNTable final : public GroupingSetTable {
   const GroupLimit group_limit;
   const bool is_sorted;
   const idx_t offset;
-  std::unique_ptr<RadixPartitionedHashTable> first_groups;
 };
 
 }  // namespace duckdb

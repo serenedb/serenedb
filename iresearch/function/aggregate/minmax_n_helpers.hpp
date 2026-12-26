@@ -64,21 +64,16 @@ class BestNValues {
 
   void Insert(ArenaAllocator& allocator, const K& key, const V& value = V()) {
     D_ASSERT(IsInitialized() && !Rejects(key));
-    if (size == n) {
-      auto entry = entries[0];
-      entry.Assign(allocator, key, value);
-      irs::ordering::ReplaceWorst(std::span(entries, n), entry, Better());
-    } else {
-      if (size == allocated) {
-        Grow(allocator);
-      }
-      entries[size].Assign(allocator, key, value);
-      if (++size != n) {
-        return;
-      }
-      std::make_heap(entries, entries + n, Better());
+    if (size != n && size == allocated) {
+      Grow(allocator);
     }
-    worst = entries[0].key.value;
+    auto entry = entries[size == n ? 0 : size];
+    entry.Assign(allocator, key, value);
+    size = UnsafeNumericCast<uint32_t>(
+      irs::ordering::TakeBest(entries, size, n, entry, Better()));
+    if (size == n) {
+      worst = entries[0].key.value;
+    }
   }
 
   void Insert(ArenaAllocator& allocator, const BestNValues& other) {

@@ -747,6 +747,7 @@ GroupLimiter CheapestLimiter(const LimitedInput& input) {
   struct Costs {
     size_t most_threads;
     bool may_share_cores;
+    bool may_share_caches;
     bool merges_tables;
     double compare;
     double new_within_bound;
@@ -760,11 +761,12 @@ GroupLimiter CheapestLimiter(const LimitedInput& input) {
   };
   constexpr size_t kMost = std::numeric_limits<size_t>::max();
   constexpr std::array kNanosecondsPerRow{
-    Costs{1, true, false, 1.2, 21, 4.7, 2.1, 3.4, 4.2, 0.2, 18, 3},
-    Costs{2, true, false, 0.63, 47, 26, 3.8, 2, 15, 2.8, 25, 3.2},
-    Costs{4, true, true, 1.1, 54, 12, 2.7, 1.6, 17, 6.3, 16, 4},
-    Costs{kMost, false, true, 0.81, 100, 15, 3.2, 1.5, 16, 8.1, 29, 4.2},
-    Costs{kMost, true, true, 3.2, 460, 38, 3, 4.3, 68, 7.6, 150, 7.2},
+    Costs{1, true, true, false, 1.2, 21, 4.7, 2.1, 3.4, 4.2, 0.2, 18, 3},
+    Costs{2, true, false, false, 0.63, 47, 26, 3.8, 2, 15, 2.8, 25, 3.2},
+    Costs{2, true, true, false, 0.92, 51, 20, 2.8, 1.8, 14, 2.8, 23, 3.3},
+    Costs{4, true, true, true, 1.1, 54, 12, 2.7, 1.6, 17, 6.3, 16, 4},
+    Costs{kMost, false, true, true, 0.81, 100, 15, 3.2, 1.5, 16, 8.1, 29, 4.2},
+    Costs{kMost, true, true, true, 3.2, 460, 38, 3, 4.3, 68, 7.6, 150, 7.2},
   };
   constexpr double kNarrowRowBytes = 32;
   constexpr double kPartOfMerge = 0.4;
@@ -774,7 +776,8 @@ GroupLimiter CheapestLimiter(const LimitedInput& input) {
   const auto& costs =
     *absl::c_find_if(kNanosecondsPerRow, [&](const Costs& row) {
       return input.threads <= row.most_threads &&
-             (row.may_share_cores || !input.threads_share_cores);
+             (row.may_share_cores || !input.threads_share_cores) &&
+             (row.may_share_caches || !input.threads_share_caches);
     });
   const double rows_per_group = input.rows_per_group;
   const double wanted = std::min(1.0, input.part_of_groups);
@@ -824,8 +827,7 @@ GroupLimiter CheapestLimiter(const LimitedInput& input) {
 
 RowSample::RowSample(double input_rows, size_t threads)
   : _input_rows{input_rows},
-    _wanted{std::max<size_t>(2 * STANDARD_VECTOR_SIZE,
-                             static_cast<size_t>(4 * std::sqrt(input_rows)))},
+    _wanted{std::max(kLeast, static_cast<size_t>(4 * std::sqrt(input_rows)))},
     _most_of_chunk{std::clamp<size_t>(math::DivCeil64(4 * _wanted, threads),
                                       kSharedStep, STANDARD_VECTOR_SIZE)},
     _mask{std::bit_ceil(5 * (_wanted + threads * _most_of_chunk) / 4) - 1},
@@ -893,7 +895,6 @@ RowSample::Groups RowSample::Seen() const {
 
 bool RowSample::KnowsEnough() const {
   constexpr size_t kEnoughSeenTwice = 128;
-  constexpr size_t kLeast = 2 * STANDARD_VECTOR_SIZE;
   constexpr double kEnoughPairs = 16;
   constexpr size_t kMostForFewRare = 4;
   const auto groups = Seen();
@@ -909,20 +910,27 @@ bool RowSample::KnowsEnough() const {
                                sampled >= kMostForFewRare * _wanted);
 }
 
+bool RowSample::LooksEven() const {
+  const auto groups = Seen();
+  return _sampled.load(std::memory_order_relaxed) >= kLeast &&
+         groups.RareGroups() == absl::c_accumulate(groups.seen, size_t{0});
+}
+
 double RowSample::RarePart() const {
   const auto sampled = _sampled.load(std::memory_order_relaxed);
   return std::min(
     1.0, static_cast<double>(Seen().RareRows()) / static_cast<double>(sampled));
 }
 
-double RowSample::RowsPerRareGroup() const {
+double RowSample::RowsPerRareGroup(double deviations) const {
   const auto groups = Seen();
   if (groups.Once() == 0) {
     return _input_rows;
   }
+  const auto twice = static_cast<double>(groups.Twice());
   return DrawsPerRareValue(
     {.once = static_cast<double>(groups.Once()),
-     .twice = static_cast<double>(groups.Twice()),
+     .twice = std::max(0.0, twice + deviations * std::sqrt(twice + 1)),
      .thrice = static_cast<double>(groups.Thrice())},
     _input_rows / static_cast<double>(_rows.load(std::memory_order_relaxed)));
 }
@@ -944,6 +952,7 @@ std::vector<duckdb::data_ptr_t> FirstRows(
   all.Initialize(
     allocator, bound.keys.Types(),
     std::bit_ceil(std::max<size_t>(rows.size(), STANDARD_VECTOR_SIZE)));
+  bound.keys.BorrowTexts(all);
   VisitVectors(rows, [&](size_t, size_t count, duckdb::Vector& locations) {
     context.InterruptCheck();
     GatherKeys(bound, groups, locations, count, keys);
@@ -1261,9 +1270,13 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
   types.push_back(duckdb::LogicalType::POINTER);
   _gathered.Initialize(allocator, types);
   bound.keys.Initialize(allocator, _keyed);
+  constexpr size_t kFewThreads = 2;
+  const bool finds_own_bound =
+    threads == 1 || (threads <= kFewThreads && parts == 1 &&
+                     bound.limit <= STANDARD_VECTOR_SIZE);
   if (bound.is_by_hash) {
     StartCounting(Counting::ByHash);
-  } else if (threads == 1) {
+  } else if (finds_own_bound) {
     _counting = Counting::Alone;
     _knows_first_key = false;
     _knows_last_key = false;
@@ -1275,6 +1288,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
 void BoundedGroups::StartCounting(Counting counting) {
   _counting = counting;
   _batch.Initialize(_allocator, _bound.keys.Types(), 2 * STANDARD_VECTOR_SIZE);
+  _bound.keys.BorrowTexts(_batch);
 }
 
 template<typename Groups>
@@ -1378,7 +1392,8 @@ void BoundedGroups::CountAlone(duckdb::GroupedAggregateHashTable& table,
 }
 
 void BoundedGroups::StartOwn(duckdb::GroupedAggregateHashTable& table) {
-  _own.emplace(_allocator, _bound.keys_of_rows, 1, _own_rows);
+  _own.emplace(_allocator, _bound.keys_of_rows, TopNRows::Texts::Borrowed, 1,
+               _own_rows);
   table.RenewRows();
   AddToOwn(table);
   table.ForgetNewRows();
@@ -1429,6 +1444,21 @@ bool BoundedGroups::HasEnoughNewGroups(
   const bool drops_rows = 4 * rows <= 3 * _offered;
   return rows >=
          (drops_rows ? _batch_rows : std::max(_batch_rows, kLeastWithoutDrops));
+}
+
+void BoundedGroups::Tighten(duckdb::GroupedAggregateHashTable& table) {
+  if (_keeps_all ||
+      (_own && ++_requests <= TopNRows::RequestsPerCut(_bound.limit))) {
+    return;
+  }
+  _requests = 0;
+  if (table.Count() >= _bound.limit || (!_own && _bound.sample->HasAll())) {
+    _uncounted_batches = 0;
+    ReadNewGroups(table);
+  }
+  if (_own) {
+    _own->Cut();
+  }
 }
 
 void BoundedGroups::KeepAllGroups(duckdb::GroupedAggregateHashTable& table,
@@ -1515,7 +1545,7 @@ void BoundedGroups::VisitKeys(duckdb::GroupedAggregateHashTable& table,
 BoundedGroups::NewGroups BoundedGroups::FindNewGroups(
   duckdb::GroupedAggregateHashTable& table) {
   const auto rows = table.NewRows();
-  _may_repeat = table.SkipsLookups() || rows.size() > table.Count();
+  _may_repeat = table.MayRepeatNewRows();
   _hashes.resize(rows.size());
   for (size_t i = 0; i < rows.size(); ++i) {
     _hashes[i] = table.HashOf(rows[i]);
@@ -1730,15 +1760,9 @@ std::vector<duckdb::data_ptr_t> BoundedGroups::RowsInBound(
   return rows;
 }
 
-void BoundedGroups::MovedTo(std::span<const duckdb::data_ptr_t> best_rows) {
-  if (!_own) {
-    return;
-  }
-  SDB_ASSERT(best_rows.size() == _own->Best().size());
-  auto* const rows =
-    FlatVector::GetDataMutable<duckdb::data_ptr_t>(_own->Rows().data.back());
-  for (size_t i = 0; i < best_rows.size(); ++i) {
-    rows[_own->Best()[i].row] = best_rows[i];
+void BoundedGroups::MovedTo(duckdb::GroupedAggregateHashTable& table) {
+  if (_own) {
+    StartOwn(table);
   }
 }
 
@@ -1869,6 +1893,8 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
                            const std::vector<duckdb::idx_t>& filter) {
   constexpr size_t kChunksPerCheck = 16;
   constexpr size_t kRowsPerUpdate = 16;
+  constexpr size_t kUpdatesPerCheck = 2;
+  constexpr size_t kUpdatesPerLookup = 6;
   table.KeepNewRows(false);
   if (_unchecked_chunks != 0) {
     --_unchecked_chunks;
@@ -1883,13 +1909,24 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
     return false;
   }
   _selected.TakeRuns(groups, payload, _runs, _hashes, _sel, known);
-  const size_t rows_per_dropped =
-    kRowsPerUpdate * (1 + table.GetLayout().GetAggregates().size());
-  if (rows_per_dropped * (groups.size() - _selected.Count()) < groups.size()) {
+  const size_t rows = groups.size();
+  const size_t dropped = rows - _selected.Count();
+  const size_t updates = table.GetLayout().GetAggregates().size();
+  const bool drops_little =
+    (kUpdatesPerLookup + updates) * dropped < kUpdatesPerCheck * rows;
+  if (kRowsPerUpdate * (1 + updates) * dropped < rows ||
+      (drops_little && table.Count() <= _first.Most() + SpareGroups())) {
     _unchecked_chunks = kChunksPerCheck - 1;
   }
   _selected.AddTo(table, filter);
   return true;
+}
+
+size_t FirstGroups::SpareGroups() const {
+  constexpr size_t kLimitPerSpare = 4;
+  constexpr size_t kRowsPerSpare = 32;
+  const size_t most = _first.Most() / kLimitPerSpare;
+  return std::min(most, most / _threads + _offered / kRowsPerSpare);
 }
 
 FoundGroups::FoundGroups(CountedGroups& found, size_t threads)

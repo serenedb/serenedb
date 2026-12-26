@@ -60,7 +60,7 @@ class TopNGlobalSinkState : public GlobalSinkState {
   std::vector<sel_t> order;
 };
 
-class TopNLocalSinkState : public LocalSinkState {
+class TopNLocalSinkState : public LocalSinkState, public BoundKeeper {
  public:
   TopNLocalSinkState(ClientContext& context, const PhysicalTopN& op,
                      TopNGlobalSinkState& gstate)
@@ -75,8 +75,14 @@ class TopNLocalSinkState : public LocalSinkState {
     if (op.limit != 0) {
       D_ASSERT(op.limit + op.offset <= STANDARD_VECTOR_SIZE);
       top = std::make_unique<irs::TopNRows>(
-        allocator, gstate.columns, TaskScheduler::QueryThreads(context),
-        gstate.known);
+        allocator, gstate.columns, irs::TopNRows::Texts::Copied,
+        TaskScheduler::QueryThreads(context), gstate.known);
+    }
+  }
+
+  void Tighten() override {
+    if (top) {
+      top->Tighten();
     }
   }
 
@@ -102,7 +108,7 @@ std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-SinkResultType PhysicalTopN::Sink(ExecutionContext&, DataChunk& chunk,
+SinkResultType PhysicalTopN::Sink(ExecutionContext& context, DataChunk& chunk,
                                   OperatorSinkInput& input) const {
   auto& gstate = downCast<TopNGlobalSinkState>(input.global_state);
   auto& lstate = downCast<TopNLocalSinkState>(input.local_state);
@@ -114,6 +120,7 @@ SinkResultType PhysicalTopN::Sink(ExecutionContext&, DataChunk& chunk,
   lstate.executor.Execute(chunk, orders);
   if (lstate.filter.Slice(gstate.boundary, orders, chunk, lstate.sel)) {
     lstate.top->Add(chunk, orders);
+    context.bound_keeper = lstate;
   }
   return SinkResultType::NEED_MORE_INPUT;
 }

@@ -125,8 +125,8 @@ class TopN {
   void Add(const Table& table, size_t worker, size_t workers,
            size_t query_threads) {
     auto& allocator = duckdb::Allocator::DefaultAllocator();
-    auto top = std::make_unique<irs::TopNRows>(allocator, _columns,
-                                               query_threads, _known);
+    auto top = std::make_unique<irs::TopNRows>(
+      allocator, _columns, irs::TopNRows::Texts::Copied, query_threads, _known);
     duckdb::SortKeyBoundaryFilter filter{allocator, _columns.OrderTypes(),
                                          _columns.OrderModifiers()};
     duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -145,8 +145,8 @@ class TopN {
   size_t CountBounds(const Table& table, size_t dropped_beside) {
     size_t bounds = 0;
     irs::Published<std::string>::Reader bound;
-    irs::TopNRows top{duckdb::Allocator::DefaultAllocator(), _columns, 1,
-                      _known};
+    irs::TopNRows top{duckdb::Allocator::DefaultAllocator(), _columns,
+                      irs::TopNRows::Texts::Copied, 1, _known};
     for (const auto& chunk : table.chunks) {
       top.CountDropped(dropped_beside);
       top.Add(*chunk, *OrdersOf(*chunk));

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <span>
 
 #include "iresearch/common/atomic.hpp"
@@ -226,11 +228,18 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                                     const std::vector<idx_t>& filter);
   void KeepNewRows(const bool keep) { keeps_new_rows = keep; }
   std::span<data_ptr_t> NewRows() { return new_rows; }
-  void ForgetNewRows() { new_rows.clear(); }
+  void ForgetNewRows() {
+    new_rows.clear();
+    new_rows_repeat = false;
+  }
   void ForgetNewestRows(const idx_t count) {
     new_rows.resize(new_rows.size() - count);
   }
-  void RenewRows() { new_rows = AllRows(); }
+  void RenewRows() {
+    new_rows = AllRows();
+    new_rows_repeat = new_rows.size() != Count();
+  }
+  bool MayRepeatNewRows() const { return skip_lookups || new_rows_repeat; }
   template<typename VISIT>
   void VisitRows(VISIT&& visit) {
     partitioned_data->FlushAppendState(partitioned_append);
@@ -243,6 +252,33 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
       do {
         visit(*rows, iterator.GetChunkState().row_locations,
               iterator.GetCurrentChunkCount());
+      } while (iterator.Next());
+    }
+  }
+  template<typename VISIT>
+  void GiveRows(VISIT&& visit) {
+    const auto has_destructor = layout_ptr->HasDestructor();
+    const auto given = AcquirePartitionedData();
+    for (auto& rows : given->GetPartitions()) {
+      if (rows->Count() == 0) {
+        continue;
+      }
+      idx_t given_chunks = 0;
+      absl::Cleanup destroy_rest = [&] {
+        if (has_destructor) {
+          rows->RemoveFirstChunks(given_chunks);
+          DestroyStates(state.row_state, *rows, 0, 0, nullptr);
+        }
+      };
+      TupleDataChunkIterator iterator(
+        *rows, TupleDataPinProperties::DESTROY_AFTER_DONE, false);
+      auto& locations = iterator.GetChunkState().row_locations;
+      do {
+        visit(*rows, locations, iterator.GetCurrentChunkCount());
+        if (has_destructor) {
+          RowOperations::DestroyStates(state.row_state, *layout_ptr, locations);
+        }
+        given_chunks++;
       } while (iterator.Next());
     }
   }
@@ -306,8 +342,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                   idx_t row_count);
   void CompactRows(TupleDataChunkState& input, data_ptr_t* rows,
                    idx_t row_count, idx_t new_capacity);
-  void CopyRows(GroupedAggregateHashTable& source, data_ptr_t* rows,
-                idx_t row_count);
+  void CopyRows(data_ptr_t* rows, idx_t row_count);
   //! Set the radix bits for this HT
   void SetRadixBits(idx_t radix_bits);
   //! Get the radix bits for this HT
@@ -424,6 +459,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool skip_lookups;
   bool adopted_rows;
   bool keeps_new_rows = false;
+  bool new_rows_repeat = false;
   //! Whether to enable HLL counting the hashes
   bool enable_hll;
   //! The associated HLL

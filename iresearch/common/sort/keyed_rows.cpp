@@ -34,6 +34,7 @@
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -273,6 +274,15 @@ void KeyedRows::Initialize(duckdb::Allocator& allocator,
     is_written[exact.column] = true;
   }
   rows.Initialize(allocator, _types, is_written);
+}
+
+void KeyedRows::BorrowTexts(duckdb::DataChunk& rows) const {
+  for (const auto& input : _inputs) {
+    auto& values = rows.data[input.column];
+    if (values.GetType().InternalType() == duckdb::PhysicalType::VARCHAR) {
+      duckdb::StringVector::GetStringBuffer(values).BorrowTexts();
+    }
+  }
 }
 
 void KeyedRows::Fill(const duckdb::DataChunk& input,

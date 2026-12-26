@@ -25,10 +25,12 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <memory>
+#include <cstdint>
+#include <iterator>
 #include <span>
 
 #include "iresearch/utils/ordering/merge_ranges.hpp"
+#include "iresearch/utils/ordering/merge_two.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::ordering {
@@ -81,28 +83,76 @@ Pieces<T> OrderedPieces(std::span<T> items, size_t items_per_piece, Less less,
 }
 
 template<typename T, typename Less>
-size_t OverlappingItems(const Pieces<T>& pieces, Less less) {
-  size_t overlapping = 0;
-  for (size_t i = 1; i < pieces.size(); ++i) {
-    const auto& before = pieces[i - 1];
-    overlapping +=
-      before.end() - absl::c_lower_bound(before, pieces[i].front(), less);
+bool AreStretchesLong(std::span<const T> items, const Pieces<T>& pieces,
+                      Less less) {
+  constexpr size_t kSampled = 6;
+  constexpr size_t kMostShort = 1;
+  constexpr size_t kNear = 2;
+  size_t are_short = 0;
+  for (size_t i = 0; i != kSampled && are_short <= kMostShort; ++i) {
+    const T* const item =
+      items.data() + (2 * i + 1) * items.size() / (2 * kSampled);
+    const auto& piece = *std::prev(absl::c_partition_point(
+      pieces, [&](std::span<const T> other) { return other.data() <= item; }));
+    const auto at = static_cast<size_t>(item - piece.data());
+    if (at < kNear || at + kNear > piece.size()) {
+      ++are_short;
+      continue;
+    }
+    const T& before = piece[at - kNear];
+    const T& behind = piece[at + kNear - 1];
+    are_short += absl::c_any_of(pieces, [&](std::span<const T> other) {
+      const auto next = absl::c_partition_point(
+        other, [&](const T& each) { return !less(before, each); });
+      return other.data() != piece.data() && next != other.end() &&
+             less(*next, behind);
+    });
   }
-  return overlapping;
+  return are_short <= kMostShort;
+}
+
+template<typename T, typename Less>
+T* MergeFewPieces(std::span<T> items, std::span<T> spare, Pieces<T>& pieces,
+                  Less less) {
+  while (true) {
+    size_t at = 0;
+    for (size_t i = 1; i + 1 < pieces.size(); ++i) {
+      if (pieces[i].size() + pieces[i + 1].size() <
+          pieces[at].size() + pieces[at + 1].size()) {
+        at = i;
+      }
+    }
+    const std::span<T> lhs = pieces[at];
+    const std::span<T> rhs = pieces[at + 1];
+    const std::span<T> both{lhs.data(), lhs.size() + rhs.size()};
+    if (both.size() > spare.size()) {
+      MergeNeighbours(both, lhs.size(), spare, less);
+    } else {
+      MergeTwo<T>(lhs, rhs, spare.data(), less);
+      if (pieces.size() == 2) {
+        return spare.data();
+      }
+      std::copy_n(spare.data(), both.size(), both.data());
+    }
+    if (pieces.size() == 2) {
+      return items.data();
+    }
+    pieces[at] = both;
+    pieces.erase(pieces.begin() + at + 1);
+  }
 }
 
 template<typename T>
-std::unique_ptr<T[]> SetAsideForMerge(std::span<T> items, std::span<T> spare,
-                                      Pieces<T>& pieces) {
+bool SetAsideForMerge(std::span<T> items, std::span<T> spare,
+                      Pieces<T>& pieces) {
   auto& largest = *absl::c_max_element(
     pieces,
     [](const auto& lhs, const auto& rhs) { return lhs.size() < rhs.size(); });
   const size_t rest = items.size() - largest.size();
-  std::unique_ptr<T[]> room;
   if (rest > spare.size()) {
-    room = std::make_unique_for_overwrite<T[]>(rest);
+    return false;
   }
-  T* to = room ? room.get() : spare.data();
+  T* to = spare.data();
   for (auto& piece : pieces) {
     if (&piece != &largest) {
       std::copy_n(piece.data(), piece.size(), to);
@@ -112,7 +162,7 @@ std::unique_ptr<T[]> SetAsideForMerge(std::span<T> items, std::span<T> spare,
   }
   std::copy_backward(largest.begin(), largest.end(), items.end());
   largest = items.subspan(rest);
-  return room;
+  return true;
 }
 
 }  // namespace detail
@@ -122,7 +172,14 @@ T* JoinOrderedPieces(T* items, std::span<T> spare, size_t n, Keys keys) {
   constexpr size_t kItemsPerPiece = 64;
   constexpr size_t kPiecesInPlace = 64;
   constexpr size_t kFewItems = 1024;
+  constexpr size_t kMostPieces = 8;
+  constexpr size_t kSmallBytes = size_t{1} << 20;
+  const size_t few_pieces =
+    sizeof(T) <= sizeof(uint64_t) || n * sizeof(T) > kSmallBytes ? 4 : 2;
+  constexpr size_t kFewPiecesInPlace =
+    sizeof(T) <= sizeof(uint64_t) ? kMostPieces : kMostPieces / 2;
   const bool has_room = n <= spare.size();
+  const bool merges_in_place = !has_room && spare.size() >= kLeastMergeRoom;
   const auto less = keys.LessFrom(0);
   const auto tied = [&](const T& lhs, const T& rhs) {
     if constexpr (Keys::kOrdersTiedWords) {
@@ -131,22 +188,32 @@ T* JoinOrderedPieces(T* items, std::span<T> spare, size_t n, Keys keys) {
       return !less(lhs, rhs);
     }
   };
-  auto pieces = detail::OrderedPieces(
-    std::span{items, n}, has_room ? kItemsPerPiece : n / kPiecesInPlace + 1,
-    less, tied);
+  const size_t items_per_piece = n <= kFewItems ? n
+                                 : has_room     ? kItemsPerPiece
+                                                : n / kPiecesInPlace + 1;
+  auto pieces =
+    detail::OrderedPieces(std::span{items, n}, items_per_piece, less, tied);
   if (pieces.size() < 2) {
     return pieces.empty() ? nullptr : items;
+  }
+  if (has_room ? pieces.size() <= few_pieces
+               : merges_in_place && pieces.size() <= kFewPiecesInPlace) {
+    return detail::MergeFewPieces(std::span{items, n}, spare, pieces, less);
+  }
+  if (!detail::AreStretchesLong(std::span<const T>{items, n}, pieces, less)) {
+    return nullptr;
+  }
+  if (merges_in_place && pieces.size() <= kMostPieces) {
+    return detail::MergeFewPieces(std::span{items, n}, spare, pieces, less);
   }
   UnstableSort(std::span{pieces}, [&](std::span<T> lhs, std::span<T> rhs) {
     return less(lhs.front(), rhs.front()) ||
            (!less(rhs.front(), lhs.front()) && less(lhs.back(), rhs.back()));
   });
-  if (n <= kFewItems && detail::OverlappingItems(pieces, less) > n / 4) {
+  if (!has_room &&
+      !detail::SetAsideForMerge(std::span{items, n}, spare, pieces)) {
     return nullptr;
   }
-  const auto room =
-    has_room ? nullptr
-             : detail::SetAsideForMerge(std::span{items, n}, spare, pieces);
   T* const to = has_room ? spare.data() : items;
   MergeRanges(std::span<const std::span<T>>{pieces}, to, keys);
   return to;

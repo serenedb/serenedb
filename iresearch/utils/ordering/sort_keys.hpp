@@ -125,7 +125,9 @@ struct TwoWords : InlineKeys {
         return static_cast<unsigned __int128>(word(item, 0)) << 64 |
                word(item, 1);
       };
-      return whole(lhs) < whole(rhs);
+      bool is_less = whole(lhs) < whole(rhs);
+      asm("" : "+r"(is_less));
+      return is_less;
     };
   }
 };

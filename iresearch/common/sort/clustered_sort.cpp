@@ -53,14 +53,13 @@ class ClusteredSortGlobalSinkState : public GlobalSinkState {
     }
   }
 
-  const SortStrategy& ChosenSort() const {
-    if (is_hashed) {
-      return hashed_sort;
-    }
-    return ordered_sort;
-  }
-  GlobalSinkState& ChosenState() const {
-    return is_hashed ? *hashed : *ordered;
+  struct Chosen {
+    const SortStrategy& sort;
+    GlobalSinkState& state;
+  };
+  Chosen Choice() const {
+    return is_hashed ? Chosen{hashed_sort, *hashed}
+                     : Chosen{ordered_sort, *ordered};
   }
 
   const idx_t max_thread_size;
@@ -273,24 +272,24 @@ SinkFinalizeType ClusteredSort::Finalize(
     }
     executor.WorkOnTasks();
   }
-  OperatorSinkFinalizeInput chosen{gstate.ChosenState(),
-                                   finalize.interrupt_state};
-  return gstate.ChosenSort().Finalize(client, chosen);
+  const auto [sort, state] = gstate.Choice();
+  OperatorSinkFinalizeInput chosen{state, finalize.interrupt_state};
+  return sort.Finalize(client, chosen);
 }
 
 ProgressData ClusteredSort::GetSinkProgress(
   const GlobalSinkState& gstate_p, const ProgressData& source_progress) const {
   const auto& gstate = downCast<ClusteredSortGlobalSinkState>(gstate_p);
-  return gstate.ChosenSort().GetSinkProgress(gstate.ChosenState(),
-                                             source_progress);
+  const auto [sort, state] = gstate.Choice();
+  return sort.GetSinkProgress(state, source_progress);
 }
 
 std::unique_ptr<GlobalSourceState> ClusteredSort::GetGlobalSourceState(
   ClientContext& client, GlobalSinkState& sink) const {
   const auto& gstate = downCast<ClusteredSortGlobalSinkState>(sink);
-  const auto& sort = gstate.ChosenSort();
+  const auto [sort, state] = gstate.Choice();
   return std::make_unique<ClusteredSortGlobalSourceState>(
-    sort, sort.GetGlobalSourceState(client, gstate.ChosenState()));
+    sort, sort.GetGlobalSourceState(client, state));
 }
 
 void ClusteredSort::SortColumnData(ExecutionContext& context,
@@ -298,9 +297,9 @@ void ClusteredSort::SortColumnData(ExecutionContext& context,
                                    OperatorSinkFinalizeInput& finalize) const {
   const auto& gstate =
     downCast<ClusteredSortGlobalSinkState>(finalize.global_state);
-  OperatorSinkFinalizeInput chosen{gstate.ChosenState(),
-                                   finalize.interrupt_state};
-  gstate.ChosenSort().SortColumnData(context, hash_bin, chosen);
+  const auto [sort, state] = gstate.Choice();
+  OperatorSinkFinalizeInput chosen{state, finalize.interrupt_state};
+  sort.SortColumnData(context, hash_bin, chosen);
 }
 
 void ClusteredSort::MaterializeColumnData(ExecutionContext& context,

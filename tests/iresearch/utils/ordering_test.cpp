@@ -373,7 +373,7 @@ TEST(OrderingTest, FewLongStretchesOfManyItemsArePutTogether) {
   constexpr size_t kRows = irs::ordering::kMostSpareItems + 200'000;
   Rng rng{38};
   std::vector<KeyAndPlace> rows(kRows);
-  for (const size_t stretches : {2, 3, 7, 40}) {
+  for (const size_t stretches : {2, 3, 7, 12, 40}) {
     for (const uint64_t values : {uint64_t{1000}, ~uint64_t{0}}) {
       for (const bool has_late_rows : {false, true}) {
         SCOPED_TRACE(
@@ -438,24 +438,63 @@ TEST(OrderingTest, FallingItemsAreTurnedAroundInOnePass) {
   }
 }
 
-TEST(OrderingTest, FewItemsOfSeriesThatInterleaveAreNotMerged) {
-  constexpr size_t kItems = 100;
+TEST(OrderingTest, ManySeriesAreMergedOnlyWhereTheyHardlyInterleave) {
+  constexpr size_t kItems = 10'000;
+  constexpr size_t kSeries = 10;
+  constexpr size_t kLength = kItems / kSeries;
   std::vector<uint64_t> items(kItems);
   std::vector<uint64_t> spare(kItems);
-  const auto joined = [&](size_t overlap) {
+  const auto joined = [&](size_t distance) {
     for (size_t i = 0; i < kItems; ++i) {
-      const bool is_second = i >= kItems / 2;
-      items[i] = 2 * i + is_second - (is_second ? 2 * overlap : 0);
+      const size_t series = (3 * (i / kLength)) % kSeries;
+      items[i] = series * distance + i % kLength;
     }
     return irs::ordering::JoinOrderedPieces(
       items.data(), std::span{spare}, kItems,
       irs::ordering::OneWord{std::identity{}});
   };
-  EXPECT_EQ(nullptr, joined(kItems / 2));
-  for (const size_t overlap : {0, 10}) {
-    const uint64_t* const sorted = joined(overlap);
+  EXPECT_EQ(nullptr, joined(1));
+  for (const size_t distance : {kLength - 10, kLength, 2 * kLength}) {
+    const uint64_t* const sorted = joined(distance);
     ASSERT_NE(nullptr, sorted);
     EXPECT_TRUE(std::is_sorted(sorted, sorted + kItems));
+  }
+}
+
+TEST(OrderingTest, TwoSeriesAreMergedInLittleRoom) {
+  constexpr size_t kMostItems = 100'000;
+  Rng rng{47};
+  const auto less = [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+    return lhs.key < rhs.key;
+  };
+  std::vector<KeyAndPlace> spare(kMostItems);
+  for (size_t round = 0; round != 400; ++round) {
+    const size_t n = 1 + rng() % (round % 2 == 0 ? 500 : kMostItems);
+    const size_t first = std::array{rng() % (n + 1), rng() % (n / 50 + 1),
+                                    n - rng() % (n / 50 + 1), n / 2}[round % 4];
+    const uint64_t values = uint64_t{1} << (1 + rng() % 30);
+    const uint64_t distance =
+      std::array{uint64_t{0}, values / 2, values, 3 * values}[rng() % 4];
+    const bool falls = rng() % 2 == 0;
+    SCOPED_TRACE(absl::StrCat(n, " items, ", first, " first, ", values,
+                              " values, ", distance, " apart, ", falls));
+    std::vector<KeyAndPlace> items(n);
+    for (size_t i = 0; i != n; ++i) {
+      items[i] = {rng() % values + ((i < first) == falls ? distance : 0), i};
+    }
+    const auto middle = items.begin() + static_cast<ptrdiff_t>(first);
+    std::stable_sort(items.begin(), middle, less);
+    std::stable_sort(middle, items.end(), less);
+    auto expected = items;
+    absl::c_stable_sort(expected, less);
+    irs::ordering::MergeTwo<KeyAndPlace>(std::span{items}.first(first),
+                                         std::span{items}.subspan(first),
+                                         spare.data(), less);
+    ASSERT_TRUE(std::equal(expected.begin(), expected.end(), spare.begin()));
+    irs::ordering::MergeNeighbours(
+      std::span{items}, first,
+      std::span{spare}.first(irs::ordering::kLeastMergeRoom), less);
+    ASSERT_EQ(expected, items);
   }
 }
 

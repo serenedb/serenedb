@@ -992,7 +992,7 @@ For a list that is not nested and holds at least one non-`NULL` element, `string
 
 Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. The settings `default_order` and `default_null_order` change these defaults, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
 
-`list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`.
+`list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`. Both can be `BOOLEAN` constants instead, as in PostgreSQL: `array_sort(list, true)` sorts from largest to smallest, and `array_sort(list, true, false)` puts `NULL` values last.
 
 With no optional arguments, both defaults apply:
 

@@ -76,8 +76,15 @@ select LPAD(1)
 statement error
 select LPAD(1, 2)
 
+onlyif duckdb
 statement error
 select LPAD('Hello', 10, '')
+
+skipif duckdb
+query
+select LPAD('Hello', 10, '')
+----
+Hello
 
 statement error
 select LPAD('a', 100000000000000000, 0)
@@ -91,8 +98,15 @@ select RPAD(1)
 statement error
 select RPAD(1, 2)
 
+onlyif duckdb
 statement error
 select RPAD('Hello', 10, '')
+
+skipif duckdb
+query
+select RPAD('Hello', 10, '')
+----
+Hello
 
 statement error
 select RPAD('a', 100000000000000000, 0)

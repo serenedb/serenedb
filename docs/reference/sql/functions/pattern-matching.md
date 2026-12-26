@@ -395,13 +395,13 @@ The function is also called `string_split_regex` and `str_split_regex`.
 
 Some patterns also match an empty string, as `x*` does. Such a match doesn't split at the start of the string, at its end, or right after another match. So `regexp_split_to_array('axb', 'x*')` returns `{a,b}`.
 
-#### `regexp_split_to_table(string, regex)` {#regexp_split_to_tablestring-regex-options}
+#### `regexp_split_to_table(string, regex[, options])` {#regexp_split_to_tablestring-regex-options}
 
 Returns one row for each part, with the same parts as `regexp_split_to_array`. In `FROM`, the function can read a column of the table before it. [`WITH ORDINALITY`](../select/unnest.md#keeping-track-of-list-entry-positions) adds the position of each part:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_split_to_table" />
 
-`regexp_split_to_table` takes no options. To ignore letter case, start the pattern with `(?i)`.
+The [options](#options-for-regular-expression-functions) are those of `regexp_split_to_array`, such as `'i'` to ignore letter case.
 
 ### Count and locate regex matches
 

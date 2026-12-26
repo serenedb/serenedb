@@ -121,11 +121,12 @@ The table below shows the available mathematical functions.
 | [`power(x, y)`](#powerx-y)                                             | Alias of `pow`. Computes `x` to the power of `y`.                                                                                                                                              |
 | [`radians(x)`](#radiansx)                                              | Converts degrees to radians.                                                                                                                                                                   |
 | [`random()`](#random)                                                  | Returns a random number `x` in the range `0.0 <= x < 1.0`.                                                                                                                                     |
+| [`random(min, max)`](#randommin-max)                                   | Returns a random integer from `min` to `max`, both included. |
 | [`random_normal([mean[, stddev]])`](#random_normalmean-stddev)         | Returns a random number from the normal distribution with the mean `mean` and the standard deviation `stddev`.                                                                                 |
 | [`round_even(v NUMERIC, s INTEGER)`](#round_evenv-numeric-s-integer)   | Alias of `roundbankers(v, s)`. Round to `s` decimal places using the [_rounding half to even_ rule](https://en.wikipedia.org/wiki/Rounding#Rounding_half_to_even). Values `s < 0` are allowed. |
 | [`roundbankers(v NUMERIC, s INTEGER)`](#round_evenv-numeric-s-integer) | Alias of `round_even(v, s)`. Round to `s` decimal places using the [_rounding half to even_ rule](https://en.wikipedia.org/wiki/Rounding#Rounding_half_to_even). Values `s < 0` are allowed.   |
 | [`round(v NUMERIC, s INTEGER)`](#roundv-numeric-s-integer)             | Round to `s` decimal places. Values `s < 0` are allowed.                                                                                                                                       |
-| [`setseed(x)`](#setseedx)                                              | Sets the seed to be used for `random()` and `random_normal()`.                                                                                                                                 |
+| [`setseed(x)`](#setseedx)                                              | Sets the seed to be used for `random()`, `random(min, max)` and `random_normal()`.                                                                                                                                 |
 | [`sign(x)`](#signx)                                                    | Returns the sign of `x` as -1, 0 or 1.                                                                                                                                                         |
 | [`signbit(x)`](#signbitx)                                              | Returns whether the signbit is set or not.                                                                                                                                                     |
 | [`sin(x)`](#sinx)                                                      | Computes the sin of `x`.                                                                                                                                                                       |
@@ -491,6 +492,12 @@ Converts degrees to radians.
 
 </div>
 
+#### `random(min, max)`
+
+Returns a random integer from `min` to `max`, both included and all equally likely. Two `INTEGER` bounds give an `INTEGER`, otherwise the result is a `BIGINT`. A `min` above `max` fails with `lower bound must be less than or equal to upper bound`.
+
+<SqlLogicTest id="reference/sql/functions/numeric/random_between" />
+
 #### `random_normal([mean[, stddev]])`
 
 Returns a random number from the normal distribution with the mean `mean`, `0` by default, and the standard deviation `stddev`, `1` by default.
@@ -517,7 +524,7 @@ Round to `s` decimal places. Values `s < 0` are allowed.
 
 <div className="docs-table-properties">
 
-| **Description** | Sets the seed to be used for `random()` and `random_normal()`. |
+| **Description** | Sets the seed to be used for `random()`, `random(min, max)` and `random_normal()`. |
 | :--- | :--- |
 | **Example** | `setseed(0.42)` |
 

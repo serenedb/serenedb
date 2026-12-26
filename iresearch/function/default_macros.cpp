@@ -71,6 +71,19 @@ constexpr BuiltinMacro kMacros[] = {
    {{"map"}, {"value"}},
    "contains(map_values(map), value)"},
 
+  {"~<~", {{"a"}, {"b"}}, "a COLLATE \"C\" < b COLLATE \"C\""},
+  {"~<=~", {{"a"}, {"b"}}, "a COLLATE \"C\" <= b COLLATE \"C\""},
+  {"~>=~", {{"a"}, {"b"}}, "a COLLATE \"C\" >= b COLLATE \"C\""},
+  {"~>~", {{"a"}, {"b"}}, "a COLLATE \"C\" > b COLLATE \"C\""},
+
+  {"current_timestamp",
+   {{"precision"}},
+   "make_timestamptz("
+   "round(epoch_us(now()), least(precision, 6) - 6)::BIGINT)"},
+  {"localtimestamp",
+   {{"precision"}},
+   "make_timestamp("
+   "round(epoch_us(localtimestamp), least(precision, 6) - 6)::BIGINT)"},
   {"date_add", {{"date"}, {"interval"}}, "date + interval"},
   {"days_in_month", {{"date"}}, "day(last_day(date))"},
   {"ago", {{"i"}}, "current_timestamp - i::interval"},
@@ -78,6 +91,9 @@ constexpr BuiltinMacro kMacros[] = {
   {"regexp_split_to_table",
    {{"text"}, {"pattern"}},
    "unnest(string_split_regex(text, pattern))"},
+  {"regexp_split_to_table",
+   {{"text"}, {"pattern"}, {"flags"}},
+   "unnest(string_split_regex(text, pattern, flags))"},
   {"md5_number_upper",
    {{"param"}},
    "((md5_number(param)::bit::varchar)[65:])::bit::uint64"},

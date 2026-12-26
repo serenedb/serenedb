@@ -86,6 +86,7 @@ class UUIDv7 : public BaseUUID {
  public:
   //! Generate a random UUID v7 value.
   static hugeint_t GenerateRandomUUID(RandomEngine& engine);
+  static hugeint_t GenerateRandomUUID(RandomEngine& engine, int64_t unix_ts_ms);
   static hugeint_t GenerateRandomUUID();
 };
 

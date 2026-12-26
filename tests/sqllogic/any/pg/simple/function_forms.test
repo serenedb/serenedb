@@ -1,0 +1,95 @@
+# Forms of functions that PostgreSQL has beside the common ones
+query
+SELECT lpad('abc', 6, '') AS a, rpad('abc', 6, '') AS b, lpad('abcdef', 3, '') AS c, lpad('x', 5, 'ab') AS d;
+----
+a	b	c	d
+abc	abc	abc	ababx
+
+
+query
+SELECT bool_and(random(1, 6) BETWEEN 1 AND 6) AS dice, count(DISTINCT random(1, 6)) AS sides, count(DISTINCT random((-9223372036854775808)::bigint, 9223372036854775807)) AS every_bigint, bool_and(random(5, 5) = 5) AS one, pg_typeof(random(1, 2)) AS small, pg_typeof(random(1, 2::bigint)) AS large, random(1, NULL::int) AS unknown FROM generate_series(1, 1000);
+----
+dice	sides	every_bigint	one	small	large	unknown
+t	6	1000	t	integer	bigint	NULL
+
+
+query
+SELECT min(x) AS lowest, max(x) AS highest, count(DISTINCT x) AS n FROM (SELECT random(-2, 2) AS x FROM generate_series(1, 2000)) t;
+----
+lowest	highest	n
+-2	2	5
+
+
+statement error
+SELECT random(2, 1);
+----
+db error: ERROR: lower bound must be less than or equal to upper bound
+
+
+query
+SELECT uuid_extract_timestamp('c232ab00-9414-11ec-b3c8-9f6bdeced846') AT TIME ZONE 'UTC' AS version_1, uuid_extract_timestamp('017f22e2-79b0-7cc3-98c4-dc0c0c07398f') AT TIME ZONE 'UTC' AS version_7, uuid_extract_timestamp('919108f7-52d1-4320-9bac-f847db4148a8') AS version_4, uuid_extract_version('00000000-0000-0000-0000-000000000000') AS nil, uuid_extract_version('c232ab00-9414-f1ec-b3c8-9f6bdeced846') AS fifteen;
+----
+version_1	version_7	version_4	nil	fifteen
+2022-02-22 19:22:22	2022-02-22 19:22:22	NULL	NULL	15
+
+
+query
+SELECT uuid_extract_version(uuidv7(INTERVAL '1 day')) AS version, uuid_extract_timestamp(uuidv7(INTERVAL '-1 day')) BETWEEN now() - INTERVAL '1 day 1 hour' AND now() - INTERVAL '23 hours' AS yesterday, uuidv7(NULL::interval) AS unknown;
+----
+version	yesterday	unknown
+7	t	NULL
+
+
+query
+SELECT array_sort(ARRAY[3, 1, NULL, 2]) AS a, array_sort(ARRAY[3, 1, NULL, 2], true) AS b, array_sort(ARRAY[3, 1, NULL, 2], true, false) AS c, array_sort(ARRAY[3, 1, NULL, 2], false, true) AS d;
+----
+a	b	c	d
+{1,2,3,NULL}	{NULL,3,2,1}	{3,2,1,NULL}	{NULL,1,2,3}
+
+
+query
+SELECT 'a' ~<~ 'b' AS lt, 'a' ~<=~ 'a' AS le, 'a' ~>~ 'b' AS gt, 'b' ~>=~ 'a' AS ge, 'Z' ~<~ 'a' AS by_bytes, 'a' ~<~ NULL AS unknown;
+----
+lt	le	gt	ge	by_bytes	unknown
+t	t	f	t	t	NULL
+
+
+query
+SELECT current_timestamp(0) = date_trunc('second', current_timestamp(0)) AS seconds, current_timestamp(3) = date_trunc('milliseconds', current_timestamp(3)) AS millis, current_timestamp(6) = now() AS micros, current_timestamp(0) - now() BETWEEN INTERVAL '-0.5 seconds' AND INTERVAL '0.5 seconds' AS near, localtimestamp(0) = date_trunc('second', localtimestamp(0)) AS local_seconds, localtimestamp(6) = localtimestamp AS local_micros, pg_typeof(current_timestamp(2)) AS type, pg_typeof(localtimestamp(2)) AS local_type;
+----
+seconds	millis	micros	near	local_seconds	local_micros	type	local_type
+t	t	t	t	t	t	timestamp with time zone	timestamp without time zone
+
+
+query
+SELECT part FROM regexp_split_to_table('aXbxc', 'x', 'i') AS part;
+----
+part
+a
+b
+c
+
+
+query
+SELECT NULL COLLATE "C" AS value, NULL COLLATE "C" < 'a' AS less, 'a' COLLATE "C" = NULL COLLATE "C" AS equal;
+----
+value	less	equal
+NULL	NULL	NULL
+
+
+query
+SELECT lpad('hi', 5) AS left, rpad('hi', 5) || '|' AS right, lpad('hello', 3) AS cut, rpad('hello', -1) AS negative, lpad('ÄÖ', 4) AS wide, lpad(NULL, 3) AS no_text, lpad('hi', NULL) AS no_count;
+----
+left	right	cut	negative	wide	no_text	no_count
+   hi	hi   |	hel	(empty)	  ÄÖ	NULL	NULL
+
+
+query
+SELECT factorial(20::bigint) AS big, factorial(0::bigint) AS zero, factorial(5) AS small, isfinite(interval '1 day') AS finite, isfinite(NULL::interval) AS unknown;
+----
+big	zero	small	finite	unknown
+2432902008176640000	1	120	t	NULL
+
+
+statement error (22003)
+SELECT factorial((-3)::bigint);

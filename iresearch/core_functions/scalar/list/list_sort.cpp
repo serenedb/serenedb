@@ -390,7 +390,11 @@ static std::unique_ptr<FunctionData> ListSortBind(
 }
 
 template<typename T>
-static T GetOrder(const Value& order_value) {
+static T GetOrder(const Value& order_value, T if_true, T if_false) {
+  if (order_value.type().id() == LogicalTypeId::BOOLEAN &&
+      !order_value.IsNull()) {
+    return BooleanValue::Get(order_value) ? if_true : if_false;
+  }
   auto order_name = absl::AsciiStrToUpper(order_value.ToString());
   return EnumFromString<T>(order_name);
 }
@@ -407,10 +411,17 @@ static ListOrder TakeOrder(BindScalarFunctionInput& input) {
   D_ASSERT(!arguments.empty() && arguments.size() <= 3);
   ListOrder result;
   if (arguments.size() >= 2) {
-    result.order = GetOrder<OrderType>(input.GetConstant(1));
+    const auto order = input.GetConstant(1);
+    result.order = GetOrder(order, OrderType::DESCENDING, OrderType::ASCENDING);
+    if (order.type().id() == LogicalTypeId::BOOLEAN) {
+      result.nulls = result.order == OrderType::DESCENDING
+                       ? OrderByNullType::NULLS_FIRST
+                       : OrderByNullType::NULLS_LAST;
+    }
   }
   if (arguments.size() == 3) {
-    result.nulls = GetOrder<OrderByNullType>(input.GetConstant(2));
+    result.nulls = GetOrder(input.GetConstant(2), OrderByNullType::NULLS_FIRST,
+                            OrderByNullType::NULLS_LAST);
   }
   result.order = RuntimeConfig::ResolveOrder(context, result.order);
   result.nulls =
@@ -478,7 +489,8 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(
   auto null_order = OrderByNullType::ORDER_DEFAULT;
 
   if (arguments.size() == 2) {
-    null_order = GetOrder<OrderByNullType>(input.GetConstant(1));
+    null_order = GetOrder(input.GetConstant(1), OrderByNullType::NULLS_FIRST,
+                          OrderByNullType::NULLS_LAST);
   }
   auto& config = RuntimeConfig::GetConfig(context);
   order = config.ResolveOrder(context, order);
@@ -553,33 +565,27 @@ static void SetListSortCallbacks(ScalarFunction& function) {
 }
 
 ScalarFunctionSet ListSortFun::GetFunctions() {
-  // one parameter: list
-  ScalarFunction sort({}, LogicalType::LIST(LogicalType::ANY), ListSortFunction,
-                      ListNormalSortBind);
-  sort.GetSignature().AddParameter("list", LogicalType::LIST(LogicalType::ANY));
-
-  // two parameters: list, order
-  ScalarFunction sort_order({}, LogicalType::LIST(LogicalType::ANY),
-                            ListSortFunction, ListNormalSortBind);
-  sort_order.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("sort_order", LogicalType::VARCHAR);
-
-  // three parameters: list, order, null order
-  ScalarFunction sort_orders({}, LogicalType::LIST(LogicalType::ANY),
-                             ListSortFunction, ListNormalSortBind);
-  sort_orders.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("sort_order", LogicalType::VARCHAR)
-    .AddParameter("null_order", LogicalType::VARCHAR);
-  SetListSortCallbacks(sort);
-  SetListSortCallbacks(sort_order);
-  SetListSortCallbacks(sort_orders);
-
   ScalarFunctionSet list_sort;
-  list_sort.AddFunction(sort);
-  list_sort.AddFunction(sort_order);
-  list_sort.AddFunction(sort_orders);
+  const auto add =
+    [&](
+      std::initializer_list<std::pair<std::string_view, LogicalType>> orders) {
+      ScalarFunction sort({}, LogicalType::LIST(LogicalType::ANY),
+                          ListSortFunction, ListNormalSortBind);
+      sort.GetSignature().AddParameter("list",
+                                       LogicalType::LIST(LogicalType::ANY));
+      for (const auto& [name, type] : orders) {
+        sort.GetSignature().AddParameter(name, type);
+      }
+      SetListSortCallbacks(sort);
+      list_sort.AddFunction(std::move(sort));
+    };
+  add({});
+  add({{"sort_order", LogicalType::VARCHAR}});
+  add({{"sort_order", LogicalType::VARCHAR},
+       {"null_order", LogicalType::VARCHAR}});
+  add({{"descending", LogicalType::BOOLEAN}});
+  add({{"descending", LogicalType::BOOLEAN},
+       {"nulls_first", LogicalType::BOOLEAN}});
   return list_sort;
 }
 

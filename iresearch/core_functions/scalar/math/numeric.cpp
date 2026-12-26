@@ -2023,6 +2023,11 @@ ScalarFunctionSet IsFiniteFun::GetFunctions() {
       {}, LogicalType::BOOLEAN,
       ScalarFunction::UnaryFunction<timestamp_t, bool, IsFiniteOperator>),
     LogicalType::TIMESTAMP_TZ));
+  funcs.AddFunction(NameXArgument(
+    ScalarFunction(
+      {}, LogicalType::BOOLEAN,
+      ScalarFunction::UnaryFunction<interval_t, bool, IsFiniteOperator>),
+    LogicalType::INTERVAL));
   return funcs;
 }
 
@@ -2518,8 +2523,8 @@ ScalarFunction FactorialOperatorFun::GetFunction() {
   auto function = NameXArgument(
     ScalarFunction(
       {}, LogicalType::HUGEINT,
-      ScalarFunction::UnaryFunction<int32_t, hugeint_t, FactorialOperator>),
-    LogicalType::INTEGER);
+      ScalarFunction::UnaryFunction<int64_t, hugeint_t, FactorialOperator>),
+    LogicalType::BIGINT);
   function.SetFallible();
   return function;
 }

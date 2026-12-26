@@ -1,9 +1,19 @@
 [
     {
         "name": "random",
-        "description": "Returns a random number between 0 and 1",
-        "example": "random()",
-        "type": "scalar_function"
+        "variants": [
+            {
+                "parameters": [],
+                "description": "Returns a random number between 0 and 1",
+                "examples": ["random()"]
+            },
+            {
+                "parameters": [{"name": "min"}, {"name": "max"}],
+                "description": "Returns a random integer from `min` to `max`, both included",
+                "examples": ["random(1, 6)"]
+            }
+        ],
+        "type": "scalar_function_set"
     },
     {
         "name": "setseed",
@@ -28,15 +38,25 @@
     },
     {
         "name": "uuidv7",
-        "description": "Returns a random UUID v7 similar to this: 019482e4-1441-7aad-8127-eec99573b0a0",
-        "example": "uuidv7()",
-        "type": "scalar_function",
+        "variants": [
+            {
+                "parameters": [],
+                "description": "Returns a random UUID v7 similar to this: 019482e4-1441-7aad-8127-eec99573b0a0",
+                "examples": ["uuidv7()"]
+            },
+            {
+                "parameters": [{"name": "shift"}],
+                "description": "Returns a random UUID v7 for the current time plus `shift`",
+                "examples": ["uuidv7(INTERVAL '-1 day')"]
+            }
+        ],
+        "type": "scalar_function_set",
         "struct": "UUIDv7Fun"
     },
     {
         "name": "uuid_extract_version",
         "parameters": "uuid",
-        "description": "Extract a version for the given UUID.",
+        "description": "Extracts the version of a UUID, `NULL` if it doesn't have the standard layout.",
         "example": "uuid_extract_version('019482e4-1441-7aad-8127-eec99573b0a0')",
         "type": "scalar_function",
         "struct": "UUIDExtractVersionFun"
@@ -44,7 +64,7 @@
     {
         "name": "uuid_extract_timestamp",
         "parameters": "uuid",
-        "description": "Extract the timestamp for the given UUID v7.",
+        "description": "Extracts the timestamp of a UUID of version 1 or 7, `NULL` for any other.",
         "example": "uuid_extract_timestamp('019482e4-1441-7aad-8127-eec99573b0a0')",
         "type": "scalar_function",
         "struct": "UUIDExtractTimestampFun"

@@ -15,6 +15,7 @@
 
 #include <bit>
 #include <cstdlib>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -25,7 +26,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 #if defined(_WIN32)
 #include "iresearch/common/windows.hpp"
@@ -36,9 +37,7 @@
 namespace duckdb {
 
 static void SortBlocks(std::vector<uint32_t>& blocks) {
-  irs::ordering::RadixSortInPlace(
-    std::span{blocks},
-    irs::ordering::OneWord{[](const uint32_t block) { return block; }});
+  irs::ordering::UnstableSort(std::span{blocks}, std::less<>{});
 }
 
 //===--------------------------------------------------------------------===//

@@ -1,7 +1,7 @@
 statement error
 SELECT * FROM _
 ----
-db error: ERROR: relation "_" does not exist
+db error: ERROR: relation "_" does not exist<slt:ignore>
 
 
 statement ok

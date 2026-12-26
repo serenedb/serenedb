@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Filters reach the lateral UNNEST or table function of a delim join that was rewritten into CTEs
+# description: Filters reach the UNNEST or table function of a LATERAL that is planned as CTEs
 
 statement ok
 CREATE TABLE notes AS SELECT * FROM (VALUES
@@ -86,7 +86,7 @@ WHERE json_extract_string(item, 'type') = 'a';
 ----
 4
 
-# with an ordinality column the second unnest stays a delim join that is rewritten into CTEs, and the filter is applied
+# with an ordinality column the second unnest stays a correlated join on CTEs, and the filter is applied
 # to the output of the table function
 query
 EXPLAIN (FORMAT compact) SELECT count(*)
@@ -165,7 +165,7 @@ WHERE EXISTS (SELECT 1 FROM unnest(CAST(r.doc AS JSON[])) AS i(item) WHERE json_
 ----
 1
 
-# without identity projections above the delim join CTEs, unused columns are still pruned from the CTE input
+# without identity projections above the CTEs of the outer rows, unused columns are still pruned from the CTE input
 statement ok
 CREATE TABLE wide AS SELECT i AS id, repeat('a', 50) pad1, repeat('b', 50) pad2 FROM range(1000) t(i);
 

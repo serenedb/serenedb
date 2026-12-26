@@ -152,3 +152,56 @@ DROP TABLE clo;
 
 statement ok
 DROP TABLE cli;
+
+
+# A window function of the subquery is below its limit, and the value is computed above both.
+
+statement ok
+CREATE TABLE clw(k INT, g INT, v INT, a INT);
+
+
+statement ok
+INSERT INTO clw VALUES (1, 1, 10, 1), (1, 1, 20, 2), (2, 1, 30, 1), (NULL, 1, 1, 1);
+
+
+statement ok
+CREATE TABLE clw_outer(k INT, z INT);
+
+
+statement ok
+INSERT INTO clw_outer VALUES (1, 1), (2, 2), (3, 3);
+
+
+statement ok
+CREATE TABLE clw_low(lo INT);
+
+
+statement ok
+INSERT INTO clw_low VALUES (5);
+
+
+query
+SELECT s.k, s.m, r.lo FROM (SELECT o.k, o.z, (SELECT coalesce(max(t.v) OVER (PARTITION BY t.g), 0) FROM clw t WHERE t.k = o.k ORDER BY t.a LIMIT 1) AS m FROM clw_outer o) s JOIN clw_low r ON s.z < r.lo ORDER BY s.k;
+----
+k	m	lo
+1	20	5
+2	30	5
+3	NULL	5
+
+
+query
+SELECT o.k, (SELECT max(t.v) OVER (PARTITION BY t.g) + sum(t.a) OVER (PARTITION BY t.g) FROM clw t WHERE t.k = o.k ORDER BY t.a DESC LIMIT 1) AS both, (SELECT coalesce(max(t.v) OVER (PARTITION BY t.g), 0) FROM clw t WHERE t.k = o.k ORDER BY t.a LIMIT 1 OFFSET 1) AS second FROM clw_outer o ORDER BY o.k;
+----
+k	both	second
+1	23	20
+2	31	NULL
+3	NULL	NULL
+
+
+query
+SELECT o.k, (SELECT coalesce(t.g + 5, t.v) FROM clw t WHERE t.k = o.k ORDER BY t.a DESC LIMIT 1) AS two_columns, (SELECT t.v % 7 FROM clw t WHERE t.k = o.k ORDER BY t.a DESC NULLS FIRST LIMIT 1) AS nulls_first FROM clw_outer o ORDER BY o.k;
+----
+k	two_columns	nulls_first
+1	6	6
+2	6	2
+3	NULL	NULL

@@ -185,6 +185,8 @@ class FlattenDependentJoins {
   UnnestingState PushDownJoin(std::unique_ptr<LogicalOperator>& plan,
                               bool propagate_null_values,
                               std::vector<ColumnBinding> state);
+  bool TryLiftProjectionAboveLimit(
+    std::unique_ptr<LogicalOperator>& plan) const;
   UnnestingState PushDownLimit(std::unique_ptr<LogicalOperator>& plan,
                                bool propagate_null_values,
                                std::vector<ColumnBinding> state);

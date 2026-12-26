@@ -169,7 +169,8 @@ class StatisticsPropagator {
   void CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator>& child,
                                  std::unique_ptr<Expression>& expr,
                                  const BaseStatistics& stats_before,
-                                 const BaseStatistics& stats_after);
+                                 const BaseStatistics& stats_after,
+                                 bool narrows_statistics = true);
 
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);

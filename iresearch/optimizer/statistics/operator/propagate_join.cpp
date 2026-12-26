@@ -26,6 +26,8 @@
 
 namespace duckdb {
 
+static constexpr double MAX_KEPT_SHARE_OF_RANGE = 0.75;
+
 bool StatisticsPropagator::HandleJoinNeverMatches(
   LogicalJoin& join, std::unique_ptr<LogicalOperator>& node_ptr) {
   if (join.HasVolatileExpressions()) {
@@ -267,11 +269,11 @@ void StatisticsPropagator::PropagateStatistics(
           if (filters_left) {
             CreateFilterFromJoinStats(join.children[0],
                                       condition.LeftReference(), *stats_left,
-                                      *matching_left);
+                                      *matching_left, false);
           } else {
             CreateFilterFromJoinStats(join.children[1],
                                       condition.RightReference(), *stats_right,
-                                      *matching_right);
+                                      *matching_right, false);
           }
         }
         break;
@@ -468,9 +470,17 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
+static bool KeepsMostOfRange(const Value& min_before, const Value& max_before,
+                             const Value& min_after, const Value& max_after) {
+  return max_after.GetValue<double>() - min_after.GetValue<double>() >
+         MAX_KEPT_SHARE_OF_RANGE *
+           (max_before.GetValue<double>() - min_before.GetValue<double>());
+}
+
 void StatisticsPropagator::CreateFilterFromJoinStats(
   std::unique_ptr<LogicalOperator>& child, std::unique_ptr<Expression>& expr,
-  const BaseStatistics& stats_before, const BaseStatistics& stats_after) {
+  const BaseStatistics& stats_before, const BaseStatistics& stats_after,
+  bool narrows_statistics) {
   // Only do this for integral colref's that have stats
   if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
       !expr->GetReturnType().IsIntegral() ||
@@ -484,6 +494,10 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   auto max_before = NumericStats::Max(stats_before);
   auto min_after = NumericStats::Min(stats_after);
   auto max_after = NumericStats::Max(stats_after);
+  if (!narrows_statistics &&
+      KeepsMostOfRange(min_before, max_before, min_after, max_after)) {
+    return;
+  }
 
   std::vector<std::unique_ptr<Expression>> filter_exprs;
   if (min_after > min_before) {

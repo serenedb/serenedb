@@ -191,7 +191,7 @@ ORDER BY a;
 statement ok
 SET disabled_optimizers='';
 
-# the unnest rewriter still eliminates the delim join for the multi-projection path
+# the unnest rewriter still eliminates the join on the outer keys for the multi-projection path
 statement ok
 SET explain_output_format = 'CLI'
 

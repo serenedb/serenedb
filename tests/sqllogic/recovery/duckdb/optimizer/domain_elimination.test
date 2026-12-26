@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Test the Deliminator optimizer
+# description: Test the domain elimination optimizer
 
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};

@@ -434,7 +434,7 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT i.name FROM sj_plain i WHERE i.id 
 QUERY PLAN
 HASH_JOIN (est=40000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
   IRESEARCH_SCAN (est=40000) Table: sj_plain; Projections: id; Column Filter: (id >= 100)
-  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id; Column Filter: (id >= 100)
+  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
 
 
 

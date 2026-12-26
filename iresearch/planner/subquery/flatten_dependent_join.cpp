@@ -25,6 +25,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/aggregate/minmax_n_helpers.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
@@ -1903,16 +1904,30 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownJoin(
   return left_state;
 }
 
-static bool ReadsMoreThanItReturns(const LogicalProjection& projection) {
+static bool BecomesAggregate(const LogicalLimit& limit,
+                             const std::vector<BoundOrderByNode>& orders) {
+  return orders.size() == 1 &&
+         orders[0].null_order == OrderByNullType::NULLS_LAST &&
+         limit.offset_val.Type() == LimitNodeType::UNSET &&
+         limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+         limit.limit_val.GetConstantValue() < MIN_MAX_N_MAX_VALUE;
+}
+
+static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
+                                   bool becomes_aggregate) {
   column_binding_set_t passed_through;
+  idx_t computed_count = 0;
   idx_t computed_width = 0;
+  bool computes_unbounded = false;
   for (auto& expression : projection.expressions) {
     if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
       passed_through.insert(
         downCast<BoundColumnRefExpression>(*expression).Binding());
     } else {
-      computed_width +=
-        GetTypeIdSize(expression->GetReturnType().InternalType());
+      const auto type = expression->GetReturnType().InternalType();
+      computed_count++;
+      computed_width += GetTypeIdSize(type);
+      computes_unbounded = computes_unbounded || !TypeIsConstantSize(type);
     }
   }
   column_binding_set_t read;
@@ -1921,7 +1936,7 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection) {
   for (auto& expression : projection.expressions) {
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
       *expression, [&](const BoundColumnRefExpression& column) {
-        if (passed_through.contains(column.Binding()) ||
+        if (column.Depth() > 0 || passed_through.contains(column.Binding()) ||
             !read.insert(column.Binding()).second) {
           return;
         }
@@ -1930,11 +1945,15 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection) {
         read_width += GetTypeIdSize(type);
       });
   }
+  if (becomes_aggregate) {
+    return read.size() > computed_count ||
+           (reads_unbounded && !computes_unbounded);
+  }
   return reads_unbounded || read_width > computed_width;
 }
 
-static bool TryLiftProjectionAboveLimit(
-  std::unique_ptr<LogicalOperator>& plan) {
+bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
+  std::unique_ptr<LogicalOperator>& plan) const {
   auto& limited = plan->children[0];
   const bool is_sorted = limited->type == LogicalOperatorType::LOGICAL_ORDER_BY;
   auto& input = is_sorted ? limited->children[0] : limited;
@@ -1945,11 +1964,21 @@ static bool TryLiftProjectionAboveLimit(
   auto& projection = downCast<LogicalProjection>(*input);
   std::vector<BoundOrderByNode> unsorted;
   auto& orders = is_sorted ? downCast<LogicalOrder>(*limited).orders : unsorted;
+  const auto sorts_by_outer_column = [&](const BoundOrderByNode& order) {
+    return order.expression->GetExpressionType() !=
+             ExpressionType::BOUND_COLUMN_REF ||
+           IsCorrelated(projection.GetExpression(
+             downCast<BoundColumnRefExpression>(*order.expression).Binding()));
+  };
+  const bool runs_once = !RequiresDomain(*projection.children[0]) &&
+                         absl::c_none_of(orders, sorts_by_outer_column);
   if (absl::c_any_of(projection.expressions,
                      [](const std::unique_ptr<Expression>& expr) {
                        return expr->CanThrow();
                      }) ||
-      (orders.size() != 1 && ReadsMoreThanItReturns(projection)) ||
+      (!runs_once && ReadsMoreThanItReturns(
+                       projection, BecomesAggregate(
+                                     downCast<LogicalLimit>(*plan), orders))) ||
       !projection.TryLiftAboveSort(orders)) {
     return false;
   }

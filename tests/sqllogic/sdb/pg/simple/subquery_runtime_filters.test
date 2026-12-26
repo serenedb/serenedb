@@ -75,7 +75,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
     HASH_JOIN (est=4000) Join Type: LEFT; Conditions: most_k IS NOT DISTINCT FROM most_k
       IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: most_k
       PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: sum_no_overflow(#1)
-        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (k <= 899)
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
 
 
 query
@@ -729,7 +729,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             TABLE_SCAN (est=200000, rows=8000, time=0.000000s) Table: srf_events; Projections: user_id
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
               Column Filter:
-                Column {Field: user_id; Check: (user_id >= 1) AND optional: user_id IN PRF(id)}
+                Column {Field: user_id; Check: optional: user_id IN PRF(id)}
           HASH_JOIN (est=1000, rows=200, time=0.000000s) Join Type: INNER; Conditions: country = id
             TABLE_SCAN (est=5000, rows=200, time=0.000000s) Table: srf_users; Projections: country, id
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -935,3 +935,38 @@ SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) k, v, id FROM srf_big ORD
 ----
 count	sum
 30	2880
+
+
+# A range that keeps most rows of the side that is searched for matches is no filter there.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE o.id + 10 NOT IN (SELECT b.id FROM srf_big b);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=140) Expression: (NOT SUBQUERY)
+    HASH_JOIN (est=700) Join Type: MARK; Conditions: (id + 10) = #0
+      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: id
+      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: id; Column Filter: ((id >= 10) AND (id <= 709))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT id + 10 AS id FROM srf_dim) o LEFT JOIN srf_picked p ON p.id = o.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: LEFT; Conditions: id = id
+    PROJECTION (est=20000) Projections: id
+      IRESEARCH_SCAN (est=20000) Table: srf_dim; Projections: id
+    IRESEARCH_SCAN (est=1500) Table: srf_picked; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT id + 5000 AS id FROM srf_dim) o LEFT JOIN srf_picked p ON p.id = o.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: LEFT; Conditions: id = id
+    PROJECTION (est=20000) Projections: id
+      IRESEARCH_SCAN (est=20000) Table: srf_dim; Projections: id
+    IRESEARCH_SCAN (est=1500) Table: srf_picked; Projections: id; Column Filter: (id >= 5000)

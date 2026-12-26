@@ -36,7 +36,7 @@ insert into medium_2 (select range from range(100));
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened plans a delim join as a CTE and names a scan of a table IRESEARCH_SCAN, as its docs do (docs/analytics/performance/query-plans.md)
+# serened plans a correlated subquery as CTEs and names a scan of a table IRESEARCH_SCAN, as its docs do (docs/analytics/performance/query-plans.md)
 query
 EXPLAIN
 SELECT *

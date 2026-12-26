@@ -30,6 +30,7 @@
 #include <type_traits>
 
 #include "fast_float/fast_float.h"
+#include "iresearch/common/hex_text.hpp"
 #include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -573,7 +574,15 @@ struct TextParse {
   static TextParsed HexBlob(const char* value, idx_t pos, idx_t size, char* out,
                             idx_t& bytes) {
     idx_t written = 0;
-    while (pos < size) {
+    while (true) {
+      const idx_t read =
+        HexText::ReadPairs(value + pos, (size - pos) / 2, out + written);
+      written += read;
+      pos += 2 * read;
+      if (pos == size) {
+        bytes = written;
+        return Parsed(size);
+      }
       const char c = value[pos];
       if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
         pos++;
@@ -582,18 +591,9 @@ struct TextParse {
       if (!absl::IsHexDigit(c)) {
         return Failed(TextFailure::HEX_DIGIT, pos);
       }
-      if (pos + 1 == size) {
-        return Failed(TextFailure::ODD_DIGITS, pos);
-      }
-      if (!absl::IsHexDigit(value[pos + 1])) {
-        return Failed(TextFailure::HEX_DIGIT, pos + 1);
-      }
-      out[written++] = static_cast<char>(absl::HexDigitValue(c) << 4 |
-                                         absl::HexDigitValue(value[pos + 1]));
-      pos += 2;
+      return pos + 1 == size ? Failed(TextFailure::ODD_DIGITS, pos)
+                             : Failed(TextFailure::HEX_DIGIT, pos + 1);
     }
-    bytes = written;
-    return Parsed(size);
   }
 
   static TextParsed EscapeBlob(const char* value, idx_t size, char* out,

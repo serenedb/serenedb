@@ -1,0 +1,21 @@
+show-column-names false
+
+
+query
+SELECT count(*), bool_and(hex(unhex(t)) = upper(if(n % 2 = 1, '0', '') || t)), sum(octet_length(unhex(t)))
+FROM (SELECT n, substr(repeat('0123456789abcdefABCDEF', 8), 1, n) AS t FROM range(0, 150) r(n));
+----
+150	true	5625
+
+
+query
+SELECT count(*) FROM (SELECT n, substr(repeat('0123456789abcdefABCDEF', 8), 1, n) AS t FROM range(1, 80) r(n)), range(1, 80) p(i)
+WHERE i <= n AND TRY(unhex(t[:i - 1] || 'g' || t[i + 1:])) IS NOT NULL;
+----
+0
+
+
+statement error
+SELECT unhex('0123456789abcdef0123456789abcdef0123456789abcdeg');
+----
+<slt:ignore>Invalid input for hex digit: g

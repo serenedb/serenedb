@@ -15,6 +15,7 @@
 #include <bit>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/hex_text.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
@@ -303,11 +304,9 @@ struct FromHexOperator {
       output++;
     }
 
-    for (; i < size; i += 2) {
-      uint8_t major = StringUtil::GetHexValue(data[i]);
-      uint8_t minor = StringUtil::GetHexValue(data[i + 1]);
-      *output = static_cast<char>((major << 4) | minor);
-      output++;
+    const idx_t read = HexText::ReadPairs(data + i, (size - i) / 2, output);
+    for (i += 2 * read; i < size; i++) {
+      StringUtil::GetHexValue(data[i]);
     }
 
     target.Finalize();

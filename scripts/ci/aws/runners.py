@@ -101,11 +101,14 @@ def serve(config, cloud, now, everywhere=False):
             left += 1
 
     on_demand = config["on_demand_vms"] - sum(vm["on_demand"] and not is_bench(vm["kind"]) for vm in vms)
+    wanted = {kind: max(0, min(len(waiting), config["vms"][kind].get("max", len(waiting))
+                               - sum(vm["kind"] == kind for vm in vms if is_bench(kind)))) for kind, waiting in need.items()}
+    with ThreadPoolExecutor(8) as pool:
+        spot = dict(zip(wanted, pool.map(lambda kind: cloud.start(kind, wanted[kind], "spot"), wanted)))
     for kind, waiting in need.items():
-        room = config["vms"][kind].get("max", len(waiting)) - sum(vm["kind"] == kind for vm in vms if is_bench(kind))
-        count, over_quota = cloud.start(kind, max(0, min(room, len(waiting))), "spot")
+        count, over_quota = spot[kind]
         if is_bench(kind):
-            short = max(0, min(room, len(waiting)) - count)
+            short = wanted[kind] - count
             if short and not over_quota:
                 count += cloud.start(kind, short, "on-demand")[0]
             left += len(waiting) - count

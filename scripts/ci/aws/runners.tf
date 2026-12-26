@@ -214,7 +214,7 @@ resource "aws_lambda_function" "runners" {
   handler          = "runners.handler"
   filename         = "${path.module}/build/runners.zip"
   source_code_hash = filebase64sha256("${path.module}/build/runners.zip")
-  memory_size      = 256
+  memory_size      = 1024
   timeout          = 180
 
   environment {

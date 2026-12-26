@@ -168,12 +168,12 @@ def test_a_box_that_left_ci_is_no_trouble():
     assert runners.serve(CONFIG, cloud, T0) == 0 and cloud.started == [("build-x64", "spot")]
 
 
-def test_a_box_benchmark_borrows_a_box_even_when_spot_has_room():
+def test_a_box_benchmark_gets_a_box_and_one_of_an_older_branch_borrows_it():
     cloud = FakeCloud([(BOX_BENCH, T0)])
     assert runners.serve(CONFIG, cloud, T0 + 2) == 0
     assert cloud.relabelled == {"ranetka-1": MANAGED} and cloud.started == []
-    package = FakeCloud([({"linux-amd64", "lan"}, T0)])
-    assert runners.serve(CONFIG, package, T0 + 2) == 0 and package.relabelled == {}
+    direct = FakeCloud([({"linux-amd64", "lan"}, T0)])
+    assert runners.serve(CONFIG, direct, T0 + 2) == 0 and direct.relabelled == {}
     full = FakeCloud([(BOX_BENCH, T0)], boxes(ranetka=BUSY, sushilka=BUSY))
     assert runners.serve(CONFIG, full, T0 + 2) == 1
 
@@ -264,7 +264,7 @@ def test_every_job_the_workflows_send_to_our_machines_has_one():
                 kind = "test-s3" if arch == "linux-amd64" else "test"
                 found = [arch if "LOCATION }}" in label or "location }}" in label else kind if "'test-s3'" in label else label for label in labels]
                 asked.add(frozenset(label for label in found if ":" not in label))
-    assert {frozenset(TEST), frozenset(BUILD), frozenset(ARM), frozenset(BOX_BENCH), frozenset(("linux-arm64", "test"))} <= asked
+    assert {frozenset(TEST), frozenset(BUILD), frozenset(ARM), frozenset(("linux-amd64", "lan")), frozenset(("linux-arm64", "test"))} <= asked
     for labels in asked:
         assert runners.served(CONFIG, labels), labels
     assert runners.served(CONFIG, frozenset({"self-hosted", *BUILD})) and not runners.served(CONFIG, frozenset({"ubuntu-latest"}))

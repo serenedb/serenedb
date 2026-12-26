@@ -45,9 +45,9 @@ enum class ProxyParse : uint8_t {
 
 struct ProxyResult {
   ProxyParse status = ProxyParse::NeedMore;
+  uint16_t source_port = 0;
   size_t length = 0;        // header byte count to consume (status == Done)
   std::string source_addr;  // real client IP, textual; empty for UNKNOWN/LOCAL
-  uint16_t source_port = 0;
 };
 
 // Parse a PROXY header from the front of `data` (a peek of the connection

@@ -64,10 +64,10 @@ class ClusteredSortGlobalSinkState : public GlobalSinkState {
     return is_hashed ? *hashed : *ordered;
   }
 
+  std::atomic<bool> is_hashed{false};
   const idx_t max_thread_size;
   std::unique_ptr<GlobalSinkState> ordered;
   std::unique_ptr<GlobalSinkState> hashed;
-  std::atomic<bool> is_hashed{false};
 
  private:
   ClientContext& client;

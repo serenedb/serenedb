@@ -37,10 +37,6 @@ class FilterInfo {
   std::reference_wrapper<JoinRelationSet> set;
   idx_t filter_index;
   JoinType join_type;
-  optional_ptr<JoinRelationSet> left_set;
-  optional_ptr<JoinRelationSet> right_set;
-  ColumnBinding left_binding;
-  ColumnBinding right_binding;
   bool from_residual_predicate = false;
   //! Whether this predicate originated from a LogicalFilter rather than a join
   //! condition.
@@ -52,6 +48,10 @@ class FilterInfo {
   //! reordered plan - they are only placed once the entire join tree has been
   //! built.
   bool must_remain_at_root = false;
+  optional_ptr<JoinRelationSet> left_set;
+  optional_ptr<JoinRelationSet> right_set;
+  ColumnBinding left_binding;
+  ColumnBinding right_binding;
   //! Index of the equivalence group for INNER equality/IS NOT DISTINCT FROM
   //! join filters. All filters transitively connected by equality (a=b, b=c ->
   //! a=c all share the same index). Used by cardinality estimation to skip

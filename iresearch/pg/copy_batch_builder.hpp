@@ -138,12 +138,12 @@ class CopyBatchBuilder {
   void EndAt(std::string_view bytes, size_t pos, BinaryStop stop);
 
   const CopyBatchFormat _format;
+  bool _open = false;
+  bool _ended = false;
   const size_t _target;
   std::unique_ptr<CopyBatch> _batch;
   std::string _partial;
   size_t _expected_fields = 0;
-  bool _open = false;
-  bool _ended = false;
 };
 
 }  // namespace irs::pg

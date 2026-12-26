@@ -47,9 +47,9 @@ class PhraseQuery : public QueryBuilder {
               Positions&& positions, score_t boost,
               PosAttr::value_t slop = 0) noexcept
     : QueryBuilder{segment},
+      boost{boost},
       state{std::move(state)},
       positions{std::move(positions)},
-      boost{boost},
       slop{this->positions.size() > 1 ? slop : PosAttr::value_t{0}},
       has_intervals{this->positions.size() > 1 &&
                     absl::c_any_of(this->positions,
@@ -93,9 +93,9 @@ class PhraseQuery : public QueryBuilder {
 
   score_t Boost() const noexcept final { return boost; }
 
+  score_t boost;
   PhraseState state;
   Positions positions;
-  score_t boost;
   PosAttr::value_t slop{0};
   bool has_intervals;
   bool has_open;

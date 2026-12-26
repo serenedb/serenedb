@@ -339,12 +339,12 @@ static JSONNode MakeJSONNode(JSONValueType type) {
 
 struct JSONBuildContext {
   JSONReadFlags flags;
+  bool borrowed = false;
   JSONNodes& nodes;
   std::vector<JSONBuildFrame>& frames;
   optional_ptr<ArenaAllocator> keep;
   const char* input;
   const char* input_end;
-  bool borrowed = false;
   const char* original = nullptr;
 
   simdjson_inline JSONNode MakeString(JSONValueType type,
@@ -1326,8 +1326,15 @@ static optional_idx ParseCleanJSON(JSONTreeParserState& st, JSONReadFlags flags,
   const idx_t root = st.nodes.size();
   st.frames.clear();
   JSONBuildContext context{
-    flags, st.nodes,   st.frames, append ? &st.strings : nullptr,
-    data,  data + len, borrowed,  original};
+    .flags = flags,
+    .borrowed = borrowed,
+    .nodes = st.nodes,
+    .frames = st.frames,
+    .keep = append ? &st.strings : nullptr,
+    .input = data,
+    .input_end = data + len,
+    .original = original,
+  };
   st.buffers.ThrowIfFailed(ReserveJSONParser(st.parser, len));
   if (!consumed && len <= ondemand::parser::MAX_ONE_PASS_VISIT) {
     const auto code = VisitJSONNodes(context, st.open, len, [&](auto& visitor) {
@@ -1497,8 +1504,14 @@ const JSONNode* JSONTreeParser::ParseValue(VALUE& value, const char* input,
   auto& st = *state;
   st.nodes.clear();
   st.frames.clear();
-  JSONBuildContext context{flags, st.nodes,  st.frames, nullptr,
-                           input, input_end, true,      nullptr};
+  JSONBuildContext context{
+    .flags = flags,
+    .borrowed = true,
+    .nodes = st.nodes,
+    .frames = st.frames,
+    .input = input,
+    .input_end = input_end,
+  };
   const auto error = VisitJSONNodes(
     context, st.open, 0, [&](auto& visitor) { return value.visit(visitor); });
   st.buffers.ThrowIfFailed(error);

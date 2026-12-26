@@ -147,6 +147,9 @@ class HttpResponseWriter {
   message::Buffer& _send;
   ResponseSink& _sink;
   ContentCoding _coding = ContentCoding::Identity;
+  State _state = State::kIdle;
+  bool _keep_alive;
+  bool _head_only;
   int _level = kNoLevel;
   std::optional<ContentEncoder> _encoder;
   // The in-progress chunk's Writer (live between BeginChunk and EndChunk).
@@ -154,9 +157,6 @@ class HttpResponseWriter {
   uint8_t* _chunk_header = nullptr;
   size_t _chunk_start = 0;
   uint64_t _remaining = 0;
-  State _state = State::kIdle;
-  bool _keep_alive;
-  bool _head_only;
   std::string_view _extra = "";
 };
 

@@ -33,29 +33,29 @@ struct ColumnIndex {
   //! numeric representation as INVALID_INDEX)
   ColumnIndex()
     : has_index(true),
-      index(DConstants::INVALID_INDEX),
-      index_type(ColumnIndexType::FULL_READ) {}
+      index_type(ColumnIndexType::FULL_READ),
+      index(DConstants::INVALID_INDEX) {}
   explicit ColumnIndex(idx_t index)
     : has_index(true),
+      index_type(ColumnIndexType::FULL_READ),
       index(index),
-      type(LogicalType::INVALID),
-      index_type(ColumnIndexType::FULL_READ) {}
+      type(LogicalType::INVALID) {}
   explicit ColumnIndex(const std::string& field)
     : has_index(false),
+      index_type(ColumnIndexType::FULL_READ),
       field(field),
-      type(LogicalType::INVALID),
-      index_type(ColumnIndexType::FULL_READ) {}
+      type(LogicalType::INVALID) {}
 
   ColumnIndex(idx_t index, std::vector<ColumnIndex> child_indexes_p)
     : has_index(true),
-      index(index),
       index_type(ColumnIndexType::FULL_READ),
+      index(index),
       child_indexes(std::move(child_indexes_p)) {}
   ColumnIndex(const std::string& field,
               std::vector<ColumnIndex> child_indexes_p)
     : has_index(false),
-      field(field),
       index_type(ColumnIndexType::FULL_READ),
+      field(field),
       child_indexes(std::move(child_indexes_p)) {}
 
  public:
@@ -180,14 +180,14 @@ struct ColumnIndex {
  private:
   //! The column/field index (if structured type)
   bool has_index = true;
+  //! The type of index, controlling how it's interpreted
+  ColumnIndexType index_type;
   idx_t index;
   //! The column/field name (if semi-structured type)
   std::string field;
 
   //! The logical type of the column this references (if pushdown extract)
   LogicalType type = LogicalType::INVALID;
-  //! The type of index, controlling how it's interpreted
-  ColumnIndexType index_type;
   std::vector<ColumnIndex> child_indexes;
 };
 

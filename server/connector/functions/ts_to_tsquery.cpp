@@ -44,8 +44,8 @@ enum class WsTokKind {
 
 struct WsToken {
   WsTokKind kind;
-  std::string text;
   bool negated = false;
+  std::string text;
 };
 
 std::vector<WsToken> LexWebsearch(std::string_view text) {
@@ -80,8 +80,11 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
       // searchable content and would otherwise reach BuildFtsPhrase
       // which rejects empty input.
       if (i > start) {
-        out.push_back(
-          {WsTokKind::Phrase, std::string{text.substr(start, i - start)}, neg});
+        out.push_back({
+          .kind = WsTokKind::Phrase,
+          .negated = neg,
+          .text = std::string{text.substr(start, i - start)},
+        });
       }
       if (i < n) {
         ++i;  // consume closing quote
@@ -104,9 +107,13 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     // isn't negated (the user wrote `-OR` or similar).
     if (!neg && word.size() == 2 && (word[0] == 'o' || word[0] == 'O') &&
         (word[1] == 'r' || word[1] == 'R')) {
-      out.push_back({WsTokKind::Or, {}, false});
+      out.push_back({.kind = WsTokKind::Or});
     } else {
-      out.push_back({WsTokKind::Word, std::move(word), neg});
+      out.push_back({
+        .kind = WsTokKind::Word,
+        .negated = neg,
+        .text = std::move(word),
+      });
     }
   }
   return out;

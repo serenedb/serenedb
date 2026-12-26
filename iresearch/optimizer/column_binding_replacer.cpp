@@ -391,8 +391,8 @@ class OutputBindingResolver {
  private:
   struct Resolution {
     bool resolved = false;
-    ColumnBinding target;
     bool replace_type = false;
+    ColumnBinding target;
     LogicalType new_type;
   };
 

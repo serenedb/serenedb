@@ -49,9 +49,9 @@ class MultiStageAggregateRewriter : public LogicalOperatorVisitor {
   Optimizer& optimizer;
   AggregateRewritePolicy policy;
   bool rewrite_distinct;
+  bool changed = false;
   optional_ptr<const column_binding_map_t<std::unique_ptr<BaseStatistics>>>
     statistics;
-  bool changed = false;
   column_binding_map_t<ColumnBinding> replacement_map;
 };
 

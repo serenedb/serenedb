@@ -266,13 +266,13 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     std::unique_ptr<TokenSink> _scratch;
     Rebase _rebase;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
-    TokenLayout _out_layout{};
     doc_id_t _open_doc = doc_limits::kInvalid;
     uint32_t _cur_parent = 0;
     uint32_t _parent_inc = 0;
     uint32_t _scan = 0;
     uint32_t _src_run = 0;
     uint32_t _src_run_end = 0;
+    TokenLayout _out_layout{};
     bool _ascii = false;
     bool _keeps_ascii = false;
     bool _in_dense;
@@ -291,14 +291,14 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   // Whether any non-front child reads the ascii block fact: only then is a
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
+  bool _interpose = false;
+  TokenLayout _bound_layout{};
+  bool _bound_column = false;
   std::vector<TokenStage*> _filters;
   std::vector<std::unique_ptr<ChainSink>> _links;
   ChainSink* _head = nullptr;
   size_t _chain = 0;
-  bool _interpose = false;
   TokenSink* _bound_sink = nullptr;
-  TokenLayout _bound_layout{};
-  bool _bound_column = false;
 };
 
 }  // namespace irs::analysis

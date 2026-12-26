@@ -98,11 +98,13 @@ class IcebergScanPlanner {
   IcebergTableFilters table_filters;
 
   mutable bool view_initialized ABSL_GUARDED_BY(shared_state->lock) = false;
+  bool sort_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
+  mutable bool sorted_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
+  mutable std::atomic<bool> has_matching_delete_manifests{true};
   mutable std::vector<BoundIcebergManifestListEntry> delete_manifests
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<bool> delete_manifest_matches
     ABSL_GUARDED_BY(shared_state->lock);
-  mutable std::atomic<bool> has_matching_delete_manifests{true};
   mutable IcebergDataViewCursor data_view_cursor
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<BoundIcebergManifestEntry> data_manifest_entries
@@ -112,8 +114,6 @@ class IcebergScanPlanner {
   mutable std::vector<bool> data_manifest_matches
     ABSL_GUARDED_BY(shared_state->lock);
   mutable IcebergScanOrder scan_order ABSL_GUARDED_BY(shared_state->lock);
-  bool sort_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
-  mutable bool sorted_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
 };
 
 }  // namespace duckdb

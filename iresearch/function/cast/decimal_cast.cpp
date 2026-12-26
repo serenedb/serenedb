@@ -61,17 +61,17 @@ struct DecimalScaleInput {
     : result(result_p),
       vector_cast_data(result, parameters),
       limit(limit_p),
-      factor(factor_p),
       source_width(source_width_p),
-      source_scale(source_scale_p) {}
+      source_scale(source_scale_p),
+      factor(factor_p) {}
 
   Vector& result;
   VectorTryCastData vector_cast_data;
   LIMIT_TYPE limit;
-  FACTOR_TYPE factor;
-  FACTOR_TYPE half_factor = 0;
   uint8_t source_width;
   uint8_t source_scale;
+  FACTOR_TYPE factor;
+  FACTOR_TYPE half_factor = 0;
 };
 
 template<typename RESULT_TYPE, typename INPUT_TYPE, typename DATA>

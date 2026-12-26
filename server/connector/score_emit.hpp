@@ -72,8 +72,8 @@ struct VectorScorerOptions {
   irs::VectorMetric metric;
   ScoreEmit score_emit;
   duckdb::OrderType natural_order;
-  irs::field_id ann_id = irs::field_limits::invalid();
   irs::VectorQuantization quant = irs::VectorQuantization::None;
+  irs::field_id ann_id = irs::field_limits::invalid();
   uint32_t nb_bits = 0;
   irs::AnnKind kind = irs::AnnKind::Ivf;
   uint32_t nprobe = 1;

@@ -153,8 +153,8 @@ ListedRows<Answer> Ask(ClientContext& context, TableFunctionInitInput& input) {
   sdb::remote::IcebergCall iceberg{context, data.server};
   auto& rest = iceberg.session.Rest();
   const sdb::remote::IcebergRequest request{
-    .path = rest.PathOf(data.object->path, table ? "tables" : "views"),
     .delegates = table,
+    .path = rest.PathOf(data.object->path, table ? "tables" : "views"),
   };
   auto response = rest.Send(iceberg.call, request);
   if (!response.Success()) {

@@ -188,6 +188,7 @@ class DbpDecoder {
   int64_t previous_value;
 
   bool is_first_value;
+  bool unpacked_wide = false;
   idx_t read_values;
 
   //! Block stuff
@@ -198,7 +199,6 @@ class DbpDecoder {
   alignas(uint64_t) data_t unpacked_data[UNPACK_BATCH_SIZE * sizeof(uint64_t)];
   idx_t unpacked_count = 0;
   idx_t unpacked_offset = 0;
-  bool unpacked_wide = false;
 };
 
 }  // namespace duckdb

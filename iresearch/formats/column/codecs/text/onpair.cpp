@@ -270,6 +270,7 @@ class Controller {
 
  private:
   uint32_t _capacity;
+  uint8_t _threshold = kMinThreshold;
   uint64_t _budget;
   uint32_t _interval;
   uint32_t _next;
@@ -277,7 +278,6 @@ class Controller {
   uint32_t _created_at = 0;
   uint64_t _scanned = 0;
   uint64_t _scanned_at = 0;
-  uint8_t _threshold = kMinThreshold;
 };
 
 }  // namespace
@@ -649,8 +649,8 @@ void CompressionState<Rows>::FinalizeCompress() {
   _rows.Write(
     {
       .codec = kCodec,
-      .frames = _frames,
       .max_length = max_codes,
+      .frames = _frames,
       .symtab = _side,
     },
     *_out);

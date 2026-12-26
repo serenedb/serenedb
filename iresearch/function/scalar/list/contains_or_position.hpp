@@ -92,10 +92,10 @@ struct ListSearchState : public FunctionLocalState {
 
   const bool constant_list;
   bool built = false;
+  int32_t null_position = 0;
   idx_t scanned_rows = 0;
   std::unique_ptr<Vector> keys;
   irs::containers::FlatHashMap<string_t, int32_t, StringHash> positions;
-  int32_t null_position = 0;
 };
 
 template<typename RETURN_TYPE, bool FIND_NULLS>

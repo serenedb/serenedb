@@ -211,10 +211,10 @@ struct ColumnDataCheckpointData {
   WriteContext* ctx = nullptr;
   FlushSegmentFn flush;
   ColCodecParams params;
-  ColumnTuning& tuning;
-  CodecSet disabled;
   bool contested = false;
   uint8_t option = 0;
+  ColumnTuning& tuning;
+  CodecSet disabled;
   WriteRows rows;
   std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
 };

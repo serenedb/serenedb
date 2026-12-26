@@ -56,8 +56,8 @@ struct VariantPathComponent {
 
  public:
   VariantChildLookupMode lookup_mode;
-  std::string key;
   uint32_t index;
+  std::string key;
 };
 
 struct VariantNestedData {

@@ -28,11 +28,10 @@ class LogicalExecute : public LogicalOperator {
     D_ASSERT(prepared);
     types = prepared->types;
   }
-
-  std::shared_ptr<PreparedStatementData> prepared;
-  std::shared_ptr<PreparedStatementEntry> statement;
   bool custom_plan = false;
   bool replaces_plan = false;
+  std::shared_ptr<PreparedStatementData> prepared;
+  std::shared_ptr<PreparedStatementEntry> statement;
 
  public:
   bool SupportSerialization() const final { return false; }

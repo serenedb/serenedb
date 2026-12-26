@@ -473,6 +473,8 @@ class WindowGlobalSourceState : public GlobalSourceState {
   SourceResultType AssignTask(TaskPtr& task, Task& task_local,
                               const InterruptState& interrupt);
 
+  //! Stop producing tasks
+  std::atomic<bool> stopped;
   //! Context for executing computations
   ClientContext& client;
   //! All the sunk data
@@ -497,8 +499,6 @@ class WindowGlobalSourceState : public GlobalSourceState {
   std::atomic<idx_t> started;
   //! The number of finished tasks
   std::atomic<idx_t> finished;
-  //! Stop producing tasks
-  std::atomic<bool> stopped;
   //! The number of tasks completed. This will combine both build and evaluate.
   std::atomic<idx_t> completed;
 
@@ -520,13 +520,13 @@ class WindowGlobalSourceState : public GlobalSourceState {
 
 WindowGlobalSourceState::WindowGlobalSourceState(ClientContext& client,
                                                  WindowGlobalSinkState& gsink_p)
-  : client(client),
+  : stopped(false),
+    client(client),
     gsink(gsink_p),
     next_group(0),
     locals(0),
     started(0),
     finished(0),
-    stopped(false),
     completed(0) {
   auto& sort_strategy = *gsink.sort_strategy;
 

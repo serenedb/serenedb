@@ -56,7 +56,7 @@ class Units {
   size_t Add(MergeUnitKind kind, uint64_t cost = 0, uint32_t part = 0,
              uint64_t memory = 0) {
     _units.push_back(
-      {.kind = kind, .cost = cost, .part = part, .memory = memory});
+      {.kind = kind, .part = part, .cost = cost, .memory = memory});
     return _units.size() - 1;
   }
   std::span<const MergeUnit> Get() const noexcept { return _units; }
@@ -367,13 +367,13 @@ std::vector<MergeUnit> RandomUnits(std::mt19937& rng) {
   const auto parts = count(rng);
   for (uint32_t part = 0; part != parts; ++part) {
     units.push_back({.kind = MergeUnitKind::TermPart,
-                     .cost = cost(rng) % 3,
                      .part = part,
+                     .cost = cost(rng) % 3,
                      .memory = cost(rng)});
   }
   for (uint32_t part = 0; part != std::max<size_t>(parts, 1); ++part) {
     units.push_back(
-      {.kind = MergeUnitKind::Postings, .cost = cost(rng), .part = part});
+      {.kind = MergeUnitKind::Postings, .part = part, .cost = cost(rng)});
   }
   units.push_back({.kind = MergeUnitKind::Index, .cost = cost(rng)});
   return units;

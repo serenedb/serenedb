@@ -66,12 +66,12 @@ struct DeserializeContext {
   duckdb::ClientContext* client = nullptr;
   duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
-  std::exception_ptr column_error;
-  InputFailure failure;
-  InputFailure column_failure;
   bool string_t_fields = false;
   bool numeric_nan_as_null = false;
   bool trusted_text = false;
+  std::exception_ptr column_error;
+  InputFailure failure;
+  InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
   std::vector<std::string_view> text_elements;
   std::deque<std::string> text_scratch;

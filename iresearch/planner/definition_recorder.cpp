@@ -285,8 +285,8 @@ void DefinitionRecorder::ReadVirtual(uint32_t node, std::string_view name,
       })) {
     known.push_back({
       .name = std::string{name},
-      .type = type,
       .is_virtual = true,
+      .type = type,
     });
   }
 }

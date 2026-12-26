@@ -82,8 +82,8 @@ static bool IsJoinFilterPushdownVariantIntegralCast(const LogicalType& src,
 struct JoinFilterExpressionPath {
   ColumnBinding binding;
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
-  std::unique_ptr<Expression> input_expression;
   bool has_struct_extract = false;
+  std::unique_ptr<Expression> input_expression;
 };
 
 static void CopyJoinFilterExpression(const Expression& expr,

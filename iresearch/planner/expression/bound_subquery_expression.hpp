@@ -72,18 +72,18 @@ class BoundSubqueryExpression : public Expression {
   BoundStatement subquery;
   //! The subquery type
   SubqueryType subquery_type;
-  //! the child expressions to compare with (in case of IN, ANY, ALL operators)
-  std::vector<std::unique_ptr<Expression>> children;
   //! The comparison type of the child expression with the subquery (in case of
   //! ANY, ALL operators)
   ExpressionType comparison_type;
+  bool per_call = false;
+  //! the child expressions to compare with (in case of IN, ANY, ALL operators)
+  std::vector<std::unique_ptr<Expression>> children;
   //! The LogicalTypes of the subquery result. Only used for ANY expressions.
   std::vector<LogicalType> child_types;
   //! The target LogicalType of the subquery result (i.e. to which type it
   //! should be casted, if child_type <> child_target). Only used for ANY
   //! expressions.
   std::vector<LogicalType> child_targets;
-  bool per_call = false;
 };
 
 }  // namespace duckdb

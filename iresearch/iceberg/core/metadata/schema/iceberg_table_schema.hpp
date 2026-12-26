@@ -65,9 +65,9 @@ class IcebergTableSchema {
 
  private:
   mutable absl::Mutex source_id_map_lock;
-  mutable bool source_id_map_populated = false;
   mutable irs::containers::FlatHashMap<uint64_t, ColumnIndex>
     source_to_column_id;
+  mutable bool source_id_map_populated = false;
 
  public:
   int32_t schema_id;

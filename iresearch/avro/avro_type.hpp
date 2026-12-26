@@ -53,9 +53,9 @@ struct AvroType {
     child_list_t<AvroType> children_p = {},
     irs::containers::FlatHashMap<idx_t, optional_idx> union_child_map_p = {})
     : duckdb_type(std::move(duckdb_type_p)),
-      kind(kind_p),
       children(std::move(children_p)),
-      union_child_map(std::move(union_child_map_p)) {}
+      union_child_map(std::move(union_child_map_p)),
+      kind(kind_p) {}
 
  public:
   bool HasFieldId() const {
@@ -176,11 +176,11 @@ struct AvroType {
 
  public:
   LogicalType duckdb_type;
-  AvroKind kind = AvroKind::NULL_TYPE;
   child_list_t<AvroType> children;
   irs::containers::FlatHashMap<idx_t, optional_idx> union_child_map;
   int32_t field_id = std::numeric_limits<int32_t>::max();
   AvroTimeUnit unit = AvroTimeUnit::NONE;
+  AvroKind kind = AvroKind::NULL_TYPE;
   idx_t fixed_size = 0;
 };
 

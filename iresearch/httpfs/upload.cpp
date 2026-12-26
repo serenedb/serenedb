@@ -441,11 +441,11 @@ void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
     _crc = absl::ConcatCrc32c(_crc, crc, size);
   }
   _parts.emplace_back();
-  parts.push_back({.number = static_cast<uint32_t>(_parts.size()),
-                   .offset = _reserved_bytes,
+  parts.push_back({.offset = _reserved_bytes,
                    .data = data,
                    .size = size,
-                   .crc = crc});
+                   .crc = crc,
+                   .number = static_cast<uint32_t>(_parts.size())});
   _reserved_bytes += size;
 }
 
@@ -466,12 +466,12 @@ void Upload::Reserve(std::vector<Part>& parts,
     buffered->Held()
       ? nullptr
       : reinterpret_cast<duckdb::const_data_ptr_t>(buffered->Data());
-  parts.push_back({.number = static_cast<uint32_t>(_parts.size()),
-                   .offset = _reserved_bytes,
+  parts.push_back({.offset = _reserved_bytes,
                    .buffered = std::move(buffered),
                    .data = data,
                    .size = size,
-                   .crc = crc});
+                   .crc = crc,
+                   .number = static_cast<uint32_t>(_parts.size())});
   _reserved_bytes += size;
 }
 

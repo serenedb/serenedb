@@ -353,13 +353,12 @@ class IEJoinGlobalSourceState : public GlobalSourceState {
 
   ProgressData GetProgress() const;
 
-  const PhysicalIEJoin& op;
-  IEJoinGlobalState& gsink;
-
   //! The processing stage
   std::atomic<IEJoinSourceStage> stage;
   //! Stop producing tasks
   std::atomic<bool> stopped;
+  const PhysicalIEJoin& op;
+  IEJoinGlobalState& gsink;
   //! The the number of tasks per stage.
   std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1>
     stage_tasks;
@@ -409,10 +408,10 @@ class IEJoinGlobalSourceState : public GlobalSourceState {
 IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin& op,
                                                  ClientContext& client,
                                                  IEJoinGlobalState& gsink)
-  : op(op),
-    gsink(gsink),
-    stage(IEJoinSourceStage::INIT),
+  : stage(IEJoinSourceStage::INIT),
     stopped(false),
+    op(op),
+    gsink(gsink),
     started(0),
     finished(0) {
   auto& left_table = *gsink.tables[0];

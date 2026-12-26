@@ -96,8 +96,6 @@ struct ArgMinMaxState {
                     OptionalStateType<StateTypedValue<B, StateInputType<1>>>>>;
 
   A arg;
-  //! Whether the recorded argument is valid (i.e. not NULL)
-  bool arg_is_valid;
   B value;
   //! Whether the recorded "by" value is valid (i.e. not NULL)
   bool value_is_valid;
@@ -107,6 +105,8 @@ struct ArgMinMaxState {
   //! values (and are empty otherwise), and are not part of the exported state
   ArgMinMaxValueAssign<A> arg_assign;
   ArgMinMaxValueAssign<B> value_assign;
+  //! Whether the recorded argument is valid (i.e. not NULL)
+  bool arg_is_valid;
 
   void AssignArg(A input, AggregateInputData& aggregate_input_data) {
     arg_assign.Assign(arg, input, aggregate_input_data);

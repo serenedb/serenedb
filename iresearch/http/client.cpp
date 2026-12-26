@@ -62,10 +62,10 @@ constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
 
 struct Url {
   bool tls = false;
+  uint16_t port = 0;
   std::string_view scheme;
   std::string_view authority;
   std::string_view host;
-  uint16_t port = 0;
   std::string_view target;
 };
 
@@ -444,6 +444,12 @@ class Connection {
   bool ReadMore(bool keep);
   bool Finish();
 
+  bool _in_value = false;
+  bool _interim = false;
+  bool _head_done = false;
+  bool _message_done = false;
+  bool _closed = false;
+  bool _head_request = false;
   llhttp_settings_t _settings;
   llhttp_t _parser;
   std::unique_ptr<char[]> _data;
@@ -452,12 +458,6 @@ class Connection {
   size_t _end = 0;
   uint64_t _left = 0;
   std::vector<Headers::Range> _ranges;
-  bool _in_value = false;
-  bool _interim = false;
-  bool _head_done = false;
-  bool _message_done = false;
-  bool _closed = false;
-  bool _head_request = false;
 };
 
 int Connection::OnHeaderField(llhttp_t* parser, const char* at, size_t size) {
@@ -895,9 +895,9 @@ Exchange::Exchange(const Request& request, const Options& options)
     _own_budget{options.retries, options.retry_wait, options.retry_backoff},
     _budget{request.budget != nullptr ? *request.budget : _own_budget},
     _url{request.url},
-    _method{request.method},
     _body_out{request.body},
-    _account{duckdb::TaskScheduler::CurrentAccount()} {
+    _account{duckdb::TaskScheduler::CurrentAccount()},
+    _method{request.method} {
   for (const auto& piece : _body_out) {
     _body_size += piece.size();
   }

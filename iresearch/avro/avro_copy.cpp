@@ -98,10 +98,10 @@ bool IsAvroIdentifier(const std::string& name) {
 struct AvroWriteSchema {
   LogicalType type;
   bool nullable = false;
-  std::string field;
-  std::string name;
   bool has_field_id = false;
   int32_t field_id = 0;
+  std::string field;
+  std::string name;
   idx_t entry = 0;
   std::vector<AvroWriteSchema> children;
 };

@@ -112,9 +112,8 @@ class BoundSelectNode : public BoundQueryNode {
   //! Index of pruned node
   TableIndex prune_index;
   bool need_prune = false;
-
-  TableIndex lateral_index;
   bool lateral_aliases_by_value = false;
+  TableIndex lateral_index;
 
  public:
   TableIndex GetRootIndex() override {

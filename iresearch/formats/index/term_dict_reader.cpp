@@ -136,6 +136,7 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
+    _has_score_bounds{head.text.has_score_bounds},
     _index{prefix,
            std::move(head.min),
            std::move(head.max),
@@ -143,7 +144,6 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
            GatesTerms(head.member, head.width),
            std::move(head.index)},
     _total_term_freq{head.text.total_freq},
-    _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};

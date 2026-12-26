@@ -170,13 +170,13 @@ struct Rule {
   uint32_t line_number = 0;
   uint32_t file = 0;
   ConnType conntype = ConnType::Host;
+  Method method = Method::ImplicitReject;
+  ClientCert clientcert = ClientCert::Off;
+  ClientName clientname = ClientName::Cn;
   AddrMatcher address;
   std::vector<AuthToken> databases;
   std::vector<AuthToken> roles;
-  Method method = Method::ImplicitReject;
   std::string map;
-  ClientCert clientcert = ClientCert::Off;
-  ClientName clientname = ClientName::Cn;
   LdapOptions ldap;
   OauthOptions oauth;
   JwtOptions jwt;

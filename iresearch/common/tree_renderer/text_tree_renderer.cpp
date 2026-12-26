@@ -320,12 +320,12 @@ struct ExplainDetail {
   std::vector<std::string> values;
   bool timing = false;
   bool section = false;
+  mutable bool subtree_rendered = false;
   std::unique_ptr<ExplainTreeNode> subtree;
   //! subtree lines are rendered lazily by the box renderer and cached here
   //! (width incl.)
   mutable std::vector<ExplainLine> subtree_lines;
   mutable idx_t subtree_width = 0;
-  mutable bool subtree_rendered = false;
 };
 
 struct ExplainTreeNode {
@@ -823,11 +823,11 @@ class ExplainBoxRenderer {
                      double total_time, ExplainAlignment alignment,
                      bool flatten, bool merge, bool upper_case, bool expand_all)
     : max_width(std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH)),
-      thousand_separator(thousand_separator),
       total_time(total_time),
-      alignment(alignment),
       layout_width(std::max<idx_t>(
         std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH), MAX_TREE_WIDTH)),
+      alignment(alignment),
+      thousand_separator(thousand_separator),
       flatten(flatten),
       merge(merge),
       upper_case(upper_case),
@@ -1686,18 +1686,18 @@ class ExplainBoxRenderer {
 
  private:
   idx_t max_width;
-  char thousand_separator;
   double total_time;
-  ExplainAlignment alignment;
   idx_t layout_width;
+  ExplainAlignment alignment;
+  char thousand_separator;
   bool flatten;
   bool merge;
   bool upper_case;
   bool expand_all;
+  bool hid_content = false;
   double flatten_threshold;
   double significant_threshold;
   idx_t tree_content_width = 0;
-  bool hid_content = false;
   //! The plan's peak operator row count, used to scale connector line weights
   idx_t max_edge_rows = 0;
 };

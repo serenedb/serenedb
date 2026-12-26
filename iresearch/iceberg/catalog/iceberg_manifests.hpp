@@ -49,11 +49,11 @@ struct IcebergManifests {
 
 struct IcebergRows {
   duckdb::IcebergSnapshotOperationType operation;
+  bool replaces_data = false;
+  bool replaces_vectors = false;
   int32_t schema_id;
   std::vector<duckdb::IcebergPendingManifest> manifests;
   irs::containers::FlatHashSet<duckdb::IcebergFileIdentity> replaced;
-  bool replaces_data = false;
-  bool replaces_vectors = false;
 };
 
 struct IcebergPending {

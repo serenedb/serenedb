@@ -31,14 +31,14 @@ BufferedData::BufferedData(Type type, ClientContext& context_p,
                            ResultLifetime lifetime,
                            ResultFormatContext format_context_p,
                            std::shared_ptr<ResultFormat> format_p)
-  : type(type),
-    context(context_p.shared_from_this()),
+  : context(context_p.shared_from_this()),
+    total_buffer_size(
+      std::max<idx_t>(context_p.config.max_streaming_buffer_size, 1)),
     // The setting has no lower bound. A buffer that can never admit a chunk
     // blocks every sink while empty, and the stream silently ends with zero
     // rows
-    total_buffer_size(
-      std::max<idx_t>(context_p.config.max_streaming_buffer_size, 1)),
     lifetime(lifetime),
+    type(type),
     format_context(std::move(format_context_p)),
     format(FormatOrChunk(std::move(format_p))),
     format_state(format->InitGlobal(format_context)) {}

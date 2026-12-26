@@ -107,6 +107,9 @@ class ColumnDataAllocator {
 
  private:
   ColumnDataAllocatorType type;
+  //! Whether this ColumnDataAllocator is shared across ColumnDataCollections
+  //! that allocate in parallel
+  bool shared = false;
   union {
     //! The allocator object (if this is a IN_MEMORY_ALLOCATOR)
     Allocator* allocator;
@@ -117,9 +120,6 @@ class ColumnDataAllocator {
   std::vector<BlockMetaData> blocks;
   //! The set of allocated data
   std::vector<AllocatedData> allocated_data;
-  //! Whether this ColumnDataAllocator is shared across ColumnDataCollections
-  //! that allocate in parallel
-  bool shared = false;
   //! Lock used in case this ColumnDataAllocator is shared across threads
   absl::Mutex lock;
   //! Total allocated size

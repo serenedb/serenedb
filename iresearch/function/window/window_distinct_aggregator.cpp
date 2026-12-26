@@ -154,6 +154,8 @@ class WindowDistinctAggregatorGlobalState : public WindowAggregatorGlobalState {
   mutable absl::Mutex lock;
   //! Finalize stage
   std::atomic<WindowDistinctSortStage> stage;
+  const bool links_by_key;
+  bool is_linked = false;
   //! Tasks launched
   idx_t total_tasks = 0;
   //! Tasks launched
@@ -176,11 +178,9 @@ class WindowDistinctAggregatorGlobalState : public WindowAggregatorGlobalState {
 
   std::unique_ptr<idx_t[]> previous;
   std::unique_ptr<idx_t[]> next;
-  const bool links_by_key;
   const idx_t link_partitions;
   mutable std::vector<std::unique_ptr<LinkRun>> link_runs;
   SharedSteps link_steps{LINK_STEPS};
-  bool is_linked = false;
 
   //! The MST with the distinct back pointers
   mutable MergeSortTree<ZippedTuple> zipped_tree;
@@ -214,10 +214,10 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(
   : WindowAggregatorGlobalState(client, aggregator,
                                 aggregator.counts_links ? 0 : group_count),
     stage(WindowDistinctSortStage::INIT),
-    tasks_assigned(0),
-    tasks_completed(0),
     links_by_key(aggregator.counts_links &&
                  ScalarSortKey::Supports(aggregator.arg_types[0])),
+    tasks_assigned(0),
+    tasks_completed(0),
     link_partitions(
       group_count <= DEFAULT_ROW_GROUP_SIZE ? 1 : MAX_LINK_PARTITIONS),
     merge_sort_tree(*this, group_count),

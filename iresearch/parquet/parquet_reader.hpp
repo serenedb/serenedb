@@ -215,18 +215,17 @@ struct ParquetReaderScanState {
   //! Set while resuming payload-column decode after the filter-column I/O
   //! blocked (vs a fresh row-group pass)
   bool resuming_payload = false;
+  bool sample_random_seeded = false;
+  bool prefetch_mode = false;
   SelectionVector sel;
   std::span<const sel_t> lookup_rows;
   //! The random numbers of a percentage-based sample pushed into the scan, and
   //! the rows a row-count based one keeps of the current chunk
   RandomEngine sample_random{-1};
   SelectionVector sample_sel;
-  bool sample_random_seeded = false;
 
   ResizeableBuffer define_buf;
   ResizeableBuffer repeat_buf;
-
-  bool prefetch_mode = false;
   //! Number of filter head counts, used for prefetching
   idx_t filter_head_count = 0;
   //! Surviving row count
@@ -273,14 +272,13 @@ struct ParquetOptions {
   explicit ParquetOptions(ClientContext& context);
 
   bool binary_as_string = false;
-  std::shared_ptr<ParquetEncryptionConfig> encryption_config;
-
-  idx_t explicit_cardinality = 0;
   bool can_have_nan = false;  // if floats or doubles can contain NaN values
                               // (ignored if nan_count is present)
   ParquetPrefetchStrategyOption prefetch_strategy =
     ParquetPrefetchStrategyOption::AUTO;
   Utf8Validation utf8_validation_option = Utf8Validation::STRICT_UTF8;
+  std::shared_ptr<ParquetEncryptionConfig> encryption_config;
+  idx_t explicit_cardinality = 0;
 };
 
 enum class ParquetReaderProjectionExpressionType : uint8_t {
@@ -313,9 +311,9 @@ class ParquetReader : public BaseFileReader {
   ParquetOptions parquet_options;
   std::unique_ptr<ParquetColumnSchema> root_schema;
   bool can_use_metadata_statistics = false;
+  ParquetIntervalBloomFilterVersion interval_bloom_filter_version{};
   //! How many rows have been read from this file
   std::atomic<idx_t> rows_read{0};
-  ParquetIntervalBloomFilterVersion interval_bloom_filter_version{};
   //! Storage indices of columns where expressions like strlen/octet_length are
   //! pushed down
   irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>

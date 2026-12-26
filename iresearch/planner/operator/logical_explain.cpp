@@ -28,8 +28,8 @@ LogicalExplain::LogicalExplain(std::unique_ptr<LogicalOperator> plan,
                                ExplainFormatShape output_shape)
   : LogicalOperator(LogicalOperatorType::LOGICAL_EXPLAIN),
     explain_type(explain_type),
-    format(format),
-    output_shape(output_shape) {
+    output_shape(output_shape),
+    format(format) {
   children.push_back(std::move(plan));
 }
 

@@ -120,9 +120,9 @@ struct JSONCopyToJSONFunctionData : public TableFunctionData {
     std::unique_ptr<Expression> timestamptz_format_expression_p,
     std::unique_ptr<Expression> timestamptz_ns_format_expression_p)
     : has_date_format(has_date_format_p),
+      has_timestamp_format(has_timestamp_format_p),
       date_format_string(std::move(date_format_string_p)),
       date_format(std::move(date_format_p)),
-      has_timestamp_format(has_timestamp_format_p),
       timestamp_format_string(std::move(timestamp_format_string_p)),
       timestamp_format(std::move(timestamp_format_p)),
       timestamptz_format_expression(std::move(timestamptz_format_expression_p)),
@@ -152,9 +152,9 @@ struct JSONCopyToJSONFunctionData : public TableFunctionData {
 
  public:
   bool has_date_format;
+  bool has_timestamp_format;
   std::string date_format_string;
   StrfTimeFormat date_format;
-  bool has_timestamp_format;
   std::string timestamp_format_string;
   StrfTimeFormat timestamp_format;
   std::unique_ptr<Expression> timestamptz_format_expression;

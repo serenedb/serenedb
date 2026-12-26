@@ -419,10 +419,10 @@ struct HnswCodeBuildDist {
   std::unique_ptr<QuantizerReader> query_reader;
   std::vector<float> decoded_query;
   bool symmetric = false;
+  uint32_t pair_key = kHnswInvalidNode;
   std::shared_ptr<const QuantizerCodebook> pair_book;
   std::unique_ptr<QuantizerReader> pair_reader;
   std::vector<float> decoded_pair;
-  uint32_t pair_key = kHnswInvalidNode;
   const float* window = nullptr;
   uint32_t window_first = 0;
   uint32_t window_count = 0;
@@ -489,9 +489,9 @@ struct HnswCodeBuildDist {
 struct HnswCodeDistFactory {
   const byte_type* codes;
   uint32_t record_size;
+  uint32_t d;
   const QuantizerStats* stats;
   const float* centroid;
-  uint32_t d;
   std::span<const float> pair_terms;
   const float* resident = nullptr;
   uint32_t rows = 0;
@@ -553,9 +553,9 @@ HnswCodeDistFactory MakeCodeFactory(const bstring& codes, uint32_t record_size,
   HnswCodeDistFactory factory{
     .codes = codes.data(),
     .record_size = record_size,
+    .d = d,
     .stats = &stats,
     .centroid = centroid.empty() ? nullptr : centroid.data(),
-    .d = d,
     .resident = resident,
     .rows = resident ? static_cast<uint32_t>(rows) : 0};
   SDB_ENSURE(factory.CanRekey(),
@@ -1303,8 +1303,8 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     .metric = _info.metric,
     .quant = _info.quant.kind,
     .record_size = _record_size,
-    .rows = _rows,
     .rotated = !_rotation.empty(),
+    .rows = _rows,
   };
   const auto write_floats = [&](std::span<const float> values) {
     out.WriteData(reinterpret_cast<const byte_type*>(values.data()),

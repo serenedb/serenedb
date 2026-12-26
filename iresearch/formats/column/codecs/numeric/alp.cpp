@@ -894,11 +894,11 @@ class AlpCompressionState {
   ColumnDataCheckpointData& _checkpoint_data;
   CompressedSegment _segment;
   duckdb::StatsWriter<T> _stats_writer;
+  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   idx_t _vector_idx = 0;
   idx_t _nulls_idx = 0;
   idx_t _data_bytes_used = 0;
   idx_t _metadata_offset = kBlockSize;
-  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   T _input_vector[kVectorSize] = {};
   uint16_t _vector_null_positions[kVectorSize] = {};
   AlpCompressionData<T> _compression_data;

@@ -270,15 +270,15 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
              LayoutPtr layout,
              std::shared_ptr<const catalog::LocationUse> location,
              irs::SegmentDirectory::RenumberType renumber)
-  : _id{id},
-    _on_disk{!path.empty()},
+  : _on_disk{!path.empty()},
     _read_only{read_only},
     _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
     _memory{NextMemoryRoot()},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},
     _location{std::move(location)},
-    _layout{layout} {
+    _layout{layout},
+    _id{id} {
   SDB_ASSERT(id != 0);
   ApplyOptions(layout->Options());
   auto& fs = catalog::StorageFileSystem();

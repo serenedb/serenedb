@@ -297,8 +297,8 @@ struct ShellState {
   idx_t last_changes = 0;
   idx_t total_changes = 0;
   bool readStdin = true;
-  std::string initFile;
   bool run_init = true;
+  std::string initFile;
   std::unique_ptr<duckdb::QueryResult> last_result;
   bool last_result_referenced = false;
   //! Whether the last EXPLAIN ANALYZE tree folded any operators (so ".last" has
@@ -373,12 +373,12 @@ struct ShellState {
   bool psql_single_transaction = false;
   PsqlFormat psql_format = PsqlFormat::ALIGNED;
   PsqlExpanded psql_expanded = PsqlExpanded::OFF;
-  int64_t psql_border = 1;
   char psql_csv_separator = ',';
   bool psql_footer = true;
   bool null_value_set = false;
   bool quiet = false;
   bool quit_requested = false;
+  int64_t psql_border = 1;
   std::string last_query;
   bool executing_from_input = false;
   CopyInSource copy_in_source = CopyInSource::PROCESS_STDIN;
@@ -387,7 +387,6 @@ struct ShellState {
   std::string copy_in_line;
   idx_t copy_in_offset = 0;
   bool copy_in_done = false;
-  absl::Mutex copy_lock;
 
   //! Whether or not syntax highlighting is enabled
   bool highlighting_enabled = true;
@@ -398,6 +397,7 @@ struct ShellState {
   OptionType highlight_errors = OptionType::DEFAULT;
   //! Whether or not we are highlighting results
   OptionType highlight_results = OptionType::DEFAULT;
+  absl::Mutex copy_lock;
   //! Path to the rc file
   std::string duckdb_rc_path;
   //! Canonical paths of files currently being processed by .read

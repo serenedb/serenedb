@@ -199,8 +199,8 @@ struct PrivilegeClause {
 
 struct GrantTargetClause {
   ObjectType type = ObjectType::Table;
-  std::vector<ObjectName> objects;
   bool all_in_schema = false;
+  std::vector<ObjectName> objects;
 };
 
 struct MemberOptionClause {

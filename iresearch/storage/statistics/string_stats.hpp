@@ -52,10 +52,10 @@ struct StringStatsData {
   bool has_unicode;
   //! Whether or not the maximum string length is known
   bool has_max_string_length;
-  //! The maximum string length in bytes
-  uint32_t max_string_length;
   //! Whether or not the maximum string length is known
   bool has_min_string_length;
+  //! The maximum string length in bytes
+  uint32_t max_string_length;
   //! The minimum string length in bytes
   uint32_t min_string_length;
   //! WHether or not the total string length is known

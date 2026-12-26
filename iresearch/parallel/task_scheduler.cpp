@@ -62,25 +62,25 @@ struct SchedulerWorker {
 
   TaskScheduler& scheduler;
   const bool spare;
-  std::shared_ptr<SchedulerAccount> account;
-  std::shared_ptr<SchedulerAccount> handoff;
   bool handoff_claimed = false;
-  SchedulerWorker* next_woken = nullptr;
-  int64_t bound_used = 0;
   bool rotate = false;
   bool arrival_leave = false;
+  std::shared_ptr<SchedulerAccount> account;
+  std::shared_ptr<SchedulerAccount> handoff;
+  SchedulerWorker* next_woken = nullptr;
+  int64_t bound_used = 0;
   idx_t idle_phase = 0;
   int64_t slice_start = 0;
   int64_t blocked_ticks = 0;
   int64_t blocked_since = 0;
   idx_t blocking_depth = 0;
+  idx_t index = DConstants::INVALID_INDEX;
+  std::atomic<bool> woken{false};
   bool in_task = false;
   bool holds_slot = false;
   bool released_slot = false;
   bool must_yield = false;
   bool retired = false;
-  idx_t index = DConstants::INVALID_INDEX;
-  std::atomic<bool> woken{false};
   duckdb_moodycamel::LightweightSemaphore semaphore;
 };
 

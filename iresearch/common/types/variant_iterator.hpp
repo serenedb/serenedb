@@ -225,13 +225,12 @@ class VariantNode {
   //! default-constructed cursor)
   optional_ptr<const VariantIterator> state;
   Kind kind;
-
-  //! The row this value belongs to (used for the unshredded component / overlay
-  //! lookups)
-  idx_t row = 0;
   //! UNSHREDDED: 0-based index into the 'values' array of the unshredded
   //! component
   uint32_t value_index = 0;
+  //! The row this value belongs to (used for the unshredded component / overlay
+  //! lookups)
+  idx_t row = 0;
 
   //! SHREDDED: the current layer in the shredded format tree (the resolved
   //! 'typed_value', i.e. the object struct, the array list, or the primitive)

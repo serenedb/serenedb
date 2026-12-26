@@ -240,8 +240,8 @@ struct FieldMeta : FieldProperties {
     return index_features == rhs.index_features && id == rhs.id;
   }
 
-  field_id id{field_limits::invalid()};
   DictRef dict;
+  field_id id{field_limits::invalid()};
 };
 
 static_assert(std::is_move_constructible_v<FieldMeta>);

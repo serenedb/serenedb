@@ -89,15 +89,15 @@ class FileBuffer {
   uint64_t size;
   //! The type of the buffer.
   FileBufferType type;
+  //! False when internal_buffer was adopted from a MemoryMappedFile (don't free
+  //! in dtor).
+  bool owns_internal_buffer = true;
   //! The pointer to the internal buffer that will be read from or written to.
   //! This includes the buffer header.
   data_ptr_t internal_buffer;
   //! The aligned size as passed to the constructor.
   //! This is the size that is read from or written to disk.
   uint64_t internal_size;
-  //! False when internal_buffer was adopted from a MemoryMappedFile (don't free
-  //! in dtor).
-  bool owns_internal_buffer = true;
 
   void ReallocBuffer(idx_t new_size);
   void Init();

@@ -165,13 +165,13 @@ class ExpressionBinder {
 
   optional_ptr<DummyBinding> macro_binding;
   optional_ptr<std::vector<DummyBinding>> lambda_bindings;
-  bool searched_last = false;
   //! how deep we are inside another function's arguments. PostgreSQL only
   //! expands a set-returning function at the top level of the select list;
   //! nested in an argument the value is wanted, so generate_series must stay
   //! the scalar LIST-returning overload there (`list_apply(generate_series(1,
   //! n), ...)`).
   idx_t function_arg_level = 0;
+  bool searched_last = false;
 
  public:
   std::unique_ptr<Expression> Bind(
@@ -338,6 +338,10 @@ class ExpressionBinder {
   //! variant and rewrites it through UNNEST. UNNEST itself is not a catalog
   //! function - check IsUnnestFunction first where it can occur.
   static bool IsSelectListSetReturningFunction(const Identifier& function_name);
+
+ protected:
+  bool inside_try = false;
+  bool binding_subquery_argument = false;
 
  private:
   idx_t binds_since_interrupt_check = 0;
@@ -521,8 +525,6 @@ class ExpressionBinder {
   Binder& binder;
   ClientContext& context;
   std::vector<BoundColumnReferenceInfo> bound_columns;
-  bool inside_try = false;
-  bool binding_subquery_argument = false;
 
   //! Binds a lambda as its source text, a value of
   //! FunctionSignature::LambdaSourceType(), and a list literal as a list whose

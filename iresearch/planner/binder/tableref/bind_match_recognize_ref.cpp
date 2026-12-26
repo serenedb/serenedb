@@ -644,8 +644,12 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
         ColumnBinding(define_node.projection_index,
                       ProjectionIndex(navigation.column)));
     const auto field = AddMatcherInput(column, children, child_index);
-    match_data.navigations.push_back(MatchRecognizeFunctionData::Navigation{
-      navigation.last, navigation.symbol, field, navigation.offset});
+    match_data.navigations.push_back({
+      .last = navigation.last,
+      .symbol = navigation.symbol,
+      .field = field,
+      .offset = navigation.offset,
+    });
     navigation_fields.insert(field);
   }
 
@@ -686,13 +690,16 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
     if (!navigation.classifier) {
       continue;
     }
-    MatchRecognizeFunctionData::Navigation supplied{
-      navigation.last, navigation.symbol,
-      match_data.match_number_field + navigation.slot, navigation.offset};
-    supplied.classifier = true;
-    supplied.step = navigation.step;
-    match_data.navigations.push_back(supplied);
-    navigation_fields.insert(supplied.field);
+    const auto field = match_data.match_number_field + navigation.slot;
+    match_data.navigations.push_back({
+      .last = navigation.last,
+      .classifier = true,
+      .symbol = navigation.symbol,
+      .field = field,
+      .offset = navigation.offset,
+      .step = navigation.step,
+    });
+    navigation_fields.insert(field);
   }
   for (auto& condition : conditions) {
     bool reads_match_number = false;

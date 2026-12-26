@@ -290,7 +290,7 @@ class Extractor {
  public:
   Extractor(size_t gram_size, byte_type boundary, const GramQueryLimits& limits,
             bool bytes)
-    : _n{gram_size}, _boundary{boundary}, _limits{limits}, _bytes{bytes} {}
+    : _n{gram_size}, _boundary{boundary}, _bytes{bytes}, _limits{limits} {}
 
   GramQuery Extract(re2::Regexp* root) {
     std::vector<Info> pieces;
@@ -601,9 +601,9 @@ class Extractor {
     for (const auto& s : set) {
       any = Combine(Kind::Or, std::move(any),
                     GramQuery{.kind = Kind::Literal,
-                              .literal = Encode(s, _boundary, _bytes),
                               .begin = s.front() == kEdge,
-                              .end = s.back() == kEdge});
+                              .end = s.back() == kEdge,
+                              .literal = Encode(s, _boundary, _bytes)});
     }
     match = Combine(Kind::And, std::move(match), std::move(any));
   }
@@ -616,10 +616,10 @@ class Extractor {
 
   size_t _n;
   byte_type _boundary;
-  GramQueryLimits _limits;
   bool _bytes;
-  size_t _visits{0};
   bool _poisoned{false};
+  GramQueryLimits _limits;
+  size_t _visits{0};
 };
 
 bool AnyButNewline(re2::Regexp* re) {
@@ -721,9 +721,9 @@ class LikeShape {
     for (auto& spelling : piece.spellings) {
       any = Combine(Kind::Or, std::move(any),
                     GramQuery{.kind = Kind::Literal,
-                              .literal = std::move(spelling),
                               .begin = piece.begin,
-                              .end = piece.end});
+                              .end = piece.end,
+                              .literal = std::move(spelling)});
     }
     return any;
   }
@@ -848,9 +848,9 @@ class LikeShape {
   size_t _n;
   byte_type _boundary;
   bool _bytes;
+  bool _end{false};
   std::vector<Token> _tokens;
   GramQueryLimits _limits;
-  bool _end{false};
 };
 
 }  // namespace

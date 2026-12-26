@@ -135,9 +135,9 @@ class PrepWork {
   std::vector<Group> _groups;
   size_t _plan = kNone;
   bool _plan_started = false;
+  bool _shuffled;
   size_t _running = 0;
   size_t _finished = 0;
-  bool _shuffled;
 };
 
 struct StageUnit {

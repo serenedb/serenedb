@@ -27,9 +27,9 @@ class KeywordMatcher : public Matcher {
   KeywordMatcher(std::string keyword_p, const KeywordInfo& info,
                  uint16_t symbol)
     : Matcher(TYPE),
+      symbol(symbol),
       keyword(std::move(keyword_p)),
-      info(info),
-      symbol(symbol) {}
+      info(info) {}
 
   SuggestionType AddSuggestionInternal(MatchState& state) const override {
     AutoCompleteCandidate candidate(keyword, SuggestionState::SUGGEST_KEYWORD,
@@ -46,9 +46,9 @@ class KeywordMatcher : public Matcher {
   uint16_t Symbol() const { return symbol; }
 
  private:
+  const uint16_t symbol;
   const std::string keyword;
   const KeywordInfo info;
-  const uint16_t symbol;
 };
 
 }  // namespace duckdb

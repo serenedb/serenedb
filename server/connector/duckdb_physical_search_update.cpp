@@ -73,10 +73,10 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
                                            duckdb::PhysicalOperator& child)
   : TableWrite{plan, table.header.oid, std::move(update.types),
                update.estimated_cardinality, update.return_chunk},
-    _rules{std::move(rules)},
-    _row_id{child.GetTypes().size() - 1},
     _row_id_handling{update.row_id_handling},
-    _patch{!update.update_is_del_and_insert} {
+    _patch{!update.update_is_del_and_insert},
+    _rules{std::move(rules)},
+    _row_id{child.GetTypes().size() - 1} {
   const auto& definition = table.As<catalog::TableDefinition>();
   const auto columns =
     RowColumns(definition) |

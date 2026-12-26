@@ -78,11 +78,11 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
                                      const BoundAtClause* at_clause,
                                      std::unique_ptr<LogicalOperator> child)
   : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW),
-    view_name(std::move(view_name_p)),
     has_source(true),
+    has_at_clause(at_clause != nullptr),
+    view_name(std::move(view_name_p)),
     source_name(std::move(source_name_p)),
-    source_types(std::move(source_types_p)),
-    has_at_clause(at_clause != nullptr) {
+    source_types(std::move(source_types_p)) {
   if (at_clause) {
     at_unit = at_clause->Unit();
     at_value = at_clause->GetValue();

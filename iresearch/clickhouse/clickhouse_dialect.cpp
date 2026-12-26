@@ -145,8 +145,8 @@ bool AppendOrder(std::string& out, const SqlOrder& order) {
 constinit const SqlDialect kClickHouseDialect{
   .name_quote = '`',
   .escape = Escape::Backslash,
-  .no_column = "false",
   .nests_everything = true,
+  .no_column = "false",
   .append_constant = AppendConstant,
   .append_field = AppendField,
   .append_order = AppendOrder,

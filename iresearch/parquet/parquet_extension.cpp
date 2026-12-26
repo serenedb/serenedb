@@ -114,6 +114,17 @@ struct ParquetWriteBindData : public TableFunctionData {
     PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE;
 
   bool enable_bloom_filters = true;
+  //! Which encodings to include when writing
+  ParquetVersion parquet_version = ParquetVersion::V1;
+  //! Which geo-parquet version to use when writing
+  GeoParquetVersion geoparquet_version = GeoParquetVersion::V1;
+  //! Whether Parquet timestamp columns should be written as INT96 for Impala /
+  //! Spark compatibility
+  bool write_timestamp_as_int96 = false;
+  //! Whether TIMESTAMP (without timezone) should be marked as adjusted to UTC
+  //! in the Parquet schema
+  TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc =
+    TimeStampIsAdjustedToUTC::AUTO;
   //! What false positive rate are we willing to accept for bloom filters
   double bloom_filter_false_positive_ratio = 0.01;
 
@@ -126,21 +137,6 @@ struct ParquetWriteBindData : public TableFunctionData {
   int64_t compression_level = ZStdFileSystem::DefaultCompressionLevel();
   //! Per-column NOT NULL flags
   std::vector<bool> not_null_columns;
-
-  //! Which encodings to include when writing
-  ParquetVersion parquet_version = ParquetVersion::V1;
-
-  //! Which geo-parquet version to use when writing
-  GeoParquetVersion geoparquet_version = GeoParquetVersion::V1;
-
-  //! Whether Parquet timestamp columns should be written as INT96 for Impala /
-  //! Spark compatibility
-  bool write_timestamp_as_int96 = false;
-
-  //! Whether TIMESTAMP (without timezone) should be marked as adjusted to UTC
-  //! in the Parquet schema
-  TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc =
-    TimeStampIsAdjustedToUTC::AUTO;
 };
 
 ParquetWriteLocalState::ParquetWriteLocalState(

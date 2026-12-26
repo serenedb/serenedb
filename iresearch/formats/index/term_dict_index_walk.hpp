@@ -77,15 +77,15 @@ size_t Continuation(const A& a, const typename A::State& state,
 }
 
 struct Branch {
-  uint32_t label;
   size_t extra;
   Tail tail;
+  uint32_t label;
 };
 
 template<typename A>
 Branch NextBranch(const A& a, const typename A::State& state, uint32_t from,
                   LabelRange range) {
-  Branch branch{.label = kNoLabel, .extra = 0, .tail = {}};
+  Branch branch{.extra = 0, .tail = {}, .label = kNoLabel};
   for (uint32_t label = std::max(from, range.lo); label <= range.hi; ++label) {
     const auto next = a.Step(state, static_cast<byte_type>(label));
     if (A::Alive(next)) {

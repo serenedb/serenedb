@@ -75,8 +75,8 @@ class RowValues {
   duckdb::UnifiedVectorFormat _format;
   duckdb::UnifiedVectorFormat _children;
   duckdb::LogicalTypeId _type = duckdb::LogicalTypeId::VARCHAR;
-  uint64_t _array_size = 0;
   bool _json = false;
+  uint64_t _array_size = 0;
   duckdb::ArenaAllocator _strings{duckdb::Allocator::DefaultAllocator()};
   JsonLeafReader _reader{_strings};
 };

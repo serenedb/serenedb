@@ -429,7 +429,6 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
   const optional_ptr<ExternalFileCache> cache;
   const std::string path;
   std::atomic<idx_t> size;
-  const bool unbacked;
   const ExternalFileCacheFileInfo info;
   mutable absl::Mutex source_lock;
   std::shared_ptr<FileHandle> source ABSL_GUARDED_BY(source_lock);
@@ -437,10 +436,11 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
   //! Bytes the background fetches of this file are fetching right now
   std::atomic<idx_t> in_flight{0};
   std::atomic<bool> reuse_forbidden{false};
+  bool paged = false;
+  const bool unbacked;
 
   const std::unique_ptr<MemoryMappedFile> mapping;
   const_data_ptr_t data = nullptr;
-  bool paged = false;
   PageResidencyMap residency;
 };
 

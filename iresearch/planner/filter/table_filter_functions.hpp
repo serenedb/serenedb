@@ -46,14 +46,13 @@ struct SelectivityOptionalFilterState final : public TableFilterState {
     //! Configuration
     const idx_t n_vectors_to_check;
     const float selectivity_threshold;
+    //! Whether currently paused
+    FilterStatus status;
 
     //! For computing selectivity stats
     idx_t tuples_accepted;
     idx_t tuples_processed;
     idx_t vectors_processed;
-
-    //! Whether currently paused
-    FilterStatus status;
 
     //! For increasing pause if filter is not selective enough
     idx_t pause_multiplier;
@@ -213,9 +212,9 @@ struct BloomFilterFunctionData : public FunctionData {
   //! own reference at any time
   std::shared_ptr<const BloomFilter> filter;
   bool filters_null_values;
+  float selectivity_threshold;
   std::string key_column_name;
   LogicalType key_type;
-  float selectivity_threshold;
   idx_t n_vectors_to_check;
 
   std::unique_ptr<FunctionData> Copy() const override;
@@ -278,9 +277,9 @@ struct PrefixRangeFunctionData : public FunctionData {
 
   optional_ptr<PrefixRangeFilter> filter;
   bool filters_null_values;
+  float selectivity_threshold;
   std::string key_column_name;
   LogicalType key_type;
-  float selectivity_threshold;
   idx_t n_vectors_to_check;
 
   std::unique_ptr<FunctionData> Copy() const override;

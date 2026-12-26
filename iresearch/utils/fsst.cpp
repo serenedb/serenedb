@@ -763,8 +763,8 @@ class Lanes {
   const uint8_t* const* _strings;
   size_t* _out_lengths;
   uint8_t** _out_strings;
-  std::array<Lane, kLanes> _lanes;
   uint8_t _terminator;
+  std::array<Lane, kLanes> _lanes;
 };
 
 size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,

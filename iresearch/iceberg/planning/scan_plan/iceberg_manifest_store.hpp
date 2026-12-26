@@ -66,6 +66,7 @@ class IcebergManifestStore {
 
   bool manifest_list_loaded ABSL_GUARDED_BY(lock) = false;
   bool data_manifest_scan_started ABSL_GUARDED_BY(lock) = false;
+  bool prefetching ABSL_GUARDED_BY(lock) = false;
 
   std::vector<IcebergManifestListEntry> committed_delete_manifests
     ABSL_GUARDED_BY(lock);
@@ -85,7 +86,6 @@ class IcebergManifestStore {
   std::unique_ptr<IcebergManifestScanningState> data_manifest_read_state
     ABSL_GUARDED_BY(lock);
   idx_t data_manifest_scan_files ABSL_GUARDED_BY(lock) = 0;
-  bool prefetching ABSL_GUARDED_BY(lock) = false;
 };
 
 }  // namespace duckdb

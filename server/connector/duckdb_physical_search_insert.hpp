@@ -68,8 +68,8 @@ class SereneDBSearchInsert : public TableWrite {
   }
 
  protected:
-  const RowRules _rules;
   search::KeyConflict _conflict = search::KeyConflict::Unique;
+  const RowRules _rules;
 };
 
 class SereneDBSearchUpsert final : public SereneDBSearchInsert {

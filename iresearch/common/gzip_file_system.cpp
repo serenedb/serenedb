@@ -60,9 +60,9 @@ class GZipPiecedFile : public PiecedFile {
   static constexpr unsigned char FINAL_BLOCK[] = {0x03, 0x00};
 
   const int level;
+  bool ended = false;
   uLong crc = 0;
   idx_t size = 0;
-  bool ended = false;
 };
 
 struct GZipFileSystemHolder {

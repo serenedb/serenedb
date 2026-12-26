@@ -177,8 +177,8 @@ struct WidePart {
         .type = type,
         .flush = keep,
         .params = outer.params,
-        .tuning = tuning,
         .contested = outer.contested,
+        .tuning = tuning,
         .rows = {{&chunk, 1}, values.size()},
       } {
     duckdb::FlatVector::SetSize(chunk.data, values.size());

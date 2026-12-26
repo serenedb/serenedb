@@ -41,14 +41,16 @@ CSVWriterOptions::CSVWriterOptions(CSVReaderOptions& options)
 
 CsvEncoding CSVWriterOptions::Encoding(const CSVReaderOptions& options) const {
   auto& dialect = options.dialect_options.state_machine_options;
-  return {dialect.delimiter.GetValue()[0],
-          dialect.quote.GetValue(),
-          dialect.escape.GetValue(),
-          options.null_str[0],
-          options.force_quote,
-          specials,
-          newline,
-          newline_writing_mode == CSVNewLineMode::WRITE_BEFORE};
+  return {
+    .delimiter = dialect.delimiter.GetValue()[0],
+    .quote = dialect.quote.GetValue(),
+    .escape = dialect.escape.GetValue(),
+    .newline_before = newline_writing_mode == CSVNewLineMode::WRITE_BEFORE,
+    .null_str = options.null_str[0],
+    .force_quote = options.force_quote,
+    .specials = specials,
+    .newline = newline,
+  };
 }
 
 static constexpr size_t CSV_WRITER_CHUNK_MIN = size_t(4) << 10;

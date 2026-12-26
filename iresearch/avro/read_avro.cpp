@@ -39,9 +39,9 @@ struct ReadSingleAvroFileData : public TableFunctionData {
   OpenFileInfo file;
   AvroSchema schema;
   bool seekable = false;
+  Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
   idx_t file_size = 0;
   idx_t schema_columns = 0;
-  Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 
   std::shared_ptr<AvroSource> TakeSource() const {
     absl::MutexLock guard(source_lock);

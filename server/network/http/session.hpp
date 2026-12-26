@@ -85,10 +85,12 @@ struct HttpServerContext {
   const ListenerTls* tls = nullptr;
   bool login = true;
   bool run_as = false;
+  // HAProxy PROXY-protocol preface policy (off / optional / require).
+  ProxyMode proxy = ProxyMode::Off;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get a 503 then close.
-  std::atomic<uint32_t>* active = nullptr;
   uint32_t max_connections = 0;
+  std::atomic<uint32_t>* active = nullptr;
   uint64_t max_body_bytes = H1Limits{}.max_body_bytes;
   // Same cancel registry as the pg endpoint: http sessions register the same
   // tokens, so SQL pg_cancel/terminate_backend and server shutdown reach them.
@@ -102,8 +104,6 @@ struct HttpServerContext {
   std::string database;
   std::string schema;
   std::string anonymous_role;
-  // HAProxy PROXY-protocol preface policy (off / optional / require).
-  ProxyMode proxy = ProxyMode::Off;
   std::vector<pg::hba::Subnet> proxy_from;
   std::chrono::milliseconds auth_timeout{0};
 };
@@ -119,18 +119,18 @@ class HttpSession final : public StreamTransport<HttpSession>,
     : StreamTransport<HttpSession>{exec, ctx.cancel, ctx.sessions},
       _tls{ctx.tls},
       _router{ctx.router},
-      _login{ctx.login},
-      _run_as_header{ctx.run_as},
       _active{ctx.active},
-      _max_conn{ctx.max_connections},
       _cors_origins{ctx.cors_origins},
+      _proxy{ctx.proxy},
       _database{ctx.database},
       _schema{ctx.schema},
       _anonymous_role{ctx.anonymous_role},
-      _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
       _auth_timeout{ctx.auth_timeout},
-      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
+      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}},
+      _login{ctx.login},
+      _run_as_header{ctx.run_as},
+      _max_conn{ctx.max_connections} {}
 
   void OnDeadline();
 
@@ -404,20 +404,17 @@ class HttpSession final : public StreamTransport<HttpSession>,
   const ListenerTls* _tls = nullptr;
   HttpRouter& _router;
   RouteScratch _route;
-  bool _login = true;
-  bool _run_as_header = false;
   std::atomic<uint32_t>* _active = nullptr;
-  uint32_t _max_conn = 0;
   std::string_view _cors_origins;
   std::string _cors_origin;
   std::string _cors_headers;
   std::string _accept_encoding;
   http::Negotiation _negotiation;
   bool _negotiated = false;
+  ProxyMode _proxy = ProxyMode::Off;
   std::string_view _database;
   std::string_view _schema;
   std::string_view _anonymous_role;
-  ProxyMode _proxy = ProxyMode::Off;
   std::span<const pg::hba::Subnet> _proxy_from;
   std::chrono::milliseconds _auth_timeout;
   H1Codec _codec;
@@ -439,6 +436,9 @@ class HttpSession final : public StreamTransport<HttpSession>,
   std::string _conn_run_as;
   bool _conn_checked = false;
   irs::Digest<irs::Sha256::kDigestSize> _authorization_digest{};
+  bool _login = true;
+  bool _run_as_header = false;
+  uint32_t _max_conn = 0;
   std::optional<pg::LoginMark> _login_mark;
   int64_t _login_valid_until = 0;
 };

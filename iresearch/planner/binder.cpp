@@ -109,9 +109,9 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
   : context(context),
     bind_context(*this),
     parent(std::move(parent_binder)),
-    binder_type(binder_type),
     global_binder_state(parent ? parent->global_binder_state
-                               : std::make_shared<GlobalBinderState>()) {
+                               : std::make_shared<GlobalBinderState>()),
+    binder_type(binder_type) {
   if (!parent) {
     scope =
       &global_binder_state->AddScope(sdb::catalog::SessionLookup(context));

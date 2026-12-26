@@ -974,12 +974,15 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
     // nothing to compute below the matcher: the classifier is the matcher's
     // own, supplied in a field of its own like an aggregate's value
     const auto slot = inputs.supplied++;
-    MatchRecognizeNavigation navigation{last, std::move(symbol),
-                                        DConstants::INVALID_INDEX, offset};
-    navigation.classifier = true;
-    navigation.slot = slot;
-    navigation.step = step;
-    inputs.navigations.push_back(std::move(navigation));
+    inputs.navigations.push_back({
+      .last = last,
+      .classifier = true,
+      .symbol = std::move(symbol),
+      .column = DConstants::INVALID_INDEX,
+      .offset = offset,
+      .slot = slot,
+      .step = step,
+    });
     auto& supplied = downCast<BoundColumnRefExpression>(*match_number);
     return BindResult(std::make_unique<BoundColumnRefExpression>(
       Identifier("__mr_classifier"), LogicalType::VARCHAR,
@@ -998,8 +1001,12 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
     return bound;
   }
   auto column = inputs.Project(std::move(bound.expression), "__mr_nav");
-  inputs.navigations.push_back(MatchRecognizeNavigation{
-    last, std::move(symbol), inputs.projection.select_list.size() - 1, offset});
+  inputs.navigations.push_back({
+    .last = last,
+    .symbol = std::move(symbol),
+    .column = inputs.projection.select_list.size() - 1,
+    .offset = offset,
+  });
   return BindResult(std::move(column));
 }
 

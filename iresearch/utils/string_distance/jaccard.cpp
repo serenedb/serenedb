@@ -305,10 +305,6 @@ class CharacterSets {
     Mark<true>(b);
     return Ratio(_in_b.common, _in_a.distinct + _in_b.distinct - _in_b.common);
   }
-
-  bool _ready = false;
-  bool _marked = false;
-  bool _covers_supplementary = false;
   size_t _a_codes = 0;
   size_t _a_distinct = 0;
   std::span<const char16_t> _a;
@@ -316,6 +312,9 @@ class CharacterSets {
   Units _a_units;
   Units _b_units;
   std::array<uint8_t, kLowCharacters + 1> _low{};
+  bool _ready = false;
+  bool _marked = false;
+  bool _covers_supplementary = false;
   Marks _in_a;
   Marks _in_b;
 };

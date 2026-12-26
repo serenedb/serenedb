@@ -39,7 +39,10 @@ add_library_unity(
   label_command.cpp
   struct_fields.cpp
   table_builder.cpp
-  write_target.cpp)
+  write_target.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_bind_statement>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_bind_statement>
+    PARENT_SCOPE
+)

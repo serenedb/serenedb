@@ -1,0 +1,78 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/algorithm/container.h>
+
+#include "iresearch/common/operator/date_trunc_operators.hpp"
+#include "iresearch/icu/icu_helpers.hpp"
+#include "iresearch/icu/icu_zone_lut.hpp"
+#include "iresearch/main/client_context.hpp"
+
+namespace duckdb {
+
+struct ICUZoneTransitions {
+  static bool Collect(ClientContext& context,
+                      const std::vector<std::string>& zones, int64_t from,
+                      int64_t to, std::vector<int64_t>& transitions) {
+    Value session_zone;
+    if (!context.TryGetCurrentSetting("TimeZone", session_zone) ||
+        session_zone.IsNull()) {
+      return false;
+    }
+    std::string session_name = session_zone.ToString();
+    return Collect(ZoneLUT::Get(session_name), from, to, transitions) &&
+           absl::c_all_of(zones, [&](const std::string& name) {
+             const auto zone = ICUHelpers::TryGetInputTimeZone(name);
+             return zone && Collect(ZoneLUT::Get(*zone), from, to, transitions);
+           });
+  }
+
+ private:
+  static bool Collect(const std::shared_ptr<const ZoneLUT>& lut, int64_t from,
+                      int64_t to, std::vector<int64_t>& transitions) {
+    if (!lut) {
+      return false;
+    }
+    if (lut->HasFixedOffset()) {
+      return true;
+    }
+    const int64_t first = DateTrunc::FloorDiv(from, Interval::MICROS_PER_DAY) -
+                          DateTruncTable::FIRST_DAY;
+    const int64_t last = DateTrunc::FloorDiv(to, Interval::MICROS_PER_DAY) -
+                         DateTruncTable::FIRST_DAY;
+    if (first < 0 || last >= DateTruncTable::DAY_COUNT) {
+      return false;
+    }
+    for (int64_t day = first; day <= last; day++) {
+      const auto& entry = lut->InstantEntry(day);
+      if (entry.transition == ZoneLUT::MULTIPLE_TRANSITIONS) {
+        return false;
+      }
+      if (entry.transition != ZoneLUT::NO_TRANSITION) {
+        transitions.push_back(entry.transition);
+      }
+    }
+    return true;
+  }
+};
+
+}  // namespace duckdb

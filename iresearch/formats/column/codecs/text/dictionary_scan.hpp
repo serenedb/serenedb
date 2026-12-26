@@ -1137,23 +1137,35 @@ struct Outputs {
     if (strings.WillBeCached() || !HeadsSave()) {
       return false;
     }
-    if (asked.decodes || h.frame_count == 0) {
+    if (h.frame_count == 0) {
       return true;
     }
     if (counted != 0) {
       rows = rows * distinct / counted;
     }
     if constexpr (kSlices) {
-      const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
-      const uint64_t singles = rows * (h.raw_bytes / entries + kSingleRowCost);
-      return entries * (HeadCost(h, column) + 2 * kFrameRowCost) <=
-             (strings.ReadsSingles(asked)
-                ? singles
-                : std::min<uint64_t>(rows, h.frame_count) * whole /
-                    h.frame_count);
+      const auto head = HeadBytes(h, column);
+      return entries * (head + head / 2 + kSingleRowCost) <=
+             ValuesCost(asked, rows);
     } else {
-      return LengthsPayWhole<Leaf>(h, rows);
+      return asked.decodes || LengthsPayWhole<Leaf>(h, rows);
     }
+  }
+
+  uint64_t ValuesCost(const RowsAsked& asked, uint64_t rows) const noexcept {
+    const auto& h = strings.entries.header;
+    const uint64_t entries = h.entry_count;
+    const uint64_t whole = h.raw_bytes + entries * kFrameRowCost;
+    uint64_t read = whole;
+    if (!asked.decodes) {
+      read =
+        strings.ReadsSingles(asked)
+          ? rows * (h.raw_bytes / entries + kSingleRowCost)
+          : std::min<uint64_t>(rows, h.frame_count) * whole / h.frame_count;
+    }
+    const bool dense = asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE;
+    const auto cut = dense ? entries : std::min(rows, entries);
+    return read + cut * 2 * kFrameRowCost;
   }
 
   bool RowsHoldAllBytes(uint64_t rows) const noexcept {

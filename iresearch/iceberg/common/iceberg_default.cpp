@@ -58,10 +58,10 @@ duckdb::Value MappingOf(const duckdb::LogicalType& given) {
   duckdb::child_list_t<duckdb::Value> fields;
   fields.reserve(children.size());
   for (const auto& [name, type] : children) {
-    fields.emplace_back(name, type.id() == LogicalTypeId::STRUCT
-                                ? duckdb::Value::TUPLE(
-                                    {duckdb::Value{name}, MappingOf(type)})
-                                : duckdb::Value{name});
+    fields.emplace_back(
+      name, type.id() == LogicalTypeId::STRUCT
+              ? duckdb::Value::TUPLE({duckdb::Value{name}, MappingOf(type)})
+              : duckdb::Value{name});
   }
   return duckdb::Value::STRUCT(std::move(fields));
 }
@@ -94,10 +94,9 @@ duckdb::LogicalType WithTypesOf(const duckdb::LogicalType& given,
       fields.emplace_back(name, child);
       continue;
     }
-    fields.emplace_back(
-      duckdb::Identifier{field.name},
-      WithTypesOf(child,
-                  duckdb::StructType::GetChildType(type, field.position)));
+    fields.emplace_back(duckdb::Identifier{field.name},
+                        WithTypesOf(child, duckdb::StructType::GetChildType(
+                                             type, field.position)));
   }
   return duckdb::LogicalType::STRUCT(std::move(fields));
 }
@@ -170,8 +169,8 @@ std::unique_ptr<duckdb::Expression> FillColumn(
   arguments.reserve(4);
   arguments.push_back(duckdb::BoundCastExpression::AddCastToType(
     context, std::move(given), type));
-  for (auto& value : {duckdb::Value{column.type}, MappingOf(type),
-                      MissingIn(type, column)}) {
+  for (auto& value :
+       {duckdb::Value{column.type}, MappingOf(type), MissingIn(type, column)}) {
     arguments.push_back(
       std::make_unique<duckdb::BoundConstantExpression>(value));
   }

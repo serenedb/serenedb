@@ -57,9 +57,9 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/tree.h"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/tree.hpp"
 
 namespace sdb::remote {
 namespace {

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/remove_redundant_order_keys.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,8 +16,8 @@
 namespace duckdb {
 
 class RemoveRedundantOrderKeys {
-public:
-	void Optimize(LogicalOperator &op);
+ public:
+  void Optimize(LogicalOperator& op);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

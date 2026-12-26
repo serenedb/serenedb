@@ -57,9 +57,9 @@
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
-#include <iresearch/icu/icu-datefunc.hpp>
-#include <iresearch/icu/icu-helpers.hpp>
-#include <iresearch/icu/icu-zone-lut.hpp>
+#include <iresearch/icu/icu_datefunc.hpp>
+#include <iresearch/icu/icu_helpers.hpp>
+#include <iresearch/icu/icu_zone_lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
@@ -90,10 +90,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/session.h"
-#include "connector/functions/ts_query_codec.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "catalog/session.hpp"
+#include "connector/functions/ts_query_codec.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace irs::pg {
 

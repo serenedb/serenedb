@@ -8,5 +8,6 @@ build_extension_library(
   postgres_source.cpp
   postgres_transaction.cpp
   postgres_types.cpp
-  postgres_writer.cpp)
+  postgres_writer.cpp
+)
 target_link_libraries(postgres_scanner_extension PRIVATE database_connector)

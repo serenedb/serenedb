@@ -516,6 +516,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   };
   if constexpr (Scan::kShape == Shape::Dictionary) {
     f.filter = Filter<Scan>;
+    f.filters_only_selected = true;
   }
   return f;
 }();

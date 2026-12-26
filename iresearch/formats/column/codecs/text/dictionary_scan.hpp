@@ -242,9 +242,12 @@ class FilterVerdicts {
     _accepted_bits = AcceptedBits();
   }
 
-  void Defer(uint32_t entries) {
+  void Defer(uint32_t entries, bool nullable) {
     _ranged = false;
     _verdicts.assign(entries, kUnfiltered);
+    _verdicts.front() = nullable ? kUnfiltered : kRejected;
+    _filtered = nullable ? 0 : 1;
+    _matches = 0;
     _lazy = true;
   }
 
@@ -270,6 +273,11 @@ class FilterVerdicts {
       _verdicts[_pending[kept.get_index(i)]] = kAccepted;
     }
     _filtered += _pending.size();
+    _matches += kept_count;
+    if (_filtered == _verdicts.size()) {
+      _accepted_bits = AcceptedBits();
+      _lazy = false;
+    }
   }
 
   bool MostlyFiltered(uint32_t entries) const noexcept {
@@ -835,19 +843,20 @@ struct DictionaryScan final : SegmentScanState {
     SDB_ASSERT(!entries.streams);
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
+    const bool every_entry = !filter_state.can_throw;
     if (verdicts.Empty() || BoundMoved()) {
       if (EntryRanges ranges; Resolve(
             *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
         verdicts.Accept(ranges, dict_count);
       } else {
         bound = nullptr;
-        if (dict_count < kLazyFilterEntries || dense) {
+        if (every_entry && (dict_count < kLazyFilterEntries || dense)) {
           FilterEveryEntry(filter_state);
         } else {
-          verdicts.Defer(dict_count);
+          verdicts.Defer(dict_count, nullable);
         }
       }
-    } else if (verdicts.Lazy() && dense) {
+    } else if (every_entry && verdicts.Lazy() && dense) {
       FilterEveryEntry(filter_state);
     }
     if (!verdicts.Lazy() && verdicts.Matches() == 0) {
@@ -901,7 +910,9 @@ struct DictionaryScan final : SegmentScanState {
   void FilterTouchedEntries(const duckdb::SelectionVector& codes, idx_t span,
                             duckdb::SelectionVector& rows, idx_t& count,
                             duckdb::TableFilterState& filter_state) {
-    if (const auto pending = verdicts.Unfiltered(codes, rows, count);
+    const duckdb::SelectionVector every_row;
+    const auto& listed = count == span ? every_row : rows;
+    if (const auto pending = verdicts.Unfiltered(codes, listed, count);
         !pending.empty()) {
       EnsureEntries(pending.size(), span, [&](idx_t i) { return pending[i]; });
       duckdb::Vector candidates{entries.type, pending.size()};
@@ -925,7 +936,8 @@ struct DictionaryScan final : SegmentScanState {
       verdicts.AcceptPending(kept, kept_count);
     }
     count = verdicts.KeepAccepted(codes, rows, count, span);
-    if (verdicts.MostlyFiltered(entries.header.entry_count)) {
+    if (!filter_state.can_throw &&
+        verdicts.MostlyFiltered(entries.header.entry_count)) {
       FilterEveryEntry(filter_state);
     }
   }

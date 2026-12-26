@@ -230,6 +230,7 @@ constexpr DecompressionFunction kDecompression{
   .fetch_rows = FetchRows<T>,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
+  .filters_only_selected = true,
 };
 
 bool EveryRowIsNull(std::span<const WriteChunk> chunks) {

@@ -121,7 +121,6 @@ duckdb::LogicalType Builtin(const irs::pg::BuiltinType& builtin,
                             int32_t modifier, PostgresType& type) {
   type.oid = static_cast<uint32_t>(builtin.oid);
   if (builtin.oid == irs::pg::kNumeric) {
-    type.digits = modifier;
     return Numeric(builtin, modifier);
   }
   if (builtin.oid == irs::pg::kBpchar) {
@@ -167,7 +166,6 @@ duckdb::LogicalType Array(const PostgresTypeRow& row,
     element_type = duckdb::LogicalType::LIST(element_type);
   }
   type.oid = builtin ? static_cast<uint32_t>(builtin->oid) : 0;
-  type.digits = element.digits;
   type.children.push_back(std::move(element));
   return duckdb::LogicalType::LIST(element_type);
 }
@@ -175,6 +173,15 @@ duckdb::LogicalType Array(const PostgresTypeRow& row,
 bool HasText(const PostgresType& type) {
   return type.read == PostgresType::Read::AsText ||
          absl::c_any_of(type.children, HasText);
+}
+
+uint32_t DimensionsOf(const duckdb::LogicalType& type) {
+  uint32_t dimensions = 0;
+  for (const auto* at = &type; at->id() == duckdb::LogicalTypeId::LIST;
+       at = &duckdb::ListType::GetChildType(*at)) {
+    ++dimensions;
+  }
+  return dimensions;
 }
 
 bool IsRecord(const duckdb::LogicalType& type) {
@@ -412,12 +419,24 @@ void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
   if (duckdb::IsVirtualColumn(column)) {
     return;
   }
-  const auto& type = static_cast<const PostgresOwn&>(*object.own).types[column];
+  const auto& type = object.columns[column].type;
+  const auto& known = static_cast<const PostgresOwn&>(*object.own).types[column];
+  if (known.read == PostgresType::Read::AsText) {
+    return;
+  }
+  PostgresType now;
   const bool same =
-    type.read == PostgresType::Read::AsText ||
-    (type.oid == 0 ? field.type >= kFirstOwnOid
-                   : field.type == type.oid &&
-                       (type.digits < 0 || field.modifier == type.digits));
+    known.oid == 0
+      ? field.type >= kFirstOwnOid
+      : FromPostgres(
+          {
+            .oid = field.type,
+            .modifier = field.modifier,
+            .dimensions = DimensionsOf(type),
+          },
+          now, [](std::string_view, std::string_view) { return nullptr; }) ==
+            type &&
+          now.read == known.read;
   if (!same) {
     ThrowColumnChanged(object, static_cast<uint32_t>(column));
   }

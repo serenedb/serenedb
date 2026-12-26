@@ -45,7 +45,6 @@ struct PostgresType {
   };
 
   uint32_t oid = 0;
-  int32_t digits = -1;
   Read read = Read::AsIs;
   std::vector<PostgresType> children;
 };

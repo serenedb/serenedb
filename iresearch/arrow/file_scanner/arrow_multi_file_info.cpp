@@ -12,6 +12,7 @@
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -33,7 +34,7 @@ struct ReadArrowFileData final : public TableFunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    auto& data = other.Cast<ReadArrowFileData>();
+    auto& data = downCast<ReadArrowFileData>(other);
     return path.path == data.path.path &&
            utf8_validation == data.utf8_validation;
   }
@@ -69,7 +70,7 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
   }
   std::shared_ptr<ArrowFile> file;
   if (file_input.file_bind_data) {
-    file = file_input.file_bind_data->Cast<ReadArrowFileData>().TakeFile();
+    file = downCast<ReadArrowFileData>(*file_input.file_bind_data).TakeFile();
   }
   if (!file) {
     file = std::make_shared<ArrowFile>(context, result->path);
@@ -87,7 +88,7 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
 
 std::unique_ptr<GlobalTableFunctionState> ReadArrowFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& data = input.bind_data->Cast<ReadArrowFileData>();
+  auto& data = downCast<ReadArrowFileData>(*input.bind_data);
   auto file = data.TakeFile();
   if (!file) {
     file = std::make_shared<ArrowFile>(context, data.path);
@@ -103,17 +104,17 @@ std::unique_ptr<LocalTableFunctionState> ReadArrowFileInitLocal(
 }
 
 ArrowFile& FileOf(TableFunctionInput& input) {
-  return *input.global_state->Cast<ReadArrowFileGlobalState>().file;
+  return *downCast<ReadArrowFileGlobalState>(*input.global_state).file;
 }
 
 bool ReadArrowFileClaim(ClientContext&, TableFunctionInput& input) {
-  return FileOf(input).Claim(input.local_state->Cast<ArrowFileLocalState>());
+  return FileOf(input).Claim(downCast<ArrowFileLocalState>(*input.local_state));
 }
 
 AsyncResult ReadArrowFileScheduleIO(ClientContext& context,
                                     TableFunctionInput& input) {
   auto& file = FileOf(input);
-  auto& lstate = input.local_state->Cast<ArrowFileLocalState>();
+  auto& lstate = downCast<ArrowFileLocalState>(*input.local_state);
   if (!lstate.prepared) {
     file.PrepareScan(context, lstate);
   }
@@ -122,13 +123,13 @@ AsyncResult ReadArrowFileScheduleIO(ClientContext& context,
 
 void ReadArrowFileScan(ClientContext& context, TableFunctionInput& input,
                        DataChunk& output) {
-  FileOf(input).Scan(context, input.local_state->Cast<ArrowFileLocalState>(),
+  FileOf(input).Scan(context, downCast<ArrowFileLocalState>(*input.local_state),
                      input.filter_order, output);
 }
 
 void ReadArrowFileLookup(ClientContext& context, TableFunctionInput& input,
                          DataChunk& output) {
-  FileOf(input).Lookup(context, input.local_state->Cast<ArrowFileLocalState>(),
+  FileOf(input).Lookup(context, downCast<ArrowFileLocalState>(*input.local_state),
                        input.filter_order, input.pk_lookups, input.pk_survivors,
                        output);
 }
@@ -150,11 +151,11 @@ TableFunction ReadArrowSingleFileFunction() {
   function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
   function.table_scan_progress = [](ClientContext&, const FunctionData*,
                                     const GlobalTableFunctionState* state) {
-    return state ? state->Cast<ReadArrowFileGlobalState>().file->Progress()
+    return state ? downCast<ReadArrowFileGlobalState>(*state).file->Progress()
                  : 0.0;
   };
   function.cardinality = [](ClientContext&, const FunctionData* bind_data) {
-    const auto rows = bind_data->Cast<ReadArrowFileData>().estimated_rows;
+    const auto rows = downCast<ReadArrowFileData>(*bind_data).estimated_rows;
     return rows == 0 ? std::make_unique<NodeStatistics>()
                      : std::make_unique<NodeStatistics>(rows);
   };
@@ -171,7 +172,7 @@ TableFunctionMultiFileSettings ReadArrowMultiFileSettings() {
   };
   settings.lookup = ReadArrowFileLookup;
   settings.supports_lookup = [](optional_ptr<const FunctionData> bind_data) {
-    return bind_data && bind_data->Cast<ReadArrowFileData>().has_footer;
+    return bind_data && downCast<ReadArrowFileData>(*bind_data).has_footer;
   };
   settings.row_id_names = {"file_index", "file_row_number"};
   return settings;

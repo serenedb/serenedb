@@ -30,6 +30,7 @@
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,17 +49,17 @@ static Identifier KeyLike(const ColumnSource& source, const Identifier& name) {
 static const std::vector<FunctionArgument>& GetFunctionArguments(
   const ParsedExpression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
-    return expr.Cast<WindowExpression>().GetArguments();
+    return downCast<WindowExpression>(expr).GetArguments();
   }
-  return expr.Cast<FunctionExpression>().GetArguments();
+  return downCast<FunctionExpression>(expr).GetArguments();
 }
 
 static std::vector<FunctionArgument>& GetFunctionArgumentsMutable(
   ParsedExpression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
-    return expr.Cast<WindowExpression>().GetArgumentsMutable();
+    return downCast<WindowExpression>(expr).GetArgumentsMutable();
   }
-  return expr.Cast<FunctionExpression>().GetArgumentsMutable();
+  return downCast<FunctionExpression>(expr).GetArgumentsMutable();
 }
 
 StarExpressionType Binder::FindStarExpression(
@@ -66,7 +67,7 @@ StarExpressionType Binder::FindStarExpression(
   bool in_columns) {
   StarExpressionType has_star = StarExpressionType::NONE;
   if (expr->GetExpressionType() == ExpressionType::OPERATOR_UNPACK) {
-    auto& operator_expr = expr->Cast<OperatorExpression>();
+    auto& operator_expr = downCast<OperatorExpression>(*expr);
     auto res = FindStarExpression(operator_expr.GetChildrenMutable()[0], star,
                                   is_root, in_columns);
     if (res != StarExpressionType::STAR && res != StarExpressionType::COLUMNS) {
@@ -77,7 +78,7 @@ StarExpressionType Binder::FindStarExpression(
     return StarExpressionType::UNPACKED;
   }
   if (expr->GetExpressionClass() == ExpressionClass::STAR) {
-    auto& current_star = expr->Cast<StarExpression>();
+    auto& current_star = downCast<StarExpression>(*expr);
     if (current_star.Expression() && !current_star.IsColumns()) {
       return StarExpressionType::NONE;
     }
@@ -231,14 +232,14 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   // detect "* LIKE [literal]" and similar expressions
   bool inverse = root->GetExpressionType() == ExpressionType::OPERATOR_NOT;
   auto& expr =
-    inverse ? root->Cast<OperatorExpression>().GetChildrenMutable()[0] : root;
+    inverse ? downCast<OperatorExpression>(*root).GetChildrenMutable()[0] : root;
   if (!expr) {
     return;
   }
   if (expr->GetExpressionClass() != ExpressionClass::FUNCTION) {
     return;
   }
-  auto& function = expr->Cast<FunctionExpression>();
+  auto& function = downCast<FunctionExpression>(*expr);
   if (function.GetArguments().size() < 2 ||
       function.GetArguments().size() > 3) {
     return;
@@ -248,7 +249,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   if (left.GetExpression().GetExpressionClass() != ExpressionClass::STAR) {
     return;
   }
-  auto& star = left.GetExpressionMutable()->Cast<StarExpression>();
+  auto& star = downCast<StarExpression>(*left.GetExpressionMutable());
   if (star.IsColumns()) {
     // COLUMNS(*) has different semantics
     return;
@@ -277,7 +278,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   auto& right = function.GetArgumentsMutable()[1];
   if (function.FunctionName() == "regexp_full_match" &&
       right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
-    auto& prefixed = right.GetExpressionMutable()->Cast<FunctionExpression>();
+    auto& prefixed = downCast<FunctionExpression>(*right.GetExpressionMutable());
     if (prefixed.FunctionName() == "||" &&
         prefixed.GetArguments().size() == 2) {
       belongs_to_star(prefixed);
@@ -292,7 +293,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   bool is_similar_to = false;
   if (right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
     auto& pattern_function =
-      right.GetExpressionMutable()->Cast<FunctionExpression>();
+      downCast<FunctionExpression>(*right.GetExpressionMutable());
     if (pattern_function.FunctionName() == "similar_to_escape" &&
         pattern_function.GetArguments().size() == 1 &&
         pattern_function.GetArguments()[0]
@@ -369,7 +370,7 @@ optional_ptr<ParsedExpression> Binder::GetResolvedColumnExpression(
       break;
     }
     if (expr->GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
-      expr = expr->Cast<OperatorExpression>().GetChildrenMutable()[0].get();
+      expr = downCast<OperatorExpression>(*expr).GetChildrenMutable()[0].get();
     } else {
       // unknown expression
       return nullptr;
@@ -382,7 +383,7 @@ static bool IsQualifiedStar(const ParsedExpression& expr) {
   if (!StarExpression::IsStar(expr)) {
     return false;
   }
-  auto& star = expr.Cast<StarExpression>();
+  auto& star = downCast<StarExpression>(expr);
   if (star.RelationName().empty()) {
     return false;
   }
@@ -405,14 +406,14 @@ static bool IsCount(const Identifier& function_name, bool distinct) {
 static const ParsedExpression* WhatIsCounted(const ParsedExpression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::FUNCTION: {
-      auto& function = expr.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(expr);
       if (!IsCount(function.FunctionName(), function.Distinct())) {
         return nullptr;
       }
       break;
     }
     case ExpressionClass::WINDOW: {
-      auto& window = expr.Cast<WindowExpression>();
+      auto& window = downCast<WindowExpression>(expr);
       if (!IsCount(window.FunctionName(), window.Distinct())) {
         return nullptr;
       }
@@ -453,12 +454,12 @@ static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(
   const ParsedExpression& row, BindContext& tables) {
   std::vector<std::unique_ptr<ParsedExpression>> columns;
   if (row.GetExpressionClass() == ExpressionClass::STAR) {
-    for (auto& column : tables.ColumnsOfStar(row.Cast<StarExpression>())) {
+    for (auto& column : tables.ColumnsOfStar(downCast<StarExpression>(row))) {
       columns.push_back(std::move(column.expression));
     }
     return columns;
   }
-  for (auto& field : row.Cast<FunctionExpression>().GetArguments()) {
+  for (auto& field : downCast<FunctionExpression>(row).GetArguments()) {
     columns.push_back(field.GetExpression().Copy());
   }
   return columns;
@@ -509,7 +510,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   const bool is_star = IsQualifiedStar(*counted);
   if (is_star) {
     count_argument = GetCountStarArgument(
-      bind_context, counted->Cast<StarExpression>(), reader);
+      bind_context, downCast<StarExpression>(*counted), reader);
   } else {
     const auto name = TableOfRow(*counted);
     const auto table =
@@ -674,7 +675,7 @@ void Binder::ExpandStarExpression(
   //! This causes a heap-use-after-free or other corruption if we don't make a
   //! copy to reference instead.
   auto copied_star_p = star->Copy();
-  auto& copied_star = copied_star_p->Cast<StarExpression>();
+  auto& copied_star = downCast<StarExpression>(*copied_star_p);
 
   // now perform the replacement
   if (star_type == StarExpressionType::UNPACKED) {

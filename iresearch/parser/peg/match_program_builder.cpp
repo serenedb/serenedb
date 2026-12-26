@@ -29,6 +29,7 @@
 
 #include "iresearch/parser/peg/match_program.hpp"
 #include "iresearch/parser/peg/matcher/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -80,20 +81,20 @@ template<typename Visit>
 void VisitChildren(const Matcher& matcher, Visit&& visit) {
   switch (matcher.Type()) {
     case MatcherType::LIST:
-      for (auto& child : matcher.Cast<ListMatcher>().matchers) {
+      for (auto& child : downCast<ListMatcher>(matcher).matchers) {
         visit(child.get());
       }
       break;
     case MatcherType::CHOICE:
-      for (auto& child : matcher.Cast<ChoiceMatcher>().matchers) {
+      for (auto& child : downCast<ChoiceMatcher>(matcher).matchers) {
         visit(child.get());
       }
       break;
     case MatcherType::OPTIONAL:
-      visit(matcher.Cast<OptionalMatcher>().GetChildMatcher());
+      visit(downCast<OptionalMatcher>(matcher).GetChildMatcher());
       break;
     case MatcherType::REPEAT:
-      visit(matcher.Cast<RepeatMatcher>().GetChildMatcher());
+      visit(downCast<RepeatMatcher>(matcher).GetChildMatcher());
       break;
     default:
       break;
@@ -112,7 +113,7 @@ bool IsChainLevel(const Matcher& matcher) {
   if (matcher.Type() != MatcherType::LIST || !matcher.IsCollapsible()) {
     return false;
   }
-  auto& list = matcher.Cast<ListMatcher>();
+  auto& list = downCast<ListMatcher>(matcher);
   idx_t mandatory = 0;
   for (auto& child : list.matchers) {
     mandatory += child.get().Type() != MatcherType::OPTIONAL;
@@ -121,7 +122,7 @@ bool IsChainLevel(const Matcher& matcher) {
 }
 
 bool IsChoiceRule(const Matcher& matcher) {
-  auto& list = matcher.Cast<ListMatcher>();
+  auto& list = downCast<ListMatcher>(matcher);
   if (!matcher.GetRule() || list.matchers.size() != 1 ||
       list.suppress_suggestions) {
     return false;
@@ -138,17 +139,17 @@ bool HasCommaListShape(const ListMatcher& list) {
       children[2].get().Type() != MatcherType::OPTIONAL) {
     return false;
   }
-  auto& tail = children[1].get().Cast<OptionalMatcher>().GetChildMatcher();
-  auto& separator = children[2].get().Cast<OptionalMatcher>().GetChildMatcher();
+  auto& tail = downCast<OptionalMatcher>(children[1].get()).GetChildMatcher();
+  auto& separator = downCast<OptionalMatcher>(children[2].get()).GetChildMatcher();
   if (tail.Type() != MatcherType::REPEAT ||
       separator.Type() != MatcherType::KEYWORD) {
     return false;
   }
-  auto& item = tail.Cast<RepeatMatcher>().GetChildMatcher();
+  auto& item = downCast<RepeatMatcher>(tail).GetChildMatcher();
   if (item.Type() != MatcherType::LIST) {
     return false;
   }
-  auto& parts = item.Cast<ListMatcher>().matchers;
+  auto& parts = downCast<ListMatcher>(item).matchers;
   return parts.size() == 2 && &parts[0].get() == &separator &&
          &parts[1].get() == &children[0].get();
 }
@@ -348,24 +349,24 @@ class MatchProgramBuilder {
     switch (matcher.Type()) {
       case MatcherType::KEYWORD:
         AddBit(filter.start,
-               SetBit::FromSymbol(matcher.Cast<KeywordMatcher>().Symbol()));
+               SetBit::FromSymbol(downCast<KeywordMatcher>(matcher).Symbol()));
         break;
       case MatcherType::LIST:
         entry.nullable =
-          absl::c_all_of(matcher.Cast<ListMatcher>().matchers, add_child);
+          absl::c_all_of(downCast<ListMatcher>(matcher).matchers, add_child);
         break;
       case MatcherType::CHOICE:
-        for (auto& child : matcher.Cast<ChoiceMatcher>().matchers) {
+        for (auto& child : downCast<ChoiceMatcher>(matcher).matchers) {
           entry.nullable |= add_child(child);
         }
         FoldCategories(filter.start);
         break;
       case MatcherType::OPTIONAL:
-        add_child(matcher.Cast<OptionalMatcher>().GetChildMatcher());
+        add_child(downCast<OptionalMatcher>(matcher).GetChildMatcher());
         entry.nullable = true;
         break;
       case MatcherType::REPEAT: {
-        auto& item = matcher.Cast<RepeatMatcher>().GetChildMatcher();
+        auto& item = downCast<RepeatMatcher>(matcher).GetChildMatcher();
         if (add_child(item)) {
           throw InvalidInputException(
             "Grammar repeats '%s', which can match nothing", item.GetName());
@@ -437,7 +438,7 @@ class MatchProgramBuilder {
       case MatcherType::LIST: {
         bool prefix_nullable = true;
         bool prefix_one_word = false;
-        for (auto& child : matcher.Cast<ListMatcher>().matchers) {
+        for (auto& child : downCast<ListMatcher>(matcher).matchers) {
           auto& child_entry = GetEntry(child);
           if (prefix_nullable) {
             Merge(filter.follow, Filter(Number(child)).follow);
@@ -500,7 +501,7 @@ class MatchProgramBuilder {
     uint8_t ends = 0;
     switch (matcher.Type()) {
       case MatcherType::KEYWORD: {
-        const auto symbol = matcher.Cast<KeywordMatcher>().Symbol();
+        const auto symbol = downCast<KeywordMatcher>(matcher).Symbol();
         const bool takes_token =
           matched_tokens == 1
             ? symbol == program.name_separator
@@ -510,25 +511,25 @@ class MatchProgramBuilder {
       }
       case MatcherType::LIST:
         ends = begin;
-        for (auto& child : matcher.Cast<ListMatcher>().matchers) {
+        for (auto& child : downCast<ListMatcher>(matcher).matchers) {
           ends = ContinueName(child, ends, match);
         }
         break;
       case MatcherType::CHOICE:
-        for (auto& child : matcher.Cast<ChoiceMatcher>().matchers) {
+        for (auto& child : downCast<ChoiceMatcher>(matcher).matchers) {
           ends |= ContinueName(child, begin, match);
         }
         break;
       case MatcherType::OPTIONAL:
         ends = begin |
-               ContinueName(matcher.Cast<OptionalMatcher>().GetChildMatcher(),
+               ContinueName(downCast<OptionalMatcher>(matcher).GetChildMatcher(),
                             begin, match);
         break;
       case MatcherType::REPEAT: {
         uint8_t repeated = 0;
         for (uint8_t next = begin; next; next = ends & ~repeated) {
           repeated |= next;
-          ends |= ContinueName(matcher.Cast<RepeatMatcher>().GetChildMatcher(),
+          ends |= ContinueName(downCast<RepeatMatcher>(matcher).GetChildMatcher(),
                                next, match);
         }
         break;
@@ -626,7 +627,7 @@ class MatchProgramBuilder {
         return NONE;
       }
       int most_symbols = 0;
-      for (auto& alternative : core.Cast<ChoiceMatcher>().matchers) {
+      for (auto& alternative : downCast<ChoiceMatcher>(core).matchers) {
         const auto filter = Filter(Number(alternative));
         int symbol_count = std::popcount(*filter.weak);
         for (idx_t i = 0; i < set_words; i++) {
@@ -652,7 +653,7 @@ class MatchProgramBuilder {
         continue;
       }
       levels.push_back(number);
-      entry.nested_level = NestedLevel(entry.matcher.get().Cast<ListMatcher>());
+      entry.nested_level = NestedLevel(downCast<ListMatcher>(entry.matcher.get()));
       if (entry.nested_level != NONE) {
         is_nested[entry.nested_level] = true;
       }
@@ -693,8 +694,8 @@ class MatchProgramBuilder {
     };
     for (uint16_t i = 0; i < height; i++) {
       auto& entry = entries[outermost_first[height - 1 - i]];
-      auto& children = entry.matcher.get().Cast<ListMatcher>().matchers;
-      const auto core = CoreIndex(entry.matcher.get().Cast<ListMatcher>());
+      auto& children = downCast<ListMatcher>(entry.matcher.get()).matchers;
+      const auto core = CoreIndex(downCast<ListMatcher>(entry.matcher.get()));
       if (entry.chain == NONE) {
         entry.chain = chain;
         entry.chain_level = i;
@@ -708,7 +709,7 @@ class MatchProgramBuilder {
         if (child != core) {
           add_start(
             (child < core ? prefix_filters : suffix_filters) + i,
-            children[child].get().Cast<OptionalMatcher>().GetChildMatcher());
+            downCast<OptionalMatcher>(children[child].get()).GetChildMatcher());
         }
       }
       auto& core_matcher = children[core].get();
@@ -716,7 +717,7 @@ class MatchProgramBuilder {
           core_matcher.Type() != MatcherType::CHOICE) {
         continue;
       }
-      for (auto& alternative : core_matcher.Cast<ChoiceMatcher>().matchers) {
+      for (auto& alternative : downCast<ChoiceMatcher>(core_matcher).matchers) {
         if (Number(alternative) != entry.nested_level) {
           add_start(prefix_filters + i, alternative);
         }
@@ -775,7 +776,7 @@ class MatchProgramBuilder {
   void SetNode(uint32_t index, const Matcher& matcher, bool is_probed) {
     auto& node = program.nodes[index];
     auto& target = matcher.Type() == MatcherType::OPTIONAL
-                     ? matcher.Cast<OptionalMatcher>().GetChildMatcher()
+                     ? downCast<OptionalMatcher>(matcher).GetChildMatcher()
                      : matcher;
     if (target.Type() == MatcherType::OPTIONAL ||
         (&target != &matcher && !is_probed)) {
@@ -808,10 +809,10 @@ class MatchProgramBuilder {
     node.first_child = entry.first_node;
     switch (matcher.Type()) {
       case MatcherType::KEYWORD:
-        node.symbol = matcher.Cast<KeywordMatcher>().Symbol();
+        node.symbol = downCast<KeywordMatcher>(matcher).Symbol();
         break;
       case MatcherType::LIST: {
-        auto& list = matcher.Cast<ListMatcher>();
+        auto& list = downCast<ListMatcher>(matcher);
         if (IsInnermostChoice(entry)) {
           node = MakeNode(list.matchers.front());
           node.rule = entry.rule;
@@ -834,7 +835,7 @@ class MatchProgramBuilder {
         break;
       }
       case MatcherType::CHOICE: {
-        auto& alternatives = matcher.Cast<ChoiceMatcher>().matchers;
+        auto& alternatives = downCast<ChoiceMatcher>(matcher).matchers;
         node.op = MatchOp::CHOICE;
         node.flags = matcher.IsCollapsible() ? MatchNode::COLLAPSIBLE : 0;
         node.child_count = NumericCast<uint16_t>(alternatives.size());

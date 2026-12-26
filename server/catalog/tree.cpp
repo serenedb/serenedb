@@ -40,6 +40,7 @@
 #include <iresearch/parser/tableref/list.hpp>
 #include <iresearch/parser/tableref/match_recognize_ref.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <type_traits>
 #include <vector>
 
@@ -72,10 +73,10 @@ class Walk {
     switch (node.GetExpressionClass()) {
       case duckdb::ExpressionClass::CAST:
         Expression(
-          *node.template Cast<duckdb::CastExpression>().GetTargetType());
+          *irs::utils::downCast<duckdb::CastExpression>(node).GetTargetType());
         break;
       case duckdb::ExpressionClass::SUBQUERY: {
-        auto& subquery = node.template Cast<duckdb::SubqueryExpression>();
+        auto& subquery = irs::utils::downCast<duckdb::SubqueryExpression>(node);
         if constexpr (kReads) {
           Query(subquery.Subquery());
         } else {
@@ -172,12 +173,12 @@ class Walk {
     switch (node.type) {
       using enum duckdb::TableReferenceType;
       case BASE_TABLE:
-        if (auto& at = node.template Cast<duckdb::BaseTableRef>().at_clause) {
+        if (auto& at = irs::utils::downCast<duckdb::BaseTableRef>(node).at_clause) {
           Expression(at->GetExpression());
         }
         return;
       case JOIN: {
-        auto& join = node.template Cast<duckdb::JoinRef>();
+        auto& join = irs::utils::downCast<duckdb::JoinRef>(node);
         Relation(join.left);
         Relation(join.right);
         Expression(join.condition);
@@ -185,19 +186,19 @@ class Walk {
         return;
       }
       case SUBQUERY:
-        Query(node.template Cast<duckdb::SubqueryRef>().subquery);
+        Query(irs::utils::downCast<duckdb::SubqueryRef>(node).subquery);
         return;
       case TABLE_FUNCTION:
-        Expression(node.template Cast<duckdb::TableFunctionRef>().function);
+        Expression(irs::utils::downCast<duckdb::TableFunctionRef>(node).function);
         return;
       case EXPRESSION_LIST:
         for (auto& row :
-             node.template Cast<duckdb::ExpressionListRef>().values) {
+             irs::utils::downCast<duckdb::ExpressionListRef>(node).values) {
           Expressions(row);
         }
         return;
       case PIVOT: {
-        auto& pivot = node.template Cast<duckdb::PivotRef>();
+        auto& pivot = irs::utils::downCast<duckdb::PivotRef>(node);
         Relation(pivot.source);
         Expressions(pivot.aggregates);
         for (auto& column : pivot.pivots) {
@@ -210,10 +211,10 @@ class Walk {
         return;
       }
       case SHOW_REF:
-        Query(node.template Cast<duckdb::ShowRef>().query);
+        Query(irs::utils::downCast<duckdb::ShowRef>(node).query);
         return;
       case MATCH_RECOGNIZE: {
-        auto& match = node.template Cast<duckdb::MatchRecognizeRef>();
+        auto& match = irs::utils::downCast<duckdb::MatchRecognizeRef>(node);
         Relation(match.input);
         Expressions(match.config->partition_expressions);
         Orders(match.config->order_by_expressions);
@@ -237,7 +238,7 @@ class Walk {
     switch (node.type) {
       using enum duckdb::QueryNodeType;
       case SELECT_NODE: {
-        auto& select = node.template Cast<duckdb::SelectNode>();
+        auto& select = irs::utils::downCast<duckdb::SelectNode>(node);
         Relation(select.from_table);
         Expressions(select.select_list);
         Expression(select.where_clause);
@@ -248,19 +249,19 @@ class Walk {
       }
       case SET_OPERATION_NODE:
         for (auto& child :
-             node.template Cast<duckdb::SetOperationNode>().children) {
+             irs::utils::downCast<duckdb::SetOperationNode>(node).children) {
           Query(child);
         }
         return;
       case RECURSIVE_CTE_NODE: {
-        auto& recursive = node.template Cast<duckdb::RecursiveCTENode>();
+        auto& recursive = irs::utils::downCast<duckdb::RecursiveCTENode>(node);
         Query(recursive.left);
         Query(recursive.right);
         Expressions(recursive.key_targets);
         return;
       }
       case UPDATE_QUERY_NODE: {
-        auto& update = node.template Cast<duckdb::UpdateQueryNode>();
+        auto& update = irs::utils::downCast<duckdb::UpdateQueryNode>(node);
         Relation(update.table);
         Relation(update.from_table);
         Set(update.set_info);
@@ -268,7 +269,7 @@ class Walk {
         return;
       }
       case DELETE_QUERY_NODE: {
-        auto& deletion = node.template Cast<duckdb::DeleteQueryNode>();
+        auto& deletion = irs::utils::downCast<duckdb::DeleteQueryNode>(node);
         Relation(deletion.table);
         Relations(deletion.using_clauses);
         Expression(deletion.condition);
@@ -276,7 +277,7 @@ class Walk {
         return;
       }
       case INSERT_QUERY_NODE: {
-        auto& insert = node.template Cast<duckdb::InsertQueryNode>();
+        auto& insert = irs::utils::downCast<duckdb::InsertQueryNode>(node);
         Query(insert.select_statement);
         if (insert.on_conflict_info) {
           Expressions(insert.on_conflict_info->target);
@@ -287,7 +288,7 @@ class Walk {
         return;
       }
       case MERGE_QUERY_NODE: {
-        auto& merge = node.template Cast<duckdb::MergeQueryNode>();
+        auto& merge = irs::utils::downCast<duckdb::MergeQueryNode>(node);
         Relation(merge.target);
         Relation(merge.source);
         Expression(merge.join_condition);
@@ -302,7 +303,7 @@ class Walk {
         return;
       }
       case COPY_QUERY_NODE: {
-        auto& copy = *node.template Cast<duckdb::CopyQueryNode>().info;
+        auto& copy = *irs::utils::downCast<duckdb::CopyQueryNode>(node).info;
         Query(copy.select_statement);
         Expression(copy.file_path_expression);
         Expression(copy.where_clause);
@@ -321,16 +322,16 @@ class Walk {
     switch (modifier.type) {
       using enum duckdb::ResultModifierType;
       case LIMIT_MODIFIER: {
-        auto& limit = modifier.template Cast<duckdb::LimitModifier>();
+        auto& limit = irs::utils::downCast<duckdb::LimitModifier>(modifier);
         Expression(limit.limit);
         Expression(limit.offset);
         return;
       }
       case ORDER_MODIFIER:
-        Orders(modifier.template Cast<duckdb::OrderModifier>().orders);
+        Orders(irs::utils::downCast<duckdb::OrderModifier>(modifier).orders);
         return;
       case DISTINCT_MODIFIER:
-        Expressions(modifier.template Cast<duckdb::DistinctModifier>()
+        Expressions(irs::utils::downCast<duckdb::DistinctModifier>(modifier)
                       .distinct_on_targets);
         return;
     }

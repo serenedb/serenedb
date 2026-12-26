@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -47,7 +48,7 @@ struct LambdaInvokeData final : public LambdaFunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<LambdaInvokeData>();
+    auto& other = downCast<LambdaInvokeData>(other_p);
     return LambdaExpressionEquals(lambda_expr, other.lambda_expr);
   }
 
@@ -63,7 +64,7 @@ struct LambdaInvokeData final : public LambdaFunctionData {
     SDB_ENSURE(!arguments.empty() && arguments[0]->GetExpressionClass() ==
                                        ExpressionClass::BOUND_LAMBDA,
                "invoke was written without its lambda");
-    const auto& lambda = arguments[0]->Cast<BoundLambdaExpression>();
+    const auto& lambda = downCast<BoundLambdaExpression>(*arguments[0]);
     PropagateLambdaProperties(function, *lambda.LambdaExpr());
     return std::make_unique<LambdaInvokeData>(lambda.SharedLambdaExpr());
   }
@@ -80,27 +81,27 @@ struct LambdaInvokeData final : public LambdaFunctionData {
 void MarkUnconditionalReads(const Expression& expr, std::vector<bool>& read) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF: {
-      const auto index = expr.Cast<BoundReferenceExpression>().Index();
+      const auto index = downCast<BoundReferenceExpression>(expr).Index();
       D_ASSERT(index < read.size());
       read[index] = true;
       return;
     }
     case ExpressionClass::BOUND_CASE: {
-      auto& checks = expr.Cast<BoundCaseExpression>().CaseChecks();
+      auto& checks = downCast<BoundCaseExpression>(expr).CaseChecks();
       if (!checks.empty()) {
         MarkUnconditionalReads(*checks[0].when_expr, read);
       }
       return;
     }
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& children = expr.Cast<BoundConjunctionExpression>().GetChildren();
+      auto& children = downCast<BoundConjunctionExpression>(expr).GetChildren();
       if (!children.empty()) {
         MarkUnconditionalReads(*children[0], read);
       }
       return;
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& children = expr.Cast<BoundOperatorExpression>().GetChildren();
+      auto& children = downCast<BoundOperatorExpression>(expr).GetChildren();
       if (expr.GetExpressionType() != ExpressionType::OPERATOR_TRY &&
           !children.empty()) {
         MarkUnconditionalReads(*children[0], read);
@@ -108,7 +109,7 @@ void MarkUnconditionalReads(const Expression& expr, std::vector<bool>& read) {
       return;
     }
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = expr.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(expr);
       if (function.Function().GetLazyArguments()) {
         return;
       }
@@ -134,7 +135,7 @@ class InvokeArguments final : public LazyColumns {
     const auto column_count = expr.GetChildren().size() - 1;
     std::vector<bool> read(column_count, false);
     MarkUnconditionalReads(
-      *expr.GetChildren()[0]->Cast<BoundLambdaExpression>().LambdaExpr(), read);
+      *downCast<BoundLambdaExpression>(*expr.GetChildren()[0]).LambdaExpr(), read);
     arguments.reserve(column_count);
     std::vector<LogicalType> types;
     types.reserve(column_count);
@@ -286,7 +287,7 @@ struct LambdaInvokeState final : public FunctionLocalState {
     ExpressionState& state, const BoundFunctionExpression& expr,
     FunctionData*) {
     auto& bound_lambda_expr =
-      expr.GetChildren()[0]->Cast<BoundLambdaExpression>();
+      downCast<BoundLambdaExpression>(*expr.GetChildren()[0]);
     const auto parameter_count = bound_lambda_expr.ParameterCount();
     D_ASSERT(parameter_count < expr.GetChildren().size());
 
@@ -313,7 +314,7 @@ struct LambdaInvokeState final : public FunctionLocalState {
 void LambdaInvokeFunction(DataChunk& args, ExpressionState& state,
                           Vector& result) {
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<LambdaInvokeState>();
+    downCast<LambdaInvokeState>(*ExecuteFunctionState::GetFunctionState(state));
   const auto count = args.size();
   lstate.arguments.Reset(lstate.input_chunk, count);
   lstate.input_chunk.SetChildCardinality(count);
@@ -329,7 +330,7 @@ std::unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput& input) {
       "Invalid lambda expression passed to 'invoke' function.");
   }
 
-  auto& bound_lambda_expr = arguments[0]->Cast<BoundLambdaExpression>();
+  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[0]);
   if (bound_lambda_expr.ParameterCount() != arguments.size() - 1) {
     throw BinderException(
       "The number of lambda parameters does not match the number of arguments "

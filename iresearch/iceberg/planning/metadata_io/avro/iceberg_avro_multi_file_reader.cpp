@@ -645,7 +645,7 @@ bool IcebergAvroMultiFileReader::Bind(MultiFileOptions& options,
   if (type == AvroScanInfoType::MANIFEST_LIST) {
     schema = manifest_list::BuildManifestListSchema(metadata);
   } else {
-    auto& manifest_file_scan = scan_info.Cast<IcebergManifestFileScanInfo>();
+    auto& manifest_file_scan = downCast<IcebergManifestFileScanInfo>(scan_info);
     auto& partition_field_id_to_type =
       manifest_file_scan.partition_field_id_to_type;
     schema = manifest_file::BuildManifestSchema(snapshot, metadata,
@@ -690,7 +690,7 @@ static void FixSamePhysicalTypeCasts(BoundCastInfo& cast_info,
       target_type.id() != LogicalTypeId::STRUCT) {
     return;
   }
-  auto& struct_data = cast_data->Cast<StructBoundCastData>();
+  auto& struct_data = downCast<StructBoundCastData>(*cast_data);
   auto& src_children = StructType::GetChildTypes(source_type);
   auto& tgt_children = StructType::GetChildTypes(target_type);
   for (idx_t i = 0; i < struct_data.child_cast_info.size(); i++) {
@@ -708,13 +708,13 @@ static void FixSamePhysicalTypeCasts(BoundCastInfo& cast_info,
 static void FixSamePhysicalTypeCastsInExpr(Expression& expr) {
   auto expression_type = expr.GetExpressionType();
   if (expression_type == ExpressionType::OPERATOR_CAST) {
-    auto& cast_expr = expr.Cast<BoundFunctionExpression>();
+    auto& cast_expr = downCast<BoundFunctionExpression>(expr);
     FixSamePhysicalTypeCasts(
       BoundCastExpression::GetBoundCastMutable(cast_expr),
       BoundCastExpression::SourceType(cast_expr), cast_expr.GetReturnType());
   } else if (expression_type == ExpressionType::BOUND_FUNCTION) {
     for (auto& child :
-         expr.Cast<BoundFunctionExpression>().GetChildrenMutable()) {
+         downCast<BoundFunctionExpression>(expr).GetChildrenMutable()) {
       if (child) {
         FixSamePhysicalTypeCastsInExpr(*child);
       }
@@ -734,10 +734,10 @@ ReaderInitializeType IcebergAvroMultiFileReader::InitializeReader(
   bool has_day_transform = false;
   auto get_function_info = function_info.get();
   if (get_function_info) {
-    auto& avro_scan_info = get_function_info->Cast<IcebergAvroScanInfo>();
+    auto& avro_scan_info = downCast<IcebergAvroScanInfo>(*get_function_info);
     if (avro_scan_info.type == AvroScanInfoType::MANIFEST_FILE) {
       auto& manifest_scan_info =
-        avro_scan_info.Cast<IcebergManifestFileScanInfo>();
+        downCast<IcebergManifestFileScanInfo>(avro_scan_info);
       auto file_idx = manifest_scan_info.GetManifestIndex(
         reader_data.reader->file_list_idx.GetIndex());
       absl::MutexLock manifest_guard(
@@ -784,11 +784,11 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
                                  input_chunk, output_chunk, executor,
                                  global_state_p);
 
-  auto scan_info = irs::utils::downCast<IcebergAvroScanInfo>(function_info);
+  auto scan_info = downCast<IcebergAvroScanInfo>(function_info);
   auto& metadata = scan_info->metadata;
   switch (scan_info->type) {
     case AvroScanInfoType::MANIFEST_FILE: {
-      auto& manifest_scan_info = scan_info->Cast<IcebergManifestFileScanInfo>();
+      auto& manifest_scan_info = downCast<IcebergManifestFileScanInfo>(*scan_info);
       auto manifest_file_idx =
         manifest_scan_info.GetManifestIndex(reader.file_list_idx.GetIndex());
       auto& manifest_file =
@@ -846,7 +846,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
       break;
     }
     case AvroScanInfoType::MANIFEST_LIST: {
-      auto& manifest_scan_info = scan_info->Cast<IcebergManifestListScanInfo>();
+      auto& manifest_scan_info = downCast<IcebergManifestListScanInfo>(*scan_info);
       manifest_list::ManifestListReader::ReadChunk(
         output_chunk, metadata.iceberg_version, manifest_scan_info.result);
       break;
@@ -860,7 +860,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
 std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
   ClientContext& context, const std::vector<std::string>& paths,
   const FileGlobInput& glob_input) {
-  auto scan_info = irs::utils::downCast<IcebergAvroScanInfo>(function_info);
+  auto scan_info = downCast<IcebergAvroScanInfo>(function_info);
   std::vector<OpenFileInfo> open_files;
 
   if (scan_info->type == AvroScanInfoType::MANIFEST_LIST) {
@@ -875,7 +875,7 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
     file_info.extended_info->etag = std::string();
     file_info.extended_info->last_modified = timestamp_t(0);
   } else {
-    auto& manifest_files_scan = scan_info->Cast<IcebergManifestFileScanInfo>();
+    auto& manifest_files_scan = downCast<IcebergManifestFileScanInfo>(*scan_info);
     auto& manifest_files = manifest_files_scan.manifest_files;
     auto& options = manifest_files_scan.options;
     auto& iceberg_path = manifest_files_scan.iceberg_path;

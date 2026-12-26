@@ -40,6 +40,7 @@
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 #include "catalog/definition.hpp"
 #include "catalog/lookup.hpp"
@@ -80,7 +81,7 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
 
 void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    const auto& ref = expr.Cast<duckdb::BoundColumnRefExpression>();
+    const auto& ref = irs::utils::downCast<duckdb::BoundColumnRefExpression>(expr);
     const auto column =
       static_cast<ColumnId>(ref.Binding().column_index.GetIndex());
     if (absl::c_none_of(

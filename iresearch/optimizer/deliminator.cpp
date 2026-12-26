@@ -25,6 +25,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -113,7 +114,7 @@ void Deliminator::FindCandidates(std::unique_ptr<LogicalOperator>& op,
     return;
   }
 
-  candidates.emplace_back(op, op->Cast<LogicalComparisonJoin>());
+  candidates.emplace_back(op, downCast<LogicalComparisonJoin>(*op));
   auto& candidate = candidates.back();
 
   // DelimGets are in the RHS
@@ -125,7 +126,7 @@ bool Deliminator::HasSelection(const LogicalOperator& op) {
   // that here
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       for (const auto& entry : get.table_filters) {
         auto& expr_filter = ExpressionFilter::GetExpressionFilter(
           entry.Filter(), "Deliminator::HasSelection");
@@ -200,7 +201,7 @@ bool Deliminator::RemoveJoinWithDelimGet(LogicalComparisonJoin& delim_join,
                                          const idx_t delim_get_count,
                                          std::unique_ptr<LogicalOperator>& join,
                                          bool& all_equality_conditions) {
-  auto& comparison_join = join->Cast<LogicalComparisonJoin>();
+  auto& comparison_join = downCast<LogicalComparisonJoin>(*join);
   if (!ChildJoinTypeCanBeDeliminated(comparison_join.join_type)) {
     return false;
   }
@@ -212,14 +213,13 @@ bool Deliminator::RemoveJoinWithDelimGet(LogicalComparisonJoin& delim_join,
   optional_ptr<LogicalFilter> filter;
   std::vector<std::unique_ptr<Expression>> filter_expressions;
   if (join->children[delim_idx]->type == LogicalOperatorType::LOGICAL_FILTER) {
-    filter = &join->children[delim_idx]->Cast<LogicalFilter>();
+    filter = &downCast<LogicalFilter>(*join->children[delim_idx]);
     for (auto& expr : filter->expressions) {
       filter_expressions.emplace_back(expr->Copy());
     }
   }
 
-  auto& delim_get = (filter ? filter->children[0] : join->children[delim_idx])
-                      ->Cast<LogicalDelimGet>();
+  auto& delim_get = downCast<LogicalDelimGet>(*(filter ? filter->children[0] : join->children[delim_idx]));
   if (comparison_join.conditions.size() != delim_get.chunk_types.size()) {
     return false;  // Joining with DelimGet adds new information
   }
@@ -239,8 +239,8 @@ bool Deliminator::RemoveJoinWithDelimGet(LogicalComparisonJoin& delim_join,
         other_side.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& delim_colref = delim_side.Cast<BoundColumnRefExpression>();
-    auto& other_colref = other_side.Cast<BoundColumnRefExpression>();
+    auto& delim_colref = downCast<BoundColumnRefExpression>(delim_side);
+    auto& other_colref = downCast<BoundColumnRefExpression>(other_side);
     replacement_bindings.emplace_back(delim_colref.Binding(),
                                       other_colref.Binding());
 
@@ -300,7 +300,7 @@ bool FindAndReplaceBindings(
       return false;  // Didn't find / can't deal with non-colref
     }
 
-    auto& colref = expressions[current_idx]->Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(*expressions[current_idx]);
     binding = colref.Binding();
   }
   return true;
@@ -310,7 +310,7 @@ bool Deliminator::RemoveInequalityJoinWithDelimGet(
   LogicalComparisonJoin& delim_join, const idx_t delim_get_count,
   std::unique_ptr<LogicalOperator>& join,
   const std::vector<ReplacementBinding>& replacement_bindings) {
-  auto& comparison_join = join->Cast<LogicalComparisonJoin>();
+  auto& comparison_join = downCast<LogicalComparisonJoin>(*join);
   auto& delim_conditions = delim_join.conditions;
   const auto& join_conditions = comparison_join.conditions;
   if (delim_get_count != 1 ||
@@ -341,7 +341,7 @@ bool Deliminator::RemoveInequalityJoinWithDelimGet(
         cond.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& colref = cond.GetRHS().Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(cond.GetRHS());
     traced_bindings.emplace_back(colref.Binding());
   }
 
@@ -390,7 +390,7 @@ bool Deliminator::RemoveInequalityJoinWithDelimGet(
     for (auto& join_condition : join_conditions) {
       auto& delim_side =
         delim_idx == 0 ? join_condition.GetLHS() : join_condition.GetRHS();
-      auto& colref = delim_side.Cast<BoundColumnRefExpression>();
+      auto& colref = downCast<BoundColumnRefExpression>(delim_side);
       if (colref.Binding() == traced_binding) {
         if (!join_condition.IsComparison()) {
           continue;
@@ -476,7 +476,7 @@ void Deliminator::TrySwitchSingleToLeft(LogicalComparisonJoin& delim_join) {
         cond.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       return;
     }
-    auto& colref = cond.GetRHS().Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(cond.GetRHS());
     join_bindings.emplace_back(colref.Binding());
   }
 
@@ -504,7 +504,7 @@ void Deliminator::TrySwitchSingleToLeft(LogicalComparisonJoin& delim_join) {
 
   D_ASSERT(current_op.get().type ==
            LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY);
-  const auto& aggr = current_op.get().Cast<LogicalAggregate>();
+  const auto& aggr = downCast<LogicalAggregate>(current_op.get());
   if (!aggr.grouping_functions.empty()) {
     return;
   }

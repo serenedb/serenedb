@@ -27,6 +27,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -57,28 +58,28 @@ BindResult ExpressionBinder::BindExpression(
   auto& expr_ref = *expr;
   switch (expr_ref.GetExpressionClass()) {
     case ExpressionClass::BETWEEN:
-      return BindExpression(expr_ref.Cast<BetweenExpression>(), depth);
+      return BindExpression(downCast<BetweenExpression>(expr_ref), depth);
     case ExpressionClass::CASE:
-      return BindExpression(expr_ref.Cast<CaseExpression>(), depth);
+      return BindExpression(downCast<CaseExpression>(expr_ref), depth);
     case ExpressionClass::CAST:
-      return BindExpression(expr_ref.Cast<CastExpression>(), depth);
+      return BindExpression(downCast<CastExpression>(expr_ref), depth);
     case ExpressionClass::COLLATE:
-      return BindExpression(expr_ref.Cast<CollateExpression>(), depth);
+      return BindExpression(downCast<CollateExpression>(expr_ref), depth);
     case ExpressionClass::COLUMN_REF:
-      return BindExpression(expr_ref.Cast<ColumnRefExpression>(), depth,
+      return BindExpression(downCast<ColumnRefExpression>(expr_ref), depth,
                             root_expression, expr);
     case ExpressionClass::LAMBDA_REF:
-      return BindExpression(expr_ref.Cast<LambdaRefExpression>(), depth);
+      return BindExpression(downCast<LambdaRefExpression>(expr_ref), depth);
     case ExpressionClass::COMPARISON:
-      return BindExpression(expr_ref.Cast<ComparisonExpression>(), depth);
+      return BindExpression(downCast<ComparisonExpression>(expr_ref), depth);
     case ExpressionClass::CONJUNCTION:
-      return BindExpression(expr_ref.Cast<ConjunctionExpression>(), depth);
+      return BindExpression(downCast<ConjunctionExpression>(expr_ref), depth);
     case ExpressionClass::CONSTANT:
-      return BindExpression(expr_ref.Cast<ConstantExpression>(), depth);
+      return BindExpression(downCast<ConstantExpression>(expr_ref), depth);
     case ExpressionClass::TYPE:
-      return BindExpression(expr_ref.Cast<TypeExpression>(), depth);
+      return BindExpression(downCast<TypeExpression>(expr_ref), depth);
     case ExpressionClass::FUNCTION: {
-      auto& function = expr_ref.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(expr_ref);
       if (IsUnnestFunction(function.FunctionName())) {
         // special case, not in catalog
         return BindUnnest(function, depth, root_expression);
@@ -97,7 +98,7 @@ BindResult ExpressionBinder::BindExpression(
     }
     case ExpressionClass::LAMBDA: {
       const std::vector<LogicalType> function_child_types;
-      return BindExpression(expr_ref.Cast<LambdaExpression>(), depth,
+      return BindExpression(downCast<LambdaExpression>(expr_ref), depth,
                             function_child_types, nullptr, nullptr);
     }
     case ExpressionClass::PATTERN:
@@ -108,15 +109,15 @@ BindResult ExpressionBinder::BindExpression(
         "A row pattern is only meaningful in the PATTERN "
         "clause of MATCH_RECOGNIZE"));
     case ExpressionClass::OPERATOR:
-      return BindExpression(expr_ref.Cast<OperatorExpression>(), depth);
+      return BindExpression(downCast<OperatorExpression>(expr_ref), depth);
     case ExpressionClass::SUBQUERY:
-      return BindExpression(expr_ref.Cast<SubqueryExpression>(), depth);
+      return BindExpression(downCast<SubqueryExpression>(expr_ref), depth);
     case ExpressionClass::PARAMETER:
-      return BindExpression(expr_ref.Cast<ParameterExpression>(), depth);
+      return BindExpression(downCast<ParameterExpression>(expr_ref), depth);
     case ExpressionClass::POSITIONAL_REFERENCE:
       return BindPositionalReference(expr, depth, root_expression);
     case ExpressionClass::STAR:
-      return BindStar(expr_ref.Cast<StarExpression>(), depth, root_expression);
+      return BindStar(downCast<StarExpression>(expr_ref), depth, root_expression);
     case ExpressionClass::WINDOW:
       // a binder that does not handle windows itself reports that they are
       // unsupported here
@@ -201,7 +202,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindChild(
 void ExpressionBinder::ExtractCorrelatedExpressions(Binder& binder,
                                                     Expression& expr) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = expr.Cast<BoundColumnRefExpression>();
+    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
     if (bound_colref.Depth() > 0) {
       binder.AddCorrelatedColumn(CorrelatedColumnInfo(bound_colref));
     }
@@ -250,7 +251,7 @@ static void CarryOver(BindResult& result, QueryLocation location,
 BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression>& expr,
                                   idx_t depth, bool root_expression) {
   if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-    auto& column = expr->Cast<ColumnRefExpression>();
+    auto& column = downCast<ColumnRefExpression>(*expr);
     if (column.MacroParameter().IsValid() || column.IsMacroArgument()) {
       return BindParameter(expr, depth, root_expression);
     }
@@ -266,7 +267,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindParameter(
   std::unique_ptr<ParsedExpression>& expr, idx_t depth, bool root_expression) {
   const auto location = expr->GetQueryLocation();
   const auto alias = expr->GetAlias();
-  auto& column = expr->Cast<ColumnRefExpression>();
+  auto& column = downCast<ColumnRefExpression>(*expr);
   BindResult result;
   if (column.MacroParameter().IsValid() && !MatchesGroup(*expr)) {
     auto resolution = ResolveMacroParameter(column);

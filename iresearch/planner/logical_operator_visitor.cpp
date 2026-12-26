@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,18 +53,18 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-      auto& join = op.Cast<LogicalJoin>();
+      auto& join = downCast<LogicalJoin>(op);
       return child_index == 0 ? optional_ptr<std::vector<ProjectionIndex>>(
                                   join.left_projection_map)
                               : optional_ptr<std::vector<ProjectionIndex>>(
                                   join.right_projection_map);
     }
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      return op.Cast<LogicalOrder>().projection_map;
+      return downCast<LogicalOrder>(op).projection_map;
     case LogicalOperatorType::LOGICAL_TOP_N:
-      return op.Cast<LogicalTopN>().projection_map;
+      return downCast<LogicalTopN>(op).projection_map;
     case LogicalOperatorType::LOGICAL_FILTER:
-      return op.Cast<LogicalFilter>().projection_map;
+      return downCast<LogicalFilter>(op).projection_map;
     default:
       return nullptr;
   }
@@ -123,7 +124,7 @@ template<typename OPERATOR, typename FUNC>
 static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET: {
-      auto& get = op.template Cast<LogicalExpressionGet>();
+      auto& get = downCast<LogicalExpressionGet>(op);
       for (auto& expr_list : get.expressions) {
         for (auto& expr : expr_list) {
           callback(&expr);
@@ -132,21 +133,21 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       break;
     }
     case LogicalOperatorType::LOGICAL_ORDER_BY: {
-      auto& order = op.template Cast<LogicalOrder>();
+      auto& order = downCast<LogicalOrder>(op);
       for (auto& node : order.orders) {
         callback(&node.expression);
       }
       break;
     }
     case LogicalOperatorType::LOGICAL_TOP_N: {
-      auto& order = op.template Cast<LogicalTopN>();
+      auto& order = downCast<LogicalTopN>(op);
       for (auto& node : order.orders) {
         callback(&node.expression);
       }
       break;
     }
     case LogicalOperatorType::LOGICAL_DISTINCT: {
-      auto& distinct = op.template Cast<LogicalDistinct>();
+      auto& distinct = downCast<LogicalDistinct>(op);
       for (auto& target : distinct.distinct_targets) {
         callback(&target);
       }
@@ -158,7 +159,7 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       break;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
-      auto& rec = op.template Cast<LogicalRecursiveCTE>();
+      auto& rec = downCast<LogicalRecursiveCTE>(op);
 
       for (auto& target : rec.key_targets) {
         callback(&target);
@@ -169,7 +170,7 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       break;
     }
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-      auto& join = op.template Cast<LogicalDependentJoin>();
+      auto& join = downCast<LogicalDependentJoin>(op);
       if (join.condition) {
         callback(&join.condition);
       }
@@ -178,7 +179,7 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.template Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       for (auto& expr : join.duplicate_eliminated_columns) {
         callback(&expr);
       }
@@ -193,12 +194,12 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       break;
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = op.template Cast<LogicalAnyJoin>();
+      auto& join = downCast<LogicalAnyJoin>(op);
       callback(&join.condition);
       break;
     }
     case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = op.template Cast<LogicalLimit>();
+      auto& limit = downCast<LogicalLimit>(op);
       if (limit.limit_val.GetExpression()) {
         callback(&limit.limit_val.GetExpression());
       }
@@ -208,14 +209,14 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       break;
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = op.template Cast<LogicalAggregate>();
+      auto& aggr = downCast<LogicalAggregate>(op);
       for (auto& group : aggr.groups) {
         callback(&group);
       }
       break;
     }
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      auto& merge_into = op.template Cast<LogicalMergeInto>();
+      auto& merge_into = downCast<LogicalMergeInto>(op);
       for (auto& entry : merge_into.actions) {
         for (auto& action : entry.second) {
           if (action->condition) {
@@ -260,47 +261,47 @@ void LogicalOperatorVisitor::VisitExpression(
   std::unique_ptr<Expression> result;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_AGGREGATE:
-      result = VisitReplace(expr.Cast<BoundAggregateExpression>(), expression);
+      result = VisitReplace(downCast<BoundAggregateExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_CASE:
-      result = VisitReplace(expr.Cast<BoundCaseExpression>(), expression);
+      result = VisitReplace(downCast<BoundCaseExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_COLUMN_REF:
-      result = VisitReplace(expr.Cast<BoundColumnRefExpression>(), expression);
+      result = VisitReplace(downCast<BoundColumnRefExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_CONJUNCTION:
       result =
-        VisitReplace(expr.Cast<BoundConjunctionExpression>(), expression);
+        VisitReplace(downCast<BoundConjunctionExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_CONSTANT:
-      result = VisitReplace(expr.Cast<BoundConstantExpression>(), expression);
+      result = VisitReplace(downCast<BoundConstantExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_FUNCTION:
-      result = VisitReplace(expr.Cast<BoundFunctionExpression>(), expression);
+      result = VisitReplace(downCast<BoundFunctionExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_LAMBDA:
-      result = VisitReplace(expr.Cast<BoundLambdaExpression>(), expression);
+      result = VisitReplace(downCast<BoundLambdaExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_SUBQUERY:
-      result = VisitReplace(expr.Cast<BoundSubqueryExpression>(), expression);
+      result = VisitReplace(downCast<BoundSubqueryExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_OPERATOR:
-      result = VisitReplace(expr.Cast<BoundOperatorExpression>(), expression);
+      result = VisitReplace(downCast<BoundOperatorExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_PARAMETER:
-      result = VisitReplace(expr.Cast<BoundParameterExpression>(), expression);
+      result = VisitReplace(downCast<BoundParameterExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_REF:
-      result = VisitReplace(expr.Cast<BoundReferenceExpression>(), expression);
+      result = VisitReplace(downCast<BoundReferenceExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_DEFAULT:
-      result = VisitReplace(expr.Cast<BoundDefaultExpression>(), expression);
+      result = VisitReplace(downCast<BoundDefaultExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_WINDOW:
-      result = VisitReplace(expr.Cast<BoundWindowExpression>(), expression);
+      result = VisitReplace(downCast<BoundWindowExpression>(expr), expression);
       break;
     case ExpressionClass::BOUND_UNNEST:
-      result = VisitReplace(expr.Cast<BoundUnnestExpression>(), expression);
+      result = VisitReplace(downCast<BoundUnnestExpression>(expr), expression);
       break;
     default:
       throw InternalException(

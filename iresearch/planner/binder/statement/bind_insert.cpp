@@ -68,6 +68,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -239,7 +240,7 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
     case ExpressionClass::SUBQUERY:
       return everything();
     case ExpressionClass::COLUMN_REF: {
-      const auto& names = expression.Cast<ColumnRefExpression>().ColumnNames();
+      const auto& names = downCast<ColumnRefExpression>(expression).ColumnNames();
       bool is_column = false;
       for (size_t i = 0; i < names.size(); ++i) {
         const auto column = target.Find(names[i]);
@@ -402,13 +403,13 @@ class ConflictExpressions final {
   void Rewrite(std::unique_ptr<ParsedExpression>& expression) {
     switch (expression->GetExpressionClass()) {
       case ExpressionClass::COLUMN_REF:
-        return Rewrite(expression, expression->Cast<ColumnRefExpression>());
+        return Rewrite(expression, downCast<ColumnRefExpression>(*expression));
       case ExpressionClass::SUBQUERY:
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("DO UPDATE SET clause cannot contain a subquery"));
       case ExpressionClass::FUNCTION:
-        if (auto& call = expression->Cast<FunctionExpression>();
+        if (auto& call = downCast<FunctionExpression>(*expression);
             call.IsLambdaFunction()) {
           return RewriteLambdas(call);
         }
@@ -458,7 +459,7 @@ class ConflictExpressions final {
         Rewrite(expression);
         continue;
       }
-      auto& lambda = expression->Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(*expression);
       _lambda_parameters.push_back(lambda.ParameterNames());
       Rewrite(lambda.RightMutable());
       _lambda_parameters.pop_back();
@@ -672,7 +673,7 @@ std::unique_ptr<LogicalOperator> Binder::BindInsertedRows(
   }
   BindGeneratedColumns(target, index, row);
   if (ReadsOnlyColumns(*source)) {
-    const auto passed = source->Cast<LogicalProjection>().table_index;
+    const auto passed = downCast<LogicalProjection>(*source).table_index;
     for (auto& value : row) {
       ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
         value, [&](BoundColumnRefExpression& reference,
@@ -930,7 +931,7 @@ BoundConflictTarget Binder::BindConflictTarget(const InsertQueryNode& node,
   }
   for (const auto& part : conflict.target) {
     if (part->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-      const auto& written = part->Cast<ColumnRefExpression>();
+      const auto& written = downCast<ColumnRefExpression>(*part);
       if (const auto& names = written.ColumnNames(); names.size() == 1) {
         const auto column = target.Get(names.front());
         NoteColumn(target, written, column, 0);
@@ -943,7 +944,7 @@ BoundConflictTarget Binder::BindConflictTarget(const InsertQueryNode& node,
     }
     const auto bound = over_columns(*part);
     if (bound->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      const auto column = target.rows[bound->Cast<BoundColumnRefExpression>()
+      const auto column = target.rows[downCast<BoundColumnRefExpression>(*bound)
                                         .Binding()
                                         .column_index.GetIndex()];
       if (bound->GetReturnType().EqualsIncludingCollation(

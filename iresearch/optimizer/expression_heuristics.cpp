@@ -22,6 +22,7 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -247,7 +248,7 @@ idx_t ExpressionHeuristics::ExpressionCost(
   }
   if (expr.Function().HasBindLambdaCallback() && expr.BindInfo()) {
     if (auto lambda =
-          expr.BindInfo()->Cast<LambdaFunctionData>().GetLambdaExpression()) {
+          downCast<LambdaFunctionData>(*expr.BindInfo()).GetLambdaExpression()) {
       cost_children += Cost(*lambda);
     }
   }
@@ -301,35 +302,35 @@ idx_t ExpressionHeuristics::ExpressionCost(PhysicalType return_type,
 idx_t ExpressionHeuristics::Cost(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CASE: {
-      auto& case_expr = expr.Cast<BoundCaseExpression>();
+      auto& case_expr = downCast<BoundCaseExpression>(expr);
       return ExpressionCost(case_expr);
     }
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conj_expr = expr.Cast<BoundConjunctionExpression>();
+      auto& conj_expr = downCast<BoundConjunctionExpression>(expr);
       return ExpressionCost(conj_expr);
     }
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& func_expr = expr.Cast<BoundFunctionExpression>();
+      auto& func_expr = downCast<BoundFunctionExpression>(expr);
       return ExpressionCost(func_expr);
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op_expr = expr.Cast<BoundOperatorExpression>();
+      auto& op_expr = downCast<BoundOperatorExpression>(expr);
       return ExpressionCost(op_expr, expr.GetExpressionType());
     }
     case ExpressionClass::BOUND_COLUMN_REF: {
-      auto& col_expr = expr.Cast<BoundColumnRefExpression>();
+      auto& col_expr = downCast<BoundColumnRefExpression>(expr);
       return ExpressionCost(col_expr.GetReturnType().InternalType(), 8);
     }
     case ExpressionClass::BOUND_CONSTANT: {
-      auto& const_expr = expr.Cast<BoundConstantExpression>();
+      auto& const_expr = downCast<BoundConstantExpression>(expr);
       return ExpressionCost(const_expr.GetReturnType().InternalType(), 1);
     }
     case ExpressionClass::BOUND_PARAMETER: {
-      auto& const_expr = expr.Cast<BoundParameterExpression>();
+      auto& const_expr = downCast<BoundParameterExpression>(expr);
       return ExpressionCost(const_expr.GetReturnType().InternalType(), 1);
     }
     case ExpressionClass::BOUND_REF: {
-      auto& col_expr = expr.Cast<BoundReferenceExpression>();
+      auto& col_expr = downCast<BoundReferenceExpression>(expr);
       return ExpressionCost(col_expr.GetReturnType().InternalType(), 8);
     }
     default: {
@@ -355,7 +356,7 @@ idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
     return 0;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = expr.Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(expr);
     if (func.Function().GetName() == OptionalFilterScalarFun::NAME) {
       return 0;
     }

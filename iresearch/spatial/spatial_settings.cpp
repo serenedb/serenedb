@@ -17,6 +17,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -47,9 +48,8 @@ std::unique_ptr<FunctionData> AxisOrder::Bind(BindScalarFunctionInput& input) {
 }
 
 const AxisOrder& AxisOrder::Get(const ExpressionState& state) {
-  return state.expr.Cast<BoundFunctionExpression>()
-    .BindInfo()
-    ->Cast<AxisOrder>();
+  return downCast<AxisOrder>(*downCast<BoundFunctionExpression>(state.expr)
+    .BindInfo());
 }
 
 std::unique_ptr<FunctionData> AxisOrder::Copy() const {
@@ -57,7 +57,7 @@ std::unique_ptr<FunctionData> AxisOrder::Copy() const {
 }
 
 bool AxisOrder::Equals(const FunctionData& other) const {
-  return always_xy == other.Cast<AxisOrder>().always_xy;
+  return always_xy == downCast<AxisOrder>(other).always_xy;
 }
 
 }  // namespace duckdb

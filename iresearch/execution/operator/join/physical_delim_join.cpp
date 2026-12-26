@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -27,7 +28,7 @@ PhysicalDelimJoin::PhysicalDelimJoin(
   : PhysicalOperator(physical_plan, type, std::move(types),
                      estimated_cardinality),
     join(original_join),
-    distinct(distinct.Cast<PhysicalHashAggregate>()),
+    distinct(downCast<PhysicalHashAggregate>(distinct)),
     delim_scans(delim_scans),
     delim_idx(delim_idx) {
   D_ASSERT(type == PhysicalOperatorType::LEFT_DELIM_JOIN ||

@@ -25,6 +25,7 @@
 #include <iresearch/planner/operator/logical_empty_result.hpp>
 #include <iresearch/planner/operator/logical_join.hpp>
 #include <iresearch/planner/operator/logical_materialized_cte.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace sdb::optimizer {
 namespace {
@@ -43,7 +44,7 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
     default:
       return false;
   }
-  const auto join_type = op.Cast<duckdb::LogicalJoin>().join_type;
+  const auto join_type = irs::utils::downCast<duckdb::LogicalJoin>(op).join_type;
   return child == 0 ? duckdb::IsRightOuterJoin(join_type)
                     : duckdb::IsLeftOuterJoin(join_type) ||
                         join_type == duckdb::JoinType::SINGLE;
@@ -52,7 +53,7 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
 bool BelowNullPadding(const duckdb::LogicalOperator& op,
                       duckdb::TableIndex target, bool padded) {
   if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    return padded && op.Cast<duckdb::LogicalGet>().table_index == target;
+    return padded && irs::utils::downCast<duckdb::LogicalGet>(op).table_index == target;
   }
   for (size_t i = 0; i != op.children.size(); ++i) {
     if (BelowNullPadding(*op.children[i], target,
@@ -82,14 +83,14 @@ connector::ScanBindData* SearchBindOf(duckdb::LogicalOperator& op) {
   if (op.type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return nullptr;
   }
-  auto& get = op.Cast<duckdb::LogicalGet>();
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
   return connector::IsSereneDBScan(get)
-           ? &get.bind_data->Cast<connector::ScanBindData>()
+           ? &irs::utils::downCast<connector::ScanBindData>(*get.bind_data)
            : nullptr;
 }
 
 PlannedScan::PlannedScan(duckdb::LogicalGet& get)
-  : _get{&get}, _bind{&get.bind_data->Cast<connector::ScanBindData>()} {}
+  : _get{&get}, _bind{&irs::utils::downCast<connector::ScanBindData>(*get.bind_data)} {}
 
 connector::ColumnId PlannedScan::IdAt(duckdb::idx_t get_column) const {
   return IdOf({_get->table_index, duckdb::ProjectionIndex{get_column}});
@@ -207,7 +208,7 @@ ForwardedBinding PlanIndex::Walk(duckdb::ColumnBinding binding) const {
         duckdb::ExpressionType::BOUND_COLUMN_REF) {
       return {binding, &forwarded};
     }
-    binding = forwarded.Cast<duckdb::BoundColumnRefExpression>().Binding();
+    binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(forwarded).Binding();
   }
   return {binding, nullptr};
 }
@@ -266,7 +267,7 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::TableIndex anchor,
     if (e.GetExpressionType() != duckdb::ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    const auto binding = e.Cast<duckdb::BoundColumnRefExpression>().Binding();
+    const auto binding = irs::utils::downCast<duckdb::BoundColumnRefExpression>(e).Binding();
     if (binding.table_index == target &&
         binding.column_index.GetIndex() == get_column) {
       return {anchor, duckdb::ProjectionIndex{i}};
@@ -295,21 +296,21 @@ void PlanIndex::Visit(duckdb::LogicalOperator& op, bool padded) {
 void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
   switch (op.type) {
     case duckdb::LogicalOperatorType::LOGICAL_GET:
-      AddScan(op.Cast<duckdb::LogicalGet>(), padded);
+      AddScan(irs::utils::downCast<duckdb::LogicalGet>(op), padded);
       return;
     case duckdb::LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
       _cte_definitions.try_emplace(
-        op.Cast<duckdb::LogicalMaterializedCTE>().table_index.index,
+        irs::utils::downCast<duckdb::LogicalMaterializedCTE>(op).table_index.index,
         op.children[0].get());
       return;
     case duckdb::LogicalOperatorType::LOGICAL_CTE_REF: {
-      const auto& ref = op.Cast<duckdb::LogicalCTERef>();
+      const auto& ref = irs::utils::downCast<duckdb::LogicalCTERef>(op);
       _cte_refs.try_emplace(ref.table_index.index, ref.cte_index.index);
       return;
     }
     case duckdb::LogicalOperatorType::LOGICAL_EMPTY_RESULT:
       for (const auto& binding :
-           op.Cast<duckdb::LogicalEmptyResult>().bindings) {
+           irs::utils::downCast<duckdb::LogicalEmptyResult>(op).bindings) {
         _emptied.insert(binding.table_index.index);
       }
       return;
@@ -318,12 +319,12 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
     default:
       return;
   }
-  auto& projection = op.Cast<duckdb::LogicalProjection>();
+  auto& projection = irs::utils::downCast<duckdb::LogicalProjection>(op);
   PlannedScan* scan = nullptr;
   if (projection.children.size() == 1 &&
       projection.children[0]->type ==
         duckdb::LogicalOperatorType::LOGICAL_GET) {
-    scan = AddScan(projection.children[0]->Cast<duckdb::LogicalGet>(), padded);
+    scan = AddScan(irs::utils::downCast<duckdb::LogicalGet>(*projection.children[0]), padded);
   }
   _producers.try_emplace(projection.table_index.index,
                          Producer{.projection = &projection, .scan = scan});

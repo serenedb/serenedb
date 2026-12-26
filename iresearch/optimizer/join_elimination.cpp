@@ -30,6 +30,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -84,7 +85,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
     pipe_info.join_parent = parent;
     pipe_info.join_index = idx;
     auto inner_idx =
-      InnerChildIndex(op.Cast<LogicalComparisonJoin>().join_type);
+      InnerChildIndex(downCast<LogicalComparisonJoin>(op).join_type);
     if (inner_idx.IsValid()) {
       for (auto& binding :
            op.children[inner_idx.GetIndex()]->GetColumnBindings()) {
@@ -113,7 +114,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
 
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_DISTINCT: {
-      auto& distinct = op.Cast<LogicalDistinct>();
+      auto& distinct = downCast<LogicalDistinct>(op);
       if (distinct.distinct_type != DistinctType::DISTINCT) {
         break;
       }
@@ -122,8 +123,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
           ExpressionType::BOUND_COLUMN_REF) {
         break;
       }
-      auto table_idx = distinct.distinct_targets[0]
-                         ->Cast<BoundColumnRefExpression>()
+      auto table_idx = downCast<BoundColumnRefExpression>(*distinct.distinct_targets[0])
                          .Binding()
                          .table_index;
       bool can_add = true;
@@ -132,7 +132,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
           can_add = false;
           break;
         }
-        auto& col_ref = target->Cast<BoundColumnRefExpression>();
+        auto& col_ref = downCast<BoundColumnRefExpression>(*target);
         distinct_group.insert(col_ref.Binding());
         D_ASSERT(table_idx == col_ref.Binding().table_index);
       }
@@ -142,7 +142,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
       break;
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = op.Cast<LogicalAggregate>();
+      auto& aggr = downCast<LogicalAggregate>(op);
       if (aggr.grouping_sets.size() > 1) {
         break;
       }
@@ -159,7 +159,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
       break;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       irs::containers::NodeHashMap<idx_t, std::vector<idx_t>> reference_records;
       // for select distinct * from table, first projection then distinct.
       // distinct_groups has record projection table id for select * from table
@@ -179,7 +179,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
         }
         bool could_add = true;
         auto ref_id =
-          start_expr.Cast<BoundColumnRefExpression>().Binding().table_index;
+          downCast<BoundColumnRefExpression>(start_expr).Binding().table_index;
         for (auto& col : it->second) {
           auto& expression = projection.GetExpression(col);
           if (expression.GetExpressionType() !=
@@ -189,7 +189,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
             could_add = false;
             break;
           }
-          auto& col_ref = expression.Cast<BoundColumnRefExpression>();
+          auto& col_ref = downCast<BoundColumnRefExpression>(expression);
           if (ref_id != col_ref.Binding().table_index) {
             could_add = false;
             break;
@@ -203,7 +203,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
       break;
     }
     case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = op.Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(op);
       if (get.table_filters.HasFilters()) {
         pipe_info.has_filter = true;
       }
@@ -250,7 +250,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
 
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       // after traversed children, here check whether any distinct group added
       // in children
       irs::containers::NodeHashMap<TableIndex, DistinctGroupRef>
@@ -260,7 +260,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
         auto& expression = projection.expressions[proj_idx];
         if (expression->GetExpressionType() ==
             ExpressionType::BOUND_COLUMN_REF) {
-          auto& col_ref = expression->Cast<BoundColumnRefExpression>();
+          auto& col_ref = downCast<BoundColumnRefExpression>(*expression);
           auto distinct_group_it =
             pipe_info.distinct_groups.find(col_ref.Binding().table_index);
           if (distinct_group_it == pipe_info.distinct_groups.end()) {
@@ -335,7 +335,7 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
     join_op->children[1] = right_child->TryEliminateJoin();
     removed_join = left_child->removed_join || right_child->removed_join;
 
-    auto& join = join_op->Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(*join_op);
     auto inner_idx = InnerChildIndex(join.join_type);
     if (inner_idx.IsValid() && CanEliminateJoin(join, inner_idx.GetIndex())) {
       join_op = std::move(join_op->children[1 - inner_idx.GetIndex()]);
@@ -383,7 +383,7 @@ bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin& join,
     }
     auto& inner_key = inner_idx == 0 ? condition.GetLHS() : condition.GetRHS();
     col_bindings.push_back(
-      inner_key.Cast<BoundColumnRefExpression>().Binding());
+      downCast<BoundColumnRefExpression>(inner_key).Binding());
   }
   return ContainDistinctGroup(col_bindings);
 }

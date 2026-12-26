@@ -22,6 +22,7 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -123,7 +124,7 @@ BoundExpressionSQLExportState::TryExportCompressedMaterialization(
   if (decompress && expression.GetChildren()[0]->GetExpressionClass() ==
                       ExpressionClass::BOUND_COLUMN_REF) {
     auto& column =
-      expression.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+      downCast<BoundColumnRefExpression>(*expression.GetChildren()[0]);
     auto resolved = context.resolve_binding
                       ? context.resolve_binding(column.Binding())
                       : std::optional<ResolvedSQLColumnReference>();
@@ -262,8 +263,7 @@ BoundExpressionSQLExportState::ExportScalarFunction(
   for (idx_t child_index = 0; child_index < sql_argument_count; child_index++) {
     auto child =
       lambda_index == child_index
-        ? ExportLambda(expression.GetChildren()[child_index]
-                         ->Cast<BoundLambdaExpression>(),
+        ? ExportLambda(downCast<BoundLambdaExpression>(*expression.GetChildren()[child_index]),
                        expression, sql_argument_count,
                        SQLExportHelpers::ChildPath(path, child_index))
         : Export(*expression.GetChildren()[child_index],

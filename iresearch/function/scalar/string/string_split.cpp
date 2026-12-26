@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -311,18 +312,17 @@ void SplitPartFunction(DataChunk& args, ExpressionState& state,
 
 void StringSplitRegexFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<RegexpMatchesBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<RegexpMatchesBindData>(*func_expr.BindInfo());
   if (info.constant_pattern) {
     // fast path: pre-compiled regex
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     StringSplitExecutor<RegexpStringSplit>(
       args, state, result,
       [&](const string_t&) -> void* { return &lstate.constant_pattern; });
   } else {
-    auto& cache = ExecuteFunctionState::GetFunctionState(state)
-                    ->Cast<RegexPatternCacheState>()
+    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     StringSplitExecutor<RegexpStringSplit>(
       args, state, result, [&](const string_t& delim) -> void* {

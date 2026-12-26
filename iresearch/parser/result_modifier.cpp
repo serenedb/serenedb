@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/result_modifier.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -24,7 +25,7 @@ bool LimitModifier::Equals(const ResultModifier& other_p) const {
   if (!ResultModifier::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<LimitModifier>();
+  auto& other = downCast<LimitModifier>(other_p);
   if (limit_type != other.limit_type) {
     return false;
   }
@@ -54,7 +55,7 @@ bool DistinctModifier::Equals(const ResultModifier& other_p) const {
     return false;
   }
   return ParsedExpression::ListEquals(
-    distinct_on_targets, other_p.Cast<DistinctModifier>().distinct_on_targets);
+    distinct_on_targets, downCast<DistinctModifier>(other_p).distinct_on_targets);
 }
 
 std::unique_ptr<ResultModifier> DistinctModifier::Copy() const {
@@ -69,7 +70,7 @@ bool OrderModifier::Equals(const ResultModifier& other_p) const {
   if (!ResultModifier::Equals(other_p)) {
     return false;
   }
-  return OrderByNode::ListEquals(orders, other_p.Cast<OrderModifier>().orders);
+  return OrderByNode::ListEquals(orders, downCast<OrderModifier>(other_p).orders);
 }
 
 bool OrderModifier::Equals(const std::unique_ptr<OrderModifier>& left,

@@ -57,6 +57,7 @@
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -610,7 +611,7 @@ struct FormatBindData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& rhs = other.Cast<FormatBindData>();
+    const auto& rhs = irs::utils::downCast<FormatBindData>(other);
     return format == rhs.format && arguments == rhs.arguments;
   }
 
@@ -658,9 +659,9 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto count = args.size();
   auto ncols = args.ColumnCount();
   const auto& bind_info =
-    state.expr.Cast<duckdb::BoundFunctionExpression>().BindInfo();
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr).BindInfo();
   const auto* constant =
-    bind_info ? &bind_info->Cast<FormatBindData>().pieces : nullptr;
+    bind_info ? &irs::utils::downCast<FormatBindData>(*bind_info).pieces : nullptr;
 
   // Flatten all vectors
   std::vector<duckdb::UnifiedVectorFormat> vdata(ncols);

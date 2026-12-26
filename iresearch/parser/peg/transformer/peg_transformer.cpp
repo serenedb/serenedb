@@ -165,7 +165,7 @@ void PEGTransformer::PivotEntryCheck(std::string_view type) const {
 std::unique_ptr<BaseTableRef> PEGTransformer::TakeInto(const QueryNode& query) {
   const auto* first = &query;
   while (first->type == QueryNodeType::SET_OPERATION_NODE) {
-    first = first->Cast<SetOperationNode>().children.front().get();
+    first = downCast<SetOperationNode>(*first).children.front().get();
   }
   return first == into_of ? std::move(into) : nullptr;
 }
@@ -191,7 +191,7 @@ void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
     throw ParserException("window %s is already defined", window_name);
   }
   (*named_windows)[window_name] = {
-    irs::utils::downCast<WindowExpression>(window.Copy()), height};
+    downCast<WindowExpression>(window.Copy()), height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
@@ -201,7 +201,7 @@ std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
   }
   auto& named_window = named_windows->at(window_name);
   height = std::max(height, named_window.height);
-  return irs::utils::downCast<WindowExpression>(named_window.window->Copy());
+  return downCast<WindowExpression>(named_window.window->Copy());
 }
 
 }  // namespace duckdb

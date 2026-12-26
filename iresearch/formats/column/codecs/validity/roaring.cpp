@@ -34,6 +34,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1800,7 +1801,7 @@ void ScanValidity(const ColumnSegment&, ColumnScanState& state,
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
     result.Flatten();
   }
-  auto& scan = state.scan_state->Cast<RoaringScanState>();
+  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
   const auto start = state.GetPositionInSegment();
   if (!ContainersHaveNulls(scan, start, scan_count)) {
     return;
@@ -1812,7 +1813,7 @@ void ScanValidity(const ColumnSegment&, ColumnScanState& state,
 void ScanBoolean(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                  duckdb::Vector& result, idx_t result_offset,
                  duckdb::ScanVectorType) {
-  auto& scan = state.scan_state->Cast<RoaringScanState>();
+  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
   SDB_ASSERT(scan_count <= STANDARD_VECTOR_SIZE);
   std::fill_n(scan.boolean_words, ValidityMask::EntryCount(scan_count),
               kAllValid);

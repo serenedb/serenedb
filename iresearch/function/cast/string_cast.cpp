@@ -27,6 +27,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -183,7 +184,7 @@ static idx_t CountListParts(const string_t& input,
   if (CUSTOM_DELIMITER) {
     return VectorStringToList::CountPartsList(
       input,
-      parameters.cast_data->Cast<StringToListBoundCastData>().array_delimiter,
+      downCast<StringToListBoundCastData>(*parameters.cast_data).array_delimiter,
       parameters);
   }
   return VectorStringToList::CountPartsList(input, parameters);
@@ -196,7 +197,7 @@ static bool SplitListParts(const string_t& input, string_t* child_data,
   if (CUSTOM_DELIMITER) {
     return VectorStringToList::SplitStringList(
       input,
-      parameters.cast_data->Cast<StringToListBoundCastData>().array_delimiter,
+      downCast<StringToListBoundCastData>(*parameters.cast_data).array_delimiter,
       child_data, child_start, child, parameters);
   }
   return VectorStringToList::SplitStringList(input, child_data, child_start,
@@ -261,7 +262,7 @@ static bool StringToListCastLoop(const string_t* source_data,
   D_ASSERT(total_list_size == total);
 
   auto& result_child = ListVector::GetChildMutable(result);
-  auto& cast_data = parameters.cast_data->Cast<ListBoundCastData>();
+  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
   CastParameters child_parameters(parameters,
                                   cast_data.child_cast_info.GetCastData(),
                                   parameters.local_state);
@@ -375,8 +376,8 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
     }
   }
 
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<StructCastLocalState>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<StructCastLocalState>(*parameters.local_state);
   D_ASSERT(cast_data.child_cast_info.size() == result_children.size());
 
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
@@ -398,7 +399,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
 //===--------------------------------------------------------------------===//
 static std::unique_ptr<FunctionLocalState> InitMapCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<MapBoundCastData>();
+  auto& cast_data = downCast<MapBoundCastData>(*parameters.cast_data);
   auto result = std::make_unique<MapCastLocalState>();
 
   if (cast_data.key_cast.HasInitLocalState()) {
@@ -473,8 +474,8 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
 
   auto& result_key_child = MapVector::GetKeys(result);
   auto& result_val_child = MapVector::GetValues(result);
-  auto& cast_data = parameters.cast_data->Cast<MapBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<MapCastLocalState>();
+  auto& cast_data = downCast<MapBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<MapCastLocalState>(*parameters.local_state);
 
   CastParameters key_params(parameters, cast_data.key_cast.GetCastData(),
                             lstate.key_state);
@@ -589,7 +590,7 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
   D_ASSERT(total == child_count);
 
   auto& result_child = ArrayVector::GetChildMutable(result);
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   CastParameters child_parameters(parameters,
                                   cast_data.child_cast_info.GetCastData(),
                                   parameters.local_state);
@@ -640,8 +641,7 @@ BoundCastInfo DefaultCasts::StringToListCast(BindCastInput& input,
     input.GetCastFunction(LogicalType::VARCHAR, ListType::GetChildType(target));
   if (child_cast.UsesFunction(
         &StringToNestedTypeCast<VectorStringToDelimitedList>)) {
-    array_delimiter = child_cast.GetCastData()
-                        ->Cast<StringToListBoundCastData>()
+    array_delimiter = downCast<StringToListBoundCastData>(*child_cast.GetCastData())
                         .array_delimiter;
   }
   if (array_delimiter == ',') {

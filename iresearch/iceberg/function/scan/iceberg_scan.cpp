@@ -33,6 +33,7 @@
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -42,8 +43,8 @@ namespace {
 constexpr std::string_view kParquet = "parquet_scan";
 
 IcebergScanPlanner& PlannerOf(FunctionData& bind_data) {
-  return bind_data.Cast<MultiFileBindData>()
-    .file_list->Cast<IcebergMultiFileList>()
+  return downCast<IcebergMultiFileList>(*downCast<MultiFileBindData>(bind_data)
+    .file_list)
     .GetScanPlanner();
 }
 
@@ -71,7 +72,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
 
 virtual_column_map_t VirtualColumns(ClientContext&,
                                     optional_ptr<FunctionData> bind_data) {
-  auto& columns = bind_data->Cast<MultiFileBindData>().virtual_columns;
+  auto& columns = downCast<MultiFileBindData>(*bind_data).virtual_columns;
   columns = sdb::remote::IcebergVirtualColumns(
     PlannerOf(*bind_data).GetMetadata().iceberg_version);
   return columns;

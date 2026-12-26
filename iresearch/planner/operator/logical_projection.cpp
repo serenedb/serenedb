@@ -15,6 +15,7 @@
 
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -96,7 +97,7 @@ optional_ptr<LogicalProjection> LogicalProjection::Writable(
   if (!op || op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return nullptr;
   }
-  auto& projection = op->Cast<LogicalProjection>();
+  auto& projection = downCast<LogicalProjection>(*op);
   if (projection.ReachesExpressionPushdown()) {
     return nullptr;
   }
@@ -126,7 +127,7 @@ bool LogicalProjection::TryInlineChild(LogicalOperator& op) {
       op.children[0]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return false;
   }
-  auto& child = op.children[0]->Cast<LogicalProjection>();
+  auto& child = downCast<LogicalProjection>(*op.children[0]);
   if (!TryInline(op, child.expressions, child.table_index)) {
     return false;
   }
@@ -140,7 +141,7 @@ bool LogicalProjection::TryInlineChild(
   return op.children.size() == 1 &&
          op.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION &&
          children.contains(
-           op.children[0]->Cast<LogicalProjection>().table_index) &&
+           downCast<LogicalProjection>(*op.children[0]).table_index) &&
          TryInlineChild(op);
 }
 
@@ -160,7 +161,7 @@ bool LogicalProjection::ReachesExpressionPushdown() const {
   for (const LogicalOperator* op = children[0].get();;
        op = op->children[0].get()) {
     if (op->type == LogicalOperatorType::LOGICAL_GET) {
-      return op->Cast<LogicalGet>().function.projection_expression_pushdown !=
+      return downCast<LogicalGet>(*op).function.projection_expression_pushdown !=
              nullptr;
     }
     if (op->type != LogicalOperatorType::LOGICAL_PROJECTION) {

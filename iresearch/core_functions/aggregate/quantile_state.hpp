@@ -28,6 +28,7 @@
 #include "iresearch/function/aggregate/list_aggregate.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/ranked_multiset.hpp"
 
 namespace duckdb {
@@ -56,7 +57,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
       std::max<idx_t>(linked_list.total_capacity, 1);
     D_ASSERT(finalize_data.input.local_state);
     auto& values =
-      finalize_data.input.local_state->Cast<FlattenedQuantileValues>();
+      downCast<FlattenedQuantileValues>(*finalize_data.input.local_state);
     if (values.capacity < required_capacity) {
       // (re-)allocate the cached chunk
       values.capacity = std::bit_ceil(required_capacity);
@@ -639,7 +640,7 @@ AggregateStateLayout QuantileStateLayout(AggregateLayoutInput& input) {
     // folds it into the bind data) - record its value so that re-binding the
     // exported state can supply it median and mad have no parameter argument
     // (their binds create the quantile themselves) and skip this
-    auto& bind_data = input.bind_data->Cast<QuantileBindData>();
+    auto& bind_data = downCast<QuantileBindData>(*input.bind_data);
     layout.constant_parameters.emplace(
       1, QuantileParameterValue(bind_data, function.GetArguments()[1]));
   }

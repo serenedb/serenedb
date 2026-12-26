@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <string>
@@ -331,7 +332,7 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
 
   void Row(const Object& object,
            const catalog::SystemTableDefinition& definition) {
-    const auto& info = definition.scan.function_info->Cast<SystemTableInfo>();
+    const auto& info = irs::utils::downCast<SystemTableInfo>(*definition.scan.function_info);
     const auto& columns = info.table.Sql().columns;
     const auto schema = SchemaNameOf(object);
     for (size_t i = 0; i < columns.size(); ++i) {

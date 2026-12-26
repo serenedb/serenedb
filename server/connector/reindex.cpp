@@ -38,6 +38,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -237,7 +238,7 @@ class Refresh final {
       return done;
     }
     IcebergObserve observe{*source->iceberg_list,
-                           source->bind->Cast<duckdb::MultiFileBindData>(),
+                           irs::utils::downCast<duckdb::MultiFileBindData>(*source->bind),
                            manifest.version};
     return Follow(*source, manifest, observe);
   }
@@ -265,7 +266,7 @@ class Refresh final {
     Source source{.fast_path = *std::move(found)};
     source.bind = std::move(ScanOf(*rows.plan).bind_data);
     source.list =
-      source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
+      irs::utils::downCast<duckdb::MultiFileBindData>(*source.bind).file_list.get();
     source.iceberg_list =
       dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
     source.version = SnapshotOf(*source.list);

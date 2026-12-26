@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -30,7 +31,7 @@ bool RecursiveCTENode::Equals(const QueryNode* other_p) const {
   if (this == other_p) {
     return true;
   }
-  auto& other = other_p->Cast<RecursiveCTENode>();
+  auto& other = downCast<RecursiveCTENode>(*other_p);
 
   if (other.union_all != union_all || other.ctename != ctename ||
       other.aliases != aliases) {

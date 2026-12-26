@@ -15,6 +15,7 @@
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,7 @@ BindResult ConstantBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF:
-      if (auto keyword = KeywordFunction(expr.Cast<ColumnRefExpression>())) {
+      if (auto keyword = KeywordFunction(downCast<ColumnRefExpression>(expr))) {
         expr_ptr = std::move(keyword);
         return BindExpression(expr_ptr, depth, root_expression);
       }

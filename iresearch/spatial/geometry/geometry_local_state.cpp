@@ -22,6 +22,7 @@
 
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,14 +41,14 @@ std::unique_ptr<FunctionLocalState> GeometryLocalState::InitCast(
 
 GeometryLocalState& GeometryLocalState::ResetAndGet(ExpressionState& state) {
   auto& local_state =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<GeometryLocalState>();
+    downCast<GeometryLocalState>(*ExecuteFunctionState::GetFunctionState(state));
   local_state.arena.Reset();
   return local_state;
 }
 
 GeometryLocalState& GeometryLocalState::ResetAndGet(
   CastParameters& parameters) {
-  auto& local_state = parameters.local_state->Cast<GeometryLocalState>();
+  auto& local_state = downCast<GeometryLocalState>(*parameters.local_state);
   local_state.arena.Reset();
   return local_state;
 }

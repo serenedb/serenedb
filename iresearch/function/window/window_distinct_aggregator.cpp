@@ -28,6 +28,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -473,7 +474,7 @@ void WindowDistinctAggregator::Sink(ExecutionContext& context,
                            filter_sel, filtered, sink);
   }
 
-  auto& ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
+  auto& ldstate = downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   ldstate.Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel, filtered,
                sink.interrupt_state);
 }
@@ -692,8 +693,8 @@ void WindowDistinctAggregator::Finalize(ExecutionContext& context,
                                         CollectionPtr collection,
                                         const FrameStats& stats,
                                         OperatorSinkInput& sink) {
-  auto& gdsink = sink.global_state.Cast<WindowDistinctAggregatorGlobalState>();
-  auto& ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
+  auto& gdsink = downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
+  auto& ldstate = downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   ldstate.Finalize(context, gdsink, collection);
 
   if (gdsink.links_by_key) {
@@ -1071,7 +1072,7 @@ void WindowDistinctAggregatorLocalState::Evaluate(
 
 std::unique_ptr<LocalSinkState> WindowDistinctAggregator::GetLocalState(
   ExecutionContext& context, const GlobalSinkState& gstate) const {
-  auto& gdstate = gstate.Cast<const WindowDistinctAggregatorGlobalState>();
+  auto& gdstate = downCast<const WindowDistinctAggregatorGlobalState>(gstate);
   return std::make_unique<WindowDistinctAggregatorLocalState>(context, gdstate);
 }
 
@@ -1080,8 +1081,8 @@ void WindowDistinctAggregator::Evaluate(ExecutionContext& context,
                                         idx_t count, idx_t row_idx,
                                         OperatorSinkInput& sink) const {
   const auto& gdstate =
-    sink.global_state.Cast<WindowDistinctAggregatorGlobalState>();
-  auto& ldstate = sink.local_state.Cast<WindowDistinctAggregatorLocalState>();
+    downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
+  auto& ldstate = downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
   if (counts_links) {
     ldstate.CountLinks(bounds, result, count);
     return;

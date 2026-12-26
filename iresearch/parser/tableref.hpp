@@ -57,22 +57,9 @@ class TableRef {
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (type != TARGET::TYPE && TARGET::TYPE != TableReferenceType::INVALID) {
-      throw InternalException(
-        "Failed to cast constraint to type - constraint type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (type != TARGET::TYPE && TARGET::TYPE != TableReferenceType::INVALID) {
-      throw InternalException(
-        "Failed to cast constraint to type - constraint type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template <typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == TableReferenceType::INVALID || type == T::TYPE;
   }
 
  protected:

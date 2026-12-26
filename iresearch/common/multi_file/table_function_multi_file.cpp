@@ -22,6 +22,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -252,7 +253,7 @@ void TableFunctionFileReader::CollectMetrics(
   if (!function.get_metrics || !global_state) {
     return;
   }
-  auto& gstate = gstate_p.Cast<TableFunctionMultiFileGlobalState>();
+  auto& gstate = downCast<TableFunctionMultiFileGlobalState>(gstate_p);
   // several threads can collect the metrics of a file at once - they are asked
   // for under the lock, so that the growth of the file is added only once
   absl::MutexLock guard(gstate.metrics_lock);
@@ -325,7 +326,7 @@ optional_idx TableFunctionFileReader::MaxThreads(
 }
 
 void TableFunctionFileReader::SetScanState(GlobalTableFunctionState& gstate) {
-  auto& scan_state = gstate.Cast<TableFunctionMultiFileGlobalState>();
+  auto& scan_state = downCast<TableFunctionMultiFileGlobalState>(gstate);
   absl::MutexLock guard(lock);
   if (scan_op != scan_state.op) {
     scan_op = scan_state.op;
@@ -377,7 +378,7 @@ idx_t TableFunctionFileReader::HeldBytes(ClientContext& context) {
 
 bool TableFunctionFileReader::NeedsLocalState(
   const LocalTableFunctionState& lstate_p) const {
-  const auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  const auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   return !exhausted && global_state && function.init_local &&
          lstate.reader.get() != this &&
          !(settings.reuses_local_state && lstate.local_state);
@@ -396,7 +397,7 @@ void TableFunctionFileReader::InitLocalState(
 
 void TableFunctionFileReader::PrepareLocalState(
   ClientContext& context, LocalTableFunctionState& lstate_p) {
-  auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   InitLocalState(context, lstate);
   lstate.reader = shared_from_this();
 }
@@ -410,7 +411,7 @@ bool TableFunctionFileReader::TryInitializeScan(
   // the initial reader obtained during binding is never prepared - initialize
   // it here instead
   PrepareReader(context, gstate);
-  auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   const bool same_reader = lstate.reader.get() == this;
   if (!function.init_local) {
     // the wrapped function has no local state - it can only be scanned by a
@@ -455,7 +456,7 @@ void TableFunctionFileReader::PrepareScan(ClientContext& context,
   if (!settings.prepare_batch) {
     return;
   }
-  auto input = FunctionInput(lstate_p.Cast<TableFunctionMultiFileLocalState>());
+  auto input = FunctionInput(downCast<TableFunctionMultiFileLocalState>(lstate_p));
   settings.prepare_batch(context, input);
 }
 
@@ -482,7 +483,7 @@ AsyncResult TableFunctionFileReader::ScheduleIO(
   if (!settings.schedule_io) {
     return SourceResultType::HAVE_MORE_OUTPUT;
   }
-  auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   auto input = FunctionInput(lstate);
   auto result = settings.schedule_io(context, input);
   // the file may already have been finished while this batch was queued -
@@ -495,7 +496,7 @@ AsyncResult TableFunctionFileReader::Scan(
   ClientContext& context, GlobalTableFunctionState& gstate,
   LocalTableFunctionState& lstate_p, DataChunk& chunk,
   optional_ptr<const InterruptState> interrupt_state) {
-  auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   auto input = FunctionInput(lstate);
   input.async_result = AsyncResultType::IMPLICIT;
   input.results_execution_mode = AsyncResultsExecutionMode::SYNCHRONOUS;
@@ -527,7 +528,7 @@ void TableFunctionFileReader::Lookup(ClientContext& context,
                                      std::span<const int64_t> rows,
                                      std::span<idx_t> survivors,
                                      DataChunk& chunk) {
-  auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   if (lstate.reader.get() != this) {
     if (function.init_local) {
       InitLocalState(context, lstate);
@@ -740,8 +741,8 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(
     // wants
     return optional_idx();
   }
-  return global_state.readers[0]
-    ->reader->Cast<TableFunctionFileReader>()
+  return downCast<TableFunctionFileReader>(*global_state.readers[0]
+    ->reader)
     .MaxThreads(context, *global_state.global_state);
 }
 
@@ -762,7 +763,7 @@ void TableFunctionMultiFileWrapper::CombineSchemas(
     std::vector<std::reference_wrapper<const FunctionData>> bind_data;
     bool have_all_bind_data = true;
     for (auto& data : union_data) {
-      auto& function_data = data->Cast<TableFunctionUnionData>().bind_data;
+      auto& function_data = downCast<TableFunctionUnionData>(*data).bind_data;
       if (!function_data) {
         have_all_bind_data = false;
         break;
@@ -795,7 +796,7 @@ void TableFunctionMultiFileWrapper::GetVirtualColumns(
   }
   // the virtual columns of the scan are those the wrapped function can produce
   // for a file of it
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   for (auto& entry : function.get_virtual_columns(
          context, data.options.schema_bind_data.get())) {
     result.insert(entry);
@@ -807,7 +808,7 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
   if (!multi_file_data.file_options.schema.empty()) {
     // the schema was given up front, so BindReader never ran to find out
     // whether the scan reads several files
-    auto& data = multi_file_data.bind_data->Cast<TableFunctionMultiFileData>();
+    auto& data = downCast<TableFunctionMultiFileData>(*multi_file_data.bind_data);
     data.options.multi_file_scan =
       multi_file_data.file_list->GetExpandResult() ==
       FileExpandResult::MULTIPLE_FILES;
@@ -820,7 +821,7 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
     // function combined itself can be used to read every file
     return;
   }
-  auto& data = multi_file_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*multi_file_data.bind_data);
   data.options.expected_names = std::move(combined_names);
   data.options.expected_types = std::move(combined_types);
   data.options.schema_bind_data = std::move(combined_bind_data);
@@ -830,7 +831,7 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
   multi_file_data.union_readers.clear();
   if (multi_file_data.initial_reader) {
     data.cardinality =
-      multi_file_data.initial_reader->Cast<TableFunctionFileReader>()
+      downCast<TableFunctionFileReader>(*multi_file_data.initial_reader)
         .GetCardinality();
     multi_file_data.initial_reader = nullptr;
   }
@@ -842,14 +843,14 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
 void TableFunctionMultiFileWrapper::ReleaseBindData(
   const std::vector<std::shared_ptr<BaseUnionData>>& union_data) {
   for (auto& data : union_data) {
-    data->Cast<TableFunctionUnionData>().bind_data.reset();
+    downCast<TableFunctionUnionData>(*data).bind_data.reset();
   }
 }
 
 void TableFunctionMultiFileWrapper::BindReader(
   ClientContext& context, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names, MultiFileBindData& bind_data) {
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   // whether the scan reads several files. The file list is only asked here,
   // where it has been created and is about to be read anyway - a list that is
   // built lazily is not ready to be expanded any earlier
@@ -867,7 +868,7 @@ void TableFunctionMultiFileWrapper::BindReader(
       bind_data.initial_reader) {
     // the schema was taken from a single file - read every other file the same
     // way that file is read
-    auto& reader = bind_data.initial_reader->Cast<TableFunctionFileReader>();
+    auto& reader = downCast<TableFunctionFileReader>(*bind_data.initial_reader);
     data.options.expected_names = reader.names;
     data.options.expected_types = reader.types;
     data.options.schema_bind_data = reader.bind_data;
@@ -894,13 +895,13 @@ bool TableFunctionMultiFileWrapper::SupportsReadAhead(
   if (!settings.supports_read_ahead || !settings.schedule_io) {
     return false;
   }
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   auto file_bind_data = data.options.schema_bind_data;
   if (!file_bind_data && !bind_data.union_readers.empty()) {
     // the schema was combined from the files rather than taken from one of them
     // - ask the first of them
     file_bind_data =
-      bind_data.union_readers[0]->Cast<TableFunctionUnionData>().bind_data;
+      downCast<TableFunctionUnionData>(*bind_data.union_readers[0]).bind_data;
   }
   return settings.supports_read_ahead(file_bind_data.get());
 }
@@ -916,7 +917,7 @@ void TableFunctionMultiFileWrapper::CollectMetrics(ClientContext& context,
                                                    MultiFileGlobalState& gstate,
                                                    OperatorMetrics& metrics) {
   auto& scan_state =
-    gstate.global_state->Cast<TableFunctionMultiFileGlobalState>();
+    downCast<TableFunctionMultiFileGlobalState>(*gstate.global_state);
   {
     // collect what the files that are still open have counted so far
     absl::MutexLock guard(gstate.lock);
@@ -930,7 +931,7 @@ void TableFunctionMultiFileWrapper::CollectMetrics(ClientContext& context,
                       ? reader_data->reader
                       : reader_data->closed_reader.lock();
       if (reader) {
-        reader->Cast<TableFunctionFileReader>().CollectMetrics(context,
+        downCast<TableFunctionFileReader>(*reader).CollectMetrics(context,
                                                                scan_state);
       }
     }
@@ -947,13 +948,12 @@ void TableFunctionMultiFileWrapper::CollectMetrics(ClientContext& context,
 
 static optional_ptr<const FunctionData> SchemaFileBindData(
   const MultiFileBindData& bind_data) {
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   if (data.options.schema_bind_data) {
     return data.options.schema_bind_data.get();
   }
   if (!bind_data.union_readers.empty()) {
-    return bind_data.union_readers[0]
-      ->Cast<TableFunctionUnionData>()
+    return downCast<TableFunctionUnionData>(*bind_data.union_readers[0])
       .bind_data.get();
   }
   return nullptr;
@@ -971,11 +971,11 @@ bool TableFunctionMultiFileWrapper::SupportsLookup(
 void TableFunctionMultiFileWrapper::FinishReading(
   ClientContext& context, GlobalTableFunctionState&,
   LocalTableFunctionState& lstate_p) {
-  auto& lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+  auto& lstate = downCast<TableFunctionMultiFileLocalState>(lstate_p);
   if (!lstate.reader || !lstate.local_state) {
     return;
   }
-  lstate.reader->Cast<TableFunctionFileReader>().FinishBatch(
+  downCast<TableFunctionFileReader>(*lstate.reader).FinishBatch(
     context, *lstate.local_state);
 }
 
@@ -993,7 +993,7 @@ std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(
 std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(
   ClientContext& context, GlobalTableFunctionState&, const OpenFileInfo& file,
   idx_t, const MultiFileBindData& bind_data) {
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   auto result = std::make_shared<TableFunctionFileReader>(info, file);
   result->BindFunction(context, data.options, bind_data.file_options);
   return std::move(result);
@@ -1002,8 +1002,8 @@ std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(
 std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(
   ClientContext& context, GlobalTableFunctionState&, BaseUnionData& union_data,
   const MultiFileBindData& bind_data) {
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
-  auto& union_entry = union_data.Cast<TableFunctionUnionData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
+  auto& union_entry = downCast<TableFunctionUnionData>(union_data);
   auto result =
     std::make_shared<TableFunctionFileReader>(info, union_data.file);
   // this file was already bound to combine the schemas - the bind can reuse
@@ -1016,10 +1016,10 @@ std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(
 std::unique_ptr<NodeStatistics> TableFunctionMultiFileWrapper::GetCardinality(
   ClientContext& context, const MultiFileBindData& bind_data,
   idx_t file_count) {
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   auto cardinality = data.cardinality;
   if (bind_data.initial_reader) {
-    cardinality = bind_data.initial_reader->Cast<TableFunctionFileReader>()
+    cardinality = downCast<TableFunctionFileReader>(*bind_data.initial_reader)
                     .GetCardinality();
   }
   if (!cardinality.IsValid()) {

@@ -22,6 +22,7 @@
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -40,14 +41,14 @@ TableFunctionBinder::TableFunctionBinder(Binder& binder, ClientContext& context,
 BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression& expr,
                                                     idx_t depth) {
   D_ASSERT(lambda_bindings && expr.LambdaIndex() < lambda_bindings->size());
-  auto& lambda_ref = expr.Cast<LambdaRefExpression>();
+  auto& lambda_ref = downCast<LambdaRefExpression>(expr);
   return (*lambda_bindings)[expr.LambdaIndex()].Bind(lambda_ref, depth);
 }
 
 BindResult TableFunctionBinder::BindColumnReference(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
-  auto& col_ref = expr_ptr->Cast<ColumnRefExpression>();
+  auto& col_ref = downCast<ColumnRefExpression>(*expr_ptr);
   if (auto parameter =
         ColumnQualifier(binder, lambda_bindings).LambdaParameter(col_ref)) {
     return BindExpression(parameter, depth, root_expression);
@@ -123,7 +124,7 @@ BindResult TableFunctionBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::LAMBDA_REF:
-      return BindLambdaReference(expr.Cast<LambdaRefExpression>(), depth);
+      return BindLambdaReference(downCast<LambdaRefExpression>(expr), depth);
     case ExpressionClass::COLUMN_REF:
       return BindColumnReference(expr_ptr, depth, root_expression);
     case ExpressionClass::SUBQUERY:
@@ -142,7 +143,7 @@ BindResult TableFunctionBinder::BindExpression(
     if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
       return false;
     }
-    const auto& name = expr.Cast<FunctionExpression>().FunctionName();
+    const auto& name = downCast<FunctionExpression>(expr).FunctionName();
     return name == "struct_pack" ||
            (saved && (name == "row" || name == "list_value" || name == "map"));
   }();

@@ -49,6 +49,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -213,7 +214,7 @@ struct PgPathData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other_p) const final {
-    const auto& other = other_p.Cast<PgPathData>();
+    const auto& other = irs::utils::downCast<PgPathData>(other_p);
     return args == other.args && constant == other.constant &&
            constants == other.constants;
   }
@@ -275,7 +276,7 @@ bool ValidatingCast(const duckdb::Expression& expr) {
   if (!duckdb::BoundCastExpression::IsCast(expr)) {
     return false;
   }
-  const auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& cast = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   return !duckdb::BoundCastExpression::IsDefaultCast(cast) &&
          duckdb::BoundCastExpression::Child(cast).GetReturnType() ==
            duckdb::LogicalType::VARCHAR;
@@ -304,8 +305,7 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
   }
 
   static JsonFunctionState& Get(duckdb::ExpressionState& state) {
-    return duckdb::ExecuteFunctionState::GetFunctionState(state)
-      ->Cast<JsonFunctionState>();
+    return irs::utils::downCast<JsonFunctionState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
   }
 
   duckdb::ArenaAllocator& Results(duckdb::Vector& vector) {
@@ -372,9 +372,8 @@ void JsonExtractFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
   auto& local = JsonFunctionState::Get(state);
-  const auto& bind = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                       .BindInfo()
-                       ->Cast<PgPathData>();
+  const auto& bind = irs::utils::downCast<PgPathData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+                       .BindInfo());
   auto& matches = local.texts;
   local.Results(result);
   const auto count = args.size();
@@ -538,7 +537,7 @@ struct JsonSetData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return validated == other.Cast<JsonSetData>().validated;
+    return validated == irs::utils::downCast<JsonSetData>(other).validated;
   }
 
   bool validated;
@@ -728,7 +727,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonSetState(
   duckdb::GlobalTableFunctionState*) {
   return std::make_unique<JsonSetState>(
     duckdb::BufferAllocator::Get(context.client),
-    ReadFlags(input.bind_data->Cast<JsonSetData>().validated));
+    ReadFlags(irs::utils::downCast<JsonSetData>(*input.bind_data).validated));
 }
 
 template<JsonSetFunction Function>
@@ -736,7 +735,7 @@ duckdb::OperatorResultType JsonSetFunctionImpl(duckdb::ExecutionContext&,
                                                duckdb::TableFunctionInput& data,
                                                duckdb::DataChunk& input,
                                                duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<JsonSetState>();
+  auto& state = irs::utils::downCast<JsonSetState>(*data.local_state);
   duckdb::UnifiedVectorFormat json;
   input.data[0].ToUnifiedFormat(json);
   const auto* jsons =
@@ -874,7 +873,7 @@ struct JsonRecordBindData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return layout == other.Cast<JsonRecordBindData>().layout;
+    return layout == irs::utils::downCast<JsonRecordBindData>(other).layout;
   }
 
   RecordLayout layout;
@@ -1307,7 +1306,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
   return std::make_unique<JsonRecordState>(
-    context.client, input.bind_data->Cast<JsonRecordBindData>().layout);
+    context.client, irs::utils::downCast<JsonRecordBindData>(*input.bind_data).layout);
 }
 
 simdjson::error_code ParseRecords(ondemand::document& doc,
@@ -1360,8 +1359,8 @@ simdjson::error_code ParseRecords(ondemand::document& doc,
 duckdb::OperatorResultType JsonPopulateRecordsetFunction(
   duckdb::ExecutionContext&, duckdb::TableFunctionInput& data,
   duckdb::DataChunk& input, duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<JsonRecordState>();
-  const auto& layout = data.bind_data->Cast<JsonRecordBindData>().layout;
+  auto& state = irs::utils::downCast<JsonRecordState>(*data.local_state);
+  const auto& layout = irs::utils::downCast<JsonRecordBindData>(*data.bind_data).layout;
   duckdb::UnifiedVectorFormat json;
   input.data[1].ToUnifiedFormat(json);
   const auto* jsons =
@@ -1470,17 +1469,15 @@ std::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<JsonPopulateRecordState>(
-    state.GetContext(), bind_data->Cast<JsonRecordBindData>().layout);
+    state.GetContext(), irs::utils::downCast<JsonRecordBindData>(*bind_data).layout);
 }
 
 void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  auto& local = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                  ->Cast<JsonPopulateRecordState>();
-  const auto& layout = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<JsonRecordBindData>()
+  auto& local = irs::utils::downCast<JsonPopulateRecordState>(*duckdb::ExecuteFunctionState::GetFunctionState(state));
+  const auto& layout = irs::utils::downCast<JsonRecordBindData>(*irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+                         .BindInfo())
                          .layout;
   const auto count = args.size();
   auto& base = args.data[0];

@@ -37,6 +37,7 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "jobs/scheduler.hpp"
@@ -79,8 +80,8 @@ JobSchedule BindSchedule(Binder& binder, const ParsedSchedule& written) {
 
 const QueryNode* QueryOf(const SQLStatement& statement) {
   if (statement.type == StatementType::CREATE_STATEMENT) {
-    const auto& info = *statement.Cast<CreateStatement>().info;
-    return info.kind == Kind::Table ? info.Cast<CreateTableInfo>().query.get()
+    const auto& info = *downCast<CreateStatement>(statement).info;
+    return info.kind == Kind::Table ? downCast<CreateTableInfo>(info).query.get()
                                     : nullptr;
   }
   const QueryNode* query = nullptr;
@@ -97,7 +98,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
   const auto expression = [](const ParsedExpression&) {};
   const auto relation = [&](const TableRef& table) {
     if (table.type == TableReferenceType::BASE_TABLE) {
-      names.push_back(table.Cast<BaseTableRef>().GetQualifiedName());
+      names.push_back(downCast<BaseTableRef>(table).GetQualifiedName());
     }
   };
   const auto query = [&](const QueryNode& node) {
@@ -105,7 +106,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
       queries.emplace(name.GetIdentifierName());
     }
     if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-      names.push_back(node.Cast<InsertQueryNode>().qualified_name);
+      names.push_back(downCast<InsertQueryNode>(node).qualified_name);
     }
   };
   Parser parser{binder.context.GetParserOptions()};

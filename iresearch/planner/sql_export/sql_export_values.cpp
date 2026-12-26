@@ -44,6 +44,7 @@
 #include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -63,7 +64,7 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
   }
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& bound_function = expression.Cast<BoundFunctionExpression>();
+      auto& bound_function = downCast<BoundFunctionExpression>(expression);
       auto& function = bound_function.Function();
       if (function.GetStability() == FunctionStability::VOLATILE ||
           function.GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
@@ -72,24 +73,23 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
       if (!function.HasBindLambdaCallback()) {
         return false;
       }
-      auto lambda = bound_function.BindInfo()
-                      ->Cast<LambdaFunctionData>()
+      auto lambda = downCast<LambdaFunctionData>(*bound_function.BindInfo())
                       .GetLambdaExpression();
       return lambda && (lambda->IsVolatile() || lambda->CanThrow());
     }
     case ExpressionClass::BOUND_AGGREGATE:
-      return expression.Cast<BoundAggregateExpression>()
+      return downCast<BoundAggregateExpression>(expression)
                .Function()
                .GetStability() == FunctionStability::VOLATILE;
     case ExpressionClass::BOUND_WINDOW: {
-      auto& window = expression.Cast<BoundWindowExpression>();
+      auto& window = downCast<BoundWindowExpression>(expression);
       auto stability = window.AggregateFunction()
                          ? window.AggregateFunction()->GetStability()
                          : window.WindowFunction()->GetStability();
       return stability == FunctionStability::VOLATILE;
     }
     case ExpressionClass::BOUND_SUBQUERY: {
-      auto& plan = expression.Cast<BoundSubqueryExpression>().Subquery().plan;
+      auto& plan = downCast<BoundSubqueryExpression>(expression).Subquery().plan;
       return plan && plan->HasVolatileExpressions();
     }
     default:
@@ -158,7 +158,7 @@ static bool OrdersAllFields(ClientContext& context,
     for (auto& order : orders) {
       if (order.expression->GetExpressionClass() ==
             ExpressionClass::BOUND_COLUMN_REF &&
-          order.expression->Cast<BoundColumnRefExpression>().Binding() ==
+          downCast<BoundColumnRefExpression>(*order.expression).Binding() ==
             bindings[i]) {
         found = true;
         break;
@@ -183,7 +183,7 @@ static bool HasChunkSensitiveConsumer(ClientContext& context,
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
       if (order_required ||
-          op.Cast<LogicalJoin>().join_type == JoinType::SINGLE) {
+          downCast<LogicalJoin>(op).join_type == JoinType::SINGLE) {
         return true;
       }
       break;
@@ -198,16 +198,16 @@ static bool HasChunkSensitiveConsumer(ClientContext& context,
       break;
     case LogicalOperatorType::LOGICAL_TOP_N:
       order_required =
-        !OrdersAllFields(context, op.Cast<LogicalTopN>().orders, op);
+        !OrdersAllFields(context, downCast<LogicalTopN>(op).orders, op);
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      if (OrdersAllFields(context, op.Cast<LogicalOrder>().orders, op)) {
+      if (OrdersAllFields(context, downCast<LogicalOrder>(op).orders, op)) {
         order_required = false;
       }
       break;
     case LogicalOperatorType::LOGICAL_DISTINCT:
       order_required |=
-        op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT_ON;
+        downCast<LogicalDistinct>(op).distinct_type == DistinctType::DISTINCT_ON;
       break;
     case LogicalOperatorType::LOGICAL_GET:
       if (!op.children.empty()) {

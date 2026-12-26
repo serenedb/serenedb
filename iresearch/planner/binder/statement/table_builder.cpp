@@ -53,6 +53,7 @@
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -110,7 +111,7 @@ void ForEachColumn(const ParsedExpression& expression, const Visit& visit) {
       CURSOR_POS(expression.GetQueryLocation().CursorPosition()));
   }
   if (expression.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-    const auto& column = expression.Cast<ColumnRefExpression>();
+    const auto& column = downCast<ColumnRefExpression>(expression);
     if (column.resolved) {
       visit(column.GetColumnName());
     }
@@ -598,12 +599,12 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
   for (const auto& parsed : sort) {
     const auto& expression = *parsed.expression;
     if (expression.GetExpressionClass() != ExpressionClass::COLUMN_REF ||
-        expression.Cast<ColumnRefExpression>().IsQualified()) {
+        downCast<ColumnRefExpression>(expression).IsQualified()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("SORTED BY takes column names, not \"",
                               expression.ToString(), "\""));
     }
-    const auto& name = expression.Cast<ColumnRefExpression>().GetColumnName();
+    const auto& name = downCast<ColumnRefExpression>(expression).GetColumnName();
     const auto& column = RequireColumn(*_definition, name);
     if (column.IsGenerated()) {
       THROW_SQL_ERROR(

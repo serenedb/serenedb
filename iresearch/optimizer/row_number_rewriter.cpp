@@ -20,6 +20,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ static bool HasVolatile(
 }
 
 static bool DependsOnInputOrder(const std::unique_ptr<Expression>& expression) {
-  const auto& aggregate = expression->Cast<BoundAggregateExpression>();
+  const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
   return aggregate.Function().GetOrderDependent() ==
            AggregateOrderDependent::ORDER_DEPENDENT &&
          !aggregate.GetOrderBys();
@@ -54,11 +55,11 @@ static bool ShowsInputOrder(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_FILL_TABLE:
       return false;
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      return op.Cast<LogicalDistinct>().distinct_type != DistinctType::DISTINCT;
+      return downCast<LogicalDistinct>(op).distinct_type != DistinctType::DISTINCT;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
       return absl::c_any_of(op.expressions, DependsOnInputOrder);
     case LogicalOperatorType::LOGICAL_INSERT: {
-      const auto& insert = op.Cast<LogicalInsert>();
+      const auto& insert = downCast<LogicalInsert>(op);
       return insert.return_chunk ||
              insert.action_type != OnConflictAction::THROW;
     }
@@ -79,7 +80,7 @@ bool RowNumberRewriter::CanOptimize(LogicalOperator& op) {
   if (expression->GetExpressionType() != ExpressionType::WINDOW_ROW_NUMBER) {
     return false;
   }
-  auto& window_expr = expression->Cast<BoundWindowExpression>();
+  auto& window_expr = downCast<BoundWindowExpression>(*expression);
   if (!window_expr.Partitions().empty() || !window_expr.OrderBy().empty() ||
       !window_expr.ArgOrders().empty()) {
     return false;
@@ -91,7 +92,7 @@ bool RowNumberRewriter::CanOptimize(LogicalOperator& op) {
     return false;
   }
 
-  auto& get = window_ch->Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(*window_ch);
 
   // only rewrite for a base-table scan: its virtual row_number column has SQL
   // window semantics (dense, over the visible rows of this scan). A table
@@ -127,9 +128,9 @@ std::unique_ptr<LogicalOperator> RowNumberRewriter::Optimize(
 
 std::unique_ptr<LogicalOperator> RowNumberRewriter::RewriteGet(
   std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer) {
-  auto& window = op->Cast<LogicalWindow>();
+  auto& window = downCast<LogicalWindow>(*op);
   auto& child = window.children[0];
-  auto& get = child->Cast<LogicalGet>();
+  auto& get = downCast<LogicalGet>(*child);
 
   // Add virtual row_number column to the LogicalGet
   if (get.projection_ids.empty()) {

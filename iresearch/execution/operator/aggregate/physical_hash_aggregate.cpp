@@ -33,6 +33,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -108,13 +109,13 @@ static std::vector<LogicalType> CreateGroupChunkTypes(
 
   for (auto& group : groups) {
     D_ASSERT(group->GetExpressionType() == ExpressionType::BOUND_REF);
-    auto& bound_ref = group->Cast<BoundReferenceExpression>();
+    auto& bound_ref = downCast<BoundReferenceExpression>(*group);
     group_indices.insert(bound_ref.Index());
   }
   idx_t highest_index = *group_indices.rbegin();
   std::vector<LogicalType> types(highest_index + 1, LogicalType::SQLNULL);
   for (auto& group : groups) {
-    auto& bound_ref = group->Cast<BoundReferenceExpression>();
+    auto& bound_ref = downCast<BoundReferenceExpression>(*group);
     types[bound_ref.Index()] = bound_ref.GetReturnType();
   }
   return types;
@@ -190,7 +191,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   idx_t aggregate_input_idx = 0;
   for (idx_t i = 0; i < aggregates.size(); i++) {
     auto& aggregate = aggregates[i];
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     aggregate_input_idx += aggr.GetChildren().size();
     if (aggr.GetAggregateType() == AggregateType::DISTINCT) {
       distinct_filter.push_back(i);
@@ -204,10 +205,10 @@ PhysicalHashAggregate::PhysicalHashAggregate(
 
   for (idx_t i = 0; i < aggregates.size(); i++) {
     auto& aggregate = aggregates[i];
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetFilter()) {
       auto& filter_ref = *aggr.GetFilter();
-      auto& bound_ref_expr = filter_ref.Cast<BoundReferenceExpression>();
+      auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
       if (!filter_indexes.count(filter_ref)) {
         // Replace the bound reference expression's index with the corresponding
         // index of the payload chunk
@@ -243,7 +244,7 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
     }
     std::vector<LogicalType> filter_types;
     for (auto& aggr : op.grouped_aggregate_data.aggregates) {
-      auto& aggregate = aggr->Cast<BoundAggregateExpression>();
+      auto& aggregate = downCast<BoundAggregateExpression>(*aggr);
       for (auto& child : aggregate.GetChildren()) {
         payload_types.push_back(child->GetReturnType());
       }
@@ -316,7 +317,7 @@ class HashAggregateLocalSinkState : public LocalSinkState {
     // hashtable
     std::vector<AggregateObject> aggregate_objects;
     for (auto& aggregate : op.grouped_aggregate_data.aggregates) {
-      auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+      auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
       aggregate_objects.emplace_back(&aggr);
     }
 
@@ -331,7 +332,7 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
-    auto& gstate = gstate_p.Cast<HashAggregateGlobalSinkState>();
+    auto& gstate = downCast<HashAggregateGlobalSinkState>(gstate_p);
     // Sink repopulates every aggregate-input column by reference before use, so
     // we just clear it here. Use Reset() rather than SetChildCardinality(0):
     // the chunk may still hold non-flat (e.g. dictionary) references from a
@@ -366,7 +367,7 @@ class HashAggregateLocalSinkState : public LocalSinkState {
 };
 
 void PhysicalHashAggregate::SetMultiScan(GlobalSinkState& state) {
-  auto& gstate = state.Cast<HashAggregateGlobalSinkState>();
+  auto& gstate = downCast<HashAggregateGlobalSinkState>(state);
   for (auto& grouping_state : gstate.grouping_states) {
     RadixPartitionedHashTable::SetMultiScan(*grouping_state.table_state);
   }
@@ -395,7 +396,7 @@ optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(
   if (child.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
     return nullptr;
   }
-  auto& aggregate = child.get().Cast<PhysicalHashAggregate>();
+  auto& aggregate = downCast<PhysicalHashAggregate>(child.get());
   auto& data = aggregate.grouped_aggregate_data;
   if (!GroupedAggregateData::CanLimitGroups(
         data.groups, data.aggregates, aggregate.grouping_sets,
@@ -413,14 +414,14 @@ static optional_idx DecompressedColumn(const Expression& expr) {
   }
   const auto& type = expr.GetReturnType();
   const auto kind =
-    CMUtils::GetExpressionType(expr.Cast<BoundFunctionExpression>());
+    CMUtils::GetExpressionType(downCast<BoundFunctionExpression>(expr));
   if ((kind != CMExpressionType::CAST &&
        kind != CMExpressionType::DECOMPRESS) ||
       (!TypeIsIntegral(type.InternalType()) &&
        type.id() != LogicalTypeId::VARCHAR)) {
     return optional_idx();
   }
-  return input->Cast<BoundReferenceExpression>().Index();
+  return downCast<BoundReferenceExpression>(*input).Index();
 }
 
 PhysicalHashAggregate::AggregateColumnSource
@@ -429,9 +430,9 @@ PhysicalHashAggregate::AggregateColumn(PhysicalOperator& plan, idx_t column) {
   for (std::reference_wrapper<PhysicalOperator> node = plan;
        node.get().type == PhysicalOperatorType::PROJECTION;
        node = node.get().children[0].get()) {
-    auto& expr = *node.get().Cast<PhysicalProjection>().select_list[column];
+    auto& expr = *downCast<PhysicalProjection>(node.get()).select_list[column];
     if (expr.GetExpressionType() == ExpressionType::BOUND_REF) {
-      column = expr.Cast<BoundReferenceExpression>().Index();
+      column = downCast<BoundReferenceExpression>(expr).Index();
       continue;
     }
     const auto source = DecompressedColumn(expr);
@@ -462,8 +463,8 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
                                                  DataChunk& chunk,
                                                  OperatorSinkInput& input,
                                                  idx_t grouping_idx) const {
-  auto& sink = input.local_state.Cast<HashAggregateLocalSinkState>();
-  auto& global_sink = input.global_state.Cast<HashAggregateGlobalSinkState>();
+  auto& sink = downCast<HashAggregateLocalSinkState>(input.local_state);
+  auto& global_sink = downCast<HashAggregateGlobalSinkState>(input.global_state);
 
   auto& grouping_gstate = global_sink.grouping_states[grouping_idx];
   auto& grouping_lstate = sink.grouping_states[grouping_idx];
@@ -480,7 +481,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
 
   for (idx_t& idx : distinct_info.indices) {
     auto& aggregate =
-      grouped_aggregate_data.aggregates[idx]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*grouped_aggregate_data.aggregates[idx]);
 
     D_ASSERT(distinct_info.table_map.count(idx));
     idx_t table_idx = distinct_info.table_map[idx];
@@ -506,7 +507,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       auto it = filter_indexes.find(filter_ref);
       D_ASSERT(it != filter_indexes.end());
       D_ASSERT(it->second < chunk.data.size());
-      auto& filter_bound_ref = filter_ref.Cast<BoundReferenceExpression>();
+      auto& filter_bound_ref = downCast<BoundReferenceExpression>(filter_ref);
       filter_chunk.data[filter_bound_ref.Index()].Reference(
         chunk.data[it->second]);
 
@@ -529,7 +530,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       for (idx_t group_idx = 0;
            group_idx < grouped_aggregate_data.groups.size(); group_idx++) {
         auto& group = grouped_aggregate_data.groups[group_idx];
-        auto& bound_ref = group->Cast<BoundReferenceExpression>();
+        auto& bound_ref = downCast<BoundReferenceExpression>(*group);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
         col.Slice(sel_vec, count);
@@ -537,7 +538,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       for (idx_t child_idx = 0; child_idx < aggregate.GetChildren().size();
            child_idx++) {
         auto& child = aggregate.GetChildren()[child_idx];
-        auto& bound_ref = child->Cast<BoundReferenceExpression>();
+        auto& bound_ref = downCast<BoundReferenceExpression>(*child);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
         col.Slice(sel_vec, count);
@@ -562,8 +563,8 @@ void PhysicalHashAggregate::SinkDistinct(ExecutionContext& context,
 SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
                                            DataChunk& chunk,
                                            OperatorSinkInput& input) const {
-  auto& local_state = input.local_state.Cast<HashAggregateLocalSinkState>();
-  auto& global_state = input.global_state.Cast<HashAggregateGlobalSinkState>();
+  auto& local_state = downCast<HashAggregateLocalSinkState>(input.local_state);
+  auto& global_state = downCast<HashAggregateGlobalSinkState>(input.global_state);
 
   if (distinct_collection_info) {
     SinkDistinct(context, chunk, input);
@@ -579,10 +580,10 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
 
   // Populate the aggregate child vectors
   for (auto& aggregate : aggregates) {
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     for (auto& child_expr : aggr.GetChildren()) {
       D_ASSERT(child_expr->GetExpressionType() == ExpressionType::BOUND_REF);
-      auto& bound_ref_expr = child_expr->Cast<BoundReferenceExpression>();
+      auto& bound_ref_expr = downCast<BoundReferenceExpression>(*child_expr);
       D_ASSERT(bound_ref_expr.Index() < chunk.data.size());
       aggregate_input_chunk.data[aggregate_input_idx++].Reference(
         chunk.data[bound_ref_expr.Index()]);
@@ -590,7 +591,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
   }
   // Populate the filter vectors
   for (auto& aggregate : aggregates) {
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetFilter()) {
       auto it = filter_indexes.find(*aggr.GetFilter());
       D_ASSERT(it != filter_indexes.end());
@@ -626,8 +627,8 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
 //===--------------------------------------------------------------------===//
 void PhysicalHashAggregate::CombineDistinct(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& global_sink = input.global_state.Cast<HashAggregateGlobalSinkState>();
-  auto& sink = input.local_state.Cast<HashAggregateLocalSinkState>();
+  auto& global_sink = downCast<HashAggregateGlobalSinkState>(input.global_state);
+  auto& sink = downCast<HashAggregateLocalSinkState>(input.local_state);
 
   if (!distinct_collection_info) {
     return;
@@ -655,8 +656,8 @@ void PhysicalHashAggregate::CombineDistinct(
 
 SinkCombineResultType PhysicalHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<HashAggregateGlobalSinkState>();
-  auto& llstate = input.local_state.Cast<HashAggregateLocalSinkState>();
+  auto& gstate = downCast<HashAggregateGlobalSinkState>(input.global_state);
+  auto& llstate = downCast<HashAggregateLocalSinkState>(input.local_state);
 
   OperatorSinkCombineInput combine_distinct_input{gstate, llstate,
                                                   input.interrupt_state};
@@ -850,7 +851,7 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
     idx_t next_payload_index = 0;
     for (idx_t agg_idx = 0; agg_idx < aggregates.size(); agg_idx++) {
       auto& aggregate = aggregates[agg_idx];
-      auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+      auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
 
       const idx_t payload_index = next_payload_index;
       next_payload_index += aggr.GetChildren().size();
@@ -946,7 +947,7 @@ HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping(
   }
 
   const auto& finalize_event =
-    event->Cast<HashAggregateDistinctFinalizeEvent>();
+    downCast<HashAggregateDistinctFinalizeEvent>(*event);
 
   auto& agg_idx = aggregation_idx;
   for (; agg_idx < op.grouped_aggregate_data.aggregates.size(); agg_idx++) {
@@ -1011,7 +1012,7 @@ HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping(
 
       for (idx_t group_idx = 0; group_idx < group_by_size; group_idx++) {
         auto& group = grouped_aggregate_data.groups[group_idx];
-        auto& bound_ref_expr = group->Cast<BoundReferenceExpression>();
+        auto& bound_ref_expr = downCast<BoundReferenceExpression>(*group);
         group_chunk.data[bound_ref_expr.Index()].Reference(
           output_chunk.data[group_idx]);
       }
@@ -1041,7 +1042,7 @@ HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping(
 SinkFinalizeType PhysicalHashAggregate::FinalizeDistinct(
   Pipeline& pipeline, Event& event, ClientContext& context,
   GlobalSinkState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<HashAggregateGlobalSinkState>();
+  auto& gstate = downCast<HashAggregateGlobalSinkState>(gstate_p);
   D_ASSERT(distinct_collection_info);
 
   for (idx_t i = 0; i < groupings.size(); i++) {
@@ -1068,7 +1069,7 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeDistinct(
 SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(
   Pipeline& pipeline, Event& event, ClientContext& context,
   GlobalSinkState& gstate_p, bool check_distinct) const {
-  auto& gstate = gstate_p.Cast<HashAggregateGlobalSinkState>();
+  auto& gstate = downCast<HashAggregateGlobalSinkState>(gstate_p);
 
   if (check_distinct && distinct_collection_info) {
     // There are distinct aggregates
@@ -1133,7 +1134,7 @@ class HashAggregateGlobalSourceState : public GlobalSourceState {
       return 1;
     }
 
-    auto& ht_state = op.sink_state->Cast<HashAggregateGlobalSinkState>();
+    auto& ht_state = downCast<HashAggregateGlobalSinkState>(*op.sink_state);
     idx_t threads = 0;
     for (size_t sidx = 0; sidx < op.groupings.size(); ++sidx) {
       auto& grouping = op.groupings[sidx];
@@ -1198,9 +1199,9 @@ std::unique_ptr<LocalSourceState> PhysicalHashAggregate::GetLocalSourceState(
 SourceResultType PhysicalHashAggregate::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& sink_gstate = sink_state->Cast<HashAggregateGlobalSinkState>();
-  auto& gstate = input.global_state.Cast<HashAggregateGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<HashAggregateLocalSourceState>();
+  auto& sink_gstate = downCast<HashAggregateGlobalSinkState>(*sink_state);
+  auto& gstate = downCast<HashAggregateGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<HashAggregateLocalSourceState>(input.local_state);
   while (true) {
     if (!lstate.radix_idx.IsValid()) {
       lstate.radix_idx = gstate.state_index.load();
@@ -1244,8 +1245,8 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(
 
 ProgressData PhysicalHashAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& sink_gstate = sink_state->Cast<HashAggregateGlobalSinkState>();
-  auto& gstate = gstate_p.Cast<HashAggregateGlobalSourceState>();
+  auto& sink_gstate = downCast<HashAggregateGlobalSinkState>(*sink_state);
+  auto& gstate = downCast<HashAggregateGlobalSourceState>(gstate_p);
   ProgressData progress;
   for (idx_t radix_idx = 0; radix_idx < groupings.size(); radix_idx++) {
     progress.Add(groupings[radix_idx].Visit([&](const auto& table) {

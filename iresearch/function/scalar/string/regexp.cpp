@@ -25,6 +25,7 @@
 #include "iresearch/function/scalar/regexp_replace_constant.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/stringpiece.h"
 #include "util/utf.h"
@@ -72,7 +73,7 @@ RegexpBaseBindData::RegexpBaseBindData(re2::RE2::Options options,
 RegexpBaseBindData::~RegexpBaseBindData() = default;
 
 bool RegexpBaseBindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<RegexpBaseBindData>();
+  auto& other = downCast<RegexpBaseBindData>(other_p);
   return constant_pattern == other.constant_pattern &&
          constant_string == other.constant_string &&
          RegexOptionsEquals(options, other.options);
@@ -81,7 +82,7 @@ bool RegexpBaseBindData::Equals(const FunctionData& other_p) const {
 std::unique_ptr<FunctionLocalState> RegexInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& info = bind_data->Cast<RegexpBaseBindData>();
+  auto& info = downCast<RegexpBaseBindData>(*bind_data);
   if (info.constant_pattern) {
     return std::make_unique<RegexLocalState>(info);
   }
@@ -165,19 +166,18 @@ static void RegexpMatchesFunction(DataChunk& args, ExpressionState& state,
   const auto& strings = args.data[0];
   const auto& patterns = args.data[1];
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<RegexpMatchesBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<RegexpMatchesBindData>(*func_expr.BindInfo());
 
   if (info.constant_pattern) {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     UnaryExecutor::Execute<string_t, bool>(
       strings, result, [&](const string_t& input) {
         return OP::Operation(CreateStringPiece(input), lstate.constant_pattern);
       });
   } else {
-    auto& cache = ExecuteFunctionState::GetFunctionState(state)
-                    ->Cast<RegexPatternCacheState>()
+    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     BinaryExecutor::Execute<string_t, string_t, bool>(
       strings, patterns, result,
@@ -206,7 +206,7 @@ std::unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
 }
 
 bool RegexpReplaceBindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<RegexpReplaceBindData>();
+  auto& other = downCast<RegexpReplaceBindData>(other_p);
   return RegexpBaseBindData::Equals(other) &&
          global_replace == other.global_replace;
 }
@@ -348,8 +348,8 @@ static bool RegexpGlobalReplace(ExpressionState& state, re2::StringPiece str,
 
 static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<RegexpReplaceBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<RegexpReplaceBindData>(*func_expr.BindInfo());
 
   const auto& strings = args.data[0];
   const auto& patterns = args.data[1];
@@ -357,11 +357,11 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
 
   auto& local = *ExecuteFunctionState::GetFunctionState(state);
   auto& rewrite_buffer = info.constant_pattern
-                           ? local.Cast<RegexLocalState>().rewrite
-                           : local.Cast<RegexPatternCacheState>().rewrite;
+                           ? downCast<RegexLocalState>(local).rewrite
+                           : downCast<RegexPatternCacheState>(local).rewrite;
   auto& out = info.constant_pattern
-                ? local.Cast<RegexLocalState>().replaced
-                : local.Cast<RegexPatternCacheState>().replaced;
+                ? downCast<RegexLocalState>(local).replaced
+                : downCast<RegexPatternCacheState>(local).replaced;
   auto rewrite_of = [&](const RE2& re, const string_t& replace) {
     ReplacementToRewrite(replace, re.NumberOfCapturingGroups(), rewrite_buffer);
     return re2::StringPiece(rewrite_buffer);
@@ -370,7 +370,7 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
       replaces.GetVectorType() == VectorType::CONSTANT_VECTOR &&
       !ConstantVector::IsNull(replaces)) {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     const auto rewrite = rewrite_of(
       lstate.constant_pattern, ConstantVector::GetData<string_t>(replaces)[0]);
     RegexpReplaceConstant::Execute(
@@ -415,15 +415,14 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
   };
   if (info.constant_pattern) {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     BinaryExecutor::Execute<string_t, string_t, string_t>(
       strings, replaces, result,
       [&](const string_t& input, const string_t& replace) {
         return replace_row(input, lstate.constant_pattern, replace);
       });
   } else {
-    auto& cache = ExecuteFunctionState::GetFunctionState(state)
-                    ->Cast<RegexPatternCacheState>()
+    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
       strings, patterns, replaces, result,
@@ -456,7 +455,7 @@ std::unique_ptr<FunctionData> RegexpExtractBindData::Copy() const {
 }
 
 bool RegexpExtractBindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<RegexpExtractBindData>();
+  auto& other = downCast<RegexpExtractBindData>(other_p);
   return RegexpBaseBindData::Equals(other) &&
          group_index == other.group_index &&
          no_match_returns_input == other.no_match_returns_input;
@@ -464,8 +463,8 @@ bool RegexpExtractBindData::Equals(const FunctionData& other_p) const {
 
 static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<RegexpExtractBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<RegexpExtractBindData>(*func_expr.BindInfo());
 
   const auto& strings = args.data[0];
   const auto& patterns = args.data[1];
@@ -476,7 +475,7 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
 
   if (info.constant_pattern) {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     const auto& re = lstate.constant_pattern;
     UnaryExecutor::Execute<string_t, string_t>(
       strings, result, [&](const string_t& input) {
@@ -484,8 +483,7 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
                                    info.no_match_returns_input);
       });
   } else {
-    auto& cache = ExecuteFunctionState::GetFunctionState(state)
-                    ->Cast<RegexPatternCacheState>()
+    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     BinaryExecutor::Execute<string_t, string_t, string_t>(
       strings, patterns, result,
@@ -514,8 +512,8 @@ static std::optional<string_t> ExtractSubstring(const string_t& input,
 
 static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<RegexpExtractBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<RegexpExtractBindData>(*func_expr.BindInfo());
 
   const auto& strings = args.data[0];
   const auto& patterns = args.data[1];
@@ -523,14 +521,13 @@ static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,
 
   if (info.constant_pattern) {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     UnaryExecutor::Execute<string_t, string_t>(
       strings, result, [&](const string_t& input) {
         return ExtractSubstring(input, lstate.constant_pattern);
       });
   } else {
-    auto& cache = ExecuteFunctionState::GetFunctionState(state)
-                    ->Cast<RegexPatternCacheState>()
+    auto& cache = downCast<RegexPatternCacheState>(*ExecuteFunctionState::GetFunctionState(state))
                     .cache;
     BinaryExecutor::Execute<string_t, string_t, string_t>(
       strings, patterns, result,
@@ -553,7 +550,7 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
       "REGEXP_EXTRACT struct variant executed without constant pattern state");
   }
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+    downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   const auto& input = args.data[0];
 

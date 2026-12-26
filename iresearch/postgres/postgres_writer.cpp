@@ -46,6 +46,7 @@
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/tid.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -565,7 +566,7 @@ std::string LastOfEachKey(std::string_view rows,
       return std::string{rows};
     }
     const auto& name =
-      part->Cast<duckdb::ColumnRefExpression>().ColumnNames().back();
+      irs::utils::downCast<duckdb::ColumnRefExpression>(*part).ColumnNames().back();
     const auto it = absl::c_find_if(given, [&](uint32_t column) {
       return name == object.columns[column].name;
     });

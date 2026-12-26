@@ -28,6 +28,7 @@
 #include "iresearch/main/retained_result_collection.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -175,22 +176,21 @@ class QueryResult : public BaseQueryResult {
   template<typename FORMAT = ChunkFormat>
   RetainedPayloadsOf<FORMAT>& Collection() {
     PrepareCollected(FORMAT::NAME);
-    return collection->Cast<RetainedCollectionOf<FORMAT>>().Get();
+    return downCast<RetainedCollectionOf<FORMAT>>(*collection).Get();
   }
   //! Blocking. Same as Collection() but takes ownership of the collection. The
   //! QueryResult is empty afterward.
   template<typename FORMAT = ChunkFormat>
   std::unique_ptr<RetainedPayloadsOf<FORMAT>> TakeCollection() {
     PrepareCollected(FORMAT::NAME);
-    auto taken = collection->Cast<RetainedCollectionOf<FORMAT>>().Take();
+    auto taken = downCast<RetainedCollectionOf<FORMAT>>(*collection).Take();
     collection.reset();
     return taken;
   }
   //! Throws when FORMAT is not the result's format
   template<typename FORMAT>
   const typename FORMAT::GlobalState& FormatState() const {
-    return CheckedFormatState(FORMAT::NAME)
-      .template Cast<typename FORMAT::GlobalState>();
+    return downCast<typename FORMAT::GlobalState>(CheckedFormatState(FORMAT::NAME));
   }
   //! Get the rowcount of the result. Will materialize the full result if it
   //! hadn't yet.
@@ -214,7 +214,7 @@ class QueryResult : public BaseQueryResult {
       return chunk;
     } else {
       PrepareCollected(FORMAT::NAME);
-      return collection->Cast<RetainedCollectionOf<FORMAT>>().Fetch();
+      return downCast<RetainedCollectionOf<FORMAT>>(*collection).Fetch();
     }
   }
   //! Fetches a DataChunk from the query result. The vectors are not normalized

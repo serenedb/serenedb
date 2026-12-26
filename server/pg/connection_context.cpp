@@ -35,6 +35,7 @@
 #include <iresearch/planner/operator/logical_prepare.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -468,9 +469,9 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
   auto* shown = [&] {
     switch (plan.type) {
       case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
-        return plan.Cast<duckdb::LogicalPrepare>().prepared.get();
+        return irs::utils::downCast<duckdb::LogicalPrepare>(plan).prepared.get();
       case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
-        return plan.Cast<duckdb::LogicalExecute>().prepared.get();
+        return irs::utils::downCast<duckdb::LogicalExecute>(plan).prepared.get();
       default:
         return &prepared;
     }

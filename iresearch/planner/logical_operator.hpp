@@ -134,26 +134,9 @@ class LogicalOperator {
     std::unique_ptr<LogicalOperator> copy) const;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != LogicalOperatorType::LOGICAL_INVALID &&
-        type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast logical operator to type - logical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (TARGET::TYPE != LogicalOperatorType::LOGICAL_INVALID &&
-        type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast logical operator to type - logical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template <typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == LogicalOperatorType::LOGICAL_INVALID || type == T::TYPE;
   }
 };
 

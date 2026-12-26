@@ -13,6 +13,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -106,7 +107,7 @@ struct EnumCastLocalState : public FunctionLocalState {
 
 static std::unique_ptr<FunctionLocalState> InitEnumCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<EnumBoundCastData>();
+  auto& cast_data = downCast<EnumBoundCastData>(*parameters.cast_data);
   auto result = std::make_unique<EnumCastLocalState>();
 
   if (cast_data.from_varchar_cast.HasInitLocalState()) {
@@ -126,8 +127,8 @@ static std::unique_ptr<FunctionLocalState> InitEnumCastLocalState(
 
 static bool EnumToAnyCast(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<EnumBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<EnumCastLocalState>();
+  auto& cast_data = downCast<EnumBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<EnumCastLocalState>(*parameters.local_state);
 
   Vector varchar_cast(LogicalType::VARCHAR, count);
 

@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -174,7 +175,7 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
     // out
     auto attempt = op.Copy();
     auto result = ScopeAt(scope.GetIndex())
-                    .BindGroupingFunction(attempt->Cast<OperatorExpression>(),
+                    .BindGroupingFunction(downCast<OperatorExpression>(*attempt),
                                           depth + scope.GetIndex());
     if (!result.HasError()) {
       ExtractCorrelatedExpressions(binder, *result.expression);
@@ -251,8 +252,8 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         function_name = "json_extract";
         auto& i_exp = *children[1];
         if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-            !i_exp.Cast<BoundConstantExpression>().GetValue().IsNull()) {
-          auto& const_exp = i_exp.Cast<BoundConstantExpression>();
+            !downCast<BoundConstantExpression>(i_exp).GetValue().IsNull()) {
+          auto& const_exp = downCast<BoundConstantExpression>(i_exp);
           if (const_exp.GetReturnType().IsNumeric()) {
             const_exp.SetValue(
               const_exp.GetValue().DefaultCastAs(LogicalType::BIGINT));
@@ -264,7 +265,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         function_name = "variant_extract";
         auto& i_exp = *children[1];
         if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-          auto& const_exp = i_exp.Cast<BoundConstantExpression>();
+          auto& const_exp = downCast<BoundConstantExpression>(i_exp);
           if (!const_exp.GetValue().IsNull() &&
               const_exp.GetReturnType().IsIntegral()) {
             const_exp.SetValue(
@@ -304,7 +305,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         function_name =
           extract_expr_type.IsJSONType() ? "json_extract" : "variant_extract";
         if (name_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-          auto& const_exp = name_exp.Cast<BoundConstantExpression>();
+          auto& const_exp = downCast<BoundConstantExpression>(name_exp);
           if (!const_exp.GetValue().IsNull()) {
             const_exp.SetValue(const_exp.GetValue().ToString());
             const_exp.SetReturnType(LogicalType::VARCHAR);

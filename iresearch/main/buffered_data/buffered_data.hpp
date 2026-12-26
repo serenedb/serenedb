@@ -131,22 +131,9 @@ class BufferedData {
   void Close() { context.reset(); }
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != type) {
-      throw InternalException(
-        "Failed to cast buffered data to type - buffered data type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (TARGET::TYPE != type) {
-      throw InternalException(
-        "Failed to cast buffered data to type - buffered data type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template <typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == type;
   }
 
  protected:

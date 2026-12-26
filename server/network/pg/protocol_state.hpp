@@ -32,6 +32,7 @@
 #include <iresearch/parser/statement/transaction_statement.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -273,13 +274,13 @@ inline bool IsTransaction(const duckdb::SQLStatement* statement) {
 
 inline bool IsCommit(const duckdb::SQLStatement* statement) {
   return IsTransaction(statement) &&
-         statement->Cast<duckdb::TransactionStatement>().info.type ==
+         irs::utils::downCast<duckdb::TransactionStatement>(*statement).info.type ==
            duckdb::TransactionType::COMMIT;
 }
 
 inline bool EndsBlock(const duckdb::SQLStatement* statement) {
   return IsTransaction(statement) &&
-         statement->Cast<duckdb::TransactionStatement>().info.type !=
+         irs::utils::downCast<duckdb::TransactionStatement>(*statement).info.type !=
            duckdb::TransactionType::BEGIN_TRANSACTION;
 }
 

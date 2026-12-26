@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
 
@@ -32,7 +33,7 @@ std::shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(
       "IcebergDeleteFileReader must be called with function info");
   }
   auto& iceberg_delete_function_info =
-    function_info->Cast<IcebergDeleteScanInfo>();
+    downCast<IcebergDeleteScanInfo>(*function_info);
   if (paths.size() != iceberg_delete_function_info.file_infos.size()) {
     throw InternalException(
       "Iceberg delete scan received %llu paths but %llu open-file entries",
@@ -52,7 +53,7 @@ bool IcebergDeleteFileReader::Bind(MultiFileOptions& options,
     throw NotImplementedException(
       "IcebergDeleteFileReader must be called with function info");
   }
-  auto& scan_info = function_info->Cast<IcebergDeleteScanInfo>();
+  auto& scan_info = downCast<IcebergDeleteScanInfo>(*function_info);
   if (scan_info.schema.empty()) {
     throw InternalException("Iceberg delete scan requires a global schema");
   }

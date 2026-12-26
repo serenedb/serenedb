@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,7 @@ static void ExtractDisjunctedPredicates(
   Expression& expression,
   std::vector<std::reference_wrapper<Expression>>& disjuncted_children) {
   if (ExpressionIsDisjunction(expression)) {
-    auto& disjunction = expression.Cast<BoundConjunctionExpression>();
+    auto& disjunction = downCast<BoundConjunctionExpression>(expression);
     for (auto& child : disjunction.GetChildren()) {
       ExtractDisjunctedPredicates(*child, disjuncted_children);
     }
@@ -92,7 +93,7 @@ static void ExtractConjunctedPredicates(
         conjunction_child->GetExpressionType() ==
           ExpressionType::CONJUNCTION_AND) {
       ExtractConjunctedPredicates(
-        conjunction_child->Cast<BoundConjunctionExpression>(), binding_map);
+        downCast<BoundConjunctionExpression>(*conjunction_child), binding_map);
     } else {
       ExtractDisjunctedPredicates(*conjunction_child, binding_map);
     }
@@ -105,7 +106,7 @@ static void ExtractDisjunctedPredicates(
     binding_map) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
       expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    ExtractConjunctedPredicates(expression.Cast<BoundConjunctionExpression>(),
+    ExtractConjunctedPredicates(downCast<BoundConjunctionExpression>(expression),
                                 binding_map);
   } else {
     ColumnBinding single_binding;

@@ -35,6 +35,7 @@
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
 
@@ -394,8 +395,7 @@ class QuantileIndexTree : public WindowMergeSortTree {
           Sink(context, interrupt, task.chunk);
           break;
         case BuildStage::SORT:
-          slots[task.chunk]
-            ->template Cast<WindowMergeSortTreeLocalState>()
+          downCast<WindowMergeSortTreeLocalState>(*slots[task.chunk])
             .Finalize(context, interrupt);
           break;
         default:
@@ -459,7 +459,7 @@ class QuantileIndexTree : public WindowMergeSortTree {
 
   void Sink(ExecutionContext& context, InterruptState& interrupt,
             const idx_t task) {
-    auto& slot = slots[task]->template Cast<WindowMergeSortTreeLocalState>();
+    auto& slot = downCast<WindowMergeSortTreeLocalState>(*slots[task]);
     const auto chunks = inputs.ChunkCount();
     const auto begin = task * chunks / slots.size();
     const auto end = (task + 1) * chunks / slots.size();
@@ -661,7 +661,7 @@ struct QuantileSortTree {
     const auto& type = partition.inputs->Types()[partition.column_ids[0]];
 
     // Sort on the single argument
-    auto& bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();
+    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
     auto order_expr = std::make_unique<BoundConstantExpression>(Value(type));
     auto order_type =
       bind_data.desc ? OrderType::DESCENDING : OrderType::ASCENDING;

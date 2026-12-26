@@ -83,7 +83,7 @@ static bool ParquetScanPushdownExpression(ClientContext& context,
 
 static bool ParquetScanSupportPushdownExtract(const FunctionData& bind_data_p,
                                               const LogicalIndex& col_idx) {
-  auto& bind_data = bind_data_p.Cast<MultiFileBindData>();
+  auto& bind_data = downCast<MultiFileBindData>(bind_data_p);
 
   auto& column = bind_data.columns[col_idx.index];
   auto& column_type = column.type;
@@ -189,14 +189,14 @@ static std::vector<PartitionStatistics> GetCachedPartitionStats(
 //! one of them is cached
 static std::vector<PartitionStatistics> ParquetMultiFileGetPartitionStats(
   ClientContext& context, GetPartitionStatsInput& input) {
-  auto& bind_data = input.bind_data->Cast<MultiFileBindData>();
+  auto& bind_data = downCast<MultiFileBindData>(*input.bind_data);
   if (bind_data.file_list->GetExpandResult() == FileExpandResult::SINGLE_FILE) {
     return TableFunctionMultiFileWrapper::GetPartitionStats(context, input);
   }
   // without the bind of a file we do not know the key the files are encrypted
   // with - encrypted files are then not answered from their metadata
   std::shared_ptr<ParquetEncryptionConfig> encryption_config;
-  auto& file_bind_data = bind_data.bind_data->Cast<TableFunctionMultiFileData>()
+  auto& file_bind_data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data)
                            .options.schema_bind_data;
   if (file_bind_data) {
     encryption_config =
@@ -501,8 +501,8 @@ virtual_column_map_t ParquetScanFunction::VirtualColumns(
 bool ParquetReader::TryInitializeScan(ClientContext& context,
                                       GlobalTableFunctionState& gstate_p,
                                       LocalTableFunctionState& lstate_p) {
-  auto& gstate = gstate_p.Cast<ParquetReadGlobalState>();
-  auto& lstate = lstate_p.Cast<ParquetReadLocalState>();
+  auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
+  auto& lstate = downCast<ParquetReadLocalState>(lstate_p);
   const auto& order = gstate.row_group_order;
   if (gstate.row_group_index >= (order ? order->size() : NumRowGroups())) {
     // scanned all row groups in this file
@@ -518,8 +518,8 @@ bool ParquetReader::TryInitializeScan(ClientContext& context,
 void ParquetReader::PrepareScan(ClientContext& context,
                                 GlobalTableFunctionState& gstate_p,
                                 LocalTableFunctionState& lstate_p) {
-  auto& gstate = gstate_p.Cast<ParquetReadGlobalState>();
-  auto& lstate = lstate_p.Cast<ParquetReadLocalState>();
+  auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
+  auto& lstate = downCast<ParquetReadLocalState>(lstate_p);
   lstate.scan_state.op = gstate.op;
   InitializeScan(context, lstate.scan_state, lstate.group_index);
 }
@@ -527,8 +527,8 @@ void ParquetReader::PrepareScan(ClientContext& context,
 AsyncResult ParquetReader::ScheduleIO(ClientContext& context,
                                       GlobalTableFunctionState& gstate_p,
                                       LocalTableFunctionState& lstate_p) {
-  auto& gstate = gstate_p.Cast<ParquetReadGlobalState>();
-  auto& lstate = lstate_p.Cast<ParquetReadLocalState>();
+  auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
+  auto& lstate = downCast<ParquetReadLocalState>(lstate_p);
   auto& scan_state = lstate.scan_state;
   auto read_before = scan_state.row_groups_read;
   auto skipped_before = scan_state.row_groups_skipped;
@@ -548,7 +548,7 @@ AsyncResult ParquetReader::ScheduleIO(ClientContext& context,
 
 void ParquetReader::FinishFile(ClientContext& context,
                                GlobalTableFunctionState& gstate_p) {
-  auto& gstate = gstate_p.Cast<ParquetReadGlobalState>();
+  auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
   gstate.row_group_index = 0;
 }
 
@@ -565,8 +565,8 @@ AsyncResult ParquetReader::Scan(ClientContext& context,
     }
   }
 #endif
-  auto& gstate = gstate_p.Cast<ParquetReadGlobalState>();
-  auto& scan_state = local_state_p.Cast<ParquetReadLocalState>().scan_state;
+  auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
+  auto& scan_state = downCast<ParquetReadLocalState>(local_state_p).scan_state;
   const auto decoded_before = scan_state.row_groups_decoded;
   auto result = Process(context, scan_state, chunk);
   if (scan_state.row_groups_decoded != decoded_before) {

@@ -20,6 +20,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -83,7 +84,7 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
 std::unique_ptr<FunctionLocalState>
 StructBoundCastData::InitStructCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
   auto result = std::make_unique<StructCastLocalState>();
 
   for (auto& entry : cast_data.child_cast_info) {
@@ -100,8 +101,8 @@ StructBoundCastData::InitStructCastLocalState(
 bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
                                              idx_t count,
                                              CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
-  auto& l_state = parameters.local_state->Cast<StructCastLocalState>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
+  auto& l_state = downCast<StructCastLocalState>(*parameters.local_state);
 
   auto& source_vectors = StructVector::GetEntries(source);
   auto& target_children = StructVector::GetEntries(result);
@@ -142,7 +143,7 @@ static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
                                 CastParameters& parameters) {
   // renders a named STRUCT as "{'name': value, ...}" - unnamed structs (TUPLEs)
   // are handled by TupleToVarcharCast first cast all child elements to varchar
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
   Vector varchar_struct(cast_data.target, count);
   FlatVector::SetSize(varchar_struct, count);
   StructBoundCastData::StructToStructCast(source, varchar_struct, count,
@@ -259,7 +260,7 @@ std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(
 std::unique_ptr<FunctionLocalState>
 StructToMapBoundCastData::InitStructToMapCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructToMapBoundCastData>();
+  auto& cast_data = downCast<StructToMapBoundCastData>(*parameters.cast_data);
   auto result = std::make_unique<StructToMapCastLocalState>();
 
   if (cast_data.key_cast.HasInitLocalState()) {
@@ -281,8 +282,8 @@ StructToMapBoundCastData::InitStructToMapCastLocalState(
 
 static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructToMapBoundCastData>();
-  auto& local_state = parameters.local_state->Cast<StructToMapCastLocalState>();
+  auto& cast_data = downCast<StructToMapBoundCastData>(*parameters.cast_data);
+  auto& local_state = downCast<StructToMapCastLocalState>(*parameters.local_state);
 
   // Grab all struct columns
   auto& source_children = StructVector::GetEntries(source);
@@ -378,7 +379,7 @@ BoundCastInfo DefaultCasts::StructCastSwitch(BindCastInput& input,
       auto varchar_type = LogicalType::STRUCT(std::move(varchar_children));
       auto data = StructBoundCastData::BindStructToStructCast(input, source,
                                                               varchar_type);
-      auto& child_texts = data->Cast<StructBoundCastData>().child_texts;
+      auto& child_texts = downCast<StructBoundCastData>(*data).child_texts;
       child_texts.reserve(struct_children.size());
       for (auto& child_entry : struct_children) {
         child_texts.push_back(

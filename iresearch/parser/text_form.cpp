@@ -33,6 +33,7 @@
 #include "catalog/search_path.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -57,7 +58,7 @@ ExpressionType TypeOf(const ParsedExpression& expression) {
     return expression.GetExpressionType();
   }
   const auto* function = Builtins::Get().Find(
-    Kind::WindowFunction, expression.Cast<WindowExpression>().FunctionName());
+    Kind::WindowFunction, downCast<WindowExpression>(expression).FunctionName());
   return function ? function->As<catalog::WindowFunctionDefinition>()
                       .functions.functions.front()
                       ->window_enum

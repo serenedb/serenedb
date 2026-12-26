@@ -20,6 +20,7 @@
 #include "iresearch/parquet/parquet_interval.hpp"
 #include "iresearch/parquet/parquet_timestamp.hpp"
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -78,7 +79,7 @@ struct ParquetCastOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
     auto& numeric_stats =
-      stats->Cast<NumericStatisticsState<SRC, TGT, BaseParquetOperator>>();
+      downCast<NumericStatisticsState<SRC, TGT, BaseParquetOperator>>(*stats);
     if (LessThan::Operation(target_value, numeric_stats.min)) {
       numeric_stats.min = target_value;
     }
@@ -103,8 +104,7 @@ struct FloatingPointOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
     auto& numeric_stats =
-      stats
-        ->Cast<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>();
+      downCast<FloatingPointStatisticsState<SRC, TGT, BaseParquetOperator>>(*stats);
     if (Value::IsNan(target_value)) {
       numeric_stats.nan_count++;
       return;
@@ -174,7 +174,7 @@ struct ParquetBaseGeoOperator : public BaseParquetOperator {
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    auto& geo_stats = stats->Cast<GeoStatisticsState>();
+    auto& geo_stats = downCast<GeoStatisticsState>(*stats);
     geo_stats.Update(target_value);
   }
 
@@ -220,7 +220,7 @@ struct ParquetBaseStringOperator : public BaseParquetOperator {
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    auto& string_stats = stats->Cast<StringStatisticsState>();
+    auto& string_stats = downCast<StringStatisticsState>(*stats);
     string_stats.Update(target_value);
   }
 
@@ -346,7 +346,7 @@ struct ParquetUUIDOperator : public BaseParquetOperator {
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats_p, TGT target_value) {
-    auto& stats = stats_p->Cast<UUIDStatisticsState>();
+    auto& stats = downCast<UUIDStatisticsState>(*stats_p);
     if (!stats.has_stats ||
         memcmp(target_value.bytes, stats.min.bytes,
                ParquetUUIDTargetType::PARQUET_UUID_SIZE) < 0) {
@@ -376,7 +376,7 @@ struct ParquetTimeTZOperator : public BaseParquetOperator {
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
     auto& numeric_stats =
-      stats->Cast<NumericStatisticsState<TGT, TGT, BaseParquetOperator>>();
+      downCast<NumericStatisticsState<TGT, TGT, BaseParquetOperator>>(*stats);
     if (LessThan::Operation(target_value, numeric_stats.min)) {
       numeric_stats.min = target_value;
     }

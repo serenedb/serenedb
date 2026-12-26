@@ -29,6 +29,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -56,7 +57,7 @@ irs::analysis::TokenizerPool::Lease AcquireForRows(
   const duckdb::LogicalType& element) {
   auto& ctx = state.GetContext();
   const auto* dictionary = FindDictionary(
-    ctx, state.expr.Cast<duckdb::BoundFunctionExpression>().Scope().get(),
+    ctx, irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr).Scope().get(),
     dict_name);
   if (!dictionary) {
     ThrowNoDictionary(dict_name);

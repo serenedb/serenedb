@@ -43,7 +43,7 @@ class SQLStatement {
   template<typename Statement>
   auto& Cast(this auto& self) {
     SDB_ASSERT(self.type == Statement::TYPE);
-    return irs::utils::downCast<Statement>(self);
+    return downCast<Statement>(self);
   }
 
   StatementType type;

@@ -41,6 +41,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -108,7 +109,7 @@ optional_ptr<const BaseStatistics> ColumnStatistics(
     return nullptr;
   }
   auto it =
-    statistics_map.find(expr.Cast<BoundColumnRefExpression>().Binding());
+    statistics_map.find(downCast<BoundColumnRefExpression>(expr).Binding());
   return it == statistics_map.end() ? nullptr : it->second.get();
 }
 
@@ -123,13 +124,13 @@ std::unique_ptr<BaseStatistics> ExpressionStatistics(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_COLUMN_REF:
       return CopyStatistics(statistics_map,
-                            expr.Cast<BoundColumnRefExpression>().Binding());
+                            downCast<BoundColumnRefExpression>(expr).Binding());
     case ExpressionClass::BOUND_CONSTANT:
       return BaseStatistics::FromConstant(
-               expr.Cast<BoundConstantExpression>().GetValue())
+               downCast<BoundConstantExpression>(expr).GetValue())
         .ToUnique();
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& function = expr.Cast<BoundFunctionExpression>();
+      auto& function = downCast<BoundFunctionExpression>(expr);
       if (BoundCastExpression::IsCast(function)) {
         auto child = ExpressionStatistics(context, statistics_map,
                                           BoundCastExpression::Child(function));
@@ -138,7 +139,7 @@ std::unique_ptr<BaseStatistics> ExpressionStatistics(
         }
         auto copy = expr.Copy();
         auto result = BoundCastExpression::PropagateStatistics(
-          copy->Cast<BoundFunctionExpression>(), *child, &context);
+          downCast<BoundFunctionExpression>(*copy), *child, &context);
         if (result && BoundCastExpression::IsTryCast(function)) {
           result->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
         }
@@ -156,7 +157,7 @@ std::unique_ptr<BaseStatistics> ExpressionStatistics(
         child_stats.push_back(std::move(*stats));
       }
       auto copy = expr.Copy();
-      FunctionStatisticsInput input(copy->Cast<BoundFunctionExpression>(),
+      FunctionStatisticsInput input(downCast<BoundFunctionExpression>(*copy),
                                     function.BindInfo(), child_stats, &copy);
       return function.Function().GetStatisticsCallback()(context, input);
     }
@@ -173,7 +174,7 @@ optional_ptr<const BaseStatistics> InputStatistics(
   if (!UsableStatistics(stats) && BoundCastExpression::IsCast(input)) {
     stats = ColumnStatistics(
       statistics_map,
-      BoundCastExpression::Child(input.Cast<BoundFunctionExpression>()));
+      BoundCastExpression::Child(downCast<BoundFunctionExpression>(input)));
   }
   if (!UsableStatistics(stats) &&
       input.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
@@ -345,7 +346,7 @@ class AliasResolver {
     std::reference_wrapper<LogicalOperator> node(child);
     while (node.get().type == LogicalOperatorType::LOGICAL_PROJECTION &&
            projections.size() < MAX_DEPTH) {
-      auto& projection = node.get().Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(node.get());
       projections.emplace_back(projection);
       references.emplace_back();
       for (auto& expression : projection.expressions) {
@@ -357,8 +358,8 @@ class AliasResolver {
       node = *projection.children[0];
     }
     if (node.get().type == LogicalOperatorType::LOGICAL_UNION &&
-        node.get().Cast<LogicalSetOperation>().setop_all) {
-      union_op = &node.get().Cast<LogicalSetOperation>();
+        downCast<LogicalSetOperation>(node.get()).setop_all) {
+      union_op = &downCast<LogicalSetOperation>(node.get());
     }
   }
 
@@ -382,7 +383,7 @@ class AliasResolver {
       }
       auto& projection = projections[level].get();
       const auto& binding =
-        (*current)->Cast<BoundColumnRefExpression>().Binding();
+        downCast<BoundColumnRefExpression>(**current).Binding();
       if (binding.table_index != projection.table_index ||
           !SingleReference(level, binding) ||
           binding.column_index >= projection.expressions.size()) {
@@ -397,7 +398,7 @@ class AliasResolver {
     if (union_op && level == projections.size() &&
         (*current)->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
       const auto& binding =
-        (*current)->Cast<BoundColumnRefExpression>().Binding();
+        downCast<BoundColumnRefExpression>(**current).Binding();
       if (binding.table_index == union_op->table_index &&
           SingleReference(level, binding)) {
         std::vector<ExpressionSlot> branch_links;
@@ -434,11 +435,11 @@ class AliasResolver {
       ExpressionSlot slot;
       for (idx_t depth = 0; depth < MAX_DEPTH; depth++) {
         if (node.get().type != LogicalOperatorType::LOGICAL_PROJECTION ||
-            column >= node.get().Cast<LogicalProjection>().expressions.size()) {
+            column >= downCast<LogicalProjection>(node.get()).expressions.size()) {
           slot = nullptr;
           break;
         }
-        auto& projection = node.get().Cast<LogicalProjection>();
+        auto& projection = downCast<LogicalProjection>(node.get());
         slot = &projection.expressions[column];
         if ((*slot)->GetExpressionClass() !=
               ExpressionClass::BOUND_COLUMN_REF ||
@@ -447,9 +448,9 @@ class AliasResolver {
               LogicalOperatorType::LOGICAL_PROJECTION) {
           break;
         }
-        const auto& inner = (*slot)->Cast<BoundColumnRefExpression>().Binding();
+        const auto& inner = downCast<BoundColumnRefExpression>(**slot).Binding();
         if (inner.table_index !=
-            projection.children[0]->Cast<LogicalProjection>().table_index) {
+            downCast<LogicalProjection>(*projection.children[0]).table_index) {
           break;
         }
         branch_links.push_back(slot);
@@ -475,7 +476,7 @@ class AliasResolver {
 
 void CompressedMaterialization::BucketDateTruncGroups(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& aggregate = op->Cast<LogicalAggregate>();
+  auto& aggregate = downCast<LogicalAggregate>(*op);
   if (aggregate.grouping_sets.size() > 1 ||
       !aggregate.grouping_functions.empty()) {
     return;
@@ -486,7 +487,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
     return;
   }
   for (auto& expression : aggregate.expressions) {
-    auto& aggr = expression->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*expression);
     if (aggr.IsDistinct() || !aggr.Function().HasStateCombineCallback()) {
       return;
     }
@@ -616,7 +617,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
       alias.Definition() = std::move(bucket);
       for (auto& link : alias.links) {
         const auto binding =
-          (*link)->Cast<BoundColumnRefExpression>().Binding();
+          downCast<BoundColumnRefExpression>(**link).Binding();
         *link = std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT,
                                                            binding);
         statistics_map[binding] = bucket_stats.ToUnique();
@@ -624,7 +625,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
       auto& group_slot =
         alias.wrapper_slot ? *alias.wrapper_slot : groups[group.group_idx];
       const auto binding =
-        group_slot->Cast<BoundColumnRefExpression>().Binding();
+        downCast<BoundColumnRefExpression>(*group_slot).Binding();
       groups[group.group_idx] = std::make_unique<BoundColumnRefExpression>(
         LogicalType::BIGINT, binding);
       statistics_map[binding] = bucket_stats.ToUnique();

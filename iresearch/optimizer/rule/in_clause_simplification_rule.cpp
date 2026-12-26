@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,12 +34,12 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& expr = bindings[0].get().Cast<BoundOperatorExpression>();
+  auto& expr = downCast<BoundOperatorExpression>(bindings[0].get());
   if (!BoundCastExpression::IsCast(*expr.GetChildrenMutable()[0])) {
     return nullptr;
   }
   auto& cast_expression =
-    expr.GetChildrenMutable()[0]->Cast<BoundFunctionExpression>();
+    downCast<BoundFunctionExpression>(*expr.GetChildrenMutable()[0]);
   if (BoundCastExpression::Child(cast_expression).GetExpressionClass() !=
       ExpressionClass::BOUND_COLUMN_REF) {
     return nullptr;
@@ -103,7 +104,7 @@ class EnumInProbeMatcher : public ExpressionMatcher {
         expr.GetReturnType() != LogicalType::VARCHAR) {
       return false;
     }
-    auto& cast_expr = expr.Cast<BoundFunctionExpression>();
+    auto& cast_expr = downCast<BoundFunctionExpression>(expr);
     if (BoundCastExpression::Child(cast_expr).GetReturnType().id() !=
         LogicalTypeId::ENUM) {
       return false;
@@ -124,7 +125,7 @@ class EnumInConstantMatcher : public ExpressionMatcher {
     if (!ExpressionMatcher::Match(expr, bindings)) {
       return false;
     }
-    auto& constant = expr.Cast<BoundConstantExpression>().GetValue();
+    auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
     if (constant.IsNull() || constant.type().id() == LogicalTypeId::VARCHAR ||
         constant.type().id() == LogicalTypeId::ENUM) {
       return true;
@@ -153,7 +154,7 @@ static optional_ptr<const Expression> GetEnumInProbe(const Expression& expr) {
       expr.GetReturnType() != LogicalType::VARCHAR) {
     return nullptr;
   }
-  auto& cast_expr = expr.Cast<BoundFunctionExpression>();
+  auto& cast_expr = downCast<BoundFunctionExpression>(expr);
   auto& child = BoundCastExpression::Child(cast_expr);
   if (child.GetReturnType().id() != LogicalTypeId::ENUM) {
     return nullptr;
@@ -165,7 +166,7 @@ std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& expr = bindings[0].get().Cast<BoundOperatorExpression>();
+  auto& expr = downCast<BoundOperatorExpression>(bindings[0].get());
   auto& children = expr.GetChildrenMutable();
   auto enum_expr = GetEnumInProbe(*children[0]);
   if (enum_expr == nullptr) {
@@ -187,7 +188,7 @@ std::unique_ptr<Expression> InEnumSimplificationRule::Apply(
   irs::containers::NodeHashSet<uint64_t> matched_enum_values{};
   for (idx_t i = 1; i < children.size(); ++i) {
     auto& child = *children[i];
-    auto& v = child.Cast<BoundConstantExpression>().GetValue();
+    auto& v = downCast<BoundConstantExpression>(child).GetValue();
     if (v.IsNull()) {
       // Keep NULLs
       in_children.emplace_back(
@@ -269,23 +270,19 @@ std::unique_ptr<Expression> EnumCompareSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& expr = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
 
   optional_ptr<BoundFunctionExpression> cast_expr;
   optional_ptr<BoundConstantExpression> const_expr;
   idx_t cast_idx = 0;
   if (BoundComparisonExpression::Left(expr).GetExpressionClass() ==
       ExpressionClass::BOUND_CONSTANT) {
-    cast_expr = BoundComparisonExpression::RightMutable(expr)
-                  ->Cast<BoundFunctionExpression>();
-    const_expr = BoundComparisonExpression::LeftMutable(expr)
-                   ->Cast<BoundConstantExpression>();
+    cast_expr = downCast<BoundFunctionExpression>(*BoundComparisonExpression::RightMutable(expr));
+    const_expr = downCast<BoundConstantExpression>(*BoundComparisonExpression::LeftMutable(expr));
     cast_idx = 1;
   } else {
-    cast_expr = BoundComparisonExpression::LeftMutable(expr)
-                  ->Cast<BoundFunctionExpression>();
-    const_expr = BoundComparisonExpression::RightMutable(expr)
-                   ->Cast<BoundConstantExpression>();
+    cast_expr = downCast<BoundFunctionExpression>(*BoundComparisonExpression::LeftMutable(expr));
+    const_expr = downCast<BoundConstantExpression>(*BoundComparisonExpression::RightMutable(expr));
   }
 
   auto& enum_expr = BoundCastExpression::Child(*cast_expr);

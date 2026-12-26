@@ -73,6 +73,7 @@ class ReadContext final : public BlockManager {
 
   duckdb::Vector Strings();
 
+  uint32_t StringSize(duckdb::block_id_t block);
   duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
                               int32_t offset);
 

@@ -581,14 +581,16 @@ class StringLayout {
   template<ColumnOutput O>
   IRS_FORCE_INLINE int64_t Length(idx_t row) const {
     const auto current = _offsets[row];
-    const auto previous = row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0;
-    const auto length = DictionaryOffset(current) - previous;
+    const auto offset = DictionaryOffset(current);
+    const auto length =
+      offset - (row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0);
     if constexpr (O == ColumnOutput::NonZeroLength) {
       return length != 0;
     } else {
       static_assert(O == ColumnOutput::ByteLength);
-      return current >= 0 || length == 0 ? length
-                                         : OverflowLength(current, previous);
+      return current >= 0 || length == 0
+               ? length
+               : _ctx.StringSize(OverflowBlock(_dictionary_end - offset));
     }
   }
 
@@ -610,10 +612,13 @@ class StringLayout {
   }
 
  private:
-  IRS_NO_INLINE int64_t OverflowLength(int32_t current,
-                                       uint32_t previous) const {
-    auto strings = _ctx.Strings();
-    return Entry(strings, current, previous).GetSize();
+  static duckdb::block_id_t OverflowBlock(const_data_ptr_t marker) {
+    const auto block = duckdb::Load<duckdb::block_id_t>(marker);
+    if (block < 0 || duckdb::Load<int32_t>(marker + sizeof(block)) != 0)
+      [[unlikely]] {
+      ThrowCorrupted("uncompressed string", "invalid overflow string marker");
+    }
+    return block;
   }
 
   IRS_FORCE_INLINE duckdb::string_t Entry(duckdb::Vector& result,
@@ -625,13 +630,7 @@ class StringLayout {
     if (current >= 0 || length == 0) [[likely]] {
       return {reinterpret_cast<const char*>(data), length};
     }
-    const auto block = duckdb::Load<duckdb::block_id_t>(data);
-    const auto block_offset =
-      duckdb::Load<int32_t>(data + sizeof(duckdb::block_id_t));
-    if (block < 0 || block_offset != 0) [[unlikely]] {
-      ThrowCorrupted("uncompressed string", "invalid overflow string marker");
-    }
-    return _ctx.ReadString(result, block, block_offset);
+    return _ctx.ReadString(result, OverflowBlock(data), 0);
   }
 
   ReadContext& _ctx;

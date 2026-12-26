@@ -2,7 +2,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 namespace duckdb {
 
@@ -84,7 +84,7 @@ struct SkewnessOperation {
 		double temp1 = std::sqrt(n * (n - 1)) / (n - 2);
 		target = temp1 * temp *
 		         (state.sum_cub - 3 * state.sum_sqr * state.sum * temp + 2 * pow(state.sum, 3) * temp * temp) / div;
-		if (!Value::DoubleIsFinite(target)) {
+		if (!std::isfinite(target)) {
 			throw OutOfRangeException("SKEW is out of range!");
 		}
 	}

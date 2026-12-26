@@ -38,6 +38,5 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 };
 } // namespace duckdb

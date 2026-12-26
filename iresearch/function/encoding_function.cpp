@@ -1,12 +1,13 @@
 #include "iresearch/function/encoding_function.hpp"
 #include "iresearch/main/config.hpp"
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
 
 #include "simdutf.h"
 
 #include <absl/strings/match.h>
+
+#include <bit>
 
 namespace duckdb {
 
@@ -94,7 +95,7 @@ const typename DECODER::UNIT *CopyUnits(const char *input, idx_t count, typename
 	memcpy(units, input, count * sizeof(typename DECODER::UNIT));
 	if constexpr (DECODER::SWAP) {
 		for (idx_t i = 0; i < count; i++) {
-			units[i] = BSwap(units[i]);
+			units[i] = std::byteswap(units[i]);
 		}
 	}
 	return units;

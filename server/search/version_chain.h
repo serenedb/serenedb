@@ -20,22 +20,36 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "catalog/oid.h"
 #include "catalog/walk.h"
 
 namespace sdb::search {
 
-using Tick = duckdb::transaction_t;
+using catalog::Tick;
+
+struct StoreSnapshots {
+  catalog::Oid store = 0;
+  std::vector<Tick> running;
+  Tick oldest = 0;
+};
+
+inline const StoreSnapshots* FindSnapshots(
+  std::span<const StoreSnapshots> stores, catalog::Oid store) noexcept {
+  const auto it = absl::c_find_if(
+    stores, [&](const StoreSnapshots& own) { return own.store == store; });
+  return it == stores.end() ? nullptr : &*it;
+}
 
 template<typename State>
 struct Version {
@@ -58,24 +72,39 @@ class VersionChain final {
 
   const Version<State>& At(Tick snapshot, catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
-    const auto* version = _head.load(std::memory_order_acquire);
-    while (version->tick > snapshot) {
-      const auto* older = version->prev.load(std::memory_order_acquire);
-      if (!older) {
-        break;
-      }
-      version = older;
-    }
-    return *version;
+    return Seen(snapshot);
+  }
+  std::shared_ptr<const State> Shared(Tick snapshot,
+                                      catalog::WalkCounters& walks) const {
+    const catalog::WalkGuard guard{walks};
+    return Seen(snapshot).state;
   }
 
   std::shared_ptr<const State> Latest(catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
     return _head.load(std::memory_order_acquire)->state;
   }
+  std::shared_ptr<const State> Latest(Tick held,
+                                      catalog::WalkCounters& walks) const {
+    const catalog::WalkGuard guard{walks};
+    const auto& head = Head();
+    if (head.tick <= held) {
+      return {std::shared_ptr<const State>{}, head.state.get()};
+    }
+    return head.state;
+  }
 
   const Version<State>& Head() const noexcept {
     return *_head.load(std::memory_order_acquire);
+  }
+  bool HasOlder() const noexcept {
+    return _older.load(std::memory_order_seq_cst) != 0;
+  }
+  static bool AnyGarbage() noexcept {
+    return gAnyGarbage.load(std::memory_order_seq_cst);
+  }
+  static void SetAnyGarbage(bool any) noexcept {
+    gAnyGarbage.store(any, std::memory_order_seq_cst);
   }
 
   void Publish(std::shared_ptr<const State> state, Tick tick)
@@ -93,7 +122,19 @@ class VersionChain final {
   };
 
   static constexpr size_t kMinGarbageBytes = size_t{1} << 20;
+  static inline constinit std::atomic<bool> gAnyGarbage{false};
 
+  const Version<State>& Seen(Tick snapshot) const noexcept {
+    const auto* version = _head.load(std::memory_order_acquire);
+    while (version->tick > snapshot) {
+      const auto* older = version->prev.load(std::memory_order_acquire);
+      if (!older) {
+        break;
+      }
+      version = older;
+    }
+    return *version;
+  }
   static size_t Bytes(const Version<State>& version) noexcept;
   void Unlink(Version<State>* version) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Retire(Version<State>* version) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

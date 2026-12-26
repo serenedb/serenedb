@@ -46,7 +46,7 @@ static void ListIntersectFunction(DataChunk &args, ExpressionState &state, Vecto
 	auto l_validity = l_child.Validity();
 	auto r_validity = r_child.Validity();
 
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> hashed;
+	absl::flat_hash_map<string_t, idx_t, StringHash> hashed;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_INTERSECT_CHECK_ELEMENTS) {

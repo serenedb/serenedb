@@ -14,8 +14,7 @@ class ProgressBarDisplay {
 public:
 	ProgressBarDisplay() {
 	}
-	virtual ~ProgressBarDisplay() {
-	}
+	virtual ~ProgressBarDisplay() = default;
 
 public:
 	virtual void Update(double percentage) = 0;

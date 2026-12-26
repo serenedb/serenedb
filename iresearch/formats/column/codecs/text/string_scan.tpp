@@ -83,7 +83,7 @@ struct EntryFrames {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
     } else {
-      dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(
+      dictionary = std::make_shared<duckdb::DictionaryEntry>(
         duckdb::Vector{type, header.entry_count});
       duckdb::FlatVector::SetSize(dictionary->data, header.entry_count);
     }
@@ -317,7 +317,7 @@ struct EntryFrames {
   duckdb::LogicalType type;
   PackedReader length_reader;
   bool streams;
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
+  std::shared_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
   std::vector<FrameMeta> frames;

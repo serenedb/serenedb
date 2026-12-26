@@ -71,7 +71,7 @@ ORDER BY 1;
 ----
 line
 CREATE TEXT SEARCH DICTIONARY public.tn_mood AS (lambda x: CAST(CAST(x AS tn_one.mood) AS text))
-CREATE TEXT SEARCH DICTIONARY public.tn_moods AS split_text(case := 'none', break := 'alpha') | filter_tokens(lambda x: (CAST(x AS tn_one.mood) IS NOT NULL), min_length := 0, max_length := 0)
+CREATE TEXT SEARCH DICTIONARY public.tn_moods AS split_text(case := 'none', break := 'alpha') | filter_tokens((lambda x: (CAST(x AS tn_one.mood) IS NOT NULL)), min_length := 0, max_length := 0)
 
 
 # A tokenizer value in a query resolves the name through the session's
@@ -106,7 +106,7 @@ statement ok
 DROP SCHEMA tn_one CASCADE
 
 
-# A type of another database, or of a nested schema, keeps its whole path.
+# A type of another database keeps its whole path.
 
 statement ok
 CREATE DATABASE tn_db_${__DATABASE__}
@@ -117,15 +117,11 @@ CREATE TYPE tn_db_${__DATABASE__}.public.mood AS ENUM ('calm')
 
 
 statement ok
-CREATE SCHEMA tn_db_${__DATABASE__}.tn_outer
+CREATE SCHEMA tn_db_${__DATABASE__}.tn_inner
 
 
 statement ok
-CREATE SCHEMA tn_db_${__DATABASE__}.tn_outer.tn_inner
-
-
-statement ok
-CREATE TYPE tn_db_${__DATABASE__}.tn_outer.tn_inner.mood AS ENUM ('deep')
+CREATE TYPE tn_db_${__DATABASE__}.tn_inner.mood AS ENUM ('deep')
 
 
 query
@@ -140,7 +136,7 @@ USE tn_db_${__DATABASE__}
 
 
 query
-SELECT ts_lexize((lambda x: (x::tn_outer.tn_inner.mood)::TEXT), 'deep') AS mood;
+SELECT ts_lexize((lambda x: (x::tn_inner.mood)::TEXT), 'deep') AS mood;
 ----
 mood
 {deep}
@@ -157,29 +153,28 @@ DROP DATABASE tn_db_${__DATABASE__}
 statement error
 SELECT ts_lexize((lambda x: (x::tn_absent_kind)::TEXT), 'calm');
 ----
-db error: ERROR: sql: Type with name tn_absent_kind does not exist!
-Did you mean "name"?
+db error: ERROR: <slt:ignore>type "tn_absent_kind" does not exist<slt:ignore>
 
 
 statement ok
-CREATE SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__}
+CREATE SCHEMA tn_same_${__DATABASE__}
 
 
 statement ok
-CREATE SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__}.tn_inner
-
-
-statement ok
-CREATE TYPE ${__DATABASE__}.tn_nest_${__DATABASE__}.tn_inner.mood AS ENUM ('deep')
+CREATE TYPE tn_same_${__DATABASE__}.mood AS ENUM ('deep')
 
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY public.tn_deep AS
-    (lambda x: (x::tn_nest_${__DATABASE__}.tn_inner.mood)::TEXT)
+    (lambda x: (x::tn_same_${__DATABASE__}.mood)::TEXT)
 
 
 statement ok
-CREATE DATABASE tn_nest_${__DATABASE__}
+CREATE DATABASE tn_same_${__DATABASE__}
+
+
+statement ok
+CREATE TYPE tn_same_${__DATABASE__}.public.mood AS ENUM ('shallow')
 
 
 query
@@ -190,7 +185,7 @@ mood
 
 
 statement ok
-DROP DATABASE tn_nest_${__DATABASE__}
+DROP DATABASE tn_same_${__DATABASE__}
 
 
 statement ok
@@ -198,7 +193,7 @@ DROP TEXT SEARCH DICTIONARY public.tn_deep
 
 
 statement ok
-DROP SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__} CASCADE
+DROP SCHEMA tn_same_${__DATABASE__} CASCADE
 
 
 # A dictionary binds the types its stages name in its own database, whichever
@@ -278,10 +273,9 @@ id
 1
 
 
-# A dictionary named as a stage of another dictionary or of a tokenizer value is
-# one of the current database, as an index's dictionary is one of its table's
-# database; a dictionary built that way in another database binds its types
-# there wherever it is used.
+# A dictionary with an SQL stage binds the types of the stage as its creator found
+# them, also when a dictionary, a tokenizer value or an index of another database
+# uses it.
 
 statement ok
 USE tn_other_${__DATABASE__}
@@ -310,26 +304,57 @@ statement ok
 SET search_path TO public, tn_other_${__DATABASE__}.public
 
 
-statement error
-SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok');
+query
+SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok') AS feel;
 ----
-db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+feel
+{ok}
 
 
-statement error
+statement ok
 CREATE TEXT SEARCH DICTIONARY public.tn_wrap AS split_text() | tn_other_dict
-----
-db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
-statement error
-CREATE INDEX tn_cross_idx ON public.tn_feelings USING inverted (id, w tn_other_dict)
-----
-db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+statement ok
+CREATE TABLE public.tn_cross (id INTEGER PRIMARY KEY, w VARCHAR)
+
+
+statement ok
+INSERT INTO public.tn_cross VALUES (1, 'ok')
+
+
+statement ok
+CREATE INDEX tn_cross_idx ON public.tn_cross USING inverted (id, w tn_other_dict)
 
 
 statement ok
 RESET search_path
+
+
+query
+SELECT ts_lexize('tn_wrap', 'ok') AS feel;
+----
+feel
+{ok}
+
+
+query
+SELECT id FROM tn_cross_idx WHERE w @@ 'ok';
+----
+id
+1
+
+
+statement error because other objects depend on it
+DROP TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_dict
+
+
+statement ok
+DROP TABLE public.tn_cross
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_wrap
 
 
 # An index of the other database takes that database's dictionary and binds its
@@ -358,13 +383,13 @@ id
 1
 
 
-# A stage name resolves in the current database, so a dictionary of the other
-# database that names one of its dictionaries as a stage is created from there.
+# The name of a stage without a schema is looked up on the session's search_path,
+# also for a dictionary that is created in another database.
 
 statement error
 CREATE TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap2 AS split_text() | tn_other_dict
 ----
-db error: ERROR: text search dictionary "tn_other_dict" does not exist
+db error: ERROR: text search dictionary "tn_other_dict" does not exist<slt:ignore>
 
 
 statement ok

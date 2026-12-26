@@ -602,9 +602,9 @@ OperatorResultType PhysicalNestedLoopJoin::ResolveComplexJoin(ExecutionContext &
 		auto &right_payload = state.right_payload;
 
 		// sanity check
-		left_chunk.Verify(context.client.db);
-		right_condition.Verify(context.client.db);
-		right_payload.Verify(context.client.db);
+		left_chunk.Verify();
+		right_condition.Verify();
+		right_payload.Verify();
 
 		// now perform the join
 		SelectionVector lvector(STANDARD_VECTOR_SIZE), rvector(STANDARD_VECTOR_SIZE);

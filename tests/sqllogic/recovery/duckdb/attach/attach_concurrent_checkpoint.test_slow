@@ -7,12 +7,12 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.integers(i INTEGER);
+CREATE TABLE db.public.integers(i INTEGER);
 
 concurrentloop i 0 10
 
 statement ok
-INSERT INTO db.integers FROM range(1000000);
+INSERT INTO db.public.integers FROM range(1000000);
 
 statement maybe other write transactions active
 CHECKPOINT db
@@ -20,6 +20,6 @@ CHECKPOINT db
 endloop
 
 query
-SELECT COUNT(*), SUM(i) FROM db.integers
+SELECT COUNT(*), SUM(i) FROM db.public.integers
 ----
 10000000	4999995000000

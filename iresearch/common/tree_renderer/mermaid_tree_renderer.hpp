@@ -23,8 +23,7 @@ class MermaidTreeRenderer : public TreeRenderer {
 public:
 	explicit MermaidTreeRenderer() {
 	}
-	~MermaidTreeRenderer() override {
-	}
+	~MermaidTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;

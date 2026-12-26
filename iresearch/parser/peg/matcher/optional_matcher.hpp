@@ -15,8 +15,6 @@ public:
 	explicit OptionalMatcher(Matcher &matcher_p) : Matcher(TYPE), matcher(matcher_p) {
 	}
 
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
-
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		matcher.AddSuggestion(state);
 		return SuggestionType::OPTIONAL;
@@ -28,19 +26,9 @@ public:
 	const Matcher &GetChildMatcher() const {
 		return matcher;
 	}
-	MatcherResult EmptyResult(MatchState &state) const {
-		if (!state.BuildParseResult()) {
-			return MatcherResult::Success();
-		}
-		if (GetRule()) {
-			return state.AllocateParseResult<OptionalParseResult>();
-		}
-		return MatcherResult::Success(empty_result);
-	}
 
 private:
-	Matcher &matcher;
-	mutable OptionalParseResult empty_result;
+	const Matcher &matcher;
 };
 
 } // namespace duckdb

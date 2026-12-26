@@ -25,36 +25,34 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>
+#include <utility>
 #if !defined(__APPLE__)
 #include <sys/socket.h>
 #endif
 
-#include "catalog/cluster.h"
-#include "network/credentials.h"
-#include "network/pg/ident_map.h"
+#include "backup/pg_control.h"
+#include "catalog/builtin.h"
+#include "catalog/definition.h"
+#include "catalog/transactions.h"
 
 namespace sdb::network::pg {
 
 bool IsRoleMember(std::string_view member, std::string_view group) {
-  duckdb::idx_t member_oid = 0;
-  duckdb::idx_t group_oid = 0;
-  if (!catalog::ReadEntry<duckdb::RoleEntry>(
-        member,
-        [&](const duckdb::RoleEntry& role) { member_oid = role.oid; }) ||
-      !catalog::ReadEntry<duckdb::RoleEntry>(
-        group, [&](const duckdb::RoleEntry& role) { group_oid = role.oid; })) {
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto& role = FindRole(*stored, member);
+  if (!role) {
     return false;
   }
-  const auto roles = catalog::RolesOf(nullptr);
-  const auto access = roles->Access(member_oid);
-  return access && access->BelongsTo(group_oid);
+  const auto& own = FindRole(*stored, group);
+  const auto& other =
+    own ? own : FindRole(catalog::Builtins::Get().Version(), group);
+  const auto* access = stored->Roles().Find(role->header.oid);
+  return other && access && access->BelongsTo(other->header.oid);
 }
 
 std::optional<uint32_t> PeerUid(int fd) {
@@ -96,19 +94,20 @@ std::string LocalUserName(uint32_t uid) {
 }
 
 std::vector<std::string> ReloadAuthConfig() {
-  auto& config = duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db());
   std::vector<std::string> errors;
-  std::string text;
-  if (auto error = hba::LoadHbaFile(text); error.empty()) {
-    config.SetOptionByName("hba", duckdb::Value{text});
-  } else {
-    errors.push_back(std::move(error));
-  }
-  if (auto error = hba::LoadIdentFile(text); error.empty()) {
-    config.SetOptionByName("sdb_ident", duckdb::Value{std::move(text)});
-  } else {
-    errors.push_back(std::move(error));
-  }
+  const auto reload = [&](std::string_view setting,
+                          std::string (*load)(std::string&)) {
+    std::string text;
+    if (auto error = load(text); !error.empty()) {
+      errors.push_back(std::move(error));
+      return;
+    }
+    irs::Runtime::Get().Config().SetOption(
+      *duckdb::RuntimeConfig::GetOptionByName(setting),
+      duckdb::Value{std::move(text)});
+  };
+  reload("hba", hba::LoadHbaFile);
+  reload("sdb_ident", hba::LoadIdentFile);
   return errors;
 }
 
@@ -148,13 +147,10 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
       hba::Decide(rules.subspan(decision.rule - rules.data() + 1), client, host,
                   IsRoleMember)
           .method != hba::Method::Trust) {
-    catalog::ReadEntry<duckdb::RoleEntry>(
-      user, [&](const duckdb::RoleEntry& role) {
-        if (!role.Password().empty()) {
-          decision.method = IsMd5Verifier(role.Password()) ? hba::Method::Md5
-                                                           : hba::Method::Scram;
-        }
-      });
+    if (const auto credential = CredentialOf(user)) {
+      decision.method =
+        credential->scram ? hba::Method::Scram : hba::Method::Md5;
+    }
   }
   return decision;
 }
@@ -218,18 +214,72 @@ std::string TokenRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
 }
 
 RoleLogin ReadRoleLogin(std::string_view user) {
-  RoleLogin login;
-  catalog::ReadEntry<duckdb::RoleEntry>(
-    user, [&](const duckdb::RoleEntry& role) {
-      login.oid = role.oid;
-      login.can_login = role.CanLogin();
-      if (role.HasValidUntil()) {
-        login.valid_until = role.ValidUntil();
-        login.password_expired =
-          duckdb::Timestamp::GetCurrentTimestamp().value >= login.valid_until;
-      }
-    });
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto& role = FindRole(*stored, user);
+  if (!role) {
+    return {};
+  }
+  const auto& definition = role->As<catalog::RoleDefinition>();
+  RoleLogin login{
+    .oid = role->header.oid,
+    .can_login = Has(definition.options, catalog::RoleOption::Login),
+  };
+  if (definition.valid_until) {
+    login.valid_until = definition.valid_until->value;
+    login.password_expired =
+      duckdb::Timestamp::GetCurrentTimestamp().value >= login.valid_until;
+  }
   return login;
+}
+
+std::optional<Credential> CredentialOf(std::string_view user) {
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto& role = FindRole(*stored, user);
+  if (!role) {
+    return std::nullopt;
+  }
+  const auto& password = role->As<catalog::RoleDefinition>().password;
+  if (auto verifier = ParseScramVerifier(password)) {
+    return Credential{.scram = std::move(verifier)};
+  }
+  if (IsMd5Verifier(password)) {
+    return Credential{.md5 = password};
+  }
+  return std::nullopt;
+}
+
+irs::pg::ScramVerifier MockScram(std::string_view user) {
+  return MockScramVerifier(user,
+                           backup::PositionSource::Instance().GetMockNonce());
+}
+
+LoginMark::LoginMark()
+  : _rules{gPublishedRules.load(std::memory_order_acquire)},
+    _commit{catalog::Transactions::Get().CatalogCommit()},
+    _stored{catalog::Transactions::Get().Published()} {}
+
+void LoginMark::Keep(catalog::Oid role) {
+  _role = _stored->Find(role);
+  _roles = _stored->SharedRoles();
+  _stored.reset();
+}
+
+bool LoginMark::IsCurrent() {
+  if (!_role || _rules != gPublishedRules.load(std::memory_order_acquire)) {
+    return false;
+  }
+  const auto& transactions = catalog::Transactions::Get();
+  const auto commit = transactions.CatalogCommit();
+  if (commit == _commit) {
+    return true;
+  }
+  const auto stored = transactions.Published();
+  if (stored->Find(_role->header.oid) != _role ||
+      stored->SharedRoles() != _roles) {
+    return false;
+  }
+  _commit = commit;
+  return true;
 }
 
 }  // namespace sdb::network::pg

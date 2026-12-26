@@ -15,6 +15,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/common/windows_undefs.hpp"
 
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -122,12 +123,14 @@ inline const char *ParseResultToString(ParseResultType type) {
 	return "INVALID";
 }
 
+struct TokenRange {
+	uint32_t begin = std::numeric_limits<uint32_t>::max();
+	uint32_t end = 0;
+};
+
 class ParseResult {
 public:
-	explicit ParseResult(ParseResultType type, optional_idx offset, optional_idx length = optional_idx())
-	    : type(type),
-	      location(offset.IsValid() ? QueryLocation(offset.GetIndex(), length.IsValid() ? length.GetIndex() : 0)
-	                                : QueryLocation()) {
+	explicit ParseResult(ParseResultType type) : type(type) {
 	}
 	ParseResult(const ParseResult &) = delete;
 	ParseResult &operator=(const ParseResult &) = delete;
@@ -146,41 +149,14 @@ public:
 	DUCKDB_API std::string_view Name() const;
 
 	ParseResultType type;
-	//! Set when a collapsible rule handed this result out in place of its own, so the transformer runs this
-	//! result's rule rather than the one the parent asked for
-	bool collapsed = false;
 	optional_ptr<const CompiledGrammarRule> rule;
-	QueryLocation location;
+	TokenRange tokens;
 
 	void SetRule(const CompiledGrammarRule &rule_p) {
 		rule = rule_p;
 	}
 	optional_ptr<const CompiledGrammarRule> GetRule() const {
 		return rule;
-	}
-
-	//! Returns the source location [offset, offset+length) of this parse result (length 0 when unknown)
-	QueryLocation GetLocation() const {
-		return location;
-	}
-
-	//! Grow this result's location so it encloses the given child's location (used to build composite
-	//! locations bottom-up)
-	void EncloseChild(const ParseResult &child) {
-		if (!location.IsValid() || !child.location.IsValid()) {
-			return;
-		}
-		location.length = location.Merge(child.location).length;
-	}
-
-	void EncloseChildren(std::span<std::reference_wrapper<ParseResult>> children) {
-		for (idx_t i = children.size(); i > 0; i--) {
-			auto &child = children[i - 1].get();
-			if (child.location.IsValid()) {
-				EncloseChild(child);
-				return;
-			}
-		}
 	}
 
 	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
@@ -211,8 +187,7 @@ struct IdentifierParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::IDENTIFIER;
 	IdentifierRef identifier;
 
-	IdentifierParseResult(std::string_view identifier_p, optional_idx offset, optional_idx length = optional_idx())
-	    : ParseResult(TYPE, offset, length), identifier(identifier_p) {
+	explicit IdentifierParseResult(std::string_view identifier_p) : ParseResult(TYPE), identifier(identifier_p) {
 	}
 
 	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
@@ -227,8 +202,7 @@ struct TokenParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::TOKEN;
 	std::string_view text;
 
-	TokenParseResult(std::string_view text_p, optional_idx offset, optional_idx length)
-	    : ParseResult(TYPE, offset, length), text(text_p) {
+	explicit TokenParseResult(std::string_view text_p) : ParseResult(TYPE), text(text_p) {
 	}
 
 	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
@@ -241,7 +215,7 @@ struct TokenParseResult : ParseResult {
 struct EndOfInputParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::END_OF_INPUT;
 
-	EndOfInputParseResult() : ParseResult(TYPE, optional_idx()) {
+	EndOfInputParseResult() : ParseResult(TYPE) {
 	}
 
 	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
@@ -255,8 +229,7 @@ struct KeywordParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::KEYWORD;
 	std::string_view keyword;
 
-	KeywordParseResult(std::string_view keyword_p, optional_idx offset, optional_idx length = optional_idx())
-	    : ParseResult(TYPE, offset, length), keyword(keyword_p) {
+	explicit KeywordParseResult(std::string_view keyword_p) : ParseResult(TYPE), keyword(keyword_p) {
 	}
 
 	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
@@ -266,111 +239,70 @@ struct KeywordParseResult : ParseResult {
 	}
 };
 
-struct ListParseResult : ParseResult {
-	static constexpr ParseResultType TYPE = ParseResultType::LIST;
+template <ParseResultType LIST_TYPE>
+struct ParseResultList : ParseResult {
+	static constexpr ParseResultType TYPE = LIST_TYPE;
 
-public:
-	ListParseResult(std::span<std::reference_wrapper<ParseResult>> children_p, optional_idx offset)
-	    : ParseResult(TYPE, offset), children(children_p) {
-		EncloseChildren(children);
+	explicit ParseResultList(idx_t child_count) : ParseResult(TYPE), child_count(child_count) {
 	}
 
-	std::span<std::reference_wrapper<ParseResult>> GetChildren() const {
-		return children;
+	std::span<std::reference_wrapper<ParseResult>> GetChildren() {
+		return {reinterpret_cast<std::reference_wrapper<ParseResult> *>(this + 1), child_count};
+	}
+	std::span<const std::reference_wrapper<ParseResult>> GetChildren() const {
+		return {reinterpret_cast<const std::reference_wrapper<ParseResult> *>(this + 1), child_count};
 	}
 
 	ParseResult &GetChild(idx_t index) {
-		if (index >= children.size()) {
+		if (index >= child_count) {
 			ThrowChildIndexError();
 		}
-		return children[index].get();
+		return GetChildren()[index].get();
 	}
 
 	template <class T>
 	T &Child(idx_t index) {
-		return GetChild(index).Cast<T>();
+		return GetChild(index).template Cast<T>();
+	}
+
+	void SetChild(idx_t index, ParseResult &child) {
+		std::construct_at(GetChildren().data() + index, child);
 	}
 
 	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
-		absl::StrAppend(out, indent, is_last ? "└─" : "├─");
-
+		absl::StrAppend(out, indent, is_last ? "└─ " : "├─ ", ParseResultToString(type));
 		auto name = Name();
-		if (!visited.insert(this).second) {
-			absl::StrAppend(out, " List (", name, ") [... already printed ...]\n");
-			return;
-		}
-
-		absl::StrAppend(out, " ", ParseResultToString(type));
 		if (!name.empty()) {
 			absl::StrAppend(out, " (", name, ")");
 		}
-		absl::StrAppend(out, " [", children.size(), " children]\n");
+		if (!visited.insert(this).second) {
+			absl::StrAppend(out, " [... already printed ...]\n");
+			return;
+		}
+		absl::StrAppend(out, " [", child_count, " children]\n");
 
 		const auto child_indent = absl::StrCat(indent, is_last ? "   " : "│  ");
-		for (size_t i = 0; i < children.size(); ++i) {
-			children[i].get().ToStringInternal(out, visited, child_indent, i == children.size() - 1);
+		idx_t remaining = child_count;
+		for (auto &child : GetChildren()) {
+			remaining--;
+			child.get().ToStringInternal(out, visited, child_indent, remaining == 0);
 		}
 	}
 
 private:
-	std::span<std::reference_wrapper<ParseResult>> children;
+	idx_t child_count;
 };
 
-struct RepeatParseResult : ParseResult {
-	static constexpr ParseResultType TYPE = ParseResultType::REPEAT;
-
-	RepeatParseResult(std::span<std::reference_wrapper<ParseResult>> children_p, optional_idx offset)
-	    : ParseResult(TYPE, offset), children(children_p) {
-		EncloseChildren(children);
-	}
-
-	std::span<std::reference_wrapper<ParseResult>> GetChildren() const {
-		return children;
-	}
-
-	template <class T>
-	T &Child(idx_t index) {
-		if (index >= children.size()) {
-			ThrowChildIndexError();
-		}
-		return children[index].get().Cast<T>();
-	}
-
-	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
-	                      bool is_last) const {
-		absl::StrAppend(out, indent, is_last ? "└─" : "├─");
-
-		auto name = Name();
-		if (!visited.insert(this).second) {
-			absl::StrAppend(out, " Repeat (", name, ") [... already printed ...]\n");
-			return;
-		}
-
-		absl::StrAppend(out, " ", ParseResultToString(type));
-		if (!name.empty()) {
-			absl::StrAppend(out, " (", name, ")");
-		}
-		absl::StrAppend(out, " [", children.size(), " children]\n");
-
-		const auto child_indent = absl::StrCat(indent, is_last ? "   " : "│  ");
-		for (size_t i = 0; i < children.size(); ++i) {
-			children[i].get().ToStringInternal(out, visited, child_indent, i == children.size() - 1);
-		}
-	}
-
-private:
-	std::span<std::reference_wrapper<ParseResult>> children;
-};
+using ListParseResult = ParseResultList<ParseResultType::LIST>;
+using RepeatParseResult = ParseResultList<ParseResultType::REPEAT>;
 
 struct OptionalParseResult : ParseResult {
 	static constexpr ParseResultType TYPE = ParseResultType::OPTIONAL;
 
-	explicit OptionalParseResult() : ParseResult(TYPE, optional_idx()), optional_result(nullptr) {
+	OptionalParseResult() : ParseResult(TYPE) {
 	}
-	explicit OptionalParseResult(optional_ptr<ParseResult> result_p, optional_idx offset)
-	    : ParseResult(TYPE, offset), optional_result(result_p) {
-		EncloseChild(*result_p);
+	explicit OptionalParseResult(ParseResult &result_p) : ParseResult(TYPE), optional_result(result_p) {
 	}
 
 	bool HasResult() const {
@@ -411,13 +343,14 @@ private:
 	optional_ptr<ParseResult> optional_result;
 };
 
+inline OptionalParseResult EMPTY_PARSE_RESULT;
+
 class ChoiceParseResult : public ParseResult {
 public:
 	static constexpr ParseResultType TYPE = ParseResultType::CHOICE;
 
-	explicit ChoiceParseResult(ParseResult &parse_result_p, idx_t selected_idx_p, optional_idx offset)
-	    : ParseResult(TYPE, offset), result(parse_result_p), selected_idx(selected_idx_p) {
-		EncloseChild(parse_result_p);
+	ChoiceParseResult(ParseResult &parse_result_p, idx_t selected_idx_p)
+	    : ParseResult(TYPE), result(parse_result_p), selected_idx(selected_idx_p) {
 	}
 
 	ParseResult &GetResult() {
@@ -446,8 +379,7 @@ class NumberParseResult : public ParseResult {
 public:
 	static constexpr ParseResultType TYPE = ParseResultType::NUMBER;
 
-	NumberParseResult(std::string_view number_p, optional_idx offset, optional_idx length = optional_idx())
-	    : ParseResult(TYPE, offset, length), number(number_p) {
+	explicit NumberParseResult(std::string_view number_p) : ParseResult(TYPE), number(number_p) {
 	}
 	std::string_view number;
 
@@ -462,9 +394,8 @@ class StringLiteralParseResult : public ParseResult {
 public:
 	static constexpr ParseResultType TYPE = ParseResultType::STRING;
 
-	StringLiteralParseResult(std::string_view string_p, SpecialStringCharacter string_type_p, optional_idx offset,
-	                         optional_idx length = optional_idx())
-	    : ParseResult(TYPE, offset, length), result(string_p), string_type(string_type_p) {
+	StringLiteralParseResult(std::string_view string_p, SpecialStringCharacter string_type_p)
+	    : ParseResult(TYPE), result(string_p), string_type(string_type_p) {
 	}
 
 	std::string GetRawString() const {
@@ -496,8 +427,7 @@ class OperatorParseResult : public ParseResult {
 public:
 	static constexpr ParseResultType TYPE = ParseResultType::OPERATOR;
 
-	OperatorParseResult(std::string_view operator_p, optional_idx offset, optional_idx length = optional_idx())
-	    : ParseResult(TYPE, offset, length), operator_token(operator_p) {
+	explicit OperatorParseResult(std::string_view operator_p) : ParseResult(TYPE), operator_token(operator_p) {
 	}
 	std::string_view operator_token;
 

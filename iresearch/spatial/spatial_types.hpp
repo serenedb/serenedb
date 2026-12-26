@@ -1,7 +1,10 @@
 #pragma once
 
-#include <string>
-#include <vector>
+#include <memory>
+#include <span>
+#include <string_view>
+
+#include "catalog/oid.h"
 #include "iresearch/common/helper.hpp"
 
 namespace duckdb {
@@ -32,7 +35,7 @@ struct GeoTypes {
 
 	static void Register(BuiltinFunctions &loader);
 
-	static LogicalType CreateEnumType(const std::string &name, const std::vector<std::string> &members);
+	static LogicalType ENUM(sdb::catalog::Oid oid, std::string_view name, std::span<const std::string_view> members);
 
 	static std::unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input);
 	static std::unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input);

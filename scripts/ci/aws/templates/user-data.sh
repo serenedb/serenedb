@@ -15,7 +15,7 @@ done
 ${pre_install}
 
 apt-get -o Acquire::Retries=5 -q update
-DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -q -y ca-certificates curl docker.io git jq unzip zstd
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -q -y ca-certificates curl docker-buildx docker.io git jq unzip zstd
 systemctl enable --now docker
 
 curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip"
@@ -31,7 +31,7 @@ rm -f /tmp/amazon-cloudwatch-agent.deb
 
 user_name=ubuntu
 usermod -a -G docker $user_name
-install -d -o $user_name -g $user_name /mnt/data /mnt/data/sdb-ci
+install -d -o $user_name -g $user_name /mnt/data /mnt/data/sdb-ci /mnt/data/.ccache
 
 ${install_runner}
 

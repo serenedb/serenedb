@@ -348,10 +348,7 @@ dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<
 	return result;
 }
 
-idx_t Time::WriteUTCOffset(int32_t offset_secs, bool seconds, char *data) {
-	if (!seconds) {
-		offset_secs -= offset_secs % Interval::SECS_PER_MINUTE;
-	}
+idx_t Time::WriteUTCOffset(int32_t offset_secs, char *data) {
 	const bool negative = offset_secs < 0;
 	const int32_t magnitude = negative ? -offset_secs : offset_secs;
 	const int32_t minutes = magnitude % Interval::SECS_PER_HOUR / Interval::SECS_PER_MINUTE;
@@ -376,7 +373,7 @@ idx_t Time::WriteUTCOffset(int32_t offset_secs, bool seconds, char *data) {
 std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {
 	char buffer[UTC_OFFSET_MAX_LENGTH];
 	const auto offset_secs = (hour_offset * Interval::MINS_PER_HOUR + minute_offset) * Interval::SECS_PER_MINUTE;
-	return std::string(buffer, WriteUTCOffset(offset_secs, false, buffer));
+	return std::string(buffer, WriteUTCOffset(offset_secs, buffer));
 }
 
 dtime_t Time::FromTime(int32_t hour, int32_t minute, int32_t second, int32_t microseconds) {

@@ -726,7 +726,7 @@ statement error (?i)type (with name )?"?serial"? does not exist
 ALTER TABLE serial_retype ALTER COLUMN v TYPE serial;
 
 
-statement error (array of serial is not implemented|Type with name serial does not exist)
+statement error (array of serial is not implemented|type "serial" does not exist)
 CREATE TABLE serial_array (a serial[]);
 
 

@@ -25,7 +25,7 @@
 #include <string>
 
 #include "backup/backup_label.h"
-#include "catalog/boot.h"
+#include "catalog/directory.h"
 #include "catalog/log.h"
 
 namespace sdb::backup {
@@ -40,9 +40,9 @@ struct BackupCopy {
 std::optional<BackupCopy> FindBackupCopy(
   duckdb::FileSystem& fs, const catalog::ServerDirectory& layout);
 std::optional<BackupCopy> FindRestore(const catalog::ServerDirectory& layout);
-void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy);
-
-bool SubscriptionsHeld();
-void ReleaseSubscriptionHold();
+void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy,
+             const catalog::Log::Identity& identity);
+void FinishRestore(const catalog::ServerDirectory& layout,
+                   const BackupCopy& copy);
 
 }  // namespace sdb::backup

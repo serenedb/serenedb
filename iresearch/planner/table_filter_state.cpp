@@ -1,5 +1,5 @@
 #include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -49,7 +49,7 @@ public:
 		idx_t accepted = 0;
 		if (!sel.IsSet()) {
 			accepted = SelectionVector::SelectFromBoolean(matches.get(), &values, count,
-			                                              array_ptr<sel_t>(result.data(), result.Capacity()));
+			                                              {result.data(), result.Capacity()});
 		} else {
 			for (idx_t i = 0; i < count; i++) {
 				const auto row = sel.get_index(i);
@@ -183,8 +183,7 @@ ExpressionFilterState::ExpressionFilterState(ClientContext &context, const Expre
 	can_cache = properties.safe && (can_cache_result || (fast_executor && fast_executor->CanCache()));
 }
 
-ExpressionFilterState::~ExpressionFilterState() {
-}
+ExpressionFilterState::~ExpressionFilterState() = default;
 
 bool ExpressionFilterExecutor::FilterValue(const_data_ptr_t value, bool valid) {
 	throw InternalException("FilterValue called on a filter executor that does not filter single values");
@@ -592,14 +591,14 @@ private:
 		// Limit boolean staging to narrow integers; wider inputs can lose to scalar selection.
 		if constexpr (std::is_integral_v<T> && sizeof(T) <= sizeof(uint32_t) && !CAN_HAVE_NULL) {
 			if (!sel.IsSet() && !vdata.sel->IsSet()) {
-				array_ptr<sel_t> output(result_sel.data(), result_sel.Capacity());
+				std::span<sel_t> output(result_sel.data(), result_sel.Capacity());
 				for (; i + 64 <= approved_tuple_count; i += 64) {
 					bool matches[64];
 					for (idx_t j = 0; j < 64; j++) {
 						matches[j] = OP::Operation(data[i + j], predicate);
 					}
-					auto destination = output.SubArray(result_count, 64);
-					result_count += SelectionVector::SelectFromBoolean(matches, nullptr, 64, destination, {}, i);
+					result_count += SelectionVector::SelectFromBoolean(matches, nullptr, 64,
+					                                                   output.subspan(result_count, 64), {}, i);
 				}
 			}
 		}

@@ -25,4 +25,4 @@ EXPLAIN (SQL) SELECT count(*) FROM values_input a, values_input b JOIN LATERAL (
 statement error
 SELECT currval('values_guard');
 ----
-<REGEX>:.*sequence is not yet defined.*
+<REGEX>:.*(sequence is not yet defined|currval of sequence "values_guard" is not yet defined in this session).*

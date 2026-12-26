@@ -12,7 +12,6 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/windows_undefs.hpp"
 
 #include <limits>

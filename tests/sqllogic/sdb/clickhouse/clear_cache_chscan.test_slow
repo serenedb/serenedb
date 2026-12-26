@@ -1,9 +1,9 @@
 control substitution on
 
-# clickhouse_clear_cache(): the connector caches each table's column list for the
-# catalog's lifetime. If the remote table's schema drifts (ClickHouse ALTER ADD
-# COLUMN is routine), a query binds against the stale cached columns and fails;
-# clearing the cache makes the next query re-read the schema from the server.
+# sdb_clear_server_cache(): the columns of a table are kept while the server is
+# used. If the remote table's schema drifts (ClickHouse ALTER ADD COLUMN is
+# routine), SELECT * goes on without the new column; clearing the cache makes the
+# next query read the columns from the server again.
 # vedernikoff theme. Clean slate for re-run safety.
 
 query
@@ -44,15 +44,26 @@ SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
 n
 1
 
-# NOTE: no "binding val fails against the stale cache" assertion here -- it
-# would be racy: tests run in parallel against one serened, and any concurrent
-# SET ch_binary_as_blob clears ALL ClickHouse catalog caches process-wide
-# (ClearCacheOnSetting), refreshing this
-# catalog's "stale" entry underneath us.
+# NOTE: no "SELECT * has no val yet" assertion here -- it would be racy: tests run
+# in parallel against one serened, servers with equal options share what they know
+# of their tables, and a statement of another test may make them read it again.
 
 # Clear the cache; the next query re-reads the (now 2-column) schema.
 query
-SELECT count(*) AS n FROM clickhouse_clear_cache();
+SELECT count(*) AS n FROM sdb_clear_server_cache('chc');
+----
+n
+1
+
+query
+SELECT * FROM chc.default.cc_ved ORDER BY id;
+----
+id	val
+1	pudge
+2	pudge
+
+query
+SELECT count(*) AS n FROM sdb_clear_server_cache();
 ----
 n
 1

@@ -143,11 +143,7 @@ struct ST_GeneratePoints {
 		TableFunction generate_points_seeded("ST_GeneratePoints", std::move(with_seed), Execute, Bind, Init);
 		generate_points_seeded.cardinality = Cardinality;
 		set.AddFunction(generate_points_seeded);
-		loader.AddFunction(set);
-
-		InsertionOrderPreservingMap<std::string> tags;
-		tags.insert("ext", "spatial");
-		FunctionBuilder::AddTableFunctionDocs(loader, "ST_GeneratePoints", DESCRIPTION, EXAMPLE, tags);
+		FunctionBuilder::RegisterTable(loader, std::move(set), DESCRIPTION, EXAMPLE);
 	}
 };
 

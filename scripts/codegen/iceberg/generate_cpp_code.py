@@ -63,10 +63,10 @@ HEADER_FORMAT = """
 #pragma once
 
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <vector>
-#include "iresearch/common/case_insensitive_map.hpp"
 {ADDITIONAL_HEADERS}
 
 namespace duckdb {{
@@ -83,9 +83,11 @@ namespace rest_api_objects {{
 SOURCE_FORMAT = """
 #include "iresearch/iceberg/rest_catalog/objects/{HEADER_NAME}.hpp"
 
+#include <absl/algorithm/container.h>
 #include <string>
+#include <string_view>
 #include <vector>
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/json_utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 
@@ -1326,11 +1328,11 @@ class CPPClass:
         exclude_list = []
         if properties:
             exclude_list = [
-                'case_insensitive_set_t handled_properties {',
+                'static constexpr std::string_view handled_properties[] {',
                 f"""{', '.join(f'"{x}"' for x in properties)} }};""",
             ]
             skip_if_excluded = [
-                'if (handled_properties.count(key_str)) {',
+                'if (absl::c_linear_search(handled_properties, key_str)) {',
                 'continue;',
                 '}',
             ]
@@ -1357,10 +1359,9 @@ class CPPClass:
         self.additional_properties = AdditionalProperty(
             body=body, exclude_list=exclude_list, skip_if_excluded=skip_if_excluded, schema=additional_properties
         )
-        variable_type = self.generate_variable_type(additional_properties)
         member_schema = ObjectProperty()
         member_schema.additional_properties = additional_properties
-        self.add_member('additional_properties', f'case_insensitive_map_t<{variable_type}>', member_schema)
+        self.add_member('additional_properties', self.generate_variable_type(member_schema), member_schema)
 
     def generate_variable_type(self, schema: Property) -> str:
         if schema.type == Property.Type.OBJECT:
@@ -1368,7 +1369,7 @@ class CPPClass:
             assert not object_property.properties
             if object_property.additional_properties:
                 variable_type = self.generate_variable_type(object_property.additional_properties)
-                return f'case_insensitive_map_t<{variable_type}>'
+                return f'irs::containers::NodeHashMap<std::string, {variable_type}>'
             return 'JSONValue'
         elif schema.type == Property.Type.ARRAY:
             array_property = cast(ArrayProperty, schema)

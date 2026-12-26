@@ -28,26 +28,26 @@ SELECT .123456789012345678901234567890
 query
 SELECT .0::VARCHAR
 ----
-text
+varchar
 0.0
 
 # serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .123456::VARCHAR
 ----
-text
+varchar
 0.123456
 
 # serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .1234567890123::VARCHAR
 ----
-text
+varchar
 0.1234567890123
 
 # serened's VARCHAR is text, so the cast names its column text
 query
 SELECT .123456789012345678901234567890::VARCHAR
 ----
-text
+varchar
 0.123456789012345678901234567890

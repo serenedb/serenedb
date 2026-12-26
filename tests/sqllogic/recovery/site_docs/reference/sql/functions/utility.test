@@ -75,10 +75,10 @@ current_schemas
 # DOCS_TEST: current_setting
 # DOCS_TEST_BODY
 query
-SELECT current_setting('access_mode') AS current_setting;
+SELECT current_setting('search_path') AS current_setting;
 ----
 current_setting
-automatic
+"$user", public
 
 # DOCS_TEST: equi_width_bins
 # DOCS_TEST_BODY

@@ -1,0 +1,94 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivlc_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 5::INTEGER AS n, 1.5::NUMERIC(10,2) AS price, {'a': 'x', 'b': 1} AS s) TO '${__TEST_DIR__}/ivlc.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivlc_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivlc.parquet');
+
+
+statement ok
+CREATE INDEX ivlc_idx ON ivlc_v USING inverted(id, body ivlc_en, (upper(body)), (n * 2), (struct_extract(s, 'a'))) INCLUDE (price);
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivlc_idx'::regclass ORDER BY attnum;
+----
+attname	type
+id	integer
+body	text
+upper	text
+expr	integer
+struct_extract	text
+price	numeric(10,2)
+
+
+statement ok
+COPY (SELECT 1 AS id, 'five' AS n, {'b': 1} AS s) TO '${__TEST_DIR__}/ivlc.parquet' (FORMAT parquet);
+
+
+statement error
+SELECT id, n FROM ivlc_v;
+----
+db error: ERROR: column "body" of relation "read_parquet" does not exist
+
+
+# The catalog doesn't read the file, and neither does an index that has the answer.
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivlc_idx'::regclass ORDER BY attnum;
+----
+attname	type
+id	integer
+body	text
+upper	text
+expr	integer
+struct_extract	text
+price	numeric(10,2)
+
+
+query
+SELECT count(*) > 0 AS readable FROM pg_attribute;
+----
+readable
+t
+
+
+query
+SELECT indnatts, indexprs::text AS indexprs FROM pg_index WHERE indexrelid = 'ivlc_idx'::regclass;
+----
+indnatts	indexprs
+6	upper(body), (n * 2), struct_extract(s, 'a')
+
+
+query
+SELECT count(*) FROM ivlc_idx WHERE id = 1;
+----
+count
+1
+
+
+statement ok
+CREATE TABLE ivlc_t (id INTEGER, body TEXT, price NUMERIC(10,2));
+
+
+statement ok
+CREATE INDEX ivlc_t_idx ON ivlc_t USING inverted((body::text), (price::numeric(10,2)), (id::bigint), (id::integer)) INCLUDE (price);
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivlc_t_idx'::regclass ORDER BY attnum;
+----
+attname	type
+body	text
+price	numeric(10,2)
+id	bigint
+id1	integer
+price1	numeric(10,2)

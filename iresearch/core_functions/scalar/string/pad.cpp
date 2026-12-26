@@ -1,6 +1,6 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
@@ -9,23 +9,6 @@
 #include "iresearch/function/scalar/string_common.hpp"
 
 namespace duckdb {
-
-static idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
-	auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
-	if (ascii == chars) {
-		return chars;
-	}
-	idx_t seen = ascii;
-	for (idx_t i = ascii; i < size; i++) {
-		if (!irs::utf8_utils::IsContinuation(data[i])) {
-			if (seen == chars) {
-				return i;
-			}
-			seen++;
-		}
-	}
-	return size;
-}
 
 static std::pair<idx_t, idx_t> PadCountChars(const idx_t len, const char *data, const idx_t size) {
 	//  Count how much of str will fit in the output
@@ -43,7 +26,7 @@ static idx_t PaddingByteCount(const idx_t len, const string_t &pad) {
 	if (len == 0 || size == 0) {
 		return 0;
 	}
-	auto pad_chars = PadCountChars(NumericLimits<idx_t>::Maximum(), data, size).second;
+	auto pad_chars = PadCountChars(std::numeric_limits<idx_t>::max(), data, size).second;
 	auto remainder = PadCountChars(len % pad_chars, data, size).first;
 	return (len / pad_chars) * size + remainder;
 }

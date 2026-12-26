@@ -18,9 +18,9 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
-# MinIO's IP endpoint needs the bucket in the path.
+# MinIO's IP endpoint needs the bucket in the path. The views read with persistent secrets only.
 statement ok
-CREATE SECRET (
+CREATE PERSISTENT SECRET (
     TYPE S3,
     PROVIDER config,
     KEY_ID '${MINIO_ACCESS_KEY}',

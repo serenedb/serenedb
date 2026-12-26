@@ -9,11 +9,12 @@
 #pragma once
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
+
 #include <memory>
+#include <span>
 
 namespace duckdb {
 
@@ -45,11 +46,11 @@ public:
 	virtual idx_t ProbeMembership(const Vector &keys, std::unique_ptr<bool[]> &found_match) const = 0;
 	virtual idx_t ProbeDictionary(const Vector &keys, SelectionVector &probe_sel, SelectionVector &build_sel) const = 0;
 	//! Select retained rows by their equality group's match state.
-	virtual idx_t SelectMatches(array_ptr<const data_ptr_t> rows, const TupleDataLayout &layout, idx_t &offset,
-	                            array_ptr<data_ptr_t> result, bool matched) const = 0;
+	virtual idx_t SelectMatches(std::span<const data_ptr_t> rows, const TupleDataLayout &layout, idx_t &offset,
+	                            std::span<data_ptr_t> result, bool matched) const = 0;
 
 	void InitializeEntries(idx_t from, idx_t to);
-	idx_t GetRowsInKeyOrder(array_ptr<data_ptr_t> rows) const;
+	idx_t GetRowsInKeyOrder(std::span<data_ptr_t> rows) const;
 	void ConvertToDictionary(Allocator &allocator, idx_t pointer_offset);
 	idx_t EntryCount() const {
 		return entries.GetSize() / sizeof(uint64_t);
@@ -71,12 +72,12 @@ protected:
 	template <typename Self>
 	auto GetEntries(this Self &self) {
 		using Word = std::conditional_t<std::is_const_v<Self>, const uint64_t, uint64_t>;
-		return array_ptr<Word>(reinterpret_cast<Word *>(self.entries.get()), self.EntryCount());
+		return std::span<Word>(reinterpret_cast<Word *>(self.entries.get()), self.EntryCount());
 	}
-	array_ptr<std::atomic<uint64_t>> GetAtomicEntries() {
+	std::span<std::atomic<uint64_t>> GetAtomicEntries() {
 		return {reinterpret_cast<std::atomic<uint64_t> *>(entries.get()), EntryCount()};
 	}
-	array_ptr<std::atomic<uint64_t>> GetMatchEntries() const {
+	std::span<std::atomic<uint64_t>> GetMatchEntries() const {
 		D_ASSERT(track_matches);
 		return {reinterpret_cast<std::atomic<uint64_t> *>(match_entries.get()), EntryCount()};
 	}

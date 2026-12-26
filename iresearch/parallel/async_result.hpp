@@ -28,7 +28,7 @@ enum class AsyncResultsExecutionMode : uint8_t {
 
 class AsyncTask {
 public:
-	virtual ~AsyncTask() {};
+	virtual ~AsyncTask() = default;
 	virtual void Execute() = 0;
 	//! The number of bytes this task reads, when known (used to budget I/O scheduled ahead by the read-ahead)
 	virtual idx_t GetIOSize() const {
@@ -47,7 +47,7 @@ public:
 	                     TaskSchedulerType pool_type = TaskSchedulerType::REGULAR);
 	AsyncResult &operator=(SourceResultType t);
 	AsyncResult &operator=(AsyncResultType t);
-	AsyncResult &operator=(AsyncResult &&) noexcept;
+	AsyncResult &operator=(AsyncResult &&) noexcept = default;
 	//! Schedule held async_tasks into the Executor, eventually unblocking InterruptState
 	//! needs to be called with non-empty async_tasks and from BLOCKED state, will empty the async_tasks and transform
 	//! into INVALID

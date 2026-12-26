@@ -26,7 +26,6 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
@@ -55,11 +54,6 @@
 
 namespace {
 
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
-
 // Stored-value field id for the body column.
 inline constexpr irs::field_id kBodyFieldId = 1;
 
@@ -68,10 +62,10 @@ inline constexpr irs::field_id kBodyFieldId = 1;
 struct TextField {
   irs::field_id id{kBodyFieldId};
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{
-    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
-                                       {.input = duckdb::LogicalTypeId::VARCHAR,
-                                        .cache = Db().GetSharedObjectCache()})};
+  irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
+    irs::analysis::TextTokenizer::Options{},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = irs::Runtime::Get().SharedObjects()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -113,7 +107,7 @@ constexpr std::pair<std::string_view, std::string_view> kCorpus[] = {
 // in order, so doc_id N corresponds to kCorpus[N-min_doc_id].
 examples::Segments BuildIndex(std::string_view root,
                               std::vector<std::string>& names_out) {
-  examples::Segments segments{Db(), root};
+  examples::Segments segments{root};
 
   TextField body;
 
@@ -196,11 +190,9 @@ irs::bytes_view Bytes(std::string_view s) noexcept {
 }  // namespace
 
 int TextFiltersMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
   irs::Runtime runtime;
 
-  // Nested scope so the reader destructs before the runtime tears
-  // down the duckdb::DuckDB it was dispatching through.
+  // Nested scope so the reader destructs before the runtime.
   {
     std::vector<std::string> names;
     auto reader = BuildIndex("memory://text_filters", names);

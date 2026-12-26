@@ -56,8 +56,7 @@ constexpr uint16_t ColumnWriter::PARQUET_DEFINE_VALID;
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
-ColumnWriterStatistics::~ColumnWriterStatistics() {
-}
+ColumnWriterStatistics::~ColumnWriterStatistics() = default;
 
 bool ColumnWriterStatistics::HasStats() {
 	return false;
@@ -147,8 +146,7 @@ ColumnWriter::ColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_s
     : writer(writer), column_schema(std::move(column_schema_p)), schema_path(std::move(schema_path_p)) {
 	can_have_nulls = column_schema.repetition_type == duckdb_parquet::FieldRepetitionType::OPTIONAL;
 }
-ColumnWriter::~ColumnWriter() {
-}
+ColumnWriter::~ColumnWriter() = default;
 
 void ColumnWriter::MarkRepetitionRequired() {
 	if (column_schema.repetition_type == duckdb_parquet::FieldRepetitionType::REQUIRED) {
@@ -187,8 +185,7 @@ bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType &result) const {
 	return true;
 }
 
-ColumnWriterState::~ColumnWriterState() {
-}
+ColumnWriterState::~ColumnWriterState() = default;
 
 void ColumnWriter::CompressPage(MemoryStream &temp_writer, size_t &compressed_size, data_ptr_t &compressed_data,
                                 AllocatedData &compressed_buf) {
@@ -208,7 +205,7 @@ void ColumnWriter::CompressPage(MemoryStream &temp_writer, size_t &compressed_si
 		throw InternalException("Unsupported codec for Parquet Writer");
 	}
 
-	if (compressed_size > idx_t(NumericLimits<int32_t>::Maximum())) {
+	if (compressed_size > idx_t(std::numeric_limits<int32_t>::max())) {
 		throw InternalException("Parquet writer: %d compressed page size out of range for type integer",
 		                        temp_writer.GetPosition());
 	}

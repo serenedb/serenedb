@@ -3514,8 +3514,7 @@ std::unique_ptr<duckdb::Expression> BindSumToResult(
   return duckdb::BoundCastExpression::AddCastToType(
     input.context,
     duckdb::FunctionBinder{input.context}.BindScalarFunction(
-      duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"+"},
-      std::move(input.children), true),
+      "+", std::move(input.children), true),
     input.bound_function.GetReturnType());
 }
 
@@ -4113,7 +4112,7 @@ void ExtractFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 }  // namespace
 
-void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
+void RegisterPgFormattingFunctions(duckdb::BuiltinFunctions& loader) {
   using duckdb::LogicalType;
   struct Overload {
     LogicalType input;
@@ -4122,7 +4121,6 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
     duckdb::bind_scalar_function_t bind;
     duckdb::init_local_state_t init;
   };
-  duckdb::BuiltinFunctions loader{db};
   const auto add = [&](std::string_view name,
                        std::span<const Overload> overloads) {
     const duckdb::Identifier identifier{name};

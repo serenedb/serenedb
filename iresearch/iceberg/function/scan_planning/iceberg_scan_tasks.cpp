@@ -143,7 +143,7 @@ static void IcebergScanTasksFunction(ClientContext &context, TableFunctionInput 
 	}
 }
 
-TableFunctionSet IcebergFunctions::GetIcebergScanTasksFunction() {
+void AddIcebergScanTasks(BuiltinFunctions &loader) {
 	TableFunction function("iceberg_scan_tasks", {LogicalType::ANY}, IcebergScanTasksFunction, IcebergScanTasksBind);
 	function.init_global = [](ClientContext &, TableFunctionInitInput &input) -> std::unique_ptr<GlobalTableFunctionState> {
 		return std::make_unique<IcebergScanTasksGlobalState>(input.column_indexes);
@@ -155,7 +155,7 @@ TableFunctionSet IcebergFunctions::GetIcebergScanTasksFunction() {
 	function.projection_pushdown = true;
 	function.filter_pushdown = false;
 	function.order_preservation_type = OrderPreservationType::NO_ORDER;
-	return TableFunctionSet(function);
+	loader.AddFunction(std::move(function));
 }
 
 } // namespace duckdb

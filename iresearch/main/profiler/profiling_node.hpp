@@ -73,8 +73,7 @@ class OperatorProfiler {
 
 public:
 	DUCKDB_API explicit OperatorProfiler(ClientContext &context);
-	~OperatorProfiler() {
-	}
+	~OperatorProfiler() = default;
 
 public:
 	DUCKDB_API void StartOperator(optional_ptr<const PhysicalOperator> phys_op);
@@ -109,7 +108,7 @@ class ProfilingNode {
 public:
 	explicit ProfilingNode() {
 	}
-	virtual ~ProfilingNode() {};
+	virtual ~ProfilingNode() = default;
 
 private:
 	OperatorMetrics operator_info;

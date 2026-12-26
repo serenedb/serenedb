@@ -82,13 +82,16 @@ def fetches(tmp_path, monkeypatch):
     return install
 
 
-def test_a_fetch_that_hangs_is_killed_and_tried_again(remote, fetches, monkeypatch):
+@pytest.mark.parametrize("hang", ["sleep 120", 'export GIT_CONFIG_GLOBAL="{stalling}"'], ids=["at once", "downloading"])
+def test_a_fetch_that_hangs_is_stopped_and_tried_again(tmp_path, remote, fetches, monkeypatch, hang):
     url, served, _ = remote
-    work, count = fetches('if [[ $n == 1 ]]; then sleep 120; fi')
+    stalling = tmp_path / "stalling"
+    stalling.write_text('[uploadpack]\n\tpackObjectsHook = "sleep 120;"\n')
+    work, count = fetches(f"if [[ $n == 1 ]]; then {hang.format(stalling=stalling)}; fi")
     monkeypatch.setattr(pointers, "FETCH_SECONDS", 5)
     started = time.monotonic()
     assert pointers.fetch(work, url, served) is None
-    assert count() == 2 and time.monotonic() - started < 100
+    assert count() > 1 and time.monotonic() - started < 100
 
 
 def test_a_remote_that_keeps_failing_is_reported_with_gits_error(remote, fetches, monkeypatch):

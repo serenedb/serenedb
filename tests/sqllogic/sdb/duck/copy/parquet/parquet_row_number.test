@@ -43,7 +43,7 @@ select s.min, s.max, s.has_null, s.has_no_null from (select first(stats(file_row
 0	9999	false	true
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 SET explain_output_format = 'CLI'

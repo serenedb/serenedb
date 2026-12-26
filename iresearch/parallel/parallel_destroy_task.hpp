@@ -12,6 +12,7 @@
 #include "iresearch/parallel/task_executor.hpp"
 
 namespace duckdb {
+
 template <class ITERABLE>
 class ParallelDestroyTask : public BaseExecutorTask {
 	using ITERATOR = typename ITERABLE::iterator;
@@ -43,7 +44,6 @@ public:
 		}
 		D_ASSERT(max_tasks > 0);
 		// This is used in destructors and is therefore not allowed to throw
-		// Similar approach to AttachedDatabase::Close(), just swallow the exception
 		try {
 			TaskExecutor executor(scheduler);
 			const idx_t count = end - begin;

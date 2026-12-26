@@ -312,7 +312,7 @@ idx_t ParseNumber(const char *&format) {
 	while (*format >= '0' && *format <= '9') {
 		value = value * 10 + idx_t(*format - '0');
 		digits = true;
-		if (value > NumericLimits<int32_t>::Maximum()) {
+		if (value > std::numeric_limits<int32_t>::max()) {
 			ThrowIpc("a format number is too large");
 		}
 		format++;
@@ -918,8 +918,7 @@ ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema &schema, Allocator &alloca
 	}
 }
 
-ArrowIpcDecoder::~ArrowIpcDecoder() {
-}
+ArrowIpcDecoder::~ArrowIpcDecoder() = default;
 
 void ArrowIpcDecoder::SkipField(idx_t field, State &state) const {
 	auto &entry = tree.Field(field);

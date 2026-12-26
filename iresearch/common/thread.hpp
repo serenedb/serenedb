@@ -8,15 +8,11 @@
 
 #pragma once
 
-#include <thread>
-#include "iresearch/common/typedefs.hpp"
-#include <string>
-
-namespace duckdb {
-} // namespace duckdb
-
-
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/typedefs.hpp"
+
+#include <string>
+#include <thread>
 
 namespace duckdb {
 
@@ -24,7 +20,6 @@ class ClientContext;
 
 struct ThreadUtil {
 	static void SleepMs(idx_t ms, optional_ptr<ClientContext> context = nullptr);
-	static std::thread::id GetThreadId();
 };
 
 } // namespace duckdb

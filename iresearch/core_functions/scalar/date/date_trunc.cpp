@@ -50,8 +50,12 @@ void DateTruncFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 }
 
 template <class TA, class TR, class OP>
-TR TruncateBound(TA input) {
-	return Value::IsFinite(input) ? OP::template Operation<TA, TR>(input) : Cast::template Operation<TA, TR>(input);
+bool TryTruncateBound(TA input, TR &bound) {
+	if (Value::IsFinite(input)) {
+		return DateTrunc::TryTruncate<OP>(input, bound);
+	}
+	bound = Cast::template Operation<TA, TR>(input);
+	return true;
 }
 
 template <class TA, class TR, class OP>
@@ -69,8 +73,11 @@ std::unique_ptr<BaseStatistics> DateTruncStatistics(std::vector<BaseStatistics> 
 	}
 
 	// Infinite values are unmodified
-	auto min_part = TruncateBound<TA, TR, OP>(min);
-	auto max_part = TruncateBound<TA, TR, OP>(max);
+	TR min_part;
+	TR max_part;
+	if (!TryTruncateBound<TA, TR, OP>(min, min_part) || !TryTruncateBound<TA, TR, OP>(max, max_part)) {
+		return nullptr;
+	}
 
 	auto min_value = Value::CreateValue(min_part);
 	auto max_value = Value::CreateValue(max_part);

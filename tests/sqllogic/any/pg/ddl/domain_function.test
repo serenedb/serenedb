@@ -39,40 +39,46 @@ SELECT count(*) AS c FROM fn_t;
 c
 2
 
-# The result of such a function has the base type; a value itself, an array built of it and an aggregate of it
-# keep the domain.
+# The result of such a function has the base type; a value itself, an array built of it and an element of one keep
+# the domain.
 
-skipif serenedb
 query
 SELECT pg_typeof(-d) AS neg, pg_typeof(abs(d)) AS abs, pg_typeof(p[1:1]) AS slice, pg_typeof(n) AS n,
-       pg_typeof(ARRAY[n, n]) AS arr
+       pg_typeof(ARRAY[n, n]) AS arr, pg_typeof(a[1]) AS elem
 FROM fn_t LIMIT 1;
 ----
-neg	abs	slice	n	arr
-numeric	numeric	integer[]	fn_pos	fn_pos[]
+neg	abs	slice	n	arr	elem
+numeric	numeric	integer[]	fn_pos	fn_pos[]	fn_pos
 
-onlyif serenedb
 query
-SELECT pg_typeof(-d) AS neg, pg_typeof(abs(d)) AS abs, pg_typeof(p[1:1]) AS slice, pg_typeof(n) AS n,
-       pg_typeof(ARRAY[n, n]) AS arr
+SELECT pg_typeof(max(n)) AS mx, pg_typeof(min(d)) AS mn, pg_typeof(array_agg(n)) AS agg FROM fn_t;
+----
+mx	mn	agg
+integer	numeric	fn_pos[]
+
+query
+SELECT max(n) AS mx, min(d) AS mn, max(p) AS lists FROM fn_t;
+----
+mx	mn	lists
+3	50.00	{2,1}
+
+# A value of the window keeps the domain, unless it shares its type with a default of another one, which doesn't have
+# to satisfy the domain.
+
+query
+SELECT pg_typeof(lag(n) OVER (ORDER BY n)) AS plain, pg_typeof(lag(n, 1, n) OVER (ORDER BY n)) AS same,
+       pg_typeof(lag(n, 1, 0) OVER (ORDER BY n)) AS other, pg_typeof(first_value(n) OVER (ORDER BY n)) AS first
 FROM fn_t LIMIT 1;
 ----
-neg	abs	slice	n	arr
-numeric	numeric	integer[]	integer	integer[]
+plain	same	other	first
+fn_pos	fn_pos	integer	fn_pos
 
-skipif serenedb
 query
-SELECT pg_typeof(max(n)) AS mx, pg_typeof(array_agg(n)) AS agg FROM fn_t;
+SELECT n, lag(n, 1, 0) OVER (ORDER BY n) AS before FROM fn_t ORDER BY n;
 ----
-mx	agg
-integer	fn_pos[]
-
-onlyif serenedb
-query
-SELECT pg_typeof(max(n)) AS mx, pg_typeof(array_agg(n)) AS agg FROM fn_t;
-----
-mx	agg
-integer	integer[]
+n	before
+3	0
+NULL	3
 
 # A domain argument picks the overloads of its base type.
 
@@ -89,22 +95,23 @@ SELECT trunc('08:00:2b:01:02:03'::fn_dmac) AS t, host('10.1.2.3/8'::fn_dinet) AS
 t	h	m	c
 08:00:2b:00:00:00	10.1.2.3	8	t
 
-# An element of an array of a domain keeps the domain in PostgreSQL; serenedb gives it the base type, as for any
-# other function result.
+# An overload for the domain itself comes before the one for its base type, which comes before one for another domain.
 
-skipif serenedb
-query
-SELECT pg_typeof(a[1]) AS elem FROM fn_t LIMIT 1;
-----
-elem
-fn_pos
+statement ok
+CREATE FUNCTION fn_which(x int4) RETURNS text LANGUAGE sql AS 'SELECT ''base''';
 
-onlyif serenedb
+statement ok
+CREATE FUNCTION fn_which(x fn_pos) RETURNS text LANGUAGE sql AS 'SELECT ''domain''';
+
+statement ok
+CREATE DOMAIN fn_other AS int4;
+
 query
-SELECT pg_typeof(a[1]) AS elem FROM fn_t LIMIT 1;
+SELECT fn_which(1) AS literal, fn_which(1::fn_pos) AS domain, fn_which(1::fn_other) AS other,
+       (SELECT fn_which(n) FROM fn_t ORDER BY n LIMIT 1) AS col;
 ----
-elem
-integer
+literal	domain	other	col
+base	domain	base	domain
 
 # A function that declares a domain as its result returns the domain and checks the value it returns.
 
@@ -114,19 +121,11 @@ CREATE FUNCTION fn_ret(x int4) RETURNS fn_pos LANGUAGE sql AS 'SELECT x';
 statement ok
 CREATE FUNCTION fn_neg(x fn_pos) RETURNS fn_pos LANGUAGE sql AS 'SELECT -x';
 
-skipif serenedb
 query
 SELECT pg_typeof(fn_ret(1)) AS t;
 ----
 t
 fn_pos
-
-onlyif serenedb
-query
-SELECT pg_typeof(fn_ret(1)) AS t;
-----
-t
-integer
 
 statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT fn_ret(-1);
@@ -142,19 +141,11 @@ CREATE DOMAIN fn_plain AS int4;
 statement ok
 CREATE FUNCTION fn_ret_plain(x int4) RETURNS fn_plain LANGUAGE sql AS 'SELECT x';
 
-skipif serenedb
 query
 SELECT pg_typeof(fn_ret_plain(1)) AS t, fn_ret_plain(1) AS v;
 ----
 t	v
 fn_plain	1
-
-onlyif serenedb
-query
-SELECT pg_typeof(fn_ret_plain(1)) AS t, fn_ret_plain(1) AS v;
-----
-t	v
-integer	1
 
 # A set-returning function checks each value it returns against a domain declared in its result, and the column has
 # the domain type.
@@ -165,33 +156,17 @@ CREATE FUNCTION fn_setof(x int4) RETURNS SETOF fn_pos LANGUAGE sql AS 'SELECT x'
 statement ok
 CREATE FUNCTION fn_table(x int4) RETURNS TABLE (y fn_pos) LANGUAGE sql AS 'SELECT x';
 
-skipif serenedb
 query
 SELECT pg_typeof(v) AS a, v FROM fn_setof(1) AS f(v);
 ----
 a	v
 fn_pos	1
 
-onlyif serenedb
-query
-SELECT pg_typeof(v) AS a, v FROM fn_setof(1) AS f(v);
-----
-a	v
-integer	1
-
-skipif serenedb
 query
 SELECT pg_typeof(y) AS a, y FROM fn_table(2);
 ----
 a	y
 fn_pos	2
-
-onlyif serenedb
-query
-SELECT pg_typeof(y) AS a, y FROM fn_table(2);
-----
-a	y
-integer	2
 
 statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT * FROM fn_setof(-1);

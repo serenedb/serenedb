@@ -27,9 +27,7 @@ struct ArrowInterval {
 	int32_t days;
 	int64_t nanoseconds;
 
-	inline bool operator==(const ArrowInterval &rhs) const {
-		return this->days == rhs.days && this->months == rhs.months && this->nanoseconds == rhs.nanoseconds;
-	}
+	bool operator==(const ArrowInterval &rhs) const = default;
 };
 
 struct ArrowProjectedColumns {

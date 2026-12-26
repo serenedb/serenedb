@@ -85,7 +85,7 @@ INSERT INTO bigdata SELECT bigdata.* FROM bigdata, range(9)
 
 # now we crank up the threads
 statement ok
-pragma threads=4;
+SET threads=4;
 
 # with parallelism we do best-effort to get to the specified file size, but we are more likely to overshoot
 # this file would be ~950MB if written to a single file, what if we set a 500kb limit

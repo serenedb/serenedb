@@ -1,0 +1,59 @@
+# description: DROP TABLE and DROP MACRO TABLE accept schema- and catalog-qualified names
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+CREATE SCHEMA s;
+
+statement ok
+CREATE SCHEMA db2.s2;
+
+# only the macro in the referenced schema is dropped
+statement ok
+CREATE MACRO s.tm() AS TABLE SELECT 1 AS x;
+
+statement ok
+CREATE MACRO public.tm() AS TABLE SELECT 2 AS x;
+
+statement ok
+DROP MACRO TABLE s.tm;
+
+query
+SELECT * FROM tm();
+----
+x
+2
+
+statement ok
+CREATE MACRO db2.s2.tm() AS TABLE SELECT 3 AS x;
+
+statement ok
+DROP MACRO TABLE db2.s2.tm;
+
+statement ok
+DROP MACRO TABLE "public"."tm";
+
+query
+SELECT count(*) FROM sdb_functions() WHERE function_name = 'tm';
+----
+count
+0
+
+statement ok
+DROP MACRO TABLE IF EXISTS nonexistent_db.nonexistent_schema.tm;
+
+# a scalar macro is not dropped by DROP MACRO TABLE
+statement ok
+CREATE MACRO s.sm(a) AS a + 1;
+
+statement error
+DROP MACRO TABLE s.sm;
+----
+db error: ERROR: could not find a macro named "s.sm"
+
+
+statement error
+DROP MACRO TABLE s.tm1, s.tm2;
+----
+db error: ERROR: could not find a macro named "s.tm1"

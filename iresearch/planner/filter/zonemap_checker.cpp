@@ -1,6 +1,6 @@
 #include "iresearch/planner/filter/zonemap_checker.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include <optional>

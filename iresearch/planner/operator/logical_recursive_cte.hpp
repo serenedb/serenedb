@@ -43,7 +43,7 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 	std::vector<TableIndex> GetTableIndex() const override;
 	std::string GetName() const override;

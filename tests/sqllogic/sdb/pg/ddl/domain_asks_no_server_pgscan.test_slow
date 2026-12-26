@@ -1,0 +1,48 @@
+control substitution on
+
+# What a domain is made over is found in the catalog. No attached server is
+# asked, so one that is gone changes nothing.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS dans_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('dans_${__DATABASE__}', 'CREATE DATABASE dans_gone_${__DATABASE__}', use_transaction = false);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=dans_gone_${__DATABASE__} user=${PGUSER}' AS dans_gone_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('dans_${__DATABASE__}', 'DROP DATABASE dans_gone_${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+
+statement ok
+CREATE DOMAIN dans_positive AS INT CHECK (VALUE > 0);
+
+
+statement ok
+CREATE DOMAIN dans_small AS dans_positive CHECK (VALUE < 10);
+
+
+statement error
+SELECT 0::dans_small;
+----
+db error: ERROR: value for domain dans_small violates check constraint "dans_positive_check"
+
+
+query
+SELECT 5::dans_small AS five;
+----
+five
+5
+
+
+statement ok
+DETACH dans_gone_${__DATABASE__};
+
+
+statement ok
+DETACH dans_${__DATABASE__};

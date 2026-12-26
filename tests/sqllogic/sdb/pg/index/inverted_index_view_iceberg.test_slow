@@ -8,8 +8,9 @@ control substitution on
 # DML (INSERT/DELETE/UPDATE) is not picked up.
 
 
+# A stored view finds only a persistent secret and a server of the instance.
 statement ok
-CREATE OR REPLACE SECRET iceberg_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET iceberg_${__DATABASE__} (
   TYPE S3,
   KEY_ID '${MINIO_ACCESS_KEY}',
   SECRET '${MINIO_SECRET_KEY}',
@@ -30,21 +31,16 @@ statement ok
 SET unsafe_enable_version_guessing=true;
 
 
-# Per-${__DATABASE__} ATTACH alias: each run.sh invocation starts a new
-# iceberg-rest on a fresh random port, so a process-global alias like
-# `iceberg` would survive in serened's catalog with a stale ENDPOINT and the
-# next run's `ATTACH IF NOT EXISTS` would silently keep the dead port. The
-# DETACH-then-ATTACH below makes the test idempotent on the same instance,
-# and the unique alias keeps parallel iceberg tests from stepping on each
-# other's attachment.
+# Each run.sh invocation starts a new iceberg-rest on a fresh random port, so a
+# server that an aborted run has left would point to a dead one.
 statement ok
-DETACH DATABASE IF EXISTS iceberg_${__DATABASE__};
+DROP SERVER IF EXISTS iceberg_${__DATABASE__};
 
 statement ok
-ATTACH '${ICEBERG_WAREHOUSE}' AS iceberg_${__DATABASE__} (
-  TYPE ICEBERG,
-  URI '${ICEBERG_REST_URL}',
-  AUTHORIZATION_TYPE 'none'
+CREATE SERVER iceberg_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+  warehouse '${ICEBERG_WAREHOUSE}',
+  uri '${ICEBERG_REST_URL}',
+  authorization_type 'none'
 );
 
 
@@ -198,7 +194,7 @@ id	body
 6	gayazov plays mass effect
 
 
-# Cross-shape consistency: same query → same answer.
+# Cross-shape consistency: same query -> same answer.
 query
 SELECT id FROM s1_lit_idx WHERE body @@ ts_phrase('mass effect') ORDER BY id;
 ----
@@ -1481,7 +1477,7 @@ DROP SCHEMA iceberg_${__DATABASE__}.${__DATABASE__};
 
 
 statement ok
-DETACH DATABASE iceberg_${__DATABASE__};
+DROP SERVER iceberg_${__DATABASE__};
 
 
 statement ok

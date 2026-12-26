@@ -70,8 +70,7 @@ n
 statement error
 SELECT count(*) FROM babsky_rb;
 ----
-db error: ERROR: Table with name babsky_rb does not exist!
-<slt:ignore>
+db error: ERROR: relation "babsky_rb" does not exist<slt:ignore>
 
 
 # Committed, it behaves like any other table.

@@ -2,9 +2,9 @@ control substitution on
 
 # Situational coverage for FOREIGN SERVER behavior in the ClickHouse-style model
 # (credentials in OPTIONS, no USER MAPPINGs) that the create_server / fdw_creds /
-# fdw_permissions tests don't reach: the transient attach secret never lingering
-# in sdb_secrets(), several servers coexisting with independent OPTIONS
-# credentials and attachments, the superuser-only pg_foreign_server showing the
+# fdw_permissions tests don't reach: a server makes no secret, several servers
+# coexisting with independent OPTIONS credentials, the superuser-only
+# pg_foreign_server showing the
 # `password` server-OPTIONS key verbatim, and that a DROP SERVER takes its USAGE
 # grants with it (a re-created
 # same-named server does not inherit a stale grant). Superuser (default
@@ -26,16 +26,14 @@ DROP SERVER IF EXISTS fs_g;
 statement ok
 DROP ROLE IF EXISTS fs_grantee;
 
-# ===== the transient attach secret is dropped after CREATE SERVER =====
+# ===== CREATE SERVER makes no secret =====
 
 statement ok
 CREATE SERVER fs_a FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest');
 
-# Nothing lingers. Retried: a CONCURRENT fdw test (shared single-port server)
-# legitimately holds its own transient secret for the duration of its ATTACH.
-query ok retry 10 backoff 200ms
-SELECT count(*) AS n FROM sdb_secrets() WHERE name LIKE '__sdb_fdw_secret_%';
+query
+SELECT count(*) AS n FROM sdb_secrets() WHERE name LIKE '%fdw_secret%' OR name LIKE '%fs_a%';
 ----
 n
 0
@@ -69,7 +67,7 @@ FROM pg_foreign_server WHERE srvname = 'fs_b';
 pw_visible
 t
 
-# Dropping one server leaves the other's attachment untouched.
+# Dropping one server leaves the other untouched.
 statement ok
 DROP SERVER fs_a;
 
@@ -116,7 +114,7 @@ connection c_grantee user=fs_grantee password=grantee_pw
 statement error
 SELECT count(*) FROM fs_g.chtest.vedernikoff;
 ----
-db error: ERROR: Table with name "fs_g.chtest.vedernikoff" does not exist because schema "fs_g<slt:ignore>
+db error: ERROR: relation "fs_g.chtest.vedernikoff" does not exist<slt:ignore>
 
 
 connection default

@@ -34,64 +34,87 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/oid.h"
+#include "catalog/session.h"
+
 namespace sdb::network {
 
 // A stoppable session, as the registry sees it (Transport implements it).
 class TransportBase {
  public:
   virtual void Stop() = 0;
+  virtual void Terminate() { Stop(); }
 
   virtual ~TransportBase() = default;
 };
 
-// Cross-thread cancellation handle for one connection (pg and http alike). A
-// CancelRequest arrives on a DIFFERENT connection (any io thread) and calls
-// Cancel() while the target session's query runs on a DuckDB worker thread;
-// the only synchronization needed is to stop a foreign thread from touching the
-// ClientContext once the owning session begins tearing down -- Detach() nulls
-// it under the same mutex Cancel() takes. The token is shared (shared_ptr) by
-// the registry and the session, so it outlives either.
-struct CancelToken {
-  void Cancel() {
-    absl::MutexLock lock{&mu};
-    if (ctx) {
-      ctx->Interrupt();
+class CancelToken final {
+ public:
+  CancelToken() = default;
+  explicit CancelToken(std::weak_ptr<TransportBase> client)
+    : _client{std::move(client)}, _has_client{true} {}
+
+  void Enter(duckdb::ClientContext& context) ABSL_LOCKS_EXCLUDED(_mutex) {
+    _role.store(context.Session().LoggedIn().role, std::memory_order_relaxed);
+    absl::MutexLock lock{&_mutex};
+    _context = &context;
+    if (_terminated) {
+      _context->Terminate();
     }
   }
-  // pg_terminate_backend / server shutdown: interrupt the in-flight query and
-  // stop the whole session. Stop runs outside `mu` (its OnStop re-enters
-  // Cancel()) on a locked shared_ptr, so a session mid-teardown is kept alive
-  // for the call and a torn-down one is skipped.
-  void Terminate() {
-    std::shared_ptr<TransportBase> locked;
-    {
-      absl::MutexLock lock{&mu};
-      if (ctx) {
-        ctx->Interrupt();
-      }
-      locked = session.lock();
-    }
-    if (locked) {
-      locked->Stop();
-    }
+  void Leave() ABSL_LOCKS_EXCLUDED(_mutex) {
+    absl::MutexLock lock{&_mutex};
+    _context = nullptr;
   }
-  void Detach() {
-    absl::MutexLock lock{&mu};
-    ctx = nullptr;
-    session.reset();
+  void End() ABSL_LOCKS_EXCLUDED(_mutex) {
+    absl::MutexLock lock{&_mutex};
+    _context = nullptr;
+    _client.reset();
   }
 
-  absl::Mutex mu;
-  duckdb::ClientContext* ctx = nullptr;
-  std::atomic<duckdb::idx_t> role = 0;
-  std::weak_ptr<TransportBase> session;
+  void Cancel() ABSL_LOCKS_EXCLUDED(_mutex) {
+    if (!_has_client) {
+      return Terminate();
+    }
+    absl::MutexLock lock{&_mutex};
+    if (_context) {
+      _context->Interrupt();
+    }
+  }
+  void Terminate() ABSL_LOCKS_EXCLUDED(_mutex) {
+    std::shared_ptr<TransportBase> client;
+    bool logged_in = false;
+    {
+      absl::MutexLock lock{&_mutex};
+      _terminated = true;
+      logged_in = static_cast<bool>(_context);
+      client = _client.lock();
+    }
+    if (client) {
+      logged_in ? client->Terminate() : client->Stop();
+    }
+    absl::MutexLock lock{&_mutex};
+    if (_context) {
+      _context->Terminate();
+    }
+  }
+
+  catalog::Oid Role() const noexcept {
+    return _role.load(std::memory_order_relaxed);
+  }
+
+ private:
+  absl::Mutex _mutex;
+  std::weak_ptr<TransportBase> _client ABSL_GUARDED_BY(_mutex);
+  duckdb::ClientContext* _context ABSL_GUARDED_BY(_mutex) = nullptr;
+  bool _terminated ABSL_GUARDED_BY(_mutex) = false;
+  const bool _has_client = false;
+  std::atomic<catalog::Oid> _role = 0;
 };
 
-// Process-wide registry mapping a connection's pid to its CancelToken.
-// One instance per server (owned by Server, handed to sessions via the
-// listener contexts, like ssl/credentials). The 64-bit key is split into the
-// pid/secret halves sent in BackendKeyData; a CancelRequest must present both
-// halves to match, so a guessed pid alone cannot cancel a query.
+// Maps the pid of a session to its CancelToken. The 64-bit key is split into
+// the pid/secret halves sent in BackendKeyData; a CancelRequest must present
+// both halves to match, so a guessed pid alone cannot cancel a query.
 class CancelRegistry {
  public:
   uint64_t Register(std::shared_ptr<CancelToken> token) {
@@ -199,5 +222,9 @@ class CancelRegistry {
   Tokens _tokens ABSL_GUARDED_BY(_mu);
   bool _terminating = false;
 };
+
+inline int32_t ProcessOf(uint64_t key) noexcept {
+  return static_cast<int32_t>(key >> 32);
+}
 
 }  // namespace sdb::network

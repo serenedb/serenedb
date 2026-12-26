@@ -1,6 +1,6 @@
 #include "iresearch/common/serializer/buffered_file_writer.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/typedefs.hpp"
 

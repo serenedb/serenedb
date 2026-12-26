@@ -95,18 +95,12 @@ public:
 	//! - IS NOT a complete CRS definition, returns nullptr
 	//! - IS a complete CRS definition (e.g. PROJJSON or WKT2), returns the CRS as is.
 	//! Otherwise, returns the identified CRS in the most compact form possible (AUTH:CODE > SRID > PROJJSON > WKT2)
-	static std::unique_ptr<CoordinateReferenceSystem> TryIdentify(ClientContext &context, std::string_view source_crs);
+	static std::unique_ptr<CoordinateReferenceSystem> TryIdentify(std::string_view source_crs);
 
 	//! Try to convert the CRS to another format
 	//! Returns nullptr if no conversion could be performed
-	static std::unique_ptr<CoordinateReferenceSystem> TryConvert(ClientContext &context,
-	                                                        const CoordinateReferenceSystem &source_crs,
-	                                                        CoordinateReferenceSystemType target_type);
-
-	//! Try to convert the CRS to another format
-	//! Returns nullptr if no conversion could be performed
-	static std::unique_ptr<CoordinateReferenceSystem> TryConvert(ClientContext &context, std::string_view source_crs,
-	                                                        CoordinateReferenceSystemType target_type);
+	static std::unique_ptr<CoordinateReferenceSystem> TryConvert(const CoordinateReferenceSystem &source_crs,
+	                                                             CoordinateReferenceSystemType target_type);
 
 	//! Serialize this CRS to a binary format
 	void Serialize(Serializer &serializer) const;

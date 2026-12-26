@@ -20,6 +20,7 @@ enum class Monotonicity : uint8_t {
 	STRICTLY_INCREASING,
 	NON_INCREASING,
 	STRICTLY_DECREASING,
+	NON_DECREASING_ABOVE_ZERO,
 };
 
 //! Per-argument metadata for a scalar function.
@@ -32,6 +33,10 @@ struct ArgProperties {
 	}
 	ArgProperties &NonDecreasing() {
 		monotonicity = Monotonicity::NON_DECREASING;
+		return *this;
+	}
+	ArgProperties &NonDecreasingAboveZero() {
+		monotonicity = Monotonicity::NON_DECREASING_ABOVE_ZERO;
 		return *this;
 	}
 	ArgProperties &StrictlyDecreasing() {
@@ -55,7 +60,7 @@ constexpr bool IsMonotonicDecreasing(Monotonicity m) {
 	return m == Monotonicity::NON_INCREASING || m == Monotonicity::STRICTLY_DECREASING;
 }
 constexpr bool IsKnownMonotonic(Monotonicity m) {
-	return m != Monotonicity::UNKNOWN;
+	return m != Monotonicity::UNKNOWN && m != Monotonicity::NON_DECREASING_ABOVE_ZERO;
 }
 constexpr bool IsStrict(Monotonicity m) {
 	return m == Monotonicity::STRICTLY_INCREASING || m == Monotonicity::STRICTLY_DECREASING;

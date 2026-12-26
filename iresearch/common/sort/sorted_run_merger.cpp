@@ -10,6 +10,7 @@
 #include "iresearch/common/types/row/block_iterator.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include "vergesort.h"
@@ -272,7 +273,7 @@ private:
 
 	static idx_t MergeThreads(ClientContext &context, const SortedRunMerger &merger) {
 		if (!merger.external) {
-			return NumericLimits<idx_t>::Maximum();
+			return std::numeric_limits<idx_t>::max();
 		}
 		idx_t run_bytes = 0;
 		for (const auto &run : merger.sorted_runs) {
@@ -801,7 +802,7 @@ std::unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartit
 //===--------------------------------------------------------------------===//
 SortedRunMerger::SortedRunMerger(const Sort &sort_p, std::vector<std::unique_ptr<SortedRun>> &&sorted_runs_p,
                                  idx_t partition_size_p, bool external_p, bool is_index_sort_p, idx_t memory_budget_p)
-    : scheduler(TaskScheduler::GetScheduler(*sort_p.client_context.db)), sort(sort_p),
+    : scheduler(irs::Runtime::Get().Scheduler()), sort(sort_p),
       sorted_runs(std::move(sorted_runs_p)), total_count(SortedRunsTotalCount(sorted_runs)),
       partition_size(partition_size_p), external(external_p), is_index_sort(is_index_sort_p),
       memory_budget(memory_budget_p) {

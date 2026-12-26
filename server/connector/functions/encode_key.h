@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 
 namespace sdb::connector {
 
-void RegisterKeyEncodingFunctions(duckdb::DatabaseInstance& db);
+void RegisterKeyEncodingFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

@@ -8,7 +8,8 @@ gzip -dc "${TEST_RESOURCES}/duckdb/data/storage/bc_0102.db.gz" > "$__TEST_DIR__/
 statement error
 ATTACH '${__TEST_DIR__}/bc_0102.db' AS storage_version64;
 ----
-db error: ERROR: Cannot open "<slt:ignore>/bc_0102.db": DuckDB database files are not supported
+db error: ERROR: cannot tell what "<slt:ignore>/bc_0102.db" is
+HINT: Add its type, for example (TYPE postgres) or (TYPE serenedb) for the directory of another instance.
 
 
 statement ok
@@ -26,7 +27,7 @@ statement ok
 CREATE DATABASE default_version;
 
 statement ok
-CREATE TABLE default_version.tbl(i VARCHAR);
+CREATE TABLE default_version.public.tbl(i VARCHAR);
 
 query
 SELECT d.database_name, d.type, p.block_size
@@ -61,10 +62,10 @@ statement ok
 SET force_compression = 'zstd';
 
 statement ok
-INSERT INTO default_version.tbl VALUES ('abcd'), ('efgh'), ('hello'), ('world'), (NULL);
+INSERT INTO default_version.public.tbl VALUES ('abcd'), ('efgh'), ('hello'), ('world'), (NULL);
 
 statement ok
-VACUUM (FLUSH_TABLE) default_version.tbl;
+VACUUM (FLUSH_TABLE) default_version.public.tbl;
 
 statement ok
 CHECKPOINT default_version;
@@ -83,7 +84,7 @@ SELECT 1;
 # The validity mask is stored separately from the compressed VARCHAR values.
 query
 SELECT compression, sum(count) AS rows_stored
-FROM pragma_storage_info('default_version.tbl')
+FROM pragma_storage_info('default_version.public.tbl')
 WHERE column_name = 'i' AND segment_type = 'VARCHAR'
 GROUP BY compression;
 ----
@@ -91,7 +92,7 @@ compression	rows_stored
 ZSTD	5
 
 query
-SELECT i FROM default_version.tbl ORDER BY i NULLS LAST;
+SELECT i FROM default_version.public.tbl ORDER BY i NULLS LAST;
 ----
 i
 abcd

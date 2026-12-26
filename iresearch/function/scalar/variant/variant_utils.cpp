@@ -62,7 +62,7 @@ std::vector<std::string> VariantUtils::GetObjectKeys(const UnifiedVariantVectorD
 
 void VariantUtils::FindChildValues(const UnifiedVariantVectorData &variant, const VariantPathComponent &component,
                                    optional_ptr<const SelectionVector> sel, SelectionVector &res,
-                                   ValidityMask &res_validity, const array_ptr<VariantNestedData> &nested_data,
+                                   ValidityMask &res_validity, std::span<const VariantNestedData> nested_data,
                                    const ValidityMask &validity, idx_t count) {
 	for (idx_t i = 0; i < count; i++) {
 		auto row_index = sel ? sel->get_index(i) : i;
@@ -104,7 +104,7 @@ void VariantUtils::FindChildValues(const UnifiedVariantVectorData &variant, cons
 VariantNestedDataCollectionResult
 VariantUtils::CollectNestedData(const UnifiedVariantVectorData &variant, VariantLogicalType expected_type,
                                 const SelectionVector &value_index_sel, idx_t count, optional_idx row, idx_t offset,
-                                array_ptr<VariantNestedData> child_data, ValidityMask &validity) {
+                                std::span<VariantNestedData> child_data, ValidityMask &validity) {
 	VariantLogicalType wrong_type = VariantLogicalType::VARIANT_NULL;
 	for (idx_t i = 0; i < count; i++) {
 		auto row_index = row.IsValid() ? row.GetIndex() : i;

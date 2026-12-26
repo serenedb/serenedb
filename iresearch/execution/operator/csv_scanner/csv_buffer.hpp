@@ -28,8 +28,7 @@ public:
 	    : actual_size(actual_size_p), requested_size(requested_size_p), is_last_buffer(is_final_buffer_p),
 	      buffer_idx(buffer_index_p), keep(std::move(keep_p)), data(data_p) {};
 	CSVBufferHandle() : actual_size(0), requested_size(0), is_last_buffer(false), buffer_idx(0) {};
-	~CSVBufferHandle() {
-	}
+	~CSVBufferHandle() = default;
 	//! Handle created during allocation
 	BufferHandle handle;
 	const idx_t actual_size;

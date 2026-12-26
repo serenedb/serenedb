@@ -123,7 +123,7 @@ SELECT * EXCLUDE ("table.with.dot"."column.with.dot") FROM (SELECT 1 AS "column.
 statement error
 SELECT * EXCLUDE (a.b.c.d.e) FROM (SELECT 1 AS e)
 ----
-<REGEX>:.*Expected at most 4 entries.*
+<REGEX>:.*(Expected at most 4 entries|improper qualified name \(too many dotted names\): a\.b\.c\.d).*
 
 
 statement error not found in FROM clause

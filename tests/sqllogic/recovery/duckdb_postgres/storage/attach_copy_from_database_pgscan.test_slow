@@ -60,7 +60,7 @@ CREATE DATABASE new_db;
 statement ok
 COPY FROM DATABASE s1 TO new_db
 
-foreach table_name pg_numtypes pg_bytetypes pg_datetypes big_tbl my_view
+foreach table_name pg_numtypes pg_bytetypes pg_datetypes big_tbl
 
 query
 SELECT COUNT(*) FROM (FROM new_db.copy_schema.${table_name} EXCEPT FROM ${table_name})
@@ -68,3 +68,14 @@ SELECT COUNT(*) FROM (FROM new_db.copy_schema.${table_name} EXCEPT FROM ${table_
 0
 
 endloop
+
+query
+SELECT COUNT(*) FROM new_db.copy_schema.big_tbl
+----
+100000
+
+# Only the tables come from a server.
+statement error
+FROM new_db.copy_schema.my_view
+----
+db error: ERROR: relation "new_db.copy_schema.my_view" does not exist<slt:ignore>

@@ -1040,7 +1040,7 @@ NULL
 
 # PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list: read the lists, and the struct that holds one, as text
 query rowsort
-SELECT * REPLACE (int_array_array::TEXT[] AS int_array_array, int_map_array::TEXT[] AS int_map_array, nested_Struct::TEXT AS nested_Struct) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet') limit 50;
+SELECT * REPLACE ("int_array_Array"::TEXT[] AS "int_array_Array", "int_Map_Array"::TEXT[] AS "int_Map_Array", nested_Struct::TEXT AS nested_Struct) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet') limit 50;
 ----
 1	{1,2,3}	{"[1, 2]","[3, 4]"}	{"(k1,1)","(k2,100)"}	{"{k1=1}"}	{'A': 1, 'b': [1], 'C': {'d': [[{'E': 10, 'F': aaa}, {'E': -10, 'F': bbb}], [{'E': 11, 'F': c}]]}, 'g': {foo={'H': {'i': [1.1]}}}}
 2	{NULL,1,2,NULL,3,NULL}	{"[NULL, 1, 2, NULL]","[3, NULL, 4]",[],NULL}	{"(k1,2)","(k2,)"}	{"{k3=NULL, k1=1}",NULL,"{}"}	{'A': NULL, 'b': [NULL], 'C': {'d': [[{'E': NULL, 'F': NULL}, {'E': 10, 'F': aaa}, {'E': NULL, 'F': NULL}, {'E': -10, 'F': bbb}, {'E': NULL, 'F': NULL}], [{'E': 11, 'F': c}, NULL], [], NULL]}, 'g': {g1={'H': {'i': [2.2, NULL]}}, g2={'H': {'i': []}}, g3=NULL, g4={'H': {'i': NULL}}, g5={'H': NULL}}}

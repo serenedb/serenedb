@@ -1,6 +1,5 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -8,6 +7,7 @@
 
 #include <ctype.h>
 #include <algorithm>
+#include <limits>
 
 namespace duckdb {
 
@@ -67,7 +67,7 @@ static std::unique_ptr<BaseStatistics> LeftPropagateStats(ClientContext &context
 	}
 	auto length = length_value.GetValue<int64_t>();
 	// a negative length counts from the back of each string, so no bounds can be derived
-	if (length < 0 || length > NumericLimits<uint32_t>::Maximum()) {
+	if (length < 0 || length > std::numeric_limits<uint32_t>::max()) {
 		return nullptr;
 	}
 	return PropagateStringSliceStats(input, /*start_character_index=*/0,

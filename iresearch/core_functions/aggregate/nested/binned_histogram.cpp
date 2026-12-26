@@ -1,7 +1,7 @@
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -167,7 +167,7 @@ void HistogramBinUpdateFunction(Vector inputs[], AggregateInputData &aggr_input,
 }
 
 bool SupportsOtherBucket(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.Base().IsNamed()) {
 		return false;
 	}
 	switch (type.id()) {

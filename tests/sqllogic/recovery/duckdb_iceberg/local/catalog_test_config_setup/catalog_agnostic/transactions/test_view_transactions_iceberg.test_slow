@@ -23,6 +23,14 @@ drop view if exists my_datalake.view_txn_a_${__DATABASE__}.v;
 statement ok
 drop view if exists my_datalake.view_txn_b_${__DATABASE__}.v;
 
+connection writer
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection writer
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
 # A staged view is visible only to its creating transaction.
 connection writer
 statement ok
@@ -46,6 +54,14 @@ select count(*) from sdb_views() where database_name = 'my_datalake' and schema_
 ----
 count
 1
+
+connection reader
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection reader
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection reader
 statement error

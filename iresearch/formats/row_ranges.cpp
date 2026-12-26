@@ -1,7 +1,7 @@
 #include "iresearch/formats/row_ranges.hpp"
 
 #include "absl/cleanup/cleanup.h"
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/formats/block_codecs.hpp"
@@ -135,7 +135,7 @@ idx_t FirstNewline(const RowDialect &dialect, const char *bytes, idx_t base, idx
 		uint64_t candidates = dialect.carriage_terms ? SpecialBits(range, block, MatchAny('\n', '\r'))
 		                                             : SpecialBits(range, block, MatchAny(dialect.line_break));
 		while (candidates) {
-			const idx_t position = begin + block + CountZeros<uint64_t>::Trailing(candidates);
+			const idx_t position = begin + block + std::countr_zero(candidates);
 			candidates &= candidates - 1;
 			if (ends(position, found)) {
 				return found;
@@ -273,14 +273,14 @@ idx_t RowSync(const RowDialect &dialect, const char *bytes, idx_t base, idx_t be
 RowRanges::RowRanges(Allocator &allocator_p, const RowLexer &lexer_p, RowSource &source_p, idx_t start_p, idx_t size_p,
                      idx_t range_bytes_p, bool file_start_p)
     : allocator(allocator_p), lexer(&lexer_p), source(source_p), start(start_p),
-      stream(size_p == NumericLimits<idx_t>::Maximum()), file_start(file_start_p), piece_aligned(false), size(size_p) {
+      stream(size_p == std::numeric_limits<idx_t>::max()), file_start(file_start_p), piece_aligned(false), size(size_p) {
 	Layout(range_bytes_p);
 	ViewMemory();
 }
 
 RowRanges::RowRanges(Allocator &allocator_p, RowSource &source_p, idx_t start_p, idx_t size_p, idx_t range_bytes_p,
                      bool piece_aligned_p)
-    : allocator(allocator_p), source(source_p), start(start_p), stream(size_p == NumericLimits<idx_t>::Maximum()),
+    : allocator(allocator_p), source(source_p), start(start_p), stream(size_p == std::numeric_limits<idx_t>::max()),
       file_start(true), piece_aligned(piece_aligned_p), size(size_p) {
 	Layout(range_bytes_p);
 	ViewMemory();
@@ -299,7 +299,7 @@ void RowRanges::Layout(idx_t range_bytes_p) {
 	idx_t count;
 	if (intake) {
 		range_bytes = std::max<idx_t>(range_bytes_p, 1);
-		count = NumericLimits<idx_t>::Maximum();
+		count = std::numeric_limits<idx_t>::max();
 	} else if (stream || range_bytes_p == DConstants::INVALID_INDEX) {
 		range_bytes = end - std::min(start, end);
 		count = 1;

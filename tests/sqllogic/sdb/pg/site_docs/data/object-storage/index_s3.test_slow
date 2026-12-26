@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-CREATE OR REPLACE SECRET os_minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET os_minio_${__DATABASE__} (
     TYPE s3,
     KEY_ID '${MINIO_ACCESS_KEY}',
     SECRET '${MINIO_SECRET_KEY}',
@@ -38,7 +38,7 @@ COPY (
 # DOCS_TEST: first_query
 
 # DOCS_TEST_RAW
-#| CREATE SECRET aws (
+#| CREATE PERSISTENT SECRET aws (
 #|     TYPE s3,
 #|     KEY_ID '⟨access key ID⟩',
 #|     SECRET '⟨secret access key⟩',
@@ -53,7 +53,7 @@ COPY (
 # DOCS_TEST_BODY
 
 statement ok
-CREATE OR REPLACE SECRET os_minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET os_minio_${__DATABASE__} (
     TYPE s3,
     KEY_ID '${MINIO_ACCESS_KEY}',
     SECRET '${MINIO_SECRET_KEY}',
@@ -240,7 +240,7 @@ orders
 # DOCS_TEST_BODY
 
 statement ok
-CREATE OR REPLACE SECRET os_minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET os_minio_${__DATABASE__} (
     TYPE s3,
     KEY_ID '${MINIO_ACCESS_KEY}',
     SECRET '${MINIO_SECRET_KEY}',

@@ -242,16 +242,16 @@ count	count
 
 connection docs database=postgres
 statement error
-DROP FUNCTION sdb_docs.search(TEXT, INTEGER);
+DROP FUNCTION sdb_docs.search(TEXT, BIGINT);
 ----
-db error: ERROR: Cannot drop internal catalog entry "search"!
+db error: ERROR: cannot drop function <slt:ignore>search<slt:ignore> because it is required by the database system
 
 
 connection docs database=postgres
 statement error
 DROP FUNCTION sdb_docs.docs();
 ----
-db error: ERROR: Cannot drop internal catalog entry "docs"!
+db error: ERROR: cannot drop function <slt:ignore>docs<slt:ignore> because it is required by the database system
 
 
 connection docs database=postgres
@@ -274,56 +274,56 @@ connection docs database=postgres
 statement error
 INSERT INTO sdb_docs.docs VALUES ('p', 't', 'b', 0, 'c', 'c', 'm');
 ----
-db error: ERROR: Table with name docs does not exist!<slt:ignore>
+db error: ERROR: cannot insert into view "docs"
 
 
 connection docs database=postgres
 statement error
 DELETE FROM sdb_docs.docs;
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot delete from view "docs"
 
 
 connection docs database=postgres
 statement error
 DROP SCHEMA sdb_docs CASCADE;
 ----
-db error: ERROR: Cannot drop entry "sdb_docs" because it is an internal system entry
+db error: ERROR: cannot drop schema sdb_docs because it is required by the database system
 
 
 connection docs database=postgres
 statement error
 ALTER SCHEMA sdb_docs RENAME TO sdb_docs_old;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
 ALTER SCHEMA sdb_docs OWNER TO postgres;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
 GRANT USAGE ON SCHEMA sdb_docs TO PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
 REVOKE USAGE ON SCHEMA sdb_docs FROM PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "sdb_docs" because it is an internal system entry
+db error: ERROR: permission denied for schema sdb_docs
 
 
 connection docs database=postgres
 statement error
-GRANT EXECUTE ON FUNCTION sdb_docs.search(TEXT, INTEGER) TO PUBLIC;
+GRANT EXECUTE ON FUNCTION sdb_docs.search(TEXT, BIGINT) TO PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "search" because it is an internal system entry
+db error: ERROR: permission denied for function search
 
 
 connection docs database=postgres

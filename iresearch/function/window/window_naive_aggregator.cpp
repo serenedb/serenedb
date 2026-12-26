@@ -21,8 +21,7 @@ WindowNaiveAggregator::WindowNaiveAggregator(const WindowAggregateExecutor &exec
 	}
 }
 
-WindowNaiveAggregator::~WindowNaiveAggregator() {
-}
+WindowNaiveAggregator::~WindowNaiveAggregator() = default;
 
 class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
 public:

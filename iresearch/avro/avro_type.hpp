@@ -3,8 +3,9 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -39,7 +40,7 @@ public:
 
 public:
 	bool HasFieldId() const {
-		return field_id != NumericLimits<int32_t>::Maximum();
+		return field_id != std::numeric_limits<int32_t>::max();
 	}
 	int32_t GetFieldId() const {
 		D_ASSERT(HasFieldId());
@@ -155,7 +156,7 @@ public:
 	AvroKind kind = AvroKind::NULL_TYPE;
 	child_list_t<AvroType> children;
 	irs::containers::NodeHashMap<idx_t, optional_idx> union_child_map;
-	int32_t field_id = NumericLimits<int32_t>::Maximum();
+	int32_t field_id = std::numeric_limits<int32_t>::max();
 	AvroTimeUnit unit = AvroTimeUnit::NONE;
 	idx_t fixed_size = 0;
 };

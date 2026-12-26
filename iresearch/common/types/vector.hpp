@@ -50,7 +50,7 @@ public:
 	//! Create a non-owning vector that references the specified data
 	DUCKDB_API Vector(LogicalType type, data_ptr_t dataptr, idx_t count);
 	//! Create a vector with an explicitly created vector buffer
-	DUCKDB_API Vector(LogicalType type, buffer_ptr<VectorBuffer> buffer);
+	DUCKDB_API Vector(LogicalType type, std::shared_ptr<VectorBuffer> buffer);
 	// Copying of vectors is not
 	Vector(const Vector &other) = delete;
 	// but moving of vectors is allowed
@@ -92,7 +92,7 @@ public:
 	//! Creates a reference to a dictionary of the other vector
 	DUCKDB_API void Dictionary(const Vector &dict, idx_t dictionary_size, const SelectionVector &sel, idx_t count);
 	//! Creates a dictionary on the reusable dict
-	DUCKDB_API void Dictionary(buffer_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count);
+	DUCKDB_API void Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count);
 
 	//! Creates the data of this vector with the specified type. Any data that
 	//! is currently in the vector is destroyed.
@@ -176,10 +176,10 @@ public:
 	inline const VectorBuffer &Buffer() const {
 		return *buffer;
 	}
-	inline const buffer_ptr<VectorBuffer> &GetBufferRef() const {
+	inline const std::shared_ptr<VectorBuffer> &GetBufferRef() const {
 		return buffer;
 	}
-	void SetBuffer(buffer_ptr<VectorBuffer> buffer_p) {
+	void SetBuffer(std::shared_ptr<VectorBuffer> buffer_p) {
 		buffer = std::move(buffer_p);
 	}
 
@@ -218,7 +218,7 @@ protected:
 	//! The type of the elements stored in the vector (e.g. integer, float)
 	LogicalType type;
 	//! The main buffer holding the data of the vector
-	mutable buffer_ptr<VectorBuffer> buffer;
+	mutable std::shared_ptr<VectorBuffer> buffer;
 };
 
 } // namespace duckdb

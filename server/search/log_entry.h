@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
@@ -42,8 +41,7 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes, irs::Parallel parallel);
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta);
 
-void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
-                      duckdb::Catalog* catalog,
+void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
                       duckdb::StorageVersion version);

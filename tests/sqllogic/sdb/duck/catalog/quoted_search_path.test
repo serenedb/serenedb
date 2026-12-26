@@ -38,8 +38,7 @@ NULL
 statement error
 SELECT * FROM t;
 ----
-db error: ERROR: Table with name t does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: relation "t" does not exist<slt:ignore>
 
 
 # serened reads the string as one schema name, as PostgreSQL does (any/pg/system/functions.test)

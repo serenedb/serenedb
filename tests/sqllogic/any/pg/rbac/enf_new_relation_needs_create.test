@@ -1,0 +1,113 @@
+# The owner of a table needs CREATE on its schema for everything that gets a
+# name there: an index, the index of a key, the sequence of a serial column.
+statement ok
+CREATE ROLE ncr_owner;
+
+statement ok
+CREATE SCHEMA ncr_s;
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA ncr_s TO ncr_owner;
+
+statement ok
+SET ROLE ncr_owner;
+
+statement ok
+CREATE TABLE ncr_s.t (a INT, b INT);
+
+statement ok
+CREATE INDEX ncr_there ON ncr_s.t (b);
+
+statement ok
+RESET ROLE;
+
+statement ok
+REVOKE CREATE ON SCHEMA ncr_s FROM ncr_owner;
+
+statement ok
+SET ROLE ncr_owner;
+
+statement error
+CREATE INDEX ncr_i ON ncr_s.t (a);
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+CREATE INDEX IF NOT EXISTS ncr_there ON ncr_s.t (a);
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+CREATE INDEX ncr_i ON ncr_s.t (nosuch);
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+ALTER TABLE ncr_s.t ADD PRIMARY KEY (a);
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+ALTER TABLE ncr_s.t ADD UNIQUE (a);
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+ALTER TABLE ncr_s.t ADD COLUMN c INT UNIQUE;
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+ALTER TABLE ncr_s.t ADD COLUMN d SERIAL;
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+ALTER INDEX ncr_s.ncr_there RENAME TO ncr_other;
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement error
+ALTER TABLE ncr_s.t RENAME TO u;
+----
+db error: ERROR: permission denied for schema ncr_s
+
+
+statement ok
+ALTER TABLE ncr_s.t ADD COLUMN e INT DEFAULT 1;
+
+statement ok
+ALTER TABLE ncr_s.t ADD CHECK (a > 0);
+
+statement ok
+ALTER TABLE ncr_s.t RENAME COLUMN b TO bb;
+
+# A temporary table needs no right for them.
+statement ok
+CREATE TEMP TABLE ncr_tmp (id SERIAL PRIMARY KEY, a INT);
+
+statement ok
+CREATE INDEX ncr_tmp_a ON ncr_tmp (a);
+
+statement ok
+ALTER TABLE ncr_tmp ADD UNIQUE (a);
+
+statement ok
+DROP TABLE ncr_tmp;
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP SCHEMA ncr_s CASCADE;
+
+statement ok
+DROP ROLE ncr_owner;

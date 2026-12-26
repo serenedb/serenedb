@@ -1,9 +1,7 @@
 add_library_unity(
   duckdb_expression_binders
   OBJECT
-  alter_binder.cpp
   base_select_binder.cpp
-  check_binder.cpp
   column_alias_binder.cpp
   constant_binder.cpp
   group_binder.cpp
@@ -11,8 +9,8 @@ add_library_unity(
   lateral_binder.cpp
   match_recognize_binder.cpp
   qualify_binder.cpp
+  row_binder.cpp
   scope_resolution.cpp
-  index_binder.cpp
   insert_binder.cpp
   order_binder.cpp
   projection_binder.cpp

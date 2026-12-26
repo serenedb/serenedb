@@ -17,7 +17,7 @@
 #include "iresearch/common/arrow/arrow.hpp"
 
 namespace duckdb {
-struct DBConfig;
+struct RuntimeConfig;
 
 struct ArrowArrayScanState;
 

@@ -47,7 +47,7 @@ connection con1
 statement error
 SELECT * FROM s1.integers
 ----
-<slt:ignore>Table with name "s1.integers" does not exist because schema "s1" does not exist.<slt:ignore>
+<REGEX>:.*(Table with name "s1\.integers" does not exist because schema "s1" does not exist\.|relation "s1\.integers" does not exist).*
 
 
 # schemas and dependencies
@@ -140,5 +140,5 @@ statement ok
 ROLLBACK
 
 connection con2
-statement error Schema with name s1 does not exist
+statement error (Schema with name s1 does not exist|schema "s1" does not exist)
 CREATE TABLE s1.dummy(i INTEGER)

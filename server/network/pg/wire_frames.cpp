@@ -233,23 +233,24 @@ void WriteParameterStatus(message::Buffer& out, std::string_view name,
   });
 }
 
-void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
+void WriteRowDescription(message::Buffer& out,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
+                         std::span<const sdb::pg::ColumnOrigin> origins,
                          std::span<const irs::pg::VarFormat> formats) {
   irs::pg::CheckColumnCount(types.size());
   const auto num_fields = static_cast<uint16_t>(types.size());
-  const auto default_format =
-    formats.empty() ? irs::pg::VarFormat::Text : formats[0];
   WriteFrame(out, PQ_MSG_ROW_DESCRIPTION, [&](message::Writer& w) {
     absl::big_endian::Store16(w.Alloc(kInt16), num_fields);
     for (uint16_t i = 0; i < num_fields; ++i) {
       WriteCString(w, names[i].GetIdentifierName());
       const auto type_info = irs::pg::Logical2Pg(types[i]);
-      const auto format = i < formats.size() ? formats[i] : default_format;
-      WriteBigEndian(w, uint32_t{0}, int16_t{0},
+      const auto origin =
+        origins.empty() ? sdb::pg::ColumnOrigin{} : origins[i];
+      WriteBigEndian(w, origin.relation, origin.column,
                      irs::pg::WireOid(type_info.oid), type_info.typlen,
-                     type_info.typmod, std::to_underlying(format));
+                     type_info.typmod,
+                     std::to_underlying(FormatFor(formats, i)));
     }
   });
 }
@@ -287,15 +288,18 @@ void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
     WriteNoticeField(w, 'V', severity);
     WriteNoticeField(w, 'C', {sql_state, irs::pg::kSqlStateSize});
     WriteNoticeField(w, 'M', data.errmsg);
-    if (!data.errdetail.empty()) {
-      WriteNoticeField(w, 'D', data.errdetail);
-    }
-    if (!data.errhint.empty()) {
-      WriteNoticeField(w, 'H', data.errhint);
-    }
-    if (!data.context.empty()) {
-      WriteNoticeField(w, 'W', data.context);
-    }
+    const auto write_given = [&](char tag, std::string_view value) {
+      if (!value.empty()) {
+        WriteNoticeField(w, tag, value);
+      }
+    };
+    write_given('D', data.errdetail);
+    write_given('H', data.errhint);
+    write_given('W', data.context);
+    write_given('s', data.schema);
+    write_given('t', data.table);
+    write_given('c', data.column);
+    write_given('n', data.constraint);
     if (data.cursorpos > 0) {
       WriteNoticeField(w, 'P', absl::StrCat(data.cursorpos));
     }
@@ -315,10 +319,8 @@ void WriteFatalResponse(message::Buffer& out,
 
 void WriteNoticeResponse(message::Buffer& out,
                          const irs::pg::SqlErrorData& notice) {
-  WriteDiagnostic(
-    out, PQ_MSG_NOTICE_RESPONSE,
-    notice.errcode == ERRCODE_SUCCESSFUL_COMPLETION ? "NOTICE" : "WARNING",
-    notice);
+  WriteDiagnostic(out, PQ_MSG_NOTICE_RESPONSE,
+                  irs::pg::IsWarning(notice) ? "WARNING" : "NOTICE", notice);
 }
 
 void WriteParameterDescription(message::Buffer& out,

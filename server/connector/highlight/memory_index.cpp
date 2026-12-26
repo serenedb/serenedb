@@ -23,15 +23,12 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 
 namespace sdb::connector::highlight {
 
 MemoryIndex::MemoryIndex()
   : _directory{std::make_shared<const irs::SegmentDirectory>(
-      irs::Runtime::Get().Db(), _fs,
-      absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
+      _fs, absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
       std::make_shared<irs::HnswBases>(), /*pack=*/true)} {}
 
 }  // namespace sdb::connector::highlight

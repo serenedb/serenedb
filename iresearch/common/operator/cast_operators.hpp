@@ -14,7 +14,6 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/string_type.hpp"

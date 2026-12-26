@@ -22,6 +22,6 @@ query
 select * from sdb_prepared_statements() where name like 'p%' order by name;
 ----
 p1	SELECT 42	NULL	{INTEGER}
-p2	INSERT INTO tbl (VALUES ('test'))	NULL	{BIGINT}
+p2	INSERT INTO tbl VALUES ('test')	NULL	{BIGINT}
 p3	SELECT 21, $1, $2	{UNKNOWN,UNKNOWN}	NULL
 p4	SELECT $name, $other_name	{UNKNOWN,UNKNOWN}	NULL

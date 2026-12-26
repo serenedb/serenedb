@@ -26,7 +26,7 @@ SET default_order='unknown';
 statement error
 SET enable_external_access=true
 ----
-<REGEX>:.*Cannot enable external access while database is running.*
+<REGEX>:.*Cannot enable external access while the server is running.*
 
 
 # enable_profiling

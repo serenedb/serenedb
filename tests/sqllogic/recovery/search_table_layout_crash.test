@@ -274,7 +274,8 @@ x	y
 
 connection after_alter_crash
 statement ok
-CREATE TABLE lxr (id INT PRIMARY KEY, body TEXT);
+CREATE TABLE lxr (id INT PRIMARY KEY, body TEXT)
+  WITH (compaction_interval = 0);
 
 connection after_alter_crash
 statement ok

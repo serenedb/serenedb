@@ -43,7 +43,6 @@ struct PivotColumn {
 	std::vector<PivotColumnEntry> entries;
 	//! The enum to read pivot values from (if any)
 	Identifier pivot_enum;
-	//! Subquery (if any) - used during transform only
 	std::unique_ptr<QueryNode> subquery;
 
 	std::string ToString() const;

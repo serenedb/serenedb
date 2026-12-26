@@ -96,8 +96,7 @@ COPY (SELECT {'k10': 10} AS o) TO '${__TEST_DIR__}/combine_map_f10.ndjson' (FORM
 statement ok
 COPY (SELECT {'k11': 11} AS o) TO '${__TEST_DIR__}/combine_map_f11.ndjson' (FORMAT json)
 
-# columns that are duplicates for us (e.g. "id" and "Id") are renamed - a renamed column can no longer
-# be used as the JSON key to read, so those schemas are combined by type instead
+# columns that differ only in case (e.g. "id" and "Id") are two columns
 statement ok
 COPY (SELECT 1 AS a, 2 AS id, 3 AS "Id") TO '${__TEST_DIR__}/combine_dup_f1.ndjson' (FORMAT json)
 
@@ -105,7 +104,7 @@ statement ok
 COPY (SELECT 2 AS a) TO '${__TEST_DIR__}/combine_dup_f2.ndjson' (FORMAT json)
 
 query
-SELECT a, id, "Id:1" FROM read_json('${__TEST_DIR__}/combine_dup_*.ndjson') ORDER BY ALL
+SELECT a, id, "Id" FROM read_json('${__TEST_DIR__}/combine_dup_*.ndjson') ORDER BY ALL
 ----
 1	2	3
 2	NULL	NULL

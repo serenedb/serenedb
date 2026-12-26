@@ -33,7 +33,6 @@
 
 #include "network/acceptor.h"
 #include "network/cancel_registry.h"
-#include "network/credentials.h"
 #include "network/listen_spec.h"
 #include "network/tls_context.h"
 
@@ -44,7 +43,6 @@ struct ListenContext {
   CancelRegistry& cancel;
   std::atomic<uint32_t>& active;
   yaclib::WaitGroup<>& sessions;
-  const CredentialProvider* credentials = nullptr;
   const TlsOptions& tls;
   uint32_t max_connections = 0;
 };

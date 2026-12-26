@@ -481,8 +481,7 @@ TEST(solr_synonyms_tests, parsing_crlf_lines) {
 }
 
 TEST(solr_synonyms_tests, state_is_shared_between_instances) {
-  auto db = tests::NewInstance();
-  auto& cache = db.instance->GetSharedObjectCache();
+  duckdb::SharedObjectCache cache;
   const auto make = [&](std::string text) {
     SolrSynonymsTokenizer::Options opts;
     opts.synonyms_text = std::move(text);

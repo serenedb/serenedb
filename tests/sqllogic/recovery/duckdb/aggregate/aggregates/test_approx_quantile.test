@@ -195,7 +195,7 @@ statement error cannot be NaN
 SELECT approx_quantile(r, 'nan'::FLOAT) FROM quantile
 
 statement ok
-pragma threads=4
+SET threads=4
 
 query
 SELECT CASE

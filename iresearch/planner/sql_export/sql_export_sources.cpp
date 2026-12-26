@@ -2,7 +2,6 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -17,6 +16,8 @@
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -107,7 +108,7 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(LogicalPlanSQLExportConte
 			return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 			    path, "sample_repeatability", "SQL sampling seeds imply repeatable sampling")});
 		}
-		if (sampling->seed.IsValid() && sampling->seed.GetIndex() > idx_t(NumericLimits<int64_t>::Maximum())) {
+		if (sampling->seed.IsValid() && sampling->seed.GetIndex() > idx_t(std::numeric_limits<int64_t>::max())) {
 			return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 			    path, "sample_seed", "The sampling seed has no SQL spelling")});
 		}
@@ -123,8 +124,7 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(LogicalPlanSQLExportConte
 	if (plain && (plain->where_clause || plain->select_list.size() != source.relation.fields.size())) {
 		plain = nullptr;
 	}
-	auto binding_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(export_context.GetClientContext(), {source}, {plain});
+	auto binding_context = LogicalPlanSQLExportHelpers::CreateBindingContext({source}, {plain});
 	auto select = export_context.ForwardFields(source, fields.GetValue(), plain);
 	std::vector<std::unique_ptr<Expression>> predicates;
 	for (auto &entry : get.table_filters) {
@@ -156,15 +156,9 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(LogicalPlanSQLExportContext 
 	if (fields.HasError()) {
 		return LogicalPlanSQLExportResult::Failure(fields);
 	}
-	if (!view.has_source || view.source_name.Path().empty() || view.source_types.empty()) {
+	if (!view.has_source || view.source_types.empty()) {
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "secure_view_source", "The secure view does not retain its qualified source metadata")});
-	}
-	for (auto &component : view.source_name.Path()) {
-		if (component.empty()) {
-			return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
-			    path, "secure_view_source", "The secure view source name cannot be represented in SQL")});
-		}
 	}
 	if (view.output_bindings.size() != fields.GetValue().size() ||
 	    view.output_expressions.size() != fields.GetValue().size()) {
@@ -184,8 +178,7 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(LogicalPlanSQLExportContext 
 	}
 
 	auto source_alias = export_context.NextRelationAlias();
-	auto table = std::make_unique<BaseTableRef>();
-	table->SetQualifiedName(view.source_name);
+	auto table = std::make_unique<BaseTableRef>(view.source_name);
 	table->alias = source_alias;
 	for (idx_t i = 0; i < view.source_types.size(); i++) {
 		table->column_name_alias.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
@@ -195,7 +188,6 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(LogicalPlanSQLExportContext 
 	}
 
 	BoundExpressionSQLExportContext expression_context;
-	expression_context.client_context = &export_context.GetClientContext();
 	expression_context.resolve_binding = [source_alias, source_types = view.source_types](
 	                                         const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		if (binding.table_index != TableIndex(0) || binding.column_index.GetIndex() >= source_types.size()) {

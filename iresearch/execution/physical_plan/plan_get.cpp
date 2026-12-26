@@ -96,7 +96,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		table_in_out.children.push_back(child);
 		auto &cast_table_in_out = table_in_out.Cast<PhysicalTableInOutFunction>();
 		cast_table_in_out.ordinality_idx = ordinality_idx;
-		cast_table_in_out.bound_role = op.bound_role;
+		cast_table_in_out.scope = op.scope;
 		return table_in_out;
 	}
 
@@ -109,10 +109,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		table_filters = MoveTableFilters(op.table_filters);
 	}
 
-	if (op.function.dependency) {
-		op.function.dependency(dependencies, op.bind_data.get());
-	}
-
 	optional_ptr<PhysicalOperator> filter;
 	optional_ptr<PhysicalOperator> filter_projection;
 	auto &projection_ids = op.projection_ids;
@@ -122,10 +118,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		std::unique_ptr<Expression> unsupported_filter;
 		irs::containers::NodeHashSet<ProjectionIndex> to_remove;
 
-		virtual_column_map_t virtual_columns;
-		if (op.function.get_virtual_columns) {
-			virtual_columns = op.function.get_virtual_columns(context, op.bind_data.get());
-		}
+		const auto virtual_columns = op.function.get_virtual_columns
+		                                 ? op.function.get_virtual_columns(context, op.bind_data.get())
+		                                 : op.virtual_columns;
 		for (auto &entry : *table_filters) {
 			auto filter_idx = entry.GetIndex();
 			auto &filter_expr = entry.Filter();
@@ -219,7 +214,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		    op.returned_types, op.function, std::move(op.bind_data), op.returned_types, column_ids, std::vector<column_t>(),
 		    IdentifiersToStrings(op.names), std::move(table_filters), op.estimated_cardinality,
 		    std::move(op.extra_info), std::move(op.parameters), std::move(op.virtual_columns));
-		table_scan.Cast<PhysicalTableScan>().bound_role = op.bound_role;
+		table_scan.Cast<PhysicalTableScan>().scope = op.scope;
 		// first check if an additional projection is necessary
 		if (column_ids.size() == op.returned_types.size()) {
 			bool projection_necessary = false;
@@ -272,7 +267,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 	    std::move(op.parameters), std::move(op.virtual_columns));
 	auto &cast_table_scan = table_scan.Cast<PhysicalTableScan>();
 	cast_table_scan.dynamic_filters = op.dynamic_filters;
-	cast_table_scan.bound_role = op.bound_role;
+	cast_table_scan.scope = op.scope;
 	if (filter) {
 		filter->children.push_back(table_scan);
 		return filter_projection ? *filter_projection : *filter;

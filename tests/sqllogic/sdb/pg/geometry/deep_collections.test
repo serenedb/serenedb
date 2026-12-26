@@ -1,0 +1,35 @@
+query
+SELECT depth, ST_Area(g) AS area, ST_NPoints(g) AS points, ST_XMax(g) AS x_max
+FROM (SELECT depth, (repeat('GEOMETRYCOLLECTION(', depth) || 'POLYGON((0 0, 1 0, 1 1, 0 0))' || repeat(')', depth))::GEOMETRY AS g
+      FROM (VALUES (1), (16), (32), (33), (40), (500)) v(depth)) t
+ORDER BY depth;
+----
+depth	area	points	x_max
+1	0.5	4	1
+16	0.5	4	1
+32	0.5	4	1
+33	0.5	4	1
+40	0.5	4	1
+500	0.5	4	1
+
+
+query
+SELECT depth, ST_NPoints(g) AS points, ST_XMax(g) AS x_max, ST_YMax(g) AS y_max
+FROM (SELECT depth, ST_GeomFromHEXWKB(repeat('010700000001000000', depth) || '0101000000000000000000F03F0000000000000040') AS g
+      FROM (VALUES (1), (16), (17), (32), (33), (500)) v(depth)) t
+ORDER BY depth;
+----
+depth	points	x_max	y_max
+1	1	1	2
+16	1	1	2
+17	1	1	2
+32	1	1	2
+33	1	1	2
+500	1	1	2
+
+
+query
+SELECT ST_NPoints(ST_GeomFromHEXWKB(repeat('010700000002000000' || '0101000000000000000000F03F0000000000000040', 40) || '0101000000000000000000F03F0000000000000040')) AS points;
+----
+points
+41

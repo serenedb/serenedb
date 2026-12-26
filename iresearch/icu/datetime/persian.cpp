@@ -93,7 +93,7 @@ int64_t PersianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month, b
 	// move a month outside of the year into range, adjusting the year with it
 	if (month < 0 || month > 11) {
 		const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-		if (years < NumericLimits<int32_t>::Minimum() || years > NumericLimits<int32_t>::Maximum()) {
+		if (years < std::numeric_limits<int32_t>::min() || years > std::numeric_limits<int32_t>::max()) {
 			Fail();
 			return 0;
 		}
@@ -127,7 +127,7 @@ int32_t PersianCalendar::HandleGetExtendedYear() {
 void PersianCalendar::HandleComputeFields(int32_t julian_day) {
 	const auto days_since_epoch = int64_t(julian_day) - PERSIAN_EPOCH;
 	auto year = FloorDiv::Divide(33 * days_since_epoch + 3, int64_t(12053)) + 1;
-	if (year > NumericLimits<int32_t>::Maximum() || year < NumericLimits<int32_t>::Minimum()) {
+	if (year > std::numeric_limits<int32_t>::max() || year < std::numeric_limits<int32_t>::min()) {
 		Fail();
 		return;
 	}
@@ -221,7 +221,7 @@ int64_t IndianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month, bo
 	// move a month outside of the year into range, adjusting the year with it
 	if (month < 0 || month > 11) {
 		const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-		if (years < NumericLimits<int32_t>::Minimum() || years > NumericLimits<int32_t>::Maximum()) {
+		if (years < std::numeric_limits<int32_t>::min() || years > std::numeric_limits<int32_t>::max()) {
 			Fail();
 			return 0;
 		}

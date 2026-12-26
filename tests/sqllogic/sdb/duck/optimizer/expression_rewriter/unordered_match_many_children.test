@@ -10,7 +10,7 @@ statement ok
 INSERT INTO t VALUES ('a', 'b')
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 statement ok
 SET explain_output_format = 'CLI'

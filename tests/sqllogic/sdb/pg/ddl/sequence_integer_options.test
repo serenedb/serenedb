@@ -1,0 +1,34 @@
+# A sequence option takes an integer, as in PostgreSQL: a fraction is an error instead of being rounded.
+
+statement error invalid input syntax for type bigint: "1.5"
+CREATE SEQUENCE seq_fraction INCREMENT BY 1.5;
+
+statement error invalid input syntax for type bigint: "2.7"
+CREATE SEQUENCE seq_fraction START 2.7;
+
+statement error invalid input syntax for type bigint: "0.5"
+CREATE SEQUENCE seq_fraction MINVALUE 0.5;
+
+statement error invalid input syntax for type bigint: "2.5"
+CREATE SEQUENCE seq_fraction MAXVALUE 2.5;
+
+statement error invalid input syntax for type bigint: "10.5"
+CREATE SEQUENCE seq_fraction CACHE 10.5;
+
+statement ok
+CREATE SEQUENCE seq_ints INCREMENT BY -2 START 10 MINVALUE -100 MAXVALUE 100 CACHE 5;
+
+query
+SELECT nextval('seq_ints') AS v;
+----
+v
+10
+
+query
+SELECT nextval('seq_ints') AS v;
+----
+v
+8
+
+statement ok
+DROP SEQUENCE seq_ints;

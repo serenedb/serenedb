@@ -131,9 +131,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(con
 			    {child, std::move(exported.GetValue().relation_alias), std::move(exported.GetValue().relation)});
 		}
 		auto scalar = std::make_unique<SelectNode>();
-		auto table = std::make_unique<BaseTableRef>();
-		table->SetTable(sources[source_index].name);
-		scalar->from_table = std::move(table);
+		scalar->from_table = std::make_unique<BaseTableRef>(sources[source_index].name);
 		scalar->select_list.push_back(std::make_unique<ColumnRefExpression>(
 		    LogicalPlanSQLExportHelpers::FieldIdentifier(NumericCast<idx_t>(child_column - child_bindings.begin()))));
 		auto subquery = std::make_unique<SubqueryExpression>();
@@ -159,7 +157,6 @@ LimitSQLExporter::ExportLimitExpression(const Expression &expression, LogicalOpe
 	std::vector<std::pair<std::vector<Identifier>, std::unique_ptr<ParsedExpression>>> replacements;
 	std::vector<LogicalPlanVerificationIssue> issues;
 	BoundExpressionSQLExportContext expression_context;
-	expression_context.client_context = context.GetClientContext();
 	expression_context.resolve_binding = [&](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		auto resolved = ResolveLimitColumn(binding, input, path);
 		if (resolved.HasError()) {

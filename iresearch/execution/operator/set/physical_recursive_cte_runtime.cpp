@@ -23,6 +23,8 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/time_point.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -998,7 +1000,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	}
 	const auto max_worker_count = parallelism.MaxWorkerCount();
 	if (max_worker_count > 1 && !using_key && !union_all) {
-		const auto partition_count = std::min<idx_t>(NextPowerOfTwo(max_worker_count), 4);
+		const auto partition_count = std::min<idx_t>(std::bit_ceil(max_worker_count), 4);
 		gstate.PromoteDistinctState(context.client, partition_count);
 	}
 	const auto epoch_start = collect_metrics ? TimePoint::Tick() : TimePoint();

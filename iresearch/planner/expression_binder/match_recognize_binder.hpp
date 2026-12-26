@@ -8,32 +8,34 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/function/match_recognize.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/expression_binder/select_binder.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
+class DefinitionRecorder;
+
 //! Names for the columns a MATCH_RECOGNIZE clause generates. The input is bound first, so a generated
 //! name is one the input demonstrably does not have, and no two of them are the same.
 struct GeneratedNames {
-	explicit GeneratedNames(case_insensitive_set_t taken_p) : taken(std::move(taken_p)) {
+	explicit GeneratedNames(irs::containers::FlatHashSet<std::string> taken_p) : taken(std::move(taken_p)) {
 	}
 
 	std::string Reserve(std::string_view base) {
 		std::string name(base);
-		for (idx_t suffix = 0; taken.count(name); suffix++) {
+		for (idx_t suffix = 0; !taken.insert(name).second; suffix++) {
 			name = absl::StrCat(base, "_", suffix);
 		}
-		taken.insert(name);
 		return name;
 	}
 
-	case_insensitive_set_t taken;
+	irs::containers::FlatHashSet<std::string> taken;
 };
 
 //! A FIRST()/LAST() call in a DEFINE condition, which the matcher resolves per row
@@ -107,7 +109,7 @@ class MatchRecognizeDefineBinder : public SelectBinder {
 public:
 	MatchRecognizeDefineBinder(Binder &binder, ClientContext &context, BoundSelectNode &node,
 	                           MatchRecognizeConditionInputs &inputs, const WindowExpression &window_template,
-	                           const case_insensitive_set_t &symbols, const case_insensitive_map_t<std::string> &universal,
+	                           const irs::containers::FlatHashSet<std::string> &symbols, const irs::containers::FlatHashMap<std::string, std::string> &universal,
 	                           const std::unique_ptr<Expression> &match_number);
 
 	//! Bind the condition of this variable, which is decided on the row the matcher is testing
@@ -123,10 +125,9 @@ public:
 
 protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
-	BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth) override;
+	BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth) final;
 	std::string UnsupportedAggregateMessage() override;
 
-public:
 private:
 	//! PREV()/NEXT() walk the ordered partition rather than the match, so they are ordinary windows
 	BindResult BindNeighbour(FunctionExpression &function, const std::string &function_name,
@@ -142,9 +143,9 @@ private:
 	MatchRecognizeConditionInputs &inputs;
 	const WindowExpression &window_template;
 	//! Every pattern variable the clause declares
-	const case_insensitive_set_t &symbols;
+	const irs::containers::FlatHashSet<std::string> &symbols;
 	//! The hoisted references that read the whole match, by the name each was written with
-	const case_insensitive_map_t<std::string> &universal;
+	const irs::containers::FlatHashMap<std::string, std::string> &universal;
 	//! What the matcher's own match number reads as until the plan is built
 	const std::unique_ptr<Expression> &match_number;
 	//! The variable whose condition is being bound
@@ -160,12 +161,12 @@ class MatchRecognizeMeasureBinder : public SelectBinder {
 public:
 	MatchRecognizeMeasureBinder(Binder &binder, ClientContext &context, BoundSelectNode &node, std::string state,
 	                            const MatchRecognizeConfig &config,
-	                            const case_insensitive_map_t<std::vector<std::string>> &symbols,
-	                            const case_insensitive_map_t<std::string> &universal, bool all_rows);
+	                            const irs::containers::FlatHashMap<std::string, std::vector<std::string>> &symbols,
+	                            const irs::containers::FlatHashMap<std::string, std::string> &universal, bool all_rows);
 
 protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
-	BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth) override;
+	BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth) final;
 
 private:
 	//! An aggregate in MEASURES aggregates the rows of the match, which is a window over them
@@ -185,9 +186,9 @@ private:
 	std::string state;
 	const MatchRecognizeConfig &config;
 	//! Every pattern variable and SUBSET, mapped to the symbols it stands for
-	const case_insensitive_map_t<std::vector<std::string>> &symbols;
+	const irs::containers::FlatHashMap<std::string, std::vector<std::string>> &symbols;
 	//! The hoisted references that read the whole match, by the name each was written with
-	const case_insensitive_map_t<std::string> &universal;
+	const irs::containers::FlatHashMap<std::string, std::string> &universal;
 	//! ONE ROW PER MATCH reports a finished match, so RUNNING and FINAL are the same thing there
 	bool one_row;
 	//! Whether the expression being bound sees the match up to the current row, or all of it
@@ -224,6 +225,9 @@ struct MatchRecognizeSteppedNavigation {
 //! Peel what the step reads with off its argument, leaving the expression the row it reaches supplies
 MatchRecognizeSteppedNavigation MatchRecognizePeelStep(std::unique_ptr<ParsedExpression> &inner);
 
+std::string_view MatchRecognizeCall(const FunctionExpression &function);
+void NoteMatchRecognizeCalls(DefinitionRecorder &recorder, const ParsedExpression &expr);
+
 //! A step starts from a row the match names, and a step inside one names no row, so refuse the nesting
 void MatchRecognizeRejectNestedStep(const ParsedExpression &inner, const std::string &function_name);
 void MatchRecognizeRejectNavigationInAggregate(const ParsedExpression &argument, const std::string &function_name);
@@ -240,7 +244,7 @@ using MatchRecognizeIsSymbol = std::function<bool(const std::string &)>;
 //! and the whole match. The qualifiers are dropped and the variable reported back, empty for the match
 //! as a whole.
 std::string MatchRecognizeNavigationVariable(std::unique_ptr<ParsedExpression> &inner, const MatchRecognizeIsSymbol &symbols,
-                                        const case_insensitive_map_t<std::string> &universal, const std::string &function_name);
+                                        const irs::containers::FlatHashMap<std::string, std::string> &universal, const std::string &function_name);
 
 //! FIRST() and LAST() count from the end of the match they read from, by a constant the two clauses
 //! spell the same way.
@@ -248,9 +252,5 @@ idx_t MatchRecognizeNavigationOffset(const std::string &function_name, const Par
 
 //! One field of the matcher's state, read from the column it travels in
 std::unique_ptr<ParsedExpression> MatchRecognizeStateField(const std::string &state, const std::string &field);
-
-//! The names a lambda binds for its body, or false when the expression is only spelled like one: the
-//! arrow form is also the JSON operator, and which it is only settles when the function is bound.
-bool MatchRecognizeLambdaParameters(const ParsedExpression &expr, identifier_set_t &parameters);
 
 } // namespace duckdb

@@ -5,10 +5,8 @@
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
 #include <absl/algorithm/container.h>
@@ -236,12 +234,6 @@ std::string IcebergTableMetadata::GetTableVersionFromHint(const std::string &met
 	return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
 }
 
-bool IcebergTableMetadata::UnsafeVersionGuessingEnabled(ClientContext &context) {
-	Value result;
-	(void)context.TryGetCurrentSetting(UnsafeEnableVersionGuessingSetting::Name, result);
-	return !result.IsNull() && result.GetValue<bool>();
-}
-
 std::string IcebergTableMetadata::GuessTableVersion(const std::string &meta_path, FileSystem &fs, const IcebergOptions &options) {
 	std::string selected_metadata;
 	std::string version_pattern = "*"; // TODO: Different "table_version" strings could customize this
@@ -313,7 +305,7 @@ std::string IcebergTableMetadata::GetMetaDataPath(ClientContext &context, const 
 		version_hint = GetTableVersionFromHint(meta_path, fs, DEFAULT_VERSION_HINT_FILE);
 		return GenerateMetaDataUrl(fs, meta_path, version_hint, options);
 	}
-	if (!options.version_explicitly_set && !UnsafeVersionGuessingEnabled(context)) {
+	if (!options.version_explicitly_set && !Settings::Get<UnsafeEnableVersionGuessingSetting>(context)) {
 		// Make sure we're allowed to guess versions
 		throw InvalidConfigurationException(
 		    "Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the "
@@ -540,15 +532,13 @@ IcebergTableMetadata IcebergTableMetadata::Copy() const {
 	res.snapshots = snapshots;
 	res.snapshot_log = snapshot_log;
 	res.mappings = mappings;
-	res.write_data_path = write_data_path;
-	res.write_metadata_path = write_metadata_path;
 	res.table_properties = table_properties;
 	res.metadata_log = metadata_log;
 	res.current_schema_id = current_schema_id;
 	return res;
 }
 
-const case_insensitive_map_t<std::string> &IcebergTableMetadata::GetTableProperties() const {
+const irs::containers::NodeHashMap<std::string, std::string> &IcebergTableMetadata::GetTableProperties() const {
 	return table_properties;
 }
 
@@ -575,27 +565,21 @@ const std::string IcebergTableMetadata::GetMetadataPath(FileSystem &fs) const {
 	return fs.JoinPath(location, "metadata");
 }
 
-std::string IcebergTableMetadata::GetTableProperty(std::string property_string) const {
-	auto prop = table_properties.find(property_string);
-	if (prop != table_properties.end()) {
-		return prop->second;
-	}
-	return "";
+std::string_view IcebergTableMetadata::GetTableProperty(std::string_view name) const {
+	const auto it = table_properties.find(name);
+	return it == table_properties.end() ? std::string_view {} : it->second;
 }
 
-bool IcebergTableMetadata::AllowsMergeOnRead(const std::string &write_mode_property) const {
-	auto mode = GetTableProperty(write_mode_property);
+bool IcebergTableMetadata::AllowsMergeOnRead(std::string_view write_mode_property) const {
+	const auto mode = GetTableProperty(write_mode_property);
 	// if unset or merge-on-read, it supports positional deletes
 	return mode == "merge-on-read" || mode.empty();
 }
 
 JSONMutableValue IcebergTableMetadata::SchemasToJSON(JSONWriter &writer) const {
 	auto schemas_array = writer.CreateArray();
-	schemas.ForEachSchema([&](const IcebergTableSchema &schema) {
-		auto schema_obj = writer.CreateObject();
-		IcebergCreateTableRequest::PopulateSchema(writer, schema_obj, schema);
-		schemas_array.Append(schema_obj);
-	});
+	schemas.ForEachSchema(
+	    [&](const IcebergTableSchema &schema) { schemas_array.Append(schema.ToRESTObject().ToJSON(writer)); });
 	return schemas_array;
 }
 
@@ -603,7 +587,7 @@ JSONMutableValue IcebergTableMetadata::PartitionsToJSON(JSONWriter &writer) cons
 	auto partitions_array = writer.CreateArray();
 	for (auto &it : partition_specs) {
 		auto &partition_spec = it.second;
-		partitions_array.Append(partition_spec.ToJSON(writer));
+		partitions_array.Append(partition_spec.ToRESTObject().ToJSON(writer));
 	}
 	return partitions_array;
 }
@@ -647,7 +631,7 @@ JSONMutableValue IcebergTableMetadata::SortOrdersToJSON(JSONWriter &writer) cons
 	auto sort_orders_array = writer.CreateArray();
 	for (auto &it : sort_specs) {
 		auto &sort_order = it.second;
-		sort_orders_array.Append(sort_order.ToJSON(writer));
+		sort_orders_array.Append(sort_order.ToRESTObject().ToJSON(writer));
 	}
 	return sort_orders_array;
 }

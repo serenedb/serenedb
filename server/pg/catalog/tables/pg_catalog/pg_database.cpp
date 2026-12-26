@@ -18,10 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <string_view>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
+
+using sdb::catalog::DatabaseDefinition;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
@@ -35,36 +37,41 @@ constexpr auto kLocale = [](const auto&) {
   return std::string_view{"C.UTF-8"};
 };
 
+template<auto Field>
+constexpr auto kField = [](const Object& database) {
+  return database.As<DatabaseDefinition>().*Field;
+};
+
 class PgDatabase final : public SystemTableScan<kPgDatabaseSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
   static constexpr duckdb::idx_t kRows = 10;
 
-  static constexpr std::tuple kSources{
-    CatalogSetSource{SystemCatalog::Cluster,
-                     duckdb::CatalogType::DATABASE_ENTRY, kDatabaseIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kDatabases,
+    .indexes = kDatabaseIndexes,
+  }};
 
-  static constexpr auto kDatabase = Shape<kSql, const duckdb::DatabaseEntry>(
-    Col<"oid">(&duckdb::CatalogEntry::oid),
-    Col<"datname">(&duckdb::CatalogEntry::name),
-    Col<"datdba">(
-      [](const auto& database) { return database.permissions.owner; }),
-    Col<"encoding">([](const auto&) { return kUtf8Encoding; }),
-    Col<"datlocprovider">([](const auto&) { return 'c'; }),
-    Col<"datallowconn">(&duckdb::DatabaseEntry::AllowConnections),
-    Col<"datconnlimit">(&duckdb::DatabaseEntry::ConnLimit),
-    Col<"dattablespace">(
-      [](const auto& database) { return database.Tablespace(); }),
-    Col<"datcollate">(kLocale), Col<"datctype">(kLocale),
-    Col<"datacl">(
-      [](const auto& database) { return AclOf(database.permissions); }));
+  static constexpr auto kDatabase = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"datname">(kName), Col<"datdba">(kOwner),
+    Col<"encoding">(kAlways<kUtf8Encoding>),
+    Col<"datlocprovider">(kAlways<'c'>),
+    Col<"datallowconn">(kField<&DatabaseDefinition::allow_connections>),
+    Col<"datconnlimit">(kField<&DatabaseDefinition::connection_limit>),
+    Col<"dattablespace">([](const auto& database) {
+      return TablespaceOf(database.template As<DatabaseDefinition>());
+    }),
+    Col<"datcollate">(kLocale), Col<"datctype">(kLocale), Col<"datacl">(kAcl));
 
-  void Row(const duckdb::DatabaseEntry& database) { Emit<kDatabase>(database); }
+  void Row(const Object& object, const DatabaseDefinition&) {
+    Emit<kDatabase>(object);
+  }
 };
 
 }  // namespace
 
-SystemTable gPgDatabase = SystemTableOf<PgDatabase>();
+constinit const SystemTable gPgDatabase = SystemTableOf<PgDatabase>();
 
 }  // namespace sdb::pg

@@ -784,7 +784,7 @@ public:
 
 	//! Max number of wrapped lines shown per detail value (unbounded when expanding, so nothing is hidden behind "…")
 	idx_t MaxDetailLines() const {
-		return expand_all ? NumericLimits<idx_t>::Maximum() : MAX_DETAIL_LINES;
+		return expand_all ? std::numeric_limits<idx_t>::max() : MAX_DETAIL_LINES;
 	}
 	//! Max box content width - uncapped (up to the layout width) when expanding so long values are not truncated
 	idx_t MaxContentWidth() const {

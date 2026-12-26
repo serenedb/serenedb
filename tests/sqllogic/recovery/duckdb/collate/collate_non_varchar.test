@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test collation of non-varchar columns
 
 statement ok
-PRAGMA default_collation=NOCASE;
+SET default_collation=NOCASE;
 
 query
 select typeof(x) from (select 1::INT as x group by x);

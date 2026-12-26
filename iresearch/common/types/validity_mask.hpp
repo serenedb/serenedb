@@ -343,7 +343,7 @@ public:
 		if (!validity_mask && validity_data && validity_data.use_count() == 1 && validity_data->capacity >= count) {
 			validity_data->SetAllValid(count);
 		} else {
-			validity_data = make_buffer<ValidityBuffer>(count);
+			validity_data = std::make_shared<ValidityBuffer>(count);
 		}
 		validity_mask = validity_data->owned_data.get();
 	}
@@ -356,14 +356,14 @@ public:
 			validity_data = nullptr;
 			validity_mask = nullptr;
 		} else {
-			validity_data = make_buffer<ValidityBuffer>(other.validity_mask, count);
+			validity_data = std::make_shared<ValidityBuffer>(other.validity_mask, count);
 			validity_mask = validity_data->owned_data.get();
 		}
 	}
 
 protected:
 	V *validity_mask;
-	buffer_ptr<ValidityBuffer> validity_data;
+	std::shared_ptr<ValidityBuffer> validity_data;
 	idx_t capacity;
 };
 

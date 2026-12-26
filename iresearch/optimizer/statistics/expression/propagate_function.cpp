@@ -130,7 +130,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(Cl
 	for (idx_t i = 0; i < func.GetChildren().size(); i++) {
 		auto &child = *func.GetChildren()[i];
 		auto &cs = child_stats[i];
-		auto &props = func.Function().GetArgProperties(i);
+		const auto props = func.Function().GetArgProperties(i);
 
 		if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 			auto &v = child.Cast<BoundConstantExpression>().GetValue();

@@ -1,7 +1,6 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
@@ -10,6 +9,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 
 namespace duckdb {
 
@@ -151,9 +151,9 @@ bool ClusteredAggr::TryClustered(const uint64_t *group_ids, sel_t count, sel_t *
 	auto hash_store = [&](SlotTab &st, uint64_t gid, sel_t pos) -> Slot {
 		uint64_t hash = slot_hash(gid) & GID_MASK;
 		Slot s = st.tab[hash];
-		if (DUCKDB_UNLIKELY(s.val.i64 == FREE_SLOT)) { // first insert
+		if (s.val.i64 == FREE_SLOT) [[unlikely]] { // first insert
 			s = new_run(st, gid, st.n_runs * HALF_VEC);
-		} else if (DUCKDB_UNLIKELY(s.val.bitfields.gid != gid)) { // collision
+		} else if (s.val.bitfields.gid != gid) [[unlikely]] { // collision
 			s = new_run(st, gid, finish_run(st, s));              // close old, new run continues in same slot
 		}
 		st.arena[s.val.bitfields.cursor] = pos;
@@ -164,7 +164,7 @@ bool ClusteredAggr::TryClustered(const uint64_t *group_ids, sel_t count, sel_t *
 	auto mixed_loop = [&](SlotTab &st, Slot cur, sel_t lo, sel_t hi) {
 		for (sel_t pos = lo; pos < hi; pos++) {
 			uint64_t gid = group_ids[pos] & GID_MASK;
-			if (DUCKDB_UNLIKELY(cur.val.bitfields.gid != gid)) { // no sequential match?
+			if (cur.val.bitfields.gid != gid) [[unlikely]] { // no sequential match?
 				flush(st, cur);                                  // flush previous list
 				Slot s = st.tab[slot_hash(gid)];                 // hot key lookup
 				cur = (s.val.i64 != FREE_SLOT && s.val.bitfields.gid == gid)
@@ -185,7 +185,7 @@ bool ClusteredAggr::TryClustered(const uint64_t *group_ids, sel_t count, sel_t *
 	auto merge_loop = [&](SlotTab &st, Slot cur, sel_t lo, sel_t hi) {
 		for (sel_t pos = lo; pos < hi; pos++) {
 			uint64_t gid = group_ids[pos] & GID_MASK;
-			if (DUCKDB_UNLIKELY(cur.val.bitfields.gid != gid)) { // just check sequentially
+			if (cur.val.bitfields.gid != gid) [[unlikely]] { // just check sequentially
 				flush(st, cur);                                  // flush previous list
 				cur = new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
 			}
@@ -325,7 +325,7 @@ bool ClusteredAggrState::TryBuild(ClusteredAggr &clustered, const uint64_t *grou
 		return true;
 	}
 	skipped_opportunities = retry_backoff;
-	retry_backoff = std::min<idx_t>(NumericLimits<idx_t>::Maximum() / 2, retry_backoff) * 2;
+	retry_backoff = std::min<idx_t>(std::numeric_limits<idx_t>::max() / 2, retry_backoff) * 2;
 	return false;
 }
 

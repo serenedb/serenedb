@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Test ducklake updates
+# description: Test updates
 
 statement ok
 set timezone='UTC';

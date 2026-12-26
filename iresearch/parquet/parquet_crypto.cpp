@@ -26,13 +26,14 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parquet/thrift_tools.hpp"
 #include "iresearch/storage/object_cache.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 using duckdb_parquet::ColumnChunk;
 
 namespace duckdb {
 
 std::shared_ptr<ParquetKeys> ParquetKeys::Get(ClientContext &context) {
-	return GlobalObjectCache::Get().GetOrCreate<ParquetKeys>(GlobalObjectCache::Handle {*context.db});
+	return GlobalObjectCache::Get().GetOrCreate<ParquetKeys>(irs::Runtime::Get().Objects());
 }
 
 void ParquetKeys::AddKey(const std::string &key_name, const std::string &key) {
@@ -125,9 +126,6 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(const CryptoMetaData &crypt
 		return;
 	}
 	WriteData<int16_t>(crypto_meta_data.page_ordinal);
-}
-
-ParquetEncryptionConfig::ParquetEncryptionConfig() {
 }
 
 ParquetEncryptionConfig::ParquetEncryptionConfig(std::string footer_key_p) : footer_key(std::move(footer_key_p)) {

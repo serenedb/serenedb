@@ -92,7 +92,7 @@ connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
 statement error
 EXECUTE p_read;
 ----
-db error: ERROR: Table with name prep_ledger does not exist!<slt:ignore>
+db error: ERROR: relation "prep_ledger" does not exist<slt:ignore>
 
 
 # Admin re-grants; the pinned statement works again without a re-prepare.
@@ -153,7 +153,7 @@ connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
 statement error
 EXECUTE p_param(1);
 ----
-db error: ERROR: Table with name prep_ledger does not exist!<slt:ignore>
+db error: ERROR: relation "prep_ledger" does not exist<slt:ignore>
 
 
 # Re-grant and confirm it reads again with the same bound parameter shape.

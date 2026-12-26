@@ -18,56 +18,59 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <string_view>
-
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
+#include "pg/catalog/utils/comments.h"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
-struct SharedDescription {
-  duckdb::idx_t objoid;
-  duckdb::idx_t classoid;
-  std::string_view text;
+constexpr Kind kTablespaces[] = {Kind::Tablespace};
+constexpr Kind kShared[] = {Kind::Database, Kind::Role, Kind::Tablespace};
+
+constexpr SystemKinds kClasses[] = {
+  {kPgDatabaseTable, kDatabases},
+  {kPgAuthidTable, kRoles},
+  {kPgTablespaceTable, kTablespaces},
+};
+
+constexpr SystemIndex kIndexes[] = {
+  {kPgShdescriptionSql["objoid"], SystemLookup::Object},
+  {kPgShdescriptionSql["classoid"], SystemLookup::Kind, kClasses},
 };
 
 class PgShdescription final : public SystemTableScan<kPgShdescriptionSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSetSource{
-      SystemCatalog::Cluster, duckdb::CatalogType::DATABASE_ENTRY, {}},
-    CatalogSetSource{
-      SystemCatalog::Cluster, duckdb::CatalogType::ROLE_ENTRY, {}}};
+  static constexpr duckdb::idx_t kRows = 10;
 
-  static constexpr auto kDescription = Shape<kSql, const SharedDescription>(
-    Col<"objoid">(&SharedDescription::objoid),
-    Col<"classoid">(&SharedDescription::classoid),
-    Col<"description">(&SharedDescription::text));
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kShared,
+    .indexes = kIndexes,
+  }};
 
-  void Row(const duckdb::DatabaseEntry& database) {
-    Comment(kPgDatabaseTable, database.oid, database.comment);
-  }
+  static constexpr auto kDescription = Shape<kSql, const Object>(
+    Col<"objoid">(kOid), Col<"classoid">([](const auto& object) {
+      return ClassOf(object.header.kind);
+    }),
+    Col<"description">([](const auto& object) {
+      return SystemStableText{object.header.comment};
+    }));
 
-  void Row(const duckdb::RoleEntry& role) {
-    Comment(kPgAuthidTable, role.oid, role.comment);
-  }
-
- private:
-  void Comment(duckdb::idx_t classoid, duckdb::idx_t objoid,
-               const duckdb::Value& comment) {
-    if (const auto* text = CommentText(comment)) {
-      Emit<kDescription>({objoid, classoid, *text});
+  template<typename D>
+  void Row(const Object& object, const D&) {
+    if (!object.header.comment.empty()) {
+      Emit<kDescription>(object);
     }
   }
 };
 
 }  // namespace
 
-SystemTable gPgShdescription = SystemTableOf<PgShdescription>();
+constinit const SystemTable gPgShdescription = SystemTableOf<PgShdescription>();
 
 }  // namespace sdb::pg

@@ -382,6 +382,37 @@ TEST_F(ConnInfoTest, KeywordValueSyntax) {
   ExpectInvalid("bogus=1", R"(invalid connection option "bogus")");
 }
 
+TEST_F(ConnInfoTest, GivenAsValues) {
+  const ConnInfoValue given[] = {
+    {"host", "a"},
+    {"user", R"(o'n\e two)"},
+    {"requiressl", "1"},
+    {"host", "b"},
+  };
+  const auto info = ParseConnInfo(given, false);
+  ASSERT_EQ(info.hosts.size(), 1);
+  EXPECT_EQ(info.hosts[0].host, "b");
+  EXPECT_EQ(info.user, R"(o'n\e two)");
+  EXPECT_EQ(info.sslmode, SslMode::Require);
+  const ConnInfoValue unknown[] = {{"bogus", "1"}};
+  EXPECT_THROW(ParseConnInfo(unknown, false), irs::SqlException);
+}
+
+TEST_F(ConnInfoTest, KeywordValuesOfAnyNames) {
+  std::vector<ConnInfoValue> found;
+  ParseKeywordValues(R"(bogus = 1 secure='a b' bogus=)",
+                     [&](std::string_view name, std::string value) {
+                       found.emplace_back(name, std::move(value));
+                     });
+  ASSERT_EQ(found.size(), 3);
+  EXPECT_EQ(found[0].name, "bogus");
+  EXPECT_EQ(found[0].value, "1");
+  EXPECT_EQ(found[1].name, "secure");
+  EXPECT_EQ(found[1].value, "a b");
+  EXPECT_EQ(found[2].name, "bogus");
+  EXPECT_EQ(found[2].value, "");
+}
+
 TEST_F(ConnInfoTest, Uri) {
   auto info = ParseConnInfo("postgres://", false);
   ASSERT_EQ(info.hosts.size(), 1);
@@ -599,8 +630,8 @@ TEST_F(ConnInfoTest, RequireSslEnvironment) {
   EXPECT_EQ(ParseConnInfo("", false).sslmode, SslMode::Prefer);
   ::setenv("PGSSLMODE", "disable", 1);
   EXPECT_EQ(ParseConnInfo("", true).sslmode, SslMode::Disable);
-  EXPECT_EQ(SslModeName(SslMode::VerifyCa), "verify-ca");
-  EXPECT_EQ(SslModeName(SslMode::Allow), "allow");
+  EXPECT_EQ(magic_enum::enum_name(SslMode::VerifyCa), "verify-ca");
+  EXPECT_EQ(magic_enum::enum_name(SslMode::Allow), "allow");
 }
 
 }  // namespace

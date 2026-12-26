@@ -17,21 +17,22 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 
 #include <absl/strings/str_join.h>
+#include <bit>
 #include <ranges>
 
 namespace duckdb {
 
-buffer_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(PhysicalType type, capacity_t capacity) {
+std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(PhysicalType type, capacity_t capacity) {
 	if (type == PhysicalType::LIST) {
 		throw InternalException("VectorBuffer::CreateStandardVector requires full list type");
 	}
 	if (type == PhysicalType::VARCHAR) {
-		return make_buffer<VectorStringBuffer>(capacity);
+		return std::make_shared<VectorStringBuffer>(capacity);
 	}
-	return make_buffer<StandardVectorBuffer>(capacity, GetTypeIdSize(type));
+	return std::make_shared<StandardVectorBuffer>(capacity, GetTypeIdSize(type));
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(const LogicalType &type, capacity_t capacity) {
+std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(const LogicalType &type, capacity_t capacity) {
 	if (type.InternalType() == PhysicalType::LIST) {
 		throw InternalException("VectorBuffer::CreateStandardVector not supported for list");
 	}
@@ -148,7 +149,7 @@ bool VectorBuffer::TrySerialize(Serializer &serializer, const LogicalType &type,
 	return false;
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, VectorType vector_type,
+std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, VectorType vector_type,
                                                    const LogicalType &type, idx_t count) {
 	switch (vector_type) {
 	case VectorType::DICTIONARY_VECTOR:
@@ -162,7 +163,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, V
 	}
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::Flatten(const LogicalType &type) const {
+std::shared_ptr<VectorBuffer> VectorBuffer::Flatten(const LogicalType &type) const {
 	auto result = FlattenSliceInternal(type, *FlatVector::IncrementalSelectionVector(), Size());
 	if (result && (result->Size() != Size())) {
 		throw InternalException("FlattenSliceInternal did not set size correctly");
@@ -170,9 +171,9 @@ buffer_ptr<VectorBuffer> VectorBuffer::Flatten(const LogicalType &type) const {
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::FlattenSlice(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> VectorBuffer::FlattenSlice(const LogicalType &type, const SelectionVector &sel,
                                                     idx_t count) const {
-	buffer_ptr<VectorBuffer> result;
+	std::shared_ptr<VectorBuffer> result;
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		// if the vector is a constant vector the input selection vector does not matter
 		// we always need to select the first value
@@ -188,12 +189,12 @@ buffer_ptr<VectorBuffer> VectorBuffer::FlattenSlice(const LogicalType &type, con
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> VectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                             idx_t count) const {
 	throw InternalException("Unimplemented type for flatten");
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType &type, idx_t offset, idx_t end) {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		// constant vectors do not need to get sliced - but we do need to update the count
 		return ConstantSlice(type, count_t(end - offset));
@@ -207,7 +208,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType &type, idx_t offs
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType &type, const SelectionVector &sel, idx_t count) {
+std::shared_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType &type, const SelectionVector &sel, idx_t count) {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		// constant vectors do not need to get sliced - but we do need to update the count
 		return ConstantSlice(type, count_t(count));
@@ -221,7 +222,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::Slice(const LogicalType &type, const Sele
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::ConstantSlice(const LogicalType &type, count_t count) {
+std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSlice(const LogicalType &type, count_t count) {
 	if (count == Size()) {
 		// if the size is already set correctly we don't need to do do anything
 		return nullptr;
@@ -229,16 +230,16 @@ buffer_ptr<VectorBuffer> VectorBuffer::ConstantSlice(const LogicalType &type, co
 	return ConstantSliceInternal(type, count);
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
+std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
 	throw InternalException("Constant slice not implemented for this vector buffer");
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::SliceWithCache(SelCache &cache, const LogicalType &type,
+std::shared_ptr<VectorBuffer> VectorBuffer::SliceWithCache(SelCache &cache, const LogicalType &type,
                                                       const SelectionVector &sel, idx_t count) {
 	return Slice(type, sel, count);
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	// we can slice the data directly only for standard vectors
 	// for non-flat vectors slice using a selection vector instead
 	idx_t count = end - offset;
@@ -249,7 +250,7 @@ buffer_ptr<VectorBuffer> VectorBuffer::SliceInternal(const LogicalType &type, id
 	return Slice(type, sel, count);
 }
 
-buffer_ptr<VectorBuffer> VectorBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) {
+std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) {
 	// default slice: flatten with a selection vector
 	return FlattenSlice(type, sel, count);
 }
@@ -261,7 +262,7 @@ idx_t VectorBuffer::GetReserveSize(idx_t required_capacity) {
 		                          required_capacity,
 		                          StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE));
 	}
-	return NextPowerOfTwo(required_capacity);
+	return std::bit_ceil(required_capacity);
 }
 
 void VectorBuffer::Reserve(idx_t required_capacity, VectorAppendMode append_mode) {

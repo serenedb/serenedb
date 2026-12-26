@@ -77,7 +77,7 @@ connection reindexer
 statement async error
 REINDEX INDEX rsd_dropped_idx;
 ----
-db error: ERROR: REINDEX: source index "rsd_dropped_idx" vanished mid-refresh
+db error: ERROR: could not serialize access due to concurrent update of "rsd_dropped_idx"
 
 
 connection default

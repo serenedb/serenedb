@@ -50,7 +50,22 @@ FROM query_table('"a/b".t')
 statement ok
 COPY (SELECT 1 AS y) TO '${__TEST_DIR__}/a.b.c.parquet'
 
+onlyif duckdb
 query
 FROM "${__TEST_DIR__}/a".b.c.parquet
+----
+1
+
+# a name is never a file in serened, a string in FROM is one
+skipif duckdb
+statement error
+FROM "${__TEST_DIR__}/a".b.c.parquet
+----
+db error: ERROR: improper qualified name (too many dotted names): "<slt:ignore>/a".b.c.parquet
+
+
+skipif duckdb
+query
+FROM '${__TEST_DIR__}/a.b.c.parquet'
 ----
 1

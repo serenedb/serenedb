@@ -184,12 +184,12 @@ def service_fixture_names(path, biglake):
     return tuple(f"svc:{n}" for n in names)
 
 
-def service_factories(biglake):
-    factories = {}
-    for name in ("minio", "azurite", "iceberg", "ollama", "kev", "postgres", "clickhouse",
-                 "iceberg-data", "resources", "biglake"):
-        factories[f"svc:{name}"] = (lambda n: lambda ctx: ServicesFixture(ctx, [n]))(name)
-    return factories
+class ServiceFactories(dict):
+    def __missing__(self, name):
+        service = name.removeprefix("svc:")
+        if service == name:
+            raise KeyError(name)
+        return lambda ctx: ServicesFixture(ctx, [service])
 
 
 def _runner_failure(log):
@@ -498,7 +498,7 @@ def _recovery_run(ctx, args, rel):
 
 
 def fixture_factories(ctx, args):
-    factories = service_factories(args.biglake)
+    factories = ServiceFactories()
     if args.server:
         factories["servers"] = lambda c: ExternalServer(args.server, args.server_ssl_port)
         factories["pgref"] = lambda c: ExternalServer(args.server, args.server_ssl_port)

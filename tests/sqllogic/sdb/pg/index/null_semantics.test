@@ -207,8 +207,7 @@ id
 query error
 SELECT id FROM ns_idx WHERE body @@ !!(ts_prefix('blu')) ORDER BY id
 ----
-db error: ERROR: Scalar Function with name ts_prefix does not exist!
-Did you mean "prefix"?
+db error: ERROR: function "ts_prefix" does not exist<slt:ignore>
 
 
 query I

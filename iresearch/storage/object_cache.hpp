@@ -31,9 +31,6 @@
 
 namespace duckdb {
 
-class AttachedDatabase;
-class ClientContext;
-class DatabaseInstance;
 class ObjectCache;
 
 namespace object_cache {
@@ -82,8 +79,6 @@ public:
 	class Handle;
 	class Scope final {
 		friend class Handle;
-		friend class AttachedDatabase;
-		friend class DatabaseInstance;
 
 	public:
 		Scope();
@@ -91,10 +86,9 @@ public:
 		Scope(const Scope &) = delete;
 		Scope &operator=(const Scope &) = delete;
 
-	private:
-		explicit Scope(std::nullptr_t) noexcept {
-		}
 		void Close();
+
+	private:
 		std::shared_ptr<ObjectCache> cache;
 	};
 
@@ -103,9 +97,6 @@ public:
 
 	public:
 		Handle() = default;
-		explicit Handle(const DatabaseInstance &db);
-		explicit Handle(const AttachedDatabase &db);
-		explicit Handle(ClientContext &context);
 		explicit Handle(const Scope &scope) : cache(scope.cache) {
 		}
 

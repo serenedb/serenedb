@@ -18,26 +18,26 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS simple.test
+DROP TABLE IF EXISTS simple.public.test
 
 statement ok
-CREATE TABLE simple.test(i INTEGER);
+CREATE TABLE simple.public.test(i INTEGER);
 
 statement ok
-SELECT * FROM simple.test;
+SELECT * FROM simple.public.test;
 
 statement error not a view
-DROP VIEW simple.test
+DROP VIEW simple.public.test
 
 statement ok
-DROP TABLE simple.test
+DROP TABLE simple.public.test
 
 # verify the drop was successful
 statement error
-SELECT * FROM simple.test;
+SELECT * FROM simple.public.test;
 
-statement error Table with name testx does not exist
-DROP TABLE simple.testx
+statement error relation "simple\.public\.testx" does not exist
+DROP TABLE simple.public.testx
 
 statement ok
-DROP TABLE IF EXISTS simple.testx
+DROP TABLE IF EXISTS simple.public.testx

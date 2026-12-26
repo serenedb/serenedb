@@ -26,10 +26,10 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -54,11 +54,6 @@
 
 namespace {
 
-// Per-segment .col writer needs a duckdb::DatabaseInstance for codec lookup
-// and the buffer manager. main() holds the process-wide
-// irs::Runtime; this helper just hands out a reference.
-duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
-
 // Stored-geometry column id. The geo filter reads this column back to
 // re-check each candidate (S2 cells are an approximation).
 inline constexpr irs::field_id kGeoColumnId = 1;
@@ -72,7 +67,7 @@ struct GeoField {
   irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
     irs::analysis::GeoJsonTokenizer::Options{},
     {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = Db().GetSharedObjectCache()})};
+     .cache = irs::Runtime::Get().SharedObjects()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -168,7 +163,7 @@ constexpr std::string_view kCorpus = R"([
 examples::Segments BuildIndex(std::string_view root,
                               const std::vector<GeoEntry>& docs,
                               std::vector<std::string>& names_out) {
-  examples::Segments segments{Db(), root};
+  examples::Segments segments{root};
 
   GeoField geo;
 
@@ -250,11 +245,9 @@ void PrintHits(std::string_view label, const std::vector<std::string>& hits) {
 }  // namespace
 
 int GeoMain() {
-  // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
   irs::Runtime runtime;
 
-  // Nested scope so the reader destructs before the runtime tears
-  // down the duckdb::DuckDB it was dispatching through.
+  // Nested scope so the reader destructs before the runtime.
   {
     auto docs = ParseCorpus(kCorpus);
     std::vector<std::string> names;

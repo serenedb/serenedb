@@ -1,0 +1,229 @@
+# The row of a table that an outer join finds no match for is NULL, unlike a row
+# whose columns are all NULL.
+
+statement ok
+CREATE TABLE wrm_users (id INT);
+
+
+statement ok
+CREATE TABLE wrm_orders (user_id INT, note TEXT);
+
+
+statement ok
+INSERT INTO wrm_users VALUES (1), (2);
+
+
+statement ok
+INSERT INTO wrm_orders VALUES (1, 'a'), (1, NULL), (NULL, NULL);
+
+
+query
+SELECT u.id, count(o) AS by_row, count(o.*) AS by_star, count(DISTINCT o) AS different
+FROM wrm_users u LEFT JOIN wrm_orders o ON o.user_id = u.id GROUP BY u.id ORDER BY u.id;
+----
+id	by_row	by_star	different
+1	2	2	2
+2	0	0	0
+
+
+query
+SELECT u.id, to_json(o) AS o FROM wrm_users u LEFT JOIN wrm_orders o ON o.user_id = u.id ORDER BY u.id, o.note;
+----
+id	o
+1	{"user_id":1,"note":"a"}
+1	{"user_id":1,"note":null}
+2	NULL
+
+
+query
+SELECT count(o) AS o, count(u) AS u, count(*) AS total FROM wrm_users u RIGHT JOIN wrm_orders o ON o.user_id = u.id;
+----
+o	u	total
+3	2	3
+
+
+# subqueries, CTEs and VALUES have rows without a value too
+
+query
+SELECT count(s) AS by_row, count(s.*) AS by_star, count(t) AS t, count(*) AS total
+FROM (SELECT NULL::INT AS x) s FULL JOIN (SELECT 1 AS y) t ON false;
+----
+by_row	by_star	t	total
+1	1	1	2
+
+
+query
+WITH c AS (SELECT NULL::INT AS x)
+SELECT count(c) AS by_row, count(c.*) AS by_star, count(*) AS total FROM c FULL JOIN (SELECT 1 AS y) t ON false;
+----
+by_row	by_star	total
+1	1	2
+
+
+query
+SELECT count(v) AS by_row, count(v.*) AS by_star, count(*) AS total
+FROM (VALUES (NULL::INT)) v(x) FULL JOIN (SELECT 1 AS y) t ON false;
+----
+by_row	by_star	total
+1	1	2
+
+
+query
+SELECT u.id, to_json(s) AS s
+FROM wrm_users u LEFT JOIN (SELECT user_id, max(note) AS note FROM wrm_orders GROUP BY user_id) s ON s.user_id = u.id
+ORDER BY u.id;
+----
+id	s
+1	{"user_id":1,"note":"a"}
+2	NULL
+
+
+query
+SELECT u.id, count(b) AS b, count(c) AS c
+FROM wrm_users u
+LEFT JOIN ((SELECT 1 AS k, NULL::INT AS n) b LEFT JOIN (SELECT 2 AS k) c ON c.k = b.k) ON b.k = u.id
+GROUP BY u.id ORDER BY u.id;
+----
+id	b	c
+1	1	0
+2	0	0
+
+
+query
+SELECT u.id, to_json(s) AS s FROM wrm_users u LEFT JOIN LATERAL (SELECT NULL::INT AS x WHERE u.id = 1) s ON true ORDER BY u.id;
+----
+id	s
+1	{"x":null}
+2	NULL
+
+
+# read from a subquery, a filter, the condition of a later join and a LATERAL
+
+query
+SELECT u.id, (SELECT to_json(s)) AS s, (SELECT count(*) FROM wrm_orders WHERE s IS NULL) AS n
+FROM wrm_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id ORDER BY u.id;
+----
+id	s	n
+1	{"k":1}	0
+2	NULL	3
+
+
+query
+SELECT u.id FROM wrm_users u LEFT JOIN (SELECT DISTINCT user_id FROM wrm_orders) s ON s.user_id = u.id WHERE s IS NULL;
+----
+id
+2
+
+
+query
+SELECT u.id, t.y
+FROM wrm_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id LEFT JOIN (SELECT 5 AS y) t ON s IS NOT NULL ORDER BY u.id;
+----
+id	y
+1	5
+2	NULL
+
+
+query
+SELECT * FROM wrm_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id, LATERAL (SELECT s IS NOT NULL AS n) x ORDER BY u.id;
+----
+id	k	n
+1	1	t
+2	NULL	f
+
+
+query
+SELECT u.id, to_json(x) AS x, x.n
+FROM wrm_users u LEFT JOIN LATERAL (SELECT count(s) AS n FROM (SELECT 1 AS k) s) x ON u.id = 1 ORDER BY u.id;
+----
+id	x	n
+1	{"n":1}	1
+2	NULL	NULL
+
+
+# groups, windows and aggregates
+
+query
+SELECT to_json(s) AS j, count(*) AS n
+FROM wrm_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id GROUP BY s ORDER BY to_json(s)::text;
+----
+j	n
+{"k":1}	1
+NULL	1
+
+
+query
+SELECT u.id, count(s) OVER () AS n
+FROM wrm_users u LEFT JOIN (SELECT 1 AS k, NULL::INT AS e) s ON s.k = u.id ORDER BY u.id;
+----
+id	n
+1	1
+2	1
+
+
+query
+SELECT json_agg(s ORDER BY u.id) AS s FROM wrm_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id;
+----
+s
+[{"k":1}, null]
+
+
+# a function with one plain column has that value as its row
+
+query
+SELECT g.id, to_json(g) AS g, to_json(o) AS o FROM wrm_users g LEFT JOIN generate_series(1, 1) o ON o = g.id ORDER BY g.id;
+----
+id	g	o
+1	{"id":1}	1
+2	{"id":2}	NULL
+
+
+statement ok
+CREATE TABLE wrm_seen (id INT, j TEXT);
+
+
+statement ok
+INSERT INTO wrm_seen VALUES (1, 'old'), (2, 'old');
+
+
+statement count 2
+UPDATE wrm_seen SET j = to_json(s)::text
+FROM wrm_users u LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id WHERE wrm_seen.id = u.id;
+
+
+query
+SELECT id, j FROM wrm_seen ORDER BY id;
+----
+id	j
+1	{"k":1}
+2	NULL
+
+
+statement ok
+CREATE VIEW wrm_view AS
+SELECT u.id, count(o) AS n, count(s) AS m
+FROM wrm_users u LEFT JOIN wrm_orders o ON o.user_id = u.id LEFT JOIN (SELECT 1 AS k) s ON s.k = u.id GROUP BY u.id;
+
+
+query
+SELECT * FROM wrm_view ORDER BY id;
+----
+id	n	m
+1	2	2
+2	0	0
+
+
+statement ok
+DROP VIEW wrm_view;
+
+
+statement ok
+DROP TABLE wrm_seen;
+
+
+statement ok
+DROP TABLE wrm_orders;
+
+
+statement ok
+DROP TABLE wrm_users;

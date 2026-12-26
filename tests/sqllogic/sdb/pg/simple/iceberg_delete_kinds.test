@@ -1,0 +1,67 @@
+control substitution on
+
+statement count 1
+CREATE TABLE idk_plan AS
+SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/moved_deletion_vector_path', allow_moved_paths = true);
+
+statement count 5
+COPY (SELECT original_file_path AS file_path, pos FROM idk_plan, generate_series(10::bigint, 14::bigint) AS g(pos))
+TO '${__TEST_DIR__}/idk_10_14.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement count 8
+COPY (SELECT original_file_path AS file_path, pos FROM idk_plan, generate_series(12::bigint, 19::bigint) AS g(pos))
+TO '${__TEST_DIR__}/idk_12_19.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement count 1
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/moved_deletion_vector_path/data/*.puffin'))
+TO '${__TEST_DIR__}/idk_0.puffin' (FORMAT blob);
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/idk_0.puffin'))
+TO '${__TEST_DIR__}/idk_0_again.puffin' (FORMAT blob);
+
+statement ok
+CREATE MACRO idk_positions(name) AS (
+  SELECT struct_update(delete_files[1], file_path := name, file_format := 'PARQUET',
+                       file_size_in_bytes := (SELECT size FROM read_blob(name)), referenced_data_file := NULL::varchar,
+                       content_offset := NULL::bigint, content_size_in_bytes := NULL::bigint)
+  FROM idk_plan);
+
+statement ok
+CREATE MACRO idk_vector(name) AS (SELECT struct_update(delete_files[1], file_path := name) FROM idk_plan);
+
+statement ok
+CREATE MACRO idk_task(files) AS (
+  SELECT list(t) FROM (SELECT * REPLACE (files AS delete_files) FROM idk_plan) AS t);
+
+statement ok
+SET VARIABLE positions = idk_task([idk_positions('${__TEST_DIR__}/idk_10_14.parquet'),
+                                   idk_positions('${__TEST_DIR__}/idk_12_19.parquet')]);
+
+query
+SELECT array_agg(col ORDER BY col) AS deleted
+FROM (SELECT generate_series(0, 99) AS col EXCEPT SELECT col FROM iceberg_scan_tasks(getvariable('positions')));
+----
+deleted
+{10,11,12,13,14,15,16,17,18,19}
+
+statement ok
+SET VARIABLE mixed = idk_task([idk_positions('${__TEST_DIR__}/idk_10_14.parquet'),
+                               idk_vector('${__TEST_DIR__}/idk_0.puffin'),
+                               idk_positions('${__TEST_DIR__}/idk_12_19.parquet')]);
+
+query
+SELECT array_agg(col ORDER BY col) AS deleted
+FROM (SELECT generate_series(0, 99) AS col EXCEPT SELECT col FROM iceberg_scan_tasks(getvariable('mixed')));
+----
+deleted
+{0}
+
+statement ok
+SET VARIABLE vectors = idk_task([idk_vector('${__TEST_DIR__}/idk_0.puffin'),
+                                 idk_vector('${__TEST_DIR__}/idk_0_again.puffin')]);
+
+query error
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('vectors'));
+----
+db error: ERROR: Two deletion vectors reference the same data file in a scan task

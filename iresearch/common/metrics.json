@@ -136,6 +136,10 @@
 			"metric_type": "map",
 			"description": "Unique operator metrics"
 		},
+		"index_profile": {
+			"metric_type": "map",
+			"description": "Time an inverted index scan spends preparing the index and running its execution plans"
+		},
 		"intermediate_rows": {
 			"metric_type": "uint64",
 			"description": "Number of intermediate rows produced by the operator",

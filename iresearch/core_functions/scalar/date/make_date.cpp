@@ -6,8 +6,13 @@
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
+
+#include "absl/strings/str_format.h"
 
 #include <cmath>
+#include <utility>
 
 namespace duckdb {
 
@@ -99,12 +104,46 @@ void ExecuteMakeTime(DataChunk &input, ExpressionState &state, Vector &result) {
 	                                                MakeTimeOperator::Operation<T, T, double, dtime_t>);
 }
 
+template <typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
+	for (const auto field : {year, month, day}) {
+		Cast::Operation<T, int32_t>(field);
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+	                ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d", year, month, day)));
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange() {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG("date/time field value out of range"));
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("timestamp out of range"));
+}
+
 struct MakeTimestampOperator {
-	template <typename YYYY, typename MM, typename DD, typename HR, typename MN, typename SS, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(YYYY yyyy, MM mm, DD dd, HR hr, MN mn, SS ss) {
-		const auto d = MakeDateOperator::Operation<YYYY, MM, DD, date_t>(yyyy, mm, dd);
-		const auto t = MakeTimeOperator::Operation<HR, MN, SS, dtime_t>(hr, mn, ss);
-		return Timestamp::FromDatetime(d, t);
+	template <typename T>
+	static timestamp_t Operation(T year, T month, T day, T hour, T minute, double seconds) {
+		date_t date;
+		if (!std::in_range<int32_t>(year) || !std::in_range<int32_t>(month) || !std::in_range<int32_t>(day) ||
+		    !Date::TryFromDate(static_cast<int32_t>(year), static_cast<int32_t>(month), static_cast<int32_t>(day),
+		                       date)) {
+			ThrowDateOutOfRange(year, month, day);
+		}
+		const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);
+		if (hour < 0 || hour > 24 || minute < 0 || minute > 59 ||
+		    !(micros >= 0 && micros <= Interval::MICROS_PER_MINUTE)) {
+			ThrowTimeOutOfRange();
+		}
+		const dtime_t time((hour * 60 + minute) * Interval::MICROS_PER_MINUTE + static_cast<int64_t>(micros));
+		if (time.value > Interval::MICROS_PER_DAY) {
+			ThrowTimeOutOfRange();
+		}
+		timestamp_t result;
+		if (!Timestamp::TryFromDatetime(date, time, result)) {
+			ThrowTimestampOutOfRange();
+		}
+		return result;
 	}
 
 	template <typename T, typename RESULT_TYPE>
@@ -127,8 +166,10 @@ void ExecuteMakeTimestamp(DataChunk &input, ExpressionState &state, Vector &resu
 
 	D_ASSERT(input.ColumnCount() == 6);
 
-	auto func = MakeTimestampOperator::Operation<T, T, T, T, T, double, timestamp_t>;
-	VariadicExecutor::Execute<timestamp_t, T, T, T, T, T, double>(input, result, func);
+	VariadicExecutor::Execute<timestamp_t, T, T, T, T, T, double>(
+	    input, result, [](T year, T month, T day, T hour, T minute, double seconds) {
+		    return MakeTimestampOperator::Operation(year, month, day, hour, minute, seconds);
+	    });
 }
 
 template <typename T>
@@ -178,15 +219,19 @@ ScalarFunction MakeTimeFun::GetFunction() {
 
 ScalarFunctionSet MakeTimestampFun::GetFunctions() {
 	ScalarFunctionSet operator_set("make_timestamp");
-	ScalarFunction full_fun({}, LogicalType::TIMESTAMP, ExecuteMakeTimestamp<int64_t>);
-	full_fun.GetSignature()
-	    .AddParameter("year", LogicalType::BIGINT)
-	    .AddParameter("month", LogicalType::BIGINT)
-	    .AddParameter("day", LogicalType::BIGINT)
-	    .AddParameter("hour", LogicalType::BIGINT)
-	    .AddParameter("minute", LogicalType::BIGINT)
-	    .AddParameter("seconds", LogicalType::DOUBLE);
-	operator_set.AddFunction(full_fun);
+	const auto add = [&](const LogicalType &type, scalar_function_t function) {
+		ScalarFunction full_fun({}, LogicalType::TIMESTAMP, std::move(function));
+		full_fun.GetSignature()
+		    .AddParameter("year", type)
+		    .AddParameter("month", type)
+		    .AddParameter("day", type)
+		    .AddParameter("hour", type)
+		    .AddParameter("minute", type)
+		    .AddParameter("seconds", LogicalType::DOUBLE);
+		operator_set.AddFunction(std::move(full_fun));
+	};
+	add(LogicalType::INTEGER, ExecuteMakeTimestamp<int32_t>);
+	add(LogicalType::BIGINT, ExecuteMakeTimestamp<int64_t>);
 	ScalarFunction micros_fun({}, LogicalType::TIMESTAMP, ExecuteMakeTimestamp<int64_t>);
 	micros_fun.GetSignature().AddParameter("micros", LogicalType::BIGINT);
 	operator_set.AddFunction(micros_fun);

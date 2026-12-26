@@ -94,7 +94,7 @@ static bool ResolveArrayPosition(idx_t arr_len, const JSONPathElement &element, 
 
 static bool ParsePointerIndex(const std::string &token, idx_t &index) {
 	if (token == "-") {
-		index = NumericLimits<idx_t>::Maximum();
+		index = std::numeric_limits<idx_t>::max();
 		return true;
 	}
 	return JSONCommon::PointerIndex(token, index);
@@ -252,7 +252,7 @@ private:
 			} else if (val.type == JSONValueType::ARRAY) {
 				idx_t index;
 				if (ParsePointerIndex(tokens[i], index)) {
-					append = index == val.size || index == NumericLimits<idx_t>::Maximum();
+					append = index == val.size || index == std::numeric_limits<idx_t>::max();
 					position = append ? val.size : index;
 					child = val.Get(index);
 				}

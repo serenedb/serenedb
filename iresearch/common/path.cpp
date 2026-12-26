@@ -1,6 +1,6 @@
 #include "iresearch/common/path.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/helper.hpp"
@@ -10,7 +10,6 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 #include <ranges>
 
 namespace duckdb {

@@ -20,32 +20,20 @@
 
 #include "network/server.h"
 
-#include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "backup/backup_session.h"
-#include "backup/pg_control.h"
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "network/credentials.h"
 #include "network/listen_protocol.h"
 #include "network/pg/login.h"
 #include "network/pg/oauth.h"
@@ -88,37 +76,6 @@ ABSL_FLAG(uint64_t, max_connections, 0,
           "close. Per-listener override via ?max_connections=.");
 
 namespace sdb {
-namespace {
-
-class CatalogCredentialProvider final : public network::CredentialProvider {
- public:
-  std::optional<network::Credential> LookupCredential(
-    std::string_view username) const final {
-    std::string stored;
-    catalog::ReadEntry<duckdb::RoleEntry>(
-      username,
-      [&](const duckdb::RoleEntry& role) { stored = role.Password(); });
-    if (stored.empty()) {
-      return std::nullopt;
-    }
-    network::Credential credential;
-    if (auto verifier = network::ParseScramVerifier(stored)) {
-      credential.scram = std::move(*verifier);
-    } else if (network::IsMd5Verifier(stored)) {
-      credential.md5 = std::move(stored);
-    } else {
-      return std::nullopt;
-    }
-    return credential;
-  }
-
-  irs::pg::ScramVerifier MockScram(std::string_view username) const final {
-    return network::MockScramVerifier(
-      username, backup::PositionSource::Instance().GetMockNonce());
-  }
-};
-
-}  // namespace
 
 ServerConfig ReadServerConfig() {
   ServerConfig config{
@@ -148,8 +105,9 @@ ServerConfig ReadServerConfig() {
   return config;
 }
 
-Server::Server(irs::network::IoThreadPool& pool, ServerConfig config)
-  : _pool{pool}, _config{std::move(config)} {
+Server::Server(irs::network::IoThreadPool& pool, ServerConfig config,
+               network::CancelRegistry& cancel)
+  : _pool{pool}, _config{std::move(config)}, _cancel{cancel} {
   StartListeners();
 }
 
@@ -164,27 +122,16 @@ Server::~Server() {
   backup::BackupSession::Instance().End();
 }
 
-void Server::SetupAuth() {
-  // Auth resolves every connection through the catalog's per-role credentials
-  // (RBAC). A role with no stored password is trusted only over loopback (see
-  // the HBA loopback-gated fallback in pg_wire_session / http auth).
-  _credentials = std::make_unique<CatalogCredentialProvider>();
-  SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
-
+void Server::StartListeners() {
   if (const auto errors = network::pg::ReloadAuthConfig(); !errors.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG(absl::StrJoin(errors, "; ")));
   }
-}
-
-void Server::StartListeners() {
-  SetupAuth();
   const network::ListenContext context{
     .pool = _pool,
     .cancel = _cancel,
     .active = _active,
     .sessions = _sessions,
-    .credentials = _credentials.get(),
     .tls = _config.tls,
     .max_connections = _config.max_connections,
   };

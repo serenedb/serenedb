@@ -19,25 +19,32 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <algorithm>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <limits>
+#include <utility>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/dependency.h"
-#include "pg/catalog/engine/registry.h"
+#include "catalog/names.h"
+#include "catalog/session.h"
+#include "catalog/transactions.h"
 #include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
+#include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
 
-using irs::pg::kSystemNamespaces;
+using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
+using sdb::catalog::NameView;
+using sdb::catalog::Object;
+using sdb::catalog::ObjectPtr;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
+
+constexpr size_t Bit(Kind kind) noexcept { return std::to_underlying(kind); }
 
 std::string_view ScanPrefix(const SystemCondition<std::string>& condition) {
   if (!condition.lower || !condition.upper) {
@@ -56,29 +63,74 @@ std::string_view ScanPrefix(const SystemCondition<std::string>& condition) {
   return lower.substr(0, common);
 }
 
-catalog::BaseCatalog& CatalogOf(duckdb::ClientContext& context,
-                                catalog::BaseCatalog& database,
-                                SystemCatalog catalog) {
-  if (catalog == SystemCatalog::Cluster) {
-    return catalog::ClusterOf(context);
-  }
-  return database;
-}
-
-catalog::CatalogSnapshots& SnapshotsOf(duckdb::ClientContext& context,
-                                       catalog::BaseCatalog& database,
-                                       SystemCatalog catalog) {
-  if (catalog == SystemCatalog::Cluster) {
-    return catalog::ClusterOf(context).Snapshots();
-  }
-  return database.Cast<catalog::SereneDBCatalog>().Snapshots();
-}
-
 bool OwnerKeyed(const SystemCondition<int64_t>& numbers) {
   return numbers.keys && !absl::c_binary_search(*numbers.keys, int64_t{0});
 }
 
+bool FindsObjects(const SystemIndex& index) noexcept {
+  return index.lookup == SystemLookup::Object ||
+         index.lookup == SystemLookup::Dependents;
+}
+
+const ObjectPtr& Holding(const catalog::CatalogVersion& version, Oid oid) {
+  const auto& object = version.Find(oid);
+  return object ? object : version.Find(version.ObjectOfPart(oid));
+}
+
+void DropRepeated(std::vector<SystemFound>& found) {
+  irs::containers::FlatHashSet<const Object*> seen;
+  seen.reserve(found.size());
+  std::erase_if(found, [&](const SystemFound& each) {
+    return !seen.insert(each.object).second;
+  });
+}
+
 }  // namespace
+
+void SystemScan::AddAreas() {
+  const auto& view = _context.View();
+  const auto& session = _context.Session();
+  _areas.emplace_back(view, catalog::Builtins::Get().Version(), _role, 0);
+  if (auto directory = DirectoryView(_context, _place)) {
+    const auto& own = _views.emplace_back(*std::move(directory));
+    auto& area = _areas.emplace_back(own, own.Stored(),
+                                     catalog::RoleAccess::System(), _place);
+    area.owner =
+      std::max(view.OwnerOf(view.Get(_place)), catalog::kBootstrapRole);
+    area.lasting = false;
+  } else {
+    const auto& place = view.Find(_place);
+    const bool lists = place && place->header.kind == Kind::Database;
+    const bool own = catalog::IsSession(_place);
+    _areas.emplace_back(view, view.Stored(), _role, lists && !own ? _place : 0);
+    if (lists && own) {
+      _areas.emplace_back(view, view.Session(), _role, _place);
+    }
+  }
+  if (_place == session.Place()) {
+    _areas.emplace_back(view, view.Session(), _role, 0).temporary_schema =
+      absl::StrCat(kTemporarySchemaPrefix, session.Number());
+  }
+}
+
+void SystemScan::AddOtherSessions() {
+  if (std::exchange(_has_other_sessions, true)) {
+    return;
+  }
+  const auto own = _context.Session().Number();
+  auto& transactions = catalog::Transactions::Get();
+  for (const auto& session : transactions.Sessions()) {
+    if (session.login != _place || session.number == own || !session.objects) {
+      continue;
+    }
+    const auto& view = _views.emplace_back(_context.View().WithSession(
+      session.objects->chain.Latest(transactions.SharedWalks())));
+    auto& area = _areas.emplace_back(view, view.Session(), _role, 0);
+    area.temporary_schema =
+      absl::StrCat(kTemporarySchemaPrefix, session.number);
+    area.lasting = false;
+  }
+}
 
 const SystemIndex* SystemScan::Choose(std::span<const SystemIndex> indexes,
                                       size_t name_probes) const {
@@ -86,8 +138,7 @@ const SystemIndex* SystemScan::Choose(std::span<const SystemIndex> indexes,
   auto fewest = std::numeric_limits<size_t>::max();
   for (const auto& index : indexes) {
     const auto* filter = FilterOf(index.column);
-    if (!filter || (index.lookup != SystemLookup::Object &&
-                    index.lookup != SystemLookup::Dependents)) {
+    if (!filter || !FindsObjects(index)) {
       continue;
     }
     const auto probes =
@@ -117,393 +168,273 @@ std::string_view SystemScan::NamePrefix(
   return {};
 }
 
-SystemEntries SystemScan::Resolve(const CatalogSource& source) const {
-  using enum duckdb::CatalogType;
-  SystemEntries result;
-  auto& wanted = result.wanted;
-  for (const auto type : source.types) {
-    wanted.set(std::to_underlying(type));
+std::bitset<256> SystemScan::Wanted(const CatalogSource& source) const {
+  std::bitset<256> wanted;
+  for (const auto kind : source.kinds) {
+    wanted.set(Bit(kind));
   }
-  std::optional<uint32_t> nsp_column;
+  for (const auto& index : source.indexes) {
+    if (index.lookup != SystemLookup::Kind || !Filtered(index.column)) {
+      continue;
+    }
+    const bool chars =
+      _table.Sql().columns[index.column].type == irs::pg::kChar;
+    for (const auto kind : source.kinds) {
+      if (absl::c_none_of(index.kinds, [&](const SystemKinds& row) {
+            return absl::c_linear_search(row.kinds, kind) &&
+                   (chars ? Passes(index.column, static_cast<char>(row.value))
+                          : Passes(index.column, row.value));
+          })) {
+        wanted.reset(Bit(kind));
+      }
+    }
+  }
+  if (_rejecting == 0) {
+    return wanted;
+  }
+  for (const auto kind : source.kinds) {
+    bool declared = false;
+    bool possible = false;
+    for (const auto& shape : _table.Shapes()) {
+      if (shape.kind == kind) {
+        declared = true;
+        possible = possible || (_rejecting & ~shape.provided) == 0;
+      }
+    }
+    if (declared && !possible) {
+      wanted.reset(Bit(kind));
+    }
+  }
+  return wanted;
+}
+
+void SystemScan::AddScopes(const CatalogSource& source,
+                           SystemObjects& objects) {
+  if (source.of_all_sessions) {
+    AddOtherSessions();
+  }
+  const auto namespaces =
+    absl::c_find_if(source.indexes, [&](const SystemIndex& index) {
+      return index.lookup == SystemLookup::Namespace;
+    });
+  const auto allows = [&](SystemArea& area, const Object& schema) {
+    if (namespaces == source.indexes.end()) {
+      return true;
+    }
+    const auto column = namespaces->column;
+    if (_table.Sql().columns[column].physical !=
+        duckdb::PhysicalType::VARCHAR) {
+      return Allows(column, schema.header.oid);
+    }
+    _area = &area;
+    return Allows(column, SchemaName(schema));
+  };
+  const catalog::CatalogVersion* last = nullptr;
+  for (auto& area : _areas) {
+    if (area.IsBuiltin() && !source.builtin) {
+      continue;
+    }
+    switch (source.scope) {
+      case SystemScope::Instance:
+        if (std::exchange(last, &area.version) != &area.version) {
+          objects.scopes.emplace_back(&area, 0);
+        }
+        break;
+      case SystemScope::Place:
+        if (area.place != 0) {
+          objects.scopes.emplace_back(&area, area.place);
+        }
+        break;
+      case SystemScope::Schemas:
+        area.version.ForEachIn(
+          area.place, NameSet::Schemas,
+          [&](std::string_view, const ObjectPtr& schema) {
+            if (IsListed(*schema) && allows(area, *schema)) {
+              objects.scopes.emplace_back(&area, schema->header.oid);
+            }
+          });
+        break;
+    }
+  }
+}
+
+SystemObjects SystemScan::Resolve(const CatalogSource& source) {
+  SystemObjects objects;
+  objects.wanted = Wanted(source);
+  if (objects.wanted.none()) {
+    return objects;
+  }
+  for (const auto kind : source.kinds) {
+    if (!objects.wanted.test(Bit(kind)) ||
+        (kind == Kind::Schema && source.scope == SystemScope::Schemas)) {
+      continue;
+    }
+    if (const auto set =
+          kind == Kind::Trigger ? NameSet::Relations : catalog::SetOf(kind);
+        !absl::c_linear_search(objects.sets, set)) {
+      objects.sets.emplace_back(set);
+    }
+  }
   bool numbers = false;
   bool names = false;
   for (const auto& index : source.indexes) {
-    if (index.lookup == SystemLookup::Namespace) {
-      nsp_column = index.column;
-    }
-    const auto* filter = FilterOf(index.column);
-    if (!filter) {
-      continue;
-    }
-    switch (index.lookup) {
-      case SystemLookup::Kind: {
-        const bool chars =
-          _table.Sql().columns[index.column].type == irs::pg::kChar;
-        for (const auto type : source.types) {
-          if (absl::c_none_of(index.kinds, [&](const SystemKindTypes& kind) {
-                return absl::c_linear_search(kind.types, type) &&
-                       (chars
-                          ? Passes(index.column, static_cast<char>(kind.kind))
-                          : Passes(index.column, kind.kind));
-              })) {
-            wanted.reset(std::to_underlying(type));
-          }
-        }
-        break;
-      }
-      case SystemLookup::Namespace:
-        break;
-      case SystemLookup::Object:
-      case SystemLookup::Dependents:
-        numbers = numbers || OwnerKeyed(filter->numbers);
-        names = names || filter->texts.keys;
-        break;
+    if (const auto* filter = FilterOf(index.column);
+        filter && FindsObjects(index)) {
+      numbers = numbers || OwnerKeyed(filter->numbers);
+      names = names || filter->texts.keys;
     }
   }
-  if (_rejecting != 0) {
-    for (const auto type : source.types) {
-      bool declared = false;
-      bool possible = false;
-      for (const auto& shape : _table.TypeShapes()) {
-        if (shape.type == type) {
-          declared = true;
-          possible = possible || (_rejecting & ~shape.provided) == 0;
-        }
-      }
-      if (declared && !possible) {
-        wanted.reset(std::to_underlying(type));
-      }
-    }
-  }
-  if (wanted.none()) {
-    return result;
-  }
-  auto& schemas = result.schemas;
   if (names || !numbers) {
-    schemas = Schemas(source.schemas);
-    if (nsp_column) {
-      const bool by_name = _table.Sql().columns[*nsp_column].physical ==
-                           duckdb::PhysicalType::VARCHAR;
-      std::erase_if(schemas, [&](const duckdb::SchemaCatalogEntry* schema) {
-        return by_name
-                 ? !Allows(*nsp_column,
-                           std::string_view{schema->name.GetIdentifierName()})
-                 : !Allows(*nsp_column, static_cast<int64_t>(schema->oid));
-      });
-    }
+    AddScopes(source, objects);
   }
-  const auto wanted_member = [&](duckdb::CatalogType type) {
-    return type != SCHEMA_ENTRY && wanted.test(std::to_underlying(type));
-  };
   const auto* index =
     Choose(source.indexes,
-           std::max<size_t>(
-             names ? schemas.size() * static_cast<size_t>(absl::c_count_if(
-                                        source.types, wanted_member))
-                   : 0,
-             1));
+           std::max<size_t>(objects.scopes.size() * objects.sets.size(), 1));
   if (!index) {
-    auto& sets = result.sets;
-    if (wanted.test(std::to_underlying(SCHEMA_ENTRY))) {
-      sets.emplace_back(SCHEMA_ENTRY);
+    objects.prefix = NamePrefix(source.indexes);
+    if (objects.prefix.starts_with('_') &&
+        objects.wanted.test(Bit(Kind::Type))) {
+      objects.prefix = {};
     }
-    if (!schemas.empty()) {
-      auto& first = schemas.front()->Cast<catalog::Schema>();
-      absl::InlinedVector<const catalog::EntrySet*, 8> walked;
-      for (const auto type : source.types) {
-        if (!wanted_member(type)) {
-          continue;
-        }
-        if (const auto* set = &first.Set(type);
-            !absl::c_linear_search(walked, set)) {
-          walked.emplace_back(set);
-          sets.emplace_back(type);
-        }
-      }
-    }
-    if (const auto text = NamePrefix(source.indexes);
-        !text.empty() && !(text.starts_with('_') &&
-                           wanted.test(std::to_underlying(TYPE_ENTRY)))) {
-      result.prefix.emplace(SystemPrefix{
-        .lower = duckdb::Identifier{text},
-        .upper =
-          duckdb::Identifier{absl::StrCat(text, std::string_view{"\xff", 1})}});
-    }
-    return result;
+    return objects;
   }
   const auto& filter = *FilterOf(index->column);
-  result.keys = {.names = filter.texts.Keys(),
-                 .oids = filter.numbers.Keys(),
-                 .source = &source,
-                 .dependents = index->lookup == SystemLookup::Dependents};
-  return result;
-}
-
-SystemSet SystemScan::SetOf(catalog::CatalogSnapshots& snapshots,
-                            catalog::EntrySet& set) const {
-  auto snapshot = snapshots.Get(_context, set);
-  std::span<duckdb::CatalogEntry* const> entries{snapshot->entries};
-  return {.snapshot = std::move(snapshot), .entries = entries};
-}
-
-SystemSet SystemScan::MemberSet(duckdb::SchemaCatalogEntry& schema,
-                                duckdb::CatalogType type,
-                                const SystemPrefix* prefix) const {
-  auto result = SetOf(_database.Cast<catalog::SereneDBCatalog>().Snapshots(),
-                      schema.Cast<catalog::Schema>().Set(type));
-  if (prefix) {
-    const duckdb::IdentifierCompare compare{
-      schema.ParentCatalog().IsCaseSensitive()};
-    const auto first = absl::c_lower_bound(
-      result.entries, prefix->lower,
-      [&](const duckdb::CatalogEntry* entry, const auto& name) {
-        return compare(entry->name, name);
-      });
-    const auto last = absl::c_upper_bound(
-      result.entries, prefix->upper,
-      [&](const auto& name, const duckdb::CatalogEntry* entry) {
-        return compare(name, entry->name);
-      });
-    result.entries = {first, last};
+  for (const auto& name : filter.texts.Keys()) {
+    FindNamed(name, objects);
   }
-  return result;
+  for (const auto oid : filter.numbers.Keys()) {
+    if (std::in_range<Oid>(oid)) {
+      FindOid(source, static_cast<Oid>(oid),
+              index->lookup == SystemLookup::Dependents, objects);
+    }
+  }
+  objects.scopes.clear();
+  DropRepeated(objects.found);
+  return objects;
 }
 
-std::span<const catalog::CatalogEdge> SystemScan::WalkedSubjects(
-  duckdb::CatalogEntry& entry) const {
-  const auto collect = [&](duckdb::CatalogEntry& member) {
-    std::vector<catalog::CatalogEdge> edges;
-    catalog::ScanSubjects(Transaction(), member,
-                          [&](duckdb::CatalogEntry& subject,
-                              const duckdb::DependencyDependentFlags& flags) {
-                            edges.emplace_back(&subject, flags);
-                          });
-    return edges;
+void SystemScan::Collect(SystemObjects& objects,
+                         const SystemNames& names) const {
+  auto& found = objects.found;
+  found.clear();
+  const auto& version = names.area->version;
+  const bool triggers = objects.wanted.test(Bit(Kind::Trigger));
+  const auto add = [&](Oid oid, Kind kind) {
+    if (objects.wanted.test(Bit(kind))) {
+      found.emplace_back(names.area, version.Find(oid).get());
+    }
+    if (triggers && (kind == Kind::Table || kind == Kind::View)) {
+      version.ForEachOidIn(oid, NameSet::Triggers, [&](Oid trigger, Kind) {
+        found.emplace_back(names.area, version.Find(trigger).get());
+      });
+    }
   };
-  const auto& subjects = _walked->subjects.Get([&](auto& subjects) {
-    for (auto* member : _walked->entries) {
-      if (auto edges = collect(*member); !edges.empty()) {
-        subjects.emplace(member, std::move(edges));
+  if (const auto& schema = version.Find(names.scope);
+      schema && schema->header.kind == Kind::Schema) {
+    add(names.scope, Kind::Schema);
+  }
+  for (const auto set : objects.sets) {
+    if (objects.prefix.empty() && !triggers) {
+      version.ForEachOidIn(
+        names.scope, set,
+        [&, area = names.area, wanted = objects.wanted](Oid oid, Kind kind) {
+          if (wanted.test(Bit(kind))) {
+            found.emplace_back(area, version.Find(oid).get());
+          }
+        });
+    } else if (objects.prefix.empty()) {
+      version.ForEachOidIn(names.scope, set, add);
+    } else {
+      version.ForEachStartingWith(
+        names.scope, set, objects.prefix, [&](Oid oid) {
+          const auto& object = Holding(version, oid);
+          add(object->header.oid, object->header.kind);
+        });
+    }
+  }
+  if (!objects.prefix.empty()) {
+    DropRepeated(found);
+  }
+}
+
+void SystemScan::FindNamed(std::string_view name,
+                           SystemObjects& objects) const {
+  const auto& wanted = objects.wanted;
+  for (const auto& [area, scope] : objects.scopes) {
+    const auto& version = area->version;
+    const auto add = [&](const ObjectPtr& object) {
+      if (wanted.test(Bit(object->header.kind))) {
+        objects.found.emplace_back(area, object.get());
+      }
+    };
+    for (const auto set : objects.sets) {
+      if (set == NameSet::Functions) {
+        version.ForEachFunction(scope, name, add);
+      } else if (const auto oid = version.Find(NameView{scope, set, name})) {
+        add(Holding(version, oid));
       }
     }
-  });
-  std::span<const catalog::CatalogEdge> edges;
-  if (const auto it = subjects.find(&entry); it != subjects.end()) {
-    edges = it->second;
-  }
-  SDB_ASSERT(absl::c_equal(edges, collect(entry)));
-  return edges;
-}
-
-bool SystemScan::Indexed(duckdb::CatalogEntry& relation) const {
-  if (!_walked) {
-    const auto indexes = MemberSet(relation.ParentSchema(Transaction()),
-                                   duckdb::CatalogType::INDEX_ENTRY, nullptr);
-    return absl::c_any_of(indexes.entries, [&](duckdb::CatalogEntry* entry) {
-      return entry->Cast<duckdb::IndexCatalogEntry>().table_oid == relation.oid;
-    });
-  }
-  const auto& indexed = _walked->indexed.Get([&](auto& indexed) {
-    const auto indexes = MemberSet(relation.ParentSchema(Transaction()),
-                                   duckdb::CatalogType::INDEX_ENTRY, nullptr);
-    for (auto* entry : indexes.entries) {
-      indexed.insert(entry->Cast<duckdb::IndexCatalogEntry>().table_oid);
-    }
-  });
-  return indexed.contains(relation.oid);
-}
-
-bool SystemScan::Triggered(const duckdb::TableCatalogEntry& table) const {
-  const auto any = [&](const duckdb::TableCatalogEntry& member) {
-    bool triggered = false;
-    member.ScanTriggers(Transaction(),
-                        [&](duckdb::CatalogEntry&) { triggered = true; });
-    return triggered ||
-           (catalog::IsSereneDB(member.catalog) &&
-            catalog::ReferencedByForeignKey(Transaction(), member));
-  };
-  if (!_walked) {
-    return any(table);
-  }
-  const auto& triggered = _walked->triggered.Get([&](auto& triggered) {
-    for (auto* entry : _walked->entries) {
-      if (entry->type == duckdb::CatalogType::TABLE_ENTRY &&
-          any(entry->Cast<duckdb::TableCatalogEntry>())) {
-        triggered.insert(entry->oid);
+    if (wanted.test(Bit(Kind::Schema))) {
+      const auto& schema = version.Find(scope);
+      const std::string_view shown = area->temporary_schema.empty()
+                                       ? schema->header.name
+                                       : area->temporary_schema;
+      if (shown == name) {
+        add(schema);
       }
     }
-  });
-  return triggered.contains(table.oid);
-}
-
-SystemListed SystemScan::Resolve(const CatalogSetSource& source) const {
-  SystemListed result;
-  if (const auto* index = Choose(source.indexes, 1)) {
-    const auto& filter = *FilterOf(index->column);
-    result.keys = {.names = filter.texts.Keys(),
-                   .oids = filter.numbers.Keys(),
-                   .set = &source};
-    return result;
   }
-  auto& catalog = CatalogOf(_context, _database, source.catalog);
-  result.set = SetOf(SnapshotsOf(_context, _database, source.catalog),
-                     catalog.Set(source.type));
-  return result;
-}
-
-void SystemScan::VisitKey(
-  const SystemListed& listed, size_t key,
-  absl::FunctionRef<void(duckdb::CatalogEntry&)> visit) const {
-  const auto& keys = listed.keys;
-  const auto& source = *keys.set;
-  auto& catalog = CatalogOf(_context, _database, source.catalog);
-  const auto transaction = catalog.GetCatalogTransaction(_context);
-  auto entry =
-    key < keys.names.size()
-      ? catalog.Set(source.type)
-          .Get(transaction, duckdb::Identifier{keys.names[key]})
-      : catalog.LookupOid(transaction, static_cast<duckdb::idx_t>(
-                                         keys.oids[key - keys.names.size()]));
-  if (entry && entry->type == source.type) {
-    visit(*entry);
+  if (wanted.test(Bit(Kind::Type)) && name.starts_with('_')) {
+    FindNamed(name.substr(1), objects);
   }
 }
 
-void SystemScan::VisitKey(
-  const SystemEntries& entries, size_t key,
-  absl::FunctionRef<void(duckdb::CatalogEntry&)> visit) const {
-  const auto& keys = entries.keys;
-  const bool dependents = key >= keys.Count();
-  if (dependents) {
-    key -= keys.Count();
-  }
-  const auto owner = [&](duckdb::CatalogEntry& entry) {
-    if (!dependents) {
-      visit(entry);
+void SystemScan::FindOid(const CatalogSource& source, Oid oid, bool dependents,
+                         SystemObjects& objects) {
+  const auto lists = [&](const SystemArea& area, const Object& object) {
+    return source.scope == SystemScope::Instance ||
+           area.version.PlaceOf(object) == area.place;
+  };
+  const auto add = [&](const ObjectPtr& object) {
+    if (!object || !objects.wanted.test(Bit(object->header.kind)) ||
+        !IsListed(*object)) {
       return;
     }
-    catalog::ScanDependents(
-      Transaction(), entry,
-      [&](duckdb::CatalogEntry& dependent,
-          const duckdb::DependencyDependentFlags&) {
-        if (!dependent.internal &&
-            entries.wanted.test(std::to_underlying(dependent.type))) {
-          visit(dependent);
-        }
-      });
-  };
-  if (key < keys.names.size()) {
-    VisitNamed(keys.names[key], entries, owner);
-  } else if (auto entry = FindOwned(
-               static_cast<duckdb::idx_t>(keys.oids[key - keys.names.size()]),
-               keys.source->schemas)) {
-    owner(*entry);
-  }
-}
-
-duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SystemScan::FindSchema(
-  std::string_view name, SystemSchemas system) const {
-  auto schema = _database.GetSchema(Transaction(), duckdb::Identifier{name},
-                                    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!schema ||
-      (schema->internal && (system == SystemSchemas::Skip ||
-                            !FindSystemObject(kSystemNamespaces, name)))) {
-    return nullptr;
-  }
-  return schema;
-}
-
-std::vector<duckdb::SchemaCatalogEntry*> SystemScan::Schemas(
-  SystemSchemas system) const {
-  std::vector<duckdb::SchemaCatalogEntry*> schemas;
-  if (system == SystemSchemas::Visit) {
-    for (const auto& schema : kSystemNamespaces) {
-      if (auto entry = FindSchema(schema.name, system)) {
-        schemas.emplace_back(entry.get());
+    for (auto& area : _areas) {
+      if (area.version.Find(object->header.oid) == object &&
+          lists(area, *object)) {
+        objects.found.emplace_back(&area, object.get());
+        return;
       }
     }
-  }
-  for (auto& schema : _database.GetSchemas(_context)) {
-    if (!schema.get().internal) {
-      schemas.emplace_back(&schema.get());
-    }
-  }
-  return schemas;
-}
-
-duckdb::optional_ptr<duckdb::CatalogEntry> SystemScan::FindOwned(
-  duckdb::idx_t oid, SystemSchemas system) const {
-  if (system == SystemSchemas::Visit) {
-    if (const auto relation = SystemRuleRelation(oid)) {
-      oid = relation;
-    }
-    if (const auto* schema = FindSystemObject(kSystemNamespaces, oid)) {
-      return FindSchema(schema->name, system).get();
-    }
-    const auto member = [&](std::string_view schema_name,
-                            std::string_view name) {
-      auto schema = FindSchema(schema_name, system);
-      return schema ? FindMember(Transaction(), *schema,
-                                 duckdb::CatalogType::TABLE_ENTRY,
-                                 duckdb::Identifier{name})
-                    : nullptr;
-    };
-    if (const auto* table = FindSystemTable(oid)) {
-      return member(table->Sql().schema, table->Sql().name);
-    }
-    if (const auto* view = FindSystemView(oid)) {
-      return member(view->schema, view->name);
-    }
-  }
-  auto owner = FindOwner(oid);
-  if (!owner) {
-    const auto element = irs::pg::TypeElementOid(oid);
-    owner = FindOwner(element);
-    if (owner && owner->type != duckdb::CatalogType::TYPE_ENTRY &&
-        RowTypeOid(*owner) != element) {
-      return nullptr;
-    }
-  }
-  return owner && !owner->internal ? owner : nullptr;
-}
-
-void SystemScan::VisitNamed(
-  std::string_view name, const SystemEntries& entries,
-  absl::FunctionRef<void(duckdb::CatalogEntry&)> visit) const {
-  using enum duckdb::CatalogType;
-  const auto& wanted = entries.wanted;
-  const duckdb::Identifier identifier{name};
-  for (auto* schema : entries.schemas) {
-    const duckdb::CatalogEntry* table = nullptr;
-    for (const auto type : entries.keys.source->types) {
-      if (type == SCHEMA_ENTRY || !wanted.test(std::to_underlying(type))) {
+  };
+  const auto find = [&](size_t first) {
+    for (auto i = first; i < _areas.size(); ++i) {
+      const auto& area = _areas[i];
+      const bool builtin = area.IsBuiltin();
+      if (builtin && !source.builtin) {
         continue;
       }
-      if (auto entry = FindMember(Transaction(), *schema, type, identifier);
-          entry && entry->type == type &&
-          (!entry->internal || schema->internal)) {
-        if (type == TABLE_ENTRY) {
-          table = entry.get();
-        }
-        visit(*entry);
+      const auto& held = Holding(area.version, oid);
+      const auto& object = held || !builtin ? held : SystemTableOfRule(oid);
+      if (!object || !lists(area, *object)) {
+        continue;
       }
-    }
-    if (wanted.test(std::to_underlying(INDEX_ENTRY))) {
-      if (const auto key = FindKeyIndex(_context, *schema, name);
-          key.constraint && key.table != table) {
-        visit(*key.table);
+      add(object);
+      if (dependents) {
+        area.view.ForEachReference(object->header.oid,
+                                   [&](const catalog::ReferenceKey& reference) {
+                                     add(area.view.Find(reference.object));
+                                   });
       }
+      return true;
     }
-  }
-  if (wanted.test(std::to_underlying(SCHEMA_ENTRY))) {
-    for (auto* schema : entries.schemas) {
-      if (schema->name == identifier) {
-        visit(*schema);
-      }
-    }
-  }
-  if (wanted.test(std::to_underlying(TYPE_ENTRY)) && name.starts_with('_')) {
-    VisitNamed(name.substr(1), entries, visit);
+    return false;
+  };
+  if (!find(0) && source.of_all_sessions && catalog::IsSession(oid)) {
+    const auto own = _areas.size();
+    AddOtherSessions();
+    find(own);
   }
 }
 

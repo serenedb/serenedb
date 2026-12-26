@@ -44,7 +44,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM consts WHERE fallback(v) @@ ts_regexp('n
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: consts; Projections: id
   Index Filter:
-    Term {Field: public.fallback(v); Value: none}
+    Term {Field: fallback(v); Value: none}
 
 query
 SELECT id FROM consts WHERE CASE WHEN len(v) = 0 THEN ['none'] ELSE v END @@ ts_regexp('eng') ORDER BY id;
@@ -58,7 +58,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM consts WHERE CASE WHEN len(v) = 0 THEN [
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: consts; Projections: id
   Index Filter:
-    Term {Field: public.fallback(v); Value: eng}
+    Term {Field: fallback(v); Value: eng}
 
 query
 SELECT id FROM consts WHERE list_concat(v, ['x', 'y']) @@ ts_regexp('y') ORDER BY id;
@@ -87,7 +87,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM consts WHERE s || '-' || (2 * 3)::VARCHA
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: consts; Projections: id
   Index Filter:
-    Term {Field: ((s || '-') || CAST((2 * 3) AS VARCHAR))(string); Value: b-6}
+    Term {Field: ((s || '-') || CAST((2 * 3) AS varchar))(string); Value: b-6}
 
 query
 SELECT id FROM consts WHERE list_transform(v, lambda e: e || ['p', 'q'][1]) @@ ts_regexp('datap') ORDER BY id;

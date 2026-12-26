@@ -79,8 +79,7 @@ std::unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(idx_t row_group_id
 		}
 		input_stats.push_back(child_stats->Copy());
 	}
-	return ExpressionFilter::TryGetExpressionStatistics(
-	    context, *expr, array_ptr<const BaseStatistics>(input_stats.data(), input_stats.size()));
+	return ExpressionFilter::TryGetExpressionStatistics(context, *expr, input_stats);
 }
 
 static void ReverseSelectionVector(const SelectionVector &input, SelectionVector &output, idx_t input_count,

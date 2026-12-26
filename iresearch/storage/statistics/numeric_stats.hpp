@@ -14,9 +14,9 @@
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/storage/statistics/numeric_stats_union.hpp"
-#include "iresearch/common/array_ptr.hpp"
 
 #include <cmath>
+#include <span>
 #include <type_traits>
 
 namespace duckdb {
@@ -77,7 +77,7 @@ struct NumericStats {
 
 	//! Check whether or not a given comparison with a constant could possibly be satisfied by rows given the statistics
 	DUCKDB_API static FilterPropagateResult CheckZonemap(const BaseStatistics &stats, ExpressionType comparison_type,
-	                                                     array_ptr<const Value> constants);
+	                                                     std::span<const Value> constants);
 
 	template <class T>
 	static FilterPropagateResult CheckRange(ExpressionType comparison, T min, T max, T constant) {
@@ -130,7 +130,7 @@ struct NumericStats {
 	}
 
 	//! Whether the constants cover every value in [min, max] - only meaningful for integral types
-	static bool ConstantsCoverRange(const BaseStatistics &stats, array_ptr<const Value> constants);
+	static bool ConstantsCoverRange(const BaseStatistics &stats, std::span<const Value> constants);
 
 	DUCKDB_API static void Merge(BaseStatistics &stats, const BaseStatistics &other_p);
 	DUCKDB_API static void ClampMin(BaseStatistics &stats, const BaseStatistics &other);

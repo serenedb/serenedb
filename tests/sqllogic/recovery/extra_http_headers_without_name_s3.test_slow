@@ -1,0 +1,25 @@
+control substitution on
+
+# An extra header without a name isn't sent: servers refuse a request with a header line that starts with the colon.
+
+statement ok
+CREATE SECRET minio (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false
+);
+
+statement ok
+COPY (SELECT 1 AS i) TO 's3://test-bucket-public/${__DATABASE__}_nameless.csv' (FORMAT csv);
+
+statement ok
+SET extra_http_headers = MAP {'': 'nameless'};
+
+query
+SELECT i FROM read_csv('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}_nameless.csv', header = false) AS t(i);
+----
+i
+1

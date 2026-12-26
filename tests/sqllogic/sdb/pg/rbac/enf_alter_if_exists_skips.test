@@ -47,7 +47,7 @@ connection c_aies user=aies_user password=aies_pw
 statement error
 ALTER SCHEMA aies_hidden RENAME TO aies_renamed;
 ----
-db error: ERROR: Schema with name aies_hidden does not exist!
+db error: ERROR: schema "aies_hidden" does not exist
 
 
 query

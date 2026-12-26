@@ -33,6 +33,7 @@ locals {
     bundles   = 3
     artifacts = 3
     profdata  = 3
+    ccache    = 7
     results   = 120
     failures  = 120
   }

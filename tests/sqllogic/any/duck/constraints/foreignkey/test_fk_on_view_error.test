@@ -11,4 +11,4 @@ CREATE VIEW v AS SELECT * FROM vdata;
 statement error
 CREATE TABLE t(v_id TEXT, FOREIGN KEY (v_id) REFERENCES v(id));
 ----
-<REGEX>:.*cannot reference a VIEW with a FOREIGN KEY.*
+<REGEX>:.*(cannot reference a VIEW with a FOREIGN KEY|referenced relation "v" is not a table).*

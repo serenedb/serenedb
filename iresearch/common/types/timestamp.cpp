@@ -2,6 +2,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/common/types/civil_date.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -420,10 +421,10 @@ std::string Timestamp::ToString(timestamp_t timestamp) {
 }
 
 date_t Timestamp::GetDate(timestamp_t timestamp) {
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_t::infinity())) {
+	if (timestamp == timestamp_t::infinity()) [[unlikely]] {
 		return date_t::infinity();
 	}
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_t::ninfinity())) {
+	if (timestamp == timestamp_t::ninfinity()) [[unlikely]] {
 		return date_t::ninfinity();
 	}
 	return date_t(UnsafeNumericCast<int32_t>((timestamp.value + (timestamp.value < 0)) / Interval::MICROS_PER_DAY -
@@ -431,10 +432,10 @@ date_t Timestamp::GetDate(timestamp_t timestamp) {
 }
 
 date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_ns_t::infinity())) {
+	if (timestamp == timestamp_ns_t::infinity()) [[unlikely]] {
 		return date_t::infinity();
 	}
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_ns_t::ninfinity())) {
+	if (timestamp == timestamp_ns_t::ninfinity()) [[unlikely]] {
 		return date_t::ninfinity();
 	}
 	return date_t(UnsafeNumericCast<int32_t>((timestamp.value + (timestamp.value < 0)) / Interval::NANOS_PER_DAY -
@@ -462,14 +463,12 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t &out_date, dtime_t &out_time) {
-	out_date = GetDate(timestamp);
-	int64_t days_micros;
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(out_date.days, Interval::MICROS_PER_DAY,
-	                                                               days_micros)) {
+	if (!timestamp.IsFinite()) [[unlikely]] {
 		throw ConversionException("Date out of range in timestamp conversion");
 	}
-	out_time = dtime_t(timestamp.value - days_micros);
-	D_ASSERT(timestamp == Timestamp::FromDatetime(out_date, out_time));
+	int64_t days = 0;
+	SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
+	out_date = date_t(static_cast<int32_t>(days));
 }
 
 void Timestamp::Convert(timestamp_ns_t input, date_t &out_date, dtime_t &out_time, int32_t &out_nanos) {
@@ -494,10 +493,10 @@ timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
 }
 
 timestamp_t Timestamp::FromEpochNanoSecondsPossiblyInfinite(int64_t ns) {
-	if (ns == NumericLimits<int64_t>::Maximum()) {
+	if (ns == std::numeric_limits<int64_t>::max()) {
 		return timestamp_t::infinity();
 	}
-	if (ns == -NumericLimits<int64_t>::Maximum()) {
+	if (ns == -std::numeric_limits<int64_t>::max()) {
 		return timestamp_t::ninfinity();
 	}
 	return timestamp_t(ns / Interval::NANOS_PER_MICRO);

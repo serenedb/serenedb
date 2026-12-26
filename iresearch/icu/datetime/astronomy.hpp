@@ -10,6 +10,8 @@
 
 #include "iresearch/common/common.hpp"
 
+#include <numbers>
+
 namespace duckdb {
 namespace datetime {
 
@@ -26,7 +28,7 @@ public:
 	//! The average length of a solar year, in days
 	static constexpr double TROPICAL_YEAR = 365.242191;
 	//! The longitude of the sun at the winter solstice
-	static constexpr double WINTER_SOLSTICE = (3.14159265358979323846 * 3) / 2;
+	static constexpr double WINTER_SOLSTICE = (std::numbers::pi * 3) / 2;
 
 	explicit Astronomer(double millis) : time(millis) {
 		ClearCache();

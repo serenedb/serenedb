@@ -66,7 +66,7 @@ private:
 		}
 		previous_value = first_value;
 
-		min_delta = NumericLimits<int64_t>::Maximum();
+		min_delta = std::numeric_limits<int64_t>::max();
 		block_count = 0;
 	}
 
@@ -166,7 +166,7 @@ private:
 
 		count += block_count;
 
-		min_delta = NumericLimits<int64_t>::Maximum();
+		min_delta = std::numeric_limits<int64_t>::max();
 		block_count = 0;
 	}
 

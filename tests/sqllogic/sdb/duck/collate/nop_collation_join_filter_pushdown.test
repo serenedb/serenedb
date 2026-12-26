@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test join filter pushdown works with NOP collation
 
 statement ok
-PRAGMA explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 statement ok
 SET disabled_optimizers TO 'column_lifetime,compressed_materialization';

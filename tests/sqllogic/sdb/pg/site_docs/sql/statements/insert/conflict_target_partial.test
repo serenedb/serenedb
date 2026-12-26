@@ -1,0 +1,32 @@
+# DOCS_TEST: example_032
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE accounts (
+    email VARCHAR,
+    name VARCHAR,
+    closed BOOLEAN DEFAULT false
+);
+
+statement ok
+CREATE UNIQUE INDEX accounts_open ON accounts (lower(email)) WHERE NOT closed;
+
+statement ok
+INSERT INTO accounts
+    VALUES ('ann@example.com', 'Ann', true), ('ann@example.com', 'Ann', false);
+
+statement ok
+INSERT INTO accounts
+    VALUES ('Ann@example.com', 'Ann B.')
+    ON CONFLICT (lower(email)) WHERE NOT closed
+    DO UPDATE SET name = EXCLUDED.name;
+
+query
+SELECT *
+FROM accounts
+ORDER BY closed;
+----
+email	name	closed
+ann@example.com	Ann B.	f
+ann@example.com	Ann	t

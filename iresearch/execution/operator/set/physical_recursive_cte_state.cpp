@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
 
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/pipeline.hpp"
@@ -80,7 +80,7 @@ idx_t RecursiveCTEPartialKeyIndex::SizeInBytes() const {
 }
 
 void RecursiveCTEMetricDistribution::Add(idx_t value) {
-	const auto bucket = value == 0 ? idx_t(0) : BIT_COUNT - CountZeros<uint64_t>::Leading(value);
+	const idx_t bucket = std::bit_width(value);
 	D_ASSERT(bucket < buckets.size());
 	buckets[bucket]++;
 	count++;

@@ -117,7 +117,7 @@ struct JSONReaderOptions {
 	//! Sample size for detecting schema
 	idx_t sample_size = idx_t(STANDARD_VECTOR_SIZE) * 10;
 	//! Max depth we go to detect nested JSON schema (defaults to unlimited)
-	idx_t max_depth = NumericLimits<idx_t>::Maximum();
+	idx_t max_depth = std::numeric_limits<idx_t>::max();
 	//! We divide the number of appearances of each JSON field by the auto-detection sample size
 	//! If the average over the fields of an object is less than this threshold,
 	//! we default to the MAP type with value type of merged field types

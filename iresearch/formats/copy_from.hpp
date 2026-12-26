@@ -10,17 +10,9 @@
 
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/client_context_state.hpp"
 #include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
-
-class CopyNotices : public ClientContextState {
-public:
-	static constexpr const char *NAME = "copy_notices";
-
-	virtual void Notice(const std::string &message) = 0;
-};
 
 struct CopyFromRules {
 	CopyFormatOptions options;

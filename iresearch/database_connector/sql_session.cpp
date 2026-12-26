@@ -128,7 +128,7 @@ std::string Conditions(const SqlDialect& dialect,
   return out;
 }
 
-std::string SelectFrom(const SqlDialect& dialect,
+std::string SelectText(const SqlDialect& dialect,
                        const catalog::RemoteObject& object,
                        std::span<const duckdb::column_t> columns) {
   const auto& own = OwnOf(object);
@@ -144,9 +144,23 @@ std::string SelectFrom(const SqlDialect& dialect,
     }();
     absl::StrAppend(&out, std::exchange(separator, ", "), select);
   }
-  absl::StrAppend(&out, columns.empty() ? dialect.no_column : "", " FROM ",
-                  own.from);
+  absl::StrAppend(&out, columns.empty() ? dialect.no_column : "");
   return out;
+}
+
+std::vector<uint32_t> ColumnsRead(const catalog::RemoteObject& object,
+                                  std::span<const duckdb::column_t> columns) {
+  std::vector<uint32_t> read;
+  read.reserve(columns.size());
+  for (const auto column : columns) {
+    if (!duckdb::IsVirtualColumn(column)) {
+      read.push_back(static_cast<uint32_t>(column));
+    } else if (const auto* known = FindVirtual(OwnOf(object), column);
+               known && known->reads) {
+      read.push_back(*known->reads);
+    }
+  }
+  return read;
 }
 
 }  // namespace
@@ -202,6 +216,32 @@ std::string_view SelectOf(const catalog::RemoteObject& object,
                  " can only be read as text."));
   }
   return select;
+}
+
+void ThrowColumnChanged(const catalog::RemoteObject& object, uint32_t column) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("the type of column \"", object.columns[column].name,
+                          object.path.empty() ? "" : "\" of \"",
+                          absl::StrJoin(object.path, "."), "\" has changed"),
+                  ERR_HINT("Run it again."));
+}
+
+std::string FromText(const SqlOwn& own, std::span<const uint32_t> columns,
+                     std::string_view rest) {
+  if (absl::c_none_of(
+        columns, [&](uint32_t column) { return own.columns[column].nested; })) {
+    return absl::StrCat(" FROM ", own.from, rest);
+  }
+  std::vector<std::string_view> names;
+  names.reserve(columns.size());
+  for (const auto column : columns) {
+    if (const std::string_view name = own.columns[column].name;
+        !absl::c_linear_search(names, name)) {
+      names.push_back(name);
+    }
+  }
+  return absl::StrCat(" FROM (SELECT ", absl::StrJoin(names, ", "), " FROM ",
+                      own.from, rest, ")");
 }
 
 bool AppendColumnFilter(const SqlDialect& dialect, std::string& out,
@@ -296,7 +336,11 @@ std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
     statements.push_back(object.text);
   } else {
     const auto conditions = Conditions(_dialect, object, request);
-    const auto select = SelectFrom(_dialect, object, request.columns);
+    const auto select = SelectText(_dialect, object, request.columns);
+    const auto read = ColumnsRead(object, request.columns);
+    const auto statement = [&](std::string_view rest) {
+      return absl::StrCat(select, FromText(OwnOf(object), read, rest));
+    };
     const bool whole = request.readers < 2 || request.query ||
                        !request.order.empty() || request.limit ||
                        request.offset != 0;
@@ -304,16 +348,15 @@ std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
     snapshot = std::move(parts.snapshot);
     statements.reserve(std::max<size_t>(parts.conditions.size(), 1));
     for (const auto& part : parts.conditions) {
-      statements.push_back(absl::StrCat(select, " WHERE ", part,
-                                        conditions.empty() ? "" : " AND ",
-                                        conditions));
+      statements.push_back(statement(absl::StrCat(
+        " WHERE ", part, conditions.empty() ? "" : " AND ", conditions)));
     }
     if (statements.empty()) {
       const auto order = OrderText(_dialect, object, request.order);
       const auto limit = LimitText(request.limit, request.offset);
-      statements.push_back(absl::StrCat(
-        select, conditions.empty() ? "" : " WHERE ", conditions,
-        order.empty() ? "" : " ", order, limit.empty() ? "" : " ", limit));
+      statements.push_back(statement(absl::StrCat(
+        conditions.empty() ? "" : " WHERE ", conditions,
+        order.empty() ? "" : " ", order, limit.empty() ? "" : " ", limit)));
     }
   }
   const auto readers =

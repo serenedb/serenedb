@@ -382,7 +382,8 @@ class Descriptions final {
     ABSL_LOCKS_EXCLUDED(_mutex);
   bool Holds(RemoteCall& call, RemoteSession& session, uint64_t number,
              absl::Duration max_staleness) ABSL_LOCKS_EXCLUDED(_mutex);
-  void Forget(const RemotePath& path) ABSL_LOCKS_EXCLUDED(_mutex);
+  void Forget(const RemotePath& path, bool with_types = false)
+    ABSL_LOCKS_EXCLUDED(_mutex);
   void ForgetQuery(std::string_view text) ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
@@ -554,6 +555,8 @@ void ChangeRemote(duckdb::ClientContext& context, const Object& server,
                   const duckdb::SQLStatement& statement,
                   const RemotePath& target);
 void RemoteChanged(RemoteSession& session, const RemotePath& path);
+void ForgetRemote(duckdb::ClientContext& context, Source& source,
+                  const RemoteObject& object) noexcept;
 void RequireWritable(const RemoteSession& session);
 
 RemoteCall CallOf(duckdb::ClientContext& context, const Object& server);

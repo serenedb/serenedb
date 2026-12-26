@@ -1,0 +1,35 @@
+control substitution on
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.tuple_names_${__DATABASE__} (id Int32, t Tuple(a Int32, `b\tc` String, `d\ne` Nullable(Decimal(9, 2)), `f\\g` Date, `h\`i` Array(Int8))) ENGINE = MergeTree ORDER BY id');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'INSERT INTO default.tuple_names_${__DATABASE__} VALUES (1, (7, ''seen'', 1.25, ''2024-02-03'', [1, 2]))');
+
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT}' AS chtn_${__DATABASE__} (TYPE clickhouse);
+
+
+query
+SELECT t FROM chtn_${__DATABASE__}.default.tuple_names_${__DATABASE__};
+----
+t
+(7,seen,1.25,2024-02-03,"{1,2}")
+
+
+query
+SELECT struct_extract(t, E'b\tc') AS tab, struct_extract(t, E'd\ne') AS line, struct_extract(t, 'f\g') AS backslash, struct_extract(t, 'h`i') AS quote
+FROM chtn_${__DATABASE__}.default.tuple_names_${__DATABASE__};
+----
+tab	line	backslash	quote
+seen	1.25	2024-02-03	{1,2}
+
+
+statement ok
+DETACH chtn_${__DATABASE__};
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.tuple_names_${__DATABASE__}');

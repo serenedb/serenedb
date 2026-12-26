@@ -205,6 +205,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void SuppressInterrupts();
   void InterruptCheck() const;
   bool InterruptPending() const;
+  void OutdatePlan() noexcept;
 
   template<typename F>
   void Await(const F& condition) {

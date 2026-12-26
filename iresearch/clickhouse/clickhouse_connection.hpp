@@ -70,6 +70,7 @@ struct ClickHouseRequest {
   std::string params;
   std::vector<std::span<const char>> body;
   std::string_view content_type;
+  const catalog::RemoteObject* object = nullptr;
   bool timed = false;
   bool bulk = false;
   bool writes = false;
@@ -88,6 +89,9 @@ class ClickHouseExchange final {
   uint64_t RowsWritten() const;
 
   [[noreturn]] void ThrowBroken(std::string_view reason) const;
+  [[noreturn]] void ThrowChanged(uint32_t column) const {
+    ThrowColumnChanged(*_object, column);
+  }
   [[noreturn]] void ThrowFrom(std::string_view read);
 
  private:
@@ -97,6 +101,7 @@ class ClickHouseExchange final {
   [[noreturn]] void ThrowUnanswered();
 
   ClickHouseChannel _channel;
+  const catalog::RemoteObject* _object;
   std::string_view _op;
   std::string _sql;
   std::string _id;
@@ -147,8 +152,10 @@ class ClickHouseResult final {
 
 template<typename OnChunk>
 void ReadClickHouse(const ClickHouseChannel& channel, std::string_view op,
-                    std::string_view sql, OnChunk&& on_chunk) {
-  ClickHouseResult result{channel, {.op = op, .sql = sql}, {}, {}};
+                    std::string_view sql, OnChunk&& on_chunk,
+                    const catalog::RemoteObject* object = nullptr) {
+  ClickHouseResult result{
+    channel, {.op = op, .sql = sql, .object = object}, {}, {}};
   duckdb::DataChunk chunk;
   chunk.Initialize(channel.context, result.Types());
   while (result.Next(chunk)) {

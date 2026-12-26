@@ -198,6 +198,7 @@ class RelationReader final {
                                        : catalog::RemoteKind::Table,
     });
     _own = std::make_unique<ClickHouseOwn>();
+    _own->lags = !engine.ends_with("MergeTree");
     AppendPath(kClickHouseDialect, _own->from, _object->path);
   }
 
@@ -233,6 +234,7 @@ class RelationReader final {
         .column = duckdb::COLUMN_IDENTIFIER_ROW_ID,
         .select = _own->row_id_select,
         .filters = &kClickHouseDialect,
+        .reads = _own->row_id,
       };
       _own->virtual_columns = {&_own->row_id_column, 1};
       _object->row_identity = catalog::RowIdentity::Stable;
@@ -286,6 +288,7 @@ class Cursor final : public SqlCursor {
                     ClickHouseRequest{
                       .op = "running a scan",
                       .sql = sql,
+                      .object = &_read.object,
                       .timed = true,
                       .bulk = true,
                     },
@@ -364,10 +367,14 @@ std::string FetchSql(const ClickHouseOwn& own, const RemoteObject& object,
                     " AS __sdb_c", i);
     absl::StrAppend(&found, ", t.__sdb_c", i);
   }
-  return absl::StrCat("SELECT e.ord", found, " FROM (SELECT ", selected,
-                      " FROM ", own.from, " WHERE (", names, ") IN (SELECT ",
-                      sent, " FROM lookup)) AS t INNER JOIN lookup AS e ON ",
-                      equal, " LIMIT 1 BY e.ord");
+  std::vector<uint32_t> read{key.begin(), key.end()};
+  read.insert(read.end(), columns.begin(), columns.end());
+  return absl::StrCat(
+    "SELECT e.ord", found, " FROM (SELECT ", selected,
+    FromText(
+      own, read,
+      absl::StrCat(" WHERE (", names, ") IN (SELECT ", sent, " FROM lookup)")),
+    ") AS t INNER JOIN lookup AS e ON ", equal, " LIMIT 1 BY e.ord");
 }
 
 std::vector<std::string_view> BoundsOf(std::span<const std::string> marks,
@@ -480,6 +487,7 @@ class ClickHouseSession final : public SqlSession {
       .sql = sql,
       .params = "&lookup_format=ArrowStream&query=",
       .content_type = content_type,
+      .object = &object,
       .timed = true,
       .bulk = true,
     };
@@ -506,7 +514,7 @@ class ClickHouseSession final : public SqlSession {
   std::unique_ptr<catalog::RemoteSink> Write(
     RemoteCall& call, const RemoteObject& object,
     const catalog::WriteRequest& request) final {
-    return ClickHouseWrite(Channel(call.session), object, request);
+    return ClickHouseWrite(*this, Channel(call.session), object, request);
   }
 
   void Change(RemoteCall& call, const duckdb::SQLStatement& statement,

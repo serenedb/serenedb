@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/table_index.hpp>
@@ -78,6 +79,7 @@ class PlanUses final {
   void ReadsPointsOnly() noexcept { _points_only = true; }
   void DependsOnSegments() noexcept { _depends_on_segments = true; }
   void ReadsElsewhere() noexcept { _reads_elsewhere = true; }
+  void Outdate() noexcept { _outdated.store(true, std::memory_order_relaxed); }
 
   void Finish(duckdb::ClientContext& context);
   bool Holds(duckdb::ClientContext& context);
@@ -190,7 +192,7 @@ class PlanUses final {
   bool _points_only = false;
   bool _depends_on_segments = false;
   bool _reads_elsewhere = false;
-  bool _outdated = false;
+  std::atomic<bool> _outdated{false};
 };
 
 }  // namespace sdb::catalog

@@ -61,8 +61,8 @@ class PostgresConnection final {
                       const irs::pg::Parameters& parameters, bool binary);
   std::vector<irs::pg::Result> RunAll(std::string_view sql);
   irs::pg::Result Describe(std::string_view sql);
-  void CopyOut(std::string_view sql);
-  void CopyIn(std::string_view sql);
+  irs::pg::Result CopyOut(std::string_view sql, std::string_view select);
+  irs::pg::Result CopyIn(std::string_view sql, std::string_view select);
   uint64_t EndCopyIn(std::string_view sql);
   catalog::CommitResult Commit(bool wrote);
   [[noreturn]] void Throw(std::string_view sql) const;

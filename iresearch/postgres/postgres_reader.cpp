@@ -166,10 +166,22 @@ std::vector<duckdb::column_t> Positions(size_t count) {
   return positions;
 }
 
+void CheckColumns(const SqlRead& read, const irs::pg::Result& result) {
+  if (result.Columns() != read.columns.size()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("the columns of the statement have changed"),
+                    ERR_HINT("Run it again."));
+  }
+  for (size_t i = 0; i != read.columns.size(); ++i) {
+    CheckColumn(read.object, read.columns[i], result.GetField(i));
+  }
+}
+
 class CopyCursor final : public SqlCursor {
  public:
   CopyCursor(PostgresConnection& connection, const SqlRead& read)
     : _connection{connection},
+      _read{read},
       _columns{ColumnsOf(read)},
       _decoder{read.context, _columns.types, Positions(_columns.types.size())},
       _chunks{kPooledChunks} {
@@ -195,7 +207,8 @@ class CopyCursor final : public SqlCursor {
     _builder.emplace(irs::pg::CopyBatchFormat::Binary, kBatchBytes);
     _builder->ExpectFields(_columns.types.size());
     _sql = absl::StrCat("COPY (", sql, ") TO STDOUT (FORMAT \"binary\")");
-    _connection.CopyOut(_sql);
+    const auto described = _connection.CopyOut(_sql, sql);
+    CheckColumns(_read, described);
     auto& wire = _connection.Wire();
     wire.UsePool(&_chunks);
     wire.RetainConsumed(&_retained);
@@ -295,6 +308,7 @@ class CopyCursor final : public SqlCursor {
   }
 
   PostgresConnection& _connection;
+  const SqlRead& _read;
   const ReadColumns _columns;
   irs::pg::BinaryCopyDecoder _decoder;
   std::optional<irs::pg::CopyBatchBuilder> _builder;
@@ -473,7 +487,7 @@ class ResultCursor final : public SqlCursor {
     _row = 0;
     _counted = false;
     if (_decoder) {
-      CheckColumns();
+      CheckColumns(_read, _result);
     }
   }
 
@@ -510,22 +524,6 @@ class ResultCursor final : public SqlCursor {
       return connection.Run(sql, parameters.Bind(), !_text);
     }
     return _text ? connection.Run(sql) : connection.Run(sql, {}, true);
-  }
-
-  void CheckColumns() const {
-    const auto& types = OwnOf(_read.object).types;
-    bool same = _result.Columns() == _read.columns.size();
-    for (size_t i = 0; same && i != _read.columns.size(); ++i) {
-      const auto column = _read.columns[i];
-      same = duckdb::IsVirtualColumn(column) || types[column].oid == 0 ||
-             types[column].read == PostgresType::Read::AsText ||
-             types[column].oid == _result.GetField(i).type;
-    }
-    if (!same) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("the columns of the statement have changed"),
-                      ERR_HINT("Run it again."));
-    }
   }
 
   PostgresTransaction* _transaction;
@@ -617,8 +615,9 @@ std::unique_ptr<catalog::RemoteRows> FetchedRows(
   std::span<const uint32_t> columns, size_t keys, irs::pg::Result result) {
   ReadColumns read;
   read.types.reserve(columns.size());
-  for (const auto column : columns) {
-    read.Add(object.columns[column].type, &OwnOf(object).types[column]);
+  for (size_t i = 0; i != columns.size(); ++i) {
+    CheckColumn(object, columns[i], result.GetField(i + 1));
+    read.Add(object.columns[columns[i]].type, &OwnOf(object).types[columns[i]]);
   }
   return std::make_unique<KeyRows>(context, std::move(read), keys,
                                    std::move(result));

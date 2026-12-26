@@ -16,6 +16,7 @@
 #include <bit>
 #include <limits>
 #include <memory>
+#include <optional>
 
 #include "iresearch/common/enums/collation_type.hpp"
 #include "iresearch/common/exception.hpp"
@@ -116,8 +117,8 @@ void AppendUnescaped(std::string& out, uint32_t codepoint) {
   out.append(bytes, irs::utf8_utils::FromChar32(codepoint, bytes));
 }
 
-string_t UnescapeHTML(Vector& result, const string_t& input,
-                      std::string& unescaped) {
+std::optional<string_t> UnescapeHTML(Vector& result, const string_t& input,
+                                     std::string& unescaped) {
   const auto text = input.AsView();
   const char* const end = text.data() + text.size();
   const char* pos = text.data();
@@ -138,7 +139,7 @@ string_t UnescapeHTML(Vector& result, const string_t& input,
     pos = copied = ref.end;
   }
   if (copied == text.data()) {
-    return input;
+    return std::nullopt;
   }
   unescaped.append(copied, end);
   return StringVector::AddString(result, unescaped);
@@ -1187,11 +1188,18 @@ static void HtmlEscapeQuoteFunction(DataChunk& args, ExpressionState& state,
 static void HtmlUnescapeFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
   std::string unescaped;
+  bool reads_input = false;
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, args.size(), [&](const string_t& input) {
-      return UnescapeHTML(result, input, unescaped);
+      if (const auto text = UnescapeHTML(result, input, unescaped)) {
+        return *text;
+      }
+      reads_input |= !input.IsInlined();
+      return input;
     });
-  StringVector::AddHeapReference(result, args.data[0]);
+  if (reads_input) {
+    StringVector::AddHeapReference(result, args.data[0]);
+  }
 }
 
 //----------------------------------------------------------------------------------------------------------------------

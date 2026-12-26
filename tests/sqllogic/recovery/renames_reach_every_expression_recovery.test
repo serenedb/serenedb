@@ -1,0 +1,153 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA rrer_a;
+
+
+statement ok
+CREATE SCHEMA rrer_b;
+
+
+statement ok
+CREATE FUNCTION rrer_a.pos(x INT) RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+
+statement ok
+CREATE FUNCTION rrer_a.ten(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 10';
+
+
+statement ok
+CREATE DOMAIN rrer_b.positive AS INT DEFAULT rrer_a.ten(4) CHECK (rrer_a.pos(VALUE));
+
+
+statement ok
+CREATE TABLE rrer_a.serials (id SERIAL, code SERIAL, v TEXT);
+
+
+statement ok
+CREATE TABLE rrer_b.calls (
+  a INT CHECK (rrer_a.pos(a)),
+  g INT GENERATED ALWAYS AS (rrer_a.ten(a)) STORED,
+  d INT DEFAULT rrer_a.ten(7),
+  p rrer_b.positive
+);
+
+
+statement ok
+FORCE CHECKPOINT;
+
+
+statement ok
+ALTER TABLE rrer_a.serials SET SCHEMA rrer_b;
+
+
+statement ok
+ALTER FUNCTION rrer_a.ten(INT) RENAME TO times_ten;
+
+
+statement ok
+ALTER FUNCTION rrer_a.pos(INT) SET SCHEMA rrer_b;
+
+
+statement ok
+ALTER SCHEMA rrer_a RENAME TO rrer_c;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_replay
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_replay
+query
+INSERT INTO rrer_b.serials (v) VALUES ('replayed') RETURNING id, code, v;
+----
+id	code	v
+1	1	replayed
+
+
+connection after_replay
+query
+INSERT INTO rrer_b.calls (a) VALUES (1) RETURNING a, g, d, p;
+----
+a	g	d	p
+1	10	70	40
+
+
+connection after_replay
+statement error
+INSERT INTO rrer_b.calls (a) VALUES (-1);
+----
+<REGEX>:(?s).*violates check constraint "calls_a_check".*
+
+
+connection after_replay
+statement error
+INSERT INTO rrer_b.calls (a, p) VALUES (1, -1);
+----
+<REGEX>:(?s).*violates check constraint "positive_check".*
+
+
+connection after_replay
+statement ok
+FORCE CHECKPOINT;
+
+
+connection after_replay
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_replay
+statement error connection closed
+SELECT 1;
+
+
+connection after_checkpoint
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_checkpoint
+statement ok
+ALTER FUNCTION rrer_c.times_ten(INT) SET SCHEMA rrer_b;
+
+
+connection after_checkpoint
+query
+INSERT INTO rrer_b.calls (a) VALUES (2) RETURNING a, g, d, p;
+----
+a	g	d	p
+2	20	70	40
+
+
+connection after_checkpoint
+query
+SELECT conname, pg_get_constraintdef(oid) LIKE '%rrer\_b.pos(%' AS moved FROM pg_constraint WHERE conname IN ('calls_a_check', 'positive_check') ORDER BY 1;
+----
+conname	moved
+calls_a_check	t
+positive_check	t
+
+
+connection after_checkpoint
+statement ok
+DROP SCHEMA rrer_c;
+
+
+connection after_checkpoint
+statement ok
+DROP TABLE rrer_b.calls;
+
+
+connection after_checkpoint
+statement ok
+DROP SCHEMA rrer_b CASCADE;

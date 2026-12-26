@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE sgsc_t (id INT, x TEXT, y TEXT GENERATED ALWAYS AS (set_config('application_name', x, false)) STORED, z INT GENERATED ALWAYS AS (length(y)));
+
+
+statement ok
+INSERT INTO sgsc_t (id, x) SELECT i, i::TEXT FROM range(300000) t(i);
+
+
+statement ok
+UPDATE sgsc_t SET id = id + 1;
+
+
+query
+SELECT count(*) AS n, min(id) AS low, max(z) AS top, count(*) FILTER (WHERE y IS DISTINCT FROM x) AS stale FROM sgsc_t;
+----
+n	low	top	stale
+300000	1	6	0
+
+
+statement ok
+RESET application_name;
+
+
+statement ok
+DROP TABLE sgsc_t;

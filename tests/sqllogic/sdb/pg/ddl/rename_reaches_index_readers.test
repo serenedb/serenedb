@@ -1,0 +1,123 @@
+statement ok
+CREATE SCHEMA rir;
+
+
+statement ok
+CREATE TABLE rir.logs (id INT PRIMARY KEY, message TEXT, unread INT);
+
+
+statement ok
+INSERT INTO rir.logs VALUES (1, 'disk full', 0), (2, 'network down', 0), (3, 'disk slow', 0);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY rir.words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE INDEX logs_idx ON rir.logs USING inverted (id, message rir.words);
+
+
+statement ok
+CREATE VIEW rir_ids AS SELECT id FROM rir.logs_idx WHERE message @@ 'disk';
+
+
+statement ok
+CREATE VIEW rir_scores AS SELECT logs_idx.id, bm25(logs_idx.tableoid) > 0 AS scored FROM rir.logs_idx WHERE logs_idx.message @@ 'disk';
+
+
+statement ok
+CREATE FUNCTION rir_count(word TEXT) RETURNS BIGINT LANGUAGE sql RETURN (SELECT count(*) FROM rir.logs_idx WHERE message @@ word::tsquery);
+
+
+statement ok
+SET search_path = rir;
+
+
+statement ok
+CREATE VIEW public.rir_unqualified AS SELECT id FROM logs_idx WHERE message @@ 'network';
+
+
+statement ok
+RESET search_path;
+
+
+query
+SELECT (SELECT count(*) FROM rir_ids) AS ids, (SELECT count(*) FILTER (WHERE scored) FROM rir_scores) AS scores, rir_count('disk') AS counted, (SELECT id FROM rir_unqualified) AS unqualified;
+----
+ids	scores	counted	unqualified
+2	2	2	2
+
+
+statement ok
+ALTER TABLE rir.logs RENAME COLUMN message TO msg;
+
+
+query
+SELECT (SELECT count(*) FROM rir_ids) AS ids, (SELECT count(*) FILTER (WHERE scored) FROM rir_scores) AS scores, rir_count('disk') AS counted, (SELECT id FROM rir_unqualified) AS unqualified;
+----
+ids	scores	counted	unqualified
+2	2	2	2
+
+
+statement ok
+ALTER INDEX rir.logs_idx RENAME TO by_words;
+
+
+query
+SELECT (SELECT count(*) FROM rir_ids) AS ids, (SELECT count(*) FILTER (WHERE scored) FROM rir_scores) AS scores, rir_count('disk') AS counted, (SELECT id FROM rir_unqualified) AS unqualified;
+----
+ids	scores	counted	unqualified
+2	2	2	2
+
+
+statement ok
+ALTER SCHEMA rir RENAME TO rir_renamed;
+
+
+query
+SELECT (SELECT count(*) FROM rir_ids) AS ids, (SELECT count(*) FILTER (WHERE scored) FROM rir_scores) AS scores, rir_count('disk') AS counted, (SELECT id FROM rir_unqualified) AS unqualified;
+----
+ids	scores	counted	unqualified
+2	2	2	2
+
+
+statement ok
+CREATE SCHEMA rir_other;
+
+
+statement ok
+ALTER TABLE rir_renamed.logs SET SCHEMA rir_other;
+
+
+query
+SELECT (SELECT count(*) FROM rir_ids) AS ids, (SELECT count(*) FILTER (WHERE scored) FROM rir_scores) AS scores, rir_count('disk') AS counted, (SELECT id FROM rir_unqualified) AS unqualified;
+----
+ids	scores	counted	unqualified
+2	2	2	2
+
+
+query
+SELECT pg_get_viewdef('rir_ids'::regclass) AS ids;
+----
+ids
+SELECT id FROM rir_other.by_words WHERE (msg @@ 'disk');
+
+
+statement ok
+ALTER TABLE rir_other.logs DROP COLUMN unread;
+
+
+query
+SELECT rir_count('disk') AS counted;
+----
+counted
+2
+
+
+statement ok
+DROP SCHEMA rir_other CASCADE;
+
+
+statement ok
+DROP SCHEMA rir_renamed CASCADE;

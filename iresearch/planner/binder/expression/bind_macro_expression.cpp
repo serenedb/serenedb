@@ -190,6 +190,11 @@ bool NamesColumn(const ParsedExpression &argument, const Identifier &name,
 		                          ? NamesColumn(*written[column.MacroParameter().GetIndex()].argument, name, written)
 		                          : !column.resolved && absl::EqualsIgnoreCase(column.ColumnNames().front(), name));
 	    });
+	ParsedExpressionIterator::VisitExpressionClass(
+	    argument, ExpressionClass::FUNCTION, [&](const ParsedExpression &child) {
+		    auto &call = child.Cast<FunctionExpression>().GetQualifiedName();
+		    found = found || absl::EqualsIgnoreCase(call.place.empty() ? call.schema : call.place, name);
+	    });
 	return found;
 }
 

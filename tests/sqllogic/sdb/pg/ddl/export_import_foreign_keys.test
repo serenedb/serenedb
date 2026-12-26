@@ -1,0 +1,210 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eif_src_${__DATABASE__};
+
+
+statement ok
+USE eif_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA north;
+
+
+statement ok
+CREATE SCHEMA south;
+
+
+statement ok
+CREATE TABLE south.customers (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE south.orders (id int PRIMARY KEY, customer int REFERENCES south.customers (id));
+
+
+statement ok
+CREATE TABLE south.items (id int PRIMARY KEY, order_id int REFERENCES south.orders (id));
+
+
+statement ok
+CREATE TABLE north.customers (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE north.orders (id int PRIMARY KEY, customer int REFERENCES north.customers (id));
+
+
+statement ok
+CREATE TABLE north.items (id int PRIMARY KEY, order_id int REFERENCES north.orders (id));
+
+
+statement ok
+CREATE TABLE staff (id int PRIMARY KEY, boss int REFERENCES staff (id));
+
+
+statement ok
+CREATE TABLE notes (id int PRIMARY KEY, author int REFERENCES staff (id));
+
+
+statement ok
+CREATE TABLE cities (id int PRIMARY KEY, country int);
+
+
+statement ok
+CREATE TABLE countries (id int PRIMARY KEY, capital int REFERENCES cities (id));
+
+
+statement ok
+ALTER TABLE cities ADD CONSTRAINT in_country FOREIGN KEY (country) REFERENCES countries (id);
+
+
+statement ok
+CREATE TABLE streets (id int PRIMARY KEY, city int REFERENCES cities (id));
+
+
+statement ok
+INSERT INTO south.customers VALUES (1);
+
+
+statement ok
+INSERT INTO south.orders VALUES (1, 1);
+
+
+statement ok
+INSERT INTO south.items VALUES (1, 1);
+
+
+statement ok
+INSERT INTO north.customers VALUES (2);
+
+
+statement ok
+INSERT INTO north.orders VALUES (2, 2);
+
+
+statement ok
+INSERT INTO north.items VALUES (2, 2);
+
+
+statement ok
+INSERT INTO staff SELECT i, CASE WHEN i < 5000 THEN i + 1 END FROM range(1, 5001) r(i);
+
+
+statement ok
+INSERT INTO notes VALUES (1, 4000);
+
+
+statement ok
+INSERT INTO cities VALUES (1, NULL);
+
+
+statement ok
+INSERT INTO countries VALUES (7, 1);
+
+
+statement ok
+UPDATE cities SET country = 7;
+
+
+statement ok
+INSERT INTO streets VALUES (3, 1);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eif';
+
+
+query
+SELECT count(*) AS late FROM (SELECT unnest(string_split(content, E'\n')) AS line FROM read_text('${__TEST_DIR__}/eif/load.sql')) WHERE line LIKE 'ALTER TABLE%';
+----
+late
+9
+
+
+statement ok
+CREATE DATABASE eif_imported_${__DATABASE__};
+
+
+statement ok
+USE eif_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eif';
+
+
+statement ok
+USE eif_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE eif_copied_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE eif_src_${__DATABASE__} TO eif_copied_${__DATABASE__};
+
+
+foreach db eif_imported eif_copied
+
+
+statement ok
+USE ${db}_${__DATABASE__};
+
+
+query
+SELECT conrelid::regclass AS source, conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE contype = 'f' ORDER BY conrelid::regclass::text, conname;
+----
+source	conname	definition
+cities	in_country	FOREIGN KEY (country) REFERENCES countries(id)
+countries	countries_capital_fkey	FOREIGN KEY (capital) REFERENCES cities(id)
+north.items	items_order_id_fkey	FOREIGN KEY (order_id) REFERENCES north.orders(id)
+north.orders	orders_customer_fkey	FOREIGN KEY (customer) REFERENCES north.customers(id)
+notes	notes_author_fkey	FOREIGN KEY (author) REFERENCES staff(id)
+south.items	items_order_id_fkey	FOREIGN KEY (order_id) REFERENCES south.orders(id)
+south.orders	orders_customer_fkey	FOREIGN KEY (customer) REFERENCES south.customers(id)
+staff	staff_boss_fkey	FOREIGN KEY (boss) REFERENCES staff(id)
+streets	streets_city_fkey	FOREIGN KEY (city) REFERENCES cities(id)
+
+
+query
+SELECT (SELECT count(*) FROM staff) AS staff, (SELECT country FROM cities) AS country, (SELECT capital FROM countries) AS capital, (SELECT order_id FROM north.items) AS north, (SELECT order_id FROM south.items) AS south;
+----
+staff	country	capital	north	south
+5000	7	1	2	1
+
+
+statement error
+UPDATE cities SET country = 8;
+----
+db error: ERROR: insert or update on table "cities" violates foreign key constraint "in_country"
+DETAIL: Key (country)=(8) is not present in table "countries".
+
+
+statement error
+INSERT INTO staff VALUES (6000, 6001);
+----
+db error: ERROR: insert or update on table "staff" violates foreign key constraint "staff_boss_fkey"
+DETAIL: Key (boss)=(6001) is not present in table "staff".
+
+
+statement ok
+USE eif_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE ${db}_${__DATABASE__};
+
+
+endloop
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eif_src_${__DATABASE__};

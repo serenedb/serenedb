@@ -1,0 +1,218 @@
+statement ok
+CREATE TABLE von_t (x INT, a INT, b INT);
+
+
+statement ok
+INSERT INTO von_t VALUES (1, 20, 5), (2, 10, 7), (1, 30, 6);
+
+
+statement ok
+CREATE VIEW von_where AS SELECT x AS c, b FROM von_t WHERE c > 1;
+
+
+statement ok
+CREATE VIEW von_expression AS SELECT x + 1 AS c, c * 2 AS d FROM von_t WHERE d > 4 ORDER BY c;
+
+
+statement ok
+CREATE VIEW von_having AS SELECT x AS c, sum(b) AS total FROM von_t GROUP BY c HAVING total > 7 AND c > 0;
+
+
+statement ok
+CREATE VIEW von_grouping AS SELECT x AS c, c + 1 AS d, GROUPING(c) AS rolled, count(*) AS n FROM von_t GROUP BY ROLLUP (c);
+
+
+statement ok
+CREATE VIEW von_qualify AS SELECT x AS c, row_number() OVER (PARTITION BY x ORDER BY b) AS place FROM von_t QUALIFY place = 1;
+
+
+statement ok
+CREATE VIEW von_correlated AS SELECT x AS c FROM von_t WHERE EXISTS (SELECT 1 FROM (VALUES (2)) v (k) WHERE k = c);
+
+
+statement ok
+CREATE VIEW von_column AS SELECT b AS a, x FROM von_t WHERE a > 10;
+
+
+statement ok
+CREATE VIEW von_relation AS SELECT x AS c, alias.b FROM von_t AS alias WHERE c > 1;
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname LIKE 'von\_%' ORDER BY viewname;
+----
+viewname	definition
+von_column	SELECT b AS a, x FROM von_t WHERE (a > 10);
+von_correlated	SELECT x AS c FROM von_t WHERE EXISTS(SELECT 1 FROM (VALUES (2)) AS v(k) WHERE (k = c));
+von_expression	SELECT (x + 1) AS c, (c * 2) AS d FROM von_t WHERE (d > 4) ORDER BY c;
+von_grouping	SELECT x AS c, (c + 1) AS d, GROUPING(c) AS rolled, count(*) AS n FROM von_t GROUP BY GROUPING SETS ((),(c));
+von_having	SELECT x AS c, sum(b) AS total FROM von_t GROUP BY c HAVING ((total > 7) AND (c > 0));
+von_qualify	SELECT x AS c, row_number() OVER (PARTITION BY x ORDER BY b) AS place FROM von_t QUALIFY (place = 1);
+von_relation	SELECT x AS c, alias.b FROM von_t AS alias WHERE (c > 1);
+von_where	SELECT x AS c, b FROM von_t WHERE (c > 1);
+
+
+statement ok
+ALTER TABLE von_t RENAME COLUMN a TO c;
+
+
+statement ok
+ALTER TABLE von_t ADD COLUMN d INT DEFAULT 1;
+
+
+statement ok
+ALTER TABLE von_t ADD COLUMN total INT DEFAULT 1;
+
+
+statement ok
+ALTER TABLE von_t ADD COLUMN place INT DEFAULT 1;
+
+
+query
+SELECT c, b FROM von_where;
+----
+c	b
+2	7
+
+
+query
+SELECT c, d FROM von_expression;
+----
+c	d
+3	6
+
+
+query
+SELECT c, total FROM von_having;
+----
+c	total
+1	11
+
+
+query
+SELECT c, d, rolled, n FROM von_grouping ORDER BY rolled, c;
+----
+c	d	rolled	n
+1	2	0	2
+2	3	0	1
+NULL	NULL	1	3
+
+
+query
+SELECT c, place FROM von_qualify ORDER BY c;
+----
+c	place
+1	1
+2	1
+
+
+query
+SELECT c FROM von_correlated;
+----
+c
+2
+
+
+query
+SELECT a, x FROM von_column ORDER BY a;
+----
+a	x
+5	1
+6	1
+
+
+query
+SELECT pg_get_viewdef('von_column'::regclass) AS definition;
+----
+definition
+SELECT b AS a, x FROM von_t WHERE (c > 10);
+
+
+statement ok
+DROP TABLE von_t CASCADE;
+
+
+statement ok
+CREATE TABLE von_l (id INT, items INT[], p INT);
+
+
+statement ok
+CREATE TABLE von_r (id INT, q INT);
+
+
+statement ok
+INSERT INTO von_l VALUES (1, '{1,2}', 10);
+
+
+statement ok
+INSERT INTO von_r VALUES (1, 100);
+
+
+statement ok
+CREATE VIEW von_joined AS SELECT id, items, q FROM von_l NATURAL JOIN von_r WHERE p < q ORDER BY q;
+
+
+statement ok
+CREATE VIEW von_lambda AS SELECT list_transform(items, lambda e: e + p) AS moved FROM von_l;
+
+
+statement ok
+CREATE VIEW von_unnamed AS SELECT w, q FROM (SELECT 1 AS w), von_r;
+
+
+statement ok
+CREATE VIEW von_pivot AS PIVOT (SELECT id, q FROM von_r) ON id IN (1, 2) USING sum(q);
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname IN ('von_joined', 'von_lambda', 'von_unnamed') ORDER BY viewname;
+----
+viewname	definition
+von_joined	SELECT id, items, q FROM (von_l INNER JOIN von_r USING (id)) WHERE (p < q) ORDER BY q;
+von_lambda	SELECT list_transform(items, (lambda e: (e + p))) AS moved FROM von_l;
+von_unnamed	SELECT w, q FROM (SELECT 1 AS w) , von_r;
+
+
+statement ok
+ALTER TABLE von_l RENAME COLUMN p TO e;
+
+
+statement ok
+ALTER TABLE von_l RENAME COLUMN id TO nr;
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname IN ('von_joined', 'von_lambda') ORDER BY viewname;
+----
+viewname	definition
+von_joined	SELECT id, items, q FROM ((SELECT nr AS id, items, e AS p FROM von_l) AS von_l INNER JOIN von_r USING (id)) WHERE (p < q) ORDER BY q;
+von_lambda	SELECT list_transform(items, (lambda e_1: (e_1 + e))) AS moved FROM von_l;
+
+
+query
+SELECT id, items, q FROM von_joined;
+----
+id	items	q
+1	{1,2}	100
+
+
+query
+SELECT moved FROM von_lambda;
+----
+moved
+{11,12}
+
+
+query
+SELECT * FROM von_pivot;
+----
+1	2
+100	NULL
+
+
+statement ok
+DROP TABLE von_l CASCADE;
+
+
+statement ok
+DROP TABLE von_r CASCADE;

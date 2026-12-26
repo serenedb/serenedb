@@ -1,0 +1,139 @@
+control substitution on
+
+statement ok
+DROP TABLE IF EXISTS dcif_items;
+
+
+statement ok
+DROP TABLE IF EXISTS dcif_log_items;
+
+
+statement ok
+DROP ROLE IF EXISTS dcif_vedernikoff;
+
+
+statement ok
+CREATE ROLE dcif_vedernikoff LOGIN;
+
+
+statement ok
+CREATE FUNCTION dcif_double(x INTEGER) RETURNS INTEGER LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION dcif_double(INTEGER) FROM PUBLIC;
+
+
+statement ok
+CREATE TABLE dcif_items (x INTEGER, a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE INDEX dcif_items_double ON dcif_items (dcif_double(a));
+
+
+statement ok
+INSERT INTO dcif_items VALUES (0, 1, 1);
+
+
+statement ok
+GRANT SELECT, UPDATE ON dcif_items TO dcif_vedernikoff;
+
+
+statement ok
+ALTER TABLE dcif_items DROP COLUMN x;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TABLE dcif_log_items (x INTEGER, a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE INDEX dcif_log_items_double ON dcif_log_items (dcif_double(a));
+
+
+statement ok
+INSERT INTO dcif_log_items VALUES (0, 1, 1);
+
+
+statement ok
+GRANT SELECT, UPDATE ON dcif_log_items TO dcif_vedernikoff;
+
+
+statement ok
+ALTER TABLE dcif_log_items DROP COLUMN x;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+statement ok
+SET ROLE dcif_vedernikoff;
+
+
+connection after_crash
+statement error
+UPDATE dcif_items SET a = 3;
+----
+db error: ERROR: permission denied for function dcif_double
+
+
+connection after_crash
+statement ok
+UPDATE dcif_items SET b = 3;
+
+
+connection after_crash
+statement error
+UPDATE dcif_log_items SET a = 3;
+----
+db error: ERROR: permission denied for function dcif_double
+
+
+connection after_crash
+statement ok
+UPDATE dcif_log_items SET b = 3;
+
+
+connection after_crash
+statement ok
+RESET ROLE;
+
+
+connection after_crash
+query
+SELECT t, a, b FROM (SELECT 'items' AS t, a, b FROM dcif_items WHERE dcif_double(a) = 2 UNION ALL SELECT 'log_items', a, b FROM dcif_log_items WHERE dcif_double(a) = 2) s ORDER BY t;
+----
+t	a	b
+items	1	3
+log_items	1	3
+
+
+connection after_crash
+statement ok
+DROP TABLE dcif_items, dcif_log_items;
+
+
+connection after_crash
+statement ok
+DROP FUNCTION dcif_double(INTEGER);
+
+
+connection after_crash
+statement ok
+DROP ROLE dcif_vedernikoff;

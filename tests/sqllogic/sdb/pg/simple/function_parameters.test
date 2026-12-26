@@ -149,7 +149,7 @@ db error: ERROR: Argument #3 in function "ts_highlight" must be a constant expre
 statement error
 SELECT ST_GeomFromText('POINT(1 2)', b) FROM (VALUES (true)) v(b);
 ----
-db error: ERROR: The "ignore_invalid" argument in function "ST_GeomFromText" must be a constant expression
+db error: ERROR: The "ignore_invalid" argument in function "st_geomfromtext" must be a constant expression
 
 
 statement ok

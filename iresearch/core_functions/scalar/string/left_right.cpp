@@ -36,7 +36,7 @@ struct LeftRightGrapheme {
 template <class OP>
 static string_t LeftScalarFunction(Vector &result, const string_t &str, int64_t pos) {
 	if (pos >= 0) {
-		return OP::Substring(result, str, 1, std::min<int64_t>(pos, std::numeric_limits<uint32_t>::max()));
+		return OP::Substring(result, str, 1, pos);
 	}
 
 	int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
@@ -74,10 +74,19 @@ static std::unique_ptr<BaseStatistics> LeftPropagateStats(ClientContext &context
 	                                 /*character_count=*/NumericCast<idx_t>(length));
 }
 
+static std::unique_ptr<FunctionData> LeftBind(BindScalarFunctionInput &input) {
+	const auto count = input.TryGetConstant(1);
+	if (count && !count->IsNull() && count->GetValue<int64_t>() <= std::numeric_limits<uint32_t>::max()) {
+		input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+	}
+	return nullptr;
+}
+
 ScalarFunction LeftFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::VARCHAR, LeftFunction<LeftRightUnicode>, /*bind=*/nullptr,
-	                        LeftPropagateStats);
+	ScalarFunction function({}, LogicalType::VARCHAR, LeftFunction<LeftRightUnicode>, LeftBind, LeftPropagateStats);
 	function.GetSignature().AddParameter("string", LogicalType::VARCHAR).AddParameter("count", LogicalType::BIGINT);
+	// throws if the resulting substring is out of the supported range
+	function.SetFallible();
 	return function;
 }
 

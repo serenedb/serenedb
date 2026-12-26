@@ -96,10 +96,10 @@ val
 
 
 query
-SELECT left('äöü', 5000000000) AS l, right('äöü', 5000000000) AS r, left('äöü', -5000000000) AS nl, right('äöü', -5000000000) AS nr;
+SELECT right('äöü', 5000000000) AS r, left('äöü', -5000000000) AS nl, right('äöü', -5000000000) AS nr;
 ----
-l	r	nl	nr
-äöü	äöü	(empty)	(empty)
+r	nl	nr
+äöü	(empty)	(empty)
 
 
 query

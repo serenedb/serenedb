@@ -40,6 +40,14 @@ same_day	this_century	local_day	same_time
 t	t	t	t
 
 
+# to_timestamp reads and to_char writes Gregorian dates
+query
+SELECT to_timestamp('2024-02-29 21:00', 'YYYY-MM-DD HH24:MI') = min(ts) AS read, to_char(min(ts), 'YYYY-MM-DD HH24:MI') AS written FROM icd_t WHERE ts > DATE '2000-01-01';
+----
+read	written
+t	2024-02-29 21:00
+
+
 endloop
 
 

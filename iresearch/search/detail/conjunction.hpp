@@ -30,6 +30,7 @@
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/window_set.hpp"
@@ -56,8 +57,9 @@ Result BuildConjunction(std::span<const Term> terms,
   const auto rest = head_term ? terms.subspan(1) : terms;
   const auto rest_filters = head_term ? filters : filters.subspan(1);
   const auto rest_size = rest.size() + rest_filters.size();
-  const uint64_t reach =
-    kScored ? HeadCandidates(terms, filters) : HeadEstimate(terms, filters);
+  const bool split = !FoldReachesSegment(static_cast<doc_id_t>(segment.Docs()));
+  uint64_t reach = kScored || split ? HeadCandidates(terms, filters)
+                                    : HeadEstimate(terms, filters);
   const auto clause = [&](const Term& term) {
     return ClauseOf(term, field, scoring.scorer, scoring.boost);
   };
@@ -114,21 +116,27 @@ Result BuildConjunction(std::span<const Term> terms,
   const auto build_erased = [&]<typename Head>(auto&& head) -> Result {
     std::vector<ProbeNode::ptr> probes;
     probes.reserve(rest_size);
-    const auto take = [&](ProbeNode::ptr node) {
+    const auto take = [&](ProbeNode::ptr node, uint64_t docs) {
       if (!node) {
         return false;
       }
       probes.emplace_back(std::move(node));
+      if (split) {
+        reach = RowsLeft(reach, docs, segment.Docs());
+      }
       return true;
     };
     if (!VisitOrderedOf(
           rest, rest_filters, true, 0, std::numeric_limits<size_t>::max(),
           [&](const Term& term) {
-            return take(probe_clause(clause(term), nullptr, reach));
+            return take(probe_clause(clause(term), nullptr, reach),
+                        CookieOf(term).docs_count);
           },
           [&](const QueryBuilder& child) {
-            return take(probe_clause(
-              PostingClause{TermState{nullptr, PostingMeta{}}}, &child, reach));
+            return take(
+              probe_clause(PostingClause{TermState{nullptr, PostingMeta{}}},
+                           &child, reach),
+              child.EstimateMax());
           })) {
       return {};
     }

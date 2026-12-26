@@ -38,7 +38,7 @@ struct Context {
   bool bounds = false;
   bool seeding = false;
   uint32_t k = 0;
-  doc_id_t span = 0;
+  detail::FoldReach reach;
 };
 
 inline bool PruneByBounds(const Context& ctx) noexcept {

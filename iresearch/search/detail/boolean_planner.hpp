@@ -119,10 +119,10 @@ Result<Family> MakeSparseExclusion(
   SparseInclude&& include, ExcludeUse use,
   std::span<const PostingClause> excludes,
   std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, uint64_t candidates, const Ctx& ctx,
+  const SegmentView& segment, RowEstimate candidates, const Ctx& ctx,
   ScoreMergeType merge) {
   auto exclusion = PlanExclusion(use, excludes, exclude_filters, segment,
-                                 candidates, candidates);
+                                 candidates, candidates.most);
   if (!exclusion) {
     return {};
   }
@@ -179,7 +179,7 @@ Result<Family> MakeSparseNegation(
 template<typename Family, typename Ctx>
 Result<Family> MakeExclusionWindow(const BooleanQuery& query, const Ctx& ctx,
                                    ScoreMergeType merge, score_t absorbed,
-                                   uint64_t candidates) {
+                                   RowEstimate candidates) {
   const auto& segment = query.Segment();
   const std::span must = query.Terms(Occur::Must);
   const std::span must_filters = query.Queries(Occur::Must);
@@ -225,11 +225,12 @@ Result<Family> MakeExclusionWindow(const BooleanQuery& query, const Ctx& ctx,
       }
       include.terms = must;
     } else if (!must.empty()) {
-      const ExcludeCosts costs{excludes,   exclude_filters, candidates,
-                               candidates, docs_count,      ExcludeUse::PerDoc};
+      const ExcludeCosts costs{excludes,   exclude_filters,
+                               candidates, candidates.most,
+                               docs_count, ExcludeUse::PerDoc};
       if (!costs.TakesWindowLead(Family::kWindowLeadDrains,
                                  Family::kSparseLeadCost,
-                                 Family::kWindowLeadRefills, candidates)) {
+                                 Family::kWindowLeadRefills, candidates.most)) {
         return {};
       }
       include.terms = must;
@@ -270,11 +271,16 @@ Result<Family> MakeExclusion(const BooleanQuery& query, const Ctx& ctx,
   if (no_must && min_match != 0) {
     candidates = std::min(candidates, LeadCandidates(should, should_filters));
   }
+  const RowEstimate rows{
+    candidates,
+    no_must || FoldReachesSegment(static_cast<doc_id_t>(segment.Docs()))
+      ? candidates
+      : RowsKept(must, must_filters, segment.Docs(), segment)};
   const auto sparse = [&](SparseInclude&& include,
                           ExcludeUse use) -> Result<Family> {
     return MakeSparseExclusion<Family>(std::move(include), use, excludes,
-                                       exclude_filters, segment, candidates,
-                                       ctx, merge);
+                                       exclude_filters, segment, rows, ctx,
+                                       merge);
   };
   const auto required = [&]<typename LeadCtx>(
                           const LeadCtx& lead_ctx, Terms uniformity,
@@ -294,8 +300,8 @@ Result<Family> MakeExclusion(const BooleanQuery& query, const Ctx& ctx,
   };
   if constexpr (kScoredPlan<Family, Ctx>) {
     if constexpr (Family::kRoot) {
-      if (auto windowed = MakeExclusionWindow<Family>(query, ctx, merge,
-                                                      absorbed, candidates)) {
+      if (auto windowed =
+            MakeExclusionWindow<Family>(query, ctx, merge, absorbed, rows)) {
         return windowed;
       }
     }
@@ -330,8 +336,8 @@ Result<Family> MakeExclusion(const BooleanQuery& query, const Ctx& ctx,
                                          segment, ctx)) {
       return folded;
     }
-    if (auto windowed = MakeExclusionWindow<Family>(query, ctx, merge, absorbed,
-                                                    candidates)) {
+    if (auto windowed =
+          MakeExclusionWindow<Family>(query, ctx, merge, absorbed, rows)) {
       return windowed;
     }
     if (must.size() + must_filters.size() > 1) {

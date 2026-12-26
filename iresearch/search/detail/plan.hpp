@@ -168,6 +168,20 @@ uint64_t HeadCandidates(std::span<const Term> terms,
                                     : ChildCandidates(*filters.front());
 }
 
+struct RowEstimate {
+  RowEstimate(uint64_t rows) noexcept : most{rows}, kept{rows} {}
+  RowEstimate(uint64_t most, uint64_t kept) noexcept : most{most}, kept{kept} {}
+
+  uint64_t most;
+  uint64_t kept;
+};
+
+inline uint64_t RowsLeft(uint64_t rows, uint64_t docs,
+                         uint64_t segment_docs) noexcept {
+  return std::max<uint64_t>(1, rows * std::min(docs, segment_docs) /
+                                 std::max<uint64_t>(segment_docs, 1));
+}
+
 inline Terms UniformityOf(const TermReader& field,
                           const Scorer* scorer) noexcept {
   if (!FreqOf(field) || !ScoresPerDoc(scorer)) {

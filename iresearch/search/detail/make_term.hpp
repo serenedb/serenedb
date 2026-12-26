@@ -101,19 +101,23 @@ template<typename Family, typename Ctx>
 typename Family::Result MakeConstantBitset(
   const MultiTermQuery& query, std::span<const MultiTermState::Entry> terms,
   const TermReader& field, const Ctx& ctx) {
-  using Result = typename Family::Result;
   const auto* const doc = DocOf(field);
   const auto docs_count = static_cast<doc_id_t>(query.Segment().Docs());
   if constexpr (kProbePlan<Family>) {
     if (!TakeProbeBitset(terms, doc, docs_count, Family::Interrogations(ctx))) {
       return {};
     }
-  } else if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
-    return {};
+    return std::make_unique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
+      AllDocsScoreOf(query, Family::Scoring(ctx)),
+      FoldTerms(terms, &field, doc, docs_count));
+  } else {
+    if (!TakeBitset(terms, doc, docs_count, kFoldPostings<LeadNode::ptr>)) {
+      return {};
+    }
+    return std::make_unique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
+      AllDocsScoreOf(query, Family::Scoring(ctx)),
+      FoldTerms(terms, &field, doc, docs_count));
   }
-  return ConstantBitsetNode<Result>::Make(
-    DisjunctionBuckets(terms, &field), doc, docs_count,
-    AllDocsScoreOf(query, Family::Scoring(ctx)));
 }
 
 template<typename Family, typename Ctx>

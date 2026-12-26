@@ -70,16 +70,16 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     l.unit_done = true;
     return;
   }
-  const auto span = g.UnitSpan(l.unit);
+  const auto reach = g.UnitReach(l.unit);
   if constexpr (Scored) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
     l.root = irs::hits::MakeRoot(
       seg_query,
-      {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
+      {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .reach = reach});
   } else {
-    l.root = irs::docs::MakeRoot(seg_query, {.span = span});
+    l.root = irs::docs::MakeRoot(seg_query, {.reach = reach});
   }
   EnsurePlanned(l.root != nullptr);
 }

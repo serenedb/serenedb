@@ -192,9 +192,10 @@ std::unique_ptr<Runner> Build(ExcludeForm form,
       irs::detail::BitsetBuckets buckets;
       buckets.must.emplace_back(metas.begin(), metas.end());
       exclusion.kind = irs::detail::ExcludeKind::Folded;
-      exclusion.set =
+      exclusion.set = irs::detail::BitsetStorage::Share(
         irs::detail::BuildBitset(buckets, irs::detail::SegmentDoc(segment),
-                                 static_cast<irs::doc_id_t>(segment.Docs()));
+                                 static_cast<irs::doc_id_t>(segment.Docs())),
+        false);
     } break;
     case ExcludeForm::Window:
       irs::detail::CollectFills(metas, {}, segment, exclusion.fills);

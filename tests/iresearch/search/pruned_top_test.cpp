@@ -514,7 +514,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     };
     DropCaches();
     auto count = queries[0]->PlanCount(
-      {.table = _table, .span = kGapSpan, .partial = true});
+      {.table = _table, .reach = {.span = kGapSpan}, .partial = true});
     ASSERT_NE(nullptr, count);
     uint64_t counted = 0;
     for (auto from = irs::doc_limits::kMin; from < end; from += 2 * kGapSpan) {
@@ -1002,6 +1002,24 @@ TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
   EXPECT_EQ(costs.Probed(), irs::detail::ExcludeForm::Probes);
 }
 
+TEST(PrunedExcludeCosts, every_term_of_the_same_length_counts) {
+  irs::PostingMeta excluded;
+  excluded.docs_count = 2751;
+  const auto probed = [&](size_t terms) {
+    const std::vector<irs::detail::PostingClause> clauses(
+      terms, irs::detail::PostingClause{irs::TermState{nullptr, excluded}});
+    return irs::detail::ExcludeCosts{std::span{clauses},
+                                     {},
+                                     9335,
+                                     4168066,
+                                     5032104,
+                                     irs::detail::ExcludeUse::PerBlock}
+      .Probed();
+  };
+  EXPECT_EQ(probed(1), irs::detail::ExcludeForm::Probes);
+  EXPECT_EQ(probed(10), irs::detail::ExcludeForm::Bitset);
+}
+
 TEST(PrunedExcludeCosts,
      dense_exclusion_folds_only_a_segment_the_plan_reaches) {
   constexpr irs::doc_id_t kSegmentDocs = 7142871;
@@ -1016,9 +1034,37 @@ TEST(PrunedExcludeCosts,
       kCandidates,           kSegmentDocs, irs::detail::ExcludeUse::PerDoc};
   };
   EXPECT_EQ(costs().Windowed(), irs::detail::ExcludeForm::Bitset);
-  const irs::detail::FoldReachScope unit{kUnitDocs};
+  const irs::detail::FoldReachScope unit{{.span = kUnitDocs}};
   EXPECT_NE(costs().Windowed(), irs::detail::ExcludeForm::Bitset);
   EXPECT_NE(costs().Probed(), irs::detail::ExcludeForm::Bitset);
+}
+
+TEST(PrunedExcludeCosts, a_shared_bitset_beats_what_each_plan_would_read) {
+  using irs::detail::ExcludeForm;
+  constexpr irs::doc_id_t kSegmentDocs = 40000000;
+  constexpr irs::doc_id_t kUnitDocs = 122880;
+  const auto probed = [&](size_t terms, uint32_t docs, uint64_t candidates,
+                          const irs::detail::FoldReach& reach) {
+    irs::PostingMeta excluded;
+    excluded.docs_count = docs;
+    excluded.first = 1;
+    excluded.last = kSegmentDocs;
+    const std::vector<irs::detail::PostingClause> clauses(
+      terms, irs::detail::PostingClause{irs::TermState{nullptr, excluded}});
+    const irs::detail::FoldReachScope scope{reach};
+    return irs::detail::ExcludeCosts{
+      std::span{clauses}, {},           candidates,
+      candidates,         kSegmentDocs, irs::detail::ExcludeUse::PerBlock}
+      .Probed();
+  };
+  irs::detail::SegmentFolds folds{1.0 / 8};
+  const irs::detail::FoldReach unit{.span = kUnitDocs, .folds = &folds};
+  EXPECT_EQ(probed(65, 16923, 4000000, {}), ExcludeForm::Bitset);
+  EXPECT_NE(probed(65, 16923, 4000000, unit), ExcludeForm::Bitset);
+  EXPECT_EQ(probed(5000, 200, 4000000, unit), ExcludeForm::Bitset);
+  EXPECT_NE(probed(65, 16923, 40000, unit), ExcludeForm::Bitset);
+  EXPECT_EQ(probed(100000, 11, 4000000, {}), ExcludeForm::Bitset);
+  EXPECT_EQ(probed(100000, 11, 4000000, unit), ExcludeForm::Bitset);
 }
 
 TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
@@ -1027,6 +1073,7 @@ TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
   constexpr irs::doc_id_t kUnitDocs = 122880;
   size_t replaced = 0;
   size_t kept = 0;
+  size_t taken = 0;
   const auto check = [&](ExcludeForm whole, ExcludeForm unit) {
     EXPECT_NE(unit, ExcludeForm::Bitset);
     if (whole == ExcludeForm::Bitset) {
@@ -1048,11 +1095,15 @@ TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
             irs::PostingMeta meta;
             meta.docs_count = static_cast<uint32_t>(
               std::max(1.0, segment_docs * excluded / terms));
+            meta.first = 1;
+            meta.last = segment_docs;
             const std::vector<irs::detail::PostingClause> clauses(
               terms, irs::detail::PostingClause{irs::TermState{nullptr, meta}});
             const auto candidates = static_cast<uint64_t>(segment_docs * lead);
-            const auto costs = [&](irs::doc_id_t span) {
-              const irs::detail::FoldReachScope reach{span};
+            const auto costs = [&](irs::doc_id_t span,
+                                   irs::detail::SegmentFolds* folds = nullptr) {
+              const irs::detail::FoldReachScope reach{
+                {.span = span, .folds = folds}};
               return irs::detail::ExcludeCosts{std::span{clauses}, {},
                                                candidates,         candidates,
                                                segment_docs,       use};
@@ -1066,6 +1117,28 @@ TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
             EXPECT_EQ(covering.Probed(), whole.Probed());
             EXPECT_EQ(covering.Windowed(), whole.Windowed());
             EXPECT_EQ(covering.Best(), whole.Best());
+            irs::detail::SegmentFolds alone{1.0};
+            const auto shared = costs(kUnitDocs, &alone);
+            const std::span<const irs::detail::PostingClause> lists{clauses};
+            const bool beats_both =
+              irs::detail::SharedFoldIsFaster(lists, 1.0, segment_docs) &&
+              irs::detail::FoldProbeIsFaster(
+                lists, static_cast<double>(candidates), 1.0, segment_docs,
+                irs::detail::kFoldMargin);
+            if (beats_both && shared.Best() < unit.Best()) {
+              ++taken;
+              EXPECT_EQ(shared.Probed(), ExcludeForm::Bitset);
+              EXPECT_GT(shared.Best(), whole.Best());
+            } else {
+              EXPECT_EQ(shared.Probed(), unit.Probed());
+              EXPECT_EQ(shared.Windowed(), unit.Windowed());
+              EXPECT_EQ(shared.Best(), unit.Best());
+            }
+            irs::detail::SegmentFolds crowded{1e-9};
+            const auto crowd = costs(kUnitDocs, &crowded);
+            EXPECT_EQ(crowd.Probed(), unit.Probed());
+            EXPECT_EQ(crowd.Windowed(), unit.Windowed());
+            EXPECT_EQ(crowd.Best(), unit.Best());
           }
         }
       }
@@ -1073,6 +1146,7 @@ TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
   }
   EXPECT_GT(replaced, 0);
   EXPECT_GT(kept, 0);
+  EXPECT_GT(taken, 0);
 }
 
 TEST(PrunedPhraseGate, bound_checks_pay_when_checked_docs_reach_the_bound) {

@@ -96,6 +96,13 @@ inline constexpr double kMaskBlockProbeCost = 2.0;
 inline constexpr double kMaskScatterCost = 1.0;
 inline constexpr double kMaskRunCost = 2.0;
 inline constexpr double kMaskWindowCost = 8.0;
+inline constexpr double kPlanListCost = 320.0;
+inline constexpr double kPlanVisitCost = 16.0;
+inline constexpr double kPlanProbeCost = 3.0;
+inline constexpr double kPlanMissCost = 1.0;
+inline constexpr double kFoldMargin = 1.25;
+inline constexpr double kFoldProbeMargin = 1.75;
+inline constexpr double kFoldExcludeMargin = 2.0;
 
 enum class ExcludeUse {
   PerDoc,
@@ -218,6 +225,34 @@ uint64_t SumDocs(Terms terms) noexcept {
   return docs;
 }
 
+struct ListExtents {
+  double read = 0;
+  double windows = 0;
+  double probe = 0;
+};
+
+template<typename Terms>
+ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
+  ListExtents sum;
+  double left = 1.0;
+  for (size_t i = 0; i != terms.size(); ++i) {
+    const PostingMeta& meta = CookieOf(terms[i]);
+    const uint64_t docs = meta.docs_count;
+    const uint64_t span = meta.last - meta.first + 1;
+    sum.read +=
+      static_cast<double>(DensePosting(docs, static_cast<uint32_t>(span))
+                            ? SegmentWords(static_cast<uint32_t>(span)) +
+                                docs / doc_limits::kBlockSize
+                            : docs);
+    sum.windows += static_cast<double>(std::min(docs, span / kWindowDocs + 1));
+    sum.probe +=
+      left * (kPlanMissCost + kPlanProbeCost * static_cast<double>(span) /
+                                static_cast<double>(docs_count));
+    left *= 1.0 - static_cast<double>(docs) / static_cast<double>(docs_count);
+  }
+  return sum;
+}
+
 inline bool FoldIsFaster(uint64_t per_window, size_t terms, uint64_t docs,
                          uint32_t docs_count) noexcept {
   return terms * docs >= per_window * SegmentWindows(docs_count);
@@ -237,7 +272,7 @@ inline bool FoldIsSmaller(size_t terms, const duckdb::InputFile* doc,
 
 inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
                      doc_id_t docs_count) noexcept {
-  if (!faster || !FoldReachesSegment(docs_count)) {
+  if (!faster) {
     return false;
   }
   if constexpr (kFoldOnlyWhenSmaller) {
@@ -246,30 +281,78 @@ inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
   return true;
 }
 
+inline bool TakeWholeFold(bool faster, size_t terms,
+                          const duckdb::InputFile* doc,
+                          doc_id_t docs_count) noexcept {
+  return FoldReachesSegment(docs_count) &&
+         TakeFold(faster, terms, doc, docs_count);
+}
+
+template<typename Terms>
+FoldKey TermsKey(Terms terms) noexcept {
+  return {.terms = terms.data(), .term_count = terms.size()};
+}
+
+template<typename Terms>
+bool SharedFoldIsFaster(Terms terms, double share,
+                        doc_id_t docs_count) noexcept {
+  const auto lists = SumExtents(terms, docs_count);
+  const auto planned = kPlanListCost * static_cast<double>(terms.size()) +
+                       kPlanVisitCost * share * lists.windows;
+  return planned >=
+         kFoldMargin * ((1.0 - share) * lists.read +
+                        static_cast<double>(SegmentWords(docs_count)));
+}
+
 template<typename Terms>
 bool TakeBitset(Terms terms, const duckdb::InputFile* doc, doc_id_t docs_count,
-                uint64_t fold_postings) noexcept {
+                uint64_t fold_postings) {
   if (terms.size() < 2) {
     return false;
   }
-  const auto faster =
-    FoldIsFaster(fold_postings, terms.size(), SumDocs(terms), docs_count);
+  const bool faster = [&] {
+    if (FoldReachesSegment(docs_count)) {
+      return FoldIsFaster(fold_postings, terms.size(), SumDocs(terms),
+                          docs_count);
+    }
+    const auto share = FoldShare(docs_count);
+    return share > 0 && (FoldIsBuilt(TermsKey(terms)) ||
+                         SharedFoldIsFaster(terms, share, docs_count));
+  }();
   return TakeFold(faster, terms.size(), doc, docs_count);
 }
 
-inline bool FoldProbeIsFaster(uint64_t interrogations, size_t terms,
-                              uint64_t docs, doc_id_t docs_count) noexcept {
-  return interrogations * terms >= docs + SegmentWords(docs_count);
+template<typename Term>
+bool FoldProbeIsFaster(std::span<const Term> terms, double interrogations,
+                       double share, doc_id_t docs_count,
+                       double margin) noexcept {
+  const auto lists = SumExtents(terms, docs_count);
+  const auto probed =
+    kPlanListCost * (1.0 - share) * static_cast<double>(terms.size()) +
+    share * interrogations * lists.probe;
+  return probed >=
+         margin * (lists.read + static_cast<double>(SegmentWords(docs_count)));
 }
 
-template<typename Terms>
-bool TakeProbeBitset(Terms terms, const duckdb::InputFile* doc,
-                     doc_id_t docs_count, uint64_t interrogations) noexcept {
+template<typename Term>
+bool TakeProbeBitset(std::span<const Term> terms, const duckdb::InputFile* doc,
+                     doc_id_t docs_count, uint64_t interrogations) {
   if (terms.size() < 2) {
     return false;
   }
-  const auto faster =
-    FoldProbeIsFaster(interrogations, terms.size(), SumDocs(terms), docs_count);
+  const bool faster = [&] {
+    if (FoldReachesSegment(docs_count)) {
+      return interrogations * terms.size() >=
+             SumDocs(terms) + SegmentWords(docs_count);
+    }
+    const auto share = FoldShare(docs_count);
+    const auto rows = static_cast<double>(interrogations);
+    const auto matches = static_cast<double>(SumDocs(terms));
+    return share > 0 &&
+           (FoldIsBuilt(TermsKey(terms)) ||
+            FoldProbeIsFaster(terms, rows * matches / (docs_count + matches),
+                              share, docs_count, kFoldProbeMargin));
+  }();
   return TakeFold(faster, terms.size(), doc, docs_count);
 }
 
@@ -304,33 +387,31 @@ struct BitsetNode;
 
 template<>
 struct BitsetNode<FillNode::ptr> {
-  static FillNode::ptr Make(BitsetBuckets&& buckets,
-                            const duckdb::InputFile* doc, doc_id_t docs_count,
-                            TableFilter*) {
+  template<typename Set>
+  static FillNode::ptr Make(Set&& set, TableFilter*) {
     return std::make_unique<fill::Impl<fill::BitsetDocs>>(
-      BuildBitset(buckets, doc, docs_count));
-  }
-};
-
-template<>
-struct BitsetNode<ProbeNode::ptr> {
-  static ProbeNode::ptr Make(BitsetBuckets&& buckets,
-                             const duckdb::InputFile* doc, doc_id_t docs_count,
-                             TableFilter*) {
-    return std::make_unique<probe::Impl<probe::BitsetDocs>>(
-      BuildBitset(buckets, doc, docs_count));
+      std::forward<Set>(set));
   }
 };
 
 template<>
 struct BitsetNode<LeadNode::ptr> {
-  static LeadNode::ptr Make(BitsetBuckets&& buckets,
-                            const duckdb::InputFile* doc, doc_id_t docs_count,
-                            TableFilter*) {
-    return std::make_unique<lead::Impl<lead::BitsetDocs>>(
-      BuildBitset(buckets, doc, docs_count));
+  static LeadNode::ptr Make(FoldPtr set, TableFilter*) {
+    return std::make_unique<lead::Impl<lead::BitsetDocs>>(std::move(set));
   }
 };
+
+template<typename Result>
+Result MakeBitsetNode(BitsetBuckets&& buckets, const duckdb::InputFile* doc,
+                      doc_id_t docs_count, TableFilter* table) {
+  auto set = BuildBitset(buckets, doc, docs_count);
+  if constexpr (std::is_same_v<Result, FillNode::ptr>) {
+    return BitsetNode<Result>::Make(std::move(set), table);
+  } else {
+    return BitsetNode<Result>::Make(BitsetStorage::Share(std::move(set), false),
+                                    table);
+  }
+}
 
 template<typename Term>
 BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
@@ -344,6 +425,28 @@ BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
   return buckets;
 }
 
+template<typename Term>
+BitsetStorage TermsBitset(std::span<const Term> terms, const TermReader* field,
+                          const duckdb::InputFile* doc, doc_id_t docs_count) {
+  BitsetStorage set{docs_count};
+  Resolve(doc, [&]<typename Input> {
+    PostingReader<Input> reader{doc};
+    OrBits bits{set.Words()};
+    ReadTerms(terms, field, reader, bits);
+  });
+  set.Trim();
+  return set;
+}
+
+template<typename Term>
+FoldPtr FoldTerms(std::span<const Term> terms, const TermReader* field,
+                  const duckdb::InputFile* doc, doc_id_t docs_count) {
+  return MakeFold(TermsKey(terms), [&](bool shared) {
+    return BitsetStorage::Share(TermsBitset(terms, field, doc, docs_count),
+                                shared);
+  });
+}
+
 template<typename Result, typename Term>
 Result MakeBitsetOf(std::span<const Term> terms, const TermReader* field,
                     const duckdb::InputFile* doc, doc_id_t docs_count,
@@ -351,31 +454,14 @@ Result MakeBitsetOf(std::span<const Term> terms, const TermReader* field,
   if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
     return {};
   }
-  return BitsetNode<Result>::Make(DisjunctionBuckets(terms, field), doc,
-                                  docs_count, table);
+  if constexpr (std::is_same_v<Result, FillNode::ptr>) {
+    if (!gFoldReach.folds) {
+      return BitsetNode<Result>::Make(
+        TermsBitset(terms, field, doc, docs_count), table);
+    }
+  }
+  return BitsetNode<Result>::Make(FoldTerms(terms, field, doc, docs_count),
+                                  table);
 }
-
-template<typename Result>
-struct ConstantBitsetNode;
-
-template<>
-struct ConstantBitsetNode<ProbeNode::ptr> {
-  static ProbeNode::ptr Make(BitsetBuckets&& buckets,
-                             const duckdb::InputFile* doc, doc_id_t docs_count,
-                             score_t value) {
-    return std::make_unique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
-      value, BuildBitset(buckets, doc, docs_count));
-  }
-};
-
-template<>
-struct ConstantBitsetNode<LeadNode::ptr> {
-  static LeadNode::ptr Make(BitsetBuckets&& buckets,
-                            const duckdb::InputFile* doc, doc_id_t docs_count,
-                            score_t value) {
-    return std::make_unique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
-      value, BuildBitset(buckets, doc, docs_count));
-  }
-};
 
 }  // namespace irs::detail

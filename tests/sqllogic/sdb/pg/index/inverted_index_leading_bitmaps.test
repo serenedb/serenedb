@@ -1,0 +1,357 @@
+control substitution on
+
+# Threads that split a segment by its row groups share the bitmap of a
+# condition over many terms that leads the scan as well: opening every term's
+# list in every thread would make the split slower than no split at all. The
+# answers are the table's, with one thread and with several, before and after
+# deletions.
+
+statement ok
+CREATE TABLE ilb_t (id INTEGER PRIMARY KEY, tag VARCHAR, other VARCHAR, kind INTEGER, flag INTEGER)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX ilb_idx ON ilb_t USING inverted (id, tag, other, kind);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO ilb_t
+SELECT i, 't' || (i % 20011), 'o' || (i % 15013), i % 2, i % 3
+FROM generate_series(1, 65536) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ilb_t;
+
+
+statement ok
+CREATE VIEW ilb_expected AS
+SELECT
+  count(*) FILTER (tag ~ '^t1') AS one,
+  sum(id) FILTER (tag ~ '^t1') AS one_ids,
+  count(*) FILTER (tag ~ '^t1' AND flag = 1) AS checked,
+  count(*) FILTER (tag ~ '^t1' OR other ~ '^o[2-4]') AS either,
+  sum(id) FILTER (tag ~ '^t1' OR other ~ '^o[2-4]') AS either_ids,
+  sum(id) FILTER (tag ~ '^t1' AND kind = 1) AS both_ids,
+  sum(id) FILTER (tag ~ '^t1' OR other ~ '^o[2-4]' OR (kind = 1 AND other = 'o500')) AS any_ids,
+  2 * count(*) FILTER (tag ~ '^t1') + 3 * count(*) FILTER (other ~ '^o[2-4]') AS scores
+FROM ilb_t;
+
+
+statement ok
+CREATE VIEW ilb_alone AS
+SELECT *
+FROM (
+  SELECT count(*) AS one, sum(id) AS one_ids
+  FROM (SELECT id FROM ilb_t WHERE tag @@ ts_regexp('t1.*')) t
+), (
+  SELECT count(*) AS checked FROM ilb_t WHERE tag @@ ts_regexp('t1.*') AND flag = 1
+), (
+  SELECT count(*) AS either FROM ilb_t
+  WHERE tag @@ ts_regexp('t1.*') OR other @@ ts_regexp('o[2-4].*')
+), (
+  SELECT sum(id) AS either_ids FROM ilb_t
+  WHERE tag @@ ts_regexp('t1.*') OR other @@ ts_regexp('o[2-4].*')
+);
+
+
+statement ok
+CREATE VIEW ilb_combined AS
+SELECT *
+FROM (
+  SELECT sum(id) AS both_ids FROM ilb_t WHERE tag @@ ts_regexp('t1.*') AND kind = 1
+), (
+  SELECT sum(id) AS any_ids FROM ilb_t
+  WHERE tag @@ ts_regexp('t1.*') OR other @@ ts_regexp('o[2-4].*')
+     OR (kind = 1 AND other @@ 'o500')
+), (
+  SELECT sum(score)::BIGINT AS scores
+  FROM (
+    SELECT BM25(ilb_idx.tableoid) AS score FROM ilb_idx
+    WHERE (tag @@ ts_regexp('t1.*'))::score('constant(2)')
+       OR (other @@ ts_regexp('o[2-4].*'))::score('constant(3)')
+  ) t
+);
+
+
+statement ok
+CREATE VIEW ilb_led AS
+SELECT *
+FROM (
+  SELECT count(*) AS few, sum(id) AS few_ids, sum(score)::BIGINT AS few_scores
+  FROM (
+    SELECT id, BM25(ilb_idx.tableoid) AS score FROM ilb_idx
+    WHERE (tag @@ ts_regexp('t2000[0-3]'))::score('constant(2)') AND (kind = 1)::score('constant(3)')
+  ) t
+), (
+  SELECT count(*) AS many, sum(id) AS many_ids, sum(score)::BIGINT AS many_scores
+  FROM (
+    SELECT id, BM25(ilb_idx.tableoid) AS score FROM ilb_idx
+    WHERE (tag @@ ts_regexp('t1[0-4].*'))::score('constant(2)') AND (kind = 1)::score('constant(3)')
+  ) t
+);
+
+
+statement ok
+CREATE VIEW ilb_ordered AS
+SELECT count(*) AS first, sum(id) AS first_ids
+FROM (SELECT id FROM ilb_t WHERE tag @@ ts_regexp('t1.*') ORDER BY id LIMIT 20000) t;
+
+
+statement ok
+CREATE VIEW ilb_forms AS
+SELECT DISTINCT unnest(regexp_extract_all(content, '[a-z]+::[A-Za-z:<]*(Bitset|Window|Disjoint|Constant)[A-Za-z]*')) AS form
+FROM read_text('${__TEST_DIR__}/ilb_profile.json');
+
+
+query
+SELECT * FROM ilb_expected;
+----
+one	one_ids	checked	either	either_ids	both_ids	any_ids	scores
+34444	1189766710	11484	44438	1571237751	594865844	1571283290	118883
+
+
+query
+SELECT count(*) AS first, sum(id) AS first_ids
+FROM (SELECT id FROM ilb_t WHERE tag ~ '^t1' ORDER BY id LIMIT 20000);
+----
+first	first_ids
+20000	438926724
+
+
+query
+SELECT * FROM ilb_alone;
+----
+one	one_ids	checked	either	either_ids
+34444	1189766710	11484	44438	1571237751
+
+
+query
+SELECT * FROM ilb_combined;
+----
+both_ids	any_ids	scores
+594865844	1571283290	118883
+
+
+query
+SELECT * FROM ilb_led;
+----
+few	few_ids	few_scores	many	many_ids	many_scores
+6	240076	30	8610	278430396	43050
+
+
+query
+SELECT * FROM ilb_ordered;
+----
+first	first_ids
+20000	438926724
+
+
+statement ok
+SET threads = 8;
+
+
+query
+SELECT * FROM ilb_alone;
+----
+one	one_ids	checked	either	either_ids
+34444	1189766710	11484	44438	1571237751
+
+
+query
+SELECT * FROM ilb_combined;
+----
+both_ids	any_ids	scores
+594865844	1571283290	118883
+
+
+query
+SELECT * FROM ilb_ordered;
+----
+first	first_ids
+20000	438926724
+
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/ilb_profile.json';
+
+
+statement ok
+SELECT * FROM ilb_alone, ilb_ordered;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+query
+SELECT form FROM ilb_forms ORDER BY form;
+----
+form
+count::BooleanBitset
+docs::BooleanBitset
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/ilb_profile.json';
+
+
+statement ok
+SELECT * FROM ilb_combined;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+query
+SELECT form FROM ilb_forms ORDER BY form;
+----
+form
+docs::BooleanWindow
+fill::Impl<fill::BitsetDocs
+fill::Impl<fill::BooleanWindow
+hits::BooleanWindow
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/ilb_profile.json';
+
+
+statement ok
+SELECT * FROM ilb_led;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+# Four rare words are read from their lists, thousands of words from a bitmap
+
+query
+SELECT form FROM ilb_forms ORDER BY form;
+----
+form
+lead::Impl<lead::BooleanWindow
+lead::Impl<lead::ConstantScored
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+RESET sdb_index_profile_nodes;
+
+
+# With deleted rows the lists hold more than the answer.
+statement ok
+DELETE FROM ilb_t WHERE id % 97 = 0;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ilb_t;
+
+
+query
+SELECT * FROM ilb_expected;
+----
+one	one_ids	checked	either	either_ids	both_ids	any_ids	scores
+34089	1177463715	11365	43981	1555034774	588776669	1555080313	117657
+
+
+query
+SELECT * FROM ilb_alone;
+----
+one	one_ids	checked	either	either_ids
+34089	1177463715	11365	43981	1555034774
+
+
+query
+SELECT * FROM ilb_combined;
+----
+both_ids	any_ids	scores
+588776669	1555080313	117657
+
+
+query
+SELECT * FROM ilb_ordered;
+----
+first	first_ids
+20000	442183626
+
+
+query
+SELECT * FROM ilb_led;
+----
+few	few_ids	few_scores	many	many_ids	many_scores
+6	240076	30	8522	275564434	42610
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP VIEW ilb_forms;
+
+
+statement ok
+DROP VIEW ilb_ordered;
+
+
+statement ok
+DROP VIEW ilb_led;
+
+
+statement ok
+DROP VIEW ilb_combined;
+
+
+statement ok
+DROP VIEW ilb_alone;
+
+
+statement ok
+DROP VIEW ilb_expected;
+
+
+statement ok
+DROP TABLE ilb_t;

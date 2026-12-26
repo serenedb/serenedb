@@ -20,10 +20,14 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
 #include <memory>
+#include <span>
+#include <utility>
 
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -66,6 +70,21 @@ class BitsetStorage {
 
   doc_id_t End() const noexcept { return _end; }
 
+  uint32_t UsedWords() const noexcept { return _used; }
+
+  const uint64_t* Windows() const noexcept { return _windows.get(); }
+  uint32_t WindowWords() const noexcept {
+    return _used / kWindowWords / kBits + 1;
+  }
+
+  static std::shared_ptr<const BitsetStorage> Share(BitsetStorage&& set,
+                                                    bool index_windows) {
+    if (index_windows) {
+      set.IndexWindows();
+    }
+    return std::make_shared<const BitsetStorage>(std::move(set));
+  }
+
   void Trim() noexcept {
     auto* const words = Words();
     if (const auto tail = _end % kBits; tail != 0) {
@@ -75,10 +94,27 @@ class BitsetStorage {
   }
 
  private:
+  void IndexWindows() {
+    const auto* const words = Words();
+    while (_used != 0 && words[_used - 1] == 0) {
+      --_used;
+    }
+    _windows = std::make_unique<uint64_t[]>(WindowWords());
+    for (uint32_t w = 0, i = 0; w < _used; w += kWindowWords, ++i) {
+      const std::span window{words + w,
+                             std::min<uint32_t>(kWindowWords, _used - w)};
+      if (absl::c_any_of(window, [](uint64_t word) { return word != 0; })) {
+        SetBit(_windows[i / kBits], i % kBits);
+      }
+    }
+  }
+
   doc_id_t _end = 0;
   uint32_t _words = 0;
   uint32_t _alloc = 0;
+  uint32_t _used = _words;
   std::unique_ptr<uint64_t[]> _bits;
+  std::unique_ptr<uint64_t[]> _windows;
 };
 
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {

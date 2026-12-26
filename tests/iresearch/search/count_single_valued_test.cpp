@@ -423,7 +423,8 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
     auto query = irs::PrepareMasked(*Range(kMulti, lo, hi), reader[0], {});
     ASSERT_NE(nullptr, query);
     ASSERT_EQ(irs::QueryKind::Terms, query->Kind());
-    auto count = irs::count::MakeRoot(*query, {.span = 10000, .partial = true});
+    auto count =
+      irs::count::MakeRoot(*query, {.reach = {.span = 10000}, .partial = true});
     ASSERT_NE(nullptr, count);
     constexpr doc_id_t kBounds[]{irs::doc_limits::kMin, 777, 9001, 16384, 20001,
                                  irs::doc_limits::kEOF};

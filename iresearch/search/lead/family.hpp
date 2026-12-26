@@ -146,10 +146,6 @@ struct Family {
     return nullptr;
   }
 
-  static doc_id_t BitsetSpan(const DocsContext&, doc_id_t docs_count) noexcept {
-    return docs_count;
-  }
-
   static Result Make(const HnswQuery& query, const ScoredContext& ctx);
 
   static Result Make(const KnnVectorQuery& query, const ScoredContext& ctx);

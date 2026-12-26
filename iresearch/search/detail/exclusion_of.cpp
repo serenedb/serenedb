@@ -59,32 +59,41 @@ bool TakeProbes(std::span<const PostingClause> terms,
     });
 }
 
-bool TakeSet(std::span<const PostingClause> terms,
-             std::span<const QueryBuilder::ptr> filters,
-             const SegmentView& segment, BitsetStorage& set) {
-  BitsetBuckets buckets;
-  if (!terms.empty()) {
-    buckets.must.emplace_back(terms.begin(), terms.end());
-  }
-  buckets.fills.reserve(filters.size());
-  for (const auto& child : filters) {
-    SDB_ASSERT(child);
-    auto node = child->PlanFill({}, ScoreMergeType::Noop);
-    if (!node) {
-      return false;
+FoldPtr FoldExcludes(std::span<const PostingClause> terms,
+                     std::span<const QueryBuilder::ptr> filters,
+                     const SegmentView& segment, bool masked) {
+  const FoldKey key{
+    .terms = terms.data(),
+    .filters = filters.data(),
+    .term_count = terms.size(),
+    .filter_count = filters.size(),
+    .masked = masked,
+  };
+  return MakeFold(key, [&](bool shared) -> FoldPtr {
+    std::vector<FillNode::ptr> fills;
+    if (!CollectFills({}, filters, segment, fills)) {
+      return {};
     }
-    buckets.fills.emplace_back(std::move(node));
-  }
-  set = BuildBitset(buckets, SegmentDoc(segment),
-                    static_cast<doc_id_t>(segment.Docs()));
-  return true;
+    auto set = TermsBitset(terms, nullptr, SegmentDoc(segment),
+                           static_cast<doc_id_t>(segment.Docs()));
+    for (const auto& node : fills) {
+      ReadFill(*node, set.End(), set.Words());
+    }
+    set.Trim();
+    if (masked) {
+      ResolveDocsMask(segment, [&]<DocsMaskType Mask>(Mask mask) {
+        mask.FillOr(doc_limits::kMin, set.End(), set.Words());
+      });
+    }
+    return BitsetStorage::Share(std::move(set), shared);
+  });
 }
 
 std::optional<Exclusion> PlanForm(ExcludeForm form,
                                   std::span<const PostingClause> terms,
                                   std::span<const QueryBuilder::ptr> filters,
                                   const SegmentView& segment,
-                                  uint64_t candidates, MaskRole role) {
+                                  RowEstimate candidates, MaskRole role) {
   Exclusion out;
   if (role == MaskRole::Excludes) {
     out.kind = ExcludeKind::Masked;
@@ -93,18 +102,16 @@ std::optional<Exclusion> PlanForm(ExcludeForm form,
     case ExcludeForm::Probes:
       if (role == MaskRole::Absent && filters.empty()) {
         out.terms = terms;
-      } else if (!TakeProbes(terms, filters, segment, candidates, out.probes)) {
+      } else if (!TakeProbes(terms, filters, segment, candidates.kept,
+                             out.probes)) {
         return std::nullopt;
       }
       return out;
     case ExcludeForm::Bitset:
-      if (!TakeSet(terms, filters, segment, out.set)) {
+      out.set =
+        FoldExcludes(terms, filters, segment, role == MaskRole::Excludes);
+      if (!out.set) {
         return std::nullopt;
-      }
-      if (role == MaskRole::Excludes) {
-        ResolveDocsMask(segment, [&]<DocsMaskType Mask>(Mask mask) {
-          mask.FillOr(doc_limits::kMin, out.set.End(), out.set.Words());
-        });
       }
       out.kind = ExcludeKind::Folded;
       return out;
@@ -120,8 +127,8 @@ std::optional<Exclusion> PlanForm(ExcludeForm form,
 template<typename Form>
 std::optional<Exclusion> PlanBy(std::span<const PostingClause> terms,
                                 std::span<const QueryBuilder::ptr> filters,
-                                const SegmentView& segment, uint64_t candidates,
-                                Form&& form) {
+                                const SegmentView& segment,
+                                RowEstimate candidates, Form&& form) {
   const auto split = SplitMask(filters);
   if (terms.empty() && split.rest.empty()) {
     Exclusion out;
@@ -193,9 +200,9 @@ struct ExcludeCosts::Totals {
 
 ExcludeCosts::ExcludeCosts(std::span<const PostingClause> terms,
                            std::span<const QueryBuilder::ptr> filters,
-                           uint64_t candidates, uint64_t span,
+                           RowEstimate candidates, uint64_t span,
                            doc_id_t docs_count, ExcludeUse use) noexcept
-  : _candidates{static_cast<double>(candidates)},
+  : _candidates{static_cast<double>(candidates.most)},
     _words{static_cast<double>(SegmentWords(docs_count))},
     _windows{static_cast<double>(SegmentWindows(docs_count))} {
   double sparse = static_cast<double>(SumDocs(terms));
@@ -212,9 +219,19 @@ ExcludeCosts::ExcludeCosts(std::span<const PostingClause> terms,
     Add(reach, ChildClauseCost(*child, docs_count), totals);
   }
   Finish(reach, totals);
+  const auto share = FoldShare(docs_count);
   if (FoldReachesSegment(docs_count)) {
-    FinishBitset(reach, totals);
-  } else {
+    FinishBitset(reach, totals, share);
+    return;
+  }
+  if (share > 0) {
+    FinishBitset(reach, totals, share / kFoldExcludeMargin);
+    _shared = _bitset < std::min(_probes, _window) &&
+              SharedFoldIsFaster(terms, share, docs_count) &&
+              FoldProbeIsFaster(terms, static_cast<double>(candidates.kept),
+                                share, docs_count, kFoldMargin);
+  }
+  if (!_shared) {
     _bitset = std::max(_window, _probed_window);
     _bitset_lead = _filled;
   }
@@ -325,10 +342,10 @@ void ExcludeCosts::Finish(const Reach& reach, const Totals& totals) noexcept {
   _probed_window = totals.probed_lazy + tests;
 }
 
-void ExcludeCosts::FinishBitset(const Reach& reach,
-                                const Totals& totals) noexcept {
+void ExcludeCosts::FinishBitset(const Reach& reach, const Totals& totals,
+                                double share) noexcept {
   const double c = reach.c;
-  const double built = _words * kBitClearCost + totals.eager;
+  const double built = (_words * kBitClearCost + totals.eager) / share;
   _bitset = built + (reach.per_doc ? c * kBitTestCost + totals.hits * kHitCost
                                    : reach.batches * kBitsetBatchCost +
                                        c * kBitsetCandidateCost);
@@ -361,7 +378,7 @@ bool CollectFills(std::span<const PostingClause> terms,
 std::optional<Exclusion> PlanExclusion(
   ExcludeUse use, std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
-  uint64_t candidates, uint64_t span) {
+  RowEstimate candidates, uint64_t span) {
   return PlanBy(terms, filters, segment, candidates, [&] {
     return ExcludeCosts{
       terms, filters, candidates, span, static_cast<doc_id_t>(segment.Docs()),
@@ -373,12 +390,12 @@ std::optional<Exclusion> PlanExclusion(
 std::optional<Exclusion> PlanWindowExclusion(
   std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
-  uint64_t candidates) {
+  RowEstimate candidates) {
   return PlanBy(terms, filters, segment, candidates, [&] {
     return ExcludeCosts{terms,
                         filters,
                         candidates,
-                        candidates,
+                        candidates.most,
                         static_cast<doc_id_t>(segment.Docs()),
                         ExcludeUse::PerDoc}
       .Windowed();
@@ -388,14 +405,14 @@ std::optional<Exclusion> PlanWindowExclusion(
 std::optional<Exclusion> PlanMaskLedExclusion(
   std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
-  uint64_t candidates) {
+  RowEstimate candidates) {
   const auto split = SplitMask(filters);
   SDB_ASSERT(split.masked);
   SDB_ASSERT(!terms.empty() || !split.rest.empty());
   const ExcludeCosts costs{terms,
                            filters,
                            candidates,
-                           candidates,
+                           candidates.most,
                            static_cast<doc_id_t>(segment.Docs()),
                            ExcludeUse::PerDoc};
   return PlanForm(costs.Probed(), terms, split.rest, segment, candidates,

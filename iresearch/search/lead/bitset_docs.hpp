@@ -21,6 +21,7 @@
 #pragma once
 
 #include <bit>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/detail/bitset_storage.hpp"
@@ -32,10 +33,10 @@ class BitsetDocs {
  public:
   static constexpr auto kBits = detail::BitsetStorage::kBits;
 
-  explicit BitsetDocs(detail::BitsetStorage&& set) noexcept
+  explicit BitsetDocs(std::shared_ptr<const detail::BitsetStorage> set) noexcept
     : _set{std::move(set)},
-      _words{_set.Words()},
-      _count{_set.WordCount()},
+      _words{_set->Words()},
+      _count{_set->WordCount()},
       _rest{_words[0]} {}
 
   doc_id_t Next() {
@@ -77,7 +78,7 @@ class BitsetDocs {
     return _doc;
   }
 
-  detail::BitsetStorage _set;
+  std::shared_ptr<const detail::BitsetStorage> _set;
   const uint64_t* _words;
   uint32_t _count;
   uint32_t _word = 0;

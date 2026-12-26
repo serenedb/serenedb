@@ -252,9 +252,8 @@ query
 EXPLAIN (FORMAT compact) SELECT cat, count(*) FROM td_like WHERE s LIKE 'a%b' GROUP BY cat
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Table: td_like; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat; Column Filter: (s ~~ 'a%b')
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=1) Table: td_like; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat; Column Filter: (s ~~ 'a%b')
 
 query
 SELECT cat, count(*) AS n FROM td_like WHERE s LIKE 'a%b' GROUP BY cat ORDER BY cat

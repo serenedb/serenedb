@@ -44,6 +44,22 @@ struct CountStarFunction : public BaseCountFunction {
 	}
 };
 
+struct AddCountsFunction : public BaseCountFunction {
+	template <class INPUT_TYPE, class STATE, class OP>
+	static void Operation(STATE &state, const INPUT_TYPE &count, AggregateUnaryInput &) {
+		state += count;
+	}
+
+	template <class INPUT_TYPE, class STATE, class OP>
+	static void ConstantOperation(STATE &state, const INPUT_TYPE &count, AggregateUnaryInput &, idx_t rows) {
+		state += count * UnsafeNumericCast<STATE>(rows);
+	}
+
+	static bool IgnoreNull() {
+		return true;
+	}
+};
+
 struct CountFunction : public BaseCountFunction {
 	using STATE = int64_t;
 
@@ -267,6 +283,21 @@ AggregateFunction CountFunctionBase::GetFunction() {
 	fun.SetStructStateExport(GetCountStateType);
 	fun.SetStatisticsCallback(CountPropagateStats);
 	return fun;
+}
+
+std::unique_ptr<Expression> CountFunctionBase::AddCounts(std::unique_ptr<Expression> counts) {
+	const auto type = counts->GetReturnType();
+	D_ASSERT(type == LogicalType::INTEGER || type == LogicalType::BIGINT);
+	auto fun =
+	    type == LogicalType::INTEGER
+	        ? AggregateFunction::UnaryAggregate<int64_t, int32_t, int64_t, AddCountsFunction>(type, LogicalType::BIGINT)
+	        : AggregateFunction::UnaryAggregate<int64_t, int64_t, int64_t, AddCountsFunction>(type, LogicalType::BIGINT);
+	fun.SetName(CountStarFun::Name);
+	fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::move(counts));
+	return std::make_unique<BoundAggregateExpression>(BoundAggregateFunction(std::move(fun)), std::move(children),
+	                                                  nullptr, nullptr, AggregateType::NON_DISTINCT);
 }
 
 AggregateFunction CountStarFun::GetFunction() {

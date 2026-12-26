@@ -1,0 +1,155 @@
+# description: a recursive CTE groups and joins cached texts in every step, with operators that it uses again: right texts in all steps, also after a step was cancelled or failed
+
+control substitution on
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+statement ok
+CREATE MACRO ctr_text(i) AS CASE WHEN i % 1000 = 0 THEN NULL ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 END;
+
+
+statement ok
+CREATE TABLE ctr AS SELECT i, i // 25000 AS part, ctr_text(i) AS t FROM range(250000) r(i);
+
+
+statement ok
+CREATE VIEW ctr_grouped AS
+WITH RECURSIVE steps(step, t, c, k) AS (
+  SELECT -1, NULL::TEXT, 0::BIGINT, NULL::BIGINT
+  UNION ALL
+  SELECT step + 1, g.t, count(*), any_value(g.i)
+  FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
+  GROUP BY step, g.t
+)
+SELECT step, count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t IS DISTINCT FROM ctr_text(k)) AS wrong
+FROM steps WHERE step >= 0 GROUP BY step;
+
+
+statement ok
+CREATE VIEW ctr_joined AS
+WITH RECURSIVE steps(step, i, t) AS (
+  SELECT -1, NULL::BIGINT, NULL::TEXT
+  UNION ALL
+  SELECT s.step + 1, g.i, g.t
+  FROM (SELECT DISTINCT step FROM steps) s
+  JOIN (SELECT ctr.* FROM ctr JOIN (SELECT max(step) AS last FROM steps) m ON part = last + 1) g ON g.part = s.step + 1
+)
+SELECT step, count(*) AS rows, count(*) FILTER (WHERE t IS DISTINCT FROM ctr_text(i)) AS wrong
+FROM steps WHERE step >= 0 GROUP BY step;
+
+
+loop run 0 3
+
+query
+SELECT * FROM ctr_grouped ORDER BY step;
+----
+step	groups	rows	wrong
+0	24976	25000	0
+1	24976	25000	0
+2	24976	25000	0
+3	24976	25000	0
+4	24976	25000	0
+5	24976	25000	0
+6	24976	25000	0
+7	24976	25000	0
+8	24976	25000	0
+9	24976	25000	0
+
+
+query
+SELECT * FROM ctr_joined ORDER BY step;
+----
+step	rows	wrong
+0	25000	0
+1	25000	0
+2	25000	0
+3	25000	0
+4	25000	0
+5	25000	0
+6	25000	0
+7	25000	0
+8	25000	0
+9	25000	0
+
+endloop
+
+
+statement ok
+SET statement_timeout = 400 * ${SDB_SLOWDOWN};
+
+
+statement error
+WITH RECURSIVE steps(step, t, slept) AS (
+  SELECT -1, NULL::TEXT, NULL::BIGINT
+  UNION ALL
+  SELECT step + 1, g.t, count(CASE WHEN g.i = 200000 THEN pg_sleep(600) END)
+  FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
+  GROUP BY step, g.t
+)
+SELECT step, count(DISTINCT t) FROM steps GROUP BY step;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement error
+WITH RECURSIVE steps(step, t, slept) AS (
+  SELECT -1, NULL::TEXT, NULL::TEXT
+  UNION ALL
+  SELECT s.step + 1, g.t, g.slept
+  FROM (SELECT DISTINCT step FROM steps) s
+  JOIN (SELECT part, t, CASE WHEN i = 200000 THEN pg_sleep(600) END::TEXT AS slept FROM ctr JOIN (SELECT max(step) AS last FROM steps) m ON part = last + 1) g ON g.part = s.step + 1
+)
+SELECT step, count(DISTINCT t), count(slept) FROM steps GROUP BY step;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout;
+
+
+statement error
+WITH RECURSIVE steps(step, t, failed) AS (
+  SELECT -1, NULL::TEXT, NULL::BIGINT
+  UNION ALL
+  SELECT step + 1, g.t, count(CASE WHEN g.i = 200000 THEN error('stopped') END)
+  FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
+  GROUP BY step, g.t
+)
+SELECT step, count(DISTINCT t) FROM steps GROUP BY step;
+----
+db error: ERROR: stopped
+
+
+statement error
+WITH RECURSIVE steps(step, t, failed) AS (
+  SELECT -1, NULL::TEXT, NULL::TEXT
+  UNION ALL
+  SELECT s.step + 1, g.t, g.failed
+  FROM (SELECT DISTINCT step FROM steps) s
+  JOIN (SELECT part, t, CASE WHEN i = 200000 THEN error('stopped') END::TEXT AS failed FROM ctr JOIN (SELECT max(step) AS last FROM steps) m ON part = last + 1) g ON g.part = s.step + 1
+)
+SELECT step, count(DISTINCT t), count(failed) FROM steps GROUP BY step;
+----
+db error: ERROR: stopped
+
+
+query
+SELECT count(*) AS steps, sum(groups) AS groups, sum(rows) AS rows, sum(wrong) AS wrong FROM ctr_grouped;
+----
+steps	groups	rows	wrong
+10	249760	250000	0
+
+
+query
+SELECT count(*) AS steps, sum(rows) AS rows, sum(wrong) AS wrong FROM ctr_joined;
+----
+steps	rows	wrong
+10	250000	0

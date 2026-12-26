@@ -1,0 +1,148 @@
+# description: groups and joins over every kind of column that can hold texts of a cached dictionary, alone and beside columns that can't: other codecs, lists, structs, rows not compressed yet, Parquet, an index; and groups of arrays, lists, structs and numbers made from the texts of a dictionary
+
+control substitution on
+
+
+statement ok
+CREATE MACRO ctk_text(i) AS CASE
+  WHEN i % 1000 = 0 THEN NULL
+  WHEN i % 1000 = 1 THEN ''
+  WHEN i % 1000 < 50 THEN 'short ' || i % 40
+  ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011
+END;
+
+
+statement ok
+CREATE MACRO ctk_rows(first, last) AS TABLE
+SELECT i, t AS fsst, t AS lz4, t AS zstd, t::BLOB AS bytes, to_json(t) AS json, t AS plain, [t, i::TEXT] AS list, {'t': t, 'i': i} AS struct,
+  (repeat('10110', 30) || bin(n))::BIT AS bits, ('123456789012345678901234567890' || n)::BIGNUM AS bignum, t::CHAR(70) AS padded, ST_Point(n, 7) AS point
+FROM (SELECT i::INTEGER AS i, ctk_text(i) AS t, (i * 7919) % 30011 AS n FROM range(first, last) r(i));
+
+
+statement ok
+CREATE TABLE ctk (
+  i INTEGER,
+  fsst TEXT USING COMPRESSION dict_fsst,
+  lz4 TEXT USING COMPRESSION dict_lz4,
+  zstd TEXT USING COMPRESSION dict_zstd,
+  bytes BLOB USING COMPRESSION dict_lz4,
+  json JSON USING COMPRESSION dict_fsst,
+  plain TEXT USING COMPRESSION zstd,
+  list TEXT[] USING COMPRESSION dict_fsst,
+  struct STRUCT(t TEXT, i INTEGER) USING COMPRESSION dict_lz4,
+  bits BIT USING COMPRESSION dict_lz4,
+  bignum BIGNUM USING COMPRESSION dict_lz4,
+  padded CHAR(70) USING COMPRESSION dict_lz4,
+  point GEOMETRY USING COMPRESSION dict_lz4
+);
+
+
+statement ok
+INSERT INTO ctk SELECT * FROM ctk_rows(0, 150000);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE INDEX ctk_idx ON ctk USING inverted (i);
+
+
+statement ok
+INSERT INTO ctk SELECT * FROM ctk_rows(149000, 151000);
+
+
+statement ok
+COPY (SELECT * EXCLUDE (bits, bignum, padded, point) FROM ctk) TO '${__TEST_DIR__}/ctk.parquet';
+
+
+statement ok
+CREATE VIEW ctk_made AS SELECT * FROM ctk_rows(0, 150000) UNION ALL SELECT * FROM ctk_rows(149000, 151000);
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+query
+SELECT column_name, bool_or(compression LIKE 'DICT%') AS dictionary FROM pragma_storage_info('ctk') WHERE segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
+----
+column_name	dictionary
+bignum	t
+bits	t
+bytes	t
+fsst	t
+i	f
+json	t
+list	t
+lz4	t
+padded	t
+plain	f
+point	t
+struct	t
+zstd	t
+
+
+foreach texts fsst lz4 zstd bytes json plain list struct bits bignum padded point
+
+foreach source ctk ctk_idx
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT ${texts}, count(*), sum(i) FROM ${source} GROUP BY ${texts} EXCEPT SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts})
+  UNION ALL
+  (SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts} EXCEPT SELECT ${texts}, count(*), sum(i) FROM ${source} GROUP BY ${texts})
+);
+----
+mismatches
+0
+
+endloop
+
+
+query
+SELECT sum(c) AS rows, count(*) FILTER (WHERE fsst IS DISTINCT FROM ctk_text(k)) AS wrong
+FROM (SELECT ${texts}, fsst, count(*) AS c, any_value(i) AS k FROM ctk GROUP BY ${texts}, fsst);
+----
+rows	wrong
+152000	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b.${texts} IS DISTINCT FROM a.${texts} OR b.fsst IS DISTINCT FROM ctk_text(b.i)) AS wrong
+FROM (SELECT * FROM ctk_rows(0, 151000)) a JOIN ctk b USING (i);
+----
+rows	wrong
+152000	0
+
+endloop
+
+
+foreach texts fsst lz4 zstd bytes json plain list struct
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT ${texts}, count(*), sum(i) FROM read_parquet('${__TEST_DIR__}/ctk.parquet') GROUP BY ${texts} EXCEPT SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts})
+  UNION ALL
+  (SELECT ${texts}, count(*), sum(i) FROM ctk_made GROUP BY ${texts} EXCEPT SELECT ${texts}, count(*), sum(i) FROM read_parquet('${__TEST_DIR__}/ctk.parquet') GROUP BY ${texts})
+);
+----
+mismatches
+0
+
+endloop
+
+
+statement ok
+CREATE TABLE ctk_few AS SELECT i, repeat('x', (i % 50)::INTEGER) AS t FROM range(3000) r(i);
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT array_value(length(t), 1) FROM ctk_few WHERE i % 3 = 0)) AS arrays,
+  (SELECT count(*) FROM (SELECT DISTINCT [length(t)] FROM ctk_few WHERE i % 3 = 0)) AS lists,
+  (SELECT count(*) FROM (SELECT DISTINCT {'l': length(t)} FROM ctk_few WHERE i % 3 = 0)) AS structs,
+  (SELECT count(*) FROM (SELECT DISTINCT length(t) FROM ctk_few WHERE i % 3 = 0)) AS numbers;
+----
+arrays	lists	structs	numbers
+50	50	50	50

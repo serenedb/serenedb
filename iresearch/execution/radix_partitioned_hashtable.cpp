@@ -325,6 +325,8 @@ public:
 	//! Allocators used during the Sink/Finalize
 	std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
 	idx_t stored_allocators_size;
+	StringReferences string_references;
+	StringReferenceLimits string_reference_limits;
 
 	//! Partitions that are finalized during GetData
 	std::vector<std::unique_ptr<AggregatePartition>> partitions;
@@ -351,7 +353,8 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
       memory_limit(BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
       block_alloc_size(BufferManager::GetBufferManager(context).GetBlockAllocSize()), any_combined(false),
       any_abandoned(false), finalized(false), external(false), radix_ht(radix_ht_p), config(*this),
-      scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE), stored_allocators_size(0), finalize_done(0),
+      scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE), stored_allocators_size(0),
+      string_reference_limits(context, *temporary_memory_state), finalize_done(0),
       count_before_combining(0), max_partition_size(0) {
 	spill_plan = AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout());
 	keep_generations = !spill_plan;
@@ -696,6 +699,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	}
 	gstate.stored_allocators.clear();
 	gstate.stored_allocators_size = 0;
+	gstate.string_references.Clear();
 	gstate.finalize_done = 0;
 	gstate.scan_pin_properties = TupleDataPinProperties::DESTROY_AFTER_DONE;
 	gstate.count_before_combining = 0;
@@ -856,7 +860,7 @@ static void AbandonHTData(ClientContext &context, GroupedAggregateHashTable &ht,
 	absl::Cleanup destroy = [&] {
 		GroupedAggregateHashTable::DestroyStates(*data);
 	};
-	data->Repartition(context, abandoned_data);
+	data->Repartition(context, abandoned_data, nullptr, !ht.GetStringReferences().Empty());
 	std::move(destroy).Cancel();
 }
 
@@ -1003,15 +1007,16 @@ void GrowReservation(ClientContext &context, RadixHTGlobalSinkState &gstate, con
 	temporary_memory_state.SetRemainingSizeAndUpdateReservation(context, remaining_size);
 }
 
-static void FoldGenerations(ClientContext &context, RadixHTLocalSinkState &lstate, PartitionedTupleData &target) {
+static void FoldGenerations(ClientContext &context, RadixHTLocalSinkState &lstate, PartitionedTupleData &target,
+                            const bool own_strings = false) {
 	for (auto &generation : lstate.generations) {
-		generation->Repartition(context, target);
+		generation->Repartition(context, target, nullptr, own_strings);
 	}
 	lstate.generations.clear();
 	lstate.generation_count = 0;
 }
 
-void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
+bool MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
                       const bool combine) {
 	auto &config = gstate.config;
 	auto &ht = *lstate.ht;
@@ -1023,7 +1028,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	}
 	const auto aggregate_allocator_size = ht.GetAggregateAllocator()->AllocationSize();
 	const auto total_size = aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() + generation_size +
-	                        ht.Capacity() * sizeof(ht_entry_t);
+	                        ht.Capacity() * sizeof(ht_entry_t) + ht.GetStringReferences().ReferredSize();
 	if (total_size > gstate.GetThreadLimit()) {
 		// We're over the thread memory limit
 		if (!gstate.external) {
@@ -1036,26 +1041,29 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 		}
 	}
 
-	if (total_size > gstate.GetThreadLimit() && (gstate.external || !combine)) {
-		if (gstate.config.SetRadixBitsToExternal()) {
-			// We're approaching the memory limit, unpin the data
-			const auto external_radix_bits = config.GetRadixBits();
-			if (!lstate.abandoned_data) {
-				lstate.abandoned_data = std::make_unique<PartitionedTupleData>(
-				    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
-				    external_radix_bits, gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
-			} else {
-				GrowAbandonedDataToRadixBits(context, gstate, lstate, external_radix_bits);
-			}
-			ht.SetRadixBits(external_radix_bits);
-			AbandonHTData(context, ht, *lstate.abandoned_data);
-			FoldGenerations(context, lstate, *lstate.abandoned_data);
+	const auto own_strings = !ht.GetStringReferences().Empty();
+	const auto over_limit = total_size > gstate.GetThreadLimit();
+	const auto hands_over_rows =
+	    (gstate.external ? over_limit || own_strings : over_limit && !combine) && config.SetRadixBitsToExternal();
+	if (hands_over_rows) {
+		// We're approaching the memory limit, unpin the data
+		const auto external_radix_bits = config.GetRadixBits();
+		if (!lstate.abandoned_data) {
+			lstate.abandoned_data = std::make_unique<PartitionedTupleData>(
+			    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
+			    external_radix_bits, gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
+		} else {
+			GrowAbandonedDataToRadixBits(context, gstate, lstate, external_radix_bits);
 		}
+		ht.SetRadixBits(external_radix_bits);
+		AbandonHTData(context, ht, *lstate.abandoned_data);
+		FoldGenerations(context, lstate, *lstate.abandoned_data, own_strings);
+		ht.DropStringReferences();
 	}
 
 	// We can go external when there are few threads, but we shouldn't repartition here
 	if (!combine && gstate.number_of_threads <= RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
-		return;
+		return hands_over_rows;
 	}
 
 	const auto partition_count = ht.GetPartitionedData().PartitionCount();
@@ -1080,7 +1088,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 
 	const auto global_radix_bits = config.GetRadixBits();
 	if (current_radix_bits == global_radix_bits) {
-		return; // We're already on the right number of radix bits
+		return hands_over_rows; // We're already on the right number of radix bits
 	}
 
 	// We're out-of-sync with the global radix bits, repartition
@@ -1091,6 +1099,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	} else {
 		ht.Repartition();
 	}
+	return true;
 }
 
 void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
@@ -1100,6 +1109,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	if (!lstate.ht) {
 		lstate.local_sink_capacity = gstate.config.sink_capacity;
 		lstate.ht = CreateHT(context.client, lstate.local_sink_capacity, gstate.config.GetRadixBits());
+		lstate.ht->ReferToStrings(gstate.string_reference_limits, context.pipeline, gstate.number_of_threads);
 		if (gstate.number_of_threads > RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
 			// Not using grow strategy, so we enable the HLL to potentially adapt later
 			lstate.ht->EnableHLL(true);
@@ -1187,11 +1197,9 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	// Check if we need to repartition
-	const auto radix_bits_before = ht.GetRadixBits();
-	MaybeRepartition(context.client, gstate, lstate, false);
-	const auto repartitioned = radix_bits_before != ht.GetRadixBits();
+	const auto rows_moved = MaybeRepartition(context.client, gstate, lstate, false);
 
-	if (repartitioned && ht.Count() != 0) {
+	if (rows_moved && ht.Count() != 0) {
 		// We repartitioned, but we didn't clear the pointer table / reset the count because we're on 1 or 2 threads
 		gstate.any_abandoned = true;
 		ht.Abandon();
@@ -1291,6 +1299,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	if (gstate.pruning) {
 		gstate.sink_rows += ht.GetSinkCount();
 	}
+	gstate.stored_allocators_size += ht.GetStringReferences().SizeInBytes();
+	gstate.string_references.Absorb(ht.GetStringReferences());
 	gstate.local_data.push_back(std::move(lstate.abandoned_data));
 	if (!lstate.abandoned_exported_data.empty()) {
 		if (gstate.uncombined_exported_data.empty()) {
@@ -2101,7 +2111,9 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 
 void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
                                       AggregatePartition &partition) {
-	if (sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE) {
+	StringReferences released;
+	const auto destroys_rows = sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE;
+	if (destroys_rows) {
 		partition.data->Reset();
 		partition.allocator.reset();
 		partition.import_allocator.reset();
@@ -2110,6 +2122,9 @@ void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState &sink, RadixHTGloba
 	const absl::MutexLock guard {sink.lock};
 	if (++gstate.task_done == sink.partitions.size()) {
 		gstate.finished = true;
+		if (destroys_rows) {
+			released.Absorb(sink.string_references);
+		}
 	}
 }
 

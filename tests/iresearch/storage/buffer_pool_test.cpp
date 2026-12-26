@@ -807,12 +807,12 @@ TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
   const auto pinned = irs::Runtime::Get().Buffers().Allocate(
     MemoryTag::EXTENSION, 5 * kMiB, true);
   const auto block = MakeBlock(2 * kMiB, true);
-  EXPECT_EQ(0, pool.MissingFor(kMiB / 2));
+  EXPECT_EQ(0, pool.MissingFor({}, kMiB / 2));
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
-  EXPECT_EQ(0, pool.MissingFor(2 * kMiB));
+  EXPECT_EQ(0, pool.MissingFor({}, 2 * kMiB));
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
   const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
-  EXPECT_EQ(kMiB, pool.MissingFor(room + kMiB));
+  EXPECT_EQ(kMiB, pool.MissingFor({}, room + kMiB));
 }
 
 TEST_F(BufferPoolTest, ThreadsThatMissTheSameMemoryEvictItOnce) {
@@ -831,7 +831,7 @@ TEST_F(BufferPoolTest, ThreadsThatMissTheSameMemoryEvictItOnce) {
     while (threads.size() != kThreads) {
       threads.emplace_back([&] {
         ready.arrive_and_wait();
-        EXPECT_EQ(0, pool.MissingFor(kMissing * kMiB));
+        EXPECT_EQ(0, pool.MissingFor({}, kMissing * kMiB));
       });
     }
   }

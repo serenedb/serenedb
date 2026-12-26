@@ -584,12 +584,13 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
       _ivf = ivf;
     }
   }
-  uint64_t term_buffer = 0;
+  TermFootprint widest_term;
   if (permuted) {
     for (const auto& input : _doc_map) {
-      term_buffer += InputTermBuffer(*input.reader);
+      widest_term.Add(WidestTerm(*input.reader));
     }
   }
+  const uint64_t term_buffer = widest_term.Bytes();
   uint64_t input_bytes = 0;
   for (const auto& input : _doc_map) {
     input_bytes += input.reader->Base().Bytes();

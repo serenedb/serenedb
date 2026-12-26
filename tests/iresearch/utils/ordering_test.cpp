@@ -546,6 +546,14 @@ TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
   }
 }
 
+TEST(OrderingTest, ABufferThatGrowsHoldsNoMoreThanItNeeds) {
+  irs::ordering::SortBuffer<uint64_t> buffer;
+  for (const size_t most : {100'000, 150'000, 1'200'000, 1'500'000}) {
+    buffer.Start(most);
+    EXPECT_EQ(buffer.BytesFor(most), buffer.Bytes());
+  }
+}
+
 TEST(OrderingTest, ALongSortCanBeStopped) {
   struct Stopped {};
   constexpr size_t kRows = 3'000'000;
@@ -1276,6 +1284,11 @@ TEST(OrderingTest, BestValuesOfSeveralRunsAreTheBestOfAll) {
       if (const auto* known = all.KnownWorst()) {
         ASSERT_LE(k, expected.size());
         ASSERT_LE(*known, expected[k - 1]);
+      }
+      if (const auto* near = all.NearWorst()) {
+        const size_t missed = k / 8;
+        ASSERT_LE(*near, expected[k - 1]);
+        ASSERT_GE(*near, expected[std::min(k + missed, expected.size()) - 1]);
       }
       const auto* const worst = all.Worst();
       ASSERT_EQ(expected.size() >= k, worst != nullptr);

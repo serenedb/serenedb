@@ -28,9 +28,14 @@ DistinctAggregateCollectionInfo::DistinctAggregateCollectionInfo(const std::vect
 	}
 }
 
+idx_t DistinctAggregateData::TableCount() const {
+	return absl::c_count_if(radix_tables, [](const auto &table) { return table != nullptr; });
+}
+
 //! Stateful data for the distinct aggregates
 
-DistinctAggregateState::DistinctAggregateState(const DistinctAggregateData &data, ClientContext &client)
+DistinctAggregateState::DistinctAggregateState(const DistinctAggregateData &data, ClientContext &client,
+                                               const AggregateInput &input)
     : child_executor(client) {
 	radix_states.resize(data.info.table_count);
 	distinct_output_chunks.resize(data.info.table_count);
@@ -55,7 +60,7 @@ DistinctAggregateState::DistinctAggregateState(const DistinctAggregateData &data
 
 		// Get the global sinkstate for the aggregate
 		auto &radix_table = *data.radix_tables[table_idx];
-		radix_states[table_idx] = radix_table.GetGlobalSinkState(client);
+		radix_states[table_idx] = radix_table.GetGlobalSinkState(client, input);
 
 		// Fill the chunk_types (group_by + children)
 		std::vector<LogicalType> chunk_types;

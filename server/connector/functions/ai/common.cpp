@@ -43,6 +43,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/free_memory.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -370,7 +371,7 @@ class Sender {
     } catch (...) {
       response.error = std::current_exception();
     }
-    response.body = {};
+    irs::containers::FreeMemory(response.body);
   }
 
   void Sleep(uint64_t ms) const {

@@ -47,10 +47,11 @@ bool HashAggregateGroupingData::HasDistinct() const {
 }
 
 HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(const HashAggregateGroupingData &data,
-                                                                   ClientContext &context) {
-	table_state = data.Visit([&](const auto &table) { return table.GetGlobalSinkState(context); });
+                                                                   ClientContext &context,
+                                                                   const AggregateInput &input) {
+	table_state = data.Visit([&](const auto &table) { return table.GetGlobalSinkState(context, input); });
 	if (data.HasDistinct()) {
-		distinct_state = std::make_unique<DistinctAggregateState>(*data.distinct_data, context);
+		distinct_state = std::make_unique<DistinctAggregateState>(*data.distinct_data, context, input);
 	}
 }
 
@@ -201,10 +202,13 @@ PhysicalHashAggregate::PhysicalHashAggregate(PhysicalPlan &physical_plan, Client
 class HashAggregateGlobalSinkState : public GlobalSinkState {
 public:
 	HashAggregateGlobalSinkState(const PhysicalHashAggregate &op, ClientContext &context) : op(op) {
+		AggregateInput input {op.InputCardinality(), op.groupings.size()};
+		for (const auto &grouping : op.groupings) {
+			input.tables += grouping.HasDistinct() ? grouping.distinct_data->TableCount() : 0;
+		}
 		grouping_states.reserve(op.groupings.size());
-		for (idx_t i = 0; i < op.groupings.size(); i++) {
-			auto &grouping = op.groupings[i];
-			grouping_states.emplace_back(grouping, context);
+		for (const auto &grouping : op.groupings) {
+			grouping_states.emplace_back(grouping, context, input);
 		}
 		std::vector<LogicalType> filter_types;
 		for (auto &aggr : op.grouped_aggregate_data.aggregates) {
@@ -330,21 +334,25 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 
 bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, idx_t offset) {
 	auto &data = grouped_aggregate_data;
-	auto &group_limit = data.group_limit;
-	D_ASSERT(group_limit.limit.GetIndex() != 0);
+	D_ASSERT(data.group_limit.limit.GetIndex() != 0);
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
 	auto &grouping = groupings[0];
 	if (!GroupTopNTable::Fits(context, data, grouping.Table().GetLayout())) {
 		return false;
 	}
+	auto group_limit = data.group_limit;
 	if (!group_limit.by_hash) {
 		group_limit.columns = group_limit.KeyColumns(data.groups.size());
 		group_limit.order = group_limit.KeyOrder(group_limit.columns.size());
 	}
+	if (!group_limit.needs_order) {
+		data.group_limit = GroupLimit();
+		data.group_limit.limit = group_limit.limit;
+	}
 	const auto group_validity = grouping.Table().group_validity;
 	const auto is_sorted = GroupTopNTable::Sorts(context, group_limit);
-	grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data, group_validity, is_sorted,
-	                                            is_sorted ? offset : 0);
+	grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data, group_validity, std::move(group_limit),
+	                                            is_sorted, is_sorted ? offset : 0);
 	return true;
 }
 

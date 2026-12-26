@@ -22,12 +22,12 @@ struct GroupLimit {
 	std::vector<OrderModifiers> order;
 	std::shared_ptr<DynamicFilterData> filter;
 	idx_t filter_column = 0;
+	idx_t cost_above_scan = 0;
 	bool by_hash = false;
 	bool keys_in_order = false;
 	bool needs_order = false;
 	bool stays_above = false;
 	optional_idx split_column;
-	idx_t input_rows = 0;
 
 	void AddColumn(idx_t column, OrderType order_type, OrderByNullType null_type) {
 		if (!absl::c_linear_search(columns, column)) {
@@ -53,6 +53,13 @@ struct GroupLimit {
 	}
 	bool TakesFirstGroups() const {
 		return limit.IsValid() && columns.empty() && !by_hash;
+	}
+	bool MayTakeFirstGroups() const {
+		return !needs_order && !keys_in_order;
+	}
+	double SavedWork() const {
+		static constexpr double COST_PER_NANOSECOND = 8;
+		return filter ? static_cast<double>(cost_above_scan) / COST_PER_NANOSECOND : 0;
 	}
 	optional_idx FilterColumn() const {
 		return filter ? optional_idx(filter_column) : optional_idx();

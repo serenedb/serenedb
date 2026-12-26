@@ -41,7 +41,7 @@ bool MayPackBins(const PrunedMergeInput& input, size_t rows) {
 
 bool DropsHalf(size_t kept, size_t rows) { return 2 * kept <= rows; }
 
-bool FloorMayRise(const PrunedMergeInput& input, const MergePlan& plan) {
+bool FloorMayRise(const PrunedMergeInput& input, const PrunedMergePlan& plan) {
   if (plan.filter != RowFilter::WaitsForFloor || !input.candidates) {
     return false;
   }
@@ -50,7 +50,7 @@ bool FloorMayRise(const PrunedMergeInput& input, const MergePlan& plan) {
           static_cast<double>(input.pruning.Floor()) > input.mean_amount);
 }
 
-bool GroupsFitTable(const PrunedMergeInput& input, const MergePlan& plan) {
+bool GroupsFitTable(const PrunedMergeInput& input, const PrunedMergePlan& plan) {
   return static_cast<double>(plan.rows) <=
          plan.rows_per_group * static_cast<double>(input.table_groups);
 }
@@ -68,10 +68,10 @@ size_t PrunedMergeInput::CapacityFor(size_t groups) const {
     most_capacity);
 }
 
-MergePlan PlanMerge(const PrunedMergeInput& input,
+PrunedMergePlan PlanMerge(const PrunedMergeInput& input,
                     duckdb::TupleDataCollection& rows) {
   auto& bins = input.bins;
-  MergePlan plan{
+  PrunedMergePlan plan{
     .rows = rows.Count(),
     .rows_per_group = bins.RowsPerGroup(rows),
     .may_pack = MayPackBins(input, rows.Count()),
@@ -105,7 +105,7 @@ MergePlan PlanMerge(const PrunedMergeInput& input,
   return plan;
 }
 
-PrunedMerge::PrunedMerge(const PrunedMergeInput& input, const MergePlan& plan,
+PrunedMerge::PrunedMerge(const PrunedMergeInput& input, const PrunedMergePlan& plan,
                          duckdb::GroupedAggregateHashTable& table,
                          std::unique_ptr<duckdb::TupleDataCollection>& rows,
                          duckdb::ValidityMask& alive)

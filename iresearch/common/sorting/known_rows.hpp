@@ -81,6 +81,8 @@ class BatchKeys {
              std::span<const size_t> ranks) const;
   std::span<const ordering::WordRow> RowsOfFirstGroups(
     const duckdb::DataChunk& rows);
+  double PartUpTo(const duckdb::DataChunk& rows, double quantile_of_others,
+                  std::span<const uint8_t> are_asked);
   std::vector<duckdb::sel_t> SortFirst(
     const duckdb::DataChunk& rows, size_t begin,
     ordering::StopCheck check_stop = ordering::kNeverStops);

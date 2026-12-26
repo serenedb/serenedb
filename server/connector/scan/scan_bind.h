@@ -113,6 +113,8 @@ struct ScanOrderSpec {
   duckdb::idx_t skipped_null_groups = 0;
   duckdb::optional_idx row_limit;
   duckdb::optional_idx group_limit;
+  bool keeps_any_groups = false;
+  duckdb::idx_t cost_above = 0;
 
   bool Skips() const noexcept {
     return skipped_groups != 0 || skipped_null_groups != 0;

@@ -41,7 +41,7 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 }
 
 bool GroupedAggregateData::LimitFitsInMemory(ClientContext &context, const idx_t limit) {
-	static constexpr idx_t MEMORY_PER_GROUP = 512;
+	static constexpr idx_t MEMORY_PER_GROUP = 32;
 	return limit <= BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / MEMORY_PER_GROUP;
 }
 

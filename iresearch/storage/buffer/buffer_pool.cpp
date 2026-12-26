@@ -410,7 +410,7 @@ bool BufferPool::TryEvict(EvictionRequest &request, const idx_t bytes, const Evi
 	       GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) || cache_progress.Await(seen.cache);
 }
 
-idx_t BufferPool::MissingFor(const idx_t bytes) {
+idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
 	static constexpr idx_t UNCOUNTED = SharedCounter::kSlots * SharedCounter::kBatch;
 	static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
 	if (root.Estimate() + UNCOUNTED + bytes <= root.Limit()) {
@@ -424,7 +424,7 @@ idx_t BufferPool::MissingFor(const idx_t bytes) {
 		}
 		return {&root, wanted - limit};
 	};
-	EvictionRequest request {};
+	EvictionRequest request {context, 0, nullptr, {}};
 	const auto failure = EvictUntil(fits, [&](const idx_t missing, const EvictionGenerations seen) {
 		return TryEvict(request, std::min(missing, BYTES_AT_ONCE), seen, {});
 	});

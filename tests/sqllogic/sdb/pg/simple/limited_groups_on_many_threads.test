@@ -1,3 +1,5 @@
+control substitution on
+
 # description: The groups of a LIMIT hold all their rows on more threads than have room for their groups in the caches, where threads share them
 
 statement ok
@@ -69,3 +71,108 @@ FROM (SELECT k, count(*) AS c, list(i) AS l FROM visits GROUP BY k ORDER BY k LI
 ----
 groups	incomplete
 50000	0
+
+statement ok
+CREATE TABLE few_rows_each AS SELECT (hash(i % 1200000, 3) >> 2)::BIGINT AS k, i % 7 AS v FROM range(4000000) r(i);
+
+statement ok
+CREATE TABLE by_few AS SELECT k, count(*) AS c, sum(v) AS s FROM few_rows_each GROUP BY k;
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_few ORDER BY k LIMIT 1050000) q) AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM few_rows_each GROUP BY k ORDER BY k LIMIT 1050000) f JOIN by_few t ON f.k = t.k;
+----
+groups	incomplete	smallest
+1050000	0	t
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM few_rows_each GROUP BY k LIMIT 1050000) f JOIN by_few t ON f.k = t.k;
+----
+groups	keys	incomplete
+1050000	1050000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM few_rows_each GROUP BY k LIMIT 400000) f JOIN by_few t ON f.k = t.k;
+----
+groups	keys	incomplete
+400000	400000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s OR len(f.l) <> t.c OR list_sum(f.l) <> t.s OR length(f.x) <> t.c) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s, list(v) AS l, string_agg(v::VARCHAR, '') AS x FROM few_rows_each GROUP BY k LIMIT 100000) f JOIN by_few t ON f.k = t.k;
+----
+groups	keys	incomplete
+100000	100000	0
+
+statement ok
+CREATE TABLE skewed AS
+SELECT CASE WHEN hash(i, 5) % 10 < 7 THEN (hash(i, 6) % 5)::BIGINT WHEN hash(i, 5) % 1000 = 777 THEN NULL ELSE (hash(i, 7) % 60000)::BIGINT END AS often,
+  (CASE WHEN hash(i, 5) % 10 < 9 THEN hash(i, 6) % 8 ELSE hash(i, 7) % 500000 END)::BIGINT AS once, i % 7 AS v
+FROM range(3000000) r(i);
+
+statement ok
+CREATE TABLE by_often AS SELECT often AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY often;
+
+statement ok
+CREATE TABLE by_once AS SELECT once AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY once;
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_often ORDER BY k LIMIT 50000) q) AS smallest
+FROM (SELECT often AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY often ORDER BY often LIMIT 50000) f JOIN by_often t ON f.k = t.k;
+----
+groups	keys	incomplete	smallest
+50000	50000	0	t
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT often AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY often ORDER BY often DESC NULLS FIRST LIMIT 50000) f JOIN by_often t ON f.k IS NOT DISTINCT FROM t.k;
+----
+groups	keys	incomplete
+50000	49999	0
+
+foreach wanted 5000 50000
+
+query
+SELECT (count(*) = ${wanted})::INT AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT often + 1 AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY k LIMIT ${wanted}) f JOIN by_often t ON f.k IS NOT DISTINCT FROM t.k + 1;
+----
+has_all	incomplete
+1	0
+
+endloop
+
+foreach wanted 3000 20000 100000
+
+query
+SELECT (count(*) = ${wanted})::INT AS has_all, (count(DISTINCT f.k) = ${wanted})::INT AS has_different, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT once AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY once LIMIT ${wanted}) f JOIN by_once t ON f.k = t.k;
+----
+has_all	has_different	incomplete
+1	1	0
+
+query
+SELECT (count(*) = ${wanted})::INT AS has_all, (count(DISTINCT f.k) = ${wanted})::INT AS has_different, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT 'key ' || once AS k, count(*) AS c, sum(v) AS s FROM skewed GROUP BY k LIMIT ${wanted}) f JOIN by_once t ON f.k = 'key ' || t.k;
+----
+has_all	has_different	incomplete
+1	1	0
+
+endloop
+
+query
+WITH RECURSIVE rounds(n, groups, incomplete) AS (
+  SELECT 0, 0::BIGINT, 0::BIGINT
+  UNION ALL
+  SELECT n + 1, q.groups, q.incomplete
+  FROM rounds, LATERAL (SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete FROM (SELECT few_rows_each.k + 0 * n AS k, count(*) AS c, sum(v) AS s FROM few_rows_each GROUP BY 1 LIMIT 40000) f JOIN by_few t ON f.k = t.k) q
+  WHERE n < 3
+)
+SELECT * FROM rounds ORDER BY n;
+----
+n	groups	incomplete
+0	0	0
+1	40000	0
+2	40000	0
+3	40000	0

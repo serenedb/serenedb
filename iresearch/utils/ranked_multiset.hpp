@@ -36,6 +36,7 @@
 
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
@@ -126,7 +127,7 @@ class RankedMultiset {
     _size = count;
     RebuildTree();
     if (_staged.capacity() > 16 * kBlockCapacity) {
-      _staged = {};
+      containers::FreeMemory(_staged);
     } else {
       _staged.clear();
     }

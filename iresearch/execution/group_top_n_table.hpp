@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/grouping_set_table.hpp"
+#include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/planner/group_limit.hpp"
 
 namespace duckdb {
@@ -16,7 +17,7 @@ namespace duckdb {
 class GroupTopNTable final : public GroupingSetTable {
 public:
 	GroupTopNTable(GroupingSet &grouping_set, const GroupedAggregateData &op, TupleDataValidityType group_validity,
-	               bool is_sorted, idx_t offset);
+	               GroupLimit group_limit, bool is_sorted, idx_t offset);
 
 	static bool Fits(ClientContext &context, const GroupedAggregateData &data, const TupleDataLayout &layout);
 	static bool Sorts(ClientContext &context, const GroupLimit &group_limit);
@@ -27,12 +28,18 @@ public:
 	idx_t Offset() const {
 		return offset;
 	}
+	const GroupLimit &Limit() const {
+		return group_limit;
+	}
+	optional_ptr<const RadixPartitionedHashTable> TableOfFirstGroups() const {
+		return first_groups.get();
+	}
 
 public:
 	void AddParams(InsertionOrderPreservingMap<std::string> &result) const;
 
 public:
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context, const AggregateInput &input) const;
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
 	void ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate, idx_t thread_count) const;
 	void ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
@@ -55,8 +62,10 @@ public:
 	idx_t MaxThreads(GlobalSinkState &sink) const;
 
 private:
+	const GroupLimit group_limit;
 	const bool is_sorted;
 	const idx_t offset;
+	std::unique_ptr<RadixPartitionedHashTable> first_groups;
 };
 
 } // namespace duckdb

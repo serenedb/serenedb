@@ -47,7 +47,6 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	auto &data = aggregate->grouped_aggregate_data;
 	GroupLimit group_limit;
 	group_limit.limit = limit;
-	group_limit.input_rows = aggregate->children[0].get().estimated_cardinality;
 	group_limit.keys_in_order = data.group_limit.keys_in_order;
 	group_limit.needs_order = true;
 	for (auto &order : op.orders) {

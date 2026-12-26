@@ -50,11 +50,14 @@ T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys,
 template<typename T>
 class SortBuffer {
  public:
+  static constexpr size_t SpareBytes(size_t most) {
+    return SpareItems(most) * sizeof(T);
+  }
   static constexpr size_t BytesFor(size_t most) {
-    return ItemsFor(most) * sizeof(T);
+    return most * sizeof(T) + SpareBytes(most);
   }
 
-  T* Start(size_t most) { return RoomFor(_items, ItemsFor(most)); }
+  T* Start(size_t most) { return RoomFor(_items, most + SpareItems(most)); }
   T* Items() { return _items.data(); }
   size_t Bytes() const { return _items.capacity() * sizeof(T); }
 
@@ -65,8 +68,8 @@ class SortBuffer {
   }
 
  private:
-  static constexpr size_t ItemsFor(size_t most) {
-    return most + std::min(most, kMostSpareItems);
+  static constexpr size_t SpareItems(size_t most) {
+    return std::min(most, kMostSpareItems);
   }
 
   ScratchVector<T> _items;

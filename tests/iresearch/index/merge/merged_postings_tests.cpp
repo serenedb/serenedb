@@ -25,6 +25,7 @@
 #include <iresearch/formats/posting_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/merged_postings.hpp>
 #include <iresearch/utils/memory.hpp>
@@ -439,6 +440,23 @@ TEST_F(ReorderedPostingsTest, AStoppedMergeYieldsNoDocs) {
   EXPECT_EQ(0, postings.NextDocs(docs, freqs));
 }
 
+TEST(TermFootprintTest, ATermOfSeveralInputsIsSortedWithOneSpareBuffer) {
+  constexpr uint64_t kInputs = 10;
+  constexpr uint64_t kDocs = 1'000'000;
+  const auto features = irs::IndexFeatures::Freq;
+  const auto entry_bytes =
+    irs::ReorderedPostings::EntryBytes(kDocs, 0, features);
+  irs::TermFootprint total;
+  for (uint64_t input = 0; input != kInputs; ++input) {
+    total.Add({.docs = kDocs, .entry_bytes = entry_bytes});
+  }
+  EXPECT_EQ(
+    kInputs * entry_bytes + irs::ReorderedPostings::SpareBytes(kInputs * kDocs),
+    total.Bytes());
+  EXPECT_LT(total.Bytes(), kInputs * entry_bytes * 5 / 4);
+  EXPECT_EQ(0, irs::TermFootprint{}.Bytes());
+}
+
 TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
 #ifndef SERENEDB_HAVE_JEMALLOC
   GTEST_SKIP() << "needs jemalloc's per-thread counters";
@@ -453,7 +471,8 @@ TEST_F(ReorderedPostingsTest, ATermBuffersItsPostingsOnceUntilCleared) {
   const auto features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                         irs::IndexFeatures::Offs;
   const auto exact = static_cast<int64_t>(
-    irs::ReorderedPostings::BufferBytes(kDocs, kDocs, features));
+    irs::ReorderedPostings::EntryBytes(kDocs, kDocs, features) +
+    irs::ReorderedPostings::SpareBytes(kDocs));
   irs::ReorderedPostings postings{_progress};
   const auto before = tests::merge::LiveBytes();
   postings.Reset(inputs, group, features);

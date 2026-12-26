@@ -36,7 +36,7 @@
 namespace irs {
 
 void KnownRows::Add(std::vector<Point>& points) {
-  constexpr size_t kBoundsPerLimit = 8;
+  constexpr size_t kBoundsPerLimit = 64;
   if (points.empty()) {
     return;
   }
@@ -55,10 +55,10 @@ void KnownRows::Add(std::vector<Point>& points) {
 }
 
 void KnownRows::Take(Point& point) {
-  _unpublished += point.rows;
   if (_rows >= _limit && point.key >= _points.front().key) {
     return;
   }
+  _unpublished += point.rows;
   _rows += point.rows;
   _points.push_back(std::move(point));
   std::ranges::push_heap(_points, {}, &Point::key);
@@ -108,6 +108,28 @@ std::string BatchKeys::LastKey(const duckdb::DataChunk& rows) {
   const auto items = Load(rows, 0);
   const auto last = absl::c_max_element(items, Less());
   return _columns.SortKeyOf(rows, last->row);
+}
+
+double BatchKeys::PartUpTo(const duckdb::DataChunk& rows,
+                           double quantile_of_others,
+                           std::span<const uint8_t> are_asked) {
+  const auto items = Load(rows, 0);
+  const auto asked = std::ranges::partition(items, [&](const auto& item) {
+    return are_asked[item.row] == 0;
+  });
+  const auto others = items.first(items.size() - asked.size());
+  if (others.empty() || asked.empty()) {
+    return 0;
+  }
+  const auto rank = std::min(
+    static_cast<size_t>(quantile_of_others * static_cast<double>(others.size())),
+    others.size() - 1);
+  ordering::SelectRows(others.data(), others.size(), rank, _keys.SortKeys());
+  const auto up_to = absl::c_count_if(
+    asked, [&, is_less = Less()](const ordering::WordRow& item) {
+      return !is_less(others[rank], item);
+    });
+  return static_cast<double>(up_to) / static_cast<double>(asked.size());
 }
 
 void BatchKeys::Split(std::span<ordering::WordRow> rows,

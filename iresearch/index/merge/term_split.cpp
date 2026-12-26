@@ -32,6 +32,7 @@
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 namespace irs {
@@ -205,7 +206,7 @@ void SplitDict::Cut() {
       last[sample.input] = sample.weight;
     }
   }
-  _samples = {};
+  containers::FreeMemory(_samples);
   _parts.resize(_cuts.size() + 1);
 }
 

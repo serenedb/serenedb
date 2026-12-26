@@ -218,6 +218,7 @@ public:
 	//! The partitioned sunk data. With partitioning there may be more than one
 	absl::Mutex lock;
 	GlobalStatePtr strategy_sink;
+	MonotonicProgress sink_progress;
 	//! The execution functions
 	Executors executors;
 	//! The shared expressions library
@@ -232,6 +233,7 @@ public:
 		// The sort strategy, executors, and shared expression layout are iteration-invariant. Only the
 		// sort sink holds per-iteration materialized data, so replace that while preserving the setup.
 		strategy_sink = sort_strategy->GetGlobalSinkState(context);
+		sink_progress.Reset();
 		GlobalSinkState::Reset(context);
 	}
 };
@@ -1163,7 +1165,7 @@ ProgressData PhysicalWindow::GetSinkProgress(ClientContext &, GlobalSinkState &g
                                              const ProgressData source_progress) const {
 	auto &gsink = gstate.Cast<WindowGlobalSinkState>();
 	const absl::MutexLock guard(gsink.lock);
-	return gsink.sort_strategy->GetSinkProgress(*gsink.strategy_sink, source_progress);
+	return gsink.sink_progress.Update(gsink.sort_strategy->GetSinkProgress(*gsink.strategy_sink, source_progress));
 }
 
 ProgressData PhysicalWindow::GetProgress(ClientContext &client, GlobalSourceState &gsource_p) const {

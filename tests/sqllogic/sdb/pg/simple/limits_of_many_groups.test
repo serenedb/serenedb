@@ -137,7 +137,7 @@ CREATE TABLE often AS SELECT (hash(i) % 80000)::BIGINT AS g, i % 7 AS v FROM ran
 statement ok
 CREATE TABLE by_g AS SELECT g, count(*) AS c, sum(v) AS s FROM often GROUP BY g;
 
-foreach threads 3 8 16
+foreach threads 1 3 8 16
 
 statement ok
 SET threads = ${threads};
@@ -155,6 +155,13 @@ FROM (SELECT g + 0 * v AS g, count(*) AS c, sum(v) AS s FROM often GROUP BY g + 
 ----
 groups	keys	incomplete
 79000	79000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.g) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT g, count(*) AS c, sum(v) AS s FROM often GROUP BY g LIMIT 250000) f JOIN by_g t ON f.g = t.g;
+----
+groups	keys	incomplete
+80000	80000	0
 
 endloop
 

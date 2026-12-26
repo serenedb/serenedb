@@ -152,7 +152,7 @@ struct MergeSortTree {
 		return tree[0].first;
 	}
 
-	Elements &Allocate(idx_t count);
+	Elements &Allocate(idx_t count, idx_t threads);
 
 	void Build(ClientContext &context);
 
@@ -182,16 +182,16 @@ protected:
 
 	using Bounds = std::array<std::pair<OffsetType, OffsetType>, F>;
 
-	void PrepareBuild(const idx_t step_count) {
+	void PrepareBuild(const idx_t step_count, const idx_t threads) {
+		static_assert(std::has_single_bit(F));
 		count = LowestLevel().size();
+		share = std::bit_floor(std::clamp(count / threads, LEAST_TASK_ROWS, MOST_TASK_ROWS));
 		steps = std::make_unique<SharedSteps>(step_count);
 	}
 
 	template <bool CUTS_RUNS, typename V>
-	void VisitRuns(const idx_t first_level, const idx_t threads, V &&visit) {
+	void VisitRuns(const idx_t first_level, V &&visit) {
 		const auto levels = tree.size();
-		static_assert(std::has_single_bit(F));
-		const auto share = std::bit_floor(std::clamp(count / threads, LEAST_TASK_ROWS, MOST_TASK_ROWS));
 		const idx_t subtree_levels = share < SUBTREE_ROWS ? 2 : 3;
 		const auto subtree_rows = std::min(share, SUBTREE_ROWS);
 		steps->Run(0, irs::math::DivCeil64(count, subtree_rows), [&](const idx_t subtree) {
@@ -223,6 +223,7 @@ protected:
 	void SkipFirst(const Elements &elements, Bounds &children, idx_t skipped) const;
 
 	idx_t count = 0;
+	idx_t share = 0;
 	std::unique_ptr<SharedSteps> steps;
 
 	static idx_t LowestCascadingLevel() {
@@ -289,7 +290,7 @@ public:
 };
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-irs::ScratchVector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
+irs::ScratchVector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count, idx_t threads) {
 	const auto fanout = F;
 	const auto cascading = C;
 	Elements lowest_level(count);
@@ -314,7 +315,7 @@ irs::ScratchVector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
 		child_run_length = run_length;
 	}
 
-	PrepareBuild(tree.size());
+	PrepareBuild(tree.size(), threads);
 
 	return LowestLevel();
 }
@@ -323,11 +324,11 @@ template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
 void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext &context) {
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	VisitRuns<true>(1, TaskScheduler::QueryThreads(context),
-	                [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
-		                context.InterruptCheck();
-		                BuildRuns(level_idx, begin, end, run_length);
-	                });
+	SDB_PARK_ONCE_ON_FAILURE("pause_window_tree_build");
+	VisitRuns<true>(1, [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
+		context.InterruptCheck();
+		BuildRuns(level_idx, begin, end, run_length);
+	});
 }
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>

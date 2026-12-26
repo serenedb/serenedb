@@ -1,5 +1,6 @@
 #include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/function/window/window_collection.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 
 #include <numeric>
 #include <span>
@@ -54,7 +55,7 @@ void WindowTokenTree::FinishBlocks(const Blocks &blocks) {
 }
 
 void WindowTokenTree::Finish() {
-	deltas = irs::ScratchVector<uint8_t> {};
+	irs::containers::FreeMemory(deltas);
 }
 
 idx_t WindowTokenTree::Rank(const idx_t lower, const idx_t upper, const idx_t row_idx) const {

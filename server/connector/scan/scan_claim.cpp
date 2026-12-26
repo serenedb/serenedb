@@ -312,7 +312,7 @@ LeastKeys KeysWanted(const ScanGlobalState& g) {
   const auto& order = *g.Bind().scan_order;
   const bool of_groups = order.group_limit.IsValid();
   const auto& limit = of_groups ? order.group_limit : order.row_limit;
-  if (!limit.IsValid() || !EveryRowQualifies(g)) {
+  if (!limit.IsValid() || order.keeps_any_groups || !EveryRowQualifies(g)) {
     return {};
   }
   const bool nulls_first =
@@ -333,7 +333,7 @@ void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
   auto& known = g.known_keys;
   const absl::MutexLock lock{&known.lock};
   known.least.Add(found);
-  const auto* last = known.least.Worst();
+  const auto* last = known.least.NearWorst();
   if (!last) {
     return;
   }
@@ -551,7 +551,7 @@ bool GainsFromSiblings(const ScanGlobalState& g, uint64_t threads) {
     order.group_limit.IsValid() ? order.group_limit : order.row_limit;
   return RowCount(g) >= threads * kRowsOfLongScan || !kept.IsValid() ||
          kept.GetIndex() >= kMany || HasNarrowKeys(g) ||
-         CostOfFilters(g) >= kCostly;
+         std::saturating_add(CostOfFilters(g), order.cost_above) >= kCostly;
 }
 
 }  // namespace

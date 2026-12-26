@@ -1,0 +1,87 @@
+control substitution on
+
+
+# description: The groups of a LIMIT hold all their rows when threads that finish early merge theirs while another thread still has rows
+
+statement ok
+SET GLOBAL threads = 8;
+
+
+statement ok
+CREATE TABLE visits WITH (row_group_size = 8192, compaction_interval = 0) AS
+SELECT i, (hash(i) % 20000)::BIGINT * 1000003 AS k, i % 7 AS v, 'page number ' || (hash(i, 1) % 20000) AS page
+FROM range(1000000) r(i);
+
+
+statement ok
+CREATE TABLE complete AS
+SELECT k::VARCHAR AS k, count(*) AS c, sum(v) AS s, median(i) AS m FROM visits GROUP BY visits.k
+UNION ALL
+SELECT page, count(*), sum(v), median(i) FROM visits GROUP BY page;
+
+
+statement ok
+CREATE VIEW smallest AS SELECT k, count(*) AS c, sum(v) AS s, NULL AS m FROM visits GROUP BY k ORDER BY k LIMIT 10000;
+
+
+statement ok
+CREATE VIEW largest AS SELECT page, count(*) AS c, sum(v) AS s, NULL AS m FROM visits GROUP BY page ORDER BY page DESC LIMIT 10000;
+
+
+statement ok
+CREATE VIEW whichever AS SELECT k, count(*) AS c, sum(v) AS s, NULL AS m FROM visits GROUP BY k LIMIT 10000;
+
+
+statement ok
+CREATE VIEW medians AS SELECT k, count(*) AS c, sum(v) AS s, median(i) AS m FROM visits GROUP BY k ORDER BY k LIMIT 10000;
+
+
+statement ok
+CREATE TABLE found (shape VARCHAR, k VARCHAR, c BIGINT, s HUGEINT, m DOUBLE);
+
+
+foreach shape smallest largest whichever medians
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_first_limited_groups';
+
+
+connection runner
+statement async ok
+INSERT INTO found SELECT '${shape}', * FROM ${shape};
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_first_limited_groups:parked';
+
+
+connection default
+statement ok
+SELECT pg_sleep(0.5);
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_first_limited_groups:release';
+
+
+connection runner
+wait
+
+
+endloop
+
+
+connection default
+query
+SELECT f.shape, count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s OR f.m <> t.m) AS incomplete
+FROM found f JOIN complete t ON f.k = t.k GROUP BY f.shape ORDER BY f.shape;
+----
+shape	groups	keys	incomplete
+largest	10000	10000	0
+medians	10000	10000	0
+smallest	10000	10000	0
+whichever	10000	10000	0

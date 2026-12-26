@@ -51,8 +51,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     STREAMING_LIMIT (est=0, rows=12, time=0.000000s) Limit: 12
       PROJECTION (est=712, rows=15, time=0.000000s) Projections: #0, CAST(#1 AS INTEGER), #2
         PERFECT_HASH_GROUP_BY (est=712, rows=15, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 12
-          PROJECTION (est=3000000, rows=61440, time=0.000000s) Projections: day, CAST(shop AS TINYINT)
-            TABLE_SCAN (est=3000000, rows=61440, time=0.000000s) Table: sales; Projections: day, shop
+          PROJECTION (est=3000000, rows=92160, time=0.000000s) Projections: day, CAST(shop AS TINYINT)
+            TABLE_SCAN (est=3000000, rows=92160, time=0.000000s) Table: sales; Projections: day, shop
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
               Column Filter:
                 Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}

@@ -169,13 +169,23 @@ class BestValues {
   }
 
   const T* Worst() {
-    if (_values.size() + _k != _cut_at) {
+    if (AddedSinceCut() != 0) {
+      Cut();
+    }
+    return KnownWorst();
+  }
+
+  const T* NearWorst() {
+    constexpr size_t kMostMissedShare = 8;
+    if (kMostMissedShare * AddedSinceCut() >= _k) {
       Cut();
     }
     return KnownWorst();
   }
 
  private:
+  size_t AddedSinceCut() const { return _values.size() + _k - _cut_at; }
+
   void Cut() {
     if (_are_distinct) {
       UnstableSort(std::span{_values}, _better);

@@ -11,6 +11,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
@@ -63,7 +64,7 @@ public:
 	explicit WindowDistinctSortTree(WindowDistinctAggregatorGlobalState &gdastate) : gdastate(gdastate) {
 	}
 
-	void AllocateLike(const ZippedTree &zipped_tree);
+	void AllocateLike(const ZippedTree &zipped_tree, idx_t threads);
 	void Build(ClientContext &context, WindowDistinctAggregatorLocalState &ldastate);
 
 private:
@@ -186,7 +187,8 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
 
 	//	6:	prevIdcs ← []
 	//	7:	prevIdcs[0] ← “-”
-	zipped_tree.Allocate(group_count);
+	const auto threads = TaskScheduler::QueryThreads(client);
+	zipped_tree.Allocate(group_count, threads);
 
 	// compute space required to store aggregation states of merge sort tree
 	// this is one aggregate state per entry per level
@@ -198,7 +200,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
 	}
 	levels_flat_native.Allocate(internal_nodes);
 
-	merge_sort_tree.AllocateLike(zipped_tree);
+	merge_sort_tree.AllocateLike(zipped_tree, threads);
 }
 
 WindowDistinctAggregatorGlobalState::LinkRun &
@@ -274,7 +276,7 @@ void WindowDistinctAggregatorGlobalState::LinkByKey() {
 			for (const auto &[key, rows] : run->partitions[partition]) {
 				Link(linked, key, rows);
 			}
-			run->partitions[partition] = {};
+			irs::containers::FreeMemory(run->partitions[partition]);
 		}
 	});
 }
@@ -506,12 +508,12 @@ void WindowDistinctSort::LinkRows(const idx_t block_begin, const idx_t block_end
 	//	13:	return prevIdcs
 }
 
-void WindowDistinctSortTree::AllocateLike(const ZippedTree &zipped_tree) {
+void WindowDistinctSortTree::AllocateLike(const ZippedTree &zipped_tree, const idx_t threads) {
 	tree.reserve(zipped_tree.tree.size());
 	for (const auto &level : zipped_tree.tree) {
 		tree.emplace_back(Elements(level.first.size()), Offsets());
 	}
-	PrepareBuild(tree.size() + 2);
+	PrepareBuild(tree.size() + 2, threads);
 }
 
 void WindowDistinctSortTree::Build(ClientContext &context, WindowDistinctAggregatorLocalState &ldastate) {
@@ -519,11 +521,11 @@ void WindowDistinctSortTree::Build(ClientContext &context, WindowDistinctAggrega
 
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	VisitRuns<false>(0, TaskScheduler::QueryThreads(context),
-	                 [&](const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length) {
-		                 context.InterruptCheck();
-		                 BuildRuns(level_nr, begin, end, run_length, ldastate);
-	                 });
+	SDB_PARK_ONCE_ON_FAILURE("pause_window_tree_build");
+	VisitRuns<false>(0, [&](const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length) {
+		context.InterruptCheck();
+		BuildRuns(level_nr, begin, end, run_length, ldastate);
+	});
 	steps->Run(tree.size(), 1, [&](idx_t) {
 		auto &zipped_levels = gdastate.zipped_tree.tree;
 		for (idx_t level_nr = 0; level_nr < tree.size(); ++level_nr) {

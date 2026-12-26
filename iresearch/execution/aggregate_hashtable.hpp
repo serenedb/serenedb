@@ -229,6 +229,9 @@ public:
 	void ForgetNewRows() {
 		new_rows.clear();
 	}
+	void ForgetNewestRows(const idx_t count) {
+		new_rows.resize(new_rows.size() - count);
+	}
 	void RenewRows() {
 		new_rows = AllRows();
 	}
@@ -288,9 +291,10 @@ public:
 	//! Resets the pointer table of the HT to all 0's
 	void ClearPointerTable();
 	std::vector<data_ptr_t> AllRows();
-	void KeepRows(const data_ptr_t *rows, idx_t row_count);
+	void KeepRows(const data_ptr_t *rows, idx_t row_count, idx_t new_capacity);
+	std::span<const data_t> OldestRows();
 	void AppendRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
-	void CompactRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
+	void CompactRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count, idx_t new_capacity);
 	void CopyRows(GroupedAggregateHashTable &source, data_ptr_t *rows, idx_t row_count);
 	//! Set the radix bits for this HT
 	void SetRadixBits(idx_t radix_bits);
@@ -320,6 +324,8 @@ public:
 	void Combine(TupleDataCollection &other_data, optional_ptr<std::atomic<idx_t>> combined_chunks = nullptr);
 	void AdoptAllocators(GroupedAggregateHashTable &other);
 	void MergeRows(const TupleDataCollection &source, std::vector<data_ptr_t> &rows);
+	void MergeRows(const TupleDataCollection &source, std::span<data_ptr_t> added, idx_t count,
+	               std::vector<data_ptr_t> &groups);
 	void CombineRows(TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count,
 	                 ValidityMask &alive, idx_t offset);
 	void DropRows(const data_ptr_t rows[], const validity_t dropped[], idx_t count, ValidityMask &alive, idx_t offset);
@@ -467,6 +473,7 @@ private:
 	MergeBuffers &Buffers();
 	void GatherRows(const TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count);
 	void AdoptRows(std::span<const data_ptr_t> rows, idx_t row_count);
+	idx_t MergeChunk(const TupleDataCollection &source, std::span<data_ptr_t> added, idx_t count, data_ptr_t *kept_rows);
 	template <bool SPARSE>
 	void CombineRowsAt(const data_ptr_t rows[], idx_t count, const sel_t positions[], ValidityMask &alive,
 	                   idx_t offset);

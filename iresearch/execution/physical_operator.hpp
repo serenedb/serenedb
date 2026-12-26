@@ -72,6 +72,9 @@ public:
 	absl::Mutex lock;
 
 public:
+	idx_t InputCardinality() const {
+		return children.empty() ? 0 : children[0].get().estimated_cardinality;
+	}
 	virtual std::string GetName() const;
 	virtual InsertionOrderPreservingMap<std::string> ParamsToString() const {
 		return InsertionOrderPreservingMap<std::string>();

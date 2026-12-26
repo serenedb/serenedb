@@ -123,6 +123,27 @@ int64_t NumberOfCoresImpl() {
                                 static_cast<int64_t>(AffinityCpuSet().size()));
 }
 
+struct Cores {
+  int64_t allotted;
+  int64_t of_affinity;
+};
+
+const Cores& CoresOfProcess() {
+  static const Cores kCached = [] {
+    const auto map = CpuCoreMap();
+    if (map.empty()) {
+      // No /proc/cpuinfo topology (chroot / some VMs): fall back to the
+      // cgroup-aware logical count.
+      const auto logical = irs::CountLogicalCores();
+      return Cores{logical, logical};
+    }
+    const auto allowed = AffinityCpuSet();
+    return Cores{irs::CountPhysicalCores(map, allowed, CpuQuota()),
+                 irs::CountPhysicalCores(map, allowed, 0)};
+  }();
+  return kCached;
+}
+
 }  // namespace
 namespace irs {
 
@@ -182,27 +203,9 @@ int64_t CountPhysicalCores(const irs::containers::FlatHashMap<
   return physical != 0 ? physical : int64_t{1};
 }
 
-int64_t CountPhysicalCores() {
-  static const int64_t kCached = [] {
-    const auto map = CpuCoreMap();
-    if (map.empty()) {
-      // No /proc/cpuinfo topology (chroot / some VMs): fall back to the
-      // cgroup-aware logical count.
-      return CountLogicalCores();
-    }
-    return CountPhysicalCores(map, AffinityCpuSet(), CpuQuota());
-  }();
-  return kCached;
-}
+int64_t CountPhysicalCores() { return CoresOfProcess().allotted; }
 
-int64_t CountCoresOfAffinity() {
-  static const int64_t kCached = [] {
-    const auto map = CpuCoreMap();
-    return map.empty() ? CountLogicalCores()
-                       : CountPhysicalCores(map, AffinityCpuSet(), 0);
-  }();
-  return kCached;
-}
+int64_t CountCoresOfAffinity() { return CoresOfProcess().of_affinity; }
 
 std::vector<int64_t> CpusOfAffinity() {
   const auto allowed = AffinityCpuSet();

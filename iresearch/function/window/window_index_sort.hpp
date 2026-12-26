@@ -103,6 +103,7 @@ protected:
 		              [&](const idx_t row, std::span<const T> values) { absl::c_copy(values, target + row); });
 	}
 
+	const idx_t threads;
 	std::vector<column_t> columns;
 	std::vector<column_t> key_columns;
 	const std::vector<column_t> order_idx;

@@ -5,6 +5,7 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/function/partition_stats.hpp"
+#include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
@@ -12,6 +13,7 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
@@ -19,6 +21,7 @@
 #include <absl/numeric/int128.h>
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 namespace duckdb {
@@ -73,6 +76,38 @@ static bool ReadsRowsOf(const LogicalOperator &op, const LogicalGet &scan) {
 	return child == &scan;
 }
 
+idx_t RowGroupPruner::CostAboveScan(const LogicalAggregate &aggregate) {
+	idx_t cost = 0;
+	const auto add_cost = [&](const std::unique_ptr<Expression> &expression) {
+		cost = std::saturating_add(cost, ExpressionHeuristics::Cost(*expression));
+	};
+	for (const auto &expression : aggregate.expressions) {
+		absl::c_for_each(expression->Cast<BoundAggregateExpression>().GetChildren(), add_cost);
+	}
+	for (auto child = aggregate.children[0].get(); child->type == LogicalOperatorType::LOGICAL_PROJECTION;
+	     child = child->children[0].get()) {
+		absl::c_for_each(child->expressions, add_cost);
+	}
+	return cost;
+}
+
+static idx_t CostOfKeptRows(ClientContext &context, LogicalOperator &groups, const idx_t limit) {
+	static constexpr idx_t COST_OF_UPDATE = 5;
+	static constexpr idx_t COST_OF_OWN_MEMORY = 50;
+	if (groups.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return 0;
+	}
+	auto &aggregate = groups.Cast<LogicalAggregate>();
+	auto cost = RowGroupPruner::CostAboveScan(aggregate);
+	for (const auto &expression : aggregate.expressions) {
+		const auto &function = expression->Cast<BoundAggregateExpression>().Function();
+		cost = std::saturating_add(cost, function.HasStateDestructorCallback() ? COST_OF_OWN_MEMORY : COST_OF_UPDATE);
+	}
+	const auto kept_part = std::min(1., static_cast<double>(limit) / static_cast<double>(std::max<idx_t>(
+	                                                                      aggregate.EstimateCardinality(context), 1)));
+	return LossyNumericCast<idx_t>(static_cast<double>(cost) * kept_part);
+}
+
 static bool TellGroupsApart(const JoinFilterPushdownColumn &column, const LogicalType &type) {
 	const auto is_the_column =
 	    !column.input_expression || column.input_expression->GetExpressionClass() == ExpressionClass::BOUND_REF;
@@ -103,6 +138,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 
 	// Only reorder row groups if there are no additional limit operators since they could modify the order
 	optional_idx group_limit;
+	idx_t cost_above = 0;
 	std::reference_wrapper<LogicalOperator> current_op = *logical_order;
 	while (!current_op.get().children.empty()) {
 		if (current_op.get().children.size() > 1) {
@@ -118,6 +154,9 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 		    op_type == LogicalOperatorType::LOGICAL_WINDOW || op_type == LogicalOperatorType::LOGICAL_DISTINCT ||
 		    op_type == LogicalOperatorType::LOGICAL_UNNEST || op_type == LogicalOperatorType::LOGICAL_SAMPLE) {
 			group_limit = GroupsOfRows(current_op, row_limit, row_offset);
+			if (group_limit.IsValid()) {
+				cost_above = CostOfKeptRows(context, current_op, group_limit.GetIndex());
+			}
 			row_limit.SetInvalid();
 			row_offset.SetInvalid();
 			push_limit = false;
@@ -156,6 +195,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	if (!options) {
 		return false;
 	}
+	options->cost_above = cost_above;
 	logical_get->SetScanOrder(context, std::move(options));
 
 	return true;
@@ -238,10 +278,12 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &groups, 
 	                              TellGroupsApart(scans[0].columns[0], type) && ReturnsEveryRowItReads(*logical_get);
 	const auto column_type = type == LogicalType::VARCHAR ? OrderByColumnType::STRING : OrderByColumnType::NUMERIC;
 	const auto order_by = order_type == OrderType::ASCENDING ? OrderByStatistics::MIN : OrderByStatistics::MAX;
-	logical_get->SetScanOrder(context, std::make_unique<RowGroupOrderOptions>(storage_index, order_by, order_type, null_order,
-	                                                                   column_type, optional_idx(), 0, 0, false,
-	                                                                   returns_its_keys ? optional_idx(limit)
-	                                                                                    : optional_idx()));
+	auto options = std::make_unique<RowGroupOrderOptions>(storage_index, order_by, order_type, null_order, column_type,
+	                                                      optional_idx(), 0, 0, false,
+	                                                      returns_its_keys ? optional_idx(limit) : optional_idx());
+	options->keeps_any_groups = true;
+	options->cost_above = CostOfKeptRows(context, groups, limit);
+	logical_get->SetScanOrder(context, std::move(options));
 	return true;
 }
 

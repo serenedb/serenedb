@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <utility>
@@ -58,6 +60,11 @@ class TopNRows {
 
   duckdb::DataChunk& Rows() { return _rows; }
   std::span<const ordering::WordRow> Best() const { return _best; }
+  bool AreBestIn(const duckdb::SortKeyBoundary& boundary) const;
+  template<typename ComesFirst>
+  void PutFirst(ComesFirst comes_first) {
+    std::partition(_best.begin(), std::prev(_best.end()), comes_first);
+  }
 
  private:
   using WordRow = ordering::WordRow;

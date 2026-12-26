@@ -1,0 +1,79 @@
+control substitution on
+
+# description: A GROUP BY over tens of thousands of groups with many rows each gives the same groups with any number of threads
+
+statement ok
+CREATE TABLE sales AS
+SELECT i, (hash(i, 1) % 50000)::BIGINT * 1000003 AS customer,
+       CASE WHEN hash(i, 2) % 2 = 0 THEN hash(i, 3) % 3000 ELSE hash(i, 4) % 90000 END::BIGINT AS article,
+       'shop number ' || (hash(i, 5) % 40000) AS shop, (hash(i, 6) % 1000)::INTEGER AS amount
+FROM range(2000000) r(i);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE by_customer AS SELECT customer, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY customer;
+
+statement ok
+CREATE TABLE by_article AS SELECT article, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY article;
+
+statement ok
+CREATE TABLE by_shop AS SELECT shop, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY shop;
+
+foreach threads 3 8 32
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE a.c <> b.c OR a.s <> b.s OR a.last <> b.last) AS different
+FROM (SELECT customer, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY customer) a JOIN by_customer b USING (customer);
+----
+groups	different
+50000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE a.c <> b.c OR a.s <> b.s OR a.last <> b.last) AS different
+FROM (SELECT article, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY article) a JOIN by_article b USING (article);
+----
+groups	different
+46500	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE a.c <> b.c OR a.s <> b.s OR a.last <> b.last) AS different
+FROM (SELECT shop, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY shop) a JOIN by_shop b USING (shop);
+----
+groups	different
+40000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE a.c <> b.c OR a.s <> b.s OR a.last <> b.last OR a.shops > b.c OR a.middle > 999) AS different
+FROM (SELECT customer, count(*) AS c, sum(amount) AS s, max(i) AS last, count(DISTINCT shop) AS shops, median(amount) AS middle, string_agg(shop, ',') AS names FROM sales GROUP BY customer) a JOIN by_customer b USING (customer);
+----
+groups	different
+50000	0
+
+query
+SELECT count(*) FROM (SELECT DISTINCT customer FROM sales) q;
+----
+count
+50000
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT customer, shop, grouping(customer, shop) AS g, count(*) AS c FROM sales GROUP BY GROUPING SETS ((customer), (shop), ())) q;
+----
+groups	rows
+90001	6000000
+
+query
+SELECT count(*) = (SELECT count(*) FROM by_customer WHERE s >= 21000) AS all_above, min(s) >= 21000 AS only_above
+FROM (SELECT customer, sum(amount) AS s FROM sales GROUP BY customer HAVING sum(amount) >= 21000) q;
+----
+all_above	only_above
+t	t
+
+endloop
+
+statement ok
+RESET threads;

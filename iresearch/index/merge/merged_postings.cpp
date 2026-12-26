@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -34,7 +35,7 @@ template<typename T>
 void Fit(ScratchVector<T>& values, uint64_t size) {
   values.clear();
   if (values.capacity() < size) {
-    values = ScratchVector<T>{};
+    containers::FreeMemory(values);
     values.reserve(size);
   }
 }
@@ -246,8 +247,8 @@ void ReorderedPostings::ReadPositions(TermPostings& it, uint64_t n) {
   }
 }
 
-uint64_t ReorderedPostings::BufferBytes(uint64_t docs, uint64_t positions,
-                                        IndexFeatures features) noexcept {
+uint64_t ReorderedPostings::EntryBytes(uint64_t docs, uint64_t positions,
+                                       IndexFeatures features) noexcept {
   uint64_t position = 0;
   if (IsSubsetOf(IndexFeatures::Pos, features)) {
     position = sizeof(uint32_t);
@@ -255,7 +256,7 @@ uint64_t ReorderedPostings::BufferBytes(uint64_t docs, uint64_t positions,
       position += 2 * sizeof(uint32_t);
     }
   }
-  return ordering::SortBuffer<Entry>::BytesFor(docs) + positions * position;
+  return docs * sizeof(Entry) + positions * position;
 }
 
 void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {

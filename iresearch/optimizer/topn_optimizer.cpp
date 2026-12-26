@@ -225,6 +225,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	group_limit.order = {order.modifiers};
 	group_limit.filter = std::move(filter);
 	group_limit.filter_column = order.group;
+	group_limit.cost_above_scan = RowGroupPruner::CostAboveScan(*aggregate);
 	RowGroupPruner::OrderScan(context, *aggregate, GroupReference(*aggregate, order.group), order_type, null_type,
 	                          total);
 }

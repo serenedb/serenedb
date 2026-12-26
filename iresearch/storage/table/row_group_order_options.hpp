@@ -47,6 +47,8 @@ struct RowGroupOrderOptions {
 	const optional_idx group_limit;
 	std::shared_ptr<const Expression> row_limit_expression;
 	std::shared_ptr<const Expression> row_offset_expression;
+	bool keeps_any_groups = false;
+	idx_t cost_above = 0;
 
 	void Serialize(Serializer &serializer) const;
 };

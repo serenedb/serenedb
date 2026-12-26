@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 #include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -1032,6 +1033,36 @@ TEST_F(SortTest, ThreadsMergeManyRunsWithLittleMemory) {
     {0, 1, 2}, 4);
   EXPECT_NE(0, StoredBytes());
   EXPECT_LE(3, sorted.source->MaxThreads());
+  const auto files =
+    duckdb::BufferManager::GetBufferManager(*_connection.context)
+      .GetTemporaryFiles();
+  EXPECT_LE(files.size(), 4 * 16);
+}
+
+TEST_F(SortTest, BlocksThatLeaveMemoryForASortCountForItsQuery) {
+  constexpr size_t kMiB = size_t{1} << 20;
+  constexpr size_t kBlocks = 70;
+  Run("SET threads = 1");
+  Run("SET memory_limit = '100MB'");
+  auto& manager = duckdb::BufferManager::GetBufferManager(*_connection.context);
+  std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
+  while (blocks.size() != kBlocks) {
+    blocks.push_back(manager.Allocate(duckdb::MemoryTag::EXTENSION, kMiB, false)
+                       .GetBlockHandle());
+  }
+  const auto profile =
+    absl::StrCat(testing::TempDir(), "/sort_profile_", getpid(), ".json");
+  Run("SET enable_profiling = 'json'");
+  Run(absl::StrCat("SET profiling_output = '", profile, "'"));
+  Run("SET tracked_metrics = ['system.total_bytes_spilled']");
+  Run(
+    "SELECT max(i) FROM (SELECT i, row_number() OVER (ORDER BY hash(i)) AS n "
+    "FROM range(2000000) r(i)) q WHERE n % 2 = 0");
+  Run("PRAGMA disable_profiling");
+  EXPECT_LE(
+    kMiB, Run(absl::StrCat("SELECT system.total_bytes_spilled FROM read_json('",
+                           profile, "')")));
+  std::filesystem::remove(profile);
 }
 
 TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {

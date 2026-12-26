@@ -245,8 +245,7 @@ public:
 	    : WindowIndexSort(partition.context.client, Orders(aggr_input_data, partition), {0}, partition.count),
 	      inputs(*partition.inputs), input_ids {partition.column_ids[0]}, filter_mask(partition.filter_mask),
 	      filtered(partition.filter_mask.CanHaveNull() || !partition.all_valid[0]),
-	      sink_tasks(std::min(std::max<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1),
-	                          std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
+	      sink_tasks(std::min(threads, std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
 	      build_steps(LevelStep(std::bit_width(partition.count)) + 1) {
 		if (filtered) {
 			included = irs::RankBitVector(partition.count);

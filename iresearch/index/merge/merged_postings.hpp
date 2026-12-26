@@ -33,6 +33,7 @@
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -198,8 +199,11 @@ class ReorderedPostings : public TermPostings {
   explicit ReorderedPostings(const MergeProgress& progress) noexcept
     : _progress(progress, kProgressStepDocs) {}
 
-  static uint64_t BufferBytes(uint64_t docs, uint64_t positions,
-                              IndexFeatures features) noexcept;
+  static uint64_t SpareBytes(uint64_t docs) noexcept {
+    return ordering::SortBuffer<Entry>::SpareBytes(docs);
+  }
+  static uint64_t EntryBytes(uint64_t docs, uint64_t positions,
+                             IndexFeatures features) noexcept;
 
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
@@ -222,9 +226,9 @@ class ReorderedPostings : public TermPostings {
     _iterators.clear();
     _entries = {};
     _sorting = {};
-    _pos = ScratchVector<uint32_t>{};
-    _offs_start = ScratchVector<uint32_t>{};
-    _offs_len = ScratchVector<uint32_t>{};
+    containers::FreeMemory(_pos);
+    containers::FreeMemory(_offs_start);
+    containers::FreeMemory(_offs_len);
   }
 
   bool Aborted() const noexcept { return !static_cast<bool>(_progress); }

@@ -19,6 +19,7 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "iresearch/utils/cpu_groups.hpp"
 #include "iresearch/utils/distinct_estimate.hpp"
 
 #include <absl/algorithm/container.h>
@@ -286,7 +287,8 @@ static std::unique_ptr<GroupPruning> TryCreatePruning(const RadixPartitionedHash
 
 class RadixHTGlobalSinkState : public GlobalSinkState {
 public:
-	RadixHTGlobalSinkState(ClientContext &context, const RadixPartitionedHashTable &radix_ht);
+	RadixHTGlobalSinkState(ClientContext &context, const RadixPartitionedHashTable &radix_ht,
+	                       const AggregateInput &input);
 
 	//! Destroys aggregate states (if multi-scan)
 	~RadixHTGlobalSinkState() override;
@@ -296,9 +298,18 @@ public:
 	idx_t GetThreadLimit() const {
 		return temporary_memory_state->GetReservation() / number_of_threads / 10 * 8;
 	}
+	bool HasFewThreads() const {
+		static constexpr idx_t MANY_THREADS = 8;
+		return number_of_threads < MANY_THREADS;
+	}
+	bool ThreadsShareCores() const {
+		return irs::CpuGroups::OfProcess().ShareCores(number_of_threads);
+	}
+	bool GrowingPays(double table_bytes, double row_bytes, double saved_part) const;
 	void CreateFirstGroups();
-	LimitUse FirstLimitUse() const;
+	void StartLimit();
 	void JudgeLimit(double estimated_groups, bool gets_rows_in_order);
+	bool LimitPays(double groups) const;
 	bool CutsGroups() const {
 		return (first_groups && first_groups->IsFinal()) || (group_bound && group_bound->boundary.Key().HasValue());
 	}
@@ -334,6 +345,8 @@ public:
 
 	//! The radix HT
 	const RadixPartitionedHashTable &radix_ht;
+	const double input_rows;
+	const double tables_of_row;
 	//! The spill metadata of the aggregate layout, set if the states can spill
 	std::unique_ptr<AggregateStateSpillPlan> spill_plan;
 	//! Config for partitioning
@@ -368,7 +381,8 @@ public:
 	std::unique_ptr<irs::CountedGroups> found_groups;
 	std::unique_ptr<irs::SharedGroups> first_groups;
 	std::unique_ptr<irs::GroupBound> group_bound;
-	std::atomic<LimitUse> limit_use;
+	std::atomic<LimitUse> limit_use {LimitUse::CUTS_GROUPS};
+	idx_t judged_groups = 0;
 	double inverse_estimates ABSL_GUARDED_BY(lock) = 0;
 	idx_t estimate_count ABSL_GUARDED_BY(lock) = 0;
 	idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
@@ -376,12 +390,14 @@ public:
 	std::unique_ptr<GroupPruning> pruning;
 };
 
-RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht_p)
+RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht_p,
+                                               const AggregateInput &input)
     : context(context_p), temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)),
       number_of_threads(TaskScheduler::QueryThreads(context)),
       memory_limit(BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
       block_alloc_size(BufferManager::GetBufferManager(context).GetBlockAllocSize()), any_combined(false),
-      finalized(false), external(false), radix_ht(radix_ht_p),
+      finalized(false), external(false), radix_ht(radix_ht_p), input_rows(static_cast<double>(input.rows)),
+      tables_of_row(static_cast<double>(input.tables)),
       spill_plan(AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout())), config(*this),
       keep_generations(!spill_plan), scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE),
       stored_allocators_size(0), finalize_done(0), count_before_combining(0), max_partition_size(0) {
@@ -398,7 +414,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
 		}
 		pruning = TryCreatePruning(radix_ht, rank.get());
 	}
-	limit_use = FirstLimitUse();
+	StartLimit();
 
 	minimum_reservation = MinimumReservation();
 	temporary_memory_state->SetMinimumReservation(minimum_reservation);
@@ -419,14 +435,31 @@ void RadixHTGlobalSinkState::CreateFirstGroups() {
 	}
 }
 
-LimitUse RadixHTGlobalSinkState::FirstLimitUse() const {
+void RadixHTGlobalSinkState::StartLimit() {
 	static constexpr idx_t TABLE_PARTS = 4;
-	if (!first_groups || config.GrowsTables()) {
-		return LimitUse::CUTS_GROUPS;
+	static constexpr idx_t JUDGED_GROUPS_OF_GROWING_TABLE = 32768;
+	{
+		const absl::MutexLock guard {lock};
+		inverse_estimates = 0;
+		estimate_count = 0;
+		estimates_in_order = 0;
 	}
-	const auto groups_of_tables =
-	    number_of_threads * GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity);
-	return first_groups->Most() < groups_of_tables / TABLE_PARTS ? LimitUse::CUTS_GROUPS : LimitUse::UNDECIDED;
+	limit_use = LimitUse::CUTS_GROUPS;
+	if (!first_groups && !group_bound) {
+		return;
+	}
+	const auto &group_limit = radix_ht.op.group_limit;
+	const auto limit = group_limit.limit.GetIndex();
+	const auto full_table = GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity);
+	if (config.GrowsTables()) {
+		if (group_bound && group_limit.MayTakeFirstGroups() && limit >= full_table) {
+			judged_groups = JUDGED_GROUPS_OF_GROWING_TABLE;
+			limit_use = LimitUse::UNDECIDED;
+		}
+	} else if (limit >= number_of_threads * full_table / TABLE_PARTS) {
+		judged_groups = limit / number_of_threads;
+		limit_use = LimitUse::UNDECIDED;
+	}
 }
 
 idx_t RadixHTGlobalSinkState::MinimumReservation() const {
@@ -642,9 +675,15 @@ public:
 	RadixHTLocalSinkState(ClientContext &context, const RadixPartitionedHashTable &radix_ht);
 	~RadixHTLocalSinkState() override;
 	void ResetForReuse(const RadixPartitionedHashTable &radix_ht, RadixHTGlobalSinkState &gstate);
+	void StartTable(const RadixHTGlobalSinkState &gstate);
 	void AbandonTable();
-	void LeaveLimit();
 	void DestroyData();
+	double OfferedRows() const {
+		return static_cast<double>(first_groups ? first_groups->OfferedRows() : ht->GetSinkCount());
+	}
+	irs::DistinctSeen SeenInTable() const {
+		return {static_cast<double>(ht->Count()), static_cast<double>(ht->GetSinkCount()) - sunk_before};
+	}
 
 public:
 	//! Thread-local HT that is re-used after abandoning
@@ -661,9 +700,11 @@ public:
 	idx_t last_bytes = 0;
 	idx_t next_check_bytes = 0;
 	idx_t table_count = 1;
-	irs::DistinctSeen half_full;
-	irs::DistinctSeen first_full;
-	double offered_rows = 0;
+	irs::DistinctLooks looks;
+	double sunk_before = 0;
+	double offered_before = 0;
+	idx_t expected_groups = 0;
+	bool has_judged = false;
 	//! Sink capacity for this thread
 	idx_t local_sink_capacity;
 
@@ -711,17 +752,9 @@ void RadixHTLocalSinkState::AbandonTable() {
 		bounded_groups->ForgetTable(*ht);
 	}
 	ht->Abandon();
-}
-
-void RadixHTLocalSinkState::LeaveLimit() {
-	if (!first_groups && !bounded_groups) {
-		return;
-	}
-	first_groups.reset();
-	groups_in_bound.reset();
-	bounded_groups.reset();
-	ht->KeepNewRows(false);
-	ht->ForgetNewRows();
+	looks = {};
+	sunk_before = static_cast<double>(ht->GetSinkCount());
+	offered_before = OfferedRows();
 }
 
 void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix_ht, RadixHTGlobalSinkState &gstate) {
@@ -739,24 +772,33 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	last_bytes = 0;
 	next_check_bytes = 0;
 	table_count = 1;
-	half_full = {};
-	first_full = {};
+	looks = {};
+	sunk_before = 0;
+	offered_before = 0;
+	expected_groups = 0;
+	has_judged = false;
 	if (!ht) {
 		adapted = false;
 		local_sink_capacity = DConstants::INVALID_INDEX;
 		return;
 	}
 
-	local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
 	ht->ResetForNewIteration(gstate.config.GetRadixBits());
+	StartTable(gstate);
+}
+
+void RadixHTLocalSinkState::StartTable(const RadixHTGlobalSinkState &gstate) {
+	local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
 	adapted = gstate.config.GrowsTables();
 	if (!adapted) {
+		// Not using grow strategy, so we enable the HLL to potentially adapt later
 		ht->EnableHLL(true);
 	}
 }
 
-std::unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<RadixHTGlobalSinkState>(context, *this);
+std::unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(ClientContext &context,
+                                                                               const AggregateInput &input) const {
+	return std::make_unique<RadixHTGlobalSinkState>(context, *this, input);
 }
 
 std::unique_ptr<LocalSinkState> RadixPartitionedHashTable::GetLocalSinkState(ExecutionContext &context) const {
@@ -789,19 +831,13 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	gstate.count_before_combining = 0;
 	gstate.sink_rows = 0;
 	gstate.max_partition_size = 0;
-	if (gstate.found_groups || gstate.first_groups) {
-		gstate.CreateFirstGroups();
-	}
+	gstate.found_groups.reset();
+	gstate.first_groups.reset();
+	gstate.CreateFirstGroups();
 	if (gstate.group_bound) {
 		gstate.group_bound->Reset();
 	}
-	gstate.limit_use = gstate.FirstLimitUse();
-	{
-		const absl::MutexLock guard {gstate.lock};
-		gstate.inverse_estimates = 0;
-		gstate.estimate_count = 0;
-		gstate.estimates_in_order = 0;
-	}
+	gstate.StartLimit();
 	if (gstate.rank) {
 		gstate.rank->boundary.Reset();
 		gstate.rank->known.Reset();
@@ -871,116 +907,210 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	}
 }
 
-static double EstimateGroups(const RadixHTLocalSinkState &lstate, const double most) {
-	return irs::RareValues(lstate.half_full, lstate.first_full, std::max(lstate.first_full.distinct, most));
+struct LimitedGroupsCost {
+	double part;
+	double rows_per_group;
+	bool threads_share_cores;
+
+	double RowsOfFirstGroups(const double missed_part) const {
+		static constexpr double ROWS_PER_SHARED_GROUP = 1;
+		static constexpr double ROWS_PER_LOOKUP = 0.17;
+		const auto rows_per_miss = threads_share_cores ? 0.45 : 1;
+		const auto rows_before = 1 - std::pow(1 - part, 1 / rows_per_group);
+		const auto rows_after = 1 - rows_before;
+		return rows_before + part * rows_after + (ROWS_PER_LOOKUP + rows_per_miss * missed_part) * rows_after +
+		       ROWS_PER_SHARED_GROUP * part / rows_per_group;
+	}
+
+	double RowsOfBound() const {
+		static constexpr double ROWS_PER_ROW_WITHIN = 1.2;
+		static constexpr double ROWS_PER_ROW_BEYOND = 0.2;
+		const auto rows_per_counted_group = threads_share_cores ? 0.8 : 0.3;
+		const auto rows_within = irs::PartWithinBound(part, rows_per_group);
+		const auto counted_groups = irs::PartWithinBound(part, 1);
+		return ROWS_PER_ROW_WITHIN * rows_within + ROWS_PER_ROW_BEYOND * (1 - rows_within) +
+		       rows_per_counted_group * counted_groups / rows_per_group;
+	}
+};
+
+bool RadixHTGlobalSinkState::LimitPays(const double groups) const {
+	static constexpr double MOST_PART_OF_CACHE = 0.5;
+	const LimitedGroupsCost cost {
+	    .part = std::min(1., static_cast<double>(radix_ht.op.group_limit.limit.GetIndex()) / groups),
+	    .rows_per_group = std::max(1., input_rows / groups),
+	    .threads_share_cores = ThreadsShareCores(),
+	};
+	if (!first_groups) {
+		return cost.RowsOfBound() <= (HasFewThreads() ? 0.9 : 1);
+	}
+	const auto cached_bytes = MOST_PART_OF_CACHE * static_cast<double>(irs::CpuGroups::OfProcess().CacheBytes());
+	const auto missed_part = 1 - std::min(1., cached_bytes / static_cast<double>(first_groups->Bytes()));
+	return cost.RowsOfFirstGroups(missed_part) <= (HasFewThreads() ? 0.7 : 1);
 }
 
-static idx_t EstimatesOfLimit(const idx_t threads, const idx_t input_rows) {
+static idx_t EstimatesOfLimit(const idx_t threads, const double input_rows) {
 	static constexpr idx_t THREADS_PER_ESTIMATE = 4;
 	static constexpr idx_t MOST_ESTIMATES = 8;
-	const auto row_groups = input_rows == 0 ? threads : irs::math::DivCeil64(input_rows, DEFAULT_ROW_GROUP_SIZE);
+	const auto row_groups =
+	    input_rows == 0 ? threads
+	                    : irs::math::DivCeil64(LossyNumericCast<idx_t>(input_rows), DEFAULT_ROW_GROUP_SIZE);
 	return std::min<idx_t>(irs::math::DivCeil64(std::min(threads, row_groups), THREADS_PER_ESTIMATE), MOST_ESTIMATES);
-}
-
-static bool FirstGroupsPay(const double part, const double rows_per_group, const idx_t threads) {
-	static constexpr idx_t MANY_THREADS = 8;
-	static constexpr double MOST_ROWS_OF_FEW_THREADS = 0.7;
-	static constexpr double ROWS_PER_SHARED_GROUP = 1;
-	static constexpr double ROWS_PER_LOOKUP = 0.17;
-	const auto rows_before = 1 - std::pow(1 - part, 1 / rows_per_group);
-	const auto rows_after = 1 - rows_before;
-	return rows_before + part * rows_after + ROWS_PER_LOOKUP * rows_after +
-	           ROWS_PER_SHARED_GROUP * part / rows_per_group <=
-	       (threads < MANY_THREADS ? MOST_ROWS_OF_FEW_THREADS : 1);
-}
-
-static bool BoundPays(const double part, const double rows_per_group) {
-	static constexpr double ROWS_PER_ROW_WITHIN = 1.2;
-	static constexpr double ROWS_PER_ROW_BEYOND = 0.2;
-	static constexpr double ROWS_PER_COUNTED_GROUP = 0.8;
-	const auto rows_within = irs::PartWithinBound(part, rows_per_group);
-	const auto counted_groups = irs::PartWithinBound(part, 1);
-	return ROWS_PER_ROW_WITHIN * rows_within + ROWS_PER_ROW_BEYOND * (1 - rows_within) +
-	           ROWS_PER_COUNTED_GROUP * counted_groups / rows_per_group <=
-	       1;
 }
 
 void RadixHTGlobalSinkState::JudgeLimit(const double estimated_groups, const bool gets_rows_in_order) {
 	static constexpr double MOST_PART_IN_ORDER = 2. / 3;
-	const auto &group_limit = radix_ht.op.group_limit;
 	const absl::MutexLock guard {lock};
 	inverse_estimates += 1 / estimated_groups;
 	estimates_in_order += gets_rows_in_order;
-	if (++estimate_count != EstimatesOfLimit(number_of_threads, group_limit.input_rows)) {
+	if (++estimate_count != EstimatesOfLimit(number_of_threads, input_rows)) {
 		return;
 	}
 	const auto groups = static_cast<double>(estimate_count) / inverse_estimates;
-	const auto part = std::min(1., static_cast<double>(group_limit.limit.GetIndex()) / groups);
-	const auto rows_per_group = std::max(1., static_cast<double>(group_limit.input_rows) / groups);
-	const auto pays = 2 * estimates_in_order > estimate_count
-	                      ? part <= MOST_PART_IN_ORDER
-	                      : (first_groups ? FirstGroupsPay(part, rows_per_group, number_of_threads)
-	                                      : BoundPays(part, rows_per_group));
+	const auto &group_limit = radix_ht.op.group_limit;
+	const auto limit = group_limit.limit.GetIndex();
+	const auto comes_in_order = 2 * estimates_in_order > estimate_count;
+	const auto cheapest = irs::CheapestLimiter({.threads = number_of_threads,
+	                                            .threads_share_cores = ThreadsShareCores(),
+	                                            .rare_part = 1,
+	                                            .rows_per_group = std::max(1., input_rows / groups),
+	                                            .part_of_groups = static_cast<double>(limit) / groups,
+	                                            .part_of_frequent_within_bound = 0,
+	                                            .saved_work = group_limit.SavedWork()});
+	if (!first_groups && !comes_in_order && group_limit.MayTakeFirstGroups() &&
+	    cheapest == irs::GroupLimiter::FirstGroups) {
+		first_groups = std::make_unique<irs::SharedGroups>(BufferAllocator::Get(context), limit, number_of_threads);
+	}
+	const auto pays = config.GrowsTables() || (comes_in_order ? static_cast<double>(limit) <= MOST_PART_IN_ORDER * groups
+	                                                          : LimitPays(groups));
 	limit_use = pays ? LimitUse::CUTS_GROUPS : LimitUse::GIVEN_UP;
 }
 
 static double EstimateGroupsOfAll(const RadixHTGlobalSinkState &gstate, const RadixHTLocalSinkState &lstate) {
 	static constexpr double MOST_LIMITS = 8;
-	const auto &full = lstate.first_full;
-	const auto &group_limit = gstate.radix_ht.op.group_limit;
-	const auto rows = static_cast<double>(group_limit.input_rows);
-	const auto groups = EstimateGroups(lstate, MOST_LIMITS * static_cast<double>(group_limit.limit.GetIndex()));
-	const auto rows_seen = full.draws * static_cast<double>(gstate.number_of_threads);
-	return rows > rows_seen ? std::min(groups, rows * full.distinct / full.draws) : groups;
+	const auto seen = lstate.SeenInTable();
+	const auto most = MOST_LIMITS * static_cast<double>(gstate.radix_ht.op.group_limit.limit.GetIndex());
+	const auto groups = lstate.looks.RareValues(seen, most);
+	const auto rows_seen = seen.draws * static_cast<double>(gstate.number_of_threads);
+	return gstate.input_rows > rows_seen ? std::min(groups, gstate.input_rows * seen.distinct / seen.draws) : groups;
 }
 
-static bool SeesAllGroups(const RadixHTGlobalSinkState &gstate) {
-	return gstate.group_bound ? !gstate.group_bound->boundary.Key().HasValue()
-	                          : gstate.first_groups && !gstate.first_groups->IsFinal();
+static void HelpJudgeLimit(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	lstate.has_judged = true;
+	const auto gets_rows_in_order =
+	    gstate.group_bound && irs::ComeInOrder(BufferAllocator::Get(context), *gstate.group_bound, *lstate.ht);
+	gstate.JudgeLimit(EstimateGroupsOfAll(gstate, lstate), gets_rows_in_order);
 }
 
-static bool GrowForLimit(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
-	static constexpr double LEAST_ROWS_PER_GROUP = 4;
-	const auto &full = lstate.first_full;
-	if (full.draws == 0 || !lstate.first_groups || !lstate.first_groups->Shares()) {
-		return false;
-	}
+bool RadixHTGlobalSinkState::GrowingPays(const double table_bytes, const double row_bytes,
+                                         const double saved_part) const {
+	static constexpr double MOST_CACHED_BYTES = 7 << 20;
+	static constexpr double NARROW_ROW_BYTES = 32;
+	static constexpr double LEAST_SAVED_PART = 0.25;
+	static constexpr idx_t TABLES_PER_SHARE = 4;
+	const auto threads = static_cast<double>(number_of_threads);
+	const auto &cpus = irs::CpuGroups::OfProcess();
+	const auto caches = static_cast<double>(std::min<idx_t>(number_of_threads, cpus.Count()) * cpus.CacheBytes());
+	const auto cached_bytes = std::min(MOST_CACHED_BYTES, caches / threads) / tables_of_row;
+	const auto misses_per_row = radix_ht.GetLayout().AllConstant() ? 1 : 2;
+	const auto missed_part = 1 - std::min(1., cached_bytes / table_bytes);
+	const auto misses_per_narrow_row = HasFewThreads() ? 0.35 : ThreadsShareCores() ? 0.6 : 0.5;
+	return TABLES_PER_SHARE * table_bytes <= static_cast<double>(memory_limit) / threads &&
+	       saved_part >= LEAST_SAVED_PART &&
+	       misses_per_row * missed_part <= saved_part * misses_per_narrow_row * row_bytes / NARROW_ROW_BYTES;
+}
+
+static bool PlanGrowth(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	static constexpr double MOST_GROUPS = 1 << 21;
+	static constexpr double MOST_KNOWN_GROUPS = 0.99 * MOST_GROUPS;
+	static constexpr idx_t SPARE_SHARE = 8;
+	static constexpr double SAVED_BYTES_PER_SLOT = 11;
 	auto &ht = *lstate.ht;
-	const auto most_groups = irs::SharedGroups::MostGroups(gstate.first_groups->Most(), gstate.number_of_threads);
-	const auto groups = EstimateGroups(lstate, static_cast<double>(most_groups));
-	const auto rows_of_rare = std::min(full.draws, irs::DrawsForDistinct(full.distinct, groups));
-	const auto rows_of_thread =
-	    static_cast<double>(gstate.radix_ht.op.group_limit.input_rows) / static_cast<double>(gstate.number_of_threads);
-	const auto rare_part = rows_of_rare / lstate.offered_rows;
-	if (rare_part * rows_of_thread < LEAST_ROWS_PER_GROUP * groups) {
+	const auto shares_groups = lstate.first_groups && lstate.first_groups->Shares();
+	const auto seen = lstate.SeenInTable();
+	const auto most_groups =
+	    shares_groups ? static_cast<double>(irs::SharedGroups::MostGroups(gstate.first_groups->Most(),
+	                                                                      gstate.number_of_threads))
+	                  : MOST_GROUPS;
+	const auto groups = lstate.looks.RareValues(seen, most_groups);
+	if (!shares_groups && groups > MOST_KNOWN_GROUPS) {
 		return false;
 	}
-	lstate.local_sink_capacity =
-	    GroupedAggregateHashTable::GetCapacityForCount(LossyNumericCast<idx_t>(groups) + STANDARD_VECTOR_SIZE);
-	if (lstate.table_count != 1) {
-		lstate.AbandonTable();
+	const auto rare_part = std::min(seen.draws, irs::DrawsForDistinct(seen.distinct, groups)) /
+	                       (lstate.OfferedRows() - lstate.offered_before);
+	const auto rare_rows = rare_part * gstate.input_rows / static_cast<double>(gstate.number_of_threads);
+	const auto expected_groups = LossyNumericCast<idx_t>(groups);
+	const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(
+	    expected_groups + expected_groups / SPARE_SHARE + 2 * STANDARD_VECTOR_SIZE);
+	const auto row_bytes = static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
+	                       static_cast<double>(ht.GetMaterializedCount());
+	const auto table_bytes = groups * row_bytes + static_cast<double>(capacity * sizeof(ht_entry_t));
+	const auto saved_rows = std::max(0., rare_rows - irs::ExpectedDistinct(groups, rare_rows));
+	const auto pays_for_slots = saved_rows * row_bytes >= SAVED_BYTES_PER_SLOT * static_cast<double>(capacity);
+	if (capacity <= ht.Capacity() || !pays_for_slots ||
+	    !gstate.GrowingPays(table_bytes, row_bytes, saved_rows / rare_rows)) {
+		return false;
 	}
-	ht.Resize(lstate.local_sink_capacity);
+	lstate.expected_groups = expected_groups;
+	lstate.local_sink_capacity = capacity;
+	lstate.adapted = true;
 	ht.EnableHLL(false);
 	return true;
+}
+
+static void JoinBound(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	auto &allocator = BufferAllocator::Get(context);
+	lstate.groups_in_bound = std::make_unique<irs::GroupsInBound>(allocator, *gstate.group_bound);
+	lstate.bounded_groups =
+	    std::make_unique<irs::BoundedGroups>(allocator, *gstate.group_bound, gstate.number_of_threads);
+	if (lstate.ht->Count() != 0) {
+		lstate.bounded_groups->TakeRowsOf(*lstate.ht);
+	}
+}
+
+static void JoinFirstGroups(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	lstate.first_groups = std::make_unique<irs::FirstGroups>(*gstate.first_groups, gstate.number_of_threads,
+	                                                         LossyNumericCast<idx_t>(gstate.input_rows));
+	if (lstate.ht->GetSinkCount() != 0) {
+		lstate.first_groups->ShareRowsOf(*lstate.ht);
+	}
 }
 
 static bool AddToFirstGroups(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate, DataChunk &payload,
                              const std::vector<idx_t> &filter) {
 	auto &ht = *lstate.ht;
 	if (!lstate.first_groups) {
-		const auto joins_late = ht.GetSinkCount() != 0;
-		if (joins_late && !gstate.first_groups->HelpPrepare()) {
+		if (ht.GetSinkCount() != 0 && !gstate.first_groups->HelpPrepare()) {
 			ht.AddChunk(lstate.group_chunk, payload, filter);
 			return true;
 		}
-		lstate.first_groups = std::make_unique<irs::FirstGroups>(*gstate.first_groups, gstate.number_of_threads,
-		                                                         gstate.radix_ht.op.group_limit.input_rows);
-		if (joins_late) {
-			lstate.first_groups->ShareRowsOf(ht);
-		}
+		JoinFirstGroups(gstate, lstate);
 	}
 	return lstate.first_groups->AddTo(ht, lstate.group_chunk, payload, filter);
+}
+
+void RadixPartitionedHashTable::DecideLimit(GlobalSinkState &gstate, const bool cuts_groups) {
+	gstate.Cast<RadixHTGlobalSinkState>().limit_use = cuts_groups ? LimitUse::CUTS_GROUPS : LimitUse::GIVEN_UP;
+}
+
+void RadixPartitionedHashTable::TakeTable(GlobalSinkState &gstate_p, LocalSinkState &lstate_p,
+                                          std::unique_ptr<GroupedAggregateHashTable> table) const {
+	auto &gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
+	auto &lstate = lstate_p.Cast<RadixHTLocalSinkState>();
+	lstate.ht = std::move(table);
+	lstate.StartTable(gstate);
+	if (gstate.first_groups && gstate.limit_use.load(std::memory_order_relaxed) == LimitUse::CUTS_GROUPS) {
+		JoinFirstGroups(gstate, lstate);
+	}
+	auto &ht = *lstate.ht;
+	const auto radix_bits = gstate.config.GetRadixBits();
+	const auto moves_rows = ht.GetRadixBits() != radix_bits;
+	if (moves_rows) {
+		ht.SetRadixBits(radix_bits);
+		ht.Repartition();
+	}
+	if (moves_rows || ht.Capacity() != lstate.local_sink_capacity) {
+		ht.Resize(lstate.local_sink_capacity);
+	}
 }
 
 // Grow abandoned_data (frozen at the radix bits of when we first went external) up to the current radix bits, so it
@@ -1203,7 +1333,7 @@ static bool MustLeaveMemory(ClientContext &context, RadixHTGlobalSinkState &gsta
 		return false;
 	}
 	const auto least_step = 2 * std::max(gstate.block_alloc_size, added);
-	while (BufferPool::Get().MissingFor(gstate.number_of_threads * step) != 0) {
+	while (BufferPool::Get().MissingFor(context, gstate.number_of_threads * step) != 0) {
 		if (step <= least_step) {
 			return true;
 		}
@@ -1268,8 +1398,9 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	const auto current_radix_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
 	D_ASSERT(current_radix_bits <= config.GetRadixBits());
 
-	const auto row_size_per_partition = (ht.GetMaterializedCount() + lstate.generation_count) *
-	                                    ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count;
+	const auto row_size_per_partition =
+	    std::max(ht.GetMaterializedCount() + lstate.generation_count, lstate.expected_groups) *
+	    ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count;
 	if (row_size_per_partition >
 	    LossyNumericCast<idx_t>(config.BLOCK_FILL_FACTOR * static_cast<double>(gstate.block_alloc_size))) {
 		// We crossed our block filling threshold, try to increment radix bits
@@ -1307,13 +1438,8 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		return SinkResultType::FINISHED;
 	}
 	if (!lstate.ht) {
-		lstate.local_sink_capacity = gstate.config.sink_capacity;
-		lstate.ht = CreateHT(context.client, lstate.local_sink_capacity, gstate.config.GetRadixBits());
-		lstate.adapted = gstate.config.GrowsTables();
-		if (!lstate.adapted) {
-			// Not using grow strategy, so we enable the HLL to potentially adapt later
-			lstate.ht->EnableHLL(true);
-		}
+		lstate.ht = CreateHT(context.client, gstate.config.sink_capacity, gstate.config.GetRadixBits());
+		lstate.StartTable(gstate);
 	}
 
 	auto &group_chunk = lstate.group_chunk;
@@ -1323,10 +1449,7 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 	}
 
 	auto &ht = *lstate.ht;
-	const auto limit_use = gstate.limit_use.load(std::memory_order_relaxed);
-	if (limit_use == LimitUse::GIVEN_UP) {
-		lstate.LeaveLimit();
-	}
+	const auto limit_use = gstate.limit_use.load(std::memory_order_acquire);
 	if (gstate.found_groups) {
 		if (!lstate.found_groups) {
 			lstate.found_groups = std::make_unique<irs::FoundGroups>(*gstate.found_groups, gstate.number_of_threads);
@@ -1343,15 +1466,14 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		}
 	} else if (gstate.group_bound) {
 		if (!lstate.bounded_groups) {
-			auto &allocator = BufferAllocator::Get(context.client);
-			lstate.groups_in_bound = std::make_unique<irs::GroupsInBound>(allocator, *gstate.group_bound);
-			lstate.bounded_groups =
-			    std::make_unique<irs::BoundedGroups>(allocator, *gstate.group_bound, gstate.number_of_threads);
+			JoinBound(context.client, gstate, lstate);
 		}
-		if (lstate.groups_in_bound->Select(group_chunk, payload_input) == 0) {
+		auto &groups = *lstate.groups_in_bound;
+		if (groups.Select(group_chunk, payload_input) == 0 ||
+		    lstate.bounded_groups->CountAhead(ht, groups, group_chunk, payload_input) == 0) {
 			return SinkResultType::NEED_MORE_INPUT;
 		}
-		lstate.bounded_groups->AddTo(ht, *lstate.groups_in_bound, filter);
+		lstate.bounded_groups->AddTo(ht, groups, filter);
 	} else {
 		ht.AddChunk(group_chunk, payload_input, filter);
 	}
@@ -1373,46 +1495,37 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 	}
 
 	const auto full_count = GroupedAggregateHashTable::ResizeThreshold(lstate.local_sink_capacity);
-	if (lstate.half_full.draws == 0 && ht.Count() >= full_count / 2) {
-		lstate.half_full = {static_cast<double>(ht.Count()), static_cast<double>(ht.GetSinkCount())};
-	}
+	lstate.looks.Note(lstate.SeenInTable());
 	const auto most_new_groups = lstate.bounded_groups ? 2 * STANDARD_VECTOR_SIZE : STANDARD_VECTOR_SIZE;
 	// The state check matters for few groups with large states: those never fill the hash
 	// table, but their arena must still be flushed and exported before it exhausts the limit.
 	const auto is_full = ht.Count() + most_new_groups >= full_count;
 	const auto is_done = is_full || (gstate.spill_plan && StatePressureExceeded(gstate, ht));
+	if (limit_use == LimitUse::UNDECIDED && !lstate.has_judged && (is_full || ht.Count() >= gstate.judged_groups)) {
+		HelpJudgeLimit(context.client, gstate, lstate);
+	}
 	if (!is_done && !MustLeaveMemory(context.client, gstate, lstate)) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 
+	auto grows = false;
 	if (is_done && (!gstate.config.GrowsTables() || gstate.external)) {
 		if (auto pruning = gstate.Pruning(); pruning && pruning->Samples() && !lstate.sampled) {
 			pruning->Sample(ht);
 			lstate.sampled = true;
 		}
-		bool has_grown = false;
-		if (is_full && !lstate.adapted && !gstate.external) {
-			if (lstate.table_count == 1) {
-				lstate.first_full = {static_cast<double>(ht.Count()), static_cast<double>(ht.GetSinkCount())};
-				lstate.offered_rows = lstate.first_groups ? static_cast<double>(lstate.first_groups->OfferedRows())
-				                                          : lstate.first_full.draws;
-			}
-			if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+		if (is_full && !gstate.external && !ht.SkipsLookups()) {
+			grows = PlanGrowth(gstate, lstate);
+			if (!grows && !lstate.adapted && MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
 				ht.SkipLookups();
 				ht.EnableHLL(false);
 				lstate.adapted = true;
-			} else {
-				has_grown = lstate.adapted = GrowForLimit(gstate, lstate);
-			}
-			if (!has_grown && lstate.table_count == 1 && SeesAllGroups(gstate)) {
-				const auto gets_rows_in_order = lstate.bounded_groups && lstate.bounded_groups->GetsRowsInOrder(ht);
-				gstate.JudgeLimit(EstimateGroupsOfAll(gstate, lstate), gets_rows_in_order);
 			}
 		}
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection
 		// This only works because we never resize the HT
 		// We don't do this when running with 1 or 2 threads, it only makes sense when there's many threads
-		if (!has_grown) {
+		if (!grows) {
 			lstate.AbandonTable();
 		}
 	}
@@ -1434,6 +1547,12 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
 			ht.Resize(lstate.local_sink_capacity);
 		}
+	}
+	if (grows && ht.Capacity() != lstate.local_sink_capacity) {
+		if (ht.Count() != ht.GetMaterializedCount()) {
+			lstate.AbandonTable();
+		}
+		ht.Resize(lstate.local_sink_capacity);
 	}
 
 	if (gstate.spill_plan && ShouldExportStates(gstate, lstate, ht)) {

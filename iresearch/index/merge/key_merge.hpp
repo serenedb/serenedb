@@ -145,17 +145,25 @@ class KeyOrder {
   std::vector<Part> _parts;
 };
 
+struct TermFootprint {
+  uint64_t docs = 0;
+  uint64_t entry_bytes = 0;
+
+  void Add(const TermFootprint& other) noexcept;
+  uint64_t Bytes() const noexcept;
+};
+
 struct SortFootprint {
   uint64_t rows = 0;
   uint64_t widest_column = 0;
-  uint64_t widest_term = 0;
+  TermFootprint widest_term;
   KeyFootprint keys;
 };
 
 SortFootprint InputSortFootprint(const SegmentView& input,
                                  std::span<const SortKey> spec);
 
-uint64_t InputTermBuffer(const SegmentView& input);
+TermFootprint WidestTerm(const SegmentView& input);
 
 void AddSortFootprint(SortFootprint& total,
                       const SortFootprint& input) noexcept;

@@ -9,6 +9,7 @@
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/logging/logger.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -72,12 +73,6 @@ static optional_idx GetLimit(BoundLimitNode &limit_val, BoundLimitNode &offset_v
 	return optional_idx(total);
 }
 
-static bool BoundBeatsHashing(ClientContext &context, const idx_t limit, const idx_t rows) {
-	static constexpr idx_t ROWS_PER_GROUP = 32;
-	return limit <= STANDARD_VECTOR_SIZE ||
-	       limit <= rows / (ROWS_PER_GROUP * (TaskScheduler::QueryThreads(context) + 1));
-}
-
 static void BoundByKeys(GroupedAggregateData &data) {
 	auto &group_limit = data.group_limit;
 	for (idx_t group = 0; group < data.groups.size(); group++) {
@@ -100,21 +95,16 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	auto &data = aggregate->grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
 	const auto has_aggregates = !data.aggregates.empty();
-	const auto rows = aggregate->children[0].get().estimated_cardinality;
 	if (group_limit.stays_above ||
 	    (!group_limit.limit.IsValid() &&
 	     !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality))) {
 		return;
 	}
 	group_limit.limit = limit;
-	group_limit.input_rows = rows;
 	if (limit == 0 || !has_aggregates) {
 		return;
 	}
 	if (!group_limit.filter) {
-		if (!data.KeepsValues() && !BoundBeatsHashing(context, limit, rows)) {
-			return;
-		}
 		BoundByKeys(data);
 	}
 	aggregate->TryFuseTopN(context, 0);

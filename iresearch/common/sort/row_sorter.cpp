@@ -366,7 +366,7 @@ void RowSorter::MakeRoomToMerge() {
   }
   const size_t wanted = CollectingBytes() + _threads * merging;
   const size_t not_free =
-    duckdb::BufferPool::Get().MissingFor(wanted + KeptBytes());
+    duckdb::BufferPool::Get().MissingFor(_context, wanted + KeptBytes());
   SpillPlan plan;
   {
     const absl::MutexLock lock{&_mutex};
@@ -390,8 +390,8 @@ size_t RowSorter::MissingMemory(const Local& local) const {
       return rows + piece.size;
     });
   const size_t unit_rows = std::min(rows, local.unit_size.rows);
-  return duckdb::BufferPool::Get().MissingFor(CollectingBytes(unit_rows) +
-                                              KeptBytes());
+  return duckdb::BufferPool::Get().MissingFor(
+    _context, CollectingBytes(unit_rows) + KeptBytes());
 }
 
 void RowSorter::AddPieces(Local& local) {
@@ -537,9 +537,6 @@ RowSorter::SpillPlan RowSorter::TakePieces(size_t count) {
 }
 
 RowSorter::SpillPlan RowSorter::PlanJoin() {
-  absl::c_sort(_runs, [](const auto& lhs, const auto& rhs) {
-    return lhs.bytes < rhs.bytes;
-  });
   const size_t count = std::min(RunsPerThread(), _runs.size() / 2);
   size_t bytes = 0;
   for (const SpilledRun& run : std::span{_runs}.first(count)) {
@@ -557,7 +554,8 @@ RowSorter::SpillPlan RowSorter::PlanJoin() {
 
 void RowSorter::StartJob(SpillPlan plan) {
   if (plan.disk_is_full &&
-      duckdb::BufferPool::Get().MissingFor(2 * CollectingBytes()) != 0) {
+      duckdb::BufferPool::Get().MissingFor(_context, 2 * CollectingBytes()) !=
+        0) {
     const absl::MutexLock lock{&_mutex};
     plan = TakePieces(std::min<size_t>(_pieces.size(), 1));
   }
@@ -621,9 +619,10 @@ void RowSorter::StartJob(SpillPlan plan) {
 
 std::shared_ptr<RunFiles> RowSorter::FilesFor(size_t bytes) {
   constexpr size_t kLeast = 16;
+  constexpr size_t kMost = 64;
   constexpr size_t kLeastBytes = size_t{1} << 20;
-  constexpr size_t kShareOfSorted = 16;
-  const size_t count = std::max(kLeast, _threads);
+  constexpr size_t kShareOfSorted = 2;
+  const size_t count = std::clamp(_threads, kLeast, kMost);
   const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
   if (!_files ||
       _in_files >= std::max(count * kLeastBytes, sorted / kShareOfSorted)) {

@@ -104,3 +104,23 @@ has_all	fewest	most
 endloop
 
 endloop
+
+statement ok
+CREATE TABLE one_large_key AS SELECT 1000000::UBIGINT AS n, i FROM range(10) t(i);
+
+foreach threads 1 2 16
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT found.k, found.c, (found.d = whole.d)::INT AS is_median
+FROM (SELECT k, count(*) AS c, median(i) AS d FROM (SELECT n AS k, i FROM one_large_key UNION ALL SELECT n AS k, i FROM seen WHERE n < 20) both_inputs GROUP BY k ORDER BY k LIMIT 3) found
+JOIN whole USING (k) ORDER BY k;
+----
+k	c	is_median
+0	213	1
+1	208	1
+2	171	1
+
+endloop

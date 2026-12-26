@@ -141,9 +141,15 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 void TopNRows::Share() {
   constexpr size_t kSteps = 16;
   const auto sorted = _batch_keys.SortFirst(_rows, _shared);
-  const size_t step = math::DivCeil64(sorted.size(), kSteps);
-  for (size_t begin = 0; begin < sorted.size(); begin += step) {
-    const size_t end = std::min(begin + step, sorted.size());
+  const auto bound = _known.Boundary().Key().Newest();
+  const auto beyond =
+    bound ? std::ranges::partition_point(
+              sorted, [&](auto row) { return _columns.SortKeyOf(_rows, row) <= *bound; })
+          : sorted.end();
+  const auto count = static_cast<size_t>(beyond - sorted.begin());
+  const size_t step = std::max<size_t>(math::DivCeil64(count, kSteps), 1);
+  for (size_t begin = 0; begin < count; begin += step) {
+    const size_t end = std::min(begin + step, count);
     _points.push_back({_columns.SortKeyOf(_rows, sorted[end - 1]), end - begin});
   }
   _known.Add(_points);
@@ -167,6 +173,14 @@ void TopNRows::Cut() {
     DropCutRows();
   }
   _rows_at_cut = _rows.size();
+}
+
+bool TopNRows::AreBestIn(const duckdb::SortKeyBoundary& boundary) const {
+  if (!_is_cut || _best.size() != _limit) {
+    return false;
+  }
+  const auto bound = boundary.Key().Newest();
+  return bound && _columns.SortKeyOf(_rows, _best.back().row) <= *bound;
 }
 
 void TopNRows::SpaceCuts(size_t added) {

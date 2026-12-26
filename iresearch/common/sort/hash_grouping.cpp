@@ -122,9 +122,8 @@ bool HashGrouping::TryGroup() {
 	if (needs_sort) {
 		return false;
 	}
-	const auto chunk_units = irs::math::DivCeil64(rows.ChunkCount() * STANDARD_VECTOR_SIZE, unit_rows);
 	steps.Run(ALLOCATE_LOCATIONS, 1, [&](idx_t) { AllocateLocations(); });
-	steps.Run(LOCATE, chunk_units, [&](const idx_t unit) { Locate(unit); });
+	steps.Run(LOCATE, units, [&](const idx_t unit) { Locate(unit); });
 	steps.Run(CHOOSE, 1, [&](idx_t) { sorts_faster = SortsFaster(); });
 	if (sorts_faster) {
 		return false;
@@ -168,9 +167,11 @@ void HashGrouping::AllocateGroups() {
 }
 
 void HashGrouping::Locate(const idx_t unit) {
-	const auto unit_chunks = unit_rows / STANDARD_VECTOR_SIZE;
-	const auto begin = unit * unit_chunks;
-	const auto end = std::min(begin + unit_chunks, rows.ChunkCount());
+	const auto begin = unit * rows.ChunkCount() / units;
+	const auto end = (unit + 1) * rows.ChunkCount() / units;
+	if (begin == end) {
+		return;
+	}
 	idx_t row = 0;
 	if (begin) {
 		TupleDataScanState state;

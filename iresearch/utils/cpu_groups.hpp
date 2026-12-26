@@ -50,6 +50,7 @@ class CpuGroups {
   size_t Count() const { return _count; }
   size_t Cores() const { return _cores; }
   size_t CacheBytes() const { return _cache_bytes; }
+  bool ShareCores(size_t threads) const { return threads > _count * _cores; }
 
   Seat SeatOf(int64_t cpu) const;
   Seat CurrentSeat() const;

@@ -731,17 +731,28 @@ SortFootprint InputSortFootprint(const SegmentView& input,
     }
     footprint.keys.AddColumn(column->Type(), columns.DecodedBytes(key.column));
   }
-  footprint.widest_term = InputTermBuffer(input);
+  footprint.widest_term = WidestTerm(input);
   return footprint;
 }
 
-uint64_t InputTermBuffer(const SegmentView& input) {
-  uint64_t widest = 0;
+void TermFootprint::Add(const TermFootprint& other) noexcept {
+  docs += other.docs;
+  entry_bytes += other.entry_bytes;
+}
+
+uint64_t TermFootprint::Bytes() const noexcept {
+  return entry_bytes + ReorderedPostings::SpareBytes(docs);
+}
+
+TermFootprint WidestTerm(const SegmentView& input) {
+  TermFootprint widest;
   for (const auto id : input.FieldIds()) {
     for (const auto* field : input.Fields(id)) {
-      widest = std::max(widest, ReorderedPostings::BufferBytes(
-                                  field->docs_count(), field->total_term_freq(),
-                                  field->meta().index_features));
+      widest.docs = std::max<uint64_t>(widest.docs, field->docs_count());
+      widest.entry_bytes = std::max(
+        widest.entry_bytes, ReorderedPostings::EntryBytes(
+                              field->docs_count(), field->total_term_freq(),
+                              field->meta().index_features));
     }
   }
   return widest;
@@ -751,7 +762,7 @@ void AddSortFootprint(SortFootprint& total,
                       const SortFootprint& input) noexcept {
   total.rows += input.rows;
   total.widest_column += input.widest_column;
-  total.widest_term += input.widest_term;
+  total.widest_term.Add(input.widest_term);
   total.keys.AddRows(input.keys);
 }
 
@@ -766,7 +777,7 @@ uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
   const auto order =
     RunSortBytes(total.keys, total.rows) + total.rows * kOrderRowBytes;
   const auto kept = total.rows * kKeptRowBytes +
-                    std::max(total.widest_column, total.widest_term);
+                    std::max(total.widest_column, total.widest_term.Bytes());
   return std::max(order, kept);
 }
 

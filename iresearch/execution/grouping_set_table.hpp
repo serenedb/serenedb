@@ -18,6 +18,11 @@
 
 namespace duckdb {
 
+struct AggregateInput {
+	idx_t rows;
+	idx_t tables;
+};
+
 class GroupingSetTable {
 public:
 	GroupingSetTable(GroupingSet &grouping_set, const GroupedAggregateData &op, TupleDataValidityType group_validity);

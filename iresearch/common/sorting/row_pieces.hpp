@@ -112,10 +112,10 @@ struct SortedPiece {
   }
 
   template<typename Use>
-  void WithWords(const RowValues::Source& source, size_t begin, Use use) const {
+  void WithWords(const RowWords::Source& source, size_t begin, Use use) const {
     const auto value_of = [&](uint32_t part) {
       return [packed = words.Data() + begin,
-              field = fields[RowValues::PartOf(source.key, part)]](size_t i) {
+              field = fields[RowWords::PartOf(source.key, part)]](size_t i) {
         return field.ValueIn(packed[i]);
       };
     };

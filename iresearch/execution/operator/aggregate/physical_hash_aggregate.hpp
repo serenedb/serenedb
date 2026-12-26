@@ -54,7 +54,8 @@ public:
 
 struct HashAggregateGroupingGlobalState {
 public:
-	HashAggregateGroupingGlobalState(const HashAggregateGroupingData &data, ClientContext &context);
+	HashAggregateGroupingGlobalState(const HashAggregateGroupingData &data, ClientContext &context,
+	                                 const AggregateInput &input);
 	// Radix state of the GROUPING_SET ht
 	std::unique_ptr<GlobalSinkState> table_state;
 	// State of the DISTINCT aggregates of this GROUPING_SET

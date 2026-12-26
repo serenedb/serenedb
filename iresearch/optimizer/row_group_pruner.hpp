@@ -41,6 +41,7 @@ public:
 	static bool OrderScan(ClientContext &context, LogicalOperator &groups, const BoundColumnRefExpression &key,
 	                      OrderType order_type, OrderByNullType null_order, idx_t limit);
 	static GroupLimitOrder FindGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate, double needed_part);
+	static idx_t CostAboveScan(const LogicalAggregate &aggregate);
 	static double EstimatePartRead(ClientContext &context, LogicalOperator &groups, const ColumnBinding &key,
 	                               const LogicalType &type, const OrderModifiers &modifiers, double needed_part);
 

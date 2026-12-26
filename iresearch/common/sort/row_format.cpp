@@ -113,7 +113,7 @@ std::string RowFormat::SortKeyOf(uint64_t row) const {
   return _columns.SortKey(
     [&](size_t column, size_t words,
         duckdb::string_t& text) -> duckdb::const_data_ptr_t {
-      if (_columns.CanHaveNull() && !RowValues::IsValid(row, column)) {
+      if (_columns.CanHaveNull() && !RowWords::IsValid(row, column)) {
         return nullptr;
       }
       const auto* const value = RowAt(row) + Layout().GetOffsets()[column];
@@ -134,7 +134,7 @@ duckdb::AllocatedData RowFormat::CopyKeys(data_ptr_t row,
       if (_columns.KeyTypes()[i].InternalType() !=
             duckdb::PhysicalType::VARCHAR ||
           (_columns.CanHaveNull() &&
-           !RowValues::IsValid(reinterpret_cast<uintptr_t>(row), column))) {
+           !RowWords::IsValid(reinterpret_cast<uintptr_t>(row), column))) {
         continue;
       }
       const size_t offset = Layout().GetOffsets()[column];
@@ -169,7 +169,7 @@ RowFormat::Parts RowFormat::PartsFor(std::span<const KeyRange> ranges) const {
     const auto& modifiers = _columns.KeyModifiers()[i];
     const KeyRange& range = ranges[i];
     const auto source_of = [&](uint32_t part) {
-      return RowValues::Source{
+      return RowWords::Source{
         .offset = static_cast<uint32_t>(Layout().GetOffsets()[keys[i].column]),
         .column = static_cast<uint32_t>(keys[i].column),
         .key = static_cast<uint32_t>(i),
@@ -194,7 +194,7 @@ std::vector<ordering::KeyBits::Field> RowFormat::StartFields(
     return ordering::KeyBits::Field{.least = value};
   };
   std::vector<ordering::KeyBits::Field> fields;
-  fields.reserve(ranges.size() * RowValues::kParts);
+  fields.reserve(ranges.size() * RowWords::kParts);
   for (size_t key = 0; key < ranges.size(); ++key) {
     const KeyRange& range = ranges[key];
     const bool nulls_first = NullsFirst(_columns.KeyModifiers()[key]);
@@ -203,9 +203,9 @@ std::vector<ordering::KeyBits::Field> RowFormat::StartFields(
     fields.push_back(same(range.words[1].least));
     fields.push_back(same(uint64_t{nulls_first != all_null}));
   }
-  PlanFor(ranges).VisitStart([&](const RowValues::Source& source,
+  PlanFor(ranges).VisitStart([&](const RowWords::Source& source,
                                  const ordering::KeyBits::Field& field) {
-    fields[RowValues::PartOf(source.key, source.part)] = field;
+    fields[RowWords::PartOf(source.key, source.part)] = field;
   });
   return fields;
 }
@@ -228,7 +228,7 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
     }
     for (size_t i = 0; i < count; ++i) {
       if (!validity.RowIsValid(begin + i)) {
-        RowValues::SetInvalid(to[i], key.column);
+        RowWords::SetInvalid(to[i], key.column);
       }
     }
   }
@@ -349,7 +349,7 @@ void RowGatherer::GatherTexts(size_t begin, size_t count, size_t column,
   }
   auto& validity = FlatVector::ValidityMutable(to);
   for (size_t i = begin; i < begin + count; ++i) {
-    if (!RowValues::IsValid(reinterpret_cast<uintptr_t>(rows[i]), column)) {
+    if (!RowWords::IsValid(reinterpret_cast<uintptr_t>(rows[i]), column)) {
       validity.SetInvalid(i);
     }
   }

@@ -115,7 +115,8 @@ public:
 	UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate &op, ClientContext &client)
 	    : finished(false), state(BufferAllocator::Get(client), op.aggregates) {
 		if (op.distinct_data) {
-			distinct_state = std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
+			const AggregateInput input {op.InputCardinality(), op.distinct_data->TableCount()};
+			distinct_state = std::make_unique<DistinctAggregateState>(*op.distinct_data, client, input);
 		}
 	}
 

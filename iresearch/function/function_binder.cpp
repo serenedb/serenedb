@@ -394,7 +394,7 @@ void Arrange(const SimpleFunction& function, BoundSimpleFunction& bound,
         break;
     }
     auto& argument =
-      i < std::min(places, passed) ? arguments[i] : by_name[i];
+      i < std::min<idx_t>(places, passed) ? arguments[i] : by_name[i];
     add(argument ? std::move(argument) : DefaultOf(function, parameter),
         parameter);
   }

@@ -52,7 +52,7 @@ inline duckdb::data_ptr_t RowAt(uint64_t row) {
   return reinterpret_cast<duckdb::data_ptr_t>(row);
 }
 
-class RowValues {
+class RowWords {
  public:
   static constexpr uint32_t kParts = kNullRank + 1;
 
@@ -129,14 +129,14 @@ class RowValues {
 
 class BlockValues {
  public:
-  using Source = RowValues::Source;
+  using Source = RowWords::Source;
 
   BlockValues(uint64_t first_row, size_t width)
     : _first_row{first_row}, _width{width} {}
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    RowValues{}.With(source, [&](auto word_of) {
+    RowWords{}.With(source, [&](auto word_of) {
       use([word_of, first_row = _first_row, width = _width](uint64_t at) {
         return word_of(first_row + at * width);
       });
@@ -150,8 +150,8 @@ class BlockValues {
 
 class RowFormat {
  public:
-  using Parts = std::vector<ordering::KeyPart<RowValues::Source>>;
-  using Plan = ordering::KeyPlan<RowValues>;
+  using Parts = std::vector<ordering::KeyPart<RowWords::Source>>;
+  using Plan = ordering::KeyPlan<RowWords>;
 
   RowFormat(duckdb::ClientContext& context, const KeyedRows& rows);
 
@@ -177,7 +177,7 @@ class RowFormat {
                                  duckdb::data_ptr_t heap) const;
   Parts PartsFor(std::span<const KeyRange> ranges) const;
   Plan PlanFor(std::span<const KeyRange> ranges) const {
-    return Plan{RowValues{}, PartsFor(ranges)};
+    return Plan{RowWords{}, PartsFor(ranges)};
   }
   std::vector<ordering::KeyBits::Field> StartFields(
     std::span<const KeyRange> ranges) const;

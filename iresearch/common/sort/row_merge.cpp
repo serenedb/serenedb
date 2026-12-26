@@ -171,7 +171,7 @@ bool RowMerge::HoldsWords(const SortedPiece& piece) const {
 void RowMerge::LoadHeldWords(const SortedPiece& piece, size_t at, size_t count,
                              Item* to) const {
   if (_plan.StartsPacked()) {
-    _plan.LoadPacked(to, count, [&](const RowValues::Source& source, auto use) {
+    _plan.LoadPacked(to, count, [&](const RowWords::Source& source, auto use) {
       piece.WithWords(source, at, use);
     });
     return;

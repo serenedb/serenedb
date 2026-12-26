@@ -34,7 +34,7 @@ public:
 
 protected:
 	void Allocate(const idx_t count) override {
-		ResolveTree([&](auto &tree) { tree.Allocate(count); });
+		ResolveTree([&](auto &tree) { tree.Allocate(count, threads); });
 	}
 
 private:

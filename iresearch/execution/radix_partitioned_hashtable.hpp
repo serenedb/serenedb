@@ -26,11 +26,13 @@ public:
 
 public:
 	//! Sink Interface
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context, const AggregateInput &input) const;
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
 	void ResetGlobalSinkState(ClientContext &context, GlobalSinkState &gstate, idx_t thread_count) const;
 	void ResetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
 
+	static void DecideLimit(GlobalSinkState &gstate, bool cuts_groups);
+	void TakeTable(GlobalSinkState &gstate, LocalSinkState &lstate, std::unique_ptr<GroupedAggregateHashTable> table) const;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
 	                    DataChunk &aggregate_input_chunk, const std::vector<idx_t> &filter) const;
 	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;

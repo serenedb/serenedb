@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace irs {
 
@@ -62,6 +63,28 @@ inline double RareValues(const DistinctSeen& before, const DistinctSeen& now,
            DrawsForDistinct(before.distinct, values) * now.draws;
   });
 }
+
+class DistinctLooks {
+ public:
+  bool IsDue(const DistinctSeen& now) const {
+    constexpr double kLeastDraws = 2048;
+    return now.draws >= std::max(2 * _last.draws, kLeastDraws);
+  }
+  void Note(const DistinctSeen& now) {
+    if (IsDue(now)) {
+      _before = std::exchange(_last, now);
+    }
+  }
+  double RareValues(const DistinctSeen& now, double most) const {
+    const bool is_last_far = 2 * now.draws >= 3 * _last.draws;
+    return irs::RareValues(is_last_far ? _last : _before, now,
+                           std::max(most, now.distinct));
+  }
+
+ private:
+  DistinctSeen _before;
+  DistinctSeen _last;
+};
 
 inline double PartWithinBound(double part_of_values, double rows_per_value) {
   constexpr size_t kSteps = 64;

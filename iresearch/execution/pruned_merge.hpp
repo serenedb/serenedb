@@ -55,7 +55,7 @@ enum class RowFilter : uint8_t {
   Off,
 };
 
-struct MergePlan {
+struct PrunedMergePlan {
   size_t rows;
   double rows_per_group;
   bool may_pack;
@@ -66,12 +66,12 @@ struct MergePlan {
   size_t capacity = 0;
 };
 
-MergePlan PlanMerge(const PrunedMergeInput& input,
+PrunedMergePlan PlanMerge(const PrunedMergeInput& input,
                     duckdb::TupleDataCollection& rows);
 
 class PrunedMerge {
  public:
-  PrunedMerge(const PrunedMergeInput& input, const MergePlan& plan,
+  PrunedMerge(const PrunedMergeInput& input, const PrunedMergePlan& plan,
               duckdb::GroupedAggregateHashTable& table,
               std::unique_ptr<duckdb::TupleDataCollection>& rows,
               duckdb::ValidityMask& alive);
@@ -92,7 +92,7 @@ class PrunedMerge {
   size_t KeptRows(size_t rows) const;
 
   const PrunedMergeInput& _input;
-  MergePlan _plan;
+  PrunedMergePlan _plan;
   duckdb::GroupedAggregateHashTable& _table;
   duckdb::ValidityMask& _alive;
   duckdb::GroupedAggregateHashTable::PartitionChunks _chunks;

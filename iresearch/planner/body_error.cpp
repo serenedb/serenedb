@@ -24,7 +24,7 @@
 
 #include <string>
 
-#include "catalog/names.h"
+#include "catalog/names.hpp"
 #include "iresearch/common/error_data.hpp"
 
 namespace duckdb {

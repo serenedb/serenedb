@@ -35,8 +35,8 @@
 #include <ranges>
 
 #include "iresearch/utils/utf8_utils.hpp"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/engine/system_table.h"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/engine/system_table.hpp"
 
 namespace sdb::pg {
 namespace {

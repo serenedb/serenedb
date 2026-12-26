@@ -41,12 +41,12 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "../http_server_harness.h"
+#include "../http_server_harness.hpp"
 #include "gtest/gtest.h"
-#include "network/http/common.h"
-#include "network/http/handler.h"
-#include "query/config.h"
-#include "server/utils/simdjson_sink.h"
+#include "network/http/common.hpp"
+#include "network/http/handler.hpp"
+#include "query/config.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 using namespace sdb;
 

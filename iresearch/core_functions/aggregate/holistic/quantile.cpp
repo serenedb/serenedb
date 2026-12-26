@@ -792,12 +792,8 @@ std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput& input) {
   std::vector<Value> quantiles;
   switch (quantile_val.type().id()) {
     case LogicalTypeId::LIST:
-      for (const auto& element_val : ListValue::GetChildren(quantile_val)) {
-        quantiles.push_back(CheckQuantile(element_val));
-      }
-      break;
     case LogicalTypeId::ARRAY:
-      for (const auto& element_val : ArrayValue::GetChildren(quantile_val)) {
+      for (const auto& element_val : ListOrArrayChildren(quantile_val)) {
         quantiles.push_back(CheckQuantile(element_val));
       }
       break;

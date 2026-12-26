@@ -117,9 +117,7 @@ inline irs::DictLayout LayoutOf(const duckdb::LogicalType& type,
                                 bool json_leaves) {
   using enum duckdb::LogicalTypeId;
   if (type.id() == LIST || type.id() == ARRAY) {
-    const auto& child = type.id() == LIST
-                          ? duckdb::ListType::GetChildType(type)
-                          : duckdb::ArrayType::GetChildType(type);
+    const auto& child = duckdb::ListOrArrayChildType(type);
     if (json_leaves && child.IsJSONType()) {
       return irs::DictLayout::JsonList;
     }

@@ -2019,6 +2019,11 @@ const LogicalType& ArrayType::GetChildType(const LogicalType& type) {
   return info.Cast<ArrayTypeInfo>().child_type;
 }
 
+const LogicalType& ListOrArrayChildType(const LogicalType& type) {
+  return type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(type)
+                                           : ListType::GetChildType(type);
+}
+
 idx_t ArrayType::GetSize(const LogicalType& type) {
   D_ASSERT(type.id() == LogicalTypeId::ARRAY);
   auto& info = type.GetTypeInfo();

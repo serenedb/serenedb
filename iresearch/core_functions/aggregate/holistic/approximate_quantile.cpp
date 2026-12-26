@@ -417,12 +417,8 @@ std::unique_ptr<FunctionData> BindApproxQuantile(
   std::vector<float> quantiles;
   switch (quantile_val.type().id()) {
     case LogicalTypeId::LIST:
-      for (const auto& element_val : ListValue::GetChildren(quantile_val)) {
-        quantiles.push_back(CheckApproxQuantile(element_val));
-      }
-      break;
     case LogicalTypeId::ARRAY:
-      for (const auto& element_val : ArrayValue::GetChildren(quantile_val)) {
+      for (const auto& element_val : ListOrArrayChildren(quantile_val)) {
         quantiles.push_back(CheckApproxQuantile(element_val));
       }
       break;

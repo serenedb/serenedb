@@ -58,11 +58,17 @@ query
 SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rts_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
-delta	1	0	0	0
 
 connection reader user=postgres
 statement ok
 COMMIT;
+
+connection reader user=postgres
+query
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'rts_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed	files_rescanned
+delta	1	0	0	0
 
 query
 SELECT id FROM rts_idx WHERE body @@ ts_phrase('row') ORDER BY id;

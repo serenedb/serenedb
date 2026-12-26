@@ -54,7 +54,7 @@ The columns of a view have the names of the query's columns. To choose other nam
 
 <SqlLogicTest id="reference/sql/statements/create-view/columns" />
 
-With fewer names than columns, the remaining columns keep the names from the query.
+With fewer names than columns, the remaining columns keep the names from the query. When the query gives several columns the same name, the view names them as [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) does: the columns of `SELECT 1 AS a, 2 AS a` are `a` and `a_1`. A name that stands twice in the list is an error, `column "..." specified more than once`.
 
 ## Replace a view
 
@@ -98,11 +98,13 @@ A query on a secure view can be slower than the same query on a plain view, beca
 
 ## Temporary views
 
-A temporary view belongs to the session that creates it and disappears when the session ends. Only a temporary view can read temporary tables.
+A temporary view belongs to the session that creates it and disappears when the session ends.
 
 <SqlLogicTest id="reference/sql/statements/create-view/temporary" />
 
-The name of a temporary view takes no schema. While it exists, it hides a table or view of the same name from the session's queries. Put the schema in front to reach the other one, as in `public.large_orders`.
+The name of a temporary view takes no schema other than `pg_temp`. While the view exists, it hides a table or view of the same name from the session's queries. Put the schema in front to reach the other one, as in `public.large_orders`.
+
+Only a temporary view can read what belongs to the session: temporary tables, macros and types, and [attached databases](./attach.md). `CREATE VIEW` makes such a view temporary by itself, with the notice `view "..." will be a temporary view`. When the name of the view has a schema, the statement fails.
 
 ## Recursive views
 
@@ -118,6 +120,10 @@ The [`pg_views`](https://www.postgresql.org/docs/current/view-pg-views.html) sys
 
 <SqlLogicTest id="reference/sql/statements/create-view/definition" />
 
+The query is printed on one line. A name has its schema where the `search_path` of the session doesn't lead to it, and operators and clauses look the way they are written in a query, so the session can run the text again:
+
+<SqlLogicTest id="reference/sql/statements/create-view/definition_operators" />
+
 In `psql`, `\d+ customer_totals` shows the columns and the query. The `sql` column of `sdb_views()` has the `CREATE VIEW` statement, including `SECURE`.
 
 ## Change the tables behind a view
@@ -128,21 +134,29 @@ Renaming a table or a column doesn't break the view, and the view's own columns 
 
 <SqlLogicTest id="reference/sql/statements/create-view/rename_column" />
 
-A column or table that a view uses can't be dropped:
+A column or table that a view uses, a temporary view of the session included, can't be dropped:
 
 <SqlLogicTest id="reference/sql/statements/create-view/drop_column" />
 
 With `CASCADE`, the views that use it are dropped too.
 
-A view with `SELECT *` also returns the columns the table gets later:
+When a column that the view uses gets another type, the view follows it:
+
+<SqlLogicTest id="reference/sql/statements/create-view/alter_type" />
+
+When the view's query doesn't work with the new type, `ALTER TABLE` fails and names the view.
+
+A view with `SELECT *` returns the columns that the table had when the view was created, and uses all of them. To add the columns that the table got later, replace the view with the same query:
 
 <SqlLogicTest id="reference/sql/statements/create-view/star" />
 
-List the columns in the view's query if the applications that read it expect a fixed set.
+The same holds for a view over a [file](../../../data/index.md) or a table of another server. Its columns are found by their names, in any order and [letter case](../identifiers-and-keywords.md#columns-in-queries), and a column that the file gets later isn't in the view. There is no `ALTER TABLE` for them, so when a column has another type than at the time of `CREATE VIEW`, its values are converted to the type that the view has. A value that can't be converted is an error, and so is a column that is gone.
+
+The name of a table as a value, as in `to_json(orders)`, is its whole row. In a view it has the columns that the table has now, and it doesn't keep a column from being dropped.
 
 ## Rename or drop a view
 
-[`ALTER VIEW`](./alter-view.md) renames a view or moves it to another schema, and [`DROP VIEW`](./drop.md) removes it:
+[`ALTER VIEW`](./alter-view.md) renames a view or its columns, moves it to another schema and changes its options, and [`DROP VIEW`](./drop.md) removes it:
 
 <SqlLogicTest id="reference/sql/statements/create-view/change_and_drop" />
 
@@ -150,8 +164,8 @@ List the columns in the view's query if the applications that read it expect a f
 
 - Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is a syntax error.
 - There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) and refresh the table with a [job](./create-job.md). To search the rows of a view, [index the view](../../../search/views.md).
-- In PostgreSQL, a view with `SELECT *` keeps the columns the table had when the view was created.
 - `CREATE SECURE VIEW` takes the place of the `security_barrier` option.
+- `ALTER TABLE ... ALTER COLUMN ... TYPE` works on a column that a view uses, if the view's query works with the new type. PostgreSQL refuses it.
 
 ## See also
 

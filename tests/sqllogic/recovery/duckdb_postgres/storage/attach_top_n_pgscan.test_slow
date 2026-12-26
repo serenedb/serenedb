@@ -18,11 +18,11 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
 
 query
-select * from s.pg_numtypes order by smallint_col limit 1
+select * from s.public.pg_numtypes order by smallint_col limit 1
 ----
 f	-42	-42	-42	-42.01	-42.01	-42.0	-42.01
 
 query
-select * from s.pg_numtypes where smallint_col >= 0 order by 2 limit 1
+select * from s.public.pg_numtypes where smallint_col >= 0 order by 2 limit 1
 ----
 0	0	0	0	0.0	0.0	0.0	0.0

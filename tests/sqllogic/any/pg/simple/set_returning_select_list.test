@@ -1,0 +1,318 @@
+# A set-returning call in a select list gives its rows: a function with several columns gives records, one with a single
+# column its value. Its arguments belong to the query around it, so they see its groups and windows and are computed for
+# each of its rows.
+
+statement ok
+CREATE SEQUENCE srl_s;
+
+
+statement ok
+CREATE SEQUENCE srl_q;
+
+
+statement ok
+CREATE TABLE srl_t (a INT);
+
+
+statement ok
+INSERT INTO srl_t VALUES (1), (1), (2);
+
+
+statement ok
+CREATE FUNCTION srl_ups(n BIGINT) RETURNS SETOF BIGINT LANGUAGE sql AS 'SELECT * FROM generate_series(1, n)';
+
+
+statement ok
+CREATE FUNCTION srl_nexts() RETURNS SETOF BIGINT LANGUAGE sql AS 'SELECT nextval(''srl_q'') UNION ALL SELECT 0';
+
+
+statement ok
+CREATE FUNCTION srl_rows(n BIGINT) RETURNS TABLE (x BIGINT, y BIGINT) LANGUAGE sql AS 'SELECT i, i * 10 FROM generate_series(1, n) i';
+
+
+# one column is a value, several are a record
+
+query
+SELECT json_each_text('{"a": 1, "b": "x"}') AS r ORDER BY 1;
+----
+r
+(a,1)
+(b,x)
+
+
+query
+SELECT json_array_elements('[1, "x"]') AS e, json_array_elements_text('[1, "x"]') AS t, json_object_keys('{"a": 1, "b": 2}') AS k ORDER BY k;
+----
+e	t	k
+1	1	a
+"x"	x	b
+
+
+query
+SELECT srl_rows(2) AS r, srl_ups(2) AS u ORDER BY u;
+----
+r	u
+(1,10)	1
+(2,20)	2
+
+
+query
+SELECT (json_each_text('{"a": 1}')).key, (json_each_text('{"a": 1}')).value, (json_each_text('{"b": 2}')).*;
+----
+key	value	key	value
+a	1	b	2
+
+
+query
+SELECT to_json(json_each_text('{"a": 1}')) AS j, to_json(json_each_text('{"a": null}')) AS n;
+----
+j	n
+{"key":"a","value":"1"}	{"key":"a","value":null}
+
+
+query
+SELECT (r).key FROM (SELECT json_each_text('{"a": 1, "b": 2}') AS r) q ORDER BY 1;
+----
+key
+a
+b
+
+
+query
+SELECT DISTINCT json_each_text('{"a": 1, "b": 1}') AS r FROM srl_t ORDER BY r;
+----
+r
+(a,1)
+(b,1)
+
+
+query
+SELECT i, json_each_text(j) AS r FROM (VALUES (1, '{"a": 1}'::json), (2, '{}'), (3, NULL), (4, '{"b": 2}')) v(i, j) ORDER BY i;
+----
+i	r
+1	(a,1)
+4	(b,2)
+
+
+# an argument that changes is computed for each row, and so is a body
+
+query
+SELECT n, count(*) AS calls
+FROM (SELECT i, count(*) AS n FROM (SELECT i, generate_series(1, nextval('srl_s')) AS g FROM generate_series(1, 3) i) q GROUP BY i) c
+GROUP BY n ORDER BY n;
+----
+n	calls
+1	1
+2	1
+3	1
+
+
+query
+SELECT n, count(*) AS calls
+FROM (SELECT i, count(*) AS n FROM (SELECT i, srl_ups(nextval('srl_s') - 3) AS u FROM generate_series(1, 2) i) q GROUP BY i) c
+GROUP BY n ORDER BY n;
+----
+n	calls
+1	1
+2	1
+
+
+query
+SELECT currval('srl_s') AS s;
+----
+s
+5
+
+
+# an argument in FROM is computed once
+
+statement ok
+CREATE SEQUENCE srl_f;
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, nextval('srl_f'));
+----
+n
+1
+
+
+query
+SELECT currval('srl_f') AS s;
+----
+s
+1
+
+
+query
+SELECT n, count(*) AS calls FROM (SELECT i, srl_nexts() AS n FROM generate_series(1, 2) i) q GROUP BY n ORDER BY n;
+----
+n	calls
+0	2
+1	1
+2	1
+
+
+query
+SELECT count(*) AS n FROM (SELECT srl_nexts(), srl_nexts()) q;
+----
+n
+2
+
+
+query
+SELECT currval('srl_q') AS q;
+----
+q
+4
+
+
+# aggregates and windows of the query around the call
+
+query
+SELECT a, count(*) AS n, srl_ups(count(*)) AS u, generate_series(1, count(*)) AS g FROM srl_t GROUP BY a ORDER BY a, u;
+----
+a	n	u	g
+1	2	1	1
+1	2	2	2
+2	1	1	1
+
+
+query
+SELECT a, srl_ups(max(a) OVER ()) AS u, generate_series(1, max(a) OVER ()) AS g FROM srl_t ORDER BY a, u;
+----
+a	u	g
+1	1	1
+1	1	1
+1	2	2
+1	2	2
+2	1	1
+2	2	2
+
+
+query
+SELECT a + 1 AS b, srl_ups(a + 1) AS u FROM srl_t GROUP BY a + 1 ORDER BY b, u;
+----
+b	u
+2	1
+2	2
+3	1
+3	2
+3	3
+
+
+query
+SELECT srl_ups((SELECT max(a) FROM srl_t) + min(a)) AS u FROM srl_t ORDER BY u;
+----
+u
+1
+2
+3
+
+
+# rows in GROUP BY
+
+query
+SELECT generate_series(1, a) AS g, count(*) AS n FROM srl_t GROUP BY g ORDER BY g;
+----
+g	n
+1	3
+2	1
+
+
+query
+SELECT a, generate_series(1, 2) AS g, count(*) AS n FROM srl_t GROUP BY 1, 2 ORDER BY 1, 2;
+----
+a	g	n
+1	1	2
+1	2	2
+2	1	1
+2	2	1
+
+
+query
+SELECT count(*) AS n FROM srl_t GROUP BY generate_series(1, a) ORDER BY n;
+----
+n
+1
+3
+
+
+query
+SELECT srl_rows(a) AS r, count(*) AS n FROM srl_t GROUP BY r ORDER BY r;
+----
+r	n
+(1,10)	3
+(2,20)	1
+
+
+query
+SELECT generate_series(1, a) AS g, count(*) AS n FROM srl_t GROUP BY ROLLUP (g) ORDER BY g;
+----
+g	n
+1	3
+2	1
+NULL	4
+
+
+query
+SELECT a, generate_series(1, 2) AS g, count(*) AS n FROM srl_t GROUP BY CUBE (a, g) ORDER BY a, g;
+----
+a	g	n
+1	1	2
+1	2	2
+1	NULL	4
+2	1	1
+2	2	1
+2	NULL	2
+NULL	1	3
+NULL	2	3
+NULL	NULL	6
+
+
+query
+SELECT sum(count(*)) OVER (PARTITION BY generate_series(1, 2) ORDER BY generate_series(1, 2)) AS s, generate_series(1, 2) AS g FROM srl_t GROUP BY g ORDER BY g;
+----
+s	g
+3	1
+3	2
+
+
+query
+SELECT a, generate_series(1, 2) AS g, count(*) AS n FROM srl_t GROUP BY a HAVING count(*) > 1 ORDER BY g;
+----
+a	g	n
+1	1	2
+1	2	2
+
+
+# a view keeps the call
+
+statement ok
+CREATE VIEW srl_v AS SELECT a, (json_each_text('{"k": 1}')).*, generate_series(1, a) AS g, srl_ups(count(*)) AS u FROM srl_t GROUP BY a;
+
+
+query
+SELECT * FROM srl_v ORDER BY a, g, u;
+----
+a	key	value	g	u
+1	k	1	1	1
+1	NULL	NULL	NULL	2
+2	k	1	1	1
+2	NULL	NULL	2	NULL
+
+
+statement ok
+DROP VIEW srl_v;
+
+
+statement ok
+DROP FUNCTION srl_ups(BIGINT);
+
+
+statement ok
+DROP FUNCTION srl_nexts();
+
+
+statement ok
+DROP FUNCTION srl_rows(BIGINT);

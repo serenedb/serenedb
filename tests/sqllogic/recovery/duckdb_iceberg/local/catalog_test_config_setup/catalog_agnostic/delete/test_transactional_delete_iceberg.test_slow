@@ -50,7 +50,23 @@ insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -154,7 +170,7 @@ commit;
 # con1's DELETE removed the (3,0) row it saw. con2's appended rows remain,
 # including its own (3,3): a concurrently-appended matching row is not removed
 # under 'snapshot' isolation; the delete only applies to the data it scanned.
-# (Under 'serializable' the commit would abort instead — see test_serializable_delete.test.)
+# (Under 'serializable' the commit would abort instead -- see test_serializable_delete.test.)
 query
 select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all
 ----

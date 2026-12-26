@@ -54,14 +54,38 @@
       },
       {
         "id": 101,
-        "name": "alias",
-        "type": "std::string"
+        "name": "oid",
+        "type": "uint32_t"
+      },
+      {
+        "id": 102,
+        "name": "array_oid",
+        "type": "uint32_t"
       },
       {
         "id": 103,
+        "name": "server",
+        "type": "uint32_t"
+      },
+      {
+        "id": 104,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 105,
         "name": "extension_info",
         "type": "std::unique_ptr<ExtensionTypeInfo>"
       }
+    ],
+    "text": [
+      "type",
+      {
+        "name": "alias",
+        "type": "std::string",
+        "property": "name"
+      },
+      "extension_info"
     ]
   },
   {
@@ -145,12 +169,6 @@
     "custom_implementation": true
   },
   {
-    "class": "InvalidTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "INVALID_TYPE_INFO",
-    "custom_switch_code": "return nullptr;"
-  },
-  {
     "class": "GenericTypeInfo",
     "base": "LogicalTypeInfo",
     "enum": "GENERIC_TYPE_INFO",
@@ -192,7 +210,7 @@
     "members": [
       {
         "id": 200,
-        "name": "name",
+        "name": "template_name",
         "type": "std::string"
       }
     ]

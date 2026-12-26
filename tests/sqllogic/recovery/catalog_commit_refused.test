@@ -36,6 +36,7 @@ statement error
 DROP TABLE ccr_t
 ----
 db error: ERROR: table "ccr_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -68,7 +69,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "ccr_u" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "ccr_u"
 
 
 query

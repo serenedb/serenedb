@@ -9,6 +9,10 @@ from . import api
 LIMIT = re.compile(r"\blimit\s+\d+", re.IGNORECASE)
 
 
+def case_id(path):
+    return f"Q{int(re.sub(r'[^0-9]', '', path.stem)):02d}"
+
+
 class TpcBenchmark(api.SqlBenchmark):
     generator = ""
     queries_dir = ""
@@ -47,8 +51,13 @@ class TpcBenchmark(api.SqlBenchmark):
         for path in sorted((self.root / self.queries_dir).glob("*.sql")):
             sql = api.split_statements(side.read(path))[-1]
             check = "count" if LIMIT.search(sql) else "sorted"
-            cases.append(api.Case(f"Q{int(re.sub(r'[^0-9]', '', path.stem)):02d}", sql, check=check))
+            cases.append(api.Case(case_id(path), sql, check=check))
         return cases
+
+    def query_sources(self, checkout, entry=""):
+        return {case_id(path): {"path": path.relative_to(checkout).as_posix(), "line": 1,
+                                "sql": api.split_statements(path.read_text())[-1]}
+                for path in sorted((checkout / self.queries_dir).glob("*.sql"))}
 
     def prepare(self, env):
         sf = env.params

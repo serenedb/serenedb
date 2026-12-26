@@ -166,7 +166,10 @@ k
 5
 
 
-# Blocks cross the borders of the ranges that threads take, so no thread may count the rows of such a block from its own first row.
+# Blocks cross the borders of the ranges that threads take, so no thread may count the rows of such a block from its own first row. It takes two threads on neighbouring ranges to see that, so the query gets several chances.
+loop run 0 10
+
+
 connection after_crash
 query
 SELECT (SELECT count(*) FROM (
@@ -178,6 +181,9 @@ SELECT (SELECT count(*) FROM (
 ----
 filled	whole
 0	0
+
+
+endloop
 
 
 connection after_crash

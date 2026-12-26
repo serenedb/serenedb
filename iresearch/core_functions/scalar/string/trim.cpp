@@ -17,6 +17,7 @@
 #include "iresearch/core_functions/scalar/fast_trim.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 

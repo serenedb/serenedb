@@ -11,16 +11,14 @@
 
 #include "iresearch/common/gzip_file_system.hpp"
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/formats/block_codecs.hpp"
-
-#define ZLIB_CONST
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {

@@ -1143,6 +1143,7 @@ ptrdiff_t Exchange::ReadBody(std::span<char> into) {
 bool Exchange::Done(bool keep) {
   Log();
   Drop(keep);
+  _head.reset();
   _finished = true;
   return true;
 }

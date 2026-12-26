@@ -33,6 +33,20 @@ SELECT count(*) AS n FROM chpool.chtest.vedernikoff;
 n
 6
 
+query
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
+  'CREATE TABLE default.chpool_written (n UInt64) ENGINE = MergeTree ORDER BY n');
+----
+rowcount
+0
+
+query
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
+  'INSERT INTO default.chpool_written SELECT number FROM numbers(12345)');
+----
+rowcount
+12345
+
 statement ok
 SET http_keep_alive = false;
 
@@ -41,6 +55,20 @@ SELECT count(*) AS n FROM chpool.chtest.widgets;
 ----
 n
 5
+
+query
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
+  'INSERT INTO default.chpool_written SELECT number FROM numbers(7)');
+----
+rowcount
+7
+
+query
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
+  'DROP TABLE default.chpool_written');
+----
+rowcount
+0
 
 statement ok
 RESET http_keep_alive;

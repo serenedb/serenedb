@@ -1,0 +1,183 @@
+# Every text of mrt_texts goes into every place of a document as plain text, is
+# written as Markdown and read again. A query returns the texts that changed.
+
+statement ok
+CREATE TABLE mrt_texts AS SELECT * FROM (VALUES
+  ('1. one'), ('12) twelve'), ('1.5'), ('- dash'), ('+ plus'), ('* star'), ('-5'), ('--flag'), ('# hash'), ('#tag'), ('####### seven'), ('> quote'),
+  ('---'), ('- - -'), ('***'), ('___'), ('==='), ('+++'), ('~~~'), ('~~~ x'), ('```'), ('``` x'), ('| a | b |'), (':--|--:'),
+  ('[x]: /url'), ('[x]: /url "t"'), ('[ ] task'), ('[x] done'), ('[^1] note'), ('[[page]]'), ('[a](b)'), ('[a][b]'), ('a[0]'), ('a]b[c'), ('[a'), ('a]'), ('![a](b)'), ('wow!'),
+  ('\'), ('\\'), ('a\*b'), ('C:\dir\'), ('\[a](b)'), ('`'), ('``'), ('a`b``c'), ('`a`'), ('*a*'), ('**a**'), ('a * b'), ('_a_'), ('__a__'), ('a_b_c'),
+  ('<b>'), ('</b>'), ('<!-- x -->'), ('<?x?>'), ('<a@b.c>'), ('<https://x.y>'), ('a < b > c'), ('a<b'), ('Rc<T>'),
+  ('&lt;'), ('&#35;'), ('&#x23;'), ('&amp;amp;'), ('AT&T'), ('a&b;c'), ('~x~'), ('~~x~~'), ('x #'), ('x ##'), ('#'), ('##'), ('"q"'), ('it''s'), ('(a)'), ('a)'), ('(a'), ('()'),
+  ('https://x.y/a_b?c=1&d=2'), ('日本語 *'), ('é_é')) v(t);
+
+
+statement ok
+CREATE MACRO mrt(kind, element_type, content, level, attributes, element_order) AS
+  {kind: kind, element_type: element_type, content: content, level: level, encoding: 'text', attributes: attributes::MAP(VARCHAR, VARCHAR), element_order: element_order};
+
+
+statement ok
+CREATE MACRO mrt_read(blocks, element_types) AS
+  (SELECT string_agg(b.content, '' ORDER BY b.element_order)
+   FROM (SELECT unnest(parse_markdown_to_md_blocks(md_blocks_to_md(blocks))) AS b) q
+   WHERE list_contains(element_types, b.element_type));
+
+
+statement ok
+CREATE MACRO mrt_attribute(blocks, name) AS
+  (SELECT string_agg(b.attributes[name], '')
+   FROM (SELECT unnest(parse_markdown_to_md_blocks(md_blocks_to_md(blocks))) AS b) q);
+
+
+query
+SELECT t AS paragraph FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'text', t, 2, MAP {}, 1)], ['paragraph', 'text']) IS DISTINCT FROM t;
+----
+paragraph
+
+
+query
+SELECT t AS after_text FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'code', 'x', 2, MAP {}, 1), mrt('inline', 'text', t, 2, MAP {}, 2)], ['paragraph', 'text']) IS DISTINCT FROM t;
+----
+after_text
+
+
+query
+SELECT t AS after_line_break FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'text', 'x', 2, MAP {}, 1), mrt('inline', 'linebreak', '', 2, MAP {}, 2),
+                mrt('inline', 'text', t, 2, MAP {}, 3)], ['paragraph', 'text']) IS DISTINCT FROM 'x' || t;
+----
+after_line_break
+
+
+query
+SELECT t AS second_line FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'text', 'x' || chr(10) || t, 2, MAP {}, 1)], ['paragraph', 'text']) IS DISTINCT FROM 'x ' || t;
+----
+second_line
+
+
+query
+SELECT t AS heading FROM mrt_texts
+WHERE mrt_read([mrt('block', 'heading', t, 1, MAP {'heading_level': '2'}, 0)], ['heading']) IS DISTINCT FROM t;
+----
+heading
+
+
+query
+SELECT t AS heading_after_text FROM mrt_texts
+WHERE mrt_read([mrt('block', 'heading', '', 1, MAP {'heading_level': '2'}, 0), mrt('inline', 'code', 'x', 2, MAP {}, 1), mrt('inline', 'text', ' ' || t, 2, MAP {}, 2)], ['text'])
+      IS DISTINCT FROM ' ' || t;
+----
+heading_after_text
+
+
+query
+SELECT t AS list_item FROM mrt_texts
+WHERE mrt_read([mrt('block', 'list', '', 1, MAP {'list_type': 'bullet'}, 0), mrt('block', 'list_item', '', 2, MAP {}, 1), mrt('inline', 'text', t, 3, MAP {}, 2)], ['list_item', 'text'])
+      IS DISTINCT FROM t;
+----
+list_item
+
+
+query
+SELECT t AS quote FROM mrt_texts
+WHERE mrt_read([mrt('block', 'blockquote', '', 1, MAP {}, 0), mrt('block', 'paragraph', '', 2, MAP {}, 1), mrt('inline', 'text', t, 3, MAP {}, 2)], ['paragraph', 'text']) IS DISTINCT FROM t;
+----
+quote
+
+
+query
+SELECT t AS bold FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'bold', '', 2, MAP {}, 1), mrt('inline', 'text', t, 3, MAP {}, 2)], ['bold', 'text']) IS DISTINCT FROM t;
+----
+bold
+
+
+query
+SELECT t AS italic FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'italic', '', 2, MAP {}, 1), mrt('inline', 'text', t, 3, MAP {}, 2)], ['italic', 'text']) IS DISTINCT FROM t;
+----
+italic
+
+
+query
+SELECT t AS link_label FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'link', '', 2, MAP {'href': '/url'}, 1), mrt('inline', 'text', t, 3, MAP {}, 2)], ['link', 'text'])
+      IS DISTINCT FROM t;
+----
+link_label
+
+
+query
+SELECT t AS link_address FROM mrt_texts
+WHERE mrt_attribute([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'link', 'x', 2, MAP {'href': t}, 1)], 'href') IS DISTINCT FROM t;
+----
+link_address
+
+
+query
+SELECT t AS link_title FROM mrt_texts
+WHERE mrt_attribute([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'link', 'x', 2, MAP {'href': '/url', 'title': t}, 1)], 'title') IS DISTINCT FROM t;
+----
+link_title
+
+
+query
+SELECT t AS image_text FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'image', t, 2, MAP {'src': 'a.png'}, 1)], ['image']) IS DISTINCT FROM t;
+----
+image_text
+
+
+query
+SELECT t AS image_block_text FROM mrt_texts
+WHERE mrt_read([mrt('block', 'image', '', 1, MAP {'src': 'a.png', 'alt': t}, 0)], ['image']) IS DISTINCT FROM t;
+----
+image_block_text
+
+
+query
+SELECT t AS code_span FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'code', t, 2, MAP {}, 1)], ['code']) IS DISTINCT FROM t;
+----
+code_span
+
+
+query
+SELECT t AS padded_code_span FROM mrt_texts
+WHERE mrt_read([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'code', ' ' || t || ' ', 2, MAP {}, 1)], ['code']) IS DISTINCT FROM ' ' || t || ' ';
+----
+padded_code_span
+
+
+query
+SELECT t AS code_block FROM mrt_texts
+WHERE mrt_read([mrt('block', 'code', t || chr(10) || chr(10) || t || chr(10), 1, MAP {}, 0)], ['code']) IS DISTINCT FROM t || chr(10) || chr(10) || t || chr(10);
+----
+code_block
+
+
+query
+SELECT t AS info_string FROM mrt_texts
+WHERE mrt_attribute([mrt('block', 'code', 'x', 1, MAP {'language': 'l', 'info_string': 'l ' || t}, 0)], 'info_string') IS DISTINCT FROM 'l ' || t;
+----
+info_string
+
+
+statement ok
+DROP MACRO mrt_attribute;
+
+
+statement ok
+DROP MACRO mrt_read;
+
+
+statement ok
+DROP MACRO mrt;
+
+
+statement ok
+DROP TABLE mrt_texts;

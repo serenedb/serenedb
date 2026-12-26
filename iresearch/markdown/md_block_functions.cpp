@@ -41,6 +41,9 @@ static const JSONNode* ReadJson(JSONTreeParser& parser,
 }
 
 static void AppendBlockquote(std::string& result, std::string_view text) {
+  if (text.empty()) {
+    result += ">\n";
+  }
   std::string_view line;
   size_t line_position = 0;
   while (markdown_utils::NextLine(text, line_position, line)) {
@@ -200,11 +203,12 @@ void MdBlockFunctions::ParseJsonTable(
   }
   if (root->type == JSONValueType::OBJECT) {
     auto headers_val = root->Get("headers");
-    if (headers_val && headers_val->type == JSONValueType::ARRAY) {
-      for (auto& val : headers_val->Elements()) {
-        if (val.type == JSONValueType::STRING) {
-          headers.emplace_back(val.GetString());
-        }
+    if (!headers_val || headers_val->type != JSONValueType::ARRAY) {
+      return;
+    }
+    for (auto& val : headers_val->Elements()) {
+      if (val.type == JSONValueType::STRING) {
+        headers.emplace_back(val.GetString());
       }
     }
 
@@ -279,7 +283,8 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
   };
   if (t == "Str") {
     if (c_val && c_val->type == JSONValueType::STRING) {
-      out += c_val->GetString();
+      out += markdown_utils::EscapeMarkdownText(
+        c_val->GetString(), out.empty() || out.back() == '\n');
     }
   } else if (t == "Space" || t == "SoftBreak") {
     out += " ";
@@ -297,7 +302,7 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
     wrap("~");
   } else if (t == "Code") {
     if (auto code_str = second_string()) {
-      absl::StrAppend(&out, "`", code_str->GetString(), "`");
+      markdown_utils::AppendCodeSpan(out, code_str->GetString());
     }
   } else if (t == "Math") {
     if (auto math_str = second_string()) {
@@ -306,19 +311,31 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
   } else if (t == "Link" || t == "Image") {
     if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 3) {
       auto target = c_val->Get(2);
-      out += t == "Image" ? "![" : "[";
-      AppendPandocText(out, c_val->Get(1), depth + 1);
-      std::string_view url;
-      if (target && target->type == JSONValueType::ARRAY && target->size >= 1) {
-        auto u = target->Get(0);
-        if (u && u->type == JSONValueType::STRING) {
-          url = u->GetString();
+      auto target_string = [&](idx_t at) -> std::string_view {
+        if (!target || target->type != JSONValueType::ARRAY ||
+            at >= target->size) {
+          return {};
         }
+        auto str = target->Get(at);
+        return str && str->type == JSONValueType::STRING ? str->GetString()
+                                                         : std::string_view();
+      };
+      std::string label;
+      AppendPandocText(label, c_val->Get(1), depth + 1);
+      if (t == "Image") {
+        markdown_utils::AppendImage(out, label, target_string(0),
+                                    target_string(1));
+      } else {
+        markdown_utils::AppendLink(out, label, target_string(0),
+                                   target_string(1));
       }
-      absl::StrAppend(&out, "](", url, ")");
     }
-  } else if (t == "Plain" || t == "Para" || t == "Span" || t == "SmallCaps" ||
-             t == "Quoted" || t == "Cite") {
+  } else if (t == "Span") {
+    if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 2) {
+      AppendPandocText(out, c_val->Get(1), depth + 1);
+    }
+  } else if (t == "Plain" || t == "Para" || t == "SmallCaps" || t == "Quoted" ||
+             t == "Cite") {
     AppendPandocText(out, c_val, depth + 1);
   }
 }
@@ -615,116 +632,152 @@ void MdBlockFunctions::ParsePandocTable(
 // worse for the bytes: prose containing an ordinary `*` would grow a backslash
 // that was never in the source.
 
-std::string MdBlockFunctions::RenderInlineElementToMarkdown(
-  std::string_view element_type, std::string_view content,
+namespace {
+
+std::string_view OwnTextToMarkdown(const MdBlockView& block, bool line_start,
+                                   std::string& escaped) {
+  const bool is_text = block.element_type == Vocab::INLINE_TEXT;
+  const bool holds_text = is_text ||
+                          block.element_type == Vocab::INLINE_IMAGE ||
+                          block.element_type == Vocab::TYPE_HEADING;
+  if (!holds_text ||
+      (!block.encoding.empty() && block.encoding != Vocab::ENCODING_TEXT) ||
+      markdown_utils::IsPlainMarkdown(block.content, is_text && line_start)) {
+    return block.content;
+  }
+  escaped =
+    markdown_utils::EscapeMarkdownText(block.content, is_text && line_start);
+  return escaped;
+}
+
+idx_t EmphasisWidth(std::string_view element_type) {
+  if (element_type == Vocab::INLINE_BOLD || element_type == "strong") {
+    return 2;
+  }
+  return element_type == Vocab::INLINE_ITALIC || element_type == "emphasis" ||
+             element_type == "em"
+           ? 1
+           : 0;
+}
+
+bool HasItalicEdge(std::string_view content) {
+  const auto text_begin = content.find_first_not_of('*');
+  if (text_begin == std::string_view::npos) {
+    return false;
+  }
+  const auto text_end = content.find_last_not_of('*');
+  const auto after_text =
+    content.size() - text_end - 1 - idx_t(content[text_end] == '\\');
+  return text_begin % 2 == 1 ||
+         (text_end + 1 < content.size() && after_text % 2 == 1);
+}
+
+bool CanUseUnderscores(std::string_view before, MdBlockSpan after) {
+  const auto is_word_byte = [](char c) {
+    return absl::ascii_isalnum(c) || !absl::ascii_isascii(c);
+  };
+  if (!before.empty() && is_word_byte(before.back())) {
+    return false;
+  }
+  if (after.empty() || after.front().element_type != Vocab::INLINE_TEXT ||
+      after.front().content.empty()) {
+    return true;
+  }
+  return !is_word_byte(after.front().content.front());
+}
+
+void UseUnderscores(std::string& out, idx_t at, idx_t width) {
+  out.replace(at, width, width, '_');
+  out.replace(out.size() - width, width, width, '_');
+}
+
+}  // namespace
+
+void MdBlockFunctions::RenderInlineElementToMarkdown(
+  std::string& out, std::string_view element_type, std::string_view content,
   const MdBlockAttributes& attributes) {
   if (element_type == Vocab::INLINE_LINK) {
     // [text](href "title")
-    const auto href = GetAttribute(attributes, "href");
-    const auto title = GetAttribute(attributes, "title");
-    if (title.empty()) {
-      return absl::StrCat("[", content, "](", href, ")");
-    }
-    return absl::StrCat("[", content, "](", href, " \"", title, "\")");
+    markdown_utils::AppendLink(out, content, GetAttribute(attributes, "href"),
+                               GetAttribute(attributes, "title"));
   } else if (element_type == Vocab::INLINE_IMAGE) {
     // ![alt](src "title")
-    const auto src = GetAttribute(attributes, "src");
-    const auto title = GetAttribute(attributes, "title");
-    if (title.empty()) {
-      return absl::StrCat("![", content, "](", src, ")");
-    }
-    return absl::StrCat("![", content, "](", src, " \"", title, "\")");
-  } else if (element_type == Vocab::INLINE_BOLD || element_type == "strong") {
-    // **text**
-    return absl::StrCat("**", content, "**");
-  } else if (element_type == Vocab::INLINE_ITALIC ||
-             element_type == "emphasis" || element_type == "em") {
-    // *text*
-    return absl::StrCat("*", content, "*");
+    markdown_utils::AppendImage(out, content, GetAttribute(attributes, "src"),
+                                GetAttribute(attributes, "title"));
+  } else if (const auto width = EmphasisWidth(element_type)) {
+    // *text* or **text**
+    const auto marker =
+      std::string_view("**").substr(0, content.empty() ? 0 : width);
+    absl::StrAppend(&out, marker, content, marker);
   } else if (element_type == Vocab::INLINE_CODE) {
     // `text` - inline code
-    // Handle content containing backticks
-    if (content.find('`') != std::string_view::npos) {
-      return absl::StrCat("`` ", content, " ``");
-    }
-    return absl::StrCat("`", content, "`");
+    markdown_utils::AppendCodeSpan(out, content);
   } else if (element_type == Vocab::INLINE_TEXT) {
-    // Plain text, re-escaped so it cannot be re-parsed as markup.
-    //
-    // at_line_start=true: an inline run is frequently the first thing in its
-    // block, where a leading `#` or `>` WOULD open a heading or a quote. The
-    // renderer cannot see its own position, so it assumes the risky one. The
-    // cost is a backslash on a `#` that begins a mid-paragraph run, which
-    // renders as `#` either way; the alternative is a paragraph that silently
-    // becomes a heading on the next parse.
-    return markdown_utils::EscapeMarkdownText(content, true);
+    out += content;
   } else if (element_type == Vocab::INLINE_SPACE) {
     // Word separator
-    return " ";
+    out += " ";
   } else if (element_type == Vocab::INLINE_SOFTBREAK) {
     // Soft line break
-    return "\n";
+    out += "\n";
   } else if (element_type == Vocab::INLINE_LINEBREAK || element_type == "br") {
     // Hard line break
-    return "  \n";
+    out += "  \n";
   } else if (element_type == Vocab::INLINE_STRIKETHROUGH ||
              element_type == "del") {
     // ~~text~~
-    return absl::StrCat("~~", content, "~~");
+    absl::StrAppend(&out, "~~", content, "~~");
   } else if (element_type == Vocab::INLINE_SUPERSCRIPT ||
              element_type == "sup") {
     // ^text^
-    return absl::StrCat("^", content, "^");
+    absl::StrAppend(&out, "^", content, "^");
   } else if (element_type == Vocab::INLINE_SUBSCRIPT || element_type == "sub") {
     // ~text~
-    return absl::StrCat("~", content, "~");
+    absl::StrAppend(&out, "~", content, "~");
   } else if (element_type == Vocab::INLINE_UNDERLINE) {
     // <u>text</u> (no standard markdown, use HTML)
-    return absl::StrCat("<u>", content, "</u>");
+    absl::StrAppend(&out, "<u>", content, "</u>");
   } else if (element_type == Vocab::INLINE_SMALLCAPS) {
     // No standard markdown for small caps, use span with style
-    return absl::StrCat("<span style=\"font-variant: small-caps\">", content,
-                        "</span>");
+    absl::StrAppend(&out, "<span style=\"font-variant: small-caps\">", content,
+                    "</span>");
   } else if (element_type == Vocab::INLINE_MATH) {
     // $text$ for inline, $$text$$ for display
-    const auto display = GetAttribute(attributes, "display");
-    if (display == "block") {
-      return absl::StrCat("$$", content, "$$");
-    }
-    return absl::StrCat("$", content, "$");
+    const std::string_view mark =
+      GetAttribute(attributes, "display") == "block" ? "$$" : "$";
+    absl::StrAppend(&out, mark, content, mark);
   } else if (element_type == Vocab::INLINE_RAW) {
     // Raw content as-is
-    return std::string(content);
+    out += content;
   } else if (element_type == Vocab::INLINE_QUOTED) {
     // Quoted text
-    const auto quote_type = GetAttribute(attributes, "quote_type");
-    if (quote_type == "single") {
-      return absl::StrCat("'", content, "'");
-    }
-    return absl::StrCat("\"", content, "\"");
+    const std::string_view quote =
+      GetAttribute(attributes, "quote_type") == "single" ? "'" : "\"";
+    absl::StrAppend(&out, quote, content, quote);
   } else if (element_type == Vocab::INLINE_CITE) {
     // Citation [@key]
     const auto key = GetAttribute(attributes, "key");
-    if (!key.empty()) {
-      return absl::StrCat("[@", key, "]");
+    if (key.empty()) {
+      out += content;
+    } else {
+      absl::StrAppend(&out, "[@", key, "]");
     }
-    return std::string(content);
   } else if (element_type == Vocab::INLINE_NOTE) {
     // Footnote [^note]
-    return absl::StrCat("[^", content, "]");
+    absl::StrAppend(&out, "[^", content, "]");
   } else if (element_type == Vocab::INLINE_SPAN) {
     // Generic span - just output content
-    return std::string(content);
+    out += content;
   } else if (element_type == Vocab::INLINE_GENERIC) {
     // The inline backstop for a construct outside this vocabulary. Unlike its
     // block counterpart it carries no content of its own -- the text is in its
     // children, which reach us as `content` -- so passing it through loses only
     // the wrapper identity, not the words. A comment would interrupt the prose
     // it sits inside, so this is deliberately quieter than the block case.
-    return std::string(content);
+    out += content;
   } else {
     // Unknown inline type - output as plain text
-    return std::string(content);
+    out += content;
   }
 }
 
@@ -749,12 +802,10 @@ std::string MdBlockFunctions::RenderInlineElementToMarkdown(
 // acceptance, not compatibility with anything known, and the difference
 // matters if someone later reasons from its presence.
 
-std::string MdBlockFunctions::RenderBlockElementToMarkdown(
-  JSONTreeParser& parser, std::string_view element_type,
+void MdBlockFunctions::RenderBlockElementToMarkdown(
+  std::string& out, JSONTreeParser& parser, std::string_view element_type,
   std::string_view content, int32_t level, std::string_view encoding,
   const MdBlockAttributes& attributes) {
-  std::string result;
-
   if (element_type == "frontmatter" || element_type == Vocab::TYPE_METADATA) {
     // The FENCE follows the encoding: `+++` for TOML, `---` otherwise. Writing
     // `---` around a TOML body is a worse failure than not recognising TOML at
@@ -762,12 +813,10 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     // failing loudly, and the round-trip silently relabels a Hugo document.
     const std::string_view fence =
       (encoding == Vocab::ENCODING_TOML) ? "+++" : "---";
-    result = absl::StrCat(fence, "\n", content, "\n", fence, "\n\n");
+    absl::StrAppend(&out, fence, "\n", content, "\n", fence, "\n\n");
   } else if (element_type == Vocab::TYPE_HEADING) {
-    result = absl::StrCat(
-      std::string_view("######",
-                       NumericCast<size_t>(HeadingLevel(attributes, level))),
-      " ", content, "\n\n");
+    markdown_utils::AppendHeading(
+      out, NumericCast<idx_t>(HeadingLevel(attributes, level)), content);
   } else if (element_type == Vocab::TYPE_PLAIN) {
     // Pandoc's Plain: a text run with NO paragraph semantics, so no blank line
     // after it. That single newline is the entire difference between a tight
@@ -785,22 +834,16 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     // The first attempt put the single newline here and guarded the merge in
     // the range renderer. That guard could not work: several branches emit and
     // `continue` before reaching it, and the caption branch is one of them.
-    result = absl::StrCat(content, "\n\n");
+    absl::StrAppend(&out, content, "\n\n");
   } else if (element_type == Vocab::TYPE_PARAGRAPH) {
     // Plain paragraph
-    result = absl::StrCat(content, "\n\n");
+    absl::StrAppend(&out, content, "\n\n");
   } else if (element_type == Vocab::TYPE_CODE) {
     auto info = GetAttribute(attributes, "info_string");
     if (info.empty()) {
       info = GetAttribute(attributes, "language");
     }
-    size_t longest_run = 0;
-    for (size_t run = 0, i = 0; i < content.size(); i++) {
-      run = content[i] == '`' ? run + 1 : 0;
-      longest_run = std::max(longest_run, run);
-    }
-    const std::string fence(std::max<size_t>(3, longest_run + 1), '`');
-    result = absl::StrCat(fence, info, "\n", content, "\n", fence, "\n\n");
+    markdown_utils::AppendCodeBlock(out, info, content);
   } else if (element_type == Vocab::TYPE_BLOCKQUOTE) {
     // Block quote - add > prefix to each line.
     // Producers emit the quote's blocks as a Pandoc array rather than as text
@@ -814,7 +857,7 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
         source = extracted;
       }
     }
-    AppendBlockquote(result, source);
+    AppendBlockquote(out, source);
   } else if (element_type == Vocab::TYPE_LIST) {
     // List - content is JSON encoded
     if (encoding == "json" && content.length() > 2 && content[0] == '[') {
@@ -841,14 +884,13 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
         ParsePandocListItems(root, items, start, start_from_attribute);
       }
       int item_num = start;
-      const auto list = absl::StrJoin(
-        items, "", [&](std::string* out, const std::string& item) {
-          absl::StrAppend(out, ordered ? absl::StrCat(item_num++) : "-",
-                          ordered ? ". " : " ", item, "\n");
-        });
-      result = absl::StrCat(list, "\n");
+      for (const auto& item : items) {
+        absl::StrAppend(&out, ordered ? absl::StrCat(item_num++) : "-",
+                        ordered ? ". " : " ", item, "\n");
+      }
+      out += "\n";
     } else {
-      result = absl::StrCat(content, "\n\n");
+      absl::StrAppend(&out, content, "\n\n");
     }
   } else if (element_type == Vocab::TYPE_TABLE) {
     // Table - content is JSON encoded
@@ -861,7 +903,7 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
       // Try standard {"headers": [...], "rows": [...]} format first
       if (content.find("\"headers\"") != std::string_view::npos) {
         ParseJsonTable(root, headers, rows);
-        parsed = !headers.empty();
+        parsed = !headers.empty() || !rows.empty();
       }
       // Try Pandoc table format if standard format didn't work
       if (!parsed && IsPandocTableFormat(root)) {
@@ -871,21 +913,20 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     }
 
     if (parsed && (!headers.empty() || !rows.empty())) {
-      if (headers.empty()) {
-        headers.resize(rows[0].size());
-      }
-      const auto& specials = markdown_utils::TableCellSpecials();
-      markdown_utils::AppendTableRow(result, headers, specials);
-      markdown_utils::AppendTableSeparator(result, headers.size(), {});
       for (const auto& row : rows) {
-        markdown_utils::AppendTableRow(result, row, specials);
+        headers.resize(std::max(headers.size(), row.size()));
       }
-      result += "\n";
+      std::vector<std::string> alignments;
+      markdown_utils::RestoreTableFormatting(
+        GetAttribute(attributes, markdown_utils::kTableMarkdown), headers, rows,
+        alignments);
+      absl::StrAppend(
+        &out, markdown_utils::TableToMarkdown(headers, rows, alignments), "\n");
     } else {
-      result = absl::StrCat(content, "\n\n");
+      absl::StrAppend(&out, content, "\n\n");
     }
   } else if (element_type == Vocab::TYPE_HR) {
-    result = "---\n\n";
+    out += "---\n\n";
   } else if (element_type == Vocab::TYPE_LIST_ITEM) {
     // List item - render with bullet prefix
     // Check if ordered from attributes
@@ -893,28 +934,23 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
       GetAttribute(attributes, Vocab::ATTR_ORDERED_LEGACY) == "true";
     const auto item_num = GetAttribute(attributes, "item_number");
     if (ordered && !item_num.empty()) {
-      result = absl::StrCat(item_num, ". ", content, "\n");
+      absl::StrAppend(&out, item_num, ". ", content, "\n");
     } else {
-      result = absl::StrCat("- ", content, "\n");
+      absl::StrAppend(&out, "- ", content, "\n");
     }
   } else if (element_type == Vocab::TYPE_IMAGE) {
     // Image: ![alt](src "title")
-    const auto src = GetAttribute(attributes, "src");
-    auto alt = GetAttribute(attributes, "alt");
     // Fall back to content as alt text if alt attribute is empty
-    if (alt.empty() && !content.empty()) {
-      alt = content;
-    }
-    const auto title = GetAttribute(attributes, "title");
-    if (title.empty()) {
-      result = absl::StrCat("![", alt, "](", src, ")\n\n");
-    } else {
-      result = absl::StrCat("![", alt, "](", src, " \"", title, "\")\n\n");
-    }
+    const auto alt = markdown_utils::EscapeMarkdownText(
+      GetAttribute(attributes, "alt"), false);
+    markdown_utils::AppendImage(
+      out, alt.empty() ? content : std::string_view(alt),
+      GetAttribute(attributes, "src"), GetAttribute(attributes, "title"));
+    out += "\n\n";
   } else if (element_type == Vocab::TYPE_RAW || element_type == "html" ||
              element_type == "md:html_block") {
     // Raw content - output as-is
-    result = absl::StrCat(content, "\n\n");
+    absl::StrAppend(&out, content, "\n\n");
   } else if (element_type == Vocab::TYPE_DIV ||
              element_type == Vocab::TYPE_SECTION ||
              element_type == Vocab::TYPE_FIGURE ||
@@ -928,12 +964,13 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     // only there left this in four more places, which is why the sentinel
     // sweep found them and a round trip never could.
     if (content.empty()) {
-      result = "";
-    } else if (element_type == Vocab::TYPE_CAPTION) {
+      return;
+    }
+    if (element_type == Vocab::TYPE_CAPTION) {
       // Marked as a caption, as the scoped form is.
-      result = absl::StrCat("*", content, "*\n\n");
+      absl::StrAppend(&out, "*", content, "*\n\n");
     } else {
-      result = absl::StrCat(content, "\n\n");
+      absl::StrAppend(&out, content, "\n\n");
     }
   } else if (element_type == Vocab::TYPE_LINEBLOCK) {
     // Preserved line breaks. Markdown has no line-block syntax, and a bare
@@ -953,7 +990,7 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
       }
       lines.push_back(line);
     }
-    result = absl::StrCat(absl::StrJoin(lines, "  \n"), "\n\n");
+    absl::StrAppend(&out, absl::StrJoin(lines, "  \n"), "\n\n");
   } else if (element_type == Vocab::TYPE_DEFLIST) {
     // Definition list (Markdown Extra / Pandoc syntax).
     //
@@ -978,19 +1015,15 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     std::vector<std::pair<std::string, std::vector<std::string>>> entries;
     if (encoding == Vocab::ENCODING_JSON &&
         ParseDefinitionList(parser, content, entries)) {
-      result = absl::StrJoin(
-        entries, "",
-        [](std::string* out,
-           const std::pair<std::string, std::vector<std::string>>& entry) {
-          const auto definitions = absl::StrJoin(
-            entry.second, "",
-            [](std::string* lines, const std::string& definition) {
-              absl::StrAppend(lines, ": ", definition, "\n");
-            });
-          absl::StrAppend(out, entry.first, "\n", definitions, "\n");
-        });
+      for (const auto& [term, definitions] : entries) {
+        absl::StrAppend(&out, term, "\n");
+        for (const auto& definition : definitions) {
+          absl::StrAppend(&out, ": ", definition, "\n");
+        }
+        out += "\n";
+      }
     } else {
-      result = absl::StrCat(content, "\n\n");
+      absl::StrAppend(&out, content, "\n\n");
     }
   } else if (element_type == Vocab::TYPE_PAGE) {
     // A physical pagination boundary, carrying no content. Markdown has no
@@ -1000,9 +1033,9 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     const std::string page_number =
       SanitizeForHtmlComment(GetAttribute(attributes, "page_number"));
     if (page_number.empty()) {
-      result = "<!-- page break -->\n\n";
+      out += "<!-- page break -->\n\n";
     } else {
-      result = absl::StrCat("<!-- page break: ", page_number, " -->\n\n");
+      absl::StrAppend(&out, "<!-- page break: ", page_number, " -->\n\n");
     }
   } else if (element_type == Vocab::TYPE_GENERIC) {
     // "Structurally valid, type not in this vocabulary." The content is a
@@ -1012,34 +1045,32 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(
     const std::string source_type =
       SanitizeForHtmlComment(GetAttribute(attributes, Vocab::ATTR_SOURCE_TYPE));
     if (source_type.empty()) {
-      result = "<!-- unsupported block -->\n\n";
+      out += "<!-- unsupported block -->\n\n";
     } else {
-      result =
-        absl::StrCat("<!-- unsupported block: ", source_type, " -->\n\n");
+      absl::StrAppend(&out, "<!-- unsupported block: ", source_type,
+                      " -->\n\n");
     }
   } else {
     // Unknown block type - output content as paragraph
-    result = absl::StrCat(content, "\n\n");
+    absl::StrAppend(&out, content, "\n\n");
   }
-
-  return result;
 }
 
 //===--------------------------------------------------------------------===//
 // RenderMdBlockToMarkdown (unified block/inline rendering)
 //===--------------------------------------------------------------------===//
 
-std::string MdBlockFunctions::RenderMdBlockToMarkdown(
-  JSONTreeParser& parser, std::string_view kind, std::string_view element_type,
-  std::string_view content, int32_t level, std::string_view encoding,
-  const MdBlockAttributes& attributes) {
+void MdBlockFunctions::RenderMdBlockToMarkdown(
+  std::string& out, JSONTreeParser& parser, std::string_view kind,
+  std::string_view element_type, std::string_view content, int32_t level,
+  std::string_view encoding, const MdBlockAttributes& attributes) {
   if (kind == Vocab::KIND_BLOCK) {
     // Delegate to block rendering
-    return RenderBlockElementToMarkdown(parser, element_type, content, level,
-                                        encoding, attributes);
+    RenderBlockElementToMarkdown(out, parser, element_type, content, level,
+                                 encoding, attributes);
   } else if (kind == Vocab::KIND_INLINE) {
     // Use inline rendering
-    return RenderInlineElementToMarkdown(element_type, content, attributes);
+    RenderInlineElementToMarkdown(out, element_type, content, attributes);
   } else {
     // Unknown kind - try to guess based on element_type
     // Block types
@@ -1050,11 +1081,12 @@ std::string MdBlockFunctions::RenderMdBlockToMarkdown(
         element_type == Vocab::TYPE_HR ||
         element_type == Vocab::TYPE_METADATA || element_type == "frontmatter" ||
         element_type == Vocab::TYPE_CODE || element_type == Vocab::TYPE_IMAGE) {
-      return RenderBlockElementToMarkdown(parser, element_type, content, level,
-                                          encoding, attributes);
+      RenderBlockElementToMarkdown(out, parser, element_type, content, level,
+                                   encoding, attributes);
+      return;
     }
     // Assume inline otherwise
-    return RenderInlineElementToMarkdown(element_type, content, attributes);
+    RenderInlineElementToMarkdown(out, element_type, content, attributes);
   }
 }
 
@@ -1185,24 +1217,43 @@ static std::string AlphaNumeral(int n, bool upper) {
 }
 
 static std::string FormatListMarker(int number, std::string_view style,
-                                    std::string_view delim) {
-  if (number < 1) {
-    number = 1;
-  }
-  const std::string_view suffix =
-    (delim == "OneParen" || delim == "TwoParens") ? ") " : ". ";
+                                    char delimiter) {
+  const std::string_view suffix = delimiter == ')' ? ") " : ". ";
+  const int counted = std::max(number, 1);
   if (style == "LowerRoman") {
-    return absl::StrCat(RomanNumeral(number, false), suffix);
+    return absl::StrCat(RomanNumeral(counted, false), suffix);
   } else if (style == "UpperRoman") {
-    return absl::StrCat(RomanNumeral(number, true), suffix);
+    return absl::StrCat(RomanNumeral(counted, true), suffix);
   } else if (style == "LowerAlpha") {
-    return absl::StrCat(AlphaNumeral(number, false), suffix);
+    return absl::StrCat(AlphaNumeral(counted, false), suffix);
   } else if (style == "UpperAlpha") {
-    return absl::StrCat(AlphaNumeral(number, true), suffix);
+    return absl::StrCat(AlphaNumeral(counted, true), suffix);
   }
   // Decimal, Example, DefaultStyle, and anything this build does not know.
-  return absl::StrCat(number, suffix);
+  return absl::StrCat(std::max(number, 0), suffix);
 }
+
+namespace {
+
+bool NeedsBlankLine(std::string_view previous_type, const MdBlockView& block) {
+  const auto type = block.element_type;
+  if (previous_type == "html" || previous_type == Vocab::TYPE_RAW) {
+    return true;
+  }
+  if (type == Vocab::TYPE_PLAIN) {
+    return previous_type != Vocab::TYPE_HEADING &&
+           previous_type != Vocab::TYPE_CODE && previous_type != Vocab::TYPE_HR;
+  }
+  if (type == Vocab::TYPE_LIST) {
+    const auto start = GetAttributeOf(block, "start");
+    return previous_type == Vocab::TYPE_LIST ||
+           (!start.empty() && start != "1");
+  }
+  return previous_type == type &&
+         (type == Vocab::TYPE_BLOCKQUOTE || type == Vocab::TYPE_TABLE);
+}
+
+}  // namespace
 
 // Prefix the first line with `marker` and indent the rest to line up under it.
 // Blank lines stay genuinely blank rather than becoming trailing whitespace.
@@ -1227,14 +1278,31 @@ static std::string IndentContinuation(std::string_view text,
   return out;
 }
 
+enum class MdBlockPlace : uint8_t {
+  Page,
+  TightItem,
+  Line,
+};
+
 // Render [begin, end) of a md_block list. Recursive, because a `caption` has to
 // be rendered as a unit before it can be decorated -- markdown has no caption
 // syntax, so the alternative is prose no reader can tell from body text.
 static std::string RenderMdBlockRange(JSONTreeParser& parser,
                                       MdBlockSpan list_children, idx_t begin,
-                                      idx_t end, int depth) {
+                                      idx_t end, int depth,
+                                      MdBlockPlace place = MdBlockPlace::Page) {
+  static constexpr idx_t MARKUP_SIZE = 4;
+  idx_t size = 0;
+  for (const auto& block : list_children.subspan(begin, end - begin)) {
+    size += block.content.size() + MARKUP_SIZE;
+  }
   std::string result;
+  result.reserve(size);
+  std::string_view previous_type;
+  idx_t previous_list_end = end;
+  char previous_list_marker = '\0';
   bool last_was_inline = false;
+  bool after_asterisks = false;
 
   for (idx_t i = begin; i < end;) {
     const auto& block_value = list_children[i];
@@ -1253,10 +1321,16 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
     }
     const std::string_view element_type = block_value.element_type;
     std::string_view content = block_value.content;
-    std::string rendered_children;
+    std::string rendered;
     const int32_t level = block_value.level;
     const std::string_view encoding = block_value.encoding;
     const auto& attributes = block_value.attributes;
+    if (place == MdBlockPlace::TightItem && kind == Vocab::KIND_BLOCK &&
+        result.ends_with("\n\n") &&
+        !NeedsBlankLine(previous_type, block_value)) {
+      result.pop_back();
+    }
+    previous_type = element_type;
 
     // Spec 1.2 made `list` and `blockquote` structural: the container carries
     // no content of its own and its blocks follow as children by level. The
@@ -1353,6 +1427,16 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
             }
           }
 
+          char marker =
+            !ordered                                                    ? '-'
+            : number_delim == "OneParen" || number_delim == "TwoParens" ? ')'
+                                                                        : '.';
+          if (i == previous_list_end && marker == previous_list_marker) {
+            marker = !ordered ? '+' : marker == '.' ? ')' : '.';
+          }
+          previous_list_end = scope_end;
+          previous_list_marker = marker;
+
           bool first_item = true;
           for (idx_t j = i + 1; j < scope_end;) {
             if (MdBlockLevel(list_children[j]) != item_level) {
@@ -1376,35 +1460,17 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
             // child scope dropped the text of every item that carried it
             // directly, which is the shape the live producer emits.
             std::string inner =
-              item_end > j + 1 ? RenderMdBlockRange(parser, list_children,
-                                                    j + 1, item_end, depth + 1)
-                               : MdBlockContent(list_children[j]);
+              item_end > j + 1
+                ? RenderMdBlockRange(
+                    parser, list_children, j + 1, item_end, depth + 1,
+                    loose ? MdBlockPlace::Page : MdBlockPlace::TightItem)
+                : MdBlockContent(list_children[j]);
             absl::StripAsciiWhitespace(&inner);
-            // TIGHT ITEM: the run and its first sibling have no blank line
-            // between them -- that is what `- a\n  - b` means, and a `plain`
-            // child is how the reader says the run was a Plain (#60).
-            //
-            // ONLY THE FIRST BOUNDARY is collapsed, never every "\n\n" in the
-            // item. An outer tight item may hold a sublist that is itself
-            // LOOSE, and flattening those would destroy the inner list's
-            // spacing to fix the outer one's:
-            //
-            //     - a          outer tight
-            //       - x        inner LOOSE -- its own blank lines must stay
-            //
-            //       - y
-            if (!loose && item_end > j + 1 &&
-                MdBlockElementType(list_children[j + 1]) == Vocab::TYPE_PLAIN) {
-              const auto brk = inner.find("\n\n");
-              if (brk != std::string::npos) {
-                inner.replace(brk, 2, "\n");
-              }
-            }
-            const std::string marker =
-              ordered ? FormatListMarker(number++, number_style, number_delim)
-                      : "- ";
+            const std::string item_marker =
+              ordered ? FormatListMarker(number++, number_style, marker)
+                      : std::string{marker, ' '};
             absl::StrAppend(&result, loose && !first_item ? "\n" : "",
-                            IndentContinuation(inner, marker));
+                            IndentContinuation(inner, item_marker));
             first_item = false;
             j = item_end;
           }
@@ -1480,7 +1546,8 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
                                  caption_end, depth + 1)
             : MdBlockContent(list_children[caption_begin]);
         absl::StripAsciiWhitespace(&caption_text);
-        if (caption_text == alt) {
+        if (caption_text == alt ||
+            caption_text == markdown_utils::EscapeMarkdownText(alt, true)) {
           const auto before_caption = RenderMdBlockRange(
             parser, list_children, i + 1, caption_begin, depth + 1);
           const auto after_caption = RenderMdBlockRange(
@@ -1570,27 +1637,92 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
     const bool heading_with_children =
       element_type == Vocab::TYPE_HEADING && i + 1 < end &&
       MdBlockLevel(list_children[i + 1]) > MdBlockLevel(list_children[i]);
+    bool is_inline = (kind == Vocab::KIND_INLINE);
+    const bool line_start =
+      result.empty() ? place != MdBlockPlace::Line : result.back() == '\n';
+    const bool is_text = is_inline && element_type == Vocab::INLINE_TEXT;
+    const auto emphasis =
+      is_inline && !is_text ? EmphasisWidth(element_type) : 0;
     if ((content.empty() || heading_with_children) && scope_end > i + 1 &&
         depth < MAX_DUCK_BLOCK_NESTING &&
         MdBlockKind(list_children[i + 1]) == Vocab::KIND_INLINE) {
-      rendered_children =
-        RenderMdBlockRange(parser, list_children, i + 1, scope_end, depth + 1);
-      content = rendered_children;
+      const bool writes_marker = is_inline
+                                   ? element_type != Vocab::INLINE_SPAN &&
+                                       element_type != Vocab::INLINE_GENERIC
+                                   : element_type == Vocab::TYPE_HEADING;
+      rendered = RenderMdBlockRange(
+        parser, list_children, i + 1, scope_end, depth + 1,
+        writes_marker || (is_inline && !line_start) ? MdBlockPlace::Line
+                                                    : MdBlockPlace::Page);
+      content = rendered;
       consumed_children = true;
+    } else {
+      content = OwnTextToMarkdown(block_value, line_start, rendered);
     }
 
-    bool is_inline = (kind == Vocab::KIND_INLINE);
+    const idx_t next = consumed_children ? scope_end : i + 1;
 
     // Handle inline-to-block transition: add paragraph break
-    absl::StrAppend(
-      &result, last_was_inline && !is_inline ? "\n\n" : "",
-      MdBlockFunctions::RenderMdBlockToMarkdown(
-        parser, kind, element_type, content, level, encoding, attributes));
+    if (last_was_inline && !is_inline) {
+      result += "\n\n";
+    }
+    if (is_text) {
+      result += content;
+      after_asterisks = false;
+    } else if (element_type == Vocab::TYPE_HR &&
+               (result.empty() || place == MdBlockPlace::TightItem)) {
+      result += "***\n\n";
+    } else {
+      const auto at = result.size();
+      MdBlockFunctions::RenderMdBlockToMarkdown(result, parser, kind,
+                                                element_type, content, level,
+                                                encoding, attributes);
+      const bool meets_asterisk = (last_was_inline && after_asterisks) ||
+                                  (emphasis == 1 && HasItalicEdge(content));
+      const bool underscores =
+        emphasis > 0 && result.size() > at && meets_asterisk &&
+        CanUseUnderscores(std::string_view(result).substr(0, at),
+                          list_children.subspan(next, end - next));
+      if (underscores) {
+        UseUnderscores(result, at, emphasis);
+      }
+      after_asterisks = emphasis > 0 && !underscores;
+      if (element_type == Vocab::INLINE_LINK && at > 0 &&
+          std::string_view(result).substr(at - 1, 2) == "![") {
+        result.insert(at - 1, 1, '\\');
+      }
+    }
     last_was_inline = is_inline;
-    i = consumed_children ? scope_end : i + 1;
+    i = next;
   }
 
   return result;
+}
+
+std::string markdown_utils::RenderInlinesToMarkdown(
+  JSONTreeParser& parser, const std::vector<MarkdownBlock>& inlines) {
+  std::vector<std::pair<std::string_view, std::string_view>> attributes;
+  for (const auto& element : inlines) {
+    attributes.insert(attributes.end(), element.attributes.begin(),
+                      element.attributes.end());
+  }
+  const auto* next_attribute = attributes.data();
+  std::vector<MdBlockView> views;
+  views.reserve(inlines.size());
+  for (const auto& element : inlines) {
+    views.push_back(
+      {.valid = true,
+       .kind = element.kind,
+       .element_type = element.block_type,
+       .content = element.content,
+       .encoding = element.encoding,
+       .level = element.level,
+       .has_level = true,
+       .attributes = {next_attribute, element.attributes.size()}});
+    next_attribute += element.attributes.size();
+  }
+  return RenderMdBlockRange(parser, views, 0, views.size(), 0,
+                            MdBlockPlace::Line);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1847,9 +1979,12 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions& loader) {
           out.WriteNull();
           continue;
         }
-        const std::string markdown = RenderMdBlockToMarkdown(
-          parser, block.kind, block.element_type, block.content, block.level,
-          block.encoding, block.attributes);
+        std::string escaped;
+        std::string markdown;
+        RenderMdBlockToMarkdown(markdown, parser, block.kind,
+                                block.element_type,
+                                OwnTextToMarkdown(block, true, escaped),
+                                block.level, block.encoding, block.attributes);
         out.WriteValue(string_t(markdown.data(),
                                 UnsafeNumericCast<uint32_t>(markdown.size())));
       }

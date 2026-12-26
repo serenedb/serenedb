@@ -129,7 +129,7 @@ f
 query
 SELECT contains(md_blocks_to_md(parse_markdown_to_md_blocks(
         '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
-        '| he said "hi" | c:' || chr(92) || chr(92) || 'tmp |')), 'c:' || chr(92) || 'tmp');
+        '| he said "hi" | c:' || chr(92) || chr(92) || 'tmp |')), 'c:' || chr(92) || chr(92) || 'tmp');
 ----
 t
 

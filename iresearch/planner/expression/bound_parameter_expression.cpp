@@ -17,6 +17,7 @@
 
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,7 +40,7 @@ bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundParameterExpression>();
+  auto& other = downCast<BoundParameterExpression>(other_p);
   return identifier == other.identifier;
 }
 

@@ -17,6 +17,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -210,8 +211,8 @@ inline string_t StringDecompress(const uint8_t& input,
 template<typename INPUT_TYPE>
 void StringDecompressFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& allocator = ExecuteFunctionState::GetFunctionState(state)
-                      ->Cast<StringDecompressLocalState>()
+  auto& allocator = downCast<StringDecompressLocalState>(
+                      *ExecuteFunctionState::GetFunctionState(state))
                       .allocator;
   allocator.Reset();
   UnaryExecutor::Execute<INPUT_TYPE, string_t>(

@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -77,8 +78,8 @@ static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(
     return nullptr;
   }
 
-  auto& equal_cast = equal_expr.Cast<BoundFunctionExpression>();
-  auto& and_cast = and_expr.Cast<BoundConjunctionExpression>();
+  auto& equal_cast = downCast<BoundFunctionExpression>(equal_expr);
+  auto& and_cast = downCast<BoundConjunctionExpression>(and_expr);
   if (equal_cast.IsVolatile()) {
     return nullptr;
   }
@@ -97,7 +98,7 @@ static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(
     auto& next_exp = *item;
 
     if (next_exp.GetExpressionType() == ExpressionType::OPERATOR_IS_NULL) {
-      auto& next_exp_cast = next_exp.Cast<BoundOperatorExpression>();
+      auto& next_exp_cast = downCast<BoundOperatorExpression>(next_exp);
       auto& child = *next_exp_cast.GetChildren()[0];
 
       // Test for equality on both 'a' and 'b' expressions
@@ -135,7 +136,7 @@ std::unique_ptr<Expression> EqualOrNullSimplification::Apply(
     return nullptr;
   }
 
-  const auto& or_exp_cast = or_exp.Cast<BoundConjunctionExpression>();
+  const auto& or_exp_cast = downCast<BoundConjunctionExpression>(or_exp);
 
   if (or_exp_cast.GetChildren().size() != 2) {
     return nullptr;

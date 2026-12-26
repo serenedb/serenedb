@@ -29,6 +29,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
     AddReads(reads, *group, GroupRead::VALUES);
   }
   for (const auto& expression : op.expressions) {
-    const auto& aggregate = expression->Cast<BoundAggregateExpression>();
+    const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     const auto counts = aggregate.Function().GetName() == CountFun::Name &&
                         !aggregate.IsDistinct() && !aggregate.GetFilter();
     AddReads(reads, aggregate,
@@ -61,7 +62,7 @@ static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
   std::reference_wrapper<PhysicalOperator> source = input;
   while (source.get().type == PhysicalOperatorType::PROJECTION) {
     const auto& select_list =
-      source.get().Cast<PhysicalProjection>().select_list;
+      downCast<PhysicalProjection>(source.get()).select_list;
     source = source.get().children[0];
     std::vector<GroupRead> child_reads(source.get().GetTypes().size());
     for (idx_t i = 0; i < select_list.size(); i++) {
@@ -75,7 +76,7 @@ static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
     reads = std::move(child_reads);
   }
   if (source.get().type == PhysicalOperatorType::HASH_GROUP_BY) {
-    auto& aggregate = source.get().Cast<PhysicalHashAggregate>();
+    auto& aggregate = downCast<PhysicalHashAggregate>(source.get());
     reads.resize(aggregate.grouped_aggregate_data.GroupCount());
     aggregate.grouped_aggregate_data.group_reads = std::move(reads);
     for (auto& grouping : aggregate.groupings) {
@@ -92,7 +93,7 @@ static bool CanUsePartitionedAggregate(
     return false;
   }
   for (auto& expression : op.expressions) {
-    auto& aggregate = expression->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     if (aggregate.IsDistinct()) {
       // distinct aggregates are not supported in partitioned hash aggregates
       return false;
@@ -114,7 +115,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
     if (group_expr->GetExpressionType() != ExpressionType::BOUND_REF) {
       return false;
     }
-    auto& ref = group_expr->Cast<BoundReferenceExpression>();
+    auto& ref = downCast<BoundReferenceExpression>(*group_expr);
     partition_columns.push_back(ref.Index());
   }
   // traverse the children of the aggregate to find the source operator
@@ -124,7 +125,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
     switch (child_op.type) {
       case PhysicalOperatorType::PROJECTION: {
         // recompute partition columns
-        auto& projection = child_op.Cast<PhysicalProjection>();
+        auto& projection = downCast<PhysicalProjection>(child_op);
         std::vector<column_t> new_columns;
         for (auto& partition_col : partition_columns) {
           // we only support bound reference here
@@ -132,7 +133,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
           if (expr->GetExpressionType() != ExpressionType::BOUND_REF) {
             return false;
           }
-          auto& ref = expr->Cast<BoundReferenceExpression>();
+          auto& ref = downCast<BoundReferenceExpression>(*expr);
           new_columns.push_back(ref.Index());
         }
         // continue into child node with new columns
@@ -149,7 +150,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
         return false;
     }
   }
-  auto& table_scan = child_ref.get().Cast<PhysicalTableScan>();
+  auto& table_scan = downCast<PhysicalTableScan>(child_ref.get());
   if (!table_scan.function.get_partition_info) {
     // this source does not expose partition information - skip
     return false;
@@ -292,7 +293,7 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     }
   }
   for (auto& expression : op.expressions) {
-    auto& aggregate = expression->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     const auto& function = aggregate.Function();
     if (aggregate.IsDistinct() || !function.HasStateCombineCallback()) {
       // distinct aggregates are not supported in perfect hash aggregates
@@ -329,7 +330,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
 
   bool can_use_simple_aggregation = true;
   for (auto& expression : op.expressions) {
-    auto& aggregate = expression->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     if (!aggregate.Function().GetStateClusterUpdateCallback()) {
       // unsupported aggregate for simple aggregation: use hash aggregation
       can_use_simple_aggregation = false;
@@ -385,7 +386,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
     op.estimated_cardinality, group_validity, op.distinct_validity);
-  group_by.Cast<PhysicalHashAggregate>().grouped_aggregate_data.group_limit =
+  downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data.group_limit =
     std::move(op.group_limit);
   group_by.children.push_back(plan);
   return group_by;
@@ -400,7 +401,7 @@ PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
 
   // bind sorted aggregates
   for (auto& aggr : aggregates) {
-    auto& bound_aggr = aggr->Cast<BoundAggregateExpression>();
+    auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
     if (bound_aggr.GetOrderBys()) {
       // sorted aggregate!
       FunctionBinder::BindSortedAggregate(context, bound_aggr, groups,
@@ -435,7 +436,7 @@ PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
     expr = std::make_unique<BoundReferenceExpression>(types[slot], slot);
   };
   for (auto& aggr : aggregates) {
-    auto& bound_aggr = aggr->Cast<BoundAggregateExpression>();
+    auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
     for (auto& child_expr : bound_aggr.GetChildrenMutable()) {
       extract(child_expr);
     }
@@ -455,7 +456,7 @@ PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
     const bool identity =
       absl::c_all_of(expressions, [&](const std::unique_ptr<Expression>& expr) {
         return expr->GetExpressionType() == ExpressionType::BOUND_REF &&
-               expr->Cast<BoundReferenceExpression>().Index() == pos++;
+               downCast<BoundReferenceExpression>(*expr).Index() == pos++;
       });
     if (identity) {
       return child;

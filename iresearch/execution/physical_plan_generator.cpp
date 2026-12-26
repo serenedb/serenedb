@@ -36,6 +36,7 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -169,96 +170,96 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
   LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET:
-      return CreatePlan(op.Cast<LogicalGet>());
+      return CreatePlan(downCast<LogicalGet>(op));
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      return CreatePlan(op.Cast<LogicalProjection>());
+      return CreatePlan(downCast<LogicalProjection>(op));
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
-      return CreatePlan(op.Cast<LogicalEmptyResult>());
+      return CreatePlan(downCast<LogicalEmptyResult>(op));
     case LogicalOperatorType::LOGICAL_FILTER:
-      return CreatePlan(op.Cast<LogicalFilter>());
+      return CreatePlan(downCast<LogicalFilter>(op));
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      return CreatePlan(op.Cast<LogicalAggregate>());
+      return CreatePlan(downCast<LogicalAggregate>(op));
     case LogicalOperatorType::LOGICAL_WINDOW:
-      return CreatePlan(op.Cast<LogicalWindow>());
+      return CreatePlan(downCast<LogicalWindow>(op));
     case LogicalOperatorType::LOGICAL_UNNEST:
-      return CreatePlan(op.Cast<LogicalUnnest>());
+      return CreatePlan(downCast<LogicalUnnest>(op));
     case LogicalOperatorType::LOGICAL_LIMIT:
-      return CreatePlan(op.Cast<LogicalLimit>());
+      return CreatePlan(downCast<LogicalLimit>(op));
     case LogicalOperatorType::LOGICAL_SAMPLE:
-      return CreatePlan(op.Cast<LogicalSample>());
+      return CreatePlan(downCast<LogicalSample>(op));
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      return CreatePlan(op.Cast<LogicalOrder>());
+      return CreatePlan(downCast<LogicalOrder>(op));
     case LogicalOperatorType::LOGICAL_TOP_N:
-      return CreatePlan(op.Cast<LogicalTopN>());
+      return CreatePlan(downCast<LogicalTopN>(op));
     case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
-      return CreatePlan(op.Cast<LogicalCopyToFile>());
+      return CreatePlan(downCast<LogicalCopyToFile>(op));
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return CreatePlan(op.Cast<LogicalDummyScan>());
+      return CreatePlan(downCast<LogicalDummyScan>(op));
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      return CreatePlan(op.Cast<LogicalAnyJoin>());
+      return CreatePlan(downCast<LogicalAnyJoin>(op));
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      return CreatePlan(op.Cast<LogicalComparisonJoin>());
+      return CreatePlan(downCast<LogicalComparisonJoin>(op));
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-      return CreatePlan(op.Cast<LogicalCrossProduct>());
+      return CreatePlan(downCast<LogicalCrossProduct>(op));
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
-      return CreatePlan(op.Cast<LogicalPositionalJoin>());
+      return CreatePlan(downCast<LogicalPositionalJoin>(op));
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
-      return CreatePlan(op.Cast<LogicalLookupJoin>());
+      return CreatePlan(downCast<LogicalLookupJoin>(op));
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
-      return CreatePlan(op.Cast<LogicalSetOperation>());
+      return CreatePlan(downCast<LogicalSetOperation>(op));
     case LogicalOperatorType::LOGICAL_INSERT:
-      return CreatePlan(op.Cast<LogicalInsert>());
+      return CreatePlan(downCast<LogicalInsert>(op));
     case LogicalOperatorType::LOGICAL_DELETE:
-      return CreatePlan(op.Cast<LogicalDelete>());
+      return CreatePlan(downCast<LogicalDelete>(op));
     case LogicalOperatorType::LOGICAL_CHUNK_GET:
-      return CreatePlan(op.Cast<LogicalColumnDataGet>());
+      return CreatePlan(downCast<LogicalColumnDataGet>(op));
     case LogicalOperatorType::LOGICAL_DELIM_GET:
-      return CreatePlan(op.Cast<LogicalDelimGet>());
+      return CreatePlan(downCast<LogicalDelimGet>(op));
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-      return CreatePlan(op.Cast<LogicalExpressionGet>());
+      return CreatePlan(downCast<LogicalExpressionGet>(op));
     case LogicalOperatorType::LOGICAL_UPDATE:
-      return CreatePlan(op.Cast<LogicalUpdate>());
+      return CreatePlan(downCast<LogicalUpdate>(op));
     case LogicalOperatorType::LOGICAL_MERGE_INTO:
-      return CreatePlan(op.Cast<LogicalMergeInto>());
+      return CreatePlan(downCast<LogicalMergeInto>(op));
     case LogicalOperatorType::LOGICAL_TRIGGER:
       throw InternalException(
         "LogicalTrigger must be rewritten before physical planning");
     case LogicalOperatorType::LOGICAL_COMMAND:
-      return CreatePlan(op.Cast<LogicalCommand>());
+      return CreatePlan(downCast<LogicalCommand>(op));
     case LogicalOperatorType::LOGICAL_FILL_TABLE:
-      return CreatePlan(op.Cast<LogicalFillTable>());
+      return CreatePlan(downCast<LogicalFillTable>(op));
     case LogicalOperatorType::LOGICAL_BUILD_INDEX:
-      return CreatePlan(op.Cast<LogicalBuildIndex>());
+      return CreatePlan(downCast<LogicalBuildIndex>(op));
     case LogicalOperatorType::LOGICAL_EXPLAIN:
-      return CreatePlan(op.Cast<LogicalExplain>());
+      return CreatePlan(downCast<LogicalExplain>(op));
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      return CreatePlan(op.Cast<LogicalDistinct>());
+      return CreatePlan(downCast<LogicalDistinct>(op));
     case LogicalOperatorType::LOGICAL_PREPARE:
-      return CreatePlan(op.Cast<LogicalPrepare>());
+      return CreatePlan(downCast<LogicalPrepare>(op));
     case LogicalOperatorType::LOGICAL_EXECUTE:
-      return CreatePlan(op.Cast<LogicalExecute>());
+      return CreatePlan(downCast<LogicalExecute>(op));
     case LogicalOperatorType::LOGICAL_PRAGMA:
-      return CreatePlan(op.Cast<LogicalPragma>());
+      return CreatePlan(downCast<LogicalPragma>(op));
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-      return CreatePlan(op.Cast<LogicalRecursiveCTE>());
+      return CreatePlan(downCast<LogicalRecursiveCTE>(op));
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-      return CreatePlan(op.Cast<LogicalMaterializedCTE>());
+      return CreatePlan(downCast<LogicalMaterializedCTE>(op));
     case LogicalOperatorType::LOGICAL_CTE_REF:
-      return CreatePlan(op.Cast<LogicalCTERef>());
+      return CreatePlan(downCast<LogicalCTERef>(op));
     case LogicalOperatorType::LOGICAL_SET:
-      return CreatePlan(op.Cast<LogicalSet>());
+      return CreatePlan(downCast<LogicalSet>(op));
     case LogicalOperatorType::LOGICAL_RESET:
-      return CreatePlan(op.Cast<LogicalReset>());
+      return CreatePlan(downCast<LogicalReset>(op));
     case LogicalOperatorType::LOGICAL_PIVOT:
-      return CreatePlan(op.Cast<LogicalPivot>());
+      return CreatePlan(downCast<LogicalPivot>(op));
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
-      return CreatePlan(op.Cast<LogicalSecureView>());
+      return CreatePlan(downCast<LogicalSecureView>(op));
     case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& extension_op = op.Cast<LogicalExtensionOperator>();
+      auto& extension_op = downCast<LogicalExtensionOperator>(op);
       return extension_op.CreatePlan(context, *this);
     }
     case LogicalOperatorType::LOGICAL_JOIN:
@@ -287,7 +288,7 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
   };
   switch (input.type) {
     case PhysicalOperatorType::TABLE_SCAN: {
-      auto& scan = input.Cast<PhysicalTableScan>();
+      auto& scan = downCast<PhysicalTableScan>(input);
       drops_rows = drops_rows || limit.IsValid() || scan.dynamic_filters;
       if (scan.table_filters) {
         for (const auto& entry : *scan.table_filters) {
@@ -304,21 +305,21 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator& input,
       return;
     }
     case PhysicalOperatorType::PROJECTION:
-      absl::c_for_each(input.Cast<PhysicalProjection>().select_list,
+      absl::c_for_each(downCast<PhysicalProjection>(input).select_list,
                        [&](const auto& expression) { look_at(*expression); });
       break;
     case PhysicalOperatorType::FILTER:
-      look_at(*input.Cast<PhysicalFilter>().expression);
+      look_at(*downCast<PhysicalFilter>(input).expression);
       break;
     case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
       below_join = true;
-      look_at(*input.Cast<PhysicalBlockwiseNLJoin>().condition);
+      look_at(*downCast<PhysicalBlockwiseNLJoin>(input).condition);
       break;
     case PhysicalOperatorType::HASH_JOIN:
     case PhysicalOperatorType::NESTED_LOOP_JOIN:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN: {
-      const auto& join = input.Cast<PhysicalComparisonJoin>();
+      const auto& join = downCast<PhysicalComparisonJoin>(input);
       below_join = true;
       needs_every_row = join.join_type == JoinType::SINGLE;
       if (join.predicate) {
@@ -351,7 +352,8 @@ void PhysicalPlanGenerator::SkipRepeats(
   const std::vector<std::unique_ptr<Expression>>& aggregates) {
   if (absl::c_all_of(
         aggregates, [](const std::unique_ptr<Expression>& expression) {
-          const auto& aggregate = expression->Cast<BoundAggregateExpression>();
+          const auto& aggregate =
+            downCast<BoundAggregateExpression>(*expression);
           const auto& function = aggregate.Function();
           return aggregate.IsDistinct() ||
                  (function.GetDistinctDependent() ==

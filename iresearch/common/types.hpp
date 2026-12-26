@@ -349,17 +349,6 @@ struct LogicalTypeInfo {
   virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
   void CopyBaseInfo(LogicalTypeInfo& target) const;
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
  protected:
   virtual bool EqualsInternal(const LogicalTypeInfo* other_p) const;
 };

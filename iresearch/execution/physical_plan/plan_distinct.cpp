@@ -39,7 +39,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
   for (idx_t i = 0; i < distinct_targets.size(); i++) {
     auto& target = distinct_targets[i];
     if (target->GetExpressionType() == ExpressionType::BOUND_REF) {
-      auto& bound_ref = target->Cast<BoundReferenceExpression>();
+      auto& bound_ref = downCast<BoundReferenceExpression>(*target);
       group_by_references[bound_ref.Index()] = i;
     }
     aggregate_types.push_back(target->GetReturnType());
@@ -91,7 +91,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
           D_ASSERT(new_expr->GetExpressionType() ==
                    ExpressionType::BOUND_AGGREGATE);
           first_aggregate =
-            irs::utils::downCast<BoundAggregateExpression>(std::move(new_expr));
+            downCast<BoundAggregateExpression>(std::move(new_expr));
         }
       }
       // add the projection
@@ -112,7 +112,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalDistinct& op) {
   auto& group_by = Make<PhysicalHashAggregate>(
     context, aggregate_types, std::move(aggregates), std::move(groups),
     child.get().estimated_cardinality);
-  group_by.Cast<PhysicalHashAggregate>().grouped_aggregate_data.group_limit =
+  downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data.group_limit =
     std::move(op.group_limit);
   group_by.children.push_back(child);
   if (!requires_projection) {

@@ -41,6 +41,7 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -74,7 +75,9 @@ namespace {
                                duckdb::ExpressionState& state,
                                duckdb::Vector& /*result*/) {
   const auto& fn_name =
-    state.expr.Cast<duckdb::BoundFunctionExpression>().Function().GetName();
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .Function()
+      .GetName();
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(fn_name.GetIdentifierName(),
                           "() requires an inverted index scan in the same "

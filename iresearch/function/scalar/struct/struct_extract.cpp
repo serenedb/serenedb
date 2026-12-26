@@ -20,13 +20,14 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static void StructExtractFunction(DataChunk& args, ExpressionState& state,
                                   Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<StructExtractBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<StructExtractBindData>(*func_expr.BindInfo());
 
   // this should be guaranteed by the binder
   const auto& vec = args.data[0];
@@ -147,7 +148,7 @@ static std::unique_ptr<BaseStatistics> PropagateStructExtractStats(
   auto& child_stats = input.child_stats;
   auto& bind_data = input.bind_data;
 
-  auto& info = bind_data->Cast<StructExtractBindData>();
+  auto& info = downCast<StructExtractBindData>(*bind_data);
   auto struct_child_stats = StructStats::GetChildStats(child_stats[0]);
   return struct_child_stats[info.index].ToUnique();
 }

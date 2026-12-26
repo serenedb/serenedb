@@ -18,6 +18,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -77,7 +78,7 @@ void ChunkRetainedCollection::Append(DataChunk& chunk, idx_t batch_index) {
 }
 
 void ChunkRetainedCollection::Combine(RetainedResultCollection& local_p) {
-  auto& local = local_p.Cast<ChunkRetainedCollection>();
+  auto& local = downCast<ChunkRetainedCollection>(local_p);
   if (batch_ordered) {
     batched->Merge(*local.batched);
     return;

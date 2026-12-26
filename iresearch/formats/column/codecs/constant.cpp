@@ -30,6 +30,7 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <span>
 #include <type_traits>
 
@@ -67,7 +68,7 @@ std::unique_ptr<SegmentScanState> InitValidityScan(const ColumnSegment&) {
 }
 
 const duckdb::BufferHandle* Bytes(ColumnScanState& state) noexcept {
-  const auto& bytes = state.scan_state->Cast<Scanned>().bytes;
+  const auto& bytes = utils::downCast<Scanned>(*state.scan_state).bytes;
   return bytes.IsValid() ? &bytes : nullptr;
 }
 
@@ -203,7 +204,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector&, idx_t& sel_count,
             const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
-  auto& scanned = state.scan_state->Cast<Scanned>();
+  auto& scanned = utils::downCast<Scanned>(*state.scan_state);
   if (scanned.filtered && !scanned.accepted) {
     sel_count = 0;
     return;
@@ -223,7 +224,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
-  const auto& rows = state.scan_state->Cast<Scanned>().rows;
+  const auto& rows = utils::downCast<Scanned>(*state.scan_state).rows;
   return {.ends = {&rows, 1}, .count = 1, .end = rows};
 }
 

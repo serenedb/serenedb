@@ -27,15 +27,16 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static void RewriteAggregateCallbacks(Optimizer& optimizer,
                                       std::unique_ptr<LogicalOperator>& op) {
   if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    auto& aggregate_op = op->Cast<LogicalAggregate>();
+    auto& aggregate_op = downCast<LogicalAggregate>(*op);
     for (auto& expr : aggregate_op.expressions) {
-      auto& aggregate = expr->Cast<BoundAggregateExpression>();
+      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
       AggregateRewriteInput input(optimizer, aggregate_op, aggregate);
       auto rewrite = TryDirectAggregateRewrite(input);
       if (!rewrite) {
@@ -112,10 +113,9 @@ class AvgRewriteRule : public AggregateRewriteRule {
     FunctionBinder function_binder(optimizer.context);
 
     // Move the child out of AVG(x)
-    auto avg_child = std::move(bindings[0]
-                                 .get()
-                                 .Cast<BoundAggregateExpression>()
-                                 .GetChildrenMutable()[0]);
+    auto avg_child =
+      std::move(downCast<BoundAggregateExpression>(bindings[0].get())
+                  .GetChildrenMutable()[0]);
 
     // Replace AVG(x) with SUM(x)
     auto sum_fun = GetBuiltinAggregateFunction(optimizer.context, "sum",
@@ -173,8 +173,8 @@ class SumRewriteRule : public AggregateRewriteRule {
     std::unique_ptr<Expression>&,
     std::vector<std::reference_wrapper<Expression>>& bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions) override {
-    auto& sum = bindings[0].get().Cast<BoundAggregateExpression>();
-    auto& addition = bindings[1].get().Cast<BoundFunctionExpression>();
+    auto& sum = downCast<BoundAggregateExpression>(bindings[0].get());
+    auto& addition = downCast<BoundFunctionExpression>(bindings[1].get());
     idx_t const_idx = addition.GetChildren()[0]->GetExpressionType() ==
                           ExpressionType::VALUE_CONSTANT
                         ? 0
@@ -236,7 +236,7 @@ class OrderedAggregateMatcher : public ExpressionMatcher {
     if (!ExpressionMatcher::Match(expr_p, bindings)) {
       return false;
     }
-    auto& expr = expr_p.Cast<BoundAggregateExpression>();
+    auto& expr = downCast<BoundAggregateExpression>(expr_p);
     // don't rewrite state-export aggregates - list(x ORDER BY x) EXPORT_STATE
     // would become list_sort(list(x) EXPORT_STATE, ...), which cannot bind
     // list_sort on the AGGREGATE_STATE result
@@ -308,7 +308,7 @@ std::unique_ptr<Expression> ListRewriteRule::Rewrite(
   std::unique_ptr<Expression>& expr,
   std::vector<std::reference_wrapper<Expression>>& bindings,
   std::vector<std::unique_ptr<Expression>>& additional_expressions) {
-  auto& aggr = bindings[0].get().Cast<BoundAggregateExpression>();
+  auto& aggr = downCast<BoundAggregateExpression>(bindings[0].get());
 
   auto& order_bys = aggr.GetOrderBysMutable();
   auto& order_by = order_bys->orders[0];
@@ -387,7 +387,7 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
 
   void RewriteAggregates(std::unique_ptr<LogicalOperator>& op,
                          optional_ptr<LogicalOperator> parent) {
-    auto& aggr = op->Cast<LogicalAggregate>();
+    auto& aggr = downCast<LogicalAggregate>(*op);
     if (rule.ShouldSkip(aggr)) {
       return;
     }

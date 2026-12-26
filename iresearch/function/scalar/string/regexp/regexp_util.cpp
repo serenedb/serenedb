@@ -1,10 +1,15 @@
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "re2/re2.h"
+#include "re2/regexp.h"
 #include "re2/stringpiece.h"
+#include "util/utf.h"
 #include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <algorithm>
+#include <span>
 
 namespace duckdb {
 
@@ -176,6 +181,55 @@ duckdb_re2::RE2 &RegexPatternCache::Get(duckdb_re2::StringPiece pattern) {
 		entries[last_used] = std::make_pair(std::move(key), std::move(re));
 	}
 	return *entries[last_used].second;
+}
+
+std::optional<RegexLiteral> RegexLiteral::FromPattern(const duckdb_re2::RE2 &pattern) {
+	const auto regexp = pattern.Regexp();
+	std::span<duckdb_re2::Regexp *const> parts(&regexp, 1);
+	if (regexp->op() == duckdb_re2::kRegexpConcat) {
+		parts = {regexp->sub(), static_cast<size_t>(regexp->nsub())};
+	}
+	const bool at_start = parts.front()->op() == duckdb_re2::kRegexpBeginText;
+	parts = parts.subspan(at_start);
+	const bool at_end = !parts.empty() && parts.back()->op() == duckdb_re2::kRegexpEndText;
+	parts = parts.first(parts.size() - at_end);
+	if (parts.size() != 1 || (parts[0]->parse_flags() & duckdb_re2::Regexp::FoldCase) != 0) {
+		return std::nullopt;
+	}
+	std::string text;
+	const auto append = [&](duckdb_re2::Rune rune) {
+		char bytes[duckdb_re2::UTFmax];
+		text.append(bytes, duckdb_re2::runetochar(bytes, &rune));
+	};
+	if (parts[0]->op() == duckdb_re2::kRegexpLiteral) {
+		append(parts[0]->rune());
+	} else if (parts[0]->op() == duckdb_re2::kRegexpLiteralString) {
+		std::for_each_n(parts[0]->runes(), parts[0]->nrunes(), append);
+	} else {
+		return std::nullopt;
+	}
+	return RegexLiteral(std::move(text), at_start, at_end);
+}
+
+bool RegexLiteral::MatchAt(const duckdb_re2::StringPiece &input, idx_t found, idx_t &position,
+                           duckdb_re2::StringPiece &match) const {
+	if ((at_start && found != 0) || !segment.At<false>(const_data_ptr_cast(input.data()) + found)) {
+		return false;
+	}
+	match = input.substr(found, size);
+	position = found + size;
+	return true;
+}
+
+RegexRowPattern::RegexRowPattern(ExpressionState &state) {
+	auto &local = *ExecuteFunctionState::GetFunctionState(state);
+	if (state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<RegexpBaseBindData>().constant_pattern) {
+		auto &regex = local.Cast<RegexLocalState>();
+		constant = &regex.constant_pattern;
+		literal = regex.literal ? &*regex.literal : nullptr;
+	} else {
+		cache = &local.Cast<RegexPatternCacheState>().cache;
+	}
 }
 
 } // namespace duckdb

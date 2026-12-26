@@ -11,7 +11,7 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -210,7 +210,7 @@ idx_t ExpressionHeuristics::ExpressionCost(const BoundFunctionExpression &expr) 
 	if (BoundCastExpression::IsCast(expr)) {
 		return CastExpressionCost(expr);
 	}
-	static const case_insensitive_map_view_t<idx_t> function_costs = {
+	static const irs::containers::FlatHashMap<std::string_view, idx_t> function_costs = {
 	    {"+", 5},       {"-", 5},    {"&", 5},          {"#", 5},
 	    {">>", 5},      {"<<", 5},   {"abs", 5},        {"*", 10},
 	    {"%", 10},      {"/", 15},   {"date_part", 20}, {"year", 20},
@@ -316,7 +316,7 @@ idx_t ExpressionHeuristics::Cost(const TableFilter &filter) {
 	auto &expr = *expr_filter.expr;
 	if (ExpressionBarrier::Contains(expr)) {
 		// a barrier filter is always evaluated last, so that it never runs on rows another filter removes
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	if (expr.CanThrow()) {
 		return NumericLimits<idx_t>::Maximum() - 1;

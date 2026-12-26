@@ -56,7 +56,7 @@ connection c_gul user=idem_gul password=idem_gul_pw
 statement error
 SELECT * FROM idem_kostyatable;
 ----
-db error: ERROR: Table with name idem_kostyatable does not exist!<slt:ignore>
+db error: ERROR: relation "idem_kostyatable" does not exist<slt:ignore>
 
 
 # ---- Grant SELECT, then re-grant SELECT (idempotent): real read works after

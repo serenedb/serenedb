@@ -3,6 +3,133 @@ control comparemode duckdb
 
 # description: Test duckdb_format_sql pretty-printer
 
+# Parameter names retain their spelling, including keyword names and numeric positions.
+query
+SELECT sdb_format_sql('select $customer, $MiXeD, $select, $year, $1') = $$SELECT $customer, $MiXeD, $select, $year, $1$$
+----
+t
+
+query
+SELECT sdb_format_sql('SELECT $customer, $MiXeD, $SELECT, $YEAR, $1', MAP {'keyword_case': 'lower'}) = $$select $customer, $MiXeD, $SELECT, $YEAR, $1$$
+----
+t
+
+# A parameter at the beginning of a multiline clause must remain a single token.
+query
+SELECT sdb_format_sql('select $select from t where id=$1', MAP {'inline_threshold': '0'}) = $$SELECT
+    $select
+FROM
+    t
+WHERE
+    id = $1$$
+----
+t
+
+# Dollar signs inside string literals are not parameters.
+query
+SELECT sdb_format_sql('select ''$customer, $select'', $1') = $$SELECT '$customer, $select', $1$$
+----
+t
+
+# A dollar sign without a name is not a parameter.
+query
+SELECT sdb_format_sql('select $ + 1, $') = 'SELECT $ + 1, $' AND sdb_format_sql('select $ ') = 'SELECT $';
+----
+t
+
+# A keyword is found at the very start and at the very end of the text.
+query
+SELECT sdb_format_sql('case when quantity > 100 then ''more than anyone needs'' when quantity > 10 then ''enough for everyone'' else ''too few'' end') = $$CASE
+    WHEN quantity > 100 THEN 'more than anyone needs'
+    WHEN quantity > 10 THEN 'enough for everyone'
+    ELSE 'too few'
+END$$;
+----
+t
+
+# Preserve mode leaves both the SQL keyword and parameter spelling unchanged.
+query
+SELECT sdb_format_sql('Select $customer, $MiXeD, $SELECT, $YEAR, $1', MAP {'keyword_case': 'preserve'}) = $$Select $customer, $MiXeD, $SELECT, $YEAR, $1$$
+----
+t
+
+# Register the parameter in the outer query before binding the formatted SQL.
+control substitution on
+
+foreach keyword_case upper lower preserve
+
+foreach parameter customer select year 1
+
+statement ok
+PREPARE formatted_parameter AS
+SELECT $"${parameter}"::INTEGER AS supplied, *
+FROM query(sdb_format_sql('SELECT $' || '${parameter}' || '::INTEGER AS value', MAP {'keyword_case': '${keyword_case}'}));
+
+query
+EXECUTE formatted_parameter("${parameter}" := 42);
+----
+42	42
+
+statement ok
+DEALLOCATE formatted_parameter;
+
+endloop
+
+# Without quotes the name of a parameter is lower case, as every name.
+statement ok
+PREPARE formatted_parameter AS
+SELECT $"mixed"::INTEGER AS lower, $"MiXeD"::INTEGER AS quoted, *
+FROM query(sdb_format_sql('SELECT $' || 'MiXeD::INTEGER AS value, $"MiXeD"::INTEGER AS quoted_value', MAP {'keyword_case': '${keyword_case}'}));
+
+query
+EXECUTE formatted_parameter(mixed := 1, "MiXeD" := 2);
+----
+1	2	1	2
+
+statement ok
+DEALLOCATE formatted_parameter;
+
+endloop
+
+# Later CASE expansion must not interpret parameter names as SQL keywords.
+# Cover the default line threshold and a smaller threshold.
+foreach threshold 100 20
+
+foreach parameter when else end case
+
+query
+SELECT contains(formatted, '$' || '${parameter}'), starts_with(formatted, 'SELECT CASE' || chr(10))
+FROM (SELECT sdb_format_sql(
+    'SELECT CASE WHEN $' || '${parameter}' || ' THEN repeat(''x'', 120) ELSE repeat(''y'', 120) END AS very_long_result_column_alias_0123456789',
+    MAP {'inline_threshold': '${threshold}'}) AS formatted);
+----
+t	t
+
+statement ok
+PREPARE formatted_case AS
+SELECT $"${parameter}" AS supplied, * FROM query(sdb_format_sql(
+    'SELECT CASE WHEN $' || '${parameter}' || ' THEN repeat(''x'', 120) ELSE repeat(''y'', 120) END AS very_long_result_column_alias_0123456789',
+    MAP {'inline_threshold': '${threshold}'}));
+
+query
+EXECUTE formatted_case("${parameter}" := true);
+----
+t	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+query
+EXECUTE formatted_case("${parameter}" := false);
+----
+f	yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+
+statement ok
+DEALLOCATE formatted_case;
+
+endloop
+
+endloop
+
+control substitution off
+
 # ── Basic SELECT with WHERE / GROUP BY / ORDER BY / LIMIT ─────────────────────
 # Default config inlines short clauses (inline_threshold=60).
 query
@@ -15,7 +142,7 @@ LIMIT 10$$
 ----
 t
 
-# ── Keyword uppercasing – bare SELECT ────────────────────────────────────────
+# ── Keyword uppercasing - bare SELECT ────────────────────────────────────────
 query
 SELECT sdb_format_sql('select 1') = $$SELECT 1$$
 ----
@@ -47,7 +174,7 @@ LEFT JOIN t2 ON t1.id = t2.id$$
 ----
 t
 
-# ── CTE (WITH … AS) and HAVING ────────────────────────────────────────────────
+# ── CTE (WITH ... AS) and HAVING ────────────────────────────────────────────────
 # CTE body is structured (contains SELECT/FROM/WHERE) so it is never inlined.
 query
 SELECT sdb_format_sql('WITH cte AS (SELECT id FROM users WHERE active = 1) SELECT id FROM cte GROUP BY id HAVING count(*) > 5') = $$WITH cte AS (
@@ -101,7 +228,7 @@ VALUES (1, 2)$$
 ----
 t
 
-# ── UPDATE … SET … WHERE ──────────────────────────────────────────────────────
+# ── UPDATE ... SET ... WHERE ──────────────────────────────────────────────────────
 query
 SELECT sdb_format_sql('update t set a = 1, b = 2 where id = 3') = $$UPDATE t
 SET a = 1, b = 2
@@ -109,7 +236,7 @@ WHERE id = 3$$
 ----
 t
 
-# ── DELETE FROM … WHERE ───────────────────────────────────────────────────────
+# ── DELETE FROM ... WHERE ───────────────────────────────────────────────────────
 query
 SELECT sdb_format_sql('delete from t where id = 1') = $$DELETE FROM t
 WHERE id = 1$$
@@ -124,7 +251,7 @@ WHERE a = 1 AND b = 2 OR c = 3$$
 ----
 t
 
-# ── AND / OR: long WHERE — first predicate on WHERE line, conjunctions at +2 ──
+# ── AND / OR: long WHERE -- first predicate on WHERE line, conjunctions at +2 ──
 query
 SELECT sdb_format_sql('select 1 from t where some_long_column_name = 1 and another_long_column = 2 or yet_another_column = 3') = $$SELECT 1
 FROM t
@@ -218,13 +345,13 @@ t
 
 # ══ CREATE TABLE / DDL ════════════════════════════════════════════════════════
 
-# ── Short CREATE TABLE — single column stays inline ──────────────────────────
+# ── Short CREATE TABLE -- single column stays inline ──────────────────────────
 query
 SELECT sdb_format_sql('CREATE TABLE t (id INTEGER PRIMARY KEY)') = $$CREATE TABLE t(id INTEGER PRIMARY KEY)$$
 ----
 t
 
-# ── Long CREATE TABLE — one column per line ───────────────────────────────────
+# ── Long CREATE TABLE -- one column per line ───────────────────────────────────
 query
 SELECT sdb_format_sql('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), amount DECIMAL(10,2) DEFAULT 0, status VARCHAR(20))') = $$CREATE TABLE orders(
     id INTEGER PRIMARY KEY,
@@ -257,7 +384,7 @@ SELECT sdb_format_sql('CREATE TABLE t (id INTEGER, name VARCHAR(100) NOT NULL UN
 ----
 t
 
-# ── CREATE TABLE IF NOT EXISTS — single column stays inline ───────────────────
+# ── CREATE TABLE IF NOT EXISTS -- single column stays inline ───────────────────
 query
 SELECT sdb_format_sql('CREATE TABLE IF NOT EXISTS t (id INTEGER)') = $$CREATE TABLE IF NOT EXISTS t(id INTEGER)$$
 ----
@@ -272,7 +399,7 @@ SELECT sdb_format_sql('CREATE TEMP TABLE t (id INTEGER, name VARCHAR)') = $$CREA
 ----
 t
 
-# ── CREATE OR REPLACE TABLE — single column stays inline ─────────────────────
+# ── CREATE OR REPLACE TABLE -- single column stays inline ─────────────────────
 query
 SELECT sdb_format_sql('CREATE OR REPLACE TABLE t (id INTEGER)') = $$CREATE OR REPLACE TABLE t(id INTEGER)$$
 ----
@@ -287,7 +414,7 @@ WHERE active = TRUE$$
 ----
 t
 
-# ── CREATE VIEW with schema-qualified name — name fits inline ─────────────────
+# ── CREATE VIEW with schema-qualified name -- name fits inline ─────────────────
 query
 SELECT sdb_format_sql('CREATE VIEW long_schema_name.long_view_name AS SELECT id, name FROM users WHERE active = true') = $$CREATE VIEW long_schema_name.long_view_name AS
 SELECT id, name
@@ -296,7 +423,7 @@ WHERE active = TRUE$$
 ----
 t
 
-# ── CREATE VIEW where full header exceeds threshold — view name on next line ──
+# ── CREATE VIEW where full header exceeds threshold -- view name on next line ──
 query
 SELECT sdb_format_sql('CREATE VIEW a_very_long_schema_name.a_very_long_view_name_here AS SELECT id FROM t') = $$CREATE VIEW a_very_long_schema_name.a_very_long_view_name_here AS
 SELECT id
@@ -366,13 +493,13 @@ WHERE id BETWEEN lo AND hi$$
 ----
 t
 
-# ── CREATE TYPE … ENUM ───────────────────────────────────────────────────────
+# ── CREATE TYPE ... ENUM ───────────────────────────────────────────────────────
 query
 SELECT sdb_format_sql('CREATE TYPE mood AS ENUM (''happy'', ''sad'', ''neutral'')') = $$CREATE TYPE mood AS ENUM ('happy', 'sad', 'neutral')$$
 ----
 t
 
-# ── ALTER TABLE ADD COLUMN — fits inline ──────────────────────────────────────
+# ── ALTER TABLE ADD COLUMN -- fits inline ──────────────────────────────────────
 query
 SELECT sdb_format_sql('ALTER TABLE t ADD COLUMN email VARCHAR(100) NOT NULL') = $$ALTER TABLE t ADD COLUMN email VARCHAR(100) NOT NULL$$
 ----
@@ -384,7 +511,7 @@ SELECT sdb_format_sql('ALTER TABLE orders ADD CONSTRAINT pk PRIMARY KEY (id)') =
 ----
 t
 
-# ── ALTER TABLE DROP COLUMN — DROP is its own clause keyword ─────────────────
+# ── ALTER TABLE DROP COLUMN -- DROP is its own clause keyword ─────────────────
 query
 SELECT sdb_format_sql('ALTER TABLE t DROP COLUMN old_col') = $$ALTER TABLE t
 DROP COLUMN old_col$$
@@ -403,7 +530,7 @@ FROM t$$
 t
 
 # With a threshold of 15 render columns:
-#   SELECT '🏴‍☠️'  →  7 + 1 + 2 + 1 = 11 render cols  ≤ 15  → inline
+#   SELECT '🏴‍☠️'  ->  7 + 1 + 2 + 1 = 11 render cols  <= 15  -> inline
 #   byte count of the same string = 7 + 1 + 13 + 1 = 22  >  15
 # A byte-counting threshold would fail to inline this; render-width inlines it.
 query
@@ -444,7 +571,7 @@ JOIN cte2 ON cte1.id = cte2.user_id$$
 ----
 t
 
-# ── Three CTEs — last one uses UNION ALL ──────────────────────────────────────
+# ── Three CTEs -- last one uses UNION ALL ──────────────────────────────────────
 query
 SELECT sdb_format_sql('WITH a AS (SELECT 1), b AS (SELECT 2), c AS (SELECT * FROM a UNION ALL SELECT * FROM b) SELECT * FROM c') = $$WITH a AS (
         SELECT 1
@@ -483,7 +610,7 @@ t
 
 # ══ String literals with newlines ═══════════════════════════════════════════
 
-# ── Single-quoted string containing a newline — preserved as-is ───────────────
+# ── Single-quoted string containing a newline -- preserved as-is ───────────────
 query
 SELECT sdb_format_sql('SELECT ''hello
 world'' FROM t') = $$SELECT 'hello
@@ -504,7 +631,7 @@ FROM t$$
 ----
 t
 
-# ── String with escaped quotes — preserved as-is ─────────────────────────────
+# ── String with escaped quotes -- preserved as-is ─────────────────────────────
 query
 SELECT sdb_format_sql('SELECT ''it''''s a test'' FROM t') = $$SELECT 'it''s a test'
 FROM t$$
@@ -513,7 +640,7 @@ t
 
 # ══ Big / Long Expressions ══════════════════════════════════════════════════
 
-# ── Many columns — SELECT list exceeds threshold → one per line ───────────────
+# ── Many columns -- SELECT list exceeds threshold -> one per line ───────────────
 query
 SELECT sdb_format_sql('SELECT a, b, c, d, e, f, g, h, i, j, k, l, m, n, coalesce(x, y, z) AS val, case when a > 1 then ''yes'' when a > 0 then ''maybe'' else ''no'' end as result FROM very_long_table_name_here WHERE some_column_name = 1 AND another_column > 2 AND yet_another_column < 100 ORDER BY a, b, c, d') = $$SELECT
     a,
@@ -553,7 +680,7 @@ FROM t$$
 ----
 t
 
-# ── Long WHERE with many conditions — collapsed first, aligned conjunctions ──
+# ── Long WHERE with many conditions -- collapsed first, aligned conjunctions ──
 query
 SELECT sdb_format_sql('SELECT a, b, very_long_column_name_1, very_long_column_name_2, very_long_column_name_3, very_long_column_name_4 FROM t WHERE very_long_column_name_1 > 100 AND very_long_column_name_2 < 200 AND very_long_column_name_3 = ''test'' AND very_long_column_name_4 IS NOT NULL GROUP BY ALL ORDER BY ALL') = $$SELECT
     a,
@@ -629,13 +756,13 @@ LIMIT 100$$
 ----
 t
 
-# ── Lambda function — list_transform ─────────────────────────────────────────
+# ── Lambda function -- list_transform ─────────────────────────────────────────
 query
 SELECT sdb_format_sql('SELECT list_transform([1, 2, 3], x -> x + 1)') = $$SELECT list_transform([1, 2, 3], x -> x + 1)$$
 ----
 t
 
-# ── Nested lambdas — list_apply(list_filter(…)) ─────────────────────────────
+# ── Nested lambdas -- list_apply(list_filter(...)) ─────────────────────────────
 query
 SELECT sdb_format_sql('SELECT list_apply(list_filter([1,2,3,4,5], x -> x > 2), y -> y * 10)') = $$SELECT list_apply(list_filter([1, 2, 3, 4, 5], x -> x > 2), y -> y * 10)$$
 ----
@@ -647,7 +774,7 @@ SELECT sdb_format_sql('SELECT [1, 2, 3].list_transform(x -> x + 1)') = $$SELECT 
 ----
 t
 
-# ── Dot syntax — method call on string literal ──────────────────────────────
+# ── Dot syntax -- method call on string literal ──────────────────────────────
 query
 SELECT sdb_format_sql('SELECT ''hello
 world''.upper()') = $$SELECT 'hello
@@ -655,7 +782,7 @@ world'.upper()$$
 ----
 t
 
-# ── Dot syntax — struct field access ─────────────────────────────────────────
+# ── Dot syntax -- struct field access ─────────────────────────────────────────
 query
 SELECT sdb_format_sql('SELECT struct_pack(a := 1, b := ''hello'').a') = $$SELECT struct_pack(a := 1, b := 'hello').a$$
 ----
@@ -921,13 +1048,13 @@ SELECT sdb_format_sql('CREATE OR REPLACE TABLE lineitem_sf100_random AS (SELECT 
 ----
 t
 
-# ── Struct literal — short struct inlines with space after colon ─────────────
+# ── Struct literal -- short struct inlines with space after colon ─────────────
 query
 SELECT sdb_format_sql('SELECT {''key'': ''value'', ''key2'': ''value2'', ''key3'': ''value3''}') = $$SELECT { 'key': 'value', 'key2': 'value2', 'key3': 'value3' }$$
 ----
 t
 
-# ── Struct literal — long struct expands to one entry per line ──────────────
+# ── Struct literal -- long struct expands to one entry per line ──────────────
 query
 SELECT sdb_format_sql('SELECT {''l_orderkey'': 1, ''l_partkey'': 155190, ''l_suppkey'': 7706, ''l_linenumber'': 1, ''l_quantity'': 17.00, ''l_extendedprice'': 21168.23, ''l_discount'': 0.04, ''l_tax'': 0.02, ''l_returnflag'': ''N'', ''l_linestatus'': ''O'', ''l_shipdate'': ''1996-03-13'', ''l_commitdate'': ''1996-02-12'', ''l_receiptdate'': ''1996-03-22'', ''l_shipinstruct'': ''DELIVER IN PERSON'', ''l_shipmode'': ''TRUCK'', ''l_comment'': ''to beans x-ray carefull''}') = $$SELECT
     {
@@ -951,7 +1078,7 @@ SELECT sdb_format_sql('SELECT {''l_orderkey'': 1, ''l_partkey'': 155190, ''l_sup
 ----
 t
 
-# ── MAP literal — long MAP expands to one entry per line ────────────────────
+# ── MAP literal -- long MAP expands to one entry per line ────────────────────
 query
 SELECT sdb_format_sql('SELECT MAP {''l_orderkey'': ''1'', ''l_partkey'': ''155190'', ''l_suppkey'': ''7706'', ''l_linenumber'': ''1'', ''l_quantity'': ''17.00'', ''l_extendedprice'': ''21168.23'', ''l_discount'': ''0.04'', ''l_tax'': ''0.02'', ''l_returnflag'': ''N'', ''l_linestatus'': ''O'', ''l_shipdate'': ''1996-03-13'', ''l_commitdate'': ''1996-02-12'', ''l_receiptdate'': ''1996-03-22'', ''l_shipinstruct'': ''DELIVER IN PERSON'', ''l_shipmode'': ''TRUCK'', ''l_comment'': ''to beans x-ray carefull''}') = $$SELECT
     MAP {

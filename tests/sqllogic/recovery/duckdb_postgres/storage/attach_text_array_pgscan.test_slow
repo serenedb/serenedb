@@ -18,15 +18,15 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS simple.text_array_tbl
+DROP TABLE IF EXISTS simple.public.text_array_tbl
 
 statement ok
 call postgres_execute('simple', 'create table text_array_tbl(foo text[])');
 
 statement ok
-insert into simple.text_array_tbl values([]::text[]);
+insert into simple.public.text_array_tbl values([]::text[]);
 
 query
-SELECT * FROM simple.text_array_tbl
+SELECT * FROM simple.public.text_array_tbl
 ----
 {}

@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <span>
+#include <string_view>
 
 namespace duckdb {
 
@@ -647,8 +648,8 @@ private:
 		return hash;
 	}
 
-	String GetSignature() const {
-		return String(char_ptr_cast(stream.GetData() + offset), NumericCast<uint32_t>(length));
+	std::string_view GetSignature() const {
+		return {const_char_ptr_cast(stream.GetData() + offset), length};
 	}
 
 	static bool OperatorIsSupported(const LogicalOperator &op) {
@@ -679,8 +680,8 @@ private:
 			return true;
 		case LogicalOperatorType::LOGICAL_GET: {
 			auto &get = op.Cast<LogicalGet>();
-			if (get.bind_data && !get.function.HasSerializationCallbacks() && get.parameters.empty()) {
-				// Without serialization callbacks, the serialized form carries only the call parameters
+			if (get.bind_data && !get.function.serialize && get.parameters.empty()) {
+				// Without a serialization callback, the serialized form carries only the call parameters
 				// (see LogicalGet::Serialize). A scan without positional parameters - e.g., one created through
 				// an attached catalog - keeps its identity solely in the bind data, and its options do not
 				// identify what it reads, so equal serialized bytes cannot prove that two scans read the same
@@ -696,7 +697,6 @@ private:
 			// Unsupported:
 			// - case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
 			// - case LogicalOperatorType::LOGICAL_SAMPLE:
-			// - case LogicalOperatorType::LOGICAL_COPY_DATABASE:
 			// - case LogicalOperatorType::LOGICAL_DELIM_GET:
 			// - case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
 			// - case LogicalOperatorType::LOGICAL_CTE_REF:

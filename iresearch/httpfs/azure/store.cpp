@@ -21,6 +21,7 @@
 #include "iresearch/httpfs/azure/store.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -34,11 +35,13 @@
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+
+#include "catalog/secret.h"
 
 namespace irs::httpfs::azure {
 namespace {
 
+constexpr const char* kSecretTypes[] = {"azure"};
 constexpr std::string_view kVersion = "2023-11-03";
 constexpr std::string_view kCreateId = "x-ms-meta-duckdb_create_id";
 constexpr uint64_t kMaxBlock = uint64_t{4000} << 20;
@@ -90,9 +93,8 @@ bool CultureLess(std::string_view lhs, std::string_view rhs) noexcept {
 }
 
 std::string BlockId(uint32_t index) {
-  const char bytes[] = {
-    static_cast<char>(index >> 24), static_cast<char>(index >> 16),
-    static_cast<char>(index >> 8), static_cast<char>(index)};
+  char bytes[sizeof(index)];
+  absl::big_endian::Store32(bytes, index);
   return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
@@ -133,12 +135,13 @@ AzureStore::AzureStore(Config config, Service service, Url url,
     _url{std::move(url)},
     _root{_url.Root()},
     _refresh_path{std::move(refresh_path)},
+    _unused_secret{sdb::catalog::WhySecretIsUnused(
+      duckdb::FileOpener::TryGetClientContext(opener).get_mutable(),
+      kSecretTypes, _refresh_path)},
+    _session{opener},
     _layout{layout} {
   _options = _config->options;
   _options.follow_redirects = false;
-  if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    _db = db->shared_from_this();
-  }
 }
 
 std::shared_ptr<const Config> AzureStore::Settings() const {
@@ -169,6 +172,7 @@ void AzureStore::Prepare(const Call& call, std::string& url,
                          http::HeaderMap& headers, Attempts& attempts) {
   const auto config = Settings();
   attempts.prepared = config;
+  attempts.options = config->refreshed ? &config->options : nullptr;
   const auto scheme = config->base.find("://");
   const auto slash = config->base.find('/', scheme + 3);
   const std::string_view origin =
@@ -289,18 +293,19 @@ bool AzureStore::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  auto db = _db.lock();
-  if (!db) {
-    return false;
-  }
-  duckdb::DatabaseFileOpener opener{*db};
-  auto config = Resolve(&opener, _refresh_path, _url, _service);
-  if (config.SameAuth(failed)) {
-    return false;
-  }
-  absl::MutexLock lock{&_mutex};
-  _config = std::make_shared<const Config>(std::move(config));
-  return true;
+  return _session.With([&](duckdb::FileOpener& opener) {
+    auto config = Resolve(&opener, _refresh_path, _url, _service);
+    if (config.SameAuth(failed)) {
+      return false;
+    }
+    auto options = _options;
+    options.proxy = std::move(config.options.proxy);
+    config.options = std::move(options);
+    config.refreshed = true;
+    absl::MutexLock lock{&_mutex};
+    _config = std::make_shared<const Config>(std::move(config));
+    return true;
+  });
 }
 
 std::string AzureStore::Explain(const Call& call,
@@ -341,6 +346,9 @@ std::string AzureStore::Explain(const Call& call,
     if (!message.empty()) {
       absl::StrAppend(&result, ": ", message);
     }
+  }
+  if (failure.status == 401 || failure.status == 403) {
+    result += _unused_secret;
   }
   return result + Store::Explain(call, failure);
 }

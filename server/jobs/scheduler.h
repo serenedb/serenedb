@@ -20,115 +20,133 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/job_schedule.hpp>
-#include <iresearch/catalog/schema_info.hpp>
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
+#include "catalog/definition.h"
+#include "catalog/login.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/transactions.h"
+#include "catalog/version.h"
+#include "network/cancel_registry.h"
 #include "utils/run_history.h"
 
-namespace duckdb {
-
-class ClientContext;
-class SQLStatement;
-
-}  // namespace duckdb
-namespace sdb::catalog {
-
-class JobCatalogEntry;
-
-}  // namespace sdb::catalog
-namespace irs {
-
-class Runtime;
-
-}  // namespace irs
 namespace sdb {
 
-void VerifySchedule(const duckdb::JobSchedule& schedule);
+void VerifySchedule(const catalog::JobSchedule& schedule);
 
 struct JobRunRecord {
-  duckdb::idx_t database_oid = 0;
-  duckdb::idx_t job_oid = 0;
-  duckdb::Identifier catalog;
-  duckdb::Identifier schema;
-  duckdb::Identifier name;
-  bool manual = false;
+  catalog::Oid place_oid = 0;
+  catalog::Oid job_oid = 0;
+  std::string place;
+  std::string schema;
+  std::string name;
+  std::string error;
   duckdb::timestamp_t start;
   duckdb::timestamp_t finish;
+  bool manual = false;
   bool success = false;
-  std::string error;
 };
 
 struct JobStatus {
-  duckdb::JobSchedule schedule;
-  bool suspended = false;
-  uint32_t running = 0;
   duckdb::timestamp_t next_run;
   uint64_t run_count = 0;
   uint64_t failure_count = 0;
   JobRunRecord last_run;
+  uint32_t running = 0;
+  bool scheduled = false;
 };
 
-struct JobDefinition {
-  duckdb::idx_t database_oid = 0;
-  duckdb::Identifier catalog;
-  std::shared_ptr<duckdb::SchemaInfo> schema;
-  duckdb::Identifier name;
-  duckdb::idx_t oid = 0;
-  duckdb::idx_t owner = 0;
-  std::shared_ptr<const std::vector<std::unique_ptr<duckdb::SQLStatement>>>
-    body;
-};
+class JobState final : public catalog::Running,
+                       public std::enable_shared_from_this<JobState> {
+ public:
+  JobState(catalog::Oid job, catalog::Oid login,
+           std::weak_ptr<catalog::SessionObjects> session)
+    : _job{job}, _login{login}, _session{std::move(session)} {}
 
-struct JobState {
-  absl::Mutex mutex;
-  std::shared_ptr<duckdb::AttachedDatabase> temporary ABSL_GUARDED_BY(mutex);
-  duckdb::idx_t session_database = 0;
-  std::vector<duckdb::CatalogSearchEntry> session_path;
-  JobDefinition definition;
-  JobStatus status;
-  uint64_t timer = 0;
-  bool dropped = false;
-  std::vector<std::shared_ptr<duckdb::ClientContext>> contexts;
+  JobStatus Status() const ABSL_LOCKS_EXCLUDED(_mutex);
+  void Execute(duckdb::ClientContext& caller, const catalog::Object& job)
+    ABSL_LOCKS_EXCLUDED(_mutex);
+  void Fire(uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
+  void End() noexcept ABSL_LOCKS_EXCLUDED(_mutex);
+  void AwaitRuns() ABSL_LOCKS_EXCLUDED(_mutex);
+
+  void Start() final { Changed(); }
+  void Changed() final ABSL_LOCKS_EXCLUDED(_mutex);
+  void Dropped() noexcept final { End(); }
+
+ private:
+  struct Work;
+
+  catalog::VersionPtr Newest() const;
+  Work WorkOf(const catalog::CatalogVersion& version,
+              const catalog::Object& job) const;
+  bool Ended() const ABSL_LOCKS_EXCLUDED(_mutex);
+  void Arm() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  duckdb::ErrorData Run(Work work, duckdb::ClientContext* caller,
+                        uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
+  catalog::Login LoginOf(const Work& work) const;
+  void RunWork(const Work& work, duckdb::ClientContext* caller)
+    ABSL_LOCKS_EXCLUDED(_mutex);
+
+  const catalog::Oid _job;
+  const catalog::Oid _login;
+  const std::weak_ptr<catalog::SessionObjects> _session;
+  mutable absl::Mutex _mutex;
+  catalog::JobSchedule _schedule ABSL_GUARDED_BY(_mutex);
+  JobStatus _status ABSL_GUARDED_BY(_mutex);
+  uint64_t _timer ABSL_GUARDED_BY(_mutex) = 0;
+  bool _suspended ABSL_GUARDED_BY(_mutex) = false;
+  bool _ended ABSL_GUARDED_BY(_mutex) = false;
+  std::vector<std::shared_ptr<network::CancelToken>> _runs
+    ABSL_GUARDED_BY(_mutex);
 };
 
 class JobScheduler final {
  public:
   static JobScheduler* Instance() noexcept { return gInstance; }
 
-  explicit JobScheduler(irs::Runtime& runtime);
+  JobScheduler(irs::AsyncRuntime& runtime, network::CancelRegistry* cancel);
   ~JobScheduler();
 
-  void Schedule(catalog::JobCatalogEntry& job);
-  void Execute(duckdb::ClientContext& caller, catalog::JobCatalogEntry& job);
+  JobScheduler(const JobScheduler&) = delete;
+  JobScheduler& operator=(const JobScheduler&) = delete;
+
+  network::CancelRegistry* GetCancelRegistry() const noexcept {
+    return _cancel;
+  }
+
+  void Arm(std::shared_ptr<JobState> job, uint64_t timer,
+           duckdb::timestamp_t at);
+  void RunStarted() { _runs.Add(); }
+  void RunEnded() noexcept { _runs.Done(); }
+  void AddToHistory(const JobRunRecord& run);
   std::vector<JobRunRecord> GetHistory();
 
  private:
-  void Start();
   void Stop() noexcept;
-  void Arm(const std::shared_ptr<JobState>& state, uint64_t timer);
-  void Run(std::shared_ptr<JobState> state, uint64_t timer);
-  duckdb::ErrorData RunBody(std::shared_ptr<JobState> state, JobDefinition job,
-                            duckdb::optional_ptr<duckdb::ClientContext> caller,
-                            uint64_t timer);
 
   inline static JobScheduler* gInstance = nullptr;
 
-  irs::Runtime& _runtime;
+  irs::AsyncRuntime& _runtime;
+  network::CancelRegistry* const _cancel;
   yaclib::WaitGroup<> _runs{1};
   utils::RunHistory<JobRunRecord> _history;
 };
+
+std::shared_ptr<catalog::Running> MakeJob(duckdb::ClientContext* context,
+                                          catalog::Oid job);
+void EndJobs(const catalog::SessionObjects& session) noexcept;
 
 }  // namespace sdb

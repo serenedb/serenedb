@@ -5,7 +5,7 @@
 
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
@@ -87,7 +87,7 @@ void UnnestOperatorState::PrepareInput(DataChunk &input, const std::vector<std::
 	executor.Execute(input, list_data);
 
 	// verify incoming lists
-	list_data.Verify(executor.GetContextPtr());
+	list_data.Verify();
 	D_ASSERT(input.size() == list_data.size());
 	D_ASSERT(list_data.ColumnCount() == select_list.size());
 	D_ASSERT(list_vector_data.size() == list_data.ColumnCount());

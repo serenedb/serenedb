@@ -252,8 +252,7 @@ void ColFilterChain::FinishBind() {
     }
   }
   if (!Empty() && !_sel_data) {
-    _sel_data =
-      duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+    _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   }
   if (_cols.size() > 1) {
     absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {

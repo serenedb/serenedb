@@ -8,7 +8,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=1;
+SET threads=1;
 
 # Plans without mutable database inputs remain cached.
 statement ok

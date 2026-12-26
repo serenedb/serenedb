@@ -48,7 +48,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = 'OPTIMIZED_ONLY';
+SET explain_output = 'OPTIMIZED_ONLY';
 
 # Inline multiline mode makes the trailing `$` an end-of-line anchor. The match no longer spans the
 # whole input, so the optimizer must not rewrite this to regexp_extract and drop the unmatched tail.

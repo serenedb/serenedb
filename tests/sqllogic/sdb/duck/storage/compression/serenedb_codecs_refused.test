@@ -27,7 +27,7 @@ ALTER TABLE t ALTER COLUMN s SET COMPRESSION dict_zstd;
 statement ok
 ALTER TABLE t ALTER COLUMN s SET COMPRESSION zstd(compression_level = 3);
 
-statement error Table "t" does not have a column with name "rowid"
+statement error column "rowid" of relation "t" does not exist
 ALTER TABLE t ALTER COLUMN rowid SET COMPRESSION zstd;
 
 # serened's temporary table takes the columnstore's codecs too, and delta_zstd stores only numbers (docs/data/compression.md)

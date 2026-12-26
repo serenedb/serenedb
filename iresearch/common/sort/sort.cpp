@@ -1,7 +1,7 @@
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/sorting/sorted_run_merger.hpp"
@@ -11,6 +11,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -44,12 +45,7 @@ Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> 
 		decode_modifiers.push_back(OrderModifiers::Parse(order_modifier));
 	}
 
-	ErrorData error;
-	create_sort_key =
-	    binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(create_children), error);
-	if (!create_sort_key) {
-		throw InternalException("Unable to bind create_sort_key in Sort::Sort");
-	}
+	create_sort_key = binder.BindScalarFunction("create_sort_key", std::move(create_children));
 
 	auto sort_key_reference =
 	    std::make_unique<BoundReferenceExpression>(create_sort_key->GetReturnType(), static_cast<storage_t>(0));
@@ -140,7 +136,7 @@ public:
 	explicit SortGlobalSinkState(ClientContext &context)
 	    : num_threads(TaskScheduler::QueryThreads(context)),
 	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)), sorted_tuples(0),
-	      sunk_tuples(0), external(Settings::Get<DebugForceExternalSetting>(context)), any_combined(false),
+	      sunk_tuples(0), external(SDB_FAILURE_ARMED("force_external")), any_combined(false),
 	      total_count(0), partition_size(0) {
 	}
 
@@ -480,7 +476,7 @@ SourceResultType Sort::MaterializeColumnData(ExecutionContext &context, Operator
 
 	// Initialize local output collection
 	auto local_column_data =
-	    std::make_unique<BatchedDataCollection>(context.client, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
+	    std::make_unique<BatchedDataCollection>(types, &BufferManager::GetBufferManager(context.client));
 
 	while (true) {
 		// Check for interrupts since this could be a long-running task

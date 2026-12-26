@@ -31,7 +31,7 @@ namespace duckdb {
 
 enum class VectorConstructorAction { REFERENCE_VECTOR };
 
-Vector::Vector(LogicalType type_p, buffer_ptr<VectorBuffer> buffer_p)
+Vector::Vector(LogicalType type_p, std::shared_ptr<VectorBuffer> buffer_p)
     : type(std::move(type_p)), buffer(std::move(buffer_p)) {
 }
 
@@ -50,10 +50,10 @@ Vector::Vector(LogicalType type_p, data_ptr_t dataptr, idx_t count) : type(std::
 		throw InternalException("Cannot create a nested vector from a single data pointer");
 	}
 	if (type.InternalType() == PhysicalType::VARCHAR) {
-		buffer = make_buffer<VectorStringBuffer>(dataptr, count_t(count));
+		buffer = std::make_shared<VectorStringBuffer>(dataptr, count_t(count));
 	} else {
 		auto type_size = GetTypeIdSize(type.InternalType());
-		buffer = make_buffer<StandardVectorBuffer>(dataptr, count_t(count), type_size);
+		buffer = std::make_shared<StandardVectorBuffer>(dataptr, count_t(count), type_size);
 	}
 }
 
@@ -77,8 +77,7 @@ Vector::Vector(const Value &value, count_t count) : type(value.type()) {
 	Reference(value, count);
 }
 
-Vector::Vector(Vector &&other) noexcept : type(std::move(other.type)), buffer(std::move(other.buffer)) {
-}
+Vector::Vector(Vector &&other) noexcept = default;
 
 Vector Vector::Ref(const Vector &other) {
 	return Vector(other, VectorConstructorAction::REFERENCE_VECTOR);
@@ -98,7 +97,7 @@ void Vector::Reference(const Vector &other) {
 }
 
 void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
 		return;
 	}
 	bool left_is_nested = a.IsNested();
@@ -158,7 +157,7 @@ void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
 void Vector::Reinterpret(const Vector &other) {
 	auto &this_type = GetType();
 	auto &other_type = other.GetType();
-	if (DBConfigOptions::global_verification_mode == DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode == DebugVerificationMode::VERIFY_VECTORS) {
 		CheckTypeIsReinterpretable(this_type, other_type);
 	}
 	ConstReference(other);
@@ -170,7 +169,7 @@ void Vector::Reinterpret(const Vector &other) {
 		// reinterpret re-mints the entry; the id and global flag are one contract and must survive together
 		new_entry->id = old_dict.GetEntry().id;
 		new_entry->global_dictionary = old_dict.GetEntry().global_dictionary;
-		buffer = make_buffer<DictionaryBuffer>(old_dict.GetSelVector(), old_dict.Capacity(), std::move(new_entry));
+		buffer = std::make_shared<DictionaryBuffer>(old_dict.GetSelVector(), old_dict.Capacity(), std::move(new_entry));
 	}
 }
 
@@ -240,27 +239,27 @@ void Vector::Dictionary(const Vector &dict, idx_t dictionary_size, const Selecti
 	Dictionary(dictionary_size, sel, count);
 }
 
-void Vector::Dictionary(buffer_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count) {
+void Vector::Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count) {
 	if (type.InternalType() == PhysicalType::STRUCT) {
 		throw InternalException("Struct vectors cannot be dictionaries");
 	}
 	D_ASSERT(type == reusable_dict->data.GetType());
-	buffer = make_buffer<DictionaryBuffer>(sel, sel_count, std::move(reusable_dict));
+	buffer = std::make_shared<DictionaryBuffer>(sel, sel_count, std::move(reusable_dict));
 }
 
 void Vector::Initialize(VectorDataInitialization data_initialize, idx_t capacity_p) {
 	auto internal_type = type.InternalType();
 	auto capacity = capacity_t(capacity_p);
 	if (internal_type == PhysicalType::STRUCT) {
-		buffer = make_buffer<VectorStructBuffer>(type, capacity);
+		buffer = std::make_shared<VectorStructBuffer>(type, capacity);
 	} else if (internal_type == PhysicalType::LIST) {
-		buffer = make_buffer<VectorListBuffer>(capacity, type);
+		buffer = std::make_shared<VectorListBuffer>(capacity, type);
 		if (data_initialize == VectorDataInitialization::ZERO_INITIALIZE) {
 			auto data = buffer->GetData();
 			memset(data, 0, capacity * sizeof(list_entry_t));
 		}
 	} else if (internal_type == PhysicalType::ARRAY) {
-		buffer = make_buffer<VectorArrayBuffer>(type, capacity);
+		buffer = std::make_shared<VectorArrayBuffer>(type, capacity);
 	} else {
 		auto type_size = GetTypeIdSize(internal_type);
 		if (type_size == 0) {
@@ -331,8 +330,7 @@ Value Vector::GetValueInternal(const Vector &v_p, idx_t index_p) {
 
 Value Vector::GetValue(const Vector &v_p, idx_t index_p) {
 	auto value = GetValueInternal(v_p, index_p);
-	// the value's type is reconstructed from the data - restore the source type so that the alias survives
-	if (v_p.GetType().HasAlias() || v_p.GetType().HasExtensionInfo()) {
+	if (v_p.GetType().IsNamed() || v_p.GetType().HasExtensionInfo()) {
 		value = value.WithType(v_p.GetType());
 	}
 	D_ASSERT(v_p.GetType() == value.type());
@@ -421,7 +419,7 @@ void Vector::RecursiveToUnifiedFormat(const Vector &input, RecursiveUnifiedVecto
 }
 
 void Vector::Sequence(int64_t start, int64_t increment, idx_t count) {
-	this->buffer = make_buffer<SequenceBuffer>(start, increment, count_t(count));
+	this->buffer = std::make_shared<SequenceBuffer>(start, increment, count_t(count));
 }
 
 void Vector::Shred(Vector &shredded_data, idx_t capacity) {
@@ -432,7 +430,7 @@ void Vector::Shred(Vector &shredded_data, idx_t capacity) {
 	if (shredded_type.id() != LogicalTypeId::STRUCT || StructType::GetChildCount(shredded_type) != 2) {
 		throw InternalException("Vector::Shred parameter must be a struct with two children");
 	}
-	this->buffer = make_buffer<ShreddedVectorBuffer>(shredded_data, count_t(capacity));
+	this->buffer = std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(capacity));
 }
 
 namespace {
@@ -835,7 +833,7 @@ void Vector::FlattenAndSetConstant() {
 void Vector::Verify() const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
 		return;
 	}
 	if (!buffer) {
@@ -848,7 +846,7 @@ void Vector::Verify() const {
 void Vector::Verify(const SelectionVector &sel, idx_t count) const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
 		return;
 	}
 	if (!buffer) {

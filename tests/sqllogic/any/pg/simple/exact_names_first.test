@@ -1,0 +1,166 @@
+# With an object of the exact name, one whose name differs only in case is never meant.
+
+statement ok
+CREATE SCHEMA enf;
+
+
+statement ok
+CREATE SCHEMA "Enf";
+
+
+statement ok
+CREATE TABLE enf.t (a INT, b INT);
+
+
+statement ok
+CREATE TABLE enf."T" (a INT, b INT);
+
+
+statement ok
+CREATE TABLE "Enf".t (a INT, b INT);
+
+
+statement ok
+INSERT INTO enf.T VALUES (1, 10);
+
+
+statement ok
+INSERT INTO enf."T" VALUES (2, 20);
+
+
+statement ok
+INSERT INTO "Enf".t VALUES (3, 30);
+
+
+query
+SELECT (SELECT a FROM Enf.T) AS lower, (SELECT a FROM enf."T") AS upper, (SELECT a FROM "Enf".t) AS schema;
+----
+lower	upper	schema
+1	2	3
+
+
+statement ok
+SET search_path = "Enf", enf;
+
+
+query
+SELECT (SELECT a FROM t) AS first_schema, (SELECT a FROM "T") AS second_schema;
+----
+first_schema	second_schema
+3	2
+
+
+# The nearest exact name, also when a nearer one differs in case.
+
+query
+SELECT (SELECT t.a FROM (SELECT 7 AS a) "T") AS outer_table, (SELECT "T".a FROM (SELECT 7 AS a) "T") AS inner_table, (SELECT t.a FROM (SELECT 7 AS a) t) AS nearest FROM enf.t;
+----
+outer_table	inner_table	nearest
+1	7	7
+
+
+query
+SELECT (SELECT t.* FROM (SELECT 7 AS a, 8 AS b) "T") IS NULL AS a FROM (SELECT 1 AS a) t;
+----
+a
+f
+
+
+query
+WITH "Sum" AS (SELECT 1 AS n), sum AS (SELECT 2 AS n) SELECT (SELECT n FROM sum) AS lower, (SELECT n FROM "Sum") AS upper;
+----
+lower	upper
+2	1
+
+
+query
+WITH "T" AS (SELECT 9 AS a) SELECT (SELECT a FROM t) AS table_, (SELECT a FROM "T") AS cte;
+----
+table_	cte
+3	9
+
+
+query
+WITH t AS (SELECT 5 AS a) SELECT (WITH "T" AS (SELECT 6 AS a) SELECT a FROM t) AS outer_cte;
+----
+outer_cte
+5
+
+
+statement ok
+CREATE FUNCTION enf.f(x INT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''lower''';
+
+
+statement ok
+CREATE FUNCTION "Enf"."F"(x INT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''upper''';
+
+
+query
+SELECT f(1) AS lower, F(1) AS lower_too, "F"(1) AS upper;
+----
+lower	lower_too	upper
+lower	lower	upper
+
+
+statement ok
+CREATE TYPE enf.e AS ENUM ('lower');
+
+
+statement ok
+CREATE TYPE "Enf"."E" AS ENUM ('upper');
+
+
+query
+SELECT 'lower'::e AS lower, 'upper'::"E" AS upper;
+----
+lower	upper
+lower	upper
+
+
+# A type with the name of a built-in one in another case.
+
+statement ok
+CREATE TYPE enf."INTEGER" AS ENUM ('word');
+
+
+query
+SELECT 'word'::"INTEGER" AS own, '1'::INTEGER AS built_in;
+----
+own	built_in
+word	1
+
+
+statement ok
+DROP TYPE enf."INTEGER";
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP TABLE enf.t, enf."T", "Enf".t;
+
+
+statement ok
+DROP FUNCTION enf.f(INT);
+
+
+statement ok
+DROP FUNCTION "Enf"."F"(INT);
+
+
+statement ok
+DROP TYPE enf.e;
+
+
+statement ok
+DROP TYPE "Enf"."E";
+
+
+statement ok
+DROP SCHEMA enf;
+
+
+statement ok
+DROP SCHEMA "Enf";

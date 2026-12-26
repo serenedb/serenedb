@@ -1,3 +1,5 @@
+#include <absl/algorithm/container.h>
+
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -133,8 +135,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 	// and add an extra filter operator.
 	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	std::vector<std::unique_ptr<Expression>> split_expressions;
+	const bool calls_for_limited_rows =
+	    op->children[0]->type == LogicalOperatorType::LOGICAL_LIMIT &&
+	    absl::c_any_of(proj.expressions,
+	                   [](const std::unique_ptr<Expression> &expr) { return expr->RequiresOrderedExecution(); });
 	auto stays_on_top = [&](const Filter &f) {
-		return ReferencesVolatileExpression(proj, *f.filter) || (f.filter->CanThrow() && !f.has_barrier);
+		return calls_for_limited_rows || ReferencesVolatileExpression(proj, *f.filter) ||
+		       (f.filter->CanThrow() && !f.has_barrier);
 	};
 	auto splits_off = [&](const Filter &f) {
 		const bool splits_throwing = !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);

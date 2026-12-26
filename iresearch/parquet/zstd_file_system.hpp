@@ -11,7 +11,6 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/typedefs.hpp"

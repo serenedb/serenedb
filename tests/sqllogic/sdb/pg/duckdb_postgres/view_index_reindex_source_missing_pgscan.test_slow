@@ -1,14 +1,13 @@
 control substitution on
 
 # A REINDEX of a view index over a postgres table leaves the index as it is when
-# the postgres catalog is missing. The index keys on the table's primary key, so
-# it has no file manifest and every REINDEX is a full rebuild. The rebuild used
-# to commit a remove-all before its pass bound the view; with the catalog
-# detached the pass failed to bind and the index stayed empty. The pass now
-# commits the remove-all itself, once it has bound the view.
+# the table is missing. The index keys on the table's primary key, so it has no
+# file manifest and every REINDEX is a full rebuild, which must not remove
+# anything before it has bound the view.
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS vsmp_${__DATABASE__} (TYPE postgres);
+CREATE SERVER vsmp_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
 
 statement ok
 CALL postgres_execute('vsmp_${__DATABASE__}', 'DROP SCHEMA IF EXISTS vsmp_docs CASCADE');
@@ -39,22 +38,31 @@ SELECT count(*) AS n FROM vsmp_idx WHERE body @@ ts_phrase('pudge');
 n
 3
 
-statement ok
-DETACH vsmp_${__DATABASE__};
+statement error
+DROP SERVER vsmp_${__DATABASE__};
+----
+db error: ERROR: cannot drop server vsmp_<slt:ignore> because other objects depend on it<slt:ignore>
 
-statement error Table with name "vsmp_.*articles" does not exist
+
+statement ok
+CALL postgres_execute('vsmp_${__DATABASE__}', 'ALTER TABLE vsmp_docs.articles RENAME TO articles_away');
+
+statement error
 REINDEX INDEX vsmp_idx;
+----
+db error: ERROR: relation "vsmp_<slt:ignore>.vsmp_docs.articles" does not exist<slt:ignore>
+
+
+# The table is back: REINDEX works again.
+
+statement ok
+CALL postgres_execute('vsmp_${__DATABASE__}', 'ALTER TABLE vsmp_docs.articles_away RENAME TO articles');
 
 query
 SELECT count(*) AS n FROM vsmp_idx WHERE body @@ ts_phrase('pudge');
 ----
 n
 3
-
-# The catalog is back: REINDEX works again.
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS vsmp_${__DATABASE__} (TYPE postgres);
 
 statement ok
 REINDEX INDEX vsmp_idx;
@@ -89,4 +97,4 @@ statement ok
 CALL postgres_execute('vsmp_${__DATABASE__}', 'DROP SCHEMA vsmp_docs CASCADE');
 
 statement ok
-DETACH vsmp_${__DATABASE__};
+DROP SERVER vsmp_${__DATABASE__};

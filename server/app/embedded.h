@@ -20,16 +20,9 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
-
 namespace sdb::app {
 
 void StartEmbedded(bool default_database);
-
 void StopEmbedded();
-
-duckdb::DuckDB NewInstance(duckdb::DBConfig& config);
-
-duckdb::DuckDB NewInstance();
 
 }  // namespace sdb::app

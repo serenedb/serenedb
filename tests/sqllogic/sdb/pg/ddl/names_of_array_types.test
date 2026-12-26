@@ -15,12 +15,14 @@ query
 SELECT pg_get_viewdef('noat_v') AS def;
 ----
 def
+SELECT CAST('noat_mood[]' AS regtype) AS a, CAST('public._noat_mood' AS regtype) AS b, CAST('noat_mood' AS regtype) AS c, CAST('noat_t[]' AS regtype) AS d, CAST('int4[]' AS regtype) AS e, CAST('noat_mood []' AS regtype) AS f;
 
 
 query
 SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = 'noat_t'::regclass;
 ----
 def
+CAST('noat_mood[]' AS regtype)
 
 
 query
@@ -38,6 +40,7 @@ query
 SELECT pg_get_viewdef('noat_v') AS def;
 ----
 def
+SELECT CAST('noat_feeling[]' AS regtype) AS a, CAST('public._noat_feeling' AS regtype) AS b, CAST('noat_feeling' AS regtype) AS c, CAST('noat_t[]' AS regtype) AS d, CAST('int4[]' AS regtype) AS e, CAST('noat_feeling []' AS regtype) AS f;
 
 
 statement ok

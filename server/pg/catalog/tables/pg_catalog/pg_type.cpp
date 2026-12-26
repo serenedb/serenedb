@@ -22,13 +22,13 @@
 #include <optional>
 #include <string>
 
-#include "catalog/names.h"
-#include "catalog/print.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
+#include "catalog/names.hpp"
+#include "catalog/print.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
 
 using irs::pg::BuiltinType;
 using sdb::catalog::Kind;

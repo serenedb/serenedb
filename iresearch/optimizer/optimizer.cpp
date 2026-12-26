@@ -37,8 +37,8 @@
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/deliminator.hpp"
-#include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
+#include "iresearch/optimizer/execution_rewrites.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/filter_pullup.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
@@ -626,7 +626,7 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,
-               [&] { DistanceChecks().VisitOperator(*plan); });
+               [&] { ExecutionRewrites().VisitOperator(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(

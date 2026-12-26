@@ -29,6 +29,7 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 /*
  * This pass implements type pushdown for file readers. If a LOGICAL_PROJECTION
@@ -61,14 +62,14 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
                             Projections& projections) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET: {
-      if (auto& get = op.Cast<LogicalGet>();
+      if (auto& get = downCast<LogicalGet>(op);
           get.function.projection_expression_pushdown != nullptr) {
         analyses.emplace(get.table_index, GetAnalysis{get, {}});
       }
       break;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      LogicalProjection& projection = op.Cast<LogicalProjection>();
+      LogicalProjection& projection = downCast<LogicalProjection>(op);
       D_ASSERT(projection.children.size() == 1);
       auto& child = *projection.children[0];
       if (!IsPassthrough(projection)) {
@@ -80,13 +81,13 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
       // queries with LIMIT may include a STREAMING_LIMIT between PROJECTION and
       // GET. See test/optimizer/pushdown/scalar_function_pushdown_limit.test
       if (child.type == LogicalOperatorType::LOGICAL_LIMIT) {
-        if (auto& limit = child.Cast<LogicalLimit>();
+        if (auto& limit = downCast<LogicalLimit>(child);
             limit.children.size() == 1 &&
             limit.children[0]->type == LogicalOperatorType::LOGICAL_GET) {
-          get = &limit.children[0]->Cast<LogicalGet>();
+          get = &downCast<LogicalGet>(*limit.children[0]);
         }
       } else if (child.type == LogicalOperatorType::LOGICAL_GET) {
-        get = &child.Cast<LogicalGet>();
+        get = &downCast<LogicalGet>(child);
       }
 
       if (get != nullptr &&
@@ -125,7 +126,7 @@ std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
     return std::nullopt;
   }
   const ColumnBinding get_binding =
-    inner->Cast<BoundColumnRefExpression>().Binding();
+    downCast<BoundColumnRefExpression>(*inner).Binding();
   if (IsVirtualColumn(get_binding.column_index)) {
     return std::nullopt;
   }
@@ -151,7 +152,7 @@ void CastCollect::VisitOperator(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return LogicalOperatorVisitor::VisitOperator(op);
   }
-  auto& projection = op.Cast<LogicalProjection>();
+  auto& projection = downCast<LogicalProjection>(op);
 
   // Only push casts from a projection that forwards just column refs and
   // casts and reaches a GET without a join in between. A constant or other
@@ -205,7 +206,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     // registers a conflict
     return nullptr;
   }
-  const auto& bound_col = cast_child.Cast<BoundColumnRefExpression>();
+  const auto& bound_col = downCast<BoundColumnRefExpression>(cast_child);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;
@@ -220,9 +221,8 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     }
   } else if (it->second == nullptr ||
              it->second->GetReturnType() != expr.GetReturnType() ||
-             BoundCastExpression::IsTryCast(
-               it->second->Cast<BoundFunctionExpression>()) !=
-               BoundCastExpression::IsTryCast(expr)) {
+             BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
+               *it->second)) != BoundCastExpression::IsTryCast(expr)) {
     // Different target type, or already a conflict.
     // If reader can push CAST but not TRY_CAST or vice versa, we can't
     // pretend thery are the same
@@ -266,7 +266,7 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     return nullptr;  // Same as in ScalarFnCollect::VisitReplace
   }
   auto& bound_col_base = BoundCastExpression::ChildMutable(expr);
-  const auto& bound_col = bound_col_base->Cast<BoundColumnRefExpression>();
+  const auto& bound_col = downCast<BoundColumnRefExpression>(*bound_col_base);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;

@@ -105,7 +105,7 @@ class VariantColumnWriter : public StructColumnWriter {
   std::unique_ptr<Expression> TransformExpression(
     std::unique_ptr<BoundReferenceExpression> expr) override {
     std::vector<std::unique_ptr<Expression>> arguments;
-    arguments.push_back(irs::utils::downCast<Expression>(std::move(expr)));
+    arguments.push_back(downCast<Expression>(std::move(expr)));
 
     BoundScalarFunction bound_func(GetTransformFunction(true));
     bound_func.SetReturnType(TransformedType());

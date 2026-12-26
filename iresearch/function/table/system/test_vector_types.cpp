@@ -22,6 +22,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -321,7 +322,7 @@ static std::unique_ptr<FunctionData> TestVectorTypesBind(
 
 std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<TestVectorBindData>();
+  auto& bind_data = downCast<TestVectorBindData>(*input.bind_data);
 
   auto result = std::make_unique<TestVectorTypesData>();
 
@@ -352,7 +353,7 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(
 
 void TestVectorTypesFunction(ClientContext& context, TableFunctionInput& data_p,
                              DataChunk& output) {
-  auto& data = data_p.global_state->Cast<TestVectorTypesData>();
+  auto& data = downCast<TestVectorTypesData>(*data_p.global_state);
   if (data.offset >= data.entries.size()) {
     // finished returning values
     return;
@@ -364,7 +365,7 @@ void TestVectorTypesFunction(ClientContext& context, TableFunctionInput& data_p,
 static double TestVectorTypesProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  auto& data = global_state->Cast<TestVectorTypesData>();
+  auto& data = downCast<TestVectorTypesData>(*global_state);
   if (data.entries.empty()) {
     return 100.0;
   }

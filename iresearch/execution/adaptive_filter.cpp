@@ -27,6 +27,7 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ AdaptiveFilter::AdaptiveFilter(const Expression& expr, FilterReorder reorder_p)
     warmup(true),
     observe_interval(10),
     execute_interval(20) {
-  auto& conj_expr = expr.Cast<BoundConjunctionExpression>();
+  auto& conj_expr = downCast<BoundConjunctionExpression>(expr);
   D_ASSERT(conj_expr.GetChildren().size() > 1);
   for (idx_t idx = 0; idx < conj_expr.GetChildren().size(); idx++) {
     permutation.push_back(idx);

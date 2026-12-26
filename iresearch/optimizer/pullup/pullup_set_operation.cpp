@@ -13,13 +13,14 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 static void ReplaceFilterTableIndex(Expression& expr,
                                     LogicalSetOperation& setop) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& colref = expr.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expr);
     D_ASSERT(colref.Depth() == 0);
 
     colref.BindingMutable().table_index = setop.table_index;
@@ -41,8 +42,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupSetOperation(
     op = PullupFromLeft(std::move(op));
   }
   if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
-    auto& filter = op->Cast<LogicalFilter>();
-    auto& setop = filter.children[0]->Cast<LogicalSetOperation>();
+    auto& filter = downCast<LogicalFilter>(*op);
+    auto& setop = downCast<LogicalSetOperation>(*filter.children[0]);
     for (idx_t i = 0; i < filter.expressions.size(); ++i) {
       ReplaceFilterTableIndex(*filter.expressions[i], setop);
     }

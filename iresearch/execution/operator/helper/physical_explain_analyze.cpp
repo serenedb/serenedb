@@ -17,6 +17,7 @@
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -79,7 +80,7 @@ SinkResultType PhysicalExplainAnalyze::Sink(ExecutionContext& context,
 SinkFinalizeType PhysicalExplainAnalyze::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<ExplainAnalyzeStateGlobalState>();
+  auto& gstate = downCast<ExplainAnalyzeStateGlobalState>(input.global_state);
   auto& profiler = QueryProfiler::Get(context);
   profiler.FinalizeMetrics();
   auto analyzed_plan = profiler.ToString(format);
@@ -122,8 +123,8 @@ std::unique_ptr<GlobalSourceState> PhysicalExplainAnalyze::GetGlobalSourceState(
 SourceResultType PhysicalExplainAnalyze::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<ExplainAnalyzeStateGlobalState>();
-  auto& state = input.global_state.Cast<ExplainAnalyzeSourceState>();
+  auto& gstate = downCast<ExplainAnalyzeStateGlobalState>(*sink_state);
+  auto& state = downCast<ExplainAnalyzeSourceState>(input.global_state);
   if (!state.initialized) {
     gstate.collection.InitializeScan(state.scan_state);
     state.initialized = true;

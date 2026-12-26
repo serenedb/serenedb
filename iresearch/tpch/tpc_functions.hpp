@@ -37,6 +37,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parallel/async_result.hpp"
 #include "iresearch/tpch/tpc_tables.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -152,10 +153,10 @@ class TpcFunctions final {
 
   static void Generate(ClientContext& context, TableFunctionInput& input,
                        DataChunk&) {
-    auto& state = input.global_state->template Cast<GenerateState>();
+    auto& state = downCast<GenerateState>(*input.global_state);
     if (!state.generator) {
       state.generator = Benchmark::Start(
-        context, input.bind_data->template Cast<GenerateData>().options);
+        context, downCast<GenerateData>(*input.bind_data).options);
       state.started.store(state.generator.get(), std::memory_order_release);
     }
     while (!state.finished) {
@@ -174,10 +175,10 @@ class TpcFunctions final {
 
   static double Progress(ClientContext&, const FunctionData*,
                          const GlobalTableFunctionState* state) {
-    const auto* generator =
-      state ? state->template Cast<GenerateState>().started.load(
-                std::memory_order_acquire)
-            : nullptr;
+    const auto* generator = state
+                              ? downCast<GenerateState>(*state).started.load(
+                                  std::memory_order_acquire)
+                              : nullptr;
     return generator ? generator->Progress() : 0.0;
   }
 
@@ -210,7 +211,7 @@ class TpcFunctions final {
 
   static ListedRows<Query> ListQueries(ClientContext&,
                                        TableFunctionInitInput& input) {
-    const auto& sf = input.bind_data->template Cast<ScaleData>().sf;
+    const auto& sf = downCast<ScaleData>(*input.bind_data).sf;
     std::vector<Query> queries;
     queries.reserve(Benchmark::kQueries);
     for (int32_t number = 1; number <= Benchmark::kQueries; ++number) {

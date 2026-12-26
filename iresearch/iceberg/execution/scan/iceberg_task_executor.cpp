@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -61,7 +62,7 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
   std::shared_ptr<MultiFileList> CreateFileList(ClientContext&,
                                                 const std::vector<std::string>&,
                                                 const FileGlobInput&) override {
-    auto& info = function_info->Cast<IcebergTaskScanInfo>();
+    auto& info = downCast<IcebergTaskScanInfo>(*function_info);
     return std::make_shared<SimpleMultiFileList>(
       std::vector<OpenFileInfo>{info.file});
   }
@@ -69,7 +70,7 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
   bool Bind(MultiFileOptions&, MultiFileList&, std::vector<LogicalType>& types,
             std::vector<Identifier>& names,
             MultiFileReaderBindData& bind) override {
-    auto& info = function_info->Cast<IcebergTaskScanInfo>();
+    auto& info = downCast<IcebergTaskScanInfo>(*function_info);
     irs::containers::ReserveMore(bind.schema,
                                  info.execution->schema.columns.size());
     irs::containers::ReserveMore(names, info.execution->schema.columns.size());
@@ -93,7 +94,7 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
     const std::vector<ColumnIndex>& column_ids,
     optional_ptr<TableFilterSet> filters, ClientContext& context,
     MultiFileGlobalState& gstate) override {
-    auto& info = function_info->Cast<IcebergTaskScanInfo>();
+    auto& info = downCast<IcebergTaskScanInfo>(*function_info);
     auto& execution = *info.execution;
     IcebergDeleteExecutionContext delete_context{
       context, FileSystem::GetFileSystem(context), execution.metadata};
@@ -155,7 +156,7 @@ IcebergTaskExecutor::IcebergTaskExecutor(
     ExpressionIterator::VisitExpressionClassMutable(
       row_filter, ExpressionClass::BOUND_COLUMN_REF,
       [&](std::unique_ptr<Expression>& expr) {
-        auto column = expr->Cast<BoundColumnRefExpression>()
+        auto column = downCast<BoundColumnRefExpression>(*expr)
                         .Binding()
                         .column_index.GetIndex();
         idx_t index = 0;
@@ -209,7 +210,7 @@ std::unique_ptr<LocalTableFunctionState> IcebergTaskExecutor::InitializeLocal(
 bool IcebergTaskExecutor::Read(ClientContext& context,
                                LocalTableFunctionState& local,
                                DataChunk& output) {
-  auto& state = local.Cast<IcebergTaskLocalState>();
+  auto& state = downCast<IcebergTaskLocalState>(local);
   output.Reset();
   TableFunctionInput input(files.bind_data.get(), state.scanner.get(),
                            global.get());

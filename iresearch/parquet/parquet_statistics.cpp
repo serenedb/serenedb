@@ -63,6 +63,7 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -766,20 +767,20 @@ static bool UsesNormalizedIntervalHash(
 static bool IsBloomFilterColumn(const Expression& expr,
                                 ParquetBloomFilterHashStrategy hash_strategy) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    return expr.Cast<BoundReferenceExpression>().Index() == 0;
+    return downCast<BoundReferenceExpression>(expr).Index() == 0;
   }
   if (!UsesNormalizedIntervalHash(hash_strategy) ||
       expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   if (function.Function().GetName() != "normalized_interval" ||
       function.GetChildren().size() != 1) {
     return false;
   }
   auto& child = *function.GetChildren()[0];
   return child.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-         child.Cast<BoundReferenceExpression>().Index() == 0;
+         downCast<BoundReferenceExpression>(child).Index() == 0;
 }
 
 // Bloom filters can only probe IN lists over this column and constants of the
@@ -790,7 +791,7 @@ static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
       expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
     return nullptr;
   }
-  auto& in_expr = expr.Cast<BoundOperatorExpression>();
+  auto& in_expr = downCast<BoundOperatorExpression>(expr);
   auto& children = in_expr.GetChildren();
   if (children.size() <= 1 ||
       !IsBloomFilterColumn(*children[0], hash_strategy)) {
@@ -803,7 +804,7 @@ static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
       return nullptr;
     }
     auto& constant =
-      children[child_idx]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
     if (!constant.IsNull() && column.GetReturnType() != constant.type()) {
       return nullptr;
     }
@@ -816,7 +817,7 @@ static optional_ptr<const BoundConstantExpression> GetBloomFilterConstant(
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return nullptr;
   }
-  auto& comp = expr.Cast<BoundFunctionExpression>();
+  auto& comp = downCast<BoundFunctionExpression>(expr);
   if (comp.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
       comp.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
     return nullptr;
@@ -828,11 +829,11 @@ static optional_ptr<const BoundConstantExpression> GetBloomFilterConstant(
   if (IsBloomFilterColumn(left, hash_strategy) &&
       right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     column = left;
-    constant = right.Cast<BoundConstantExpression>();
+    constant = downCast<BoundConstantExpression>(right);
   } else if (IsBloomFilterColumn(right, hash_strategy) &&
              left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     column = right;
-    constant = left.Cast<BoundConstantExpression>();
+    constant = downCast<BoundConstantExpression>(left);
   } else {
     return nullptr;
   }
@@ -1101,7 +1102,7 @@ static bool ApplyBloomFilter(const Expression& expr,
     // An IN filter is excluded only when every candidate is absent.
     for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
       auto& constant =
-        children[child_idx]->Cast<BoundConstantExpression>().GetValue();
+        downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
       if (constant.IsNull()) {
         continue;
       }

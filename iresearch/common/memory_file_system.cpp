@@ -35,6 +35,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -403,7 +404,7 @@ void MemoryFileSystem::Clear() {
 
 void MemoryFileSystem::Read(FileHandle& handle_p, void* buffer,
                             int64_t nr_bytes, idx_t location) {
-  auto& handle = handle_p.Cast<MemoryFileHandle>();
+  auto& handle = downCast<MemoryFileHandle>(handle_p);
   auto& file = *handle.file;
   const auto size = file.size.load(std::memory_order_acquire);
   const auto bytes = NumericCast<idx_t>(nr_bytes);
@@ -432,7 +433,7 @@ void MemoryFileSystem::Read(FileHandle& handle_p, void* buffer,
 
 int64_t MemoryFileSystem::Read(FileHandle& handle_p, void* buffer,
                                int64_t nr_bytes) {
-  auto& handle = handle_p.Cast<MemoryFileHandle>();
+  auto& handle = downCast<MemoryFileHandle>(handle_p);
   const auto size = handle.file->size.load(std::memory_order_acquire);
   const auto bytes =
     handle.position >= size
@@ -447,11 +448,12 @@ int64_t MemoryFileSystem::Read(FileHandle& handle_p, void* buffer,
 
 int64_t MemoryFileSystem::GetFileSize(FileHandle& handle) {
   return NumericCast<int64_t>(
-    handle.Cast<MemoryFileHandle>().file->size.load(std::memory_order_acquire));
+    downCast<MemoryFileHandle>(handle).file->size.load(
+      std::memory_order_acquire));
 }
 
 timestamp_t MemoryFileSystem::GetLastModifiedTime(FileHandle& handle) {
-  return handle.Cast<MemoryFileHandle>().file->created;
+  return downCast<MemoryFileHandle>(handle).file->created;
 }
 
 FileType MemoryFileSystem::GetFileType(FileHandle& handle) {
@@ -546,11 +548,11 @@ bool MemoryFileSystem::TryRemoveFile(const std::string& filename,
 }
 
 void MemoryFileSystem::Seek(FileHandle& handle, idx_t location) {
-  handle.Cast<MemoryFileHandle>().position = location;
+  downCast<MemoryFileHandle>(handle).position = location;
 }
 
 idx_t MemoryFileSystem::SeekPosition(FileHandle& handle) {
-  return handle.Cast<MemoryFileHandle>().position;
+  return downCast<MemoryFileHandle>(handle).position;
 }
 
 bool MemoryFileSystem::CanSeek() { return true; }

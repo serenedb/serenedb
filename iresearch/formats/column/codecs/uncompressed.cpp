@@ -35,6 +35,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <span>
 
@@ -106,7 +107,7 @@ std::unique_ptr<SegmentScanState> InitPinnedScan(const ColumnSegment& segment) {
 }
 
 const_data_ptr_t ScanBase(ColumnScanState& state) {
-  return state.scan_state->Cast<PinnedScan>().handle.Ptr();
+  return utils::downCast<PinnedScan>(*state.scan_state).handle.Ptr();
 }
 
 template<typename T, bool kStats>

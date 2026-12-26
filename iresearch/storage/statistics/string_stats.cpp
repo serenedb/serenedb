@@ -25,6 +25,7 @@
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/stats_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -490,7 +491,7 @@ string_t StringStats::AssignString(BaseStatistics& stats, const string_t& input,
   if (!stats.extra_data) {
     stats.extra_data = std::make_unique<StringStatsExtraData>();
   }
-  auto& extra_data = stats.extra_data->Cast<StringStatsExtraData>();
+  auto& extra_data = downCast<StringStatsExtraData>(*stats.extra_data);
   auto data_idx = is_min ? 0ULL : 1ULL;
   return extra_data.string_data[data_idx].AssignString(input);
 }

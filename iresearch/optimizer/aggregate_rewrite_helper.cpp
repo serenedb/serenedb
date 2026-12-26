@@ -22,6 +22,7 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,13 +30,13 @@ optional_idx AggregateRewriteHelper::GetDirectReferenceIndex(
   const Expression& expression, LogicalOperator& input) {
   auto bindings = input.GetColumnBindings();
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    auto index = expression.Cast<BoundReferenceExpression>().Index();
+    auto index = downCast<BoundReferenceExpression>(expression).Index();
     return index < bindings.size() ? optional_idx(index) : optional_idx();
   }
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return optional_idx();
   }
-  auto binding = expression.Cast<BoundColumnRefExpression>().Binding();
+  auto binding = downCast<BoundColumnRefExpression>(expression).Binding();
   for (idx_t index = 0; index < bindings.size(); index++) {
     if (bindings[index] == binding) {
       return optional_idx(index);
@@ -122,7 +123,7 @@ void AggregateRewriteHelper::StageVolatileAggregateInputs(
     StageVolatileExpression(group, projection_index, projection->expressions);
   }
   for (auto& expr : aggr.expressions) {
-    auto& aggregate = expr->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expr);
     for (auto& child_expr : aggregate.GetChildrenMutable()) {
       StageVolatileExpression(child_expr, projection_index,
                               projection->expressions);

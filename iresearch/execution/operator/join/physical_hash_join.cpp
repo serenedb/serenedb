@@ -47,6 +47,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/number_of_cores.hpp"
 
 namespace duckdb {
@@ -130,7 +131,7 @@ void PhysicalHashJoin::ExtractResidualPredicateColumns(
   ExpressionIterator::EnumerateExpression(
     predicate, [&](std::unique_ptr<Expression>& expr) {
       if (expr->GetExpressionClass() == ExpressionClass::BOUND_REF) {
-        auto& ref = expr->Cast<BoundReferenceExpression>();
+        auto& ref = downCast<BoundReferenceExpression>(*expr);
         idx_t col_idx = ref.Index();
 
         if (col_idx < probe_column_count) {
@@ -203,7 +204,7 @@ void PhysicalHashJoin::InitializeBuildSide(
   for (auto& condition : conditions) {
     if (condition.GetRHS().GetExpressionClass() == ExpressionClass::BOUND_REF) {
       auto build_input_idx =
-        condition.GetRHS().Cast<BoundReferenceExpression>().Index();
+        downCast<BoundReferenceExpression>(condition.GetRHS()).Index();
       build_columns_in_conditions.emplace(build_input_idx, cond_idx);
     }
     cond_idx++;
@@ -307,12 +308,12 @@ static bool BuildSideHasMultipleSources(const PhysicalOperator& op) {
       // dictionaries.
       return true;
     case PhysicalOperatorType::HASH_JOIN:
-      return op.Cast<PhysicalHashJoin>().HasMultipleSources();
+      return downCast<PhysicalHashJoin>(op).HasMultipleSources();
     case PhysicalOperatorType::LEFT_DELIM_JOIN:
     case PhysicalOperatorType::RIGHT_DELIM_JOIN:
       // The output flows out of the wrapped join, which is not among the
       // children.
-      return BuildSideHasMultipleSources(op.Cast<PhysicalDelimJoin>().join);
+      return BuildSideHasMultipleSources(downCast<PhysicalDelimJoin>(op).join);
     default:
       break;
   }
@@ -347,7 +348,7 @@ static bool BuildColumnIsComputed(const PhysicalOperator& op,
                                   idx_t column_idx) {
   switch (op.type) {
     case PhysicalOperatorType::PROJECTION: {
-      auto& select_list = op.Cast<PhysicalProjection>().select_list;
+      auto& select_list = downCast<PhysicalProjection>(op).select_list;
       if (column_idx >= select_list.size()) {
         return true;
       }
@@ -356,7 +357,7 @@ static bool BuildColumnIsComputed(const PhysicalOperator& op,
         return true;
       }
       return BuildColumnIsComputed(
-        op.children[0].get(), expr.Cast<BoundReferenceExpression>().Index());
+        op.children[0].get(), downCast<BoundReferenceExpression>(expr).Index());
     }
     case PhysicalOperatorType::FILTER:
       return BuildColumnIsComputed(op.children[0].get(), column_idx);
@@ -364,7 +365,7 @@ static bool BuildColumnIsComputed(const PhysicalOperator& op,
       // a probe column is forwarded as it arrives, but read back from the row
       // store when the probe side spills
       return column_idx <
-             op.Cast<PhysicalHashJoin>().lhs_output_columns.col_idxs.size();
+             downCast<PhysicalHashJoin>(op).lhs_output_columns.col_idxs.size();
     case PhysicalOperatorType::UNNEST:
     case PhysicalOperatorType::CROSS_PRODUCT:
     case PhysicalOperatorType::INOUT_FUNCTION:
@@ -681,7 +682,7 @@ class HashJoinLocalSinkState : public LocalSinkState {
   bool SupportsReuse() const override { return true; }
 
   void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
-    auto& gstate = gstate_p.Cast<HashJoinGlobalSinkState>();
+    auto& gstate = downCast<HashJoinGlobalSinkState>(gstate_p);
     join_keys.Reset();
     payload_chunk.Reset();
     if (hash_table) {
@@ -855,7 +856,7 @@ std::unique_ptr<GlobalSinkState> PhysicalHashJoin::GetGlobalSinkState(
 
 std::unique_ptr<LocalSinkState> PhysicalHashJoin::GetLocalSinkState(
   ExecutionContext& context) const {
-  auto& gstate = sink_state->Cast<HashJoinGlobalSinkState>();
+  auto& gstate = downCast<HashJoinGlobalSinkState>(*sink_state);
   return std::make_unique<HashJoinLocalSinkState>(*this, context.client,
                                                   gstate);
 }
@@ -864,7 +865,7 @@ void PhysicalHashJoin::SetPreserveBuildForRecursiveReuse(bool preserve) const {
   if (!sink_state) {
     return;
   }
-  auto& state = sink_state->Cast<HashJoinGlobalSinkState>();
+  auto& state = downCast<HashJoinGlobalSinkState>(*sink_state);
   state.preserve_build_for_reuse = preserve;
   if (preserve) {
     state.scanned_data = false;
@@ -875,15 +876,15 @@ bool PhysicalHashJoin::CanPreserveBuildForRecursiveReuse() const {
   if (!sink_state) {
     return false;
   }
-  auto& state = sink_state->Cast<HashJoinGlobalSinkState>();
+  auto& state = downCast<HashJoinGlobalSinkState>(*sink_state);
   return state.preserve_build_for_reuse && !state.external;
 }
 
 SinkResultType PhysicalHashJoin::Sink(ExecutionContext& context,
                                       DataChunk& chunk,
                                       OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<HashJoinGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<HashJoinLocalSinkState>();
+  auto& gstate = downCast<HashJoinGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<HashJoinLocalSinkState>(input.local_state);
 
   // resolve the join keys for the right chunk
   lstate.join_keys.Reset();
@@ -922,8 +923,8 @@ SinkResultType PhysicalHashJoin::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalHashJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<HashJoinGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<HashJoinLocalSinkState>();
+  auto& gstate = downCast<HashJoinGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<HashJoinLocalSinkState>(input.local_state);
 
   // Under deferred layout, a thread that never received a Sink chunk has no
   // sink_collection to flush
@@ -1016,7 +1017,7 @@ static bool FinalizeSingleThreaded(const HashJoinGlobalSinkState& sink) {
 
 void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
                                        GlobalSinkState& global_state) const {
-  auto& gstate = global_state.Cast<HashJoinGlobalSinkState>();
+  auto& gstate = downCast<HashJoinGlobalSinkState>(global_state);
   // If no Sink chunk ever arrived, the layout was never published. Fall back to
   // a default layout (all columns at their native width) so finalize-time scans
   // can dereference data_collection.
@@ -1560,7 +1561,7 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
 SinkFinalizeType PhysicalHashJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& sink = input.global_state.Cast<HashJoinGlobalSinkState>();
+  auto& sink = downCast<HashJoinGlobalSinkState>(input.global_state);
   auto& ht = *sink.hash_table;
 
   // the filter covers the whole build side once Sink is done
@@ -1779,7 +1780,7 @@ class HashJoinOperatorState : public CachingOperatorState {
       spill_chunk.Reset();
     }
     probe_state.Reset();
-    if (CanUseCompressedProbe(op.sink_state->Cast<HashJoinGlobalSinkState>(),
+    if (CanUseCompressedProbe(downCast<HashJoinGlobalSinkState>(*op.sink_state),
                               op.conditions)) {
       probe_state.dict_state =
         std::make_unique<JoinHashTable::ProbeDictionaryState>();
@@ -1790,7 +1791,7 @@ class HashJoinOperatorState : public CachingOperatorState {
 std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(
   ExecutionContext& context) const {
   auto& allocator = BufferAllocator::Get(context.client);
-  auto& sink = sink_state->Cast<HashJoinGlobalSinkState>();
+  auto& sink = downCast<HashJoinGlobalSinkState>(*sink_state);
   auto state =
     std::make_unique<HashJoinOperatorState>(context.client, *this, sink);
   state->lhs_join_keys.Initialize(allocator, condition_types);
@@ -1844,8 +1845,8 @@ void PhysicalHashJoin::InitializeOutputChunk(Allocator& allocator,
 OperatorResultType PhysicalHashJoin::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate, OperatorState& state_p) const {
-  auto& state = state_p.Cast<HashJoinOperatorState>();
-  auto& sink = sink_state->Cast<HashJoinGlobalSinkState>();
+  auto& state = downCast<HashJoinOperatorState>(state_p);
+  auto& sink = downCast<HashJoinGlobalSinkState>(*sink_state);
   D_ASSERT(sink.finalized);
   D_ASSERT(!sink.scanned_data);
 
@@ -1936,7 +1937,7 @@ class HashJoinGlobalSourceState : public GlobalSourceState {
 
   idx_t MaxThreads() override {
     D_ASSERT(op.sink_state);
-    auto& gstate = op.sink_state->Cast<HashJoinGlobalSinkState>();
+    auto& gstate = downCast<HashJoinGlobalSinkState>(*op.sink_state);
 
     idx_t count;
     if (gstate.probe_spill) {
@@ -2106,7 +2107,7 @@ std::unique_ptr<GlobalSourceState> PhysicalHashJoin::GetGlobalSourceState(
 std::unique_ptr<LocalSourceState> PhysicalHashJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<HashJoinLocalSourceState>(
-    context, gstate, *this, sink_state->Cast<HashJoinGlobalSinkState>(),
+    context, gstate, *this, downCast<HashJoinGlobalSinkState>(*sink_state),
     BufferAllocator::Get(context.client));
 }
 
@@ -2447,9 +2448,9 @@ void HashJoinLocalSourceState::ExternalScanHT(HashJoinGlobalSinkState& sink,
 SourceResultType PhysicalHashJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& sink = sink_state->Cast<HashJoinGlobalSinkState>();
-  auto& gstate = input.global_state.Cast<HashJoinGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<HashJoinLocalSourceState>();
+  auto& sink = downCast<HashJoinGlobalSinkState>(*sink_state);
+  auto& gstate = downCast<HashJoinGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<HashJoinLocalSourceState>(input.local_state);
   sink.scanned_data = true;
 
   if (!sink.external && !PropagatesBuildSide(join_type)) {
@@ -2503,8 +2504,8 @@ SourceResultType PhysicalHashJoin::GetDataInternal(
 
 ProgressData PhysicalHashJoin::GetProgress(ClientContext& context,
                                            GlobalSourceState& gstate_p) const {
-  auto& sink = sink_state->Cast<HashJoinGlobalSinkState>();
-  auto& gstate = gstate_p.Cast<HashJoinGlobalSourceState>();
+  auto& sink = downCast<HashJoinGlobalSinkState>(*sink_state);
+  auto& gstate = downCast<HashJoinGlobalSourceState>(gstate_p);
 
   ProgressData res;
 

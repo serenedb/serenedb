@@ -38,6 +38,7 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -1260,7 +1261,7 @@ FindExchangeStarvedBufferedConsumer(
     if (!sink || sink->type != PhysicalOperatorType::CTE) {
       return nullptr;
     }
-    auto entry = exchanges.find(sink->Cast<PhysicalCTE>());
+    auto entry = exchanges.find(downCast<PhysicalCTE>(*sink));
     if (entry == exchanges.end()) {
       return nullptr;
     }

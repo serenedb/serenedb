@@ -20,13 +20,14 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
                                             idx_t depth) {
   if (expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
-      expr.Input().Cast<FunctionExpression>().FunctionName() == "row") {
+      downCast<FunctionExpression>(expr.Input()).FunctionName() == "row") {
     const auto compare = [&](ExpressionType type,
                              const ParsedExpression& bound) {
       auto comparison = std::make_unique<ComparisonExpression>(

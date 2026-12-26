@@ -128,22 +128,9 @@ class BaseExpression {
   virtual void Verify() const;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (expression_class != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast expression to type - expression type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (expression_class != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast expression to type - expression type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return expression_class == T::TYPE;
   }
 
  protected:

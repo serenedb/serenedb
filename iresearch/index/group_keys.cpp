@@ -86,7 +86,6 @@ Groups GroupKeys::In(const SegmentView& segment, const SummaryScope& scope) {
 struct GroupKeys::KeyScan {
   std::vector<ColumnReader::ScanState> scans;
   duckdb::DataChunk keys;
-  duckdb::GroupRuns runs;
   std::vector<duckdb::Value> last;
 };
 
@@ -156,7 +155,9 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
     return groups;
   }
   const auto fail = [&](uint64_t rows) {
-    wait.Fail(_rows_before + begin, rows);
+    if (!was_read) {
+      wait.Fail(_rows_before + begin, rows);
+    }
     return Groups::Several;
   };
   if (groups == Groups::Several || _changes) {
@@ -249,7 +250,7 @@ GroupKeys::KeyScan& GroupKeys::Scan() {
 }
 
 void GroupKeys::ReadMore() {
-  auto& [scans, keys, runs, last] = Scan();
+  auto& [scans, keys, last] = Scan();
   const auto begin = _read_end;
   auto end = begin + STANDARD_VECTOR_SIZE;
   for (size_t i = 0; i != _columns.size(); ++i) {
@@ -274,6 +275,7 @@ void GroupKeys::ReadMore() {
   if (begin != _read_begin && !goes_on) {
     _starts.push_back(begin);
   }
+  duckdb::GroupRuns runs;
   const auto found = runs.Find(keys, count);
   for (uint64_t run = 1; run < found.value_or(count); ++run) {
     _starts.push_back(begin + (found ? runs.Starts()[run] : run));

@@ -13,8 +13,11 @@ SELECT finalize(to_aggregate_state({'count': NULL, 'value': NULL::HUGEINT}, 1::V
 <REGEX>:.*1.*
 
 
-statement error the signature must be a list of types
+statement error
 SELECT finalize(to_aggregate_state(1::BIGINT, 'sum', ['BIGINT']::VARIANT));
+----
+<REGEX>:(?s).*the signature must be a list of types.*
+
 
 statement error
 SELECT finalize(to_aggregate_state(1::BIGINT, 'sum', 42));

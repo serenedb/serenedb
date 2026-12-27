@@ -132,34 +132,63 @@ SELECT g, sum(v) FROM t GROUP BY ALL ORDER BY rank() OVER (ORDER BY sum(v) DESC)
 1	12
 
 # a window over a non-aggregated column cannot be a group
-statement error Cannot mix aggregates with non-aggregated columns
+statement error
 SELECT g, sum(v) AS s, lag(sum(v)) OVER (ORDER BY g) FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
 
-statement error Cannot group on a window clause
+
+statement error
 SELECT g, rank() OVER (ORDER BY g) FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot group on a window clause.*
 
-statement error Cannot group on a window clause
+
+statement error
 SELECT g, sum(v) OVER () FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot group on a window clause.*
 
-statement error Cannot group on a window clause
+
+statement error
 SELECT g, row_number() OVER (PARTITION BY g) FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot group on a window clause.*
+
 
 # nesting the window in another expression does not hide the column
-statement error Cannot group on a window clause
+statement error
 SELECT g, rank() OVER (ORDER BY g) + 1 FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot group on a window clause.*
 
-statement error Cannot group on a window clause
+
+statement error
 SELECT g, rank() OVER w FROM t GROUP BY ALL WINDOW w AS (PARTITION BY g);
+----
+<REGEX>:(?s).*Cannot group on a window clause.*
 
-statement error Cannot mix aggregates with non-aggregated columns
+
+statement error
 SELECT g, CASE WHEN g > 0 THEN rank() OVER (ORDER BY sum(v)) END FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
+
 
 # a column in a window FILTER or frame bound is a non-aggregated column
-statement error Cannot group on a window clause
+statement error
 SELECT g, count(*) FILTER (WHERE v > 2) OVER () FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot group on a window clause.*
 
-statement error Cannot mix aggregates with non-aggregated columns
+
+statement error
 SELECT g, sum(sum(v)) FILTER (WHERE g > 0) OVER () FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*
 
-statement error Cannot mix aggregates with non-aggregated columns
+
+statement error
 SELECT g, sum(sum(v)) OVER (ORDER BY sum(v) ROWS BETWEEN v PRECEDING AND CURRENT ROW) FROM t GROUP BY ALL;
+----
+<REGEX>:(?s).*Cannot mix aggregates with non-aggregated columns.*

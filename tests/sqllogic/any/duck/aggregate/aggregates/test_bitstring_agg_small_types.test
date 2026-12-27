@@ -34,5 +34,7 @@ SELECT bit_length(bitstring_agg(v, (-128)::TINYINT, 127::TINYINT)) FROM bt;
 statement ok
 CREATE TABLE bb AS SELECT v::BIGINT v FROM (VALUES (-9223372036854775808), (9223372036854775807)) x(v);
 
-statement error is too large for bitstring aggregation
+statement error
 SELECT bitstring_agg(v) FROM bb;
+----
+<REGEX>:(?s).*is too large for bitstring aggregation.*

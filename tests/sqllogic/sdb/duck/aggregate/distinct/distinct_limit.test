@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Test DISTINCT with LIMIT early termination using PhysicalLimitedDistinct
+# description: the plan of DISTINCT, or GROUP BY without aggregates, under a LIMIT
 
 skipif postgres
 statement ok
@@ -13,22 +13,27 @@ SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 statement ok
 SET threads=4
 
-# EXPLAIN: DISTINCT + LIMIT + OFFSET shows LIMITED_DISTINCT
+# the groups of the OFFSET count too
 statement ok
 SET explain_output_format = 'CLI'
 
 query
 EXPLAIN SELECT DISTINCT i % 100 FROM range(1000000) t(i) LIMIT 5 OFFSET 3
 ----
-physical_plan	<REGEX>:.*LIMITED_DISTINCT.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 8.*
 
 # multi-column DISTINCT with LIMIT
 statement ok
 CREATE TABLE t1 AS SELECT i, i % 10 AS j FROM range(100000) t(i)
 
-# LIMIT pushdown must not replace ROLLUP with LIMITED_DISTINCT
+# the limit counts the rows of ROLLUP, not its groups
 statement ok
 CREATE TABLE rollup_limit_t AS SELECT i % 3 AS a FROM range(6) t(i)
+
+query
+EXPLAIN SELECT a FROM rollup_limit_t GROUP BY ROLLUP (a) LIMIT 10
+----
+physical_plan	<!REGEX>:.*Group Limit.*
 
 # empty table
 statement ok
@@ -57,23 +62,47 @@ EXPLAIN SELECT DISTINCT ON (grp) grp, val FROM t2 ORDER BY grp, val DESC LIMIT 3
 ----
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*
 
-# EXPLAIN: DISTINCT + LIMIT shows LIMITED_DISTINCT
 query
 EXPLAIN SELECT DISTINCT i % 100 FROM range(1000000) t(i) LIMIT 10
 ----
-physical_plan	<REGEX>:.*LIMITED_DISTINCT.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
-# EXPLAIN: threshold-sized DISTINCT + LIMIT shows LIMITED_DISTINCT
 query
 EXPLAIN SELECT DISTINCT i FROM range(100000) t(i) LIMIT 100000
 ----
-physical_plan	<REGEX>:.*LIMITED_DISTINCT.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 100000.*
 
-# EXPLAIN: GROUP BY (no aggs) + LIMIT shows LIMITED_DISTINCT
+# a limit above 1000000 applies up to half of the groups
+query
+EXPLAIN SELECT DISTINCT i FROM range(4000000) t(i) LIMIT 1900000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1900000.*
+
+query
+EXPLAIN SELECT DISTINCT i FROM range(4000000) t(i) LIMIT 2100000
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+# a small range of integers stops at the limit too, unless it has no more values than the limit
+query
+EXPLAIN SELECT j::INTEGER FROM t1 GROUP BY 1 LIMIT 3
+----
+physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*Group Limit: 3.*
+
+query
+EXPLAIN SELECT j::INTEGER FROM t1 GROUP BY 1 LIMIT 100
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+query
+EXPLAIN SELECT j::INTEGER, count(*) FROM t1 GROUP BY 1 LIMIT 3
+----
+physical_plan	<!REGEX>:.*PERFECT_HASH_GROUP_BY.*Group Limit.*
+
 query
 EXPLAIN SELECT i % 100 FROM range(1000000) t(i) GROUP BY 1 LIMIT 10
 ----
-physical_plan	<REGEX>:.*LIMITED_DISTINCT.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
 
 # EXPLAIN: GROUP BY with aggregates uses HASH_GROUP_BY
 query

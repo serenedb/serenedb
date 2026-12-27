@@ -102,3 +102,23 @@ statement ok
 SELECT l.k, l.t, r.t
 FROM v l ASOF LEFT JOIN v r ON l.k=r.k AND l.t >= r.t * 2
 ORDER BY l.k, l.t;
+
+# The matches of a partition are far from the rows they match
+statement ok
+COPY (SELECT i % 3 AS k, i * 1000000000000 AS t FROM range(30) r(i))
+TO '${__TEST_DIR__}/far' (FORMAT PARQUET, PARTITION_BY (k));
+
+statement ok
+CREATE VIEW far AS FROM '${__TEST_DIR__}/far/**/*.parquet';
+
+query
+SELECT count(*), count(r.t), sum(l.t - r.t)
+FROM far l ASOF LEFT JOIN (SELECT k, t - 500000000000 AS t FROM far) r ON l.k = r.k AND l.t >= r.t;
+----
+30	30	15000000000000
+
+query
+SELECT count(*), count(r.t), sum(l.t - r.t)
+FROM far l ASOF LEFT JOIN (SELECT k, t + 500000000000 AS t FROM far) r ON l.k = r.k AND l.t >= r.t;
+----
+30	27	67500000000000

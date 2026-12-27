@@ -78,26 +78,13 @@ void TupleDataCollection::Initialize() {
   }
   this->count = 0;
   this->data_size = 0;
-  if (layout.IsSortKeyLayout()) {
-    scatter_functions.emplace_back(
-      GetSortKeyScatterFunction(layout.GetTypes()[0], layout.GetSortKeyType()));
-    gather_functions.emplace_back(
-      GetSortKeyGatherFunction(layout.GetTypes()[0], layout.GetSortKeyType()));
-  } else {
-    scatter_functions.reserve(layout.ColumnCount());
-    gather_functions.reserve(layout.ColumnCount());
-    for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
-      auto& type = layout.GetTypes()[col_idx];
-      scatter_functions.emplace_back(GetScatterFunction(type));
-      gather_functions.emplace_back(GetGatherFunction(type));
-    }
+  scatter_functions.reserve(layout.ColumnCount());
+  gather_functions.reserve(layout.ColumnCount());
+  for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
+    auto& type = layout.GetTypes()[col_idx];
+    scatter_functions.emplace_back(GetScatterFunction(type));
+    gather_functions.emplace_back(GetGatherFunction(type));
   }
-}
-
-std::unique_ptr<TupleDataCollection> TupleDataCollection::CreateUnique() const {
-  return std::make_unique<TupleDataCollection>(allocator->GetBufferManager(),
-                                               layout_ptr, tag, nullptr,
-                                               allocator->GetContext());
 }
 
 void GetAllColumnIDsInternal(std::vector<column_t>& column_ids,
@@ -182,54 +169,6 @@ TupleDataCollection::GetChunkRangesForPartition(
     chunk_idx_start += segment->ChunkCount();
   }
   return chunk_ranges;
-}
-
-std::vector<data_ptr_t> TupleDataCollection::GetRowBlockPointers() {
-  D_ASSERT(segments.size() == 1);
-  auto& segment = *segments[0];
-  std::vector<data_ptr_t> result;
-  result.reserve(segment.pinned_row_handles.size());
-  for (auto& pinned_row_handle : segment.pinned_row_handles) {
-    result.emplace_back(pinned_row_handle.GetDataMutable());
-  }
-  return result;
-}
-
-void TupleDataCollection::DestroyChunks(const idx_t chunk_idx_begin,
-                                        const idx_t chunk_idx_end) {
-  D_ASSERT(segments.size() == 1);  // Assume 1 segment for now (multi-segment
-                                   // destroys can be implemented if needed)
-  D_ASSERT(chunk_idx_begin <= chunk_idx_end && chunk_idx_end <= ChunkCount());
-  auto& segment = *segments[0];
-  auto& chunk_begin = *segment.chunks[chunk_idx_begin];
-
-  const auto row_block_begin = chunk_begin.row_block_ids.Start();
-  if (chunk_idx_end == ChunkCount()) {
-    segment.allocator->DestroyRowBlocks(row_block_begin,
-                                        segment.allocator->RowBlockCount());
-  } else {
-    auto& chunk_end = *segment.chunks[chunk_idx_end];
-    const auto row_block_end = chunk_end.row_block_ids.Start();
-    segment.allocator->DestroyRowBlocks(row_block_begin, row_block_end);
-  }
-
-  if (!layout.AllConstant()) {
-    if (chunk_begin.heap_block_ids.Empty()) {
-      return;
-    }
-    const auto heap_block_begin = chunk_begin.heap_block_ids.Start();
-    if (chunk_idx_end == ChunkCount()) {
-      segment.allocator->DestroyHeapBlocks(heap_block_begin,
-                                           segment.allocator->HeapBlockCount());
-    } else {
-      auto& chunk_end = *segment.chunks[chunk_idx_end];
-      if (chunk_end.heap_block_ids.Empty()) {
-        return;
-      }
-      const auto heap_block_end = chunk_end.heap_block_ids.Start();
-      segment.allocator->DestroyHeapBlocks(heap_block_begin, heap_block_end);
-    }
-  }
 }
 
 void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
@@ -395,14 +334,8 @@ void TupleDataCollection::AppendUnified(TupleDataAppendState& append_state,
 
   auto& chunk_state = append_state.chunk_state;
   if (!layout.AllConstant()) {
-    if (layout.IsSortKeyLayout()) {
-      TupleDataCollection::SortKeyComputeHeapSizes(
-        chunk_state, new_chunk, append_sel, actual_append_count,
-        layout.GetSortKeyType());
-    } else {
-      TupleDataCollection::ComputeHeapSizes(chunk_state, new_chunk, append_sel,
-                                            actual_append_count);
-    }
+    TupleDataCollection::ComputeHeapSizes(chunk_state, new_chunk, append_sel,
+                                          actual_append_count);
   }
 
   TakeRows(append_state, actual_append_count);
@@ -639,6 +572,8 @@ void TupleDataCollection::CopyRows(TupleDataChunkState& chunk_state,
     TupleDataAllocator::RecomputeHeapPointers(
       input.heap_locations, append_sel, target_locations,
       chunk_state.heap_locations, 0, append_count, layout, 0);
+    TupleDataAllocator::VerifyStrings(layout, target_locations, 0, append_count,
+                                      0);
   }
 }
 
@@ -795,23 +730,6 @@ void TupleDataCollection::InitializeScan(
   InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
 
-idx_t TupleDataCollection::FetchChunk(
-  TupleDataScanState& state, idx_t chunk_idx, bool init_heap,
-  optional_ptr<SortKeyPayloadState> sort_key_payload_state) {
-  for (idx_t segment_idx = 0; segment_idx < segments.size(); segment_idx++) {
-    auto& segment = *segments[segment_idx];
-    if (chunk_idx < segment.ChunkCount()) {
-      segment.allocator->InitializeChunkState(
-        segment, state.pin_state, state.chunk_state, chunk_idx, init_heap,
-        sort_key_payload_state);
-      return segment.chunks[chunk_idx]->count;
-    }
-    chunk_idx -= segment.ChunkCount();
-  }
-  throw InternalException(
-    "Chunk index out of in TupleDataCollection::FetchChunk");
-}
-
 bool TupleDataCollection::Scan(TupleDataScanState& state, DataChunk& result) {
   const auto segment_index_before = state.segment_index;
   idx_t segment_index;
@@ -870,7 +788,7 @@ bool TupleDataCollection::Scan(TupleDataParallelScanState& gstate,
   }
   if (segment_index_before != DConstants::INVALID_INDEX &&
       segment_index_before != lstate.segment_index) {
-    FinalizePinState(lstate.pin_state, *segments[lstate.segment_index]);
+    FinalizePinState(lstate.pin_state, *segments[segment_index_before]);
   }
   ScanAtIndex(lstate.pin_state, lstate.chunk_state,
               gstate.scan_state.chunk_state.column_ids, lstate.segment_index,

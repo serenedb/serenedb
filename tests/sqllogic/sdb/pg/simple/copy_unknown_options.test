@@ -1,0 +1,31 @@
+control substitution on
+
+# of several unknown options, the error names the first by name
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/unknown.csv' (FORMAT csv, foo 1, bar 2, qux 3, baz 4);
+----
+<REGEX>:.*"bar".*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/unknown.json' (FORMAT json, foo 1, bar 2, qux 3, baz 4);
+----
+<REGEX>:.*FORMAT JSON\): bar\..*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/unknown.parquet' (FORMAT parquet, foo 1, bar 2, qux 3, baz 4);
+----
+<REGEX>:.*"bar".*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/unknown.txt' (FORMAT text, foo 1, bar 2, qux 3, baz 4);
+----
+<REGEX>:.*"bar".*
+
+
+statement error
+COPY (SELECT 'a'::BYTEA AS a) TO '${__TEST_DIR__}/unknown.bin' (FORMAT blob, foo 1, bar 2, qux 3, baz 4);
+----
+<REGEX>:.*FORMAT BLOB\): bar.*

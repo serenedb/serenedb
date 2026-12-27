@@ -20,7 +20,6 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
-
 namespace {
 
 // the elements of the lists in a vector, those of the lists inside them

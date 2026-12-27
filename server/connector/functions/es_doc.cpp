@@ -136,6 +136,16 @@ double CoerceDouble(simdjson::ondemand::value& value, const EsFieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
+std::string_view NumberText(simdjson::ondemand::value value,
+                            std::string_view index, std::string_view field,
+                            std::string_view expected) {
+  const auto text = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+  if (!IsJson(value)) {
+    ThrowFieldParseError(index, field, expected);
+  }
+  return text;
+}
+
 // Without the coercion of the other numbers.
 uint64_t ReadUnsigned(simdjson::ondemand::value& value,
                       const EsFieldValue& read, std::string_view index,
@@ -145,12 +155,13 @@ uint64_t ReadUnsigned(simdjson::ondemand::value& value,
   if (!number && read.type != simdjson::ondemand::json_type::string) {
     ThrowFieldParseError(index, field, kExpected);
   }
-  const auto text =
-    number ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
-           : read.text;
-  if (uint64_t v = 0; ParseText(text, v)) {
+  uint64_t v = 0;
+  if (number ? value.get_uint64().get(v) == simdjson::SUCCESS
+             : ParseText(read.text, v)) {
     return v;
   }
+  const auto text =
+    number ? NumberText(value, index, field, kExpected) : read.text;
   const auto decimal = ReadEsDecimal(text);
   if (!decimal || decimal->Floor() < 0 || decimal->Floor() != decimal->Ceil()) {
     ThrowFieldParseError(index, field, kExpected);
@@ -269,6 +280,8 @@ IRS_NO_INLINE std::string_view WriteVector(
 // Elasticsearch reads a JSON number of four digits as a year.
 constexpr int64_t kFirstDateYear = 1000;
 constexpr int64_t kLastDateYear = 9999;
+
+constexpr std::string_view kDate = "a date in its [format]";
 
 IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
                                  simdjson::ondemand::value value,
@@ -389,27 +402,25 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
       } else {
-        const auto text =
-          read.type == JsonType::string ? read.text
-          : read.type == JsonType::number
-            ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
-            : std::string_view{};
+        const auto text = read.type == JsonType::string ? read.text
+                          : read.type == JsonType::number
+                            ? NumberText(value, index, field, kDate)
+                            : std::string_view{};
         if (!(custom ? custom->Read(text, ts) : ReadEsDate(text, ts))) {
-          ThrowFieldParseError(index, field, "a date in its [format]");
+          ThrowFieldParseError(index, field, kDate);
         }
       }
       duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(vec)[row] = ts;
       return true;
     }
     case duckdb::LogicalTypeId::TIMESTAMP_NS: {
-      const auto text =
-        read.type == JsonType::string ? read.text
-        : read.type == JsonType::number
-          ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
-          : std::string_view{};
+      const auto text = read.type == JsonType::string ? read.text
+                        : read.type == JsonType::number
+                          ? NumberText(value, index, field, kDate)
+                          : std::string_view{};
       const auto date = rule->format->ReadNanos(text);
       if (!date) {
-        ThrowFieldParseError(index, field, "a date in its [format]");
+        ThrowFieldParseError(index, field, kDate);
       }
       if (const auto problem = EsNanosProblem(date->first); !problem.empty()) {
         ThrowFieldParseError(
@@ -567,9 +578,10 @@ bool IsMalformedValue(const EsFieldOptions& options,
       ScalarText(value, read.type, index, field);
       return true;
     case JsonType::object:
-      return type.id() == duckdb::LogicalTypeId::TIMESTAMP ||
-             type.id() == duckdb::LogicalTypeId::TIMESTAMP_NS ||
-             options.Is(EsFieldRule::Kind::GeoPoint);
+      return (type.id() == duckdb::LogicalTypeId::TIMESTAMP ||
+              type.id() == duckdb::LogicalTypeId::TIMESTAMP_NS ||
+              options.Is(EsFieldRule::Kind::GeoPoint)) &&
+             IsJson(value);
     default:
       return false;
   }

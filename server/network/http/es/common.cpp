@@ -122,6 +122,15 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
   }
 }
 
+EsError DescribeWriteError(const duckdb::ErrorData& error,
+                           std::string_view index) {
+  auto failure = DescribeError(error, index);
+  if (failure.type == "mapper_parsing_exception") {
+    failure.type = "document_parsing_exception";
+  }
+  return failure;
+}
+
 void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                    std::string_view index) {
   const auto failure = DescribeError(error, index);

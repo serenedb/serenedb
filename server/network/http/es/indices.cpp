@@ -517,15 +517,20 @@ QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
   co_return co_await ctx.RunPrepared(*prepared.statement, std::move(values));
 }
 
-template<typename Execute>
-QueryTask IndexReader::Retry(Execute execute, std::string_view index) {
+QueryTask IndexReader::Retry(absl::FunctionRef<QueryTask()> execute,
+                             std::string_view index) {
   auto result = co_await execute();
   for (int attempt = 1; RetriesConflict(_ctx, *result, attempt, index);
        ++attempt) {
     result = co_await execute();
   }
+  co_return result;
+}
+
+std::unique_ptr<duckdb::QueryResult> IndexReader::Accept(
+  std::unique_ptr<duckdb::QueryResult> result, std::string_view index) {
   if (!result->HasError()) {
-    co_return result;
+    return result;
   }
   if ((index.empty() || index != _name) && _left != 0 &&
       connector::ResultErrcode(*result) == ERRCODE_UNDEFINED_TABLE) {
@@ -533,17 +538,19 @@ QueryTask IndexReader::Retry(Execute execute, std::string_view index) {
   } else {
     WriteSqlError(_writer, result->GetErrorObject(), index);
   }
-  co_return nullptr;
+  return nullptr;
 }
 
 QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
                            bool writes) {
-  co_return co_await Retry([&] { return _ctx.RunQuery(sql, writes); }, index);
+  co_return Accept(
+    co_await Retry([&] { return _ctx.RunQuery(sql, writes); }, index), index);
 }
 
 QueryTask IndexReader::Run(const DocumentsRead& read) {
-  co_return co_await Retry([&] { return ReadDocuments(_ctx, read); },
-                           read.index);
+  co_return Accept(
+    co_await Retry([&] { return ReadDocuments(_ctx, read); }, read.index),
+    read.index);
 }
 
 bool IndexReader::TakeRestart() {

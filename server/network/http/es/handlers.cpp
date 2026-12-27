@@ -224,14 +224,6 @@ class HttpWriter final : public connector::EsWriter {
   RequestContext& _ctx;
 };
 
-EsError DescribeWriteError(const EsWriteItem& item) {
-  auto error = DescribeError(*item.error, item.index);
-  if (error.type == "mapper_parsing_exception") {
-    error.type = "document_parsing_exception";
-  }
-  return error;
-}
-
 struct UpdatedSources {
   connector::EsUpdatedSources& kept;
   SourceFilter url;
@@ -284,7 +276,7 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
   sb.AppendQuoted(item.id);
   auto status = HttpStatus::Ok;
   if (item.error) {
-    const auto error = DescribeWriteError(item);
+    const auto error = DescribeWriteError(*item.error, item.index);
     status = error.status;
     sb.AppendRaw(R"(,"error":{"type":)");
     sb.AppendQuoted(error.type);
@@ -550,7 +542,7 @@ class DocHandler final : public HttpHandler {
       item.error = std::make_shared<duckdb::ErrorData>(ex);
     }
     if (item.error) {
-      const auto error = DescribeWriteError(item);
+      const auto error = DescribeWriteError(*item.error, item.index);
       WriteError(writer, error.status, error.type, error.reason);
       co_return {};
     }
@@ -2554,7 +2546,8 @@ std::unique_ptr<HttpHandler> MakeHandler(Endpoint endpoint) {
     case Endpoint::Explain:
       return std::make_unique<ExplainHandler>();
     case Endpoint::DeleteByQuery:
-      return MakeDeleteByQuery();
+    case Endpoint::UpdateByQuery:
+      return MakeByQuery(endpoint);
     case Endpoint::Msearch:
       return std::make_unique<MsearchHandler>();
     case Endpoint::Search:

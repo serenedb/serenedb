@@ -116,6 +116,7 @@ void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterEsBulk(loader);
   RegisterEsActions(loader);
   RegisterEsUpdate(loader);
+  RegisterEsCopy(loader);
 }
 
 }  // namespace sdb::connector

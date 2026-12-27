@@ -8,6 +8,7 @@ wholesale when no Elasticsearch endpoint is configured (SDB_DRV_ES_PORT).
 from __future__ import annotations
 
 import base64
+import contextlib
 import http.client
 import datetime
 import json
@@ -7099,6 +7100,138 @@ def test_delete_by_query_missing_index(conn):
                                     {"query": {"match_all": {}}})
     assert status == 404
     assert body["error"]["type"] == "index_not_found_exception"
+
+
+# --- _update_by_query --------------------------------------------------------
+
+
+def _update_by_query(conn, index, body=None, qs="?refresh=true"):
+    return _request(conn, "POST", f"/{index}/_update_by_query{qs}", body)
+
+
+@pytest.fixture()
+def rewritten(conn, fresh_indices):
+    """Four documents with fields that the mapping gets afterwards."""
+    name = fresh_indices("rewritten")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"dynamic": False, "properties": {
+        "title": {"type": "keyword"}, "v": {"type": "dense_vector", "dims": 2}}}})[0] == 200
+    _write(conn, name, [{"title": f"Quick {n}", "year": 2000 + n, "v": [1, n], "o": {"k": "ü"}} for n in range(4)])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "title": {"type": "keyword", "fields": {"words": {"type": "text"}}},
+        "year": {"type": "long"}}})[0] == 200
+    return name
+
+
+def test_update_by_query_picks_up_the_mapping(conn, rewritten):
+    before = [_request(conn, "GET", f"/{rewritten}/_doc/{n}")[1]["_source"] for n in range(4)]
+    words, years = {"match": {"title.words": "quick"}}, {"range": {"year": {"gte": 2000}}}
+    assert _count(conn, rewritten, years) == 0
+    status, body = _update_by_query(conn, rewritten, {"query": {"terms": {"title": ["Quick 1", "Quick 2"]}}})
+    assert status == 200, body
+    assert body.pop("took") >= 0
+    assert body == {
+        "timed_out": False, "total": 2, "updated": 2, "deleted": 0, "batches": 1,
+        "version_conflicts": 0, "noops": 0, "retries": {"bulk": 0, "search": 0},
+        "throttled_millis": 0, "requests_per_second": -1.0,
+        "throttled_until_millis": 0, "failures": []}
+    assert _found(conn, rewritten, years) == "12"
+    status, body = _update_by_query(conn, rewritten)
+    assert (status, body["updated"]) == (200, 4), body
+    assert _count(conn, rewritten, words) == _count(conn, rewritten, years) == 4
+    assert [_request(conn, "GET", f"/{rewritten}/_doc/{n}")[1]["_source"] for n in range(4)] == before
+    status, body = _search(conn, rewritten, {"knn": {"field": "v", "query_vector": [1, 3], "k": 1, "num_candidates": 4}})
+    assert [hit["_id"] for hit in body["hits"]["hits"]] == ["3"], body
+
+
+def test_update_by_query_maps_new_fields(conn, rewritten):
+    assert _request(conn, "PUT", f"/{rewritten}/_mapping", {"dynamic": True})[0] == 200
+    status, body = _update_by_query(conn, rewritten, {"query": {"term": {"title": "Quick 1"}}})
+    assert (status, body["updated"]) == (200, 1), body
+    properties = _request(conn, "GET", f"/{rewritten}/_mapping")[1][rewritten]["mappings"]["properties"]
+    assert "o" in properties, properties
+
+
+def test_update_by_query_limits(conn, rewritten):
+    status, body = _update_by_query(conn, rewritten, {"max_docs": 3}, "?refresh=true&scroll_size=2&conflicts=proceed")
+    assert (status, body["total"], body["updated"], body["batches"]) == (200, 3, 3, 2), body
+    assert _count(conn, rewritten, {"exists": {"field": "year"}}) == 3
+    status, body = _update_by_query(conn, rewritten, None, "?q=title:nothing")
+    assert (status, body["total"], body["updated"], body["batches"]) == (200, 0, 0, 0), body
+
+
+def test_update_by_query_reports_the_document(conn, fresh_indices):
+    name = fresh_indices("unfit")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"dynamic": False}})[0] == 200
+    _write(conn, name, [{"n": 1}, {"n": "one"}, {"n": 3}])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"n": {"type": "long"}}})[0] == 200
+    status, body = _update_by_query(conn, name)
+    assert (status, body["total"], body["updated"]) == (400, 3, 0), body
+    failure, = body["failures"]
+    assert (failure["index"], failure["id"], failure["status"]) == (name, "1", 400)
+    assert failure["cause"]["type"] == "document_parsing_exception", failure
+    assert _count(conn, name, {"exists": {"field": "n"}}) == 0
+
+
+def test_update_by_query_through_an_alias(conn, rewritten):
+    assert _aliases(conn, {"add": {"index": rewritten, "alias": "drv_ubq", "filter": {"term": {"title": "Quick 3"}}}})[0] == 200
+    status, body = _update_by_query(conn, "drv_ubq")
+    assert (status, body["updated"]) == (200, 1), body
+    assert _found(conn, rewritten, {"exists": {"field": "year"}}) == "3"
+
+
+@pytest.mark.parametrize("body, qs, reason", [
+    ({"script": {"source": "ctx._source.n = 1"}}, "", "[script]"),
+    ({"max_docs": 0}, "", "[max_docs] should be"),
+    ({"slice": {"id": 0, "max": 2}}, "", "[slice]"),
+    (None, "?pipeline=p", "[pipeline]"),
+    (None, "?slices=2", "[slices]"),
+    (None, "?wait_for_completion=false", "[wait_for_completion]"),
+])
+def test_update_by_query_refuses(conn, corpus, body, qs, reason):
+    status, answer = _update_by_query(conn, corpus, body, qs)
+    assert status == 400, answer
+    assert reason in answer["error"]["reason"]
+
+
+@contextlib.contextmanager
+def _role(name, *grants):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {name}")
+        pg.execute(f"CREATE ROLE {name} LOGIN PASSWORD 'drv_es_pw'")
+        pg.execute(f"GRANT USAGE ON SCHEMA es TO {name}")
+        own = http.client.HTTPConnection(HOST, PORT, timeout=600)
+        credentials = base64.b64encode(f"{name}:drv_es_pw".encode()).decode()
+
+        def request(method, path, body=None):
+            own.request(method, path, body=json.dumps(body) if body else None,
+                        headers={"Authorization": f"Basic {credentials}", "Content-Type": "application/json"})
+            response = own.getresponse()
+            return response.status, json.loads(response.read())
+
+        try:
+            for grant in grants:
+                pg.execute(f"GRANT {grant} TO {name}")
+            yield pg, request
+        finally:
+            own.close()
+            pg.execute(f"DROP OWNED BY {name}")
+            pg.execute(f"DROP ROLE {name}")
+
+
+def test_update_by_query_privileges(rewritten):
+    with _role("drv_es_ubq", f'SELECT ON es."{rewritten}"') as (pg, request):
+        status, body = request("POST", f"/{rewritten}/_update_by_query")
+        assert status == 403, body
+        pg.execute(f'GRANT UPDATE ON es."{rewritten}" TO drv_es_ubq')
+        status, body = request("POST", f"/{rewritten}/_update_by_query")
+        assert (status, body["updated"]) == (200, 4), body
+
+
+def test_document_functions_are_not_for_sql():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for call in ("sdb_es_document('1', '{}')", "sdb_es_new_fields('{}')"):
+            with pytest.raises(psycopg.errors.FeatureNotSupported):
+                pg.execute(f"SELECT {call}")
 
 
 # --- clauses, pages and deletes over subfields, aliases and several indices ---

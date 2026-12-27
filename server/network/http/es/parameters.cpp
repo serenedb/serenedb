@@ -267,6 +267,40 @@ constexpr auto kDeleteByQuery = std::to_array<Parameter>({
   {"wait_for_completion", Check::Unsupported},
 });
 
+constexpr auto kUpdateByQuery = std::to_array<Parameter>({
+  {"allow_no_indices", Check::Boolean},
+  {"analyze_wildcard", Check::Flag},
+  {"analyzer"},
+  {"conflicts"},
+  {"default_operator"},
+  {"df"},
+  {"expand_wildcards"},
+  {"format", Check::Json},
+  {"from", Check::Unsupported},
+  {"ignore_unavailable", Check::Boolean},
+  {"lenient", Check::Flag},
+  {"max_docs"},
+  {"pipeline", Check::Unsupported},
+  {"preference"},
+  {"q"},
+  {"refresh"},
+  {"request_cache", Check::Flag},
+  {"requests_per_second", Check::Unsupported},
+  {"routing", Check::Unsupported},
+  {"scroll", Check::Time},
+  {"scroll_size"},
+  {"search_timeout", Check::Time},
+  {"search_type"},
+  {"slices", Check::Unsupported},
+  {"sort", Check::Unsupported},
+  {"stats"},
+  {"terminate_after", Check::Unsupported},
+  {"timeout", Check::Time},
+  {"version", Check::Unsupported},
+  {"wait_for_active_shards", Check::Shards},
+  {"wait_for_completion", Check::Unsupported},
+});
+
 constexpr auto kScroll = std::to_array<Parameter>({
   {"format", Check::Json},
   {"rest_total_hits_as_int", Check::Flag},
@@ -412,6 +446,8 @@ std::span<const Parameter> Parameters(Endpoint endpoint) {
       return kMsearch;
     case Endpoint::DeleteByQuery:
       return kDeleteByQuery;
+    case Endpoint::UpdateByQuery:
+      return kUpdateByQuery;
     case Endpoint::Scroll:
       return kScroll;
     case Endpoint::Count:

@@ -71,6 +71,9 @@ struct EsError {
 };
 
 EsError DescribeError(const duckdb::ErrorData& error, std::string_view index);
+// Of a document that can't be stored.
+EsError DescribeWriteError(const duckdb::ErrorData& error,
+                           std::string_view index);
 
 // Maps a failed es_*() call to the ES error envelope. Rethrows the ErrorData
 // (which preserves the original exception) to recover the typed SqlException

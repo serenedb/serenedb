@@ -88,6 +88,7 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
 | partial updates and upserts | `SELECT` on `_id` and `_source` to read a document, plus replacement privileges to write it |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
+| `POST /<index>/_update_by_query` | `UPDATE` and `SELECT` on the index's table |
 | reading documents, searching | `SELECT` on the index's table |
 | `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping`, `GET /<index>/_settings` | any privilege on the index's table |
 | `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
@@ -376,7 +377,7 @@ A `text` subfield splits the value with its own `analyzer`, and has its own `nor
 {"mappings": {"properties": {"tag": {"type": "keyword", "fields": {"words": {"type": "text", "analyzer": "whitespace"}}}}}}
 ```
 
-One that is added to a field later finds only the documents written after that, as in Elasticsearch.
+One that is added to a field later finds only the documents written after that, as in Elasticsearch. [`_update_by_query`](#updating-by-query) writes the others again.
 
 ### Changing a mapping
 
@@ -392,7 +393,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
 {"acknowledged":true}
 ```
 
-A field that exists keeps its type: another one fails with `400 illegal_argument_exception` and changes nothing. Documents written before a field was added have no value for it until they are written again.
+A field that exists keeps its type: another one fails with `400 illegal_argument_exception` and changes nothing. Documents written before a field was added have no value for it until they are written again, which [`_update_by_query`](#updating-by-query) does.
 
 ### Settings
 
@@ -497,7 +498,7 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/_aliases \
 - A write needs one index to go to: the only index of the alias, unless that index has `"is_write_index": false`, or the one with `"is_write_index": true`. Reading a single document needs an alias of exactly one index. Other cases answer `400`. A write through an alias adds new fields to the mapping of the index it goes to.
 - `require_alias=true` on a write, or `"require_alias": true` in a bulk action, answers `404` when the name is not an alias, and never creates an index.
 - An alias and an index cannot share a name. To replace an index by an alias of the same name, send `remove_index` and `add` in one `POST /_aliases`.
-- `"filter": {"term": {"tag": "db"}}` in an alias limits what a search, a count, `_explain` and `_delete_by_query` through it see. It takes the clauses of the [Query DSL](#query-dsl) and doesn't change scores. As in Elasticsearch, `_doc`, `_source` and `_mget` ignore it.
+- `"filter": {"term": {"tag": "db"}}` in an alias limits what a search, a count, `_explain`, `_delete_by_query` and `_update_by_query` through it see. It takes the clauses of the [Query DSL](#query-dsl) and doesn't change scores. As in Elasticsearch, `_doc`, `_source` and `_mget` ignore it.
 - A request that names an index by several filtered aliases sees what any of the filters matches. It sees the whole index when it also names it directly, by a pattern or by an alias without a filter.
 - Aliases with `routing`, `index_routing` or `search_routing` answer `400`.
 - Dropping an index removes it from its aliases, and an alias disappears with its last index.
@@ -582,6 +583,20 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_delete_by_query?refresh=tr
 - `query` is required. `max_docs`, in the body or in the URL, limits the number of documents.
 - A document that changes meanwhile is checked again, so `version_conflicts` is always `0`, with `conflicts` set to `abort` or `proceed`.
 - `slices`, `requests_per_second`, `wait_for_completion`, `routing`, `sort` and other keys and URL parameters that would change the result fail with `400`.
+
+### Updating by query
+
+`POST /<index>/_update_by_query` writes the documents that match a [query](#query-dsl) again, so that they get the fields and subfields that the [mapping](#changing-a-mapping) got after they were written:
+
+```bash
+curl -s -u postgres: -X POST 'http://127.0.0.1:9200/articles/_update_by_query?refresh=true' \
+  -H 'Content-Type: application/json' -d '{"query": {"term": {"tag": "search"}}}'
+```
+
+- Without a `query` it writes every document. `_source` stays as it is. A field that isn't mapped yet is [added to the mapping](#dynamic-mapping), as by any other write.
+- `updated` in the answer is the number of documents written. The request writes all of them or none. With an [alias or several indices](#searching-several-indices), that holds for each index, one after another.
+- A document that doesn't fit the mapping makes the request fail with `400`, and `failures` names the document and the reason.
+- `max_docs`, `conflicts` and the other parameters work as in [`_delete_by_query`](#deleting-by-query). `script` and `pipeline` fail with `400`.
 
 ### Bulk requests
 
@@ -800,7 +815,7 @@ In the URL, `size`, `from`, `explain` and `stored_fields` override the body, `do
 
 ### Searching with the URL
 
-`q` takes a query in the [Lucene syntax](#lucene-syntax) in `/<index>/_search`, `/<index>/_count`, `/<index>/_delete_by_query` and `/<index>/_explain/<id>`:
+`q` takes a query in the [Lucene syntax](#lucene-syntax) in `/<index>/_search`, `/<index>/_count`, `/<index>/_delete_by_query`, `/<index>/_update_by_query` and `/<index>/_explain/<id>`:
 
 ```bash
 curl -s -u postgres: 'http://127.0.0.1:9200/articles/_count?q=title:search%20AND%20views:>100'
@@ -1177,7 +1192,7 @@ None of them reflects the real state of the server.
 
 ## What is not supported
 
-- Scripted updates, `_update_by_query` and conditional writes.
+- Scripted updates and conditional writes.
 - Changing the type of a field.
 - Searching in objects and arrays, `nested` fields, other field types, language analyzers and subfields other than `keyword` and `wildcard`.
 - Aliases with routing, scrolls over several indices, index templates and `_analyze`.

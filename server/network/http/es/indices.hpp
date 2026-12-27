@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <initializer_list>
 #include <iresearch/main/query_result.hpp>
 #include <memory>
@@ -111,15 +113,19 @@ class IndexReader {
   QueryTask Run(std::string_view sql, std::string_view index,
                 bool writes = false);
   QueryTask Run(const DocumentsRead& read);
+  // Executes until there is no conflict with another transaction. The result
+  // can be another error, which Accept() writes.
+  QueryTask Retry(absl::FunctionRef<QueryTask()> execute,
+                  std::string_view index);
+  // Resolves null like Run().
+  std::unique_ptr<duckdb::QueryResult> Accept(
+    std::unique_ptr<duckdb::QueryResult> result, std::string_view index);
   bool TakeRestart();
   // For a document that isn't found: whether the request starts over because
   // its name stands for another index by now.
   bool RestartsIfReplaced(duckdb::idx_t oid);
 
  private:
-  template<typename Execute>
-  QueryTask Retry(Execute execute, std::string_view index);
-
   RequestContext& _ctx;
   HttpResponseWriter& _writer;
   std::string_view _name;

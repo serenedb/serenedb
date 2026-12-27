@@ -11,9 +11,14 @@
 
 #pragma once
 
+#include <memory>
+#include <span>
+#include <vector>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/optimizer/join_order/relation_index.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
@@ -44,7 +49,7 @@ class JoinRelationSetManager {
   // (todo: profile)
   struct JoinRelationTreeNode {
     std::unique_ptr<JoinRelationSet> relation;
-    irs::containers::NodeHashMap<RelationIndex,
+    irs::containers::FlatHashMap<RelationIndex,
                                  std::unique_ptr<JoinRelationTreeNode>>
       children;
   };
@@ -59,14 +64,14 @@ class JoinRelationSetManager {
     const irs::containers::NodeHashSet<RelationIndex>& bindings);
   //! Create or get a JoinRelationSet from a (sorted, duplicate-free!) list of
   //! relations
-  JoinRelationSet& GetJoinRelation(std::unique_ptr<RelationIndex[]> relations,
-                                   idx_t count);
+  JoinRelationSet& GetJoinRelation(std::span<const RelationIndex> relations);
   //! Union two sets of relations together and create a new relation set
   JoinRelationSet& Union(JoinRelationSet& left, JoinRelationSet& right);
 
  private:
   JoinRelationTreeNode root;
   optional_ptr<JoinRelationSet> empty_relation_set;
+  std::vector<RelationIndex> _sorted;
 };
 
 }  // namespace duckdb

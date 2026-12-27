@@ -148,6 +148,15 @@ INNER JOIN d
 ----
 0
 
+query
+WITH t(k) AS (VALUES (0), (1), (2), (3))
+SELECT count(*), sum(k)
+FROM t JOIN t t1 USING (k) JOIN t t2 USING (k) JOIN t t3 USING (k) JOIN t t4 USING (k) JOIN t t5 USING (k)
+JOIN t t6 USING (k) JOIN t t7 USING (k) JOIN t t8 USING (k) JOIN t t9 USING (k) JOIN t t10 USING (k) JOIN t t11 USING (k)
+ANTI JOIN (VALUES (1)) u(k) USING (k);
+----
+3	5
+
 endloop
 
 statement ok

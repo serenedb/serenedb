@@ -329,32 +329,14 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
         // partial secondary sort, the disambiguation will use the partition's
         // row numbers, not the secondary sort's row numbers.
         row_tree = std::make_unique<WindowTokenTree>(
-          client, arg_orders, executor.arg_order_idx, payload_count, true);
+          client, arg_orders, executor.arg_order_idx, payload_count, true,
+          wexpr.IgnoreNulls());
       } else {
         // The value_tree is cheap to construct, so we just get rid of it if we
         // now discover we don't need it.
         value_tree.reset();
       }
     }
-  }
-
-  //! The rows with a value in front of the row, which has the rank own_row
-  //! among all rows
-  idx_t ValuesBefore(const SubFrames& frames, const idx_t row_idx,
-                     const idx_t own_row) const {
-    const auto token = row_tree->Token(row_idx);
-    idx_t first = 0;
-    idx_t last = own_row;
-    while (first < last) {
-      const auto middle = first + (last - first) / 2;
-      const auto [row, overflow] = value_tree->SelectNth(frames, middle);
-      if (overflow == 0 && row_tree->Token(row) < token) {
-        first = middle + 1;
-      } else {
-        last = middle;
-      }
-    }
-    return first;
   }
 
   //! Flag that we are using framing, even if we don't need the trees
@@ -425,6 +407,11 @@ void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
   auto& row_tree =
     downCast<WindowLeadLagGlobalState>(sink.global_state).row_tree;
   if (row_tree) {
+    const auto& has_value =
+      *downCast<WindowLeadLagLocalState>(sink.local_state).ignore_nulls;
+    if (!has_value.CannotHaveNull()) {
+      row_tree->CountOnly(has_value);
+    }
     row_tree->Build(context, sink.interrupt_state);
   }
 }
@@ -780,7 +767,6 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     frames.resize(1);
     auto& frame = frames[0];
     const auto& has_value = *llstate.ignore_nulls;
-    const bool skips_rows = !has_value.CannotHaveNull();
     const bool is_lead =
       wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
     for (idx_t i = 0; i < count; ++i, ++row_idx) {
@@ -797,15 +783,12 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
       // (1) compute the ROW_NUMBER of the own row
       frame =
         FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
-      auto own_row =
+      const auto own_row =
         glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
-      const bool is_skipped = skips_rows && !has_value.RowIsValid(row_idx);
+      const bool is_skipped = !has_value.RowIsValid(row_idx);
       if (is_skipped && offset == 0) {
         FlatVector::SetNull(result, i, true);
         continue;
-      }
-      if (skips_rows) {
-        own_row = glstate.ValuesBefore(frames, row_idx, own_row);
       }
       // (2) adjust the row number by adding or subtracting an offset
       auto val_idx = NumericCast<int64_t>(own_row);

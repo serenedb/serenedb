@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -56,7 +57,8 @@ class WindowIndexSort {
   WindowIndexSort(ClientContext& client,
                   const std::vector<BoundOrderByNode>& orders,
                   std::vector<column_t> order_idx, idx_t count,
-                  bool unique = false);
+                  bool unique = false,
+                  idx_t narrow_limit = std::numeric_limits<uint32_t>::max());
   virtual ~WindowIndexSort() = default;
 
   void Finalize(ExecutionContext& context, InterruptState& interrupt);

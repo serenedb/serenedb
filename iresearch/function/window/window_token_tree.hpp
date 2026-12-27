@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 
@@ -20,7 +22,14 @@ namespace duckdb {
 // instead of the sort keys.
 class WindowTokenTree final : public WindowMergeSortTree {
  public:
-  using WindowMergeSortTree::WindowMergeSortTree;
+  WindowTokenTree(ClientContext& client,
+                  const std::vector<BoundOrderByNode>& orders,
+                  std::vector<column_t> order_idx, idx_t count,
+                  bool unique = false, bool counts_some_rows = false);
+
+  void CountOnly(const ValidityMask& rows) {
+    counted_rows.store(&rows, std::memory_order_relaxed);
+  }
 
   idx_t Token(const idx_t row_idx) const {
     return ResolveTree(
@@ -43,6 +52,7 @@ class WindowTokenTree final : public WindowMergeSortTree {
   //! Peer boundaries.
   irs::ScratchVector<uint8_t> deltas;
   std::vector<idx_t> task_deltas;
+  std::atomic<const ValidityMask*> counted_rows = nullptr;
 };
 
 }  // namespace duckdb

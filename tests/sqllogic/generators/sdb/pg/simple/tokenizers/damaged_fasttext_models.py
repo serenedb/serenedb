@@ -17,6 +17,11 @@ def dense(rows, cols, value=0.5, claimed_rows=None):
             floats(value, rows * cols))
 
 
+def rows_of(cols, *values):
+    return (struct.pack("<?2q", False, len(values), cols) +
+            b"".join(floats(value, cols) for value in values))
+
+
 def quantized(rows, cols, quantizer_cols, centroids=None):
     codes = rows * quantizer_cols
     return (struct.pack("<??2qi", True, False, rows, cols, codes) + b"\1" * codes +
@@ -61,13 +66,14 @@ def classify(name):
 
 t.section("Models that load.")
 many = [(b"__label__%d" % i, 2 ** 63 - 1) for i in range(4)]
+y_wins = rows_of(4, 0.25, 0.5)
 for name, data, label in [
-    ("softmax", model(), "__label__y"),
+    ("softmax", model(outputs=y_wins), "__label__y"),
     ("hierarchical", model(loss=HIERARCHICAL), "__label__x"),
     ("huge_counts", model([(label, 10 ** 15) for label, _ in LABELS], loss=HIERARCHICAL),
      "__label__x"),
     ("largest_counts", model(many, loss=HIERARCHICAL), "__label__0"),
-    ("quantized", model(inputs=quantized(1, 4, 4)), "__label__y"),
+    ("quantized", model(inputs=quantized(1, 4, 4), outputs=y_wins), "__label__y"),
 ]:
     write(name, f"'{data.hex()}'")
     t.expect(classify(name), ["label"], [["{" + label + "}"]])

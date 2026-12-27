@@ -40,6 +40,8 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/scalar/string_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -1342,6 +1344,14 @@ void EsTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   result.Reference(args.data[0]);
 }
 
+void EsBooleanFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                       duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<bool, duckdb::string_t>(
+    args.data[0], result, args.size(), [](bool value) {
+      return duckdb::string_t{std::string_view{value ? "true" : "false"}};
+    });
+}
+
 absl::Mutex& MappingLock(duckdb::ClientContext& context,
                          std::string_view index) {
   static std::array<absl::Mutex, 64> locks;
@@ -1397,6 +1407,14 @@ void RegisterEsKeyword(duckdb::BuiltinFunctions& loader) {
     {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
     duckdb::LogicalType::VARCHAR,
     EsTextFunction});
+  loader.AddFunction(
+    duckdb::ScalarFunction{duckdb::Identifier{kEsBooleanFunction},
+                           {duckdb::LogicalType::BOOLEAN},
+                           duckdb::LogicalType::VARCHAR,
+                           EsBooleanFunction});
+  auto lower = duckdb::LowerFun::GetFunction();
+  lower.SetName("sdb_es_lower");
+  loader.AddFunction(std::move(lower));
 }
 
 std::string_view EsParameterValue(std::string_view parameter,

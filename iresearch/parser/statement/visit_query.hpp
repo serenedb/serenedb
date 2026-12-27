@@ -30,6 +30,7 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,19 +39,19 @@ void VisitQuery(Statement& statement, Visit&& visit) {
   switch (statement.type) {
     using enum StatementType;
     case SELECT_STATEMENT:
-      visit(statement.template Cast<SelectStatement>().node);
+      visit(downCast<SelectStatement>(statement).node);
       break;
     case INSERT_STATEMENT:
-      visit(statement.template Cast<InsertStatement>().node);
+      visit(downCast<InsertStatement>(statement).node);
       break;
     case UPDATE_STATEMENT:
-      visit(statement.template Cast<UpdateStatement>().node);
+      visit(downCast<UpdateStatement>(statement).node);
       break;
     case DELETE_STATEMENT:
-      visit(statement.template Cast<DeleteStatement>().node);
+      visit(downCast<DeleteStatement>(statement).node);
       break;
     case MERGE_INTO_STATEMENT:
-      visit(statement.template Cast<MergeIntoStatement>().node);
+      visit(downCast<MergeIntoStatement>(statement).node);
       break;
     default:
       break;

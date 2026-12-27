@@ -46,6 +46,7 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <optional>
 #include <span>
@@ -512,7 +513,7 @@ inline void FilterValues(duckdb::Vector& values, uint32_t entries,
                          duckdb::TableFilterState& filter_state,
                          FilterVerdicts& verdicts) {
   const auto& executor =
-    filter_state.Cast<duckdb::ExpressionFilterState>().fast_executor;
+    utils::downCast<duckdb::ExpressionFilterState>(filter_state).fast_executor;
   if (executor && executor->FiltersMasks()) {
     executor->FilterMask(values, entries, verdicts.Mask(entries, true));
     verdicts.AcceptMask(entries);
@@ -862,7 +863,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     const uint32_t n = entries.header.entry_count;
     switch (expr.GetExpressionClass()) {
       case duckdb::ExpressionClass::BOUND_OPERATOR: {
-        const auto& op = expr.Cast<duckdb::BoundOperatorExpression>();
+        const auto& op = utils::downCast<duckdb::BoundOperatorExpression>(expr);
         const auto type = op.GetExpressionType();
         if (type == duckdb::ExpressionType::COMPARE_IN) {
           return entries.header.sorted != 0 && ResolveIn(op.GetChildren(), out);
@@ -888,11 +889,11 @@ struct Outputs<LeafT, ColumnOutput::Values> {
               duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
           return Resolve(*child, out);
         }
-        return ResolveComparison(expr.Cast<duckdb::BoundFunctionExpression>(),
-                                 out);
+        return ResolveComparison(
+          utils::downCast<duckdb::BoundFunctionExpression>(expr), out);
       case duckdb::ExpressionClass::BOUND_CONJUNCTION: {
         const auto& conjunction =
-          expr.Cast<duckdb::BoundConjunctionExpression>();
+          utils::downCast<duckdb::BoundConjunctionExpression>(expr);
         const auto kind = conjunction.GetExpressionType();
         const auto& children = conjunction.GetChildren();
         if (!Resolve(*children[0], out)) {
@@ -930,8 +931,8 @@ struct Outputs<LeafT, ColumnOutput::Values> {
           duckdb::ExpressionClass::BOUND_CONSTANT) {
         return false;
       }
-      const auto* value =
-        StringConstant(child->Cast<duckdb::BoundConstantExpression>());
+      const auto* value = StringConstant(
+        utils::downCast<duckdb::BoundConstantExpression>(*child));
       if (!value) {
         return false;
       }
@@ -961,8 +962,8 @@ struct Outputs<LeafT, ColumnOutput::Values> {
   bool ResolveBound(const duckdb::Expression& expr,
                     std::shared_ptr<duckdb::DynamicFilterData> data,
                     EntryRanges& out) {
-    const auto& fn = duckdb::ExpressionFilter::GetOptionalFilterChild(expr)
-                       ->Cast<duckdb::BoundFunctionExpression>();
+    const auto& fn = utils::downCast<duckdb::BoundFunctionExpression>(
+      *duckdb::ExpressionFilter::GetOptionalFilterChild(expr));
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
           *fn.GetChildren()[0])) {
       return false;
@@ -1279,7 +1280,7 @@ struct Outputs {
     auto comparison = expr.GetExpressionType();
     const auto length =
       duckdb::ExpressionFilter::TryGetColumnConstantComparison(
-        expr.Cast<duckdb::BoundFunctionExpression>(), comparison);
+        utils::downCast<duckdb::BoundFunctionExpression>(expr), comparison);
     EntryRanges ranges;
     if (length->GetValue().GetValue<int64_t>() != 0 ||
         !strings.ResolveConstant(comparison, duckdb::Value{""}, ranges)) {
@@ -1430,7 +1431,7 @@ struct DictionaryScan final : SegmentScanState {
               duckdb::TableFilterState& filter_state) {
     SDB_ASSERT(!streams);
     const bool dense = sel_count * 4 >= vector_count;
-    const auto& expr = *filter.Cast<duckdb::ExpressionFilter>().expr;
+    const auto& expr = *utils::downCast<duckdb::ExpressionFilter>(filter).expr;
     if (verdicts.Empty() || dictionary.BoundMoved()) {
       if (!dictionary.Resolve(expr, verdicts)) {
         if (dict_count < kLazyFilterEntries || dense ||

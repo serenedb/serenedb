@@ -26,6 +26,7 @@
 #include <iresearch/common/value_operations/value_operations.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/literal.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <string>
 #include <utility>
@@ -269,7 +270,9 @@ TEST(LiteralTest, CopiedConstantHoldsTheSameLiteral) {
     "a string longer than the inline buffer holds");
   const auto text_copy = text->Copy();
   EXPECT_TRUE(text_copy->Equals(*text));
-  EXPECT_EQ(text_copy->Cast<duckdb::ConstantExpression>().GetLiteral().text,
+  EXPECT_EQ(irs::utils::downCast<duckdb::ConstantExpression>(*text_copy)
+              .GetLiteral()
+              .text,
             "a string longer than the inline buffer holds");
 }
 

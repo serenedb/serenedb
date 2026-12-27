@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -70,7 +71,7 @@ FilterPropagateResult PrefixFilterPrune(
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
   // If the constant is null, always false
-  auto& constant = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& constant = downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (constant.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

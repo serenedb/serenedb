@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -145,7 +146,7 @@ std::unique_ptr<SegmentScanState> InitBounds(const ColumnSegment& segment) {
 template<typename T>
 void ScanAnswer(const ColumnSegment&, ColumnScanState& state, idx_t count,
                 duckdb::Vector& result, idx_t at, ScanVectorType scan_type) {
-  const auto& block = state.scan_state->Cast<BlockValues<T>>();
+  const auto& block = utils::downCast<BlockValues<T>>(*state.scan_state);
   const auto row = state.GetPositionInSegment();
   if (scan_type == ScanVectorType::SCAN_ENTIRE_VECTOR &&
       block.OneRun(row, count)) {
@@ -212,7 +213,7 @@ std::unique_ptr<SegmentScanState> InitSurvivors(const ColumnSegment& segment) {
 template<typename F>
 Survivors& ReadEmptiness(ColumnScanState& state, F&& read) {
   auto own = std::move(state.scan_state);
-  auto& survivors = own->Cast<Survivors>();
+  auto& survivors = utils::downCast<Survivors>(*own);
   state.scan_state = std::move(survivors.read);
   const absl::Cleanup restore = [&] {
     survivors.read = std::move(state.scan_state);

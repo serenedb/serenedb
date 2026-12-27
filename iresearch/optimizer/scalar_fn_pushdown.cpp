@@ -24,6 +24,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -41,7 +42,7 @@ bool PassesEveryRow(const LogicalOperator& op, const LogicalGet& get) {
       return PassesEveryRow(*op.children[0], get) ||
              PassesEveryRow(*op.children[1], get);
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      const auto type = op.Cast<LogicalComparisonJoin>().join_type;
+      const auto type = downCast<LogicalComparisonJoin>(op).join_type;
       const bool left = IsLeftOuterJoin(type) || type == JoinType::MARK ||
                         type == JoinType::SINGLE;
       return (left && PassesEveryRow(*op.children[0], get)) ||
@@ -59,7 +60,7 @@ bool ReadsSomeRows(const LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      return !absl::c_all_of(op.Cast<LogicalComparisonJoin>().conditions,
+      return !absl::c_all_of(downCast<LogicalComparisonJoin>(op).conditions,
                              [](const JoinCondition& condition) {
                                return condition.IsComparison();
                              });
@@ -75,7 +76,7 @@ void ScalarFnCollect::VisitOperator(LogicalOperator& op) {
   reader = op;
   some_rows = ReadsSomeRows(op);
   if (op.type != LogicalOperatorType::LOGICAL_PROJECTION ||
-      !projections.count(op.Cast<LogicalProjection>().table_index)) {
+      !projections.count(downCast<LogicalProjection>(op).table_index)) {
     VisitOperatorExpressions(op);
     return;
   }
@@ -134,7 +135,7 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     // registers a conflict
     return nullptr;
   }
-  const auto& bound_col = function->input->Cast<BoundColumnRefExpression>();
+  const auto& bound_col = downCast<BoundColumnRefExpression>(*function->input);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;
@@ -213,7 +214,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
     return nullptr;  // Same as in ScalarFnCollect::VisitReplace
   }
   std::unique_ptr<Expression>& bound_col_base = expr.GetChildrenMutable()[0];
-  const auto& bound_col = bound_col_base->Cast<BoundColumnRefExpression>();
+  const auto& bound_col = downCast<BoundColumnRefExpression>(*bound_col_base);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;

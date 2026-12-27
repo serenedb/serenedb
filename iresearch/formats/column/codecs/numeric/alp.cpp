@@ -40,6 +40,7 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -1079,9 +1080,10 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::SelectionVector& sel, idx_t& sel_count,
                const duckdb::TableFilter&,
                duckdb::TableFilterState& filter_state) {
-  auto& scan_state = state.scan_state->Cast<AlpScanState<T>>();
+  auto& scan_state = utils::downCast<AlpScanState<T>>(*state.scan_state);
   const auto& checker =
-    *filter_state.Cast<duckdb::ExpressionFilterState>().zonemap_checker;
+    *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
+       .zonemap_checker;
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (checker.IsFullyCompiled()) {
     if (!scan_state.filter_group_stats) {

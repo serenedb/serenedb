@@ -88,6 +88,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -276,7 +277,7 @@ static bool ContainsDML(const LogicalOperator& op) {
 static void CollectPointReads(const LogicalOperator& op,
                               std::vector<TableIndex>& point_reads) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     if (get.bind_data && get.bind_data->IsPointRead()) {
       point_reads.push_back(get.table_index);
     }
@@ -300,7 +301,7 @@ static bool ReadsPointsOnly(const LogicalOperator& plan,
 
 static bool PrunesByLayout(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = op.Cast<LogicalGet>();
+    auto& get = downCast<LogicalGet>(op);
     auto& options = get.row_group_order_options;
     if (options && (options->row_group_offset != 0 ||
                     options->leading_null_group_offset != 0)) {
@@ -324,10 +325,10 @@ static void PlanAgainEveryTime(LogicalOperator& plan) {
   for (optional_ptr<LogicalOperator> op = &plan; op;
        op = op->children.empty() ? nullptr : op->children[0].get()) {
     if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-      op->Cast<LogicalPrepare>().prepared->properties.always_require_rebind =
+      downCast<LogicalPrepare>(*op).prepared->properties.always_require_rebind =
         true;
     } else if (op->type == LogicalOperatorType::LOGICAL_EXECUTE) {
-      op->Cast<LogicalExecute>().prepared->properties.always_require_rebind =
+      downCast<LogicalExecute>(*op).prepared->properties.always_require_rebind =
         true;
     } else if (op->type != LogicalOperatorType::LOGICAL_EXPLAIN) {
       break;

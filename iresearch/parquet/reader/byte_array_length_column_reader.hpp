@@ -20,6 +20,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -71,7 +72,7 @@ class ByteArrayLengthColumnReader : public ColumnReader {
 struct ByteArrayLengthValueConversion {
   template<bool CHECKED>
   static int64_t PlainRead(ByteBuffer& plain_data, ColumnReader& reader) {
-    auto& r = reader.Cast<ByteArrayLengthColumnReader>();
+    auto& r = downCast<ByteArrayLengthColumnReader>(reader);
     const uint32_t len =
       r.fixed_width_string_length == DConstants::INVALID_INDEX
         ? plain_data.read<uint32_t>()
@@ -82,7 +83,7 @@ struct ByteArrayLengthValueConversion {
   }
   template<bool CHECKED>
   static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    auto& r = reader.Cast<ByteArrayLengthColumnReader>();
+    auto& r = downCast<ByteArrayLengthColumnReader>(reader);
     const uint32_t len =
       r.fixed_width_string_length == DConstants::INVALID_INDEX
         ? plain_data.read<uint32_t>()

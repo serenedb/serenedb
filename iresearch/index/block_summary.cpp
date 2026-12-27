@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/codecs/statistics_rows.hpp"
 #include "iresearch/formats/column/covering_blocks.hpp"
 #include "iresearch/index/document_mask.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 namespace {
@@ -38,9 +39,10 @@ using enum duckdb::FilterPropagateResult;
 
 bool KeepsNonEmpty(const ColFilterChain::Col& filter) {
   return filter.column.Derived() && filter.split->TestsEmptiness() &&
-         filter.column_filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
-           duckdb::BaseStatistics::FromConstant(duckdb::Value::BIGINT(1)),
-           *filter.column_state) == FILTER_ALWAYS_TRUE;
+         utils::downCast<duckdb::ExpressionFilter>(*filter.column_filter)
+             .CheckStatistics(
+               duckdb::BaseStatistics::FromConstant(duckdb::Value::BIGINT(1)),
+               *filter.column_state) == FILTER_ALWAYS_TRUE;
 }
 
 bool HoldsOnlyNonEmpty(const duckdb::BaseStatistics& stats) {

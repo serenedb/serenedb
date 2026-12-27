@@ -177,16 +177,22 @@ hard_break
 query
 SELECT md_to_html(md_blocks_to_md([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'text', 'a', 2, MAP {}, 1), mrt('inline', 'linebreak', '', 2, MAP {}, 2), mrt('inline', 'linebreak', '', 2, MAP {}, 3), mrt('inline', 'br', '', 2, MAP {}, 4)])) AS breaks_at_the_end;
 ----
+breaks_at_the_end
+<p>a</p>\n
 
 
 query
 SELECT md_to_html(md_blocks_to_md([mrt('block', 'lineblock', E'\na\n\nb\n\n', 1, MAP {}, 0)])) AS empty_lines;
 ----
+empty_lines
+<p><br />\na<br />\n<br />\nb</p>\n
 
 
 query
 SELECT md_to_html(md_blocks_to_md([mrt('block', 'lineblock', '', 1, MAP {}, 0), mrt('inline', 'linebreak', '', 2, MAP {}, 1), mrt('inline', 'text', 'a', 2, MAP {}, 2), mrt('inline', 'linebreak', '', 2, MAP {}, 3), mrt('inline', 'linebreak', '', 2, MAP {}, 4), mrt('inline', 'bold', 'b', 2, MAP {}, 5)])) AS empty_lines_of_inlines;
 ----
+empty_lines_of_inlines
+<p><br />\na<br />\n<br />\n<strong>b</strong></p>\n
 
 
 statement ok

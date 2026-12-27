@@ -221,7 +221,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=30, rows=11, time=0.000000s) Projections: day, CAST(#1 AS INTEGER), sum(octet_length(url))
       PERFECT_HASH_GROUP_BY (est=30, rows=11, time=0.000000s) Groups: #0, #1; Aggregates: sum_no_overflow(#2)
         PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: day, CAST(tenant AS TINYINT), octet_length(url)
-          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: day, tenant, octet_length(url); Answered Blocks: 29 of 32; Compared Keys: 24,832
+          TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: day, tenant, octet_length(url); Answered Blocks: 29 of 32; Compared Keys: 23,552
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 

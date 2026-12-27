@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
@@ -88,6 +89,7 @@ void UngroupedAggregateState::Combine(UngroupedAggregateState& other) {
   for (idx_t i = 0; i < counts.size(); i++) {
     counts[i] += other.counts[i];
   }
+  taken_bytes += other.arena.AllocationSize();
   other.arena.Move(arena);
 }
 
@@ -131,8 +133,7 @@ GlobalUngroupedAggregateState::GlobalUngroupedAggregateState(
 
 void GlobalUngroupedAggregateState::Combine(
   LocalUngroupedAggregateState& other) {
-  merge.Add({std::move(other.state)},
-            irs::WeightedPart<UngroupedAggregateState>::Merge);
+  merge.Add(std::move(other.state));
 }
 
 //===--------------------------------------------------------------------===//
@@ -746,9 +747,13 @@ void VerifyNullHandling(
 void GlobalUngroupedAggregateState::Finalize(DataChunk& result,
                                              idx_t column_offset) {
   SDB_ASSERT(!state);
-  state = merge.Take().value;
-  if (!state) {
-    state = CreateState();
+  auto states = merge.Take();
+  if (states.empty()) {
+    states.push_back(CreateState());
+  }
+  state = std::move(states.front());
+  for (const auto& other : std::span{states}.subspan(1)) {
+    state->Combine(*other);
   }
   result.SetChildCardinality(1);
   RowOperationsState row_state(state->arena);

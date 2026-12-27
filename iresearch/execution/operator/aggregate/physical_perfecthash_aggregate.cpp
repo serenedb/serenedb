@@ -30,7 +30,6 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
-#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -188,13 +187,9 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
     }
   }
 
-  irs::PairwiseMerge<irs::WeightedPart<PerfectAggregateHashTable>> merge;
-  //! The lock for updating the global aggregate state
-  absl::Mutex lock;
+  irs::PartMerge<PerfectAggregateHashTable> merge;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
-  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others
-    ABSL_GUARDED_BY(lock);
 
   idx_t most_groups = 0;
   std::unique_ptr<std::atomic<bool>[]> is_found;
@@ -289,18 +284,9 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
   auto& lstate = downCast<PerfectHashAggregateLocalState>(input.local_state);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
-  if (!lstate.ht) {
-    return SinkCombineResultType::FINISHED;
+  if (lstate.ht) {
+    gstate.merge.Add(std::move(lstate.ht));
   }
-
-  if (lstate.ht->CombinesQuickly()) {
-    gstate.merge.Add({std::move(lstate.ht)},
-                     irs::WeightedPart<PerfectAggregateHashTable>::Merge);
-  } else {
-    const absl::MutexLock guard{gstate.lock};
-    gstate.others.push_back(std::move(lstate.ht));
-  }
-
   return SinkCombineResultType::FINISHED;
 }
 
@@ -308,20 +294,12 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   Pipeline&, Event&, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
-  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
-  {
-    const absl::MutexLock guard{gstate.lock};
-    others.swap(gstate.others);
+  auto tables = gstate.merge.Take();
+  if (tables.empty()) {
+    tables.push_back(CreateHT(Allocator::Get(context), context));
   }
-  gstate.ht = gstate.merge.Take().value;
-  if (!gstate.ht && !others.empty()) {
-    gstate.ht = std::move(others.front());
-    others.erase(others.begin());
-  }
-  if (!gstate.ht) {
-    gstate.ht = CreateHT(Allocator::Get(context), context);
-  }
-  gstate.ht->Combine(irs::QueryWorkers(context), others);
+  gstate.ht = std::move(tables.front());
+  gstate.ht->Combine(irs::QueryWorkers(context), std::span{tables}.subspan(1));
   if (gstate.limit) {
     gstate.limit->Tighten();
   }

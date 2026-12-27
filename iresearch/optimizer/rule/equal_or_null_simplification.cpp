@@ -32,44 +32,6 @@ static bool IsPredicateRoot(LogicalOperator& op, bool is_root) {
   }
 }
 
-EqualOrNullSimplification::EqualOrNullSimplification(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match on OR conjunction
-  auto op = std::make_unique<ConjunctionExpressionMatcher>();
-  op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::CONJUNCTION_OR);
-  op->policy = SetMatcher::Policy::SOME;
-
-  // equi comparison on one side
-  auto equal_child = std::make_unique<ComparisonExpressionMatcher>();
-  equal_child->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::COMPARE_EQUAL);
-  equal_child->policy = SetMatcher::Policy::SOME;
-  op->matchers.push_back(std::move(equal_child));
-
-  // AND conjunction on the other
-  auto and_child = std::make_unique<ConjunctionExpressionMatcher>();
-  and_child->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::CONJUNCTION_AND);
-  and_child->policy = SetMatcher::Policy::SOME;
-
-  // IS NULL tests inside AND
-  auto isnull_child = std::make_unique<ExpressionMatcher>();
-  isnull_child->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::OPERATOR_IS_NULL);
-  // I could try to use std::make_uniq for a copy, but it's available from C++14
-  // only
-  auto isnull_child2 = std::make_unique<ExpressionMatcher>();
-  isnull_child2->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::OPERATOR_IS_NULL);
-  and_child->matchers.push_back(std::move(isnull_child));
-  and_child->matchers.push_back(std::move(isnull_child2));
-
-  op->matchers.push_back(std::move(and_child));
-  root = std::move(op);
-}
-
 // a=b OR (a IS NULL AND b IS NULL) to a IS NOT DISTINCT FROM b
 static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(
   Expression& equal_expr, Expression& and_expr) {
@@ -123,9 +85,8 @@ static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(
 }
 
 std::unique_ptr<Expression> EqualOrNullSimplification::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   if (!IsPredicateRoot(op, is_root)) {
     return nullptr;
   }

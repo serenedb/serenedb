@@ -1631,10 +1631,10 @@ struct ArrayElementDecoder {
 ArrayElementDecoder ElementDecoderOf(
   const duckdb::LogicalType& type,
   size_t max_ndim = std::numeric_limits<size_t>::max()) {
-  const auto* element = &ChildOf(type);
+  const auto* element = &duckdb::ListOrArrayChildType(type);
   size_t ndim = 1;
   for (; ndim < max_ndim && IsArrayDimension(*element); ++ndim) {
-    element = &ChildOf(*element);
+    element = &duckdb::ListOrArrayChildType(*element);
   }
   return {ndim, GetDeserialization<ElementsSink>(*element, VarFormat::Binary)};
 }
@@ -1763,7 +1763,7 @@ bool StripWrap(std::string_view& s, char open, char close) {
 const duckdb::LogicalType& ArrayElement(const duckdb::LogicalType& type) {
   const auto* leaf = &type;
   while (IsArrayDimension(*leaf)) {
-    leaf = &ChildOf(*leaf);
+    leaf = &duckdb::ListOrArrayChildType(*leaf);
   }
   return *leaf;
 }
@@ -1944,10 +1944,10 @@ class TextArrayDecoder {
  public:
   TextArrayDecoder(DeserializeContext& ctx, const duckdb::LogicalType& type)
     : _ctx{ctx}, _delim{ArrayDelimiter(ArrayElement(type))} {
-    const auto* element = &ChildOf(type);
+    const auto* element = &duckdb::ListOrArrayChildType(type);
     for (; element->id() == duckdb::LogicalTypeId::LIST &&
            IsArrayDimension(*element);
-         element = &ChildOf(*element)) {
+         element = &duckdb::ListOrArrayChildType(*element)) {
       ++_inner_lists;
     }
     _element_is_array = IsArrayDimension(*element);

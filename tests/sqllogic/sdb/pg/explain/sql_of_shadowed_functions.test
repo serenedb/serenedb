@@ -1,0 +1,26 @@
+# EXPLAIN (SQL) names the schema of a built-in function when the search path leads
+# to another one first.
+
+statement ok
+CREATE SCHEMA ssf_shadow;
+
+statement ok
+CREATE MACRO ssf_shadow.prefix(a, b) AS false;
+
+statement ok
+SET search_path = ssf_shadow, pg_catalog;
+
+query
+EXPLAIN (SQL) SELECT s LIKE 'a%' AS starts, upper(s) AS up, count(*) AS n FROM (VALUES ('abc')) v(s) GROUP BY s;
+----
+QUERY PLAN
+SELECT pg_catalog.prefix(r0.c0, CAST('a' AS varchar)) AS starts, upper(r0.c0) AS up, count(*) AS n FROM (VALUES (CAST('abc' AS varchar))) AS r0(c0) GROUP BY r0.c0
+
+statement ok
+RESET search_path;
+
+query
+EXPLAIN (SQL) SELECT s LIKE 'a%' AS starts FROM (VALUES ('abc')) v(s);
+----
+QUERY PLAN
+SELECT prefix(r0.c0, CAST('a' AS varchar)) AS starts FROM (VALUES (CAST('abc' AS varchar))) AS r0(c0)

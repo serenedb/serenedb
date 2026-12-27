@@ -15,6 +15,7 @@
 #include "iresearch/execution/operator/persistent/physical_copy_to_file.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -69,7 +70,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
     auto& copy = Make<PhysicalBatchCopyToFile>(
       op.types, op.function, std::move(op.bind_data), op.estimated_cardinality);
 
-    auto& cast_copy = copy.Cast<PhysicalBatchCopyToFile>();
+    auto& cast_copy = downCast<PhysicalBatchCopyToFile>(copy);
     cast_copy.file_path = op.file_path;
     cast_copy.use_tmp_file = op.use_tmp_file;
     cast_copy.children.push_back(plan);
@@ -86,7 +87,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
   auto& copy = Make<PhysicalCopyToFile>(
     op.types, op.function, std::move(op.bind_data), op.estimated_cardinality);
 
-  auto& cast_copy = copy.Cast<PhysicalCopyToFile>();
+  auto& cast_copy = downCast<PhysicalCopyToFile>(copy);
   cast_copy.file_path = op.file_path;
   cast_copy.use_tmp_file = op.use_tmp_file;
   cast_copy.overwrite_mode = op.overwrite_mode;

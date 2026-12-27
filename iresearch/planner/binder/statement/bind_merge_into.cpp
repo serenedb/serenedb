@@ -50,6 +50,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -174,6 +175,7 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
 void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
                              BoundMergeIntoAction& result) {
   const auto& target = rows.target;
+  target.RequireStoredColumn();
   RequireIndexCalls(target, nullptr);
   if (rows.inserts_checked && !target.source) {
     SDB_ASSERT(rows.source.size() == target.rows.size());
@@ -380,7 +382,7 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   auto merge = std::make_unique<LogicalMergeInto>(
     target.relation, GetRunScope(), GenerateTableIndex());
   merge->return_chunk = !node.returning_list.empty();
-  const auto& get = scan.plan->Cast<LogicalGet>();
+  const auto& get = downCast<LogicalGet>(*scan.plan);
   std::vector<std::unique_ptr<Expression>> projected;
   const MergeRows rows{
     .target = target,

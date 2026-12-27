@@ -35,6 +35,7 @@
 #include <iresearch/planner/operator/logical_prepare.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -359,7 +360,7 @@ void ConnectionContext::Save(std::string_view name, bool is_local,
     .session_role = Session().SessionRole(),
     .chosen_role = Session().ChosenRole(),
   };
-  auto [it, inserted] = _changed_settings.try_emplace(std::string{name});
+  auto [it, inserted] = _changed_settings.try_emplace(name);
   auto& changed = it->second;
   if (inserted) {
     changed.before = saved;
@@ -458,19 +459,25 @@ void ConnectionContext::ReportQuery(std::string_view query) {
                         _query_in_transaction);
 }
 
-void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
+void ConnectionContext::OnBoundPlan(
+  std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  connector::FilterPartialIndexScans(*this, plan);
+}
+
+void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan,
                                     duckdb::PreparedStatementData& prepared) {
-  connector::FilterPartialIndexScans(*this, plan);
   if (!_progress->client_backend) {
     return;
   }
   auto* shown = [&] {
     switch (plan.type) {
       case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
-        return plan.Cast<duckdb::LogicalPrepare>().prepared.get();
+        return irs::utils::downCast<duckdb::LogicalPrepare>(plan)
+          .prepared.get();
       case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
-        return plan.Cast<duckdb::LogicalExecute>().prepared.get();
+        return irs::utils::downCast<duckdb::LogicalExecute>(plan)
+          .prepared.get();
       default:
         return &prepared;
     }

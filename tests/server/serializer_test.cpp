@@ -21,6 +21,7 @@
 // Round-trips structs through the duckdb-binary serializer/deserializer.
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -33,6 +34,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <ranges>
 #include <set>
 #include <string>
@@ -419,5 +421,191 @@ TEST(SerializerTest, testPointer) {
 TEST(SerializerTest, testFallback) { RoundTrip(Fallback{}); }
 TEST(SerializerTest, testInvariant) { RoundTrip(Invariant{}); }
 TEST(SerializerTest, testNestedInvariant) { RoundTrip(NestedInvariant{}); }
+
+struct Detail {
+  int number = 0;
+  std::string text;
+  std::vector<int> numbers;
+  bool operator==(const Detail&) const = default;
+};
+
+struct Item {
+  uint32_t oid = 0;
+  std::string name;
+  std::string text;
+  std::optional<Detail> detail;
+  std::vector<std::string> notes;
+  std::map<std::string, int> options;
+  bool operator==(const Item&) const = default;
+};
+
+struct Items {
+  int count = 7;
+  std::string name = "initial";
+  std::vector<Item> items;
+  std::vector<int> numbers;
+  std::shared_ptr<const int> shared;
+  std::map<std::string, int> map;
+  std::optional<Detail> detail;
+  bool operator==(const Items&) const = default;
+};
+
+size_t ChangeRoundTrip(const Items& before, const Items& after) {
+  duckdb::MemoryStream stream;
+  {
+    duckdb::BinarySerializer sink{stream};
+    irs::utils::WriteTupleChange(sink, after, before);
+  }
+  const auto written = stream.GetPosition();
+  stream.Rewind();
+  auto out = before;
+  duckdb::BinaryDeserializer source{stream};
+  irs::utils::ReadTupleChange(source, out);
+  EXPECT_EQ(static_cast<bool>(out.shared), static_cast<bool>(after.shared));
+  if (out.shared && after.shared) {
+    EXPECT_EQ(*out.shared, *after.shared);
+    out.shared = after.shared;
+  }
+  EXPECT_EQ(out, after);
+  return written;
+}
+
+TEST(SerializerTest, testChangeOfFields) {
+  const Items before{.count = 3,
+                     .name = "some",
+                     .items = {{.oid = 1, .name = "a"}},
+                     .numbers = {1, 2},
+                     .shared = std::make_shared<const int>(5),
+                     .map = {{"key", 1}},
+                     .detail = Detail{.number = 1, .text = "text"}};
+  const auto nothing = ChangeRoundTrip(before, before);
+  Items after;
+  after.name.clear();
+  EXPECT_GT(ChangeRoundTrip(before, after), nothing);
+  ChangeRoundTrip(after, before);
+  ChangeRoundTrip({}, before);
+  ChangeRoundTrip(before, {});
+}
+
+TEST(SerializerTest, testChangeWritesOnlyWhatChanged) {
+  const std::string long_text(1000, 'x');
+  Items before{.name = long_text,
+               .detail = Detail{.text = long_text, .numbers = {1, 2, 3}}};
+  for (uint32_t i = 0; i != 1000; ++i) {
+    before.items.push_back({.oid = i + 1,
+                            .name = "name",
+                            .text = long_text,
+                            .detail = Detail{.text = long_text},
+                            .notes = {long_text, long_text},
+                            .options = {{"a", 1}, {long_text, 2}}});
+    before.numbers.push_back(static_cast<int>(i));
+    before.map.emplace(absl::StrCat("key", i), 1);
+  }
+  const auto written = [&](auto&& change) {
+    auto after = before;
+    change(after);
+    return ChangeRoundTrip(before, after);
+  };
+  const auto& items = before.items;
+  EXPECT_LT(written([](Items& x) { x.items.push_back({.oid = 5000}); }), 30);
+  EXPECT_LT(written([](Items& x) { x.items.erase(x.items.begin() + 500); }),
+            30);
+  EXPECT_LT(written([](Items& x) { x.items[700].name = "other"; }), 30);
+  EXPECT_LT(written([](Items& x) { x.items[7].detail->number = 5; }), 30);
+  EXPECT_LT(written([](Items& x) { x.items[7].notes.emplace_back("n"); }), 40);
+  EXPECT_LT(written([](Items& x) { x.items[7].options["a"] = 5; }), 40);
+  EXPECT_LT(written([](Items& x) { x.numbers.push_back(5); }), 30);
+  EXPECT_LT(written([](Items& x) { x.numbers[500] = 5; }), 30);
+  EXPECT_LT(written([](Items& x) { x.numbers.erase(x.numbers.begin()); }), 30);
+  EXPECT_LT(written([](Items& x) { x.map["key500"] = 2; }), 30);
+  EXPECT_LT(written([](Items& x) { x.map.erase("key500"); }), 30);
+  EXPECT_LT(written([](Items& x) { x.detail->numbers[1] = 9; }), 30);
+  EXPECT_GT(written([&](Items& x) { x.items[7] = items[8]; }), 1000);
+}
+
+TEST(SerializerTest, testChangeRandom) {
+  std::mt19937 random{42};
+  const auto below = [&](size_t end) {
+    return std::uniform_int_distribution<size_t>{0, end - 1}(random);
+  };
+  const auto text = [&] { return std::to_string(below(3)); };
+  const auto detail = [&] -> std::optional<Detail> {
+    if (below(2) == 0) {
+      return std::nullopt;
+    }
+    return Detail{.number = static_cast<int>(below(3)),
+                  .text = text(),
+                  .numbers = std::vector<int>(below(3), 1)};
+  };
+  const auto edit = [&](auto& list, auto&& make) {
+    const auto at =
+      list.begin() + static_cast<ptrdiff_t>(below(list.size() + 1));
+    const auto action = below(4);
+    if (action == 0 || list.empty()) {
+      list.insert(at, make());
+    } else if (at == list.end()) {
+      list.pop_back();
+    } else if (action == 1) {
+      list.erase(at);
+    } else if (action == 2) {
+      *at = make();
+    } else {
+      std::iter_swap(at,
+                     list.begin() + static_cast<ptrdiff_t>(below(list.size())));
+    }
+  };
+  for (size_t round = 0; round != 3000; ++round) {
+    const bool unique = round % 4 != 0;
+    uint32_t next = 0;
+    const auto make = [&] {
+      ++next;
+      return Item{.oid = unique ? next : next % 3,
+                  .name = text(),
+                  .detail = detail(),
+                  .notes = std::vector<std::string>(below(3), text()),
+                  .options = {{text(), 1}}};
+    };
+    Items before{.name = text(), .detail = detail()};
+    for (size_t left = below(12); left != 0; --left) {
+      before.items.push_back(make());
+      before.numbers.push_back(static_cast<int>(below(4)));
+      before.map.emplace(text(), below(3));
+    }
+    auto after = before;
+    for (size_t left = below(8); left != 0; --left) {
+      edit(after.items, make);
+      edit(after.numbers, [&] { return static_cast<int>(below(4)); });
+      after.map[text()] = static_cast<int>(below(3));
+      after.map.erase(text());
+      after.detail = detail();
+      if (after.items.empty()) {
+        continue;
+      }
+      auto& item = after.items[below(after.items.size())];
+      item.name = text();
+      item.detail = detail();
+      item.options[text()] = 2;
+      edit(item.notes, text);
+    }
+    ChangeRoundTrip(before, after);
+  }
+}
+
+TEST(SerializerTest, testChangeOfAnotherValue) {
+  const auto fails = [](const Items& before, const Items& after, Items out) {
+    duckdb::MemoryStream stream;
+    {
+      duckdb::BinarySerializer sink{stream};
+      irs::utils::WriteTupleChange(sink, after, before);
+    }
+    stream.Rewind();
+    duckdb::BinaryDeserializer source{stream};
+    EXPECT_ANY_THROW(irs::utils::ReadTupleChange(source, out));
+  };
+  fails({.numbers = {1, 2, 3}}, {.numbers = {1, 2, 4}}, {.numbers = {1}});
+  fails({.items = {{.oid = 1}, {.oid = 2}}},
+        {.items = {{.oid = 1}, {.oid = 2, .name = "b"}}}, {});
+  fails({.detail = Detail{.number = 1}}, {.detail = Detail{.number = 2}}, {});
+}
 
 }  // namespace

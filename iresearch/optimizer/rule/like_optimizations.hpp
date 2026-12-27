@@ -23,19 +23,36 @@ enum class PatternMatchType : uint8_t {
 
 // The Like Optimization rule rewrites LIKE to optimized scalar functions (e.g.:
 // prefix, suffix, and contains)
-class LikeOptimizationRule : public Rule {
+class LikeOptimizationRule final : public Rule {
  public:
-  explicit LikeOptimizationRule(ExpressionRewriter& rewriter);
+  constexpr LikeOptimizationRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
 
-  std::unique_ptr<Expression> ApplyRule(BoundFunctionExpression& expr,
-                                        const Identifier& function_name,
-                                        std::string pattern, bool is_not_like,
-                                        PatternMatchType match_type) const;
+  static std::unique_ptr<Expression> ApplyRule(ClientContext& context,
+                                               BoundFunctionExpression& expr,
+                                               const Identifier& function_name,
+                                               std::string pattern,
+                                               bool is_not_like,
+                                               PatternMatchType match_type);
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"!~~", "~~",  "!~~~",
+                                                    "~~~", "~~*", "!~~*"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {},
+    {.classes = Classes(ExpressionClass::BOUND_CONSTANT)},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

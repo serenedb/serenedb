@@ -111,9 +111,10 @@ FullScanner::FullScanner(
                       projection.extract_scan_type, context);
       continue;
     }
-    const auto type_id = projection.output.Type(column_reader->Type()).id();
-    b.is_list_like = type_id == duckdb::LogicalTypeId::LIST ||
-                     type_id == duckdb::LogicalTypeId::MAP;
+    const auto type_id = column_reader->Type().id();
+    b.is_list_like =
+      !projection.output.Derived() && (type_id == duckdb::LogicalTypeId::LIST ||
+                                       type_id == duckdb::LogicalTypeId::MAP);
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
       share_payloads ? b.reader->InitScan(_ctx) : b.reader->InitScan(*_ctx));
     b.state->column = projection.output;

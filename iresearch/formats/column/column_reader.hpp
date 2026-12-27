@@ -513,16 +513,15 @@ class ColumnReader {
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
                  ScanState* s) const;
   void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
+                      const codecs::DecompressionFunction& stored,
                       ScanState* s) const;
-  uint64_t AheadBytes(size_t block, const ScanState& s) const;
+  uint64_t AheadBytes(size_t block, const ScanColumn& column,
+                      const ScanState& s) const noexcept;
   bool ReadsPrefix(size_t block, const ScanColumn& column,
-                   const ScanState& s) const;
-  bool ReadsShared(size_t block, const ScanState& s) const {
-    if (_segments[block].shared_size == 0) {
-      return false;
-    }
-    const auto source = SourceOf(block, s);
-    return !source.unread && !ReadsPrefix(block, source.column, s);
+                   const ScanState& s) const noexcept;
+  bool ReadsShared(size_t block, const ScanColumn& column,
+                   const ScanState& s) const noexcept {
+    return _segments[block].shared_size != 0 && !ReadsPrefix(block, column, s);
   }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               const BlockSource& source = {},

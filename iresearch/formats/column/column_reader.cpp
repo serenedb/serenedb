@@ -346,9 +346,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   const auto& m = _segments[block];
   const auto& codec = *m.codec;
   const auto output = source.column.ForBlock(m.statistics);
+  const auto& stored = codec.Functions(output.Output());
   auto segment = std::make_unique<codecs::ColumnSegment>(codecs::ColumnSegment{
-    .function =
-      source.functions ? *source.functions : codec.Functions(output.Output()),
+    .function = source.functions ? *source.functions : stored,
     .type = m.statistics.GetType(),
     .stats = m.statistics,
     .ctx = ctx,
@@ -377,7 +377,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
-  PrefetchPrefix(block, *segment, s);
+  if (stored.prefix_bytes) {
+    PrefetchPrefix(block, *segment, stored, s);
+  }
   return segment;
 }
 
@@ -408,7 +410,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     file->Hint(first.file_offset, 1);
     return;
   }
-  const auto first_bytes = AheadBytes(block, *s);
+  const auto first_bytes = AheadBytes(block, column, *s);
   if (first_bytes <= kTrustedRunBytes &&
       file->Warm(first.file_offset, first_bytes) == first_bytes) {
     auto end = block + 1;
@@ -417,7 +419,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     for (auto budget = kTrustedRunBytes - first_bytes; end < _segments.size();
          ++end) {
       const auto& next = _segments[end];
-      const auto bytes = AheadBytes(end, *s);
+      const auto bytes = AheadBytes(end, s->column, *s);
       if (bytes > budget || file->Warm(next.file_offset, bytes) != bytes) {
         break;
       }
@@ -448,7 +450,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   if (!sequential) {
     file->Prefetch(first.file_offset, first_bytes);
-    if (ReadsShared(block, *s)) {
+    if (ReadsShared(block, column, *s)) {
       file->Prefetch(first.shared_offset, first.shared_size);
     }
     s->advised_end = block + 1;
@@ -459,8 +461,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto shared = std::numeric_limits<uint64_t>::max();
   auto b = block;
   do {
-    const auto bytes = AheadBytes(b, *s);
-    const bool reads_shared = ReadsShared(b, *s);
+    const auto source = SourceOf(b, *s);
+    const auto bytes = source.unread ? 0 : AheadBytes(b, source.column, *s);
+    const bool reads_shared =
+      !source.unread && ReadsShared(b, source.column, *s);
     const auto& m = _segments[b++];
     if (reads_shared && m.shared_offset != shared) {
       shared = m.shared_offset;
@@ -488,14 +492,14 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
 
 void ColumnReader::PrefetchPrefix(size_t block,
                                   const codecs::ColumnSegment& segment,
+                                  const codecs::DecompressionFunction& stored,
                                   ScanState* s) const {
   const auto* file = segment.ctx.File();
-  const auto prefix_bytes = Functions(block, segment.column).prefix_bytes;
   if (segment.ctx.RandomAccess() || !file || !file->IsPaged() ||
-      !prefix_bytes || (s && !ReadsPrefix(block, segment.column, *s))) {
+      (s && !ReadsPrefix(block, segment.column, *s))) {
     return;
   }
-  const auto bytes = prefix_bytes(segment.Pin().Ptr(), segment.size);
+  const auto bytes = stored.prefix_bytes(segment.Pin().Ptr(), segment.size);
   if (s) {
     s->prefix_row_bytes = static_cast<double>(bytes) / segment.count;
   }
@@ -503,28 +507,20 @@ void ColumnReader::PrefetchPrefix(size_t block,
 }
 
 bool ColumnReader::ReadsPrefix(size_t block, const ScanColumn& column,
-                               const ScanState& s) const {
+                               const ScanState& s) const noexcept {
   return Functions(block, column).prefix_bytes &&
          (!s.projected || Functions(block, *s.projected).prefix_bytes);
 }
 
-uint64_t ColumnReader::AheadBytes(size_t block, const ScanState& s) const {
+uint64_t ColumnReader::AheadBytes(size_t block, const ScanColumn& column,
+                                  const ScanState& s) const noexcept {
   const auto& m = _segments[block];
-  const auto bytes_of = [&](const ScanColumn& column) {
-    if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, column, s)) {
-      return m.byte_size;
-    }
-    return std::min(
-      m.byte_size,
-      static_cast<uint64_t>(std::ceil(m.tuple_count * s.prefix_row_bytes)));
-  };
-  const auto bytes = bytes_of(s.column);
-  if (!Chooses(block, s) ||
-      s.ctx->File()->Warm(m.file_offset, bytes) == bytes) {
-    return bytes;
+  if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, column, s)) {
+    return m.byte_size;
   }
-  const auto source = s.choice->SourceOf(block);
-  return source.unread ? 0 : bytes_of(source.column);
+  return std::min(
+    m.byte_size,
+    static_cast<uint64_t>(std::ceil(m.tuple_count * s.prefix_row_bytes)));
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

@@ -91,6 +91,7 @@ class GroupKeys {
   Groups Prove(uint64_t begin, uint64_t end);
   bool OneRun(uint64_t begin, uint64_t end);
   bool SameEnds(uint64_t begin, uint64_t end);
+  bool KeyChanges(uint64_t begin, uint64_t end) const;
   void ReadMore();
   KeyScan& Scan();
 

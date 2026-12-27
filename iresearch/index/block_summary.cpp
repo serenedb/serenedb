@@ -129,13 +129,13 @@ BlockRead BlockSummary::Decide(size_t block) {
   const auto& meta = _column.DataBlocks()[block];
   const auto begin = _column.DataBlockFirstRow(block);
   const auto end = _column.DataBlockFirstRow(block + 1);
-  const auto read = Allows(meta);
-  if (read == BlockRead::Full) {
-    return Reject(block, end);
-  }
   const auto groups = _keys.Compare(begin, end);
   if (groups == GroupKeys::Groups::Several) {
     return Reject(block, _keys.KnownEnd());
+  }
+  const auto read = Allows(meta);
+  if (read == BlockRead::Full) {
+    return Reject(block, end);
   }
   if (const auto row = FailsUntil(begin, end); row != 0) {
     return Reject(block, row);

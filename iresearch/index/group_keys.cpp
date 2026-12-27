@@ -138,11 +138,20 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
   if (one_group && end <= _known_end) {
     return Groups::One;
   }
-  const bool one_vector =
-    std::max(end, _known_end) - first <= STANDARD_VECTOR_SIZE;
-  return one_vector || (_changes && _scope.expressions.empty())
-           ? Groups::Several
-           : Groups::Unknown;
+  if (std::max(end, _known_end) - first <= STANDARD_VECTOR_SIZE) {
+    return Groups::Several;
+  }
+  if (!_scope.expressions.empty()) {
+    return Groups::Unknown;
+  }
+  if (_changes) {
+    return Groups::Several;
+  }
+  if (begin >= _read_begin && KeyChanges(begin, end)) {
+    _known_end = end;
+    return Groups::Several;
+  }
+  return Groups::Unknown;
 }
 
 bool GroupKeys::Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
@@ -221,18 +230,19 @@ bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
     _read_begin = _read_end = begin;
     _starts.clear();
   }
-  const auto changes = [&] {
-    const auto next = absl::c_upper_bound(_starts, begin);
-    return next != _starts.end() && *next < end;
-  };
-  if (_read_end + STANDARD_VECTOR_SIZE < end && !changes() &&
+  if (_read_end + STANDARD_VECTOR_SIZE < end && !KeyChanges(begin, end) &&
       !SameEnds(begin, end)) {
     return false;
   }
-  while (_read_end < end && !changes()) {
+  while (_read_end < end && !KeyChanges(begin, end)) {
     ReadMore();
   }
-  return !changes();
+  return !KeyChanges(begin, end);
+}
+
+bool GroupKeys::KeyChanges(uint64_t begin, uint64_t end) const {
+  const auto next = absl::c_upper_bound(_starts, begin);
+  return next != _starts.end() && *next < end;
 }
 
 bool GroupKeys::SameEnds(uint64_t begin, uint64_t end) {

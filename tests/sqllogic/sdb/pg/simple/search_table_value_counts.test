@@ -318,19 +318,19 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/value_counts.json';
 
 query
-SELECT count(*) AS groups FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) t;
+SELECT count(*) AS groups, sum(n) AS counted FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) t;
 ----
-groups
-299
+groups	counted
+299	39866
 
 statement ok
 RESET enable_profiling;
 
 query
-SELECT regexp_extract(content, '"rows_scanned": ([0-9]+)', 1) AS rows_scanned FROM read_text('${__TEST_DIR__}/value_counts.json');
+SELECT regexp_extract(content, '"rows_scanned": ([0-9]+)', 1) AS rows_scanned, content LIKE '%"Value Counts": "all"%' AS counts_in_scan FROM read_text('${__TEST_DIR__}/value_counts.json');
 ----
-rows_scanned
-39866
+rows_scanned	counts_in_scan
+39866	t
 
 query
 SELECT c, count(*) AS n FROM vt GROUP BY ROLLUP (c) ORDER BY n DESC, c LIMIT 2;

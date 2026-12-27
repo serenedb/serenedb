@@ -21,6 +21,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <array>
@@ -28,6 +29,7 @@
 #include <cstring>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/date_trunc_operators.hpp>
+#include <iresearch/common/types/bignum.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -186,13 +188,24 @@ inline constexpr uint32_t kNumericBinaryMaxBytes =
          4 +
        1);
 
+constexpr size_t kNumericHeaderBytes = 8;
+
+uint8_t* WriteNumericHeader(uint8_t* data, int16_t ndigits, int16_t weight,
+                            bool is_negative, int32_t scale) {
+  static constexpr int16_t kPositive = 0x0000;
+  static constexpr int16_t kNegative = 0x4000;
+  absl::big_endian::Store16(data, ndigits);
+  absl::big_endian::Store16(data + 2, weight);
+  absl::big_endian::Store16(data + 4, is_negative ? kNegative : kPositive);
+  absl::big_endian::Store16(data + 6, static_cast<int16_t>(scale));
+  return data + kNumericHeaderBytes;
+}
+
 // Encode the unscaled integer `value` (e.g. 12345 for 123.45 with scale=2) in
 // PG numeric binary format.
 template<typename T>
 size_t RenderNumericBinary(uint8_t* data, T value, int32_t scale) {
   static constexpr int32_t kBase = 10'000;
-  static constexpr int16_t kPositive = 0x0000;
-  static constexpr int16_t kNegative = 0x4000;
   static constexpr int16_t kPowersOfTen[] = {1, 10, 100, 1000};
 
   int16_t extra_digits = static_cast<int16_t>((4 - (scale % 4)) % 4);
@@ -201,11 +214,11 @@ size_t RenderNumericBinary(uint8_t* data, T value, int32_t scale) {
   // The magnitude lives in the unsigned counterpart of T: negating a signed T
   // overflows at its minimum (e.g. INT128_MIN, a valid HUGEINT).
   using U = typename NumericUnsigned<T>::Type;
-  int16_t sign = kPositive;
+  bool is_negative = false;
   U mag;
   if constexpr (std::numeric_limits<T>::is_signed) {
     if (value < T{0}) {
-      sign = kNegative;
+      is_negative = true;
       mag = static_cast<U>(-static_cast<U>(value));
     } else {
       mag = static_cast<U>(value);
@@ -230,12 +243,9 @@ size_t RenderNumericBinary(uint8_t* data, T value, int32_t scale) {
   }(mag);
 
   auto weight = static_cast<int16_t>(ndigits - ((scale + 3) / 4) - 1);
-  const auto size = static_cast<size_t>(8 + ndigits * 2);
-  absl::big_endian::Store16(data, ndigits);
-  absl::big_endian::Store16(data + 2, weight);
-  absl::big_endian::Store16(data + 4, sign);
-  absl::big_endian::Store16(data + 6, static_cast<int16_t>(scale));
-  data += 8 + ndigits * 2;
+  const auto size = kNumericHeaderBytes + static_cast<size_t>(ndigits) * 2;
+  data =
+    WriteNumericHeader(data, ndigits, weight, is_negative, scale) + ndigits * 2;
 
   if (extra_base != 1 && mag != U{0}) {
     data -= 2;
@@ -314,6 +324,38 @@ struct IntegerNumericBinCore {
 using UbigintBinCore = IntegerNumericBinCore<uint64_t, uint64_t>;
 using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::int128>;
 using UhugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
+
+struct BignumBinCore {
+  using Value = duckdb::string_t;
+  static void Render(SerializationContext& ctx, Value raw) {
+    static constexpr size_t kGroupDigits = 4;
+    const auto text = duckdb::Bignum::BignumToVarchar(duckdb::bignum_t{raw});
+    std::string_view digits{text};
+    const bool is_negative = absl::ConsumePrefix(&digits, "-");
+    if (digits == "0") {
+      digits = {};
+    }
+    const auto groups = (digits.size() + kGroupDigits - 1) / kGroupDigits;
+    if (groups > std::numeric_limits<int16_t>::max()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value overflows numeric format"));
+    }
+    const auto ndigits = static_cast<int16_t>(groups);
+    auto* data = WriteNumericHeader(
+      ctx.writer->Alloc(kNumericHeaderBytes + groups * 2), ndigits,
+      static_cast<int16_t>(std::max<int16_t>(ndigits, 1) - 1), is_negative, 0);
+    while (!digits.empty()) {
+      const auto size = (digits.size() - 1) % kGroupDigits + 1;
+      uint16_t group = 0;
+      for (const char digit : digits.substr(0, size)) {
+        group = static_cast<uint16_t>(group * 10 + (digit - '0'));
+      }
+      absl::big_endian::Store16(data, group);
+      data += 2;
+      digits.remove_prefix(size);
+    }
+  }
+};
 
 duckdb::ByteSet ByteaSpecials(char last_control, char first_high) {
   duckdb::ByteSet set;
@@ -1184,6 +1226,8 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       return visit.template operator()<HugeintBinCore, kNumeric>();
     case UHUGEINT:
       return visit.template operator()<UhugeintBinCore, kNumeric>();
+    case BIGNUM:
+      return visit.template operator()<BignumBinCore, kNumeric>();
     case FLOAT:
       return visit.template operator()<FloatBinCore<float>, kFloat4>();
     case DOUBLE:
@@ -1784,6 +1828,14 @@ struct AppendArgs {
   GeometricText geometric{};
 };
 
+struct BignumRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    out.append(duckdb::Bignum::BignumToVarchar(
+      duckdb::bignum_t{ValueAt<duckdb::string_t>(*args.data, idx)}));
+  }
+};
+
 struct XmlRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
@@ -2154,6 +2206,8 @@ class TextBuilder {
         });
       case BIT:
         return Exact<BitRender>(std::move(null_text));
+      case BIGNUM:
+        return Appended<BignumRender>(std::move(null_text));
       case BIGINT:
         if (const auto kind = RegKindOf(type)) {
           AttachSession();

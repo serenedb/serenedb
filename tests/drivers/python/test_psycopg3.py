@@ -1879,6 +1879,22 @@ def test_prepared_multi_statement_command_runs_every_execute():
             c.execute(f'DROP TABLE IF EXISTS "{b}"')
 
 
+@pytest.mark.parametrize("binary", [False, True])
+def test_a_bignum_is_received_as_a_numeric(binary):
+    values = [0, -1, 9999, 10000, 100010000, 2**127, -(10**60) + 7, int("9" * 1000)]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor(binary=binary) as cur:
+        for value in values:
+            cur.execute(f"SELECT '{value}'::BIGNUM, ARRAY['{value}'::BIGNUM, NULL]")
+            assert [column.type_code for column in cur.description] == [1700, 1231]
+            assert cur.fetchone() == (Decimal(value), [Decimal(value), None]), value
+        if binary:
+            with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+                cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+        else:
+            cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+            assert cur.fetchone() == (Decimal("9" * 131069),)
+
+
 @pytest.mark.parametrize("fmt", ["%s", "%b"])
 def test_decimal_parameter_keeps_its_digits(fmt):
     values = [

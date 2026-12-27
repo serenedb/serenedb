@@ -138,7 +138,7 @@ Digits without a decimal point are an integer literal. Its type is the first of 
 | `HUGEINT` | 170141183460469231731687303715884105727 |
 | `UHUGEINT` | 340282366920938463463374607431768211455 |
 
-A larger number is a [`BIGNUM`](./numeric.md#variable-length-integers). Selecting it fails with `Type 'BIGNUM' is not supported`, so cast it to `TEXT` in the `SELECT` list.
+A larger number is a [`BIGNUM`](./numeric.md#variable-length-integers), which a client receives as a `numeric`.
 
 Next to a value of another integer type, the literal takes that type when the type can hold it. `stock` is a `SMALLINT` column, so `stock + 1` is a `SMALLINT`. `100000` is too large for a `SMALLINT` and makes the result an `INTEGER`:
 

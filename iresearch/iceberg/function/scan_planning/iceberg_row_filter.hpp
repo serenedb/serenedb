@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 
@@ -27,7 +29,7 @@ struct IcebergRowFilter {
                                           const LogicalType& schema);
   static TableFilterSet TableFilters(ClientContext& context,
                                      const Expression& expression,
-                                     const std::vector<ColumnIndex>& columns,
+                                     std::span<const ColumnIndex> columns,
                                      bool& always_false);
 };
 

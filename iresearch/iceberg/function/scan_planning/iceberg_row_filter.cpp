@@ -71,7 +71,7 @@ std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext& context,
 
 TableFilterSet IcebergRowFilter::TableFilters(
   ClientContext& context, const Expression& expression,
-  const std::vector<ColumnIndex>& columns, bool& always_false) {
+  std::span<const ColumnIndex> columns, bool& always_false) {
   FilterCombiner combiner(context);
   always_false = false;
   std::vector<std::unique_ptr<Expression>> predicates;

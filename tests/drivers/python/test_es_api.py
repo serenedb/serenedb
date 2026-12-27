@@ -5400,6 +5400,131 @@ def test_sort_options_refuse(conn, pages, field, options, type):
     assert type is None or body["error"]["type"] == type, body
 
 
+# --- collapse ----------------------------------------------------------------
+
+
+@pytest.fixture()
+def grouped(conn, fresh_indices):
+    index = fresh_indices("collapse")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {
+        "t": {"type": "text"}, "k": {"type": "keyword", "ignore_above": 5}, "n": {"type": "long"},
+        "o": {"type": "integer"}, "f": {"type": "float"}, "d": {"type": "date"},
+        "a": {"type": "alias", "path": "k"},
+    }}})[0] == 200
+    _write(conn, index, [
+        {"t": "fox", "k": "a", "n": 1, "o": 5, "f": 0.1},
+        {"t": "fox fox", "k": "a", "n": 1, "o": 3, "f": 0.1},
+        {"t": "fox dog cat bird", "k": "b", "n": 2, "o": 4, "f": 2.5},
+        {"t": "dog", "k": "b", "n": 2, "o": 9},
+        {"t": "fox dog", "o": 1},
+        {"t": "fox", "k": "toolong", "n": 1, "o": 2},
+    ])
+    return index
+
+
+def _collapse(conn, index, field, body=None):
+    status, answer = _search(conn, index, {"collapse": {"field": field}, **(body or {})})
+    assert status == 200, answer
+    return answer["hits"]
+
+
+def test_collapse(conn, grouped):
+    hits = _collapse(conn, grouped, "k", {"sort": ["o"]})
+    assert hits["total"] == {"value": 6, "relation": "eq"}
+    assert [(hit["_id"], hit.get("fields"), hit["sort"]) for hit in hits["hits"]] == [
+        ("4", None, [1]), ("1", {"k": ["a"]}, [3]), ("2", {"k": ["b"]}, [4])]
+    hits = _collapse(conn, grouped, "k", {"sort": [{"o": "desc"}], "size": 1, "from": 1})
+    assert [hit["_id"] for hit in hits["hits"]] == ["0"] and hits["total"]["value"] == 6
+    assert [hit["_id"] for hit in _collapse(conn, grouped, "k")["hits"]] == ["0", "2", "4"]
+    assert [hit["_id"] for hit in _collapse(conn, grouped, "k", {"sort": ["_doc"]})["hits"]] == ["0", "2", "4"]
+
+
+def test_collapse_ranks_by_score(conn, grouped):
+    query = {"match": {"t": "fox"}}
+    plain = _search(conn, grouped, {"query": query})[1]["hits"]
+    group = {"0": "a", "1": "a", "2": "b", "4": None, "5": None}
+    best, seen = [], set()
+    for hit in plain["hits"]:
+        if group[hit["_id"]] not in seen:
+            seen.add(group[hit["_id"]])
+            best.append((hit["_id"], hit["_score"]))
+    for extra in ({}, {"explain": True}):
+        hits = _collapse(conn, grouped, "k", {"query": query, **extra})
+        assert [(hit["_id"], hit["_score"]) for hit in hits["hits"]] == best
+        assert hits["max_score"] == plain["max_score"] and hits["total"] == plain["total"]
+        assert all("_explanation" in hit for hit in hits["hits"]) == bool(extra)
+    pages = [_collapse(conn, grouped, "k", {"query": query, "size": 1, "from": i})["hits"] for i in range(4)]
+    assert [hit["_id"] for page in pages for hit in page] == [id for id, _ in best]
+
+
+@pytest.mark.parametrize("field, expected", [
+    ("n", [("0", [1]), ("2", [2]), ("4", None)]), ("f", [("0", [0.10000000149011612]), ("2", [2.5]), ("3", None)]),
+    ("a", [("0", ["a"]), ("2", ["b"]), ("4", None)])])
+def test_collapse_fields(conn, grouped, field, expected):
+    hits = _collapse(conn, grouped, field, {"sort": ["_doc", "o"]})["hits"]
+    assert [(hit["_id"], hit.get("fields", {}).get(field)) for hit in hits] == expected
+
+
+def test_collapse_with_the_rest(conn, grouped):
+    hits = _collapse(conn, grouped, "k", {"sort": ["o"], "fields": ["n"], "size": 2})["hits"]
+    assert [hit.get("fields") for hit in hits] == [None, {"k": ["a"], "n": [1]}]
+    status, body = _search(conn, grouped, {
+        "collapse": {"field": "k"}, "size": 0, "aggs": {"n": {"value_count": {"field": "o"}}}})
+    assert status == 200 and body["hits"]["total"]["value"] == 6 and body["aggregations"]["n"]["value"] == 6
+    walked, cursor = [], {}
+    while hits := _collapse(conn, grouped, "k", {"sort": ["k"], "size": 1, **cursor})["hits"]:
+        walked += [hit["sort"][0] for hit in hits]
+        cursor = {"search_after": hits[-1]["sort"]}
+        assert len(walked) < 5
+    assert walked == ["a", "b", None]
+
+
+def test_collapse_across_indices(conn, grouped, fresh_indices):
+    other, unmapped = fresh_indices("collapse_other"), fresh_indices("collapse_unmapped")
+    assert _request(conn, "PUT", f"/{other}", {"mappings": {"properties": {
+        "t": {"type": "text"}, "k": {"type": "keyword"}, "n": {"type": "integer"}, "o": {"type": "integer"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{unmapped}", {"mappings": {"properties": {"o": {"type": "integer"}}}})[0] == 200
+    _write(conn, other, [{"t": "fox", "k": "a", "n": 1, "o": 0}, {"t": "fox", "k": "c", "n": 3, "o": 6}])
+    both = f"{grouped},{other}"
+
+    def found(field, body):
+        hits = _collapse(conn, both, field, body)
+        assert hits["total"]["value"] == 8
+        return [(hit["_index"] == other, hit["_id"]) for hit in hits["hits"]]
+
+    assert found("k", {"sort": ["o"]}) == [(True, "0"), (False, "4"), (False, "2"), (True, "1")]
+    assert found("n", {"sort": ["o"]}) == [(True, "0"), (False, "4"), (False, "2"), (True, "1")]
+    assert found("k", {}) == [(False, "0"), (False, "2"), (False, "4"), (True, "1")]
+    assert found("k", {"sort": ["o"], "size": 2, "from": 1}) == [(False, "4"), (False, "2")]
+    pages = [_collapse(conn, both, "k", {"query": {"match": {"t": "fox"}}, "size": 1, "from": i})["hits"]
+             for i in range(5)]
+    assert sorted(hit.get("fields", {}).get("k", [""])[0] for page in pages for hit in page) == ["", "a", "b", "c"]
+    status, body = _search(conn, f"{grouped},{unmapped}", {"collapse": {"field": "k"}})
+    assert status == 400 and "no mapping found for `k`" in body["error"]["reason"], body
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"collapse": {}}, "no collapse field specified"),
+    ({"collapse": "k"}, None),
+    ({"collapse": {"field": "k", "bogus": 1}}, "unknown field [bogus]"),
+    ({"collapse": {"field": "k", "inner_hits": {"name": "x"}}}, "[inner_hits] is not supported"),
+    ({"collapse": {"field": "nope"}}, "no mapping found for `nope`"),
+    ({"collapse": {"field": "d"}}, "[d] of the type [date]"),
+    ({"collapse": {"field": "t"}}, "[t] of the type [text]"),
+    ({"collapse": {"field": "k"}, "sort": ["o"], "search_after": [1]}, "[search_after]"),
+    ({"collapse": {"field": "k"}, "sort": ["k", "o"], "search_after": ["a", 1]}, "[search_after]"),
+])
+def test_collapse_refuses(conn, grouped, body, reason):
+    status, answer = _search(conn, grouped, body)
+    assert status == 400, answer
+    assert reason is None or reason in answer["error"]["reason"], answer
+
+
+def test_collapse_refuses_scroll(conn, grouped):
+    status, body = _search(conn, grouped, {"collapse": {"field": "k"}}, "?scroll=1m")
+    assert status == 400 and "scroll context" in body["error"]["reason"], body
+
+
 # --- _msearch and _mget across indices ---------------------------------------
 
 

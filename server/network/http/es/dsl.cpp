@@ -3451,7 +3451,6 @@ constexpr std::string_view kOtherAggregations[] = {
 };
 
 constexpr std::string_view kOtherSearchKeys[] = {
-  "collapse",
   "ext",
   "highlight",
   "include_named_queries_score",
@@ -4541,6 +4540,55 @@ void ReadHitFields(JsonValue value, bool doc_value, std::string_view what,
   });
 }
 
+Collapse ReadCollapse(JsonValue value, const FieldTypes& fields) {
+  Collapse out;
+  for (auto entry : Object(value, "collapse")) {
+    const auto key = Key(entry);
+    auto given = Value(entry);
+    if (key == "field") {
+      out.field = String(given, "collapse.field");
+    } else if (key == "inner_hits") {
+      Fail("[collapse] with [inner_hits] is not supported yet");
+    } else if (key != "max_concurrent_group_searches") {
+      Fail(absl::StrCat("[collapse] unknown field [", key, "]"),
+           "x_content_parse_exception");
+    }
+  }
+  if (out.field.empty()) {
+    Fail("no collapse field specified");
+  }
+  const auto field = FindField(fields, out.field);
+  if (field.kind == FieldKind::Unmapped) {
+    return out;
+  }
+  if (field.name == "_id" ||
+      !(field.type == "keyword" ||
+        (field.kind == FieldKind::Number && field.factor == 0))) {
+    Fail(absl::StrCat("collapse is not supported for the field [", out.field,
+                      "] of the type [", field.type, "]"));
+  }
+  out.column = field.sql;
+  return out;
+}
+
+// The hits show the value that they stand for.
+void ApplyCollapse(const FieldTypes& fields, SearchRequest& out) {
+  const auto& name = out.collapse->field;
+  if (out.nearest) {
+    Fail("[knn] together with [collapse] is not supported yet");
+  }
+  if (!out.cursor.empty() &&
+      (out.sort_fields.size() != 1 || out.sort_fields.front().name != name)) {
+    Fail(
+      "Cannot use [collapse] in conjunction with [search_after] unless the "
+      "search is sorted on the same field. Multiple sort fields are not "
+      "allowed.");
+  }
+  if (!out.collapse->column.empty()) {
+    AddHitField(FindField(fields, name), {}, true, fields, out);
+  }
+}
+
 std::vector<std::string> ReadStoredFields(JsonValue value) {
   constexpr std::string_view kWhat = "stored_fields";
   switch (Type(value, kWhat)) {
@@ -5100,6 +5148,8 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
         out.from = Int(Value(entry), "from");
       } else if (key == "sort") {
         TranslateSort(Value(entry), fields, out);
+      } else if (key == "collapse") {
+        out.collapse = ReadCollapse(Value(entry), fields);
       } else if (key == "search_after") {
         auto values = Value(entry);
         if (Type(values, key) != simdjson::ondemand::json_type::array) {
@@ -5147,7 +5197,14 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
   } else {
     FinishQuery(std::move(clause), min_score, out);
   }
+  if (out.collapse) {
+    ApplyCollapse(fields, out);
+  }
   if (!FindParam(query, "scroll").empty()) {
+    if (out.collapse) {
+      Fail("Validation Failed: 1: cannot use `collapse` in a scroll context;",
+           "action_request_validation_exception");
+    }
     if (out.total_up_to && *out.total_up_to != kAllHits) {
       Fail(
         "Validation Failed: 1: disabling [track_total_hits] is not allowed "

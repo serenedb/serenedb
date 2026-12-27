@@ -170,6 +170,12 @@ struct SortField {
   std::optional<connector::EsDateFormat> format = {};
 };
 
+// Shows only the best hit of those with the same value.
+struct Collapse {
+  std::string field;
+  std::string column;  // as SQL, empty = the index has no such field
+};
+
 using LookupRows = std::vector<std::vector<std::string>>;
 
 // Statements whose rows a translation needs. A parse that finds one missing
@@ -217,6 +223,7 @@ struct SearchRequest {
   // In order; also appended to the SELECT list so the handler can emit per-hit
   // "sort" arrays.
   std::vector<SortField> sort_fields;
+  std::optional<Collapse> collapse;
   std::vector<Aggregation> aggs;
   std::optional<Nearest> nearest;
   std::string relation;  // to read instead of the index

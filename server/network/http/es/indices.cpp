@@ -254,6 +254,31 @@ std::string OrderBy(const SearchRequest& spec, bool several) {
   return sql;
 }
 
+FieldColumn CollapsedColumn(const std::vector<SearchTarget>& targets) {
+  const auto& field = targets.front().spec.collapse->field;
+  return JoinColumns(targets, [&](const SearchTarget& target) {
+    return target.spec.collapse->column.empty() ? std::string_view{}
+                                                : TypeIn(target, field);
+  });
+}
+
+bool RefusesCollapse(const std::vector<SearchTarget>& targets,
+                     HttpResponseWriter& writer) {
+  const auto column = CollapsedColumn(targets);
+  if (column.everywhere && column.compatible) {
+    return false;
+  }
+  const auto& field = targets.front().spec.collapse->field;
+  WriteError(
+    writer, HttpStatus::BadRequest, "illegal_argument_exception",
+    column.everywhere
+      ? absl::StrCat("Can't collapse on field [", field,
+                     "]; the field has incompatible types across the indices")
+      : absl::StrCat("no mapping found for `", field,
+                     "` in order to collapse on"));
+  return true;
+}
+
 bool AnyVaries(const std::vector<SearchTarget>& targets) {
   return absl::c_any_of(
     targets, [](const SearchTarget& target) { return target.spec.Varies(); });
@@ -680,6 +705,9 @@ std::vector<const SearchTarget*> Matching(
 
 bool RefusesTogether(const std::vector<SearchTarget>& targets,
                      HttpResponseWriter& writer) {
+  if (targets.front().spec.collapse && RefusesCollapse(targets, writer)) {
+    return true;
+  }
   if (targets.size() < 2) {
     return false;
   }
@@ -768,8 +796,9 @@ RankedRows RowsToRank(const std::vector<SearchTarget>& targets) {
 }
 
 Condition BestHits(const std::vector<SearchTarget>& targets) {
-  return targets.size() == 1 && RanksByScore(targets)
-           ? targets.front().spec.best
+  const auto& spec = targets.front().spec;
+  return targets.size() == 1 && RanksByScore(targets) && !spec.collapse
+           ? spec.best
            : Condition{};
 }
 
@@ -792,12 +821,21 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
                                              });
   const auto rank = [&](const SearchTarget& target) {
     const auto& spec = target.spec;
-    auto sql = absl::StrCat("SELECT \"_id\"", SortColumns(targets, target));
+    std::string sql = "SELECT ";
+    if (spec.collapse) {
+      absl::StrAppend(&sql, "DISTINCT ON (", spec.collapse->column, ") ");
+    }
+    absl::StrAppend(&sql, "\"_id\"", SortColumns(targets, target));
     if (explains) {
       absl::StrAppend(&sql, ", ", ExplanationColumns(spec));
     } else if (scores) {
       absl::StrAppend(&sql, ", ", TotalScoreSql(spec.Ranks(), spec.score_sql),
                       " AS \"_score\"");
+    }
+    if (spec.collapse && several) {
+      absl::StrAppend(
+        &sql, ", ", Cast(spec.collapse->column, CollapsedColumn(targets).cast),
+        " AS \"_group\", rowid AS \"_row\"");
     }
     absl::StrAppend(
       &sql,
@@ -805,6 +843,11 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
            {&spec.where, asks ? &spec.optional : nullptr, &spec.after, &only}));
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
+    } else if (spec.collapse) {
+      // Another page has to find the same hit for a value.
+      const auto order = OrderBy(spec, several);
+      absl::StrAppend(&sql, order, order.empty() ? " ORDER BY " : ", ",
+                      "rowid");
     } else {
       absl::StrAppend(&sql, OrderBy(spec, several));
     }
@@ -816,7 +859,8 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
   if (!several) {
     return absl::StrCat(rank(targets.front()), page);
   }
-  std::string sql = "SELECT * FROM (";
+  std::string sql = spec.collapse ? "SELECT DISTINCT ON (\"_group\") * FROM ("
+                                  : "SELECT * FROM (";
   auto matching = Matching(targets);
   if (spec.size == 0) {
     matching.resize(1);
@@ -841,6 +885,11 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
       absl::StrAppend(&sql, " END");
     }
     absl::StrAppend(&sql, " DESC, \"_ordinal\", \"_id\"");
+  }
+  if (spec.collapse && !relevance) {
+    absl::StrAppend(&sql,
+                    spec.sort_fields.empty() ? " ORDER BY \"_ordinal\"" : "",
+                    ", \"_row\"");
   }
   return absl::StrCat(sql, page);
 }

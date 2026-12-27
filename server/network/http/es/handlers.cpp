@@ -1598,7 +1598,8 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const auto up_to = spec.total_up_to.value_or(kDefaultTotalHits);
   int64_t total = returned == 0 ? 0 : ranked.offset + returned;
   const bool past_end = returned == 0 && ranked.offset > 0 && spec.size > 0;
-  if ((!spec.after.MatchesAll() || returned == ranked.limit || past_end) &&
+  if ((!spec.after.MatchesAll() || spec.collapse || returned == ranked.limit ||
+       past_end) &&
       (past_end || total <= up_to)) {
     auto count_result = co_await reader.Run(CountSql(targets), index);
     if (!count_result) {

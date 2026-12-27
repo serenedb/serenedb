@@ -785,6 +785,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `knn` | the nearest vectors, instead of `query`; see [kNN search](#knn-search) |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
+| `collapse` | see [One hit per value](#one-hit-per-value) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `fields`, `docvalue_fields`, `stored_fields` | see [Values of single fields](#values-of-single-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
@@ -792,7 +793,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `track_total_hits` | `true`, `false` or a number, `10000` by default; see [Counting hits](#counting-hits) |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
-Any other key fails with `400 illegal_argument_exception`, for example `highlight` or `collapse`.
+Any other key fails with `400 illegal_argument_exception`, for example `highlight` or `suggest`.
 
 In the URL, `size`, `from`, `explain` and `stored_fields` override the body, `docvalue_fields` adds to it, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest. [`q`](#searching-with-the-url) replaces the `query` of the body.
 
@@ -1038,6 +1039,22 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
 - `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.
 
+### One hit per value
+
+```bash
+curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
+  -H 'Content-Type: application/json' -d '{"collapse": {"field": "tag"}, "sort": [{"views": "desc"}]}'
+```
+
+`collapse` returns only the first hit, in the order of the search, for each value of a `keyword` or numeric field. Each hit shows the value under `fields`.
+
+- Hits without a value count as one group.
+- `from` and `size` count groups. `hits.total` and the aggregations still cover every match.
+- Hits that sort alike keep the order of the documents.
+- `search_after` needs the collapsed field as the only `sort`. A scroll or `knn` cannot have `collapse`, and `inner_hits` is not supported. All of them fail with `400`.
+- Several indices can be searched if each maps the field, with types that go together.
+- A collapsed search looks at every match, so it takes longer than the same search without `collapse`. Its memory grows with the number of different values, to about 500 MB for a million of them.
+
 ### Aggregations
 
 ```bash
@@ -1097,7 +1114,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_search?scroll=1m&size=2' \
 
 The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_id": "..."}` in the body or `?scroll_id=` in the URL, to get the next page, and repeat until a page comes back without hits. `DELETE /_search/scroll` answers success.
 
-- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from`, `min_score` or `explain`.
+- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from`, `min_score`, `explain` or `collapse`.
 - Pages come in `_id` order, with `_score` set to `null`. With `"sort": ["_doc"]`, `sort` holds the position of the hit in the scroll.
 - The scroll ID carries the query and the last `_id` returned, not a snapshot. Documents written during the scroll can appear on later pages, `hits.total` is the count from the first page, the keep-alive is not enforced and an ID can be used again.
 

@@ -240,12 +240,12 @@ class JoinHashTable {
     explicit CorrelatedKeys(const std::vector<LogicalType>& types);
     void Add(ClientContext& context, DataChunk& join_keys);
     void Take(CorrelatedKeys& other);
+    bool Empty() const { return with_value.Empty() && with_null.Empty(); }
 
     KeySet with_value;
     KeySet with_null;
     DataChunk groups;
-    SelectionVector value_rows;
-    SelectionVector null_rows;
+    SelectionVector rows;
   };
 
   struct CorrelatedLookup {

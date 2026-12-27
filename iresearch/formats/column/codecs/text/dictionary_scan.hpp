@@ -999,13 +999,14 @@ struct DictionaryScan final : DictionaryBlock {
                    duckdb::Vector& result) final {
     const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
     const uint64_t span = entry_at(count - 1) - entry_at(0) + 1;
-    if (full || !Sorted(kCodec) || count * kMeanChainWalk > span) {
-      EnsureDictionary();
-    } else if constexpr (kReadsRows) {
-      entries.EnsureRows(count, entry_at);
-    } else {
-      EnsureEach(count, entry_at);
+    if constexpr (kReadsRows) {
+      if (!full && count * kMeanChainWalk <= span) {
+        entries.EnsureRows(count, entry_at);
+        WriteCodes(result, 0, codes, count);
+        return;
+      }
     }
+    EnsureEach(count, entry_at);
     WriteCodes(result, 0, codes, count);
   }
 

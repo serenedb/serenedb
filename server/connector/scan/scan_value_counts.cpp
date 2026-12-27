@@ -31,6 +31,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -168,11 +169,18 @@ void ProjectRows(const ScanGlobalState& g, ColScanLocalState& l,
 void ProjectFew(const ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
   auto& c = l.counter;
-  const auto count = c.few_rows.size();
-  const duckdb::SelectionVector few{c.few_rows.data(), count};
   auto& scan = l.scanner->OnlyColumn(c.window.begin + c.few_rows.back());
-  CountedColumn(g, l.unit.seg)
-    ->GatherScatter(scan, c.window.begin, few, count, Values(g, output), 0);
+  const auto same_vector = [](duckdb::sel_t row, duckdb::sel_t next) {
+    return row / STANDARD_VECTOR_SIZE == next / STANDARD_VECTOR_SIZE;
+  };
+  duckdb::idx_t count = 0;
+  for (auto rows : c.few_rows | std::views::chunk_by(same_vector)) {
+    const duckdb::SelectionVector few{rows.data(), rows.size()};
+    CountedColumn(g, l.unit.seg)
+      ->GatherScatter(scan, c.window.begin, few, rows.size(), Values(g, output),
+                      count);
+    count += rows.size();
+  }
   SetCounts(g, output, count, 1);
   c.few_rows.clear();
 }

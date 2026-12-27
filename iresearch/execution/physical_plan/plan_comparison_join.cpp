@@ -217,7 +217,6 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   auto& right = CreatePlan(*op.children[1]);
   left.estimated_cardinality = lhs_cardinality;
   right.estimated_cardinality = rhs_cardinality;
-  SkipRepeats(left, right, op);
   auto left_state = FindDirectRecursiveStateScan(left, recursive_cte_planning);
   auto right_state =
     FindDirectRecursiveStateScan(right, recursive_cte_planning);

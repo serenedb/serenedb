@@ -25,13 +25,10 @@
 #include <cstring>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/types/hash.hpp>
-#include <iresearch/common/types/row/key_type_axis.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/utils/dispatch.hpp>
 #include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <random>
 #include <type_traits>
 #include <vector>
@@ -106,60 +103,39 @@ std::vector<T> Values() {
   }
 }
 
-duckdb::LogicalType TypeOf(duckdb::PhysicalType type) {
-  switch (type) {
-    using enum duckdb::PhysicalType;
-    case BOOL:
-      return duckdb::LogicalType::BOOLEAN;
-    case INT8:
-      return duckdb::LogicalType::TINYINT;
-    case INT16:
-      return duckdb::LogicalType::SMALLINT;
-    case INT32:
-      return duckdb::LogicalType::INTEGER;
-    case INT64:
-      return duckdb::LogicalType::BIGINT;
-    case UINT8:
-      return duckdb::LogicalType::UTINYINT;
-    case UINT16:
-      return duckdb::LogicalType::USMALLINT;
-    case UINT32:
-      return duckdb::LogicalType::UINTEGER;
-    case UINT64:
-      return duckdb::LogicalType::UBIGINT;
-    case FLOAT:
-      return duckdb::LogicalType::FLOAT;
-    default:
-      return duckdb::LogicalType::DOUBLE;
-  }
-}
-
-TEST(HashTest, EqualHashesMeanEqualValuesOfHashIdentifiedTypes) {
-  using duckdb::HashIdentifiedTypes;
-  for (const auto type : HashIdentifiedTypes::kKeys) {
-    SCOPED_TRACE(magic_enum::enum_name(type));
-    irs::Resolve<HashIdentifiedTypes>(type, [&]<typename T> {
-      const auto values = Values<T>();
-      duckdb::Vector input{TypeOf(type)};
-      ASSERT_EQ(input.GetType().InternalType(), type);
-      auto* data = duckdb::FlatVector::GetDataMutable<T>(input);
-      for (size_t i = 0; i < values.size(); ++i) {
-        data[i] = values[i];
+TEST(HashTest, EqualHashesMeanEqualValuesOfTypesUpToEightBytes) {
+  const auto check = []<typename T>(const duckdb::LogicalType& type) {
+    SCOPED_TRACE(type.ToString());
+    const auto values = Values<T>();
+    duckdb::Vector input{type};
+    auto* data = duckdb::FlatVector::GetDataMutable<T>(input);
+    for (size_t i = 0; i < values.size(); ++i) {
+      data[i] = values[i];
+    }
+    duckdb::FlatVector::SetSize(input, duckdb::count_t(values.size()));
+    duckdb::Vector result{duckdb::LogicalType::HASH};
+    duckdb::VectorOperations::Hash(input, result);
+    const auto* hashes = duckdb::FlatVector::GetData<duckdb::hash_t>(result);
+    for (size_t i = 0; i < values.size(); ++i) {
+      ASSERT_EQ(Unhash(hashes[i]), BitsOf(values[i])) << i;
+      for (size_t j = 0; j < i; ++j) {
+        ASSERT_EQ(hashes[i] == hashes[j],
+                  duckdb::Equals::Operation<T>(values[i], values[j]))
+          << i << " " << j;
       }
-      duckdb::FlatVector::SetSize(input, duckdb::count_t(values.size()));
-      duckdb::Vector result{duckdb::LogicalType::HASH};
-      duckdb::VectorOperations::Hash(input, result);
-      const auto* hashes = duckdb::FlatVector::GetData<duckdb::hash_t>(result);
-      for (size_t i = 0; i < values.size(); ++i) {
-        ASSERT_EQ(Unhash(hashes[i]), BitsOf(values[i])) << i;
-        for (size_t j = 0; j < i; ++j) {
-          ASSERT_EQ(hashes[i] == hashes[j],
-                    duckdb::Equals::Operation<T>(values[i], values[j]))
-            << i << " " << j;
-        }
-      }
-    });
-  }
+    }
+  };
+  check.operator()<bool>(duckdb::LogicalType::BOOLEAN);
+  check.operator()<int8_t>(duckdb::LogicalType::TINYINT);
+  check.operator()<int16_t>(duckdb::LogicalType::SMALLINT);
+  check.operator()<int32_t>(duckdb::LogicalType::INTEGER);
+  check.operator()<int64_t>(duckdb::LogicalType::BIGINT);
+  check.operator()<uint8_t>(duckdb::LogicalType::UTINYINT);
+  check.operator()<uint16_t>(duckdb::LogicalType::USMALLINT);
+  check.operator()<uint32_t>(duckdb::LogicalType::UINTEGER);
+  check.operator()<uint64_t>(duckdb::LogicalType::UBIGINT);
+  check.operator()<float>(duckdb::LogicalType::FLOAT);
+  check.operator()<double>(duckdb::LogicalType::DOUBLE);
 }
 
 }  // namespace

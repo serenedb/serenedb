@@ -242,23 +242,6 @@ class FilterVerdicts {
     _accepted_bits = AcceptedBits();
   }
 
-  void List(uint32_t first, std::vector<uint32_t>& accepted) const {
-    accepted.clear();
-    accepted.reserve(_matches);
-    if (_ranged) {
-      for (auto entry = std::max(first, _range.lo); entry < _range.hi;
-           ++entry) {
-        accepted.push_back(entry);
-      }
-      return;
-    }
-    for (auto entry = first; entry < _verdicts.size(); ++entry) {
-      if (_verdicts[entry] == kAccepted) {
-        accepted.push_back(entry);
-      }
-    }
-  }
-
   void Defer(uint32_t entries) {
     _ranged = false;
     _verdicts.assign(entries, kUnfiltered);
@@ -845,9 +828,67 @@ struct DictionaryScan final : SegmentScanState {
                       Codes(start, vector_count, sel, sel_count), sel_count);
   }
 
-  void Judge(const duckdb::TableFilter& filter,
-             duckdb::TableFilterState& filter_state, bool dense) {
+  uint32_t FirstEntry() const noexcept {
+    return nullable ? kNullEntry : kFirstEntry;
+  }
+
+  BlockEntries Entries(const duckdb::TableFilter* filter,
+                       duckdb::TableFilterState* filter_state) {
+    SDB_ASSERT(!entries.streams);
+    const auto first = FirstEntry();
+    const auto total = entries.header.entry_count - first;
+    if (!filter) {
+      EnsureDictionary();
+      return {.total = total, .count = total, .complete = true};
+    }
+    accepted.clear();
+    const auto accept = [&](idx_t entry) IRS_FORCE_INLINE {
+      if (entry >= first) {
+        accepted.push_back(static_cast<uint32_t>(entry));
+      }
+    };
+    if (EntryRanges ranges; Resolve(
+          *utils::downCast<duckdb::ExpressionFilter>(*filter).expr, ranges)) {
+      for (const auto& [lo, hi] : ranges) {
+        for (auto entry = lo; entry < hi; ++entry) {
+          accept(entry);
+        }
+      }
+      EnsureEach(accepted.size(), [&](idx_t i) { return accepted[i]; });
+    } else {
+      EnsureDictionary();
+      duckdb::SelectionVector passed;
+      idx_t count = entries.header.entry_count;
+      FilterSelection(passed, entries.dictionary->data, *filter_state,
+                      entries.header.entry_count, count);
+      for (idx_t i = 0; i < count; ++i) {
+        accept(passed.get_index(i));
+      }
+    }
+    return {
+      .total = total,
+      .count = static_cast<uint32_t>(accepted.size()),
+      .complete = true,
+    };
+  }
+
+  void WriteEntries(uint32_t first, idx_t count, duckdb::Vector& result) {
+    if (accepted.empty()) {
+      first += FirstEntry();
+      result.Slice(entries.dictionary->data, first, first + count);
+      return;
+    }
+    WriteCodes(result, 0,
+               duckdb::SelectionVector{accepted.data() + first, count}, count);
+  }
+
+  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
+              duckdb::SelectionVector& sel, idx_t& sel_count,
+              const duckdb::TableFilter& filter,
+              duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(!entries.streams);
     const auto dict_count = entries.header.entry_count;
+    const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
       if (EntryRanges ranges; Resolve(
             *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
@@ -863,24 +904,6 @@ struct DictionaryScan final : SegmentScanState {
     } else if (verdicts.Lazy() && dense) {
       FilterEveryEntry(filter_state);
     }
-  }
-
-  uint32_t AcceptEntries(const duckdb::TableFilter& filter,
-                         duckdb::TableFilterState& filter_state) {
-    Judge(filter, filter_state, true);
-    verdicts.List(nullable ? kNullEntry : kFirstEntry, accepted);
-    EnsureEach(accepted.size(), [&](idx_t i) { return accepted[i]; });
-    return static_cast<uint32_t>(accepted.size());
-  }
-
-  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
-              duckdb::SelectionVector& sel, idx_t& sel_count,
-              const duckdb::TableFilter& filter,
-              duckdb::TableFilterState& filter_state) {
-    SDB_ASSERT(!entries.streams);
-    const auto dict_count = entries.header.entry_count;
-    const bool dense = sel_count * 4 >= vector_count;
-    Judge(filter, filter_state, dense);
     if (!verdicts.Lazy() && verdicts.Matches() == 0) {
       sel_count = 0;
       return;

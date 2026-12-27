@@ -156,7 +156,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
   // if the ALL specifier is not given, we have to ensure distinct results.
   // Hence, push a GROUP BY ALL
   if (!op.setop_all) {  // no ALL, use distinct semantics
-    SkipRepeats(*result);
     auto& types = result->GetTypes();
     std::vector<std::unique_ptr<Expression>> groups,
       aggregates /* left empty */;

@@ -33,10 +33,9 @@ static AggregateFunction NameArgParameter(AggregateFunction fun) {
   return fun;
 }
 
-static AggregateFunction IgnoreRepeats(AggregateFunction fun) {
+static void IgnoreRepeats(AggregateFunction& fun) {
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
-  return fun;
 }
 
 template<typename OP>
@@ -299,26 +298,26 @@ struct BitStringXorOperation : public BitStringBitwiseOperation {
 AggregateFunctionSet BitAndFun::GetFunctions() {
   AggregateFunctionSet bit_and;
   for (auto& type : LogicalType::Integral()) {
-    bit_and.AddFunction(
-      IgnoreRepeats(GetBitfieldUnaryAggregate<BitAndOperation>(type)));
+    bit_and.AddFunction(GetBitfieldUnaryAggregate<BitAndOperation>(type));
   }
-  bit_and.AddFunction(IgnoreRepeats(NameArgParameter(
+  bit_and.AddFunction(NameArgParameter(
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
                                       BitStringAndOperation>(
-      LogicalType::BIT, LogicalType::BIT))));
+      LogicalType::BIT, LogicalType::BIT)));
+  bit_and.ApplyToFunctions(IgnoreRepeats);
   return bit_and;
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
   AggregateFunctionSet bit_or;
   for (auto& type : LogicalType::Integral()) {
-    bit_or.AddFunction(
-      IgnoreRepeats(GetBitfieldUnaryAggregate<BitOrOperation>(type)));
+    bit_or.AddFunction(GetBitfieldUnaryAggregate<BitOrOperation>(type));
   }
-  bit_or.AddFunction(IgnoreRepeats(NameArgParameter(
+  bit_or.AddFunction(NameArgParameter(
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
-                                      BitStringOrOperation>(
-      LogicalType::BIT, LogicalType::BIT))));
+                                      BitStringOrOperation>(LogicalType::BIT,
+                                                            LogicalType::BIT)));
+  bit_or.ApplyToFunctions(IgnoreRepeats);
   return bit_or;
 }
 

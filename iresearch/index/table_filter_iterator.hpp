@@ -192,7 +192,6 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
-  bool ComparesRows() const noexcept { return !_rows.empty(); }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();

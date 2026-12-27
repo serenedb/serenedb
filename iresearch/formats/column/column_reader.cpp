@@ -659,57 +659,52 @@ duckdb::idx_t ColumnReader::Scan(ScanState& s, duckdb::Vector& result,
   return ScanValues(s, result, count, GetVectorScanType(s, count, result), 0);
 }
 
+void ColumnReader::OpenAt(ScanState& s, uint64_t row) const {
+  NewOutputVector(s);
+  s.window = Locate(row, s.window);
+  s.st.offset_in_column = row - s.window.begin;
+  s.st.internal_index = std::min(s.st.internal_index, s.st.offset_in_column);
+  BeginScanVector(s);
+}
+
 codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
   const auto window = Locate(row, s.window);
   const auto& block = _segments[window.block];
-  const auto runs = block.codec->decompression.runs;
-  if (!runs) {
+  const auto runs_at = block.codec->decompression.runs;
+  if (!runs_at) {
     return {.begin = row, .end = window.end};
   }
-  NewOutputVector(s);
-  SkipTo(s, row);
-  BeginScanVector(s);
-  auto result = runs(*s.segments.back(), s.st);
-  result.nulls = block.statistics.CanHaveNull();
-  result.values = block.statistics.CanHaveNoNull();
-  if (row == window.begin) {
-    NoteDifferentRows(window.block, result.count * block.tuple_count /
-                                      (result.end - result.begin));
+  OpenAt(s, row);
+  auto runs = runs_at(*s.segments.back(), s.st);
+  if (row == window.begin && !runs.ends.empty()) {
+    NoteDifferentRows(window.block, runs.ends.size() * block.tuple_count /
+                                      (runs.end - runs.begin));
   }
-  result.begin += window.begin;
-  result.end += window.begin;
-  return result;
-}
-
-void ColumnReader::RunValues(ScanState& s, uint32_t first,
-                             std::span<const uint64_t> ended,
-                             duckdb::idx_t count, duckdb::Vector& result,
-                             duckdb::idx_t at) const {
-  const auto& segment = *s.segments.back();
-  segment.function.run_values(segment, s.st, first, ended, count, result, at);
+  runs.begin += window.begin;
+  runs.end += window.begin;
+  return runs;
 }
 
 codecs::BlockEntries ColumnReader::Entries(
   ScanState& s, uint64_t row, const duckdb::TableFilter* filter,
   duckdb::TableFilterState* filter_state) const {
   const auto block = Locate(row, s.window).block;
-  const auto entries = _segments[block].codec->decompression.entries;
-  if (!entries) {
+  const auto entries_of = _segments[block].codec->decompression.entries;
+  if (!entries_of) {
     return {};
   }
-  NewOutputVector(s);
-  SkipTo(s, row);
-  BeginScanVector(s);
-  auto result = entries(*s.segments.back(), s.st, filter, filter_state);
-  NoteDifferentRows(block, result.different);
-  return result;
+  OpenAt(s, row);
+  const auto entries =
+    entries_of(*s.segments.back(), s.st, filter, filter_state);
+  NoteDifferentRows(block, entries.total);
+  return entries;
 }
 
-void ColumnReader::EntryValues(ScanState& s, uint32_t first,
-                               duckdb::idx_t count,
-                               duckdb::Vector& result) const {
+void ColumnReader::Values(ScanState& s, uint32_t first,
+                          std::span<const uint64_t> ended, duckdb::idx_t count,
+                          duckdb::Vector& result, duckdb::idx_t at) const {
   const auto& segment = *s.segments.back();
-  segment.function.entry_values(segment, s.st, first, count, result);
+  segment.function.values(segment, s.st, first, ended, count, result, at);
 }
 
 void ColumnReader::NoteDifferentRows(size_t block,
@@ -742,8 +737,7 @@ void ColumnReader::ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
                         duckdb::data_ptr_cast(valid), count};
   duckdb::FlatVector::ValidityMutable(result) =
     duckdb::ValidityMask{valid, count};
-  NewOutputVector(s);
-  SkipTo(s, row);
+  OpenAt(s, row);
   ScanVector(s, result, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR, 0);
 }
 

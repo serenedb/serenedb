@@ -1,0 +1,467 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "connector/different_rows_scanner.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <functional>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/formats/column/codecs/numeric/numeric_kernels.hpp>
+#include <iresearch/formats/column/filter_selection.hpp>
+#include <iresearch/utils/bit_utils.hpp>
+#include <iresearch/utils/math_utils.hpp>
+#include <numeric>
+#include <span>
+#include <utility>
+
+namespace sdb::connector {
+namespace {
+
+using irs::codecs::FrameRuns;
+using Column = DifferentRowsScanner::Column;
+
+constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
+constexpr uint64_t kMostRowsPerRun = 255;
+constexpr uint64_t kLongestPause = 256 * STANDARD_VECTOR_SIZE;
+
+struct Instructions {
+  static constexpr double kJudgeRow = 4;
+  static constexpr double kFetchRow = 60;
+  static constexpr double kMergeRun = 21;
+};
+
+uint64_t LimitedEnd(uint64_t begin, uint64_t end, duckdb::idx_t most) {
+  return most < STANDARD_VECTOR_SIZE
+           ? std::min<uint64_t>(end, begin + STANDARD_VECTOR_SIZE)
+           : end;
+}
+
+bool TooMany(uint64_t runs, uint64_t rows, double passing) {
+  const auto merging = runs * Instructions::kMergeRun;
+  const auto reading =
+    rows * (Instructions::kJudgeRow + passing * Instructions::kFetchRow);
+  return 2 * runs > rows || merging > reading;
+}
+
+bool TooMany(const FrameRuns& runs, double passing) {
+  return TooMany(runs.first + runs.ends.size(), runs.end - runs.begin, passing);
+}
+
+DifferentRows ReadRuns(Column& column, const FrameRuns& runs, uint64_t begin,
+                       uint64_t end, duckdb::idx_t most, duckdb::Vector& out,
+                       duckdb::idx_t at) {
+  const auto stop = std::min(end, runs.end) - runs.begin;
+  const auto ends = runs.ends.first(std::min<size_t>(runs.ends.size(), most));
+  const auto last =
+    std::partition_point(ends.begin(), ends.end() - 1,
+                         [&](uint32_t run_end) { return run_end < stop; });
+  const auto count = static_cast<duckdb::idx_t>(last - ends.begin()) + 1;
+  column.reader->Values(column.state, runs.first, {}, count, out, at);
+  return {
+    .scanned = runs.begin + std::min<uint64_t>(*last, stop) - begin,
+    .count = count,
+  };
+}
+
+uint64_t ReadNulls(Column& column, irs::ReadContext& ctx, uint64_t begin,
+                   uint64_t rows) {
+  column.valid.clear();
+  if (!column.stats->CanHaveNull() || !column.stats->CanHaveNoNull()) {
+    return column.stats->CanHaveNull() ? rows : 0;
+  }
+  const auto& validity = *column.reader->Validity();
+  if (!column.validity.ctx) {
+    column.validity = validity.InitScan(ctx);
+  }
+  const auto words = irs::math::DivCeil64(rows, kBits);
+  column.valid.assign(words + 1, ~uint64_t{0});
+  validity.ValidRows(column.validity, begin, rows, column.valid.data());
+  return words * kBits - irs::CountBits(column.valid.data(), words);
+}
+
+void MarkRuns(Column& column, uint64_t begin, uint32_t rows,
+              std::span<uint64_t> merged) {
+  const auto run_ends = column.runs.ends;
+  const auto offset = static_cast<uint32_t>(begin - column.runs.begin);
+  column.ends.clear();
+  if (run_ends.front() > offset + rows) {
+    return;
+  }
+  column.ends.assign(merged.size(), 0);
+  uint32_t run = 0;
+  for (uint32_t row = 0; row < rows && run != run_ends.size();
+       row += STANDARD_VECTOR_SIZE) {
+    const auto count = std::min<uint32_t>(STANDARD_VECTOR_SIZE, rows - row);
+    if (run_ends[run] <= offset + row + count) {
+      run = irs::codecs::numeric::MarkRunEnds(
+        run_ends, run, offset + row, count, column.ends.data() + row / kBits);
+    }
+  }
+  for (size_t word = 0; word != merged.size(); ++word) {
+    merged[word] |= column.ends[word];
+  }
+}
+
+void MarkNulls(const Column& column, std::span<uint64_t> merged) {
+  for (size_t word = 0; word + 1 < column.valid.size(); ++word) {
+    const auto valid = column.valid[word];
+    const auto next = valid >> 1 | column.valid[word + 1] << (kBits - 1);
+    merged[word] |= valid ^ next;
+  }
+}
+
+struct PickedBits {
+  bool operator[](uint32_t row) const {
+    return words[row / kBits] >> row % kBits & 1;
+  }
+
+  std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits + 1> words{};
+  uint32_t count = 0;
+};
+
+PickedBits PickMerged(std::span<const uint64_t> bits,
+                      std::span<const uint64_t> merged,
+                      std::span<const uint32_t> before) {
+  PickedBits picked;
+  for (size_t word = 0; word != merged.size() && !bits.empty(); ++word) {
+    if (bits[word] == 0) {
+      continue;
+    }
+    const auto found = irs::CompressBits(bits[word], merged[word]);
+    const auto at = before[word];
+    picked.words[at / kBits] |= found << at % kBits;
+    picked.words[at / kBits + 1] |= found >> 1 >> (kBits - 1 - at % kBits);
+    picked.count += std::popcount(found);
+  }
+  return picked;
+}
+
+}  // namespace
+
+std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
+  const irs::SegmentView& segment,
+  std::span<const irs::ColumnstoreProjection> projections,
+  irs::ReadContext& ctx) {
+  std::unique_ptr<DifferentRowsScanner> scanner{new DifferentRowsScanner{ctx}};
+  for (const auto& projection : projections) {
+    const auto* reader =
+      segment.Column(static_cast<irs::field_id>(projection.column_id));
+    if (!reader) {
+      continue;
+    }
+    const auto type = reader->Type().InternalType();
+    if (projection.IsExtract() || reader->Patched() ||
+        reader->DataBlocks().empty() ||
+        (!duckdb::TypeIsConstantSize(type) &&
+         type != duckdb::PhysicalType::VARCHAR)) {
+      return nullptr;
+    }
+    scanner->_columns.push_back({
+      .reader = reader,
+      .slot = projection.output_slot,
+      .state = reader->InitScan(ctx),
+    });
+  }
+  return scanner;
+}
+
+bool DifferentRowsScanner::SetFilter(uint64_t& end, std::span<Filter> filters) {
+  _filter = nullptr;
+  for (auto& filter : filters) {
+    if (filter.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+      end = std::min<uint64_t>(end, filter.checked.end);
+    } else if (std::exchange(_filter, &filter)) {
+      return false;
+    }
+  }
+  if (!_filter) {
+    _passing = 1;
+    return true;
+  }
+  const auto column = absl::c_find_if(_columns, [&](const Column& candidate) {
+    return candidate.reader == _filter->reader;
+  });
+  if (_filter->nested || column == _columns.end()) {
+    return false;
+  }
+  _filtered = &*column;
+  return true;
+}
+
+std::optional<DifferentRows> DifferentRowsScanner::Scan(
+  uint64_t begin, uint64_t end, duckdb::idx_t most, std::span<Filter> filters,
+  duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
+  if (begin < _resume_at || !SetFilter(end, filters)) {
+    return std::nullopt;
+  }
+  if (!_filter) {
+    read_ahead();
+  }
+  if (_columns.empty()) {
+    return DifferentRows{.scanned = end - begin, .count = 1};
+  }
+  if (_columns.size() == 1) {
+    return ScanColumn(begin, end, most, output);
+  }
+  return ScanColumns(begin, LimitedEnd(begin, end, most), output, read_ahead);
+}
+
+std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
+  uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output) {
+  auto& column = _columns.front();
+  const auto& reader = *column.reader;
+  const auto block = reader.Locate(begin, column.state.window);
+  const auto& stats = reader.DataBlocks()[block.block].statistics;
+  auto& out = output.data[column.slot];
+  bool null_row = false;
+  if (_block != block.block) {
+    if (begin == block.begin && block.end <= end) {
+      _block = block.block;
+      _next_entry = 0;
+      _entries =
+        reader.Entries(column.state, begin, _filter ? _filter->filter : nullptr,
+                       _filter ? _filter->state : nullptr);
+      null_row = stats.CanHaveNull() && !_entries.complete;
+    } else if (stats.CanHaveNull()) {
+      _resume_at = block.end;
+      return std::nullopt;
+    }
+  }
+  const bool has_entries = _block == block.block && _entries.total != 0;
+  const auto room =
+    std::min<duckdb::idx_t>(most, STANDARD_VECTOR_SIZE - null_row);
+  DifferentRows rows;
+  if (has_entries) {
+    rows.count = std::min<duckdb::idx_t>(room, _entries.count - _next_entry);
+    reader.Values(column.state, _next_entry, {}, rows.count, out, 0);
+    _next_entry += rows.count;
+    rows.scanned = _next_entry == _entries.count ? block.end - begin : 0;
+  } else if (!stats.CanHaveNoNull()) {
+    rows.scanned = block.end - begin;
+  } else {
+    end = std::min(LimitedEnd(begin, end, most), block.end);
+    while (rows.count < room && begin + rows.scanned < end) {
+      const auto row = begin + rows.scanned;
+      const auto runs = reader.Runs(column.state, row);
+      if (runs.ends.empty()) {
+        _resume_at = block.end;
+        return std::nullopt;
+      }
+      const auto read =
+        ReadRuns(column, runs, row, end, room - rows.count, out, rows.count);
+      rows.scanned += read.scanned;
+      rows.count += read.count;
+    }
+  }
+  if (null_row) {
+    duckdb::FlatVector::SetNull(out, rows.count++, true);
+  }
+  if (_filter && !(has_entries && _entries.complete)) {
+    rows.count = KeepPassing(rows.count, output);
+  }
+  return rows;
+}
+
+std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
+  uint64_t begin, uint64_t end, duckdb::DataChunk& output,
+  absl::FunctionRef<void()> read_ahead) {
+  for (auto& column : _columns) {
+    const auto block = column.reader->Locate(begin, column.state.window);
+    column.stats = &column.reader->DataBlocks()[block.block].statistics;
+    column.ended = 0;
+    column.changes = 0;
+    end = std::min(end, block.end);
+  }
+  DifferentRows rows;
+  for (auto row = begin; row != end; row = begin + rows.scanned) {
+    const auto room = STANDARD_VECTOR_SIZE - rows.count;
+    auto stop =
+      std::min(end, row + STANDARD_VECTOR_SIZE + room * _rows_per_run);
+    if (_filter) {
+      if (row >= _judged_end && !JudgeRuns(row, end)) {
+        break;
+      }
+      if (_passing == 0) {
+        rows.scanned = std::min(end, _judged_end) - begin;
+        break;
+      }
+      stop = std::min(stop, _judged_end);
+      read_ahead();
+    }
+    if (!MergeRuns(row, stop) || !WriteMerged(output, rows)) {
+      break;
+    }
+  }
+  if (rows.scanned == 0) {
+    return std::nullopt;
+  }
+  if (rows.count == 0) {
+    return rows;
+  }
+  for (const auto& column : _columns) {
+    if (column.changes == 0 && column.valid.empty()) {
+      output.data[column.slot].SetVectorType(
+        duckdb::VectorType::CONSTANT_VECTOR);
+    }
+  }
+  if (_filter) {
+    rows.count = KeepPassing(rows.count, output);
+  }
+  return rows;
+}
+
+bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
+  auto& column = *_filtered;
+  const auto& stats = *column.stats;
+  const auto runs = column.reader->Runs(column.state, begin);
+  if (runs.ends.empty()) {
+    _resume_at = runs.end;
+    return false;
+  }
+  if (TooMany(runs, 1) || (stats.CanHaveNull() && _filter->state->can_throw)) {
+    Pause(begin, runs.end);
+    return false;
+  }
+  auto& values = irs::ResetScratch(column.judged, column.reader->Type());
+  const auto read =
+    ReadRuns(column, runs, begin, end, STANDARD_VECTOR_SIZE - 1, values, 0);
+  _judged_end = begin + read.scanned;
+  const auto nulls = ReadNulls(column, _ctx, begin, read.scanned);
+  auto judged = read.count;
+  if (nulls != 0) {
+    duckdb::FlatVector::SetNull(values, judged++, true);
+  }
+  duckdb::SelectionVector passed;
+  auto kept = judged;
+  irs::FilterSelection(passed, values, *_filter->state, judged, kept);
+  if (nulls != 0 && kept == 1 && passed.get_index(0) == read.count &&
+      stats.CanHaveNoNull()) {
+    Pause(begin, _judged_end);
+    return false;
+  }
+  _passing = static_cast<double>(kept) / judged;
+  return true;
+}
+
+bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end) {
+  for (auto& column : _columns) {
+    column.runs = column.reader->Runs(column.state, begin);
+    if (column.runs.ends.empty()) {
+      _resume_at = column.runs.end;
+      return false;
+    }
+    if (TooMany(column.runs, _passing)) {
+      Pause(begin, column.runs.end);
+      return false;
+    }
+    end = std::min(end, column.runs.end);
+  }
+  const auto rows = static_cast<uint32_t>(end - begin);
+  _merged.assign(irs::math::DivCeil64(rows, kBits), 0);
+  for (auto& column : _columns) {
+    MarkRuns(column, begin, rows, _merged);
+    ReadNulls(column, _ctx, begin, rows);
+    MarkNulls(column, _merged);
+  }
+  _merged.back() |= uint64_t{1} << ((rows - 1) % kBits);
+  _merged_before.assign(_merged.size() + 1, 0);
+  std::transform_inclusive_scan(
+    _merged.begin(), _merged.end(), _merged_before.begin() + 1, std::plus{},
+    [](uint64_t ends) { return static_cast<uint32_t>(std::popcount(ends)); });
+  const auto runs = _merged_before.back();
+  if (TooMany(runs - 1, rows, _passing)) {
+    Pause(begin, end);
+    return false;
+  }
+  _rows_per_run = std::min<uint64_t>(rows / runs, kMostRowsPerRun);
+  _pause = STANDARD_VECTOR_SIZE;
+  return true;
+}
+
+bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
+                                       DifferentRows& rows) {
+  const auto fits =
+    std::upper_bound(_merged_before.begin() + 1, _merged_before.end(),
+                     STANDARD_VECTOR_SIZE - rows.count) -
+    1;
+  const auto count = *fits;
+  if (count == 0) {
+    return false;
+  }
+  auto merged = std::span{_merged}.first(fits - _merged_before.begin());
+  const bool all = merged.size() == _merged.size();
+  while (merged.back() == 0) {
+    merged = merged.first(merged.size() - 1);
+  }
+  for (auto& column : _columns) {
+    auto& out = output.data[column.slot];
+    if (!column.stats->CanHaveNoNull()) {
+      duckdb::ConstantVector::SetNull(out, duckdb::count_t(rows.count + count));
+      continue;
+    }
+    const auto ended = PickMerged(column.ends, merged, _merged_before);
+    const auto changes = ended.count - ended[count - 1];
+    const bool one_value =
+      changes == 0 && column.valid.empty() && rows.count == 0 && !all;
+    column.reader->Values(column.state, column.runs.first,
+                          changes + 1 == count ? std::span<const uint64_t>{}
+                                               : std::span{ended.words},
+                          one_value ? 1 : count, out, rows.count);
+    column.changes = column.ended + changes;
+    column.ended += ended.count;
+    if (!column.valid.empty()) {
+      auto valid = PickMerged(column.valid, merged, _merged_before);
+      duckdb::FlatVector::ValidityMutable(out).SliceInPlace(
+        duckdb::ValidityMask{valid.words.data(), count}, rows.count, 0, count);
+    }
+  }
+  rows.scanned += merged.size() * kBits - std::countl_zero(merged.back());
+  rows.count += count;
+  return all;
+}
+
+void DifferentRowsScanner::Pause(uint64_t begin, uint64_t end) {
+  _resume_at = std::max(end, begin + _pause);
+  _pause = std::min(2 * _pause, kLongestPause);
+  _rows_per_run = 0;
+}
+
+duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,
+                                                duckdb::DataChunk& output) {
+  duckdb::SelectionVector passed;
+  auto kept = count;
+  irs::FilterSelection(passed, output.data[_filtered->slot], *_filter->state,
+                       count, kept);
+  if (kept != count) {
+    for (const auto& column : _columns) {
+      auto& out = output.data[column.slot];
+      duckdb::FlatVector::SetSize(out, count);
+      out.Slice(passed, kept);
+    }
+  }
+  return kept;
+}
+
+}  // namespace sdb::connector

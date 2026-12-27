@@ -1267,25 +1267,21 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   InsertionOrderPreservingMap<std::string> result;
   auto& groups = grouped_aggregate_data.groups;
   auto& aggregates = grouped_aggregate_data.aggregates;
-  auto group_names = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
-  result["Groups"] = group_names;
+  result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
-  if (absl::c_all_of(groupings, [](const auto& grouping) {
-        return grouping.Table().CountsGroups();
-      })) {
-    result["Counted Groups"] = std::move(group_names);
-  } else {
-    std::vector<const Expression*> unread;
-    for (idx_t i = 0; i < groups.size(); i++) {
-      if (!grouped_aggregate_data.ReadsGroup(i)) {
-        unread.push_back(groups[i].get());
-      }
+  const bool counted = absl::c_all_of(groupings, [](const auto& grouping) {
+    return grouping.Table().CountsGroups();
+  });
+  std::vector<const Expression*> not_returned;
+  for (idx_t i = 0; i < groups.size(); i++) {
+    if (counted || !grouped_aggregate_data.ReadsGroup(i)) {
+      not_returned.push_back(groups[i].get());
     }
-    if (!unread.empty()) {
-      result["Unread Groups"] =
-        absl::StrJoin(unread, "\n", ExpressionNameFormatter());
-    }
+  }
+  if (!not_returned.empty()) {
+    result[counted ? "Counted Groups" : "Unread Groups"] =
+      absl::StrJoin(not_returned, "\n", ExpressionNameFormatter());
   }
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });

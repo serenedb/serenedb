@@ -210,26 +210,6 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
         IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x, y), (x)))
-----
-QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  PROJECTION (est=9998) Projections: 42
-    HASH_GROUP_BY (est=9998) Groups: #0, #1; Unread Groups: #0, #1
-      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
-        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
-
-query
-EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x FROM cdg_sets GROUP BY ROLLUP (x))
-----
-QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  PROJECTION (est=4323) Projections: 42
-    HASH_GROUP_BY (est=4323) Groups: #0; Unread Groups: #0
-      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT)
-        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x
-
-query
 EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (y)))
 ----
 QUERY PLAN

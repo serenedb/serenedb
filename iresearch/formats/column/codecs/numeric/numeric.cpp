@@ -1294,28 +1294,8 @@ inline duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
 
 template<typename R>
 FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
-  auto& frames = utils::downCast<ScanState<R>>(*state.scan_state).frames;
-  const auto row = state.GetPositionInSegment();
-  frames.Seek(row);
-  const auto first = frames.RunAt(row);
-  const auto count = frames.RunCount();
-  return {
-    .ends = {frames.RunEnds() + first, count - first},
-    .first = first,
-    .count = count,
-    .begin = frames.FrameBegin(),
-    .end = frames.FrameEnd(),
-  };
-}
-
-template<typename R>
-void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-               std::span<const uint64_t> ended, idx_t count,
-               duckdb::Vector& result, idx_t at) {
-  utils::downCast<ScanState<R>>(*state.scan_state)
-    .frames.RunValues(
-      first, ended, count,
-      duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
+  return utils::downCast<ScanState<R>>(*state.scan_state)
+    .frames.RunsAt(state.GetPositionInSegment());
 }
 
 template<typename R>
@@ -1323,16 +1303,21 @@ BlockEntries EntriesOf(const ColumnSegment&, ColumnScanState& state,
                        const duckdb::TableFilter*, duckdb::TableFilterState*) {
   const auto count =
     utils::downCast<ScanState<R>>(*state.scan_state).frames.EntryCount();
-  return {.count = count, .different = count};
+  return {.total = count, .count = count};
 }
 
 template<typename R>
-void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                 idx_t count, duckdb::Vector& result) {
-  utils::downCast<ScanState<R>>(*state.scan_state)
-    .frames.Entries(
-      first, static_cast<uint32_t>(count),
-      duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+void ReadValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+                [[maybe_unused]] std::span<const uint64_t> ended, idx_t count,
+                duckdb::Vector& result, idx_t at) {
+  const auto& frames = utils::downCast<ScanState<R>>(*state.scan_state).frames;
+  auto* out =
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at;
+  if constexpr (R::kHasRuns) {
+    frames.RunValues(first, ended, count, out);
+  } else {
+    frames.Entries(first, static_cast<uint32_t>(count), out);
+  }
 }
 
 template<typename R>
@@ -1346,13 +1331,12 @@ constexpr DecompressionFunction Decompression(
     .fetch_rows = FetchRows<R>,
     .get_segment_info = info,
   };
-  if constexpr (requires(const R& frames) { frames.RunEnds(); }) {
+  if constexpr (requires(R& frames) { frames.RunsAt(0); }) {
     function.runs = RunsAt<R>;
-    function.run_values = RunValues<R>;
-  }
-  if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
+    function.values = ReadValues<R>;
+  } else if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
     function.entries = EntriesOf<R>;
-    function.entry_values = EntryValues<R>;
+    function.values = ReadValues<R>;
   }
   return function;
 }

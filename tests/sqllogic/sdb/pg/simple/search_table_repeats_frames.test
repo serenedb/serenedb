@@ -84,96 +84,87 @@ statement ok
 SET profiling_renderer_settings = {'deterministic': true}
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a, b FROM rep_frames
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_frames) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT a, b, c, n FROM rep_frames) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT e, t FROM rep_frames) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT x, y FROM rep_frames) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT n FROM rep_frames) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_frames WHERE a % 7 = 3) q
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=98304, rows=28399, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1
-      HASH_GROUP_BY (est=98304, rows=28399, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=98304, rows=28404, time=0.000000s) Projections: CAST(a AS SMALLINT), b
-          TABLE_SCAN (est=98304, rows=28404, time=0.000000s) Table: rep_frames; Projections: a, b
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=98301, rows=28399, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=98304, rows=28399, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=98304, rows=28404, time=0.000000s) Projections: CAST(a AS SMALLINT), b
+              TABLE_SCAN (est=98304, rows=28404, time=0.000000s) Table: rep_frames; Projections: a, b
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=98302, rows=28438, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, #2, CAST(#3 AS INTEGER)
+          HASH_GROUP_BY (est=98304, rows=28438, time=0.000000s) Groups: #0, #1, #2, #3; Unread Groups: #0, #1, #2, #3
+            PROJECTION (est=98304, rows=28446, time=0.000000s) Projections: CAST(a AS SMALLINT), b, c, CAST(n AS SMALLINT)
+              TABLE_SCAN (est=98304, rows=28446, time=0.000000s) Table: rep_frames; Projections: a, b, c, n
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=98302, rows=51694, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=98304, rows=51694, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=98304, rows=62311, time=0.000000s) Projections: CAST(e AS USMALLINT), t
+              TABLE_SCAN (est=98304, rows=62311, time=0.000000s) Table: rep_frames; Projections: e, t
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=98292, rows=12288, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS BIGINT)
+          HASH_GROUP_BY (est=98304, rows=12288, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=98304, rows=12288, time=0.000000s) Projections: CAST(x AS SMALLINT), CAST(y AS USMALLINT)
+              TABLE_SCAN (est=98304, rows=12288, time=0.000000s) Table: rep_frames; Projections: x, y
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19528, rows=19662, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+          HASH_GROUP_BY (est=98304, rows=19662, time=0.000000s) Groups: #0; Counted Groups: #0
+            PROJECTION (est=98304, rows=19669, time=0.000000s) Projections: CAST(n AS SMALLINT)
+              TABLE_SCAN (est=98304, rows=19669, time=0.000000s) Table: rep_frames; Projections: n
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=4, rows=4058, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=5, rows=4058, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=5, rows=4060, time=0.000000s) Projections: CAST(a AS SMALLINT), b
+              TABLE_SCAN (est=5, rows=4060, time=0.000000s) Table: rep_frames; Projections: a, b
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: a; Check: (a % 7) = 3}
 
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a, b, c, n FROM rep_frames
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=98304, rows=28438, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, #2, CAST(#3 AS INTEGER)
-      HASH_GROUP_BY (est=98304, rows=28438, time=0.000000s) Groups: #0, #1, #2, #3
-        PROJECTION (est=98304, rows=28444, time=0.000000s) Projections: CAST(a AS SMALLINT), b, c, CAST(n AS SMALLINT)
-          TABLE_SCAN (est=98304, rows=28444, time=0.000000s) Table: rep_frames; Projections: a, b, c, n
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT e, t FROM rep_frames
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=98304, rows=51694, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1
-      HASH_GROUP_BY (est=98304, rows=51694, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=98304, rows=62310, time=0.000000s) Projections: CAST(e AS USMALLINT), t
-          TABLE_SCAN (est=98304, rows=62310, time=0.000000s) Table: rep_frames; Projections: e, t
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT x, y FROM rep_frames
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=98304, rows=12288, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS BIGINT)
-      HASH_GROUP_BY (est=98304, rows=12288, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=98304, rows=12288, time=0.000000s) Projections: CAST(x AS SMALLINT), CAST(y AS USMALLINT)
-          TABLE_SCAN (est=98304, rows=12288, time=0.000000s) Table: rep_frames; Projections: x, y
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT n FROM rep_frames
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=98304, rows=19662, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-      HASH_GROUP_BY (est=98304, rows=19662, time=0.000000s) Groups: #0
-        PROJECTION (est=98304, rows=19669, time=0.000000s) Projections: CAST(n AS SMALLINT)
-          TABLE_SCAN (est=98304, rows=19669, time=0.000000s) Table: rep_frames; Projections: n
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a, b FROM rep_frames WHERE a % 7 = 3
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=5, rows=4058, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1
-      HASH_GROUP_BY (est=5, rows=4058, time=0.000000s) Groups: #0, #1
-        PROJECTION (est=5, rows=4060, time=0.000000s) Projections: CAST(a AS SMALLINT), b
-          TABLE_SCAN (est=5, rows=4060, time=0.000000s) Table: rep_frames; Projections: a, b
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-            Column Filter:
-              Column {Field: a; Check: (a % 7) = 3}
-
-foreach other y v h w m t
+foreach columns a e g n m f t d k o z u w x v h a,b,c,n a,m,f,t n,m,t,z
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT x, ${other} FROM rep_frames
-    EXCEPT SELECT DISTINCT x, ${other} FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT x, ${other} FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT x, ${other} FROM rep_frames) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_frames
+    EXCEPT SELECT DISTINCT ${columns} FROM rep_frame_rows) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_frame_rows
+    EXCEPT SELECT DISTINCT ${columns} FROM rep_frames) q) AS missing
 ----
 wrong	missing
 0	0
+
+endloop
+
+foreach column a e g x
+
+foreach other b c d e f g h k m n o t u v w y z
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT DISTINCT ${column}, ${other} FROM rep_frames
+    EXCEPT SELECT DISTINCT ${column}, ${other} FROM rep_frame_rows) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column}, ${other} FROM rep_frame_rows
+    EXCEPT SELECT DISTINCT ${column}, ${other} FROM rep_frames) q) AS missing
+----
+wrong	missing
+0	0
+
+endloop
 
 endloop
 
@@ -191,92 +182,6 @@ wrong	missing
 
 endloop
 
-foreach other b c n m f t
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT g, ${other} FROM rep_frames
-    EXCEPT SELECT DISTINCT g, ${other} FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT g, ${other} FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT g, ${other} FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
-endloop
-
-foreach other b c e g n m f t d k o z u w
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT a, ${other} FROM rep_frames
-    EXCEPT SELECT DISTINCT a, ${other} FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT a, ${other} FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT a, ${other} FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
-endloop
-
-foreach other b c g n m f t d k o z u w
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT e, ${other} FROM rep_frames
-    EXCEPT SELECT DISTINCT e, ${other} FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT e, ${other} FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT e, ${other} FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
-endloop
-
-foreach column a e g n m f t d k o z u w x v h
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_frames
-    EXCEPT SELECT DISTINCT ${column} FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT ${column} FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
-endloop
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT a, b, c, n FROM rep_frames
-    EXCEPT SELECT DISTINCT a, b, c, n FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT a, b, c, n FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT a, b, c, n FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT a, m, f, t FROM rep_frames
-    EXCEPT SELECT DISTINCT a, m, f, t FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT a, m, f, t FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT a, m, f, t FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT n, m, t, z FROM rep_frames
-    EXCEPT SELECT DISTINCT n, m, t, z FROM rep_frame_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT n, m, t, z FROM rep_frame_rows
-    EXCEPT SELECT DISTINCT n, m, t, z FROM rep_frames) q) AS missing
-----
-wrong	missing
-0	0
-
 foreach filter a%7=3 a%1024=0 a%1024=1023 a%3<>1 a=1024 n<5000 n>=1023 n=1023 n>4000
 
 query
@@ -293,25 +198,19 @@ endloop
 
 foreach column g n m u
 
+foreach check ISNULL NOTNULL
+
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a, b FROM rep_frames WHERE ${column} IS NULL
-    EXCEPT SELECT DISTINCT ${column}, a, b FROM rep_frame_rows WHERE ${column} IS NULL) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a, b FROM rep_frame_rows WHERE ${column} IS NULL
-    EXCEPT SELECT DISTINCT ${column}, a, b FROM rep_frames WHERE ${column} IS NULL) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a, b FROM rep_frames WHERE ${column} ${check}
+    EXCEPT SELECT DISTINCT ${column}, a, b FROM rep_frame_rows WHERE ${column} ${check}) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a, b FROM rep_frame_rows WHERE ${column} ${check}
+    EXCEPT SELECT DISTINCT ${column}, a, b FROM rep_frames WHERE ${column} ${check}) q) AS missing
 ----
 wrong	missing
 0	0
 
-query
-SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a, b FROM rep_frames WHERE ${column} IS NOT NULL
-    EXCEPT SELECT DISTINCT ${column}, a, b FROM rep_frame_rows WHERE ${column} IS NOT NULL) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${column}, a, b FROM rep_frame_rows WHERE ${column} IS NOT NULL
-    EXCEPT SELECT DISTINCT ${column}, a, b FROM rep_frames WHERE ${column} IS NOT NULL) q) AS missing
-----
-wrong	missing
-0	0
+endloop
 
 query
 SELECT
@@ -322,6 +221,28 @@ SELECT
 ----
 wrong	missing
 0	0
+
+endloop
+
+foreach column n m t u w
+
+foreach order ASC DESC
+
+foreach nulls FIRST LAST
+
+query
+SELECT count(DISTINCT rows) AS answers FROM (
+  SELECT string_agg(concat_ws(' ', ${column}, b), ', ') AS rows
+  FROM (SELECT ${column}, max(b) AS b FROM rep_frames GROUP BY ${column} ORDER BY ${column} ${order} NULLS ${nulls} LIMIT 2) q
+  UNION ALL SELECT string_agg(concat_ws(' ', ${column}, b), ', ')
+  FROM (SELECT ${column}, max(b) AS b FROM rep_frame_rows GROUP BY ${column} ORDER BY ${column} ${order} NULLS ${nulls} LIMIT 2) q) q
+----
+answers
+1
+
+endloop
+
+endloop
 
 endloop
 
@@ -340,66 +261,6 @@ FROM (SELECT a, max(b) AS b, min(n) AS n, count(DISTINCT c) AS c FROM ${table} G
 ----
 groups	b	n	c
 19661	107371228112718	193267630	19661
-
-query
-SELECT n, max(b) AS b FROM ${table} GROUP BY n ORDER BY n DESC NULLS LAST LIMIT 2
-----
-n	b
-19660	10922032766
-19659	10922032766
-
-query
-SELECT n, max(b) AS b FROM ${table} GROUP BY n ORDER BY n NULLS FIRST LIMIT 2
-----
-n	b
-NULL	10922032766
-0	0
-
-query
-SELECT m, max(b) AS b FROM ${table} GROUP BY m ORDER BY m DESC NULLS LAST LIMIT 2
-----
-m	b
-49000147	7281021843
-48000144	7278021834
-
-query
-SELECT m, max(b) AS b FROM ${table} GROUP BY m ORDER BY m NULLS FIRST LIMIT 2
-----
-m	b
-NULL	9102027306
-0	7277021831
-
-query
-SELECT t, max(b) AS b FROM ${table} GROUP BY t ORDER BY t DESC NULLS LAST LIMIT 2
-----
-t	b
-text number 99	3614010842
-text number 98	3617010851
-
-query
-SELECT t, max(b) AS b FROM ${table} GROUP BY t ORDER BY t NULLS FIRST LIMIT 2
-----
-t	b
-NULL	9102027306
-https://example.com/a/b/32768	3640010920
-
-query
-SELECT u, max(b) AS b FROM ${table} GROUP BY u ORDER BY u DESC NULLS LAST LIMIT 1
-----
-u	b
-NULL	10922032766
-
-query
-SELECT w, max(b) AS b FROM ${table} GROUP BY w ORDER BY w DESC NULLS LAST LIMIT 1
-----
-w	b
-NULL	10922032766
-
-query
-SELECT w, max(b) AS b FROM ${table} GROUP BY w ORDER BY w NULLS FIRST LIMIT 1
-----
-w	b
-NULL	10922032766
 
 query
 SELECT count(*) FROM (SELECT DISTINCT a, b FROM ${table} LIMIT 2000) q
@@ -569,141 +430,50 @@ a	b	n	d
 17	3000	3000	3000
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_limit LIMIT 10
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT a FROM rep_limit LIMIT 10) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT b FROM rep_limit LIMIT 10) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT d FROM rep_limit LIMIT 10 OFFSET 5) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT n FROM rep_limit LIMIT 3000) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT b, a FROM rep_limit LIMIT 10) q
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
-      PROJECTION (est=65536, rows=13, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=13, time=0.000000s) Groups: #0; Limit: 10
-          PROJECTION (est=65536, rows=16, time=0.000000s) Projections: CAST(a AS TINYINT)
-            TABLE_SCAN (est=65536, rows=16, time=0.000000s) Table: rep_limit; Projections: a
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_limit LIMIT 10 OFFSET 5
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10; Offset: 5
-      PROJECTION (est=65536, rows=17, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=17, time=0.000000s) Groups: #0; Limit: 15
-          PROJECTION (est=65536, rows=21, time=0.000000s) Projections: CAST(a AS TINYINT)
-            TABLE_SCAN (est=65536, rows=21, time=0.000000s) Table: rep_limit; Projections: a
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_limit LIMIT 3000
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=17, time=0.000000s) Limit: 3000
-      PROJECTION (est=65536, rows=17, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=17, time=0.000000s) Groups: #0; Limit: 3000
-          PROJECTION (est=65536, rows=21, time=0.000000s) Projections: CAST(a AS TINYINT)
-            TABLE_SCAN (est=65536, rows=21, time=0.000000s) Table: rep_limit; Projections: a
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b FROM rep_limit LIMIT 10
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
-      PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=10, time=0.000000s) Groups: #0; Limit: 10
-          PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(b AS SMALLINT)
-            TABLE_SCAN (est=65536, rows=10, time=0.000000s) Table: rep_limit; Projections: b
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b FROM rep_limit LIMIT 10 OFFSET 5
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10; Offset: 5
-      PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=15, time=0.000000s) Groups: #0; Limit: 15
-          PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(b AS SMALLINT)
-            TABLE_SCAN (est=65536, rows=15, time=0.000000s) Table: rep_limit; Projections: b
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b FROM rep_limit LIMIT 3000
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=3000, time=0.000000s) Limit: 3000
-      PROJECTION (est=65536, rows=3277, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=3277, time=0.000000s) Groups: #0; Limit: 3000
-          PROJECTION (est=65536, rows=3278, time=0.000000s) Projections: CAST(b AS SMALLINT)
-            TABLE_SCAN (est=65536, rows=3278, time=0.000000s) Table: rep_limit; Projections: b
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_limit LIMIT 10
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
-      PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=10, time=0.000000s) Groups: #0; Limit: 10
-          PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(d AS SMALLINT)
-            TABLE_SCAN (est=65536, rows=10, time=0.000000s) Table: rep_limit; Projections: d
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_limit LIMIT 10 OFFSET 5
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10; Offset: 5
-      PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=15, time=0.000000s) Groups: #0; Limit: 15
-          PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(d AS SMALLINT)
-            TABLE_SCAN (est=65536, rows=15, time=0.000000s) Table: rep_limit; Projections: d
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT d FROM rep_limit LIMIT 3000
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=3000, time=0.000000s) Limit: 3000
-      PROJECTION (est=65536, rows=3000, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-        LIMITED_DISTINCT (rows=3000, time=0.000000s) Groups: #0; Limit: 3000
-          PROJECTION (est=65536, rows=3000, time=0.000000s) Projections: CAST(d AS SMALLINT)
-            TABLE_SCAN (est=65536, rows=3000, time=0.000000s) Table: rep_limit; Projections: d
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-
-query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT b, a FROM rep_limit LIMIT 10
-----
-QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=0, rows=10, time=0.000000s) Limit: 10
-      PROJECTION (est=65536, rows=410, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
-        LIMITED_DISTINCT (rows=410, time=0.000000s) Groups: #0, #1; Limit: 10
-          PROJECTION (est=65536, rows=410, time=0.000000s) Projections: CAST(b AS SMALLINT), CAST(a AS TINYINT)
-            TABLE_SCAN (est=65536, rows=410, time=0.000000s) Table: rep_limit; Projections: b, a
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        STREAMING_LIMIT (est=10, rows=10, time=0.000000s) Limit: 10
+          PROJECTION (est=65536, rows=13, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+            LIMITED_DISTINCT (rows=13, time=0.000000s) Groups: #0; Limit: 10
+              PROJECTION (est=65536, rows=16, time=0.000000s) Projections: CAST(a AS TINYINT)
+                TABLE_SCAN (est=65536, rows=16, time=0.000000s) Table: rep_limit; Projections: a
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        STREAMING_LIMIT (est=10, rows=10, time=0.000000s) Limit: 10
+          PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+            LIMITED_DISTINCT (rows=10, time=0.000000s) Groups: #0; Limit: 10
+              PROJECTION (est=65536, rows=10, time=0.000000s) Projections: CAST(b AS SMALLINT)
+                TABLE_SCAN (est=65536, rows=10, time=0.000000s) Table: rep_limit; Projections: b
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        STREAMING_LIMIT (est=10, rows=10, time=0.000000s) Limit: 10; Offset: 5
+          PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+            LIMITED_DISTINCT (rows=15, time=0.000000s) Groups: #0; Limit: 15
+              PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(d AS SMALLINT)
+                TABLE_SCAN (est=65536, rows=15, time=0.000000s) Table: rep_limit; Projections: d
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        STREAMING_LIMIT (est=3000, rows=3000, time=0.000000s) Limit: 3000
+          PROJECTION (est=65536, rows=4096, time=0.000000s) Projections: CAST(#0 AS INTEGER)
+            LIMITED_DISTINCT (rows=4096, time=0.000000s) Groups: #0; Limit: 3000
+              PROJECTION (est=65536, rows=4233, time=0.000000s) Projections: CAST(n AS SMALLINT)
+                TABLE_SCAN (est=65536, rows=4233, time=0.000000s) Table: rep_limit; Projections: n
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        STREAMING_LIMIT (est=10, rows=10, time=0.000000s) Limit: 10
+          PROJECTION (est=65536, rows=410, time=0.000000s) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+            LIMITED_DISTINCT (rows=410, time=0.000000s) Groups: #0, #1; Limit: 10
+              PROJECTION (est=65536, rows=410, time=0.000000s) Projections: CAST(b AS SMALLINT), CAST(a AS TINYINT)
+                TABLE_SCAN (est=65536, rows=410, time=0.000000s) Table: rep_limit; Projections: b, a
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

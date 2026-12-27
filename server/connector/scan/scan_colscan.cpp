@@ -44,7 +44,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     BuildMultiColumnChecks(g, segment, multi);
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads);
+      l.filter_states, g.Bind().share_payloads, g.distinct_limit.IsValid());
   }
   l.scanner = slot.get();
 }
@@ -74,6 +74,27 @@ duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
   return kept;
 }
 
+void DeclareProjectedRows(ScanGlobalState& g, ColScanLocalState& l) {
+  if (l.doc_cursor >= l.projected_until) [[unlikely]] {
+    DeclareProjected(g, l, l.doc_cursor);
+  }
+}
+
+std::optional<DifferentRows> ScanDifferent(ScanGlobalState& g,
+                                           ColScanLocalState& l,
+                                           duckdb::DataChunk& output) {
+  const auto most = std::exchange(l.started, true)
+                      ? STANDARD_VECTOR_SIZE
+                      : g.distinct_limit.GetIndex();
+  const auto rows = l.scanner->ScanDifferent(
+    l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
+  if (rows) {
+    l.doc_cursor += rows->scanned;
+    l.produced_rows += rows->scanned - rows->count;
+  }
+  return rows;
+}
+
 duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
                            duckdb::DataChunk& output) {
   auto& scanner = *l.scanner;
@@ -89,24 +110,14 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    const auto read_ahead = [&] {
-      if (l.doc_cursor >= l.projected_until) [[unlikely]] {
-        DeclareProjected(g, l, l.doc_cursor);
-      }
-    };
     if (l.skips_repeats) {
-      const auto limit = std::exchange(l.started, true) ? duckdb::optional_idx{}
-                                                        : g.distinct_limit;
-      if (const auto different = scanner.ScanDifferent(
-            l.doc_cursor, l.doc_end, limit, output, read_ahead)) {
-        l.doc_cursor += different->scanned;
-        l.produced_rows += different->scanned - different->count;
-        if (different->count == 0) {
+      if (const auto rows = ScanDifferent(g, l, output)) {
+        if (rows->count == 0) {
           output.Reset();
           continue;
         }
-        WriteVirtualColumns(g, different->count, nullptr, output);
-        return different->count;
+        WriteVirtualColumns(g, rows->count, nullptr, output);
+        return rows->count;
       }
     }
     const auto take = static_cast<duckdb::idx_t>(
@@ -140,7 +151,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       output.Reset();
       continue;
     }
-    read_ahead();
+    DeclareProjectedRows(g, l);
     scanner.Project(l.doc_cursor, take, produced, output);
     if (g.NumbersRows()) {
       SDB_ASSERT(produced == live_count);
@@ -186,7 +197,7 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
-    l.skips_repeats = g.skips_repeats && l.scanner->CanSkipRepeats() &&
+    l.skips_repeats = l.scanner->CanSkipRepeats() &&
                       DeletedRows(sub, rows.begin, rows.end) == 0;
   }
   output.SetChildCardinality(0);

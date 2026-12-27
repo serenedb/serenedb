@@ -46,6 +46,7 @@ target_sources(
         scan/scan_stream.cpp
         scan/scan_topk.cpp
         scan/scan_tsdict.cpp
+        different_rows_scanner.cpp
         full_scanner.cpp
         index_source_factory.cpp
         index_source_view.cpp

@@ -11,7 +11,6 @@
 
 #include "iresearch/execution/grouping_set_table.hpp"
 
-#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -91,10 +90,13 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
 }
 
 bool GroupingSetTable::CountsGroups() const {
-  return grouping_set.size() == 1 && op.aggregates.empty() &&
-         !op.group_reads.empty() && !op.group_limit.limit.IsValid() &&
-         op.group_reads[*grouping_set.begin()] != GroupRead::VALUES &&
-         HashIdentifiedTypes::Contains(group_types[0].InternalType());
+  if (grouping_set.size() != 1 || !op.aggregates.empty() ||
+      op.group_reads.empty() || op.group_limit.limit.IsValid()) {
+    return false;
+  }
+  const auto type = group_types[0].InternalType();
+  return op.group_reads[*grouping_set.begin()] != GroupRead::VALUES &&
+         TypeIsConstantSize(type) && GetTypeIdSize(type) <= sizeof(hash_t);
 }
 
 std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {

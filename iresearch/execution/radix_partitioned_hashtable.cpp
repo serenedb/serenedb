@@ -15,7 +15,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
-#include <array>
 #include <bit>
 #include <numeric>
 
@@ -692,7 +691,6 @@ class RadixHTLocalSinkState : public LocalSinkState {
             ht->GetMaterializedCount() + generation_count};
   }
   void SkipLookups();
-  void ResumeLookups();
 
  public:
   //! Thread-local HT that is re-used after abandoning
@@ -793,13 +791,6 @@ void RadixHTLocalSinkState::SkipLookups() {
   ht->SkipLookups(true);
   lookup_backoff.Record(false);
   adapted = true;
-}
-
-void RadixHTLocalSinkState::ResumeLookups() {
-  ht->SkipLookups(false);
-  ht->EnableHLL(true);
-  lookup_start = Counts();
-  adapted = false;
 }
 
 std::unique_ptr<GlobalSinkState> RadixPartitionedHashTable::GetGlobalSinkState(
@@ -962,10 +953,12 @@ static void AdaptLookups(const RadixHTGlobalSinkState& gstate,
     lstate.SkipLookups();
   } else if (ht.HLLEnabled()) {
     const auto keys = ht.Count();
-    if (!MostlyUnique(
-          gstate, std::midpoint(std::min(ht.GetHLLUpperBound(), keys), keys),
-          keys)) {
-      lstate.ResumeLookups();
+    const auto repeats = keys - std::min(ht.GetHLLUpperBound(), keys);
+    if (!MostlyUnique(gstate, keys - repeats / 2, keys)) {
+      ht.SkipLookups(false);
+      ht.EnableHLL(true);
+      lstate.lookup_start = lstate.Counts();
+      lstate.adapted = false;
       return;
     }
     lstate.lookup_backoff.Record(false);
@@ -1880,93 +1873,64 @@ struct GroupRankSource {
   idx_t emitted = 0;
 };
 
-struct HashSlice {
-  idx_t operator()(const hash_t hash) const { return (hash >> shift) & mask; }
-
-  idx_t shift = 0;
-  idx_t mask = 0;
-};
-
-struct HashSet {
-  using Bucket = irs::simd::U64x4;
-
-  bool Insert(const hash_t hash) const {
-    auto bucket = hash & mask;
-    while (true) {
-      const auto slots = irs::simd::Load<Bucket>(entries + bucket);
-      const uint32_t found = irs::simd::MoveMask(slots == hash);
-      const uint32_t usable = found | irs::simd::MoveMask(slots == hash_t(0));
-      if (usable != 0) [[likely]] {
-        entries[bucket + std::countr_zero(usable)] = hash;
-        return found == 0;
-      }
-      bucket = (bucket + irs::simd::kLanes<Bucket>)&mask;
-    }
-  }
-
-  hash_t* entries = nullptr;
-  idx_t mask = 0;
-};
-
 class GroupCounter {
  public:
   explicit GroupCounter(ClientContext& context) : context(context) {}
 
   void Start(const idx_t rows, const idx_t radix_bits, const idx_t slice_bits) {
-    values = 0;
+    groups = 0;
+    hash_count = 0;
     has_zero = false;
     has_null = false;
-    slice = {RadixPartitioning::Shift(radix_bits + slice_bits),
-             (idx_t(1) << slice_bits) - 1};
-    hash_count = 0;
-    if (slice.mask == 0) {
-      set = EmptySet(rows);
-      return;
+    shift = RadixPartitioning::Shift(radix_bits + slice_bits);
+    ends.assign(idx_t(1) << slice_bits, 0);
+    if (slice_bits != 0) {
+      Reserve(hashes, rows);
+    } else {
+      groups_seen = EmptySet(rows);
     }
-    slice_counts.fill(0);
-    Reserve(hashes, rows);
   }
 
   void Add(const TupleDataLayout& layout, const data_ptr_t rows[],
            const idx_t count) {
     const auto hash_offset = layout.GetOffsets()[layout.ColumnCount() - 1];
     irs::Resolve(layout.CanHaveNull(), [&]<bool NULLABLE> IRS_FORCE_INLINE {
-      irs::Resolve(slice.mask != 0, [&]<bool SLICED> IRS_FORCE_INLINE {
-        Add<NULLABLE, SLICED>(rows, count, hash_offset);
-      });
+      if (ends.size() == 1) {
+        AddRows<NULLABLE, false>(rows, count, hash_offset);
+      } else {
+        AddRows<NULLABLE, true>(rows, count, hash_offset);
+      }
     });
   }
 
-  void Finish() {
-    const auto slice_of = slice;
-    if (slice_of.mask == 0) {
-      return;
+  idx_t Count() {
+    if (ends.size() != 1) {
+      CountSlices();
     }
-    const auto count = hash_count;
-    Reserve(sliced, count);
-    const auto source = Data(hashes);
-    const auto target = Data(sliced);
-    std::array<idx_t, MAX_SLICES> ends;
-    std::exclusive_scan(slice_counts.begin(), slice_counts.end(), ends.begin(),
-                        idx_t(0));
-    for (idx_t i = 0; i < count; i++) {
-      target[ends[slice_of(source[i])]++] = source[i];
-    }
-    for (idx_t i = 0; i <= slice_of.mask; i++) {
-      context.InterruptCheck();
-      const auto slice_set = EmptySet(slice_counts[i]);
-      values += std::count_if(
-        target + ends[i] - slice_counts[i], target + ends[i],
-        [&](const hash_t hash) { return slice_set.Insert(hash); });
-    }
+    return groups + has_zero + has_null;
   }
 
-  idx_t Count() const { return values + has_zero + has_null; }
   bool HasNull() const { return has_null; }
 
  private:
-  static constexpr idx_t MAX_SLICES =
-    idx_t(1) << RadixHTConfig::MAXIMUM_FINALIZE_SLICE_BITS;
+  using Bucket = irs::simd::U64x4;
+
+  struct HashSet {
+    bool Insert(const hash_t hash) const {
+      for (auto at = hash & mask;; at = (at + irs::simd::kLanes<Bucket>)&mask) {
+        const auto bucket = irs::simd::Load<Bucket>(slots + at);
+        const uint32_t same = irs::simd::MoveMask(bucket == hash);
+        const uint32_t usable = same | irs::simd::MoveMask(bucket == hash_t(0));
+        if (usable != 0) [[likely]] {
+          slots[at + std::countr_zero(usable)] = hash;
+          return same == 0;
+        }
+      }
+    }
+
+    hash_t* slots = nullptr;
+    idx_t mask = 0;
+  };
 
   static hash_t* Data(AllocatedData& data) {
     return reinterpret_cast<hash_t*>(data.get());
@@ -1982,20 +1946,26 @@ class GroupCounter {
 
   HashSet EmptySet(const idx_t count) {
     const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(count);
-    Reserve(entries, capacity);
-    std::fill_n(Data(entries), capacity, hash_t(0));
-    return {Data(entries), capacity - irs::simd::kLanes<HashSet::Bucket>};
+    Reserve(table, capacity);
+    std::fill_n(Data(table), capacity, hash_t(0));
+    return {Data(table), capacity - irs::simd::kLanes<Bucket>};
+  }
+
+  auto SliceOf() const {
+    return [shift = shift, last = ends.size() - 1](const hash_t hash)
+             IRS_FORCE_INLINE { return (hash >> shift) & last; };
   }
 
   template<bool NULLABLE, bool SLICED>
-  void Add(const data_ptr_t rows[], const idx_t count,
-           const idx_t hash_offset) {
-    const auto partition_set = set;
-    const auto slice_of = slice;
+  void AddRows(const data_ptr_t rows[], const idx_t count,
+               const idx_t hash_offset) {
     const auto added = Data(hashes) + hash_count;
+    const auto slice_counts = ends.data();
+    const auto slice_of = SliceOf();
+    const auto seen = groups_seen;
     idx_t nulls = 0;
     idx_t zeros = 0;
-    idx_t new_values = 0;
+    idx_t new_groups = 0;
     for (idx_t i = 0; i < count; i++) {
       auto hash = Load<hash_t>(rows[i] + hash_offset);
       if constexpr (NULLABLE) {
@@ -2008,31 +1978,52 @@ class GroupCounter {
         added[i - zeros] = hash;
         slice_counts[slice_of(hash)]++;
       } else {
-        new_values += partition_set.Insert(hash);
+        new_groups += seen.Insert(hash);
       }
       zeros += hash == 0;
     }
-    has_null |= nulls != 0;
-    has_zero |= zeros != nulls;
     if constexpr (SLICED) {
       slice_counts[0] -= zeros;
       hash_count += count - zeros;
-    } else {
-      values += new_values;
+    }
+    groups += new_groups;
+    has_null |= nulls != 0;
+    has_zero |= zeros != nulls;
+  }
+
+  void CountSlices() {
+    const auto count = hash_count;
+    Reserve(sliced, count);
+    const auto found = Data(hashes);
+    const auto target = Data(sliced);
+    const auto next = ends.data();
+    const auto slice_of = SliceOf();
+    std::exclusive_scan(ends.begin(), ends.end(), ends.begin(), idx_t(0));
+    for (idx_t i = 0; i < count; i++) {
+      target[next[slice_of(found[i])]++] = found[i];
+    }
+    idx_t begin = 0;
+    for (const auto end : ends) {
+      context.InterruptCheck();
+      const auto seen = EmptySet(end - begin);
+      groups +=
+        std::count_if(target + begin, target + end,
+                      [&](const hash_t hash) { return seen.Insert(hash); });
+      begin = end;
     }
   }
 
   ClientContext& context;
-  AllocatedData entries;
   AllocatedData hashes;
   AllocatedData sliced;
-  HashSet set;
-  HashSlice slice;
+  AllocatedData table;
+  std::vector<idx_t> ends;
+  HashSet groups_seen;
+  idx_t shift = 0;
   idx_t hash_count = 0;
-  idx_t values = 0;
+  idx_t groups = 0;
   bool has_zero = false;
   bool has_null = false;
-  std::array<idx_t, MAX_SLICES> slice_counts;
 };
 
 class RadixHTLocalSourceState : public LocalSourceState {
@@ -2460,12 +2451,12 @@ void RadixHTLocalSourceState::CountGroups(ClientContext& context,
     counter = std::make_unique<GroupCounter>(context);
   }
   auto& data = *partition.data;
-  partition.combine_chunk_count = data.ChunkCount();
   const auto cached_groups = GroupedAggregateHashTable::ResizeThreshold(
     PREFETCH_MIN_BYTES / sizeof(hash_t));
-  counter->Start(
-    data.Count(), radix_bits,
-    FinalizeSliceBits(layout, data.Count(), cached_groups, max_slice_bits));
+  const auto slice_bits =
+    FinalizeSliceBits(layout, data.Count(), cached_groups, max_slice_bits);
+  partition.combine_chunk_count = data.ChunkCount();
+  counter->Start(data.Count(), radix_bits, slice_bits);
   data.InitializeScan(scan_state, std::vector<column_t>(),
                       TupleDataPinProperties::DESTROY_AFTER_DONE);
   while (data.Scan(scan_state, location_chunk)) {
@@ -2477,7 +2468,6 @@ void RadixHTLocalSourceState::CountGroups(ClientContext& context,
     partition.combined_chunks.fetch_add(1, std::memory_order_relaxed);
   }
   data.Reset();
-  counter->Finish();
   partition.group_count = counter->Count();
   partition.has_null_group = counter->HasNull();
   partition.counted = true;
@@ -2718,11 +2708,9 @@ void RadixHTLocalSourceState::ScanCounted(RadixHTGlobalSinkState& sink,
     EndScan(sink, gstate, partition);
     return;
   }
-  const auto returns_null = partition.has_null_group && rows_left == 1;
-  const auto count = returns_null
-                       ? 1
-                       : std::min<idx_t>(STANDARD_VECTOR_SIZE,
-                                         rows_left - partition.has_null_group);
+  const auto returns_null = partition.has_null_group && scan_row_offset == 0;
+  const auto count =
+    returns_null ? 1 : std::min<idx_t>(STANDARD_VECTOR_SIZE, rows_left);
   scan_row_offset += count;
   gstate.scanned_rows.fetch_add(count, std::memory_order_relaxed);
 

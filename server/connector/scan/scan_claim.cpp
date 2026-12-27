@@ -421,25 +421,24 @@ uint64_t WindowsFor(const ScanGlobalState& g, uint64_t rows) {
 
 bool FiltersReadOtherColumns(const ScanGlobalState& g) {
   return g.pushed_filters &&
-         (g.pushed_filters->HasMultiColumnFilters() ||
-          g.pushed_filters->FilterCount() != 1 ||
+         (g.pushed_filters->FilterCount() != 1 ||
           g.cs_projections.size() != 1 ||
           !g.pushed_filters->HasFilter(
             duckdb::ProjectionIndex{g.cs_projections.front().output_slot}));
 }
 
-uint64_t DifferentRows(const ScanGlobalState& g) {
-  const bool alone = g.cs_projections.size() == 1;
+uint64_t CountDifferentRows(const ScanGlobalState& g) {
+  const bool one_column = g.cs_projections.size() == 1;
   uint64_t rows = 0;
   for (const auto seg : g.segment_order) {
     const auto& sub = g.reader[seg];
-    uint64_t different = sub.LiveDocs() == sub.Docs() ? 1 : sub.Docs();
+    uint64_t different = sub.HasDeletes() ? sub.Docs() : 1;
     for (const auto& projection : g.cs_projections) {
       const auto* column =
         sub.Column(static_cast<irs::field_id>(projection.column_id));
       if (column) {
-        different +=
-          projection.IsExtract() ? sub.Docs() : column->DifferentRows(alone);
+        different += projection.IsExtract() ? sub.Docs()
+                                            : column->DifferentRows(one_column);
       }
     }
     rows += std::min<uint64_t>(different, sub.Docs());
@@ -675,10 +674,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       EveryRowQualifies(g)) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
-  if (g.skips_repeats && g.shape == ScanShape::ColScan &&
+  if (g.distinct_limit.IsValid() && g.shape == ScanShape::ColScan &&
       !FiltersReadOtherColumns(g)) {
     const auto full_vectors =
-      irs::math::DivCeil64(DifferentRows(g), STANDARD_VECTOR_SIZE);
+      irs::math::DivCeil64(CountDifferentRows(g), STANDARD_VECTOR_SIZE);
     const auto row_groups_of_vectors =
       irs::math::DivCeil64(rgs * STANDARD_VECTOR_SIZE, g.rg_size);
     parallel =

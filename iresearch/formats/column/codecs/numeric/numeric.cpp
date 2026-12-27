@@ -1158,14 +1158,22 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
       verdict = FramesVerdict(scan, segment.stats.GetType(), start,
                               start + vector_count, checker);
       if constexpr (requires(typename R::Value value) {
-                      scan.frames.NarrowBounds(start, start, value, value);
+                      scan.frames.NarrowBounds(start, start, true, value,
+                                               value);
                     }) {
         typename R::Value min;
         typename R::Value max;
+        const bool looks =
+          verdict == duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE &&
+          state.looks.IsDue();
         if (verdict == duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE &&
-            scan.frames.NarrowBounds(start, vector_count, min, max)) {
+            scan.frames.NarrowBounds(start, vector_count, looks, min, max)) {
           verdict = VerdictOf(scan, scan.value_verdict, segment.stats.GetType(),
                               min, max, checker);
+        }
+        if (looks) {
+          state.looks.Note(verdict !=
+                           duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE);
         }
       }
     }
@@ -1200,6 +1208,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     return;
   }
   FilterRows(sel, result, filter_state, vector_count, sel_count);
+  state.looks.NoteKept(sel_count);
 }
 
 template<typename R>

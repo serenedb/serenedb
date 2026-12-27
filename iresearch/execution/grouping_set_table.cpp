@@ -91,7 +91,7 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
 
 bool GroupingSetTable::CountsGroups() const {
   if (grouping_set.size() != 1 || !op.aggregates.empty() ||
-      op.group_reads.empty() || op.group_limit.limit.IsValid()) {
+      op.group_reads.empty()) {
     return false;
   }
   const auto type = group_types[0].InternalType();
@@ -99,11 +99,13 @@ bool GroupingSetTable::CountsGroups() const {
          TypeIsConstantSize(type) && GetTypeIdSize(type) <= sizeof(hash_t);
 }
 
+bool GroupingSetTable::StoresHashOnly() const {
+  return CountsGroups() &&
+         group_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+}
+
 std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
-  const bool stores_hash_only =
-    CountsGroups() &&
-    group_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
-  return stores_hash_only ? std::vector<LogicalType>() : group_types;
+  return StoresHashOnly() ? std::vector<LogicalType>() : group_types;
 }
 
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {

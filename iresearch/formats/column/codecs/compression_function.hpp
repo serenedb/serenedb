@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iresearch/common/enums/scan_vector_type.hpp>
@@ -92,6 +93,31 @@ struct ColumnSegment {
   SharedScanState* shared_state = nullptr;
 };
 
+class BlockLooks {
+ public:
+  bool IsDue() {
+    if (!_keeps_few || _resting == 0) {
+      return _keeps_few;
+    }
+    --_resting;
+    return false;
+  }
+  void Note(bool excluded) {
+    _fruitless = excluded ? 0 : std::min(_fruitless + 1, kMostFruitless);
+    _resting = (uint32_t{1} << _fruitless) >> kFewFruitless;
+  }
+  void NoteKept(uint64_t rows) { _keeps_few = rows <= kFewRows; }
+
+ private:
+  static constexpr uint64_t kFewRows = 4;
+  static constexpr uint32_t kFewFruitless = 4;
+  static constexpr uint32_t kMostFruitless = 9;
+
+  bool _keeps_few = true;
+  uint32_t _fruitless = 0;
+  uint32_t _resting = 0;
+};
+
 struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
@@ -101,6 +127,7 @@ struct ColumnScanState {
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
+  BlockLooks looks;
 };
 
 struct ColumnFetchState {

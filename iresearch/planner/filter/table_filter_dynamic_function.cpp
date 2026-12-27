@@ -11,6 +11,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -23,23 +24,24 @@
 namespace duckdb {
 
 DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p,
-                                     Value constant_p)
-  : comparison_type(comparison_type_p), constant(std::move(constant_p)) {}
+                                     LogicalType type_p)
+  : comparison_type(comparison_type_p), type(std::move(type_p)) {}
 
 void DynamicFilterData::SetValue(Value val) {
   if (val.IsNull()) {
     return;
   }
-  absl::MutexLock l(lock);
-  constant = std::move(val);
-  version.store(version.load(std::memory_order_relaxed) + 1,
-                std::memory_order_release);
+  D_ASSERT(val.type() == type);
+  const auto keeps_smaller =
+    comparison_type == ExpressionType::COMPARE_LESSTHAN ||
+    comparison_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+  constant.SetIf(std::move(val), [&](const Value& value, const Value& current) {
+    return keeps_smaller ? ValueOperations::LessThan(value, current)
+                         : ValueOperations::GreaterThan(value, current);
+  });
 }
 
-void DynamicFilterData::Reset() {
-  absl::MutexLock l(lock);
-  version.store(0, std::memory_order_release);
-}
+void DynamicFilterData::Reset() { constant.Reset(); }
 
 DynamicFilterFunctionData::DynamicFilterFunctionData(
   std::shared_ptr<DynamicFilterData> filter_data_p)
@@ -55,7 +57,7 @@ bool DynamicFilterFunctionData::Equals(const FunctionData& other_p) const {
 }
 
 struct DynamicFilterLocalState : public FunctionLocalState {
-  idx_t version = 0;
+  irs::Published<Value>::Reader newest;
   std::unique_ptr<Vector> constant;
   SelectionVector result_sel;
 };
@@ -113,16 +115,10 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
   auto& local = local_state_ptr
                   ? downCast<DynamicFilterLocalState>(*local_state_ptr)
                   : call_state;
-  if (filter_data.version.load(std::memory_order_acquire) != local.version) {
-    Value constant;
-    {
-      absl::ReaderMutexLock lock(filter_data.lock);
-      constant = filter_data.constant;
-      local.version = filter_data.version.load(std::memory_order_relaxed);
-    }
+  if (local.newest.TryRefresh(filter_data.Constant())) {
     local.constant.reset();
-    if (local.version != 0 && constant.type() == input.GetType()) {
-      local.constant = std::make_unique<Vector>(constant, count_t(count));
+    if (local.newest && local.newest->type() == input.GetType()) {
+      local.constant = std::make_unique<Vector>(*local.newest, count_t(count));
     }
   }
   if (!local.constant) {
@@ -162,17 +158,16 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(
   if (!data.filter_data) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  absl::ReaderMutexLock lock(data.filter_data->lock);
-  if (data.filter_data->version.load(std::memory_order_relaxed) == 0) {
+  const auto constant = data.filter_data->Constant().Newest();
+  if (!constant) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   auto column_stats = input.ChildStats(0);
-  if (!column_stats ||
-      column_stats->GetType() != data.filter_data->constant.type()) {
+  if (!column_stats || column_stats->GetType() != constant->type()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   return ZonemapChecker::CompileComparison(data.filter_data->comparison_type,
-                                           data.filter_data->constant)
+                                           *constant)
     ->Check(*column_stats, nullptr);
 }
 

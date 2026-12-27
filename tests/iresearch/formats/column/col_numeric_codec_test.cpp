@@ -3780,6 +3780,12 @@ TEST_F(ColNumericCodecTest, FiltersDecidedByBlockBoundsMatchTheValues) {
      [](uint64_t g) {
        return static_cast<int64_t>(40 * g + 40 * (Mix(g) % 3));
      }},
+    {"unordered", duckdb::LogicalType::BIGINT,
+     [](uint64_t g) { return static_cast<int64_t>(Mix(g)); }},
+    {"unordered", duckdb::LogicalType::UINTEGER,
+     [](uint64_t g) { return static_cast<int64_t>(Mix(g) >> 32); }},
+    {"unordered with a common factor", duckdb::LogicalType::BIGINT,
+     [](uint64_t g) { return (static_cast<int64_t>(Mix(g)) >> 8) * 40; }},
   };
   const auto holds = [](Cmp cmp, int64_t v, const std::vector<int64_t>& keys) {
     switch (cmp) {
@@ -3802,7 +3808,16 @@ TEST_F(ColNumericCodecTest, FiltersDecidedByBlockBoundsMatchTheValues) {
           uint64_t{16383}, uint64_t{16384}, uint64_t{30001}, kRows - 1}) {
       sampled.push_back(*gen(row));
     }
+    std::vector<int64_t> sorted;
+    sorted.reserve(kRows);
+    for (uint64_t row = 0; row != kRows; ++row) {
+      sorted.push_back(*gen(row));
+    }
+    absl::c_sort(sorted);
     std::vector<std::vector<int64_t>> probes{sampled};
+    for (const size_t rank : {size_t{3}, size_t{40}, sorted.size() - 5}) {
+      probes.push_back({sorted[rank]});
+    }
     for (const auto key : {sampled[1], sampled[3], sampled[5], sampled[7]}) {
       probes.push_back({key});
       if (key != kTop) {
@@ -3877,6 +3892,54 @@ TEST_F(ColNumericCodecTest, FiltersDecidedByBlockBoundsMatchTheValues) {
       }
     }
   }
+}
+
+TEST_F(ColNumericCodecTest, VectorsWithoutASmallerValueAreNotUnpacked) {
+  constexpr uint64_t kVectors = 20;
+  constexpr uint64_t kRows = kVectors * STANDARD_VECTOR_SIZE;
+  constexpr size_t kSmaller = 5;
+  constexpr int64_t kUntouched = -1;
+  const auto type = duckdb::LogicalType::BIGINT;
+  const Gen gen = [](uint64_t g) { return static_cast<int64_t>(Mix(g) >> 1); };
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  Write(dir, type, {}, kRows, kRows, gen, COMPRESSION_BITPACKING);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  const auto* col = r.Column(kField);
+  ASSERT_NE(col, nullptr);
+  std::vector<int64_t> sorted;
+  for (uint64_t row = 0; row != kRows; ++row) {
+    sorted.push_back(*gen(row));
+  }
+  absl::c_sort(sorted);
+  const duckdb::ExpressionFilter filter{
+    duckdb::BoundComparisonExpression::Create(
+      duckdb::ExpressionType::COMPARE_LESSTHAN,
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0),
+      std::make_unique<duckdb::BoundConstantExpression>(
+        duckdb::Value::BIGINT(sorted[kSmaller])))};
+  duckdb::Connection con;
+  auto filter_state =
+    duckdb::TableFilterState::Initialize(*con.context, filter);
+  auto state = col->InitScan(r.Ctx());
+  size_t kept = 0;
+  size_t unread = 0;
+  for (uint64_t anchor = 0; anchor != kRows; anchor += STANDARD_VECTOR_SIZE) {
+    duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+    for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
+      sel.set_index(i, i);
+    }
+    duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+    const std::span values{duckdb::FlatVector::GetDataMutable<int64_t>(out),
+                           STANDARD_VECTOR_SIZE};
+    absl::c_fill(values, kUntouched);
+    kept += col->GatherFilter(state, anchor, STANDARD_VECTOR_SIZE, sel,
+                              STANDARD_VECTOR_SIZE, filter, *filter_state,
+                              irs::NullCheckKind::None, out);
+    unread +=
+      absl::c_all_of(values, [](int64_t value) { return value == kUntouched; });
+  }
+  EXPECT_EQ(kSmaller, kept);
+  EXPECT_LE(kVectors - kSmaller, unread);
 }
 
 TEST_F(ColNumericCodecTest, RunAndDictionaryFiltersMatchTheValues) {
@@ -6263,7 +6326,7 @@ TEST_F(ColNumericCodecTest, ATopNBoundFiltersAWholeWideValueDictionary) {
   for (const auto cmp :
        {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN}) {
     SCOPED_TRACE(magic_enum::enum_name(cmp));
-    auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp, key);
+    auto bound = std::make_shared<duckdb::DynamicFilterData>(cmp, type);
     bound->SetValue(key);
     const duckdb::ExpressionFilter filter{
       duckdb::CreateDynamicFilterExpression(bound, type)};

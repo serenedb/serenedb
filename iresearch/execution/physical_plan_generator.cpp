@@ -17,7 +17,6 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/aggregate/physical_limited_distinct.hpp"
 #include "iresearch/execution/operator/aggregate/physical_partitioned_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
@@ -65,18 +64,25 @@ struct RowNeeds {
   idx_t limit = STANDARD_VECTOR_SIZE;
 };
 
-RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates) {
-  return {.repeats = !absl::c_all_of(
-            aggregates, [](const std::unique_ptr<Expression>& expression) {
-              const auto& aggregate =
-                downCast<BoundAggregateExpression>(*expression);
-              const auto& function = aggregate.Function();
-              return aggregate.IsDistinct() ||
-                     (function.GetDistinctDependent() ==
-                        AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
-                      function.GetOrderDependent() ==
-                        AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-            })};
+RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
+                 const GroupLimit& group_limit = {}) {
+  RowNeeds needs{
+    .repeats = !absl::c_all_of(
+      aggregates, [](const std::unique_ptr<Expression>& expression) {
+        const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
+        const auto& function = aggregate.Function();
+        return aggregate.IsDistinct() ||
+               (function.GetDistinctDependent() ==
+                  AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
+                function.GetOrderDependent() ==
+                  AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+      })};
+  if (group_limit.limit.IsValid()) {
+    needs.may_lose_rows = true;
+    needs.limit =
+      std::clamp<idx_t>(group_limit.limit.GetIndex(), 1, STANDARD_VECTOR_SIZE);
+  }
+  return needs;
 }
 
 void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
@@ -136,24 +142,20 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs) {
     case PhysicalOperatorType::UNGROUPED_AGGREGATE:
       needs = NeedsOf(downCast<PhysicalUngroupedAggregate>(op).aggregates);
       break;
-    case PhysicalOperatorType::PERFECT_HASH_GROUP_BY:
-      needs = NeedsOf(downCast<PhysicalPerfectHashAggregate>(op).aggregates);
+    case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
+      const auto& aggregate = downCast<PhysicalPerfectHashAggregate>(op);
+      needs = NeedsOf(aggregate.aggregates, aggregate.group_limit);
       break;
+    }
     case PhysicalOperatorType::PARTITIONED_AGGREGATE:
       needs = NeedsOf(downCast<PhysicalPartitionedAggregate>(op).aggregates);
       break;
-    case PhysicalOperatorType::HASH_GROUP_BY:
-      needs = NeedsOf(
-        downCast<PhysicalHashAggregate>(op).grouped_aggregate_data.aggregates);
+    case PhysicalOperatorType::HASH_GROUP_BY: {
+      const auto& data =
+        downCast<PhysicalHashAggregate>(op).grouped_aggregate_data;
+      needs = NeedsOf(data.aggregates, data.group_limit);
       break;
-    case PhysicalOperatorType::LIMITED_DISTINCT:
-      needs = {
-        .repeats = false,
-        .may_lose_rows = true,
-        .limit = std::clamp<idx_t>(downCast<PhysicalLimitedDistinct>(op).limit,
-                                   1, STANDARD_VECTOR_SIZE),
-      };
-      break;
+    }
     case PhysicalOperatorType::PROJECTION:
       for (const auto& expression :
            downCast<PhysicalProjection>(op).select_list) {

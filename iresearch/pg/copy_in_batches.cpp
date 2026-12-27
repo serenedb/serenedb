@@ -24,6 +24,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/relax.hpp>
 
 namespace irs::pg {
 
@@ -36,18 +37,16 @@ constexpr int64_t kSpinWhilePushedWithin = 1'000'000;
 constexpr int64_t kSpinFor = 250'000;
 constexpr int kRelaxesPerCheck = 32;
 
+void Wake(const std::vector<duckdb::InterruptState>& waiters) {
+  for (const auto& waiter : waiters) {
+    waiter.Callback();
+  }
+}
+
 int64_t SteadyNanos() noexcept {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
            std::chrono::steady_clock::now().time_since_epoch())
     .count();
-}
-
-void Relax() noexcept {
-#if defined(__x86_64__) || defined(__i386__)
-  __builtin_ia32_pause();
-#elif defined(__aarch64__)
-  asm volatile("yield");
-#endif
 }
 
 }  // namespace
@@ -80,7 +79,7 @@ bool CopyInBatches::NeedSpace() {
     _space_waiter = true;
     waiters = TakeWaiters(_pushed - _taken);
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
   return true;
 }
 
@@ -104,7 +103,7 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
     _changes.fetch_add(1, std::memory_order_release);
     waiters = TakeWaiters(1);
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
 }
 
 bool CopyInBatches::ParkUntilPush(const duckdb::InterruptState& state) {
@@ -128,7 +127,7 @@ void CopyInBatches::WakeParked() {
     Guard guard{_waiters.lock};
     waiters = TakeAllWaiters();
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
 }
 
 void CopyInBatches::Release(duckdb::message::Chain released) {
@@ -154,7 +153,7 @@ void CopyInBatches::Finish() {
     _finished = true;
     waiters = TakeAllWaiters();
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
 }
 
 void CopyInBatches::Fail(std::exception_ptr error) {
@@ -166,7 +165,7 @@ void CopyInBatches::Fail(std::exception_ptr error) {
     }
     waiters = TakeAllWaiters();
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
 }
 
 void CopyInBatches::Abort() {
@@ -191,7 +190,7 @@ void CopyInBatches::Abort() {
     space = std::exchange(_space_waiter, false);
     waiters = TakeAllWaiters();
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
   if (space && _on_wake) {
     _on_wake();
   }
@@ -209,7 +208,7 @@ void CopyInBatches::Nudge() {
     _nudged = true;
     waiters = TakeAllWaiters();
   }
-  duckdb::CallbackAll(waiters);
+  Wake(waiters);
 }
 
 bool CopyInBatches::Ended() const {
@@ -249,7 +248,7 @@ bool CopyInBatches::SpinForPush(Lock& lock) {
   bool changed = false;
   do {
     for (int i = 0; i < kRelaxesPerCheck; ++i) {
-      Relax();
+      irs::Relax();
     }
     changed = _changes.load(std::memory_order_acquire) != seen;
   } while (!changed && SteadyNanos() < deadline);

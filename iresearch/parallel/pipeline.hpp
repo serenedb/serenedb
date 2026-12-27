@@ -332,6 +332,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void PreventSinkBlocking();
   void PreventBlocking();
 
+  bool ReadsInOrder() const;
   bool TryGetMaxThreads(idx_t& max_threads);
   bool ScheduleParallel(std::shared_ptr<Event>& event);
   void ScheduleExternalInputEvent(std::shared_ptr<Event> event);

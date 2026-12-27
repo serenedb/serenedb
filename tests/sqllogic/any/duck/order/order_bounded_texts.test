@@ -1,0 +1,100 @@
+show-column-names false
+
+control substitution on
+
+# description: Texts whose statistics bound their length sort like the same texts without statistics: lengths around whole words of eight bytes, zero bytes, NULLs, several keys, windows, top-N and joins
+
+statement ok
+PRAGMA verify_parallelism;
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE hashed AS
+SELECT i, (i * 7919) % 20011 AS r, 7 AS same, md5(((i * 7919) % 3001)::VARCHAR) AS h FROM range(20000) t(i);
+
+statement ok
+CREATE TABLE bounded AS
+SELECT *, hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12) AS payload
+FROM (SELECT i, r, same,
+	CASE WHEN i % 3 != 0 THEN '' END AS t0,
+	CASE WHEN i % 17 != 3 THEN left(h, i % 16) END AS t15,
+	CASE WHEN i % 17 != 3 THEN left(h, i % 17) END AS t16,
+	CASE WHEN i % 17 != 3 THEN left(h, i % 24) END AS t23,
+	CASE WHEN i % 17 != 3 THEN left(h, i % 25) END AS t24,
+	CASE WHEN i % 17 != 3 THEN left(h, i % 32) END AS t31,
+	CASE WHEN i % 17 != 3 THEN h END AS t32,
+	CASE WHEN i % 17 != 3 THEN replace(left(h, i % 24), '0', chr(0)) END AS zeros,
+	left(h, 20) AS whole,
+	(hash(i) >> 1)::BIGINT AS p1, (hash(i + 1) >> 1)::BIGINT AS p2, (hash(i + 2) >> 1)::BIGINT AS p3, (hash(i + 3) >> 1)::BIGINT AS p4,
+	(hash(i + 4) >> 1)::BIGINT AS p5, (hash(i + 5) >> 1)::BIGINT AS p6, (hash(i + 6) >> 1)::BIGINT AS p7, (hash(i + 7) >> 1)::BIGINT AS p8,
+	(hash(i + 8) >> 1)::BIGINT AS p9, (hash(i + 9) >> 1)::BIGINT AS p10, (hash(i + 10) >> 1)::BIGINT AS p11, (hash(i + 11) >> 1)::BIGINT AS p12
+	FROM hashed) q;
+
+foreach text t0 t15 t16 t23 t24 t31 t32 zeros whole
+
+query
+SELECT count(*), count(*) FILTER (WHERE a != b), count(*) FILTER (WHERE c != d), count(*) FILTER (WHERE e != f)
+FROM (SELECT row_number() OVER (ORDER BY ${text}, r) AS a, row_number() OVER (ORDER BY ${text} || '', r) AS b,
+	row_number() OVER (ORDER BY ${text} DESC NULLS FIRST, r) AS c, row_number() OVER (ORDER BY ${text} || '' DESC NULLS FIRST, r) AS d,
+	row_number() OVER (PARTITION BY ${text} ORDER BY t16 DESC, r) AS e, row_number() OVER (PARTITION BY ${text} || '' ORDER BY t16 || '' DESC, r) AS f
+	FROM bounded) q;
+----
+20000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE one.r != other.r), count(*) FILTER (WHERE one.${text} IS DISTINCT FROM other.${text})
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT r, ${text} FROM bounded ORDER BY ${text} NULLS FIRST, r) q) one
+JOIN (SELECT *, row_number() OVER () AS place FROM (SELECT r, ${text} FROM bounded ORDER BY ${text} || '' NULLS FIRST, r) q) other USING (place);
+----
+20000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE one.r != other.r)
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT r FROM bounded ORDER BY ${text} DESC, t23, r) q) one
+JOIN (SELECT *, row_number() OVER () AS place FROM (SELECT r FROM bounded ORDER BY ${text} || '' DESC, t23 || '', r) q) other USING (place);
+----
+20000	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE ${text} || '' < before), count(*) FILTER (WHERE ${text} IS NOT NULL AND before IS NULL AND place > 1), sum(hash(${text})) = (SELECT sum(hash(${text})) FROM bounded)
+FROM (SELECT ${text}, lag(${text} || '') OVER () AS before, row_number() OVER () AS place FROM (SELECT ${text} FROM bounded ORDER BY ${text}) q) q;
+----
+20000	0	0	t
+
+query
+SELECT count(*), count(*) FILTER (WHERE one.r != other.r), count(*) FILTER (WHERE one.${text} IS DISTINCT FROM other.${text}),
+	count(*) FILTER (WHERE other.payload != hash(one.p1, one.p2, one.p3, one.p4, one.p5, one.p6, one.p7, one.p8, one.p9, one.p10, one.p11, one.p12))
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM bounded ORDER BY same, ${text} DESC, r) q) one
+JOIN (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM bounded ORDER BY same, ${text} || '' DESC, r) q) other USING (place);
+----
+20000	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE one.r != other.r), count(*) FILTER (WHERE one.${text} IS DISTINCT FROM other.${text})
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT r, ${text} FROM bounded ORDER BY ${text}, r LIMIT 3000 OFFSET 500) q) one
+JOIN (SELECT *, row_number() OVER () AS place FROM (SELECT r, ${text} FROM bounded ORDER BY ${text} || '', r LIMIT 3000 OFFSET 500) q) other USING (place);
+----
+3000	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE one.r != other.r)
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT r, ${text} FROM bounded ORDER BY ${text} COLLATE NOCASE, r) q) one
+JOIN (SELECT *, row_number() OVER () AS place FROM (SELECT r, ${text} FROM bounded ORDER BY lower(${text} || ''), r) q) other USING (place);
+----
+20000	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE matched IS DISTINCT FROM (SELECT max(few.${text}) FROM bounded few WHERE few.i < 200 AND few.${text} <= q.${text}))
+FROM (SELECT a.${text}, b.${text} AS matched FROM bounded a ASOF LEFT JOIN (SELECT ${text} FROM bounded WHERE i < 200) b ON a.${text} >= b.${text}) q;
+----
+20000	0
+
+query
+SELECT (SELECT count(*) FROM bounded a JOIN bounded b ON a.${text} < b.${text} AND a.r > b.r WHERE a.i < 2000 AND b.i < 2000)
+	= (SELECT count(*) FROM bounded a JOIN bounded b ON a.${text} || '' < b.${text} || '' AND a.r > b.r WHERE a.i < 2000 AND b.i < 2000);
+----
+t
+
+endloop

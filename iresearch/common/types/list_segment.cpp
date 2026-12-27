@@ -241,7 +241,7 @@ static ListSegment* CreateStructSegment(const ListSegmentFunctions& functions,
   // vector
   auto child_segments = GetStructData(segment);
   for (idx_t i = 0; i < functions.child_functions.size(); i++) {
-    auto child_function = functions.child_functions[i];
+    const auto& child_function = functions.child_functions[i];
     auto child_segment =
       child_function.create_segment(child_function, allocator, capacity);
     Store<ListSegment*>(child_segment, data_ptr_cast(child_segments + i));
@@ -513,12 +513,14 @@ void ListSegmentFunctions::AppendListEntry(
 //===--------------------------------------------------------------------===//
 // Scan
 //===--------------------------------------------------------------------===//
-//! Move the scan state to the next segment of the linked list (clearing any
-//! child scan states)
 static void MoveToNextSegment(ListSegmentScanState& state) {
   state.segment = state.segment->next;
   state.offset = 0;
-  state.children.clear();
+}
+
+static void StartScan(ListSegmentScanState& state, const ListSegment* segment) {
+  state.segment = segment;
+  state.offset = 0;
 }
 
 template<typename T>
@@ -563,13 +565,13 @@ static idx_t ScanVarcharData(const ListSegmentFunctions&,
   idx_t total_read = 0;
   while (total_read < count && state.segment) {
     auto segment = state.segment;
-    if (state.children.empty()) {
+    if (state.offset == 0) {
       // entering this segment - point the child state at the start of the
       // segment's character data
       auto linked_child_list =
         Load<LinkedList>(const_data_ptr_cast(GetListChildData(segment)));
-      state.children.emplace_back();
-      state.children.back().segment = linked_child_list.first_segment;
+      state.children.resize(1);
+      StartScan(state.children.back(), linked_child_list.first_segment);
     }
     auto& child_state = state.children.back();
     auto read_count =
@@ -649,13 +651,13 @@ static idx_t ScanListData(const ListSegmentFunctions& functions,
   idx_t total_read = 0;
   while (total_read < count && state.segment) {
     auto segment = state.segment;
-    if (state.children.empty()) {
+    if (state.offset == 0) {
       // entering this segment - point the child state at the start of the
       // segment's child values
       auto linked_child_list =
         Load<LinkedList>(const_data_ptr_cast(GetListChildData(segment)));
-      state.children.emplace_back();
-      state.children.back().segment = linked_child_list.first_segment;
+      state.children.resize(1);
+      StartScan(state.children.back(), linked_child_list.first_segment);
     }
     auto& child_state = state.children.back();
     auto read_count =
@@ -718,14 +720,15 @@ static idx_t ScanStructData(const ListSegmentFunctions& functions,
   idx_t total_read = 0;
   while (total_read < count && state.segment) {
     auto segment = state.segment;
-    if (state.children.empty()) {
+    if (state.offset == 0) {
       // entering this segment - point the child states at the segment's child
       // segments
       auto struct_children = GetStructData(segment);
       state.children.resize(children.size());
       for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
-        state.children[child_idx].segment =
-          Load<ListSegment*>(const_data_ptr_cast(struct_children + child_idx));
+        StartScan(
+          state.children[child_idx],
+          Load<ListSegment*>(const_data_ptr_cast(struct_children + child_idx)));
       }
     }
     auto read_count =
@@ -769,13 +772,13 @@ static idx_t ScanArrayData(const ListSegmentFunctions& functions,
   idx_t total_read = 0;
   while (total_read < count && state.segment) {
     auto segment = state.segment;
-    if (state.children.empty()) {
+    if (state.offset == 0) {
       // entering this segment - point the child state at the start of the
       // segment's child values
       auto linked_child_list =
         Load<LinkedList>(const_data_ptr_cast(GetArrayChildData(segment)));
-      state.children.emplace_back();
-      state.children.back().segment = linked_child_list.first_segment;
+      state.children.resize(1);
+      StartScan(state.children.back(), linked_child_list.first_segment);
     }
     auto& child_state = state.children.back();
     auto read_count =
@@ -803,9 +806,7 @@ static idx_t ScanArrayData(const ListSegmentFunctions& functions,
 
 void ListSegmentFunctions::InitializeScan(const LinkedList& linked_list,
                                           ListSegmentScanState& state) const {
-  state.segment = linked_list.first_segment;
-  state.offset = 0;
-  state.children.clear();
+  StartScan(state, linked_list.first_segment);
 }
 
 idx_t ListSegmentFunctions::Scan(ListSegmentScanState& state,
@@ -852,12 +853,15 @@ void ListSegmentFunctions::BuildLists(
   // data to the child vector
   ListVector::Reserve(result, total_len);
   auto& result_child = ListVector::GetChildMutable(result);
+  ListSegmentScanState state;
   for (idx_t i = 0; i < count; i++) {
     auto& linked_list = linked_lists[i];
     if (linked_list.total_capacity == 0) {
       continue;
     }
-    BuildListVector(linked_list, result_child, result_data[offset + i].offset);
+    InitializeScan(linked_list, state);
+    scan_data(*this, state, linked_list.total_capacity, result_child,
+              result_data[offset + i].offset);
   }
 
   ListVector::SetListSize(result, total_len);

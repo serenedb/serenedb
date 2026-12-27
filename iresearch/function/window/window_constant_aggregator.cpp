@@ -13,7 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/common/clustered_aggregate.hpp"
+#include "iresearch/function/aggregate/aggregate_runs.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/window/window_aggregate_states.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
@@ -75,13 +75,9 @@ class WindowConstantAggregatorLocalState : public WindowAggregatorLocalState {
  public:
   //! The global state we are sharing
   const WindowConstantAggregatorGlobalState& gstate;
-  //! Reusable chunk for sinking
-  DataChunk inputs;
   //! Chunk for referencing the input columns
-  DataChunk payload_chunk;
-  //! A vector of pointers to "state", used for intermediate window segment
-  //! aggregation
-  Vector statep;
+  DataChunk inputs;
+  AggregateRuns runs;
   //! Reused result state container for the window functions
   WindowAggregateStates statef;
   //! The current result partition being read
@@ -94,7 +90,6 @@ WindowConstantAggregatorLocalState::WindowConstantAggregatorLocalState(
   ExecutionContext& context, const WindowConstantAggregatorGlobalState& gstate)
   : WindowAggregatorLocalState(context),
     gstate(gstate),
-    statep(Value::POINTER(0), count_t(1)),
     statef(context.client, gstate.statef.aggr),
     partition(0) {
   matches.Initialize();
@@ -104,9 +99,7 @@ WindowConstantAggregatorLocalState::WindowConstantAggregatorLocalState(
   auto& aggregator = gstate.aggregator;
   statef.Initialize(partition_offsets.size() - 1);
 
-  // Set up shared buffer
-  inputs.Initialize(context.client, aggregator.arg_types);
-  payload_chunk.InitializeEmpty(inputs.GetTypes());
+  inputs.InitializeEmpty(aggregator.arg_types);
 
   gstate.locals++;
 }
@@ -223,95 +216,45 @@ void WindowConstantAggregator::Sink(ExecutionContext& context,
 void WindowConstantAggregatorLocalState::Sink(
   ExecutionContext& context, DataChunk& sink_chunk, DataChunk& coll_chunk,
   idx_t row, optional_ptr<SelectionVector> filter_sel, idx_t filtered) {
-  auto& partition_offsets = gstate.partition_offsets;
   const auto& aggr = gstate.aggr;
-  const auto chunk_begin = row;
-  const auto chunk_end = chunk_begin + sink_chunk.size();
-  idx_t partition = idx_t(absl::c_upper_bound(partition_offsets, row) -
-                          partition_offsets.begin()) -
-                    1;
-
-  auto state_f_data = statef.GetData();
-  auto state_p_data = ConstantVector::GetData<data_ptr_t>(statep);
-
-  auto& child_idx = gstate.aggregator.child_idx;
+  const auto& child_idx = gstate.aggregator.child_idx;
+  const auto rows = filter_sel ? filtered : sink_chunk.size();
   for (column_t c = 0; c < child_idx.size(); ++c) {
-    payload_chunk.data[c].Reference(sink_chunk.data[child_idx[c]]);
+    auto& column = sink_chunk.data[child_idx[c]];
+    if (filter_sel) {
+      inputs.data[c].Slice(column, *filter_sel, filtered);
+    } else {
+      inputs.data[c].Reference(column);
+    }
   }
 
-  AggregateInputData aggr_input_data(aggr, statef.allocator);
-  idx_t begin = 0;
-  idx_t filter_idx = 0;
-  auto partition_end = partition_offsets[partition + 1];
-  while (row < chunk_end) {
-    if (row == partition_end) {
-      ++partition;
-      partition_end = partition_offsets[partition + 1];
+  const auto& partition_offsets = gstate.partition_offsets;
+  auto partition = idx_t(absl::c_upper_bound(partition_offsets, row) -
+                         partition_offsets.begin()) -
+                   1;
+  const auto* states = statef.GetData();
+  const auto row_of = [&](idx_t i) {
+    return row + (filter_sel ? filter_sel->get_index(i) : i);
+  };
+  runs.Clear();
+  for (idx_t begin = 0; begin < rows; ++partition) {
+    const auto partition_end = partition_offsets[partition + 1];
+    auto end = begin;
+    if (!filter_sel) {
+      end = std::min(partition_end - row, rows);
     }
-    partition_end = std::min(partition_end, chunk_end);
-    auto end = partition_end - chunk_begin;
-
-    inputs.Reset();
-    if (filter_sel) {
-      // Slice to any filtered rows in [begin, end)
-      SelectionVector sel;
-
-      // Find the first value in [begin, end)
-      for (; filter_idx < filtered; ++filter_idx) {
-        auto idx = filter_sel->get_index(filter_idx);
-        if (idx >= begin) {
-          break;
-        }
-      }
-
-      // Find the first value in [end, filtered)
-      sel.Initialize(filter_sel->data() + filter_idx, filtered - filter_idx);
-      idx_t nsel = 0;
-      for (; filter_idx < filtered; ++filter_idx, ++nsel) {
-        auto idx = filter_sel->get_index(filter_idx);
-        if (idx >= end) {
-          break;
-        }
-      }
-
-      if (nsel != inputs.size()) {
-        inputs.Slice(payload_chunk, sel, nsel);
-      }
-    } else {
-      // Slice to [begin, end)
-      if (begin == 0 && end == sink_chunk.size()) {
-        inputs.Reference(payload_chunk);
-      } else {
-        // we cannot resize non-flat vectors (e.g. dictionary vectors), so we
-        // have to slice
-        for (idx_t c = 0; c < payload_chunk.ColumnCount(); ++c) {
-          inputs.data[c].Slice(payload_chunk.data[c], begin, end);
-        }
-      }
-      inputs.SetChildCardinality(end - begin);
+    while (end < rows && row_of(end) < partition_end) {
+      ++end;
     }
-
-    // Aggregate the filtered rows into a single state
-    const auto count = inputs.size();
-    auto state = state_f_data[partition];
-    auto cluster_update = aggr.function.GetStateClusterUpdateCallback();
-    if (cluster_update) {
-      ClusteredAggr clustered;
-      clustered.SetSingleRun(state, count);
-      aggr_input_data.clustered = &clustered;
-      cluster_update(inputs.data.data(), aggr_input_data, inputs.ColumnCount(),
-                     clustered, count);
-      aggr_input_data.clustered = nullptr;
-    } else {
-      state_p_data[0] = state_f_data[partition];
-      aggr.function.GetStateUpdateCallback()(
-        inputs.data.data(), aggr_input_data, inputs.ColumnCount(), statep,
-        count);
+    if (end != begin) {
+      runs.Add(states[partition], end - begin);
+      begin = end;
     }
-
-    // Skip filtered rows too!
-    row += end - begin;
-    begin = end;
+  }
+  if (runs.Runs()) {
+    AggregateInputData aggr_input_data(aggr, statef.allocator);
+    runs.Update(aggr.function, aggr_input_data, inputs.data.data(),
+                inputs.ColumnCount());
   }
 }
 

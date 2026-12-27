@@ -263,6 +263,17 @@ static int64_t ImplicitCastDate(const LogicalType& to) {
   }
 }
 
+static int64_t ImplicitCastTime(const LogicalType& to) {
+  switch (to.id()) {
+    case LogicalTypeId::INTERVAL:
+      return TargetTypeCost(to);
+    case LogicalTypeId::TIME_TZ:
+      return TargetTypeCost(to) + 1;
+    default:
+      return -1;
+  }
+}
+
 static int64_t ImplicitCastEnum(const LogicalType& to) {
   switch (to.id()) {
     case LogicalTypeId::VARCHAR:
@@ -721,6 +732,8 @@ static int64_t ImplicitCastBaseType(const LogicalType& from,
       return ImplicitCastDouble(to);
     case LogicalTypeId::DATE:
       return ImplicitCastDate(to);
+    case LogicalTypeId::TIME:
+      return ImplicitCastTime(to);
     case LogicalTypeId::DECIMAL:
       return ImplicitCastDecimal(to);
     case LogicalTypeId::ENUM:

@@ -112,7 +112,7 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 
 | Source | Key used | Why |
 |---|---|---|
-| Attached PostgreSQL table | The row's `ctid` | Universal — no `PRIMARY KEY` required — and unique within the index snapshot. The lookup is pushed down as `ctid IN (…)`, a TID scan. |
+| Attached PostgreSQL table | The primary key, or the row's `ctid` when the table has none | A primary key stays with its row. A `ctid` is the place of the row, which `VACUUM` can give to another one. A table with partitions or child tables needs a primary key or `key_columns`. |
 | Attached ClickHouse table | The table's primary-key columns, in order | Part-and-offset row ids do not survive merges. The whole `ORDER BY` / `PRIMARY KEY` tuple is used, at whatever arity and column types it has — composite keys are the norm in ClickHouse. |
 
 <DocCallout type="attention">
@@ -120,6 +120,8 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
 
 </DocCallout>
+
+An index keeps the key it was built with. A primary key that a PostgreSQL table gets later changes nothing until the next `REINDEX`, which takes the new one. When a column of the key is renamed, dropped or gets another type, a search that has to read the table fails with `index "pageviews_idx" is out of date` until `REINDEX INDEX pageviews_idx`. `COUNT(*)`, scores and `INCLUDE`d columns still come off the index.
 
 ### Overriding the key with `key_columns`
 

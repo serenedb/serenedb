@@ -24,18 +24,18 @@ DEALLOCATE nope
 statement ok
 PREPARE ps2(INTEGER, INTEGER) AS SELECT $1 + $2
 
-# serened leaves out PostgreSQL's DETAIL line: https://github.com/serenedb/serenedb/issues/3629
 statement error
 EXECUTE ps2(1)
 ----
-<REGEX>:.*wrong number of parameters for prepared statement "ps2".*
+db error: ERROR: wrong number of parameters for prepared statement "ps2"
+DETAIL: Expected 2 parameters but got 1.
 
 
-# as above
 statement error
 EXECUTE ps2(1, 2, 3)
 ----
-<REGEX>:.*wrong number of parameters for prepared statement "ps2".*
+db error: ERROR: wrong number of parameters for prepared statement "ps2"
+DETAIL: Expected 2 parameters but got 3.
 
 
 query

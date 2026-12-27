@@ -97,7 +97,6 @@ struct Filter {
   bool indexed = false;
 };
 
-// One aggregation request; sub-aggregations are not supported.
 struct Aggregation {
   enum class Kind {
     kTerms,
@@ -136,6 +135,7 @@ struct Aggregation {
   std::vector<Bucket> filters;
   std::optional<std::string> other;  // the key of the bucket for the rest
   Buckets buckets = Buckets::kKeyed;
+  std::vector<Aggregation> aggs;  // inside each of its buckets
 };
 
 // A value that a hit shows under `fields`.

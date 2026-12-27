@@ -1081,10 +1081,44 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
-- Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
+- `terms`, `date_histogram`, `filter`, `filters` and `missing` take `aggs` of their own, which cover the documents of each bucket. See [Aggregations inside buckets](#aggregations-inside-buckets).
+- Other aggregation types and parameters fail with `400`, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
 - A `date_nanos` is aggregated by the millisecond.
 - An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
 - An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`, except `missing`, which counts every document, and `stats`, which finds none.
+
+#### Aggregations inside buckets
+
+```bash
+curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
+  -H 'Content-Type: application/json' -d '{
+  "size": 0,
+  "aggs": {
+    "tags": {
+      "terms": {"field": "tag"},
+      "aggs": {"views": {"sum": {"field": "views"}}}
+    }
+  }
+}'
+```
+
+```json
+"aggregations": {
+  "tags": {
+    "doc_count_error_upper_bound": 0,
+    "sum_other_doc_count": 0,
+    "buckets": [
+      {"key": "search", "doc_count": 2, "views": {"value": 380.0}},
+      {"key": "db", "doc_count": 1, "views": {"value": 120.0}}
+    ]
+  }
+}
+```
+
+- `size`, the order and `sum_other_doc_count` of a `terms` hold for each bucket around it.
+- An aggregation and everything inside it read the documents once. Their memory grows with the number of different combinations of keys, also of those that `size` leaves out of the answer.
+- An answer with more than 65536 buckets in one aggregation fails with `400 too_many_buckets_exception`.
+- At most 63 `terms` and `date_histogram` can be in one aggregation, and `filters` inside each other can have at most 1000 counts and metrics in all their buckets.
 
 ### Scroll
 
@@ -1183,7 +1217,7 @@ None of them reflects the real state of the server.
 - Aliases with routing, scrolls over several indices, index templates and `_analyze`.
 - Query clauses or parameters beyond the ones listed above.
 - `highlight`, `collapse` and other search body keys beyond the ones listed above.
-- Sub-aggregations and other aggregation types.
+- Other aggregation types.
 
 ## Errors
 

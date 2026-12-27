@@ -24,13 +24,20 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
 #include <cmath>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <limits>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
+#include <utility>
 
 #include "connector/functions/es_common.hpp"
 #include "connector/functions/es_date.hpp"
@@ -216,96 +223,15 @@ Aggregation::Kind ReadAggregationKind(std::string_view type) {
        "parsing_exception");
 }
 
-struct AggregationSource {
-  std::string relation;
-  std::string where = "TRUE";
-  std::string column;
-  std::string_view type;  // of the field in the mapping
-};
-
 // A date_nanos is cut to milliseconds by its column.
 std::string_view AggregatedType(std::string_view type) {
   return type == "date_nanos" ? "date" : type;
 }
 
-// The documents of a missing or filter aggregation.
-Condition CountedBy(const SearchTarget& target, const Aggregation& agg) {
-  return Condition::All(
-    {target.spec.where,
-     agg.kind == Aggregation::Kind::kMissing
-       ? Condition{absl::StrCat(agg.column, " IS NULL")}
-       : FilterCondition(target, agg.filters.front().filter)});
-}
-
-// Which of the filters each document matches.
-std::string FilterFlags(const SearchTarget& target, const Aggregation& agg) {
-  std::string sql;
-  for (size_t i = 0; i < agg.filters.size(); ++i) {
-    absl::StrAppend(&sql, i == 0 ? "" : ", ", "coalesce(",
-                    FilterCondition(target, agg.filters[i].filter)
-                      .Sql(Condition::Use::Filter),
-                    ", FALSE) AS \"_f", i, "\"");
-  }
-  return sql;
-}
-
-AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
-                                   size_t agg) {
-  const auto& request = targets.front().spec.aggs[agg];
-  const auto kind = request.kind;
-  const auto& field = request.field;
-  const auto& column = request.column;
-  const auto rows = [&](auto select) {
-    std::string sql;
-    for (const auto* target : Matching(targets)) {
-      absl::StrAppend(&sql, sql.empty() ? "(" : " UNION ALL ",
-                      select(*target, target->spec.aggs[agg]));
-    }
-    return absl::StrCat(sql, ") AS t");
-  };
-  if (kind == Aggregation::Kind::kFilters) {
-    return {rows([](const SearchTarget& target, const Aggregation& each) {
-      return absl::StrCat("SELECT ", FilterFlags(target, each), From(target));
-    })};
-  }
-  if (kind == Aggregation::Kind::kMissing ||
-      kind == Aggregation::Kind::kFilter) {
-    if (targets.size() == 1) {
-      return {
-        absl::StrCat(SearchRelation(targets.front()), " AS t"),
-        CountedBy(targets.front(), request).Sql(UseOf(targets.front().spec))};
-    }
-    return {rows([](const SearchTarget& target, const Aggregation& each) {
-      const auto counted = CountedBy(target, each);
-      return absl::StrCat("SELECT 1",
-                          From(target, UseOf(target.spec), {&counted}));
-    })};
-  }
-  if (targets.size() == 1) {
-    return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
-            targets.front().spec.where.Sql(UseOf(targets.front().spec)), column,
-            AggregatedType(TypeIn(targets.front(), field))};
-  }
-  const auto common = FindColumn(targets, field);
-  const auto cast = kind == Aggregation::Kind::kValueCount
-                      ? std::string_view{"VARCHAR"}
-                      : common.cast;
-  std::string sql;
-  for (const auto* target : Matching(targets)) {
-    if (!TypeIn(*target, field).empty()) {
-      absl::StrAppend(&sql, sql.empty() ? "(" : " UNION ALL ", "SELECT ",
-                      Cast(target->spec.aggs[agg].column, cast),
-                      " AS \"_value\"", From(*target));
-    }
-  }
-  if (sql.empty()) {
-    absl::StrAppend(
-      &sql, "(SELECT NULL::",
-      kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
-      " AS \"_value\" WHERE FALSE");
-  }
-  return {absl::StrCat(sql, ") AS t"), "TRUE", "\"_value\"",
-          AggregatedType(common.type)};
+// Whether each value of the field gets a bucket.
+bool HasKeys(const Aggregation& agg) {
+  return agg.kind == Aggregation::Kind::kTerms ||
+         agg.kind == Aggregation::Kind::kDateHistogram;
 }
 
 int64_t ToMillis(double value) {
@@ -313,24 +239,11 @@ int64_t ToMillis(double value) {
   return static_cast<int64_t>(std::clamp(value, -kMost, kMost));
 }
 
-// A sum of dates can be later than any date that is stored.
-bool RefusesSum(const Aggregation& agg, double sum,
-                HttpResponseWriter& writer) {
-  if (agg.format.empty() || connector::EsDateFromEpochMs(ToMillis(sum))) {
-    return false;
-  }
-  WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-             absl::StrCat("the aggregation [", agg.name,
-                          "] sums dates to one that the format [", agg.format,
-                          "] is not supported for"));
-  return true;
-}
-
-void AppendMetricDate(sdb::utils::JsonBuilder& sb, const Aggregation& agg,
-                      double value) {
+void AppendMetricDate(sdb::utils::JsonBuilder& sb,
+                      const connector::EsDateFormat& format, double value) {
   const auto ms = ToMillis(value);
   if (connector::EsDateFromEpochMs(ms)) {
-    AppendDate(sb, connector::EsDateFormat{agg.format}, ms);
+    AppendDate(sb, format, ms);
     return;
   }
   const auto time = absl::FromUnixMillis(ms);
@@ -350,41 +263,780 @@ std::string NumberOf(std::string_view field, std::string_view type) {
                              : std::string{field};
 }
 
-// min and max find the value first, which the statistics may answer.
-std::string MetricSql(Aggregation::Kind kind, const AggregationSource& source) {
+std::string Filtered(std::string_view call, std::string_view filter) {
+  return filter.empty() ? std::string{call}
+                        : absl::StrCat(call, " FILTER (", filter, ")");
+}
+
+// The function over the rows that pass the filter, which is SQL or empty. min
+// and max find the value first, which the statistics may answer.
+std::string MetricSql(Aggregation::Kind kind, std::string_view column,
+                      std::string_view type, std::string_view filter) {
+  const auto call = [&](std::string_view function, std::string_view argument) {
+    return Filtered(absl::StrCat(function, "(", argument, ")"), filter);
+  };
   switch (kind) {
     case Aggregation::Kind::kMin:
+      return absl::StrCat(NumberOf(call("min", column), type), "::DOUBLE");
     case Aggregation::Kind::kMax:
-      return absl::StrCat(
-        NumberOf(absl::StrCat(kind == Aggregation::Kind::kMin ? "min(" : "max(",
-                              source.column, ")"),
-                 source.type),
-        "::DOUBLE");
+      return absl::StrCat(NumberOf(call("max", column), type), "::DOUBLE");
     case Aggregation::Kind::kAvg:
-      return absl::StrCat("avg(", NumberOf(source.column, source.type),
-                          ")::DOUBLE");
+      return absl::StrCat(call("avg", NumberOf(column, type)), "::DOUBLE");
     case Aggregation::Kind::kSum:
-      return absl::StrCat("coalesce(sum(", NumberOf(source.column, source.type),
-                          ")::DOUBLE, 0)");
+      return absl::StrCat("coalesce(", call("sum", NumberOf(column, type)),
+                          "::DOUBLE, 0)");
     case Aggregation::Kind::kValueCount:
-      return absl::StrCat("count(", source.column, ")");
+      return call("count", column);
     default:
-      return absl::StrCat("approx_count_distinct(", source.column, ")");
+      return call("approx_count_distinct", column);
   }
 }
+
+constexpr size_t kNone = std::numeric_limits<size_t>::max();
+constexpr size_t kMaxBuckets = 65536;
+constexpr size_t kMaxAggregates = 1000;
+
+// Where the rows of a statement have the answer of an aggregation, for each
+// bucket around it.
+struct Slot {
+  struct Bucket {
+    size_t count = 0;  // an aggregate
+    std::vector<Slot> aggs;
+  };
+
+  const Aggregation* agg = nullptr;
+  std::string_view type;  // of the field in the mapping
+  std::optional<connector::EsDateFormat> format;
+  std::vector<size_t> values;  // of a metric, its aggregates
+  size_t level = 0;            // of an aggregation by key
+  // All buckets of an aggregation by key are like its only one here.
+  std::vector<Bucket> buckets;
+};
+
+// The groups by the keys of an aggregation and of those around it, or all rows
+// for no keys.
+struct Level {
+  const Aggregation* agg = nullptr;
+  size_t parent = kNone;
+  size_t depth = 0;  // how many keys lead to a bucket, 0 = no level by key
+  size_t key = 0;    // the last of them, an input
+  std::vector<size_t> keys;  // all of them, each input once
+  size_t count = 0;
+  std::vector<size_t> aggregates;
+
+  bool HasLimit() const {
+    return agg && agg->kind == Aggregation::Kind::kTerms;
+  }
+};
+
+std::string Input(size_t i) { return absl::StrCat("x", i); }
+std::string Aggregate(size_t i) { return absl::StrCat("a", i); }
+std::string Rank(size_t depth) { return absl::StrCat("i", depth); }
+
+std::string Inputs(std::span<const size_t> inputs) {
+  return absl::StrJoin(inputs, ", ", [](std::string* out, size_t input) {
+    absl::StrAppend(out, Input(input));
+  });
+}
+
+std::string Ranks(size_t depth) {
+  return absl::StrJoin(
+    std::views::iota(size_t{0}, depth), ", ",
+    [](std::string* out, size_t i) { absl::StrAppend(out, Rank(i)); });
+}
+
+std::string Aggregates(const Level& level) {
+  auto aggregates = level.aggregates;
+  absl::c_sort(aggregates);
+  aggregates.erase(std::ranges::unique(aggregates).begin(), aggregates.end());
+  return absl::StrJoin(aggregates, ", ", [](std::string* out, size_t i) {
+    absl::StrAppend(out, Aggregate(i));
+  });
+}
+
+std::string Order(const Level& level) {
+  const auto key = Input(level.key);
+  return level.HasLimit() ? absl::StrCat(Aggregate(level.count), " DESC, ", key)
+                          : key;
+}
+
+// An aggregation with all those inside it as one statement that reads the
+// documents once: every level is a grouping set, and the buckets of filters
+// are filtered aggregates, since a document can be in several.
+class Statement {
+ public:
+  Statement(const std::vector<SearchTarget>& targets, size_t position)
+    : _all{targets}, _targets{Matching(targets)} {
+    for (const auto* target : _targets) {
+      _roots.push_back(&target->spec.aggs[position]);
+    }
+    const auto& root = *_roots.front();
+    if (HasKeys(root)) {
+      _root = Add(_roots, kNone, {});
+      return;
+    }
+    _levels.emplace_back();
+    _narrows = root.kind == Aggregation::Kind::kMissing ||
+               root.kind == Aggregation::Kind::kFilter;
+    if (_narrows) {
+      _root.agg = &root;
+      _root.buckets.push_back(AddBucket(_roots, 0, {}));
+    } else {
+      _root = Add(_roots, 0, {});
+    }
+  }
+
+  const Slot& Root() const { return _root; }
+  const std::vector<Level>& Levels() const { return _levels; }
+
+  std::string Sql() const {
+    if (_levels.size() == 1) {
+      const auto& level = _levels.front();
+      return level.depth == 0
+               ? Groups()
+               : absl::StrCat("WITH g AS ",
+                              _aggregates.size() > 1 ? "MATERIALIZED " : "",
+                              "(", Groups(), ") ", OuterSql(level));
+    }
+    auto sql = absl::StrCat("WITH g AS MATERIALIZED (", Groups(), ")");
+    std::string rows;
+    size_t depth = 0;
+    for (size_t i = 0; i < _levels.size(); ++i) {
+      const auto& level = _levels[i];
+      depth = std::max(depth, level.depth);
+      absl::StrAppend(&sql, ", l", i, " AS (",
+                      IsOuter(level) ? OuterSql(level) : InnerSql(level), ")");
+      absl::StrAppend(&rows, i == 0 ? " " : " UNION ALL BY NAME ", "SELECT ", i,
+                      "::BIGINT AS l, ");
+      if (level.depth > 0) {
+        absl::StrAppend(&rows, Ranks(level.depth), ", ", Input(level.key), ", ",
+                        level.HasLimit() ? "t, " : "");
+      }
+      absl::StrAppend(&rows, Aggregates(level), " FROM l", i);
+    }
+    return absl::StrCat(sql, rows, " ORDER BY l, ", Ranks(depth), " LIMIT ",
+                        kMaxBuckets + 1);
+  }
+
+ private:
+  // The same aggregation in the request of every target.
+  using Nodes = std::vector<const Aggregation*>;
+
+  // The bits of grouping().
+  static constexpr size_t kMaxKeys = 63;
+
+  bool IsOuter(const Level& level) const { return level.depth <= 1; }
+
+  template<typename Select>
+  size_t AddInput(const Nodes& nodes, Select select) {
+    std::vector<std::string> input;
+    for (size_t i = 0; i < _targets.size(); ++i) {
+      input.push_back(select(*_targets[i], *nodes[i]));
+    }
+    const auto same = absl::c_find(_inputs, input) - _inputs.begin();
+    if (same == std::ssize(_inputs)) {
+      _inputs.push_back(std::move(input));
+    }
+    return same;
+  }
+
+  // The one that knows the type of the field to read the parameters by.
+  const Aggregation& Typed(const Nodes& nodes) const {
+    for (size_t i = 0; i < nodes.size(); ++i) {
+      if (!TypeIn(*_targets[i], nodes[i]->field).empty()) {
+        return *nodes[i];
+      }
+    }
+    return *nodes.front();
+  }
+
+  size_t AddField(const Nodes& nodes, const Aggregation& typed,
+                  const FieldColumn& common) {
+    const auto kind = typed.kind;
+    const bool by_date = kind == Aggregation::Kind::kDateHistogram;
+    const bool several = _all.size() > 1;
+    const auto cast = several && kind == Aggregation::Kind::kValueCount
+                        ? std::string_view{"VARCHAR"}
+                        : common.cast;
+    const auto select = [&](const SearchTarget& target,
+                            const Aggregation& agg) -> std::string {
+      const auto value = [&] -> std::string {
+        if (several && TypeIn(target, agg.field).empty()) {
+          return !common.type.empty() ? "NULL"
+                 : by_date            ? "NULL::TIMESTAMP"
+                                      : "NULL::DOUBLE";
+        }
+        return Cast(agg.column, cast);
+      }();
+      // Of the field itself, so that the scan can use it.
+      if (HasKeys(typed) && nodes == _roots) {
+        _present.push_back(absl::StrCat(value, " IS NOT NULL"));
+      }
+      // The interval comes from the list of units.
+      return by_date
+               ? absl::StrCat("date_trunc('", typed.interval, "', ", value, ")")
+               : value;
+    };
+    return AddInput(nodes, select);
+  }
+
+  size_t AddAggregate(size_t level, std::string sql) {
+    // Equal ones too, each is a number in the answer.
+    if (++_asked > kMaxAggregates) {
+      Fail(absl::StrCat("an aggregation with more than ", kMaxAggregates,
+                        " counts and metrics in the buckets of its filters is "
+                        "not supported yet"));
+    }
+    const auto it =
+      _aggregates.try_emplace(std::move(sql), _aggregates.size()).first;
+    _levels[level].aggregates.push_back(it->second);
+    return it->second;
+  }
+
+  Slot::Bucket AddBucket(const Nodes& nodes, size_t level,
+                         std::string_view filter) {
+    Slot::Bucket bucket{.count =
+                          AddAggregate(level, Filtered("count(*)", filter))};
+    for (size_t i = 0; i < nodes.front()->aggs.size(); ++i) {
+      auto inner = nodes;
+      for (auto& node : inner) {
+        node = &node->aggs[i];
+      }
+      bucket.aggs.push_back(Add(inner, level, filter));
+    }
+    return bucket;
+  }
+
+  // filter = of the buckets around it.
+  Slot Add(const Nodes& nodes, size_t level, std::string_view filter) {
+    const auto& agg = Typed(nodes);
+    Slot slot{.agg = &agg};
+    if (agg.kind == Aggregation::Kind::kMissing || !agg.filters.empty()) {
+      AddFilters(nodes, level, filter, slot);
+      return slot;
+    }
+    const auto common = FindColumn(_all, agg.field);
+    slot.type = AggregatedType(common.type);
+    if (slot.type == "date") {
+      slot.format.emplace(agg.format);
+    }
+    const auto input = AddField(nodes, agg, common);
+    if (HasKeys(agg)) {
+      AddLevel(nodes, level, filter, input, slot);
+      return slot;
+    }
+    using enum Aggregation::Kind;
+    static constexpr Aggregation::Kind kOfStats[] = {kValueCount, kMin, kMax,
+                                                     kAvg, kSum};
+    const auto kinds = agg.kind == kStats
+                         ? std::span<const Aggregation::Kind>{kOfStats}
+                         : std::span{&agg.kind, 1};
+    for (const auto kind : kinds) {
+      slot.values.push_back(
+        AddAggregate(level, MetricSql(kind, Input(input), slot.type, filter)));
+    }
+    return slot;
+  }
+
+  void AddLevel(const Nodes& nodes, size_t parent, std::string_view filter,
+                size_t key, Slot& slot) {
+    const bool is_new = !absl::c_linear_search(_keys, key);
+    if (is_new && _keys.size() == kMaxKeys) {
+      Fail(absl::StrCat("more than ", kMaxKeys,
+                        " aggregations with a key per bucket inside one "
+                        "another are not supported yet"));
+    }
+    if (is_new) {
+      _keys.push_back(key);
+    }
+    slot.level = _levels.size();
+    auto level = parent == kNone ? Level{} : _levels[parent];
+    level.agg = slot.agg;
+    level.parent = parent;
+    level.key = key;
+    ++level.depth;
+    if (!absl::c_linear_search(level.keys, key)) {
+      level.keys.push_back(key);
+    }
+    level.aggregates.clear();
+    _levels.push_back(std::move(level));
+    slot.buckets.push_back(AddBucket(nodes, slot.level, filter));
+    _levels[slot.level].count = slot.buckets.front().count;
+  }
+
+  void AddFilters(const Nodes& nodes, size_t level, std::string_view filter,
+                  Slot& slot) {
+    const auto& agg = *nodes.front();
+    const auto add = [&](std::string_view condition) {
+      slot.buckets.push_back(AddBucket(
+        nodes, level,
+        absl::StrCat(filter, filter.empty() ? "" : " AND ", condition)));
+    };
+    if (agg.kind == Aggregation::Kind::kMissing) {
+      add(Input(AddInput(nodes, [](const SearchTarget&, const auto& each) {
+        return absl::StrCat("(", each.column, " IS NULL)");
+      })));
+      return;
+    }
+    std::string any;
+    for (size_t i = 0; i < agg.filters.size(); ++i) {
+      const auto flag = Input(
+        AddInput(nodes, [&](const SearchTarget& target, const auto& each) {
+          return absl::StrCat("coalesce(",
+                              FilterCondition(target, each.filters[i].filter)
+                                .Sql(Condition::Use::Filter),
+                              ", FALSE)");
+        }));
+      add(flag);
+      absl::StrAppend(&any, any.empty() ? "" : " OR ", flag);
+    }
+    if (agg.other) {
+      add(absl::StrCat("NOT (", any, ")"));
+    }
+  }
+
+  std::string Documents(size_t i) const {
+    const auto& target = *_targets[i];
+    if (!_present.empty()) {
+      const Condition present{_present[i]};
+      return From(target, UseOf(target.spec), {&target.spec.where, &present});
+    }
+    if (!_narrows) {
+      return From(target);
+    }
+    const auto& root = *_roots[i];
+    const auto narrowed = Condition::All(
+      {target.spec.where,
+       root.filters.empty()
+         ? Condition{absl::StrCat(root.column, " IS NULL")}
+         : FilterCondition(target, root.filters.front().filter)});
+    return From(target, UseOf(target.spec), {&narrowed});
+  }
+
+  // Of every level, with the aggregates of all.
+  std::string Groups() const {
+    const auto keys = Inputs(_keys);
+    std::string sql = "SELECT ";
+    if (!keys.empty()) {
+      absl::StrAppend(&sql, keys, ", ");
+      if (_levels.size() > 1) {
+        absl::StrAppend(&sql, "grouping(", keys, ") AS s, ");
+      }
+    }
+    std::vector<std::string_view> aggregates(_aggregates.size());
+    for (const auto& [aggregate, i] : _aggregates) {
+      aggregates[i] = aggregate;
+    }
+    for (size_t i = 0; i < aggregates.size(); ++i) {
+      absl::StrAppend(&sql, i == 0 ? "" : ", ", aggregates[i], " AS ",
+                      Aggregate(i));
+    }
+    if (_targets.size() == 1 && _inputs.empty()) {
+      return absl::StrCat(sql, Documents(0));
+    }
+    for (size_t i = 0; i < _targets.size(); ++i) {
+      absl::StrAppend(&sql, i == 0 ? " FROM (" : " UNION ALL ", "SELECT ",
+                      _inputs.empty() ? "1" : "");
+      for (size_t j = 0; j < _inputs.size(); ++j) {
+        absl::StrAppend(&sql, j == 0 ? "" : ", ", _inputs[j][i], " AS ",
+                        Input(j));
+      }
+      absl::StrAppend(&sql, Documents(i));
+    }
+    absl::StrAppend(&sql, ") AS d");
+    if (_levels.size() == 1) {
+      return keys.empty() ? sql : absl::StrCat(sql, " GROUP BY ", keys);
+    }
+    absl::StrAppend(&sql, " GROUP BY GROUPING SETS (");
+    irs::containers::FlatHashSet<uint64_t> sets;
+    for (const auto& level : _levels) {
+      if (sets.insert(GroupingOf(level)).second) {
+        absl::StrAppend(&sql, sets.size() == 1 ? "(" : ", (",
+                        Inputs(level.keys), ")");
+      }
+    }
+    return absl::StrCat(sql, ")");
+  }
+
+  // What grouping() of all the keys is for the level: a bit for each that isn't
+  // one of its own, the first key's the highest.
+  uint64_t GroupingOf(const Level& level) const {
+    uint64_t bits = 0;
+    for (const auto key : _keys) {
+      bits = bits * 2 + (absl::c_linear_search(level.keys, key) ? 0 : 1);
+    }
+    return bits;
+  }
+
+  // The groups that are buckets of the level.
+  std::string GroupsOf(const Level& level) const {
+    if (_levels.size() == 1) {
+      return {};
+    }
+    auto sql = absl::StrCat(" WHERE s = ", GroupingOf(level));
+    if (level.depth > 0) {
+      absl::StrAppend(&sql, " AND ", Input(level.key), " IS NOT NULL AND ",
+                      Aggregate(level.count), " > 0");
+    }
+    return sql;
+  }
+
+  // A level inside no other buckets with a key.
+  std::string OuterSql(const Level& level) const {
+    if (level.depth == 0) {
+      return absl::StrCat("SELECT ", Aggregates(level), " FROM g",
+                          GroupsOf(level));
+    }
+    auto sql =
+      absl::StrCat("SELECT ", Input(level.key), ", ", Aggregates(level));
+    if (level.HasLimit()) {
+      absl::StrAppend(&sql, ", sum(", Aggregate(level.count),
+                      ") OVER ()::BIGINT AS t");
+    }
+    absl::StrAppend(&sql, " FROM g", GroupsOf(level), " ORDER BY ",
+                    Order(level));
+    if (level.HasLimit()) {
+      absl::StrAppend(&sql, " LIMIT ", level.agg->size);
+    }
+    return _levels.size() == 1
+             ? sql
+             : absl::StrCat("SELECT row_number() OVER () AS ", Rank(0),
+                            ", * FROM (", sql, ") AS r");
+  }
+
+  std::string InnerSql(const Level& level) const {
+    const auto around = Inputs(_levels[level.parent].keys);
+    const auto ranks = Ranks(level.depth - 1);
+    const auto rank = Rank(level.depth - 1);
+    auto sql =
+      absl::StrCat("SELECT ", ranks, ", ", Inputs(level.keys), ", ",
+                   Aggregates(level), ", row_number() OVER (PARTITION BY ",
+                   ranks, " ORDER BY ", Order(level), ") AS ", rank);
+    if (level.HasLimit()) {
+      absl::StrAppend(&sql, ", sum(", Aggregate(level.count),
+                      ") OVER (PARTITION BY ", ranks, ")::BIGINT AS t");
+    }
+    absl::StrAppend(&sql, " FROM g JOIN (SELECT ", ranks, ", ", around,
+                    " FROM l", level.parent, ") AS p USING (", around, ")",
+                    GroupsOf(level));
+    if (level.HasLimit()) {
+      absl::StrAppend(&sql, " QUALIFY ", rank, " <= ", level.agg->size);
+    }
+    return sql;
+  }
+
+  const std::vector<SearchTarget>& _all;
+  std::vector<const SearchTarget*> _targets;
+  Nodes _roots;
+  // The root is a condition on the documents instead of on the aggregates.
+  bool _narrows = false;
+  // What the documents of each target are read as.
+  std::vector<std::vector<std::string>> _inputs;
+  // Of each target, whether a document has a value for an outermost key.
+  std::vector<std::string> _present;
+  std::vector<size_t> _keys;
+  irs::containers::FlatHashMap<std::string, size_t> _aggregates;
+  size_t _asked = 0;
+  std::vector<Level> _levels;
+  Slot _root;
+};
+
+// Writes the answer from the rows of a statement.
+class AnswerWriter {
+ public:
+  AnswerWriter(const Statement& statement, duckdb::QueryResult& result,
+               sdb::utils::JsonBuilder& sb)
+    : _levels{statement.Levels()}, _result{result}, _sb{sb} {
+    for (size_t i = 0; i < result.ColumnCount(); ++i) {
+      _names.emplace(result.ColumnName(i), i);
+    }
+    _texts.resize(result.ColumnCount());
+    const auto rows = static_cast<size_t>(result.RowCount());
+    if (_levels.size() == 1) {
+      _next.push_back(0);
+      _ends.push_back(rows);
+      return;
+    }
+    if (rows > kMaxBuckets) {
+      Fail(absl::StrCat("Trying to create too many buckets. Must be less than ",
+                        "or equal to: [", kMaxBuckets,
+                        "] but this number of buckets was exceeded."),
+           "too_many_buckets_exception");
+    }
+    const auto level_of = ColumnValues<int64_t>(result, _names.at("l"));
+    for (size_t i = 0; i < _levels.size(); ++i) {
+      const auto found = absl::c_equal_range(level_of, static_cast<int64_t>(i));
+      _next.push_back(found.first - level_of.begin());
+      _ends.push_back(found.second - level_of.begin());
+    }
+    for (size_t i = 0; _names.contains(Rank(i)); ++i) {
+      _ranks.push_back(ColumnValues<int64_t>(result, _names.at(Rank(i))));
+    }
+  }
+
+  // For the bucket in the row.
+  void Append(const Slot& slot, size_t row) {
+    _sb.AppendQuoted(std::string_view{slot.agg->name});
+    _sb.Colon();
+    switch (slot.agg->kind) {
+      case Aggregation::Kind::kTerms:
+        AppendTerms(slot, row);
+        break;
+      case Aggregation::Kind::kDateHistogram:
+        AppendHistogram(slot, row);
+        break;
+      case Aggregation::Kind::kMissing:
+      case Aggregation::Kind::kFilter:
+        _sb.AppendRaw("{");
+        AppendBucket(slot.buckets.front(), row);
+        break;
+      case Aggregation::Kind::kFilters:
+        AppendFilters(slot, row);
+        break;
+      case Aggregation::Kind::kStats:
+        AppendStats(slot, row);
+        break;
+      default:
+        AppendMetric(slot, row);
+    }
+  }
+
+ private:
+  struct Rows {
+    size_t begin;
+    size_t end;
+  };
+
+  std::string_view Text(std::string_view name, size_t row) {
+    const auto column = _names.at(name);
+    auto& texts = _texts[column];
+    if (!texts) {
+      texts.emplace(_result, column, CellText::kEsJson);
+    }
+    return texts->IsNull(row) ? "null" : (*texts)[row];
+  }
+
+  int64_t Whole(std::string_view name, size_t row) {
+    int64_t value = 0;
+    SDB_ENSURE(absl::SimpleAtoi(Text(name, row), &value), "a whole number");
+    return value;
+  }
+
+  std::string_view KeyOf(const Slot& slot, size_t row) {
+    return Text(Input(_levels[slot.level].key), row);
+  }
+
+  // The buckets inside the one in the row. Those around them are written in the
+  // order of the rows.
+  Rows Take(const Slot& slot, size_t row) {
+    auto& next = _next[slot.level];
+    const auto begin = next;
+    const auto end = _ends[slot.level];
+    const auto around = std::span{_ranks}.first(_levels[slot.level].depth - 1);
+    while (
+      next < end &&
+      absl::c_all_of(
+        around, [&](const auto& ranks) { return ranks[next] == ranks[row]; })) {
+      ++next;
+    }
+    return {begin, next};
+  }
+
+  // What follows the key, and the end of the object.
+  void AppendBucket(const Slot::Bucket& bucket, size_t row) {
+    _sb.AppendRaw(R"("doc_count":)");
+    _sb.AppendRaw(Text(Aggregate(bucket.count), row));
+    for (const auto& agg : bucket.aggs) {
+      _sb.Comma();
+      Append(agg, row);
+    }
+    _sb.EndObject();
+  }
+
+  void AppendTerms(const Slot& slot, size_t row) {
+    const auto& bucket = slot.buckets.front();
+    const auto [begin, end] = Take(slot, row);
+    int64_t other = begin == end ? 0 : Whole("t", begin);
+    for (auto i = begin; i < end; ++i) {
+      other -= Whole(Aggregate(bucket.count), i);
+    }
+    _sb.AppendRaw(R"({"doc_count_error_upper_bound":0,)"
+                  R"("sum_other_doc_count":)");
+    _sb.Append(other);
+    _sb.AppendRaw(R"(,"buckets":[)");
+    for (auto i = begin; i < end; ++i) {
+      _sb.AppendRaw(i == begin ? R"({"key":)" : R"(,{"key":)");
+      const auto key = KeyOf(slot, i);
+      if (slot.type == "boolean") {
+        _sb.AppendRaw(key == "true" ? R"(1,"key_as_string":"true")"
+                                    : R"(0,"key_as_string":"false")");
+      } else {
+        _sb.AppendRaw(key);
+      }
+      if (int64_t ms = 0; slot.format && absl::SimpleAtoi(key, &ms)) {
+        _sb.AppendRaw(R"(,"key_as_string":)");
+        AppendDate(_sb, *slot.format, ms);
+      }
+      _sb.Comma();
+      AppendBucket(bucket, i);
+    }
+    _sb.AppendRaw("]}");
+  }
+
+  void AppendHistogram(const Slot& slot, size_t row) {
+    const auto [begin, end] = Take(slot, row);
+    _sb.AppendRaw(R"({"buckets":[)");
+    for (auto i = begin; i < end; ++i) {
+      const auto ms = Whole(Input(_levels[slot.level].keys.back()), i);
+      _sb.AppendRaw(i == begin ? R"({"key_as_string":)"
+                               : R"(,{"key_as_string":)");
+      AppendDate(_sb, *slot.format, ms);
+      _sb.AppendRaw(R"(,"key":)");
+      _sb.Append(ms);
+      _sb.Comma();
+      AppendBucket(slot.buckets.front(), i);
+    }
+    _sb.AppendRaw("]}");
+  }
+
+  void AppendFilters(const Slot& slot, size_t row) {
+    using enum Aggregation::Buckets;
+    const auto& agg = *slot.agg;
+    const bool keyed = agg.buckets == kKeyed;
+    _sb.AppendRaw(keyed ? R"({"buckets":{)" : R"({"buckets":[)");
+    for (size_t i = 0; i < slot.buckets.size(); ++i) {
+      if (i > 0) {
+        _sb.Comma();
+      }
+      const auto& key =
+        i < agg.filters.size() ? agg.filters[i].key : *agg.other;
+      if (keyed) {
+        _sb.AppendQuoted(key);
+        _sb.AppendRaw(":{");
+      } else if (agg.buckets == kListed) {
+        _sb.AppendRaw(R"({"key":)");
+        _sb.AppendQuoted(key);
+        _sb.Comma();
+      } else {
+        _sb.AppendRaw("{");
+      }
+      AppendBucket(slot.buckets[i], row);
+    }
+    _sb.AppendRaw(keyed ? "}}" : "]}");
+  }
+
+  static bool IsLabeled(const Slot& slot) {
+    return slot.format || slot.type == "boolean" ||
+           slot.type == "unsigned_long";
+  }
+
+  // The number as its field shows it; stats shows booleans and numbers without
+  // quotes.
+  void AppendLabel(const Slot& slot, std::string_view text, bool quoted) {
+    double value = 0;
+    SDB_ENSURE(absl::SimpleAtod(text, &value), "a number");
+    if (slot.format) {
+      AppendMetricDate(_sb, *slot.format, value);
+      return;
+    }
+    const auto label = slot.type == "boolean"
+                         ? std::string{value == 0 ? "false" : "true"}
+                         : connector::EsDoubleText(value);
+    quoted ? _sb.AppendQuoted(label) : _sb.AppendRaw(label);
+  }
+
+  // A sum of dates can be later than any date that is stored.
+  static void CheckSum(const Slot& slot, std::string_view text) {
+    double sum = 0;
+    if (slot.format && !slot.agg->format.empty() &&
+        absl::SimpleAtod(text, &sum) &&
+        !connector::EsDateFromEpochMs(ToMillis(sum))) {
+      Fail(absl::StrCat("the aggregation [", slot.agg->name,
+                        "] sums dates to one that the format [",
+                        slot.agg->format, "] is not supported for"));
+    }
+  }
+
+  void AppendStats(const Slot& slot, size_t row) {
+    static constexpr std::string_view kNames[] = {"count", "min", "max", "avg",
+                                                  "sum"};
+    const auto text = [&](size_t i) {
+      return Text(Aggregate(slot.values[i]), row);
+    };
+    CheckSum(slot, text(4));
+    _sb.StartObject();
+    for (size_t i = 0; i < std::size(kNames); ++i) {
+      if (i > 0) {
+        _sb.Comma();
+      }
+      _sb.AppendQuoted(kNames[i]);
+      _sb.Colon();
+      _sb.AppendRaw(text(i));
+    }
+    const bool labeled = IsLabeled(slot) && text(0) != "0";
+    for (size_t i = 1; labeled && i < std::size(kNames); ++i) {
+      _sb.Comma();
+      _sb.AppendQuoted(absl::StrCat(kNames[i], "_as_string"));
+      _sb.Colon();
+      AppendLabel(slot, text(i), false);
+    }
+    _sb.EndObject();
+  }
+
+  void AppendMetric(const Slot& slot, size_t row) {
+    const auto text = Text(Aggregate(slot.values.front()), row);
+    const bool counts = slot.agg->kind == Aggregation::Kind::kValueCount ||
+                        slot.agg->kind == Aggregation::Kind::kCardinality;
+    _sb.AppendRaw(R"({"value":)");
+    _sb.AppendRaw(text);
+    if (!counts && text != "null" && IsLabeled(slot)) {
+      CheckSum(slot, text);
+      _sb.AppendRaw(R"(,"value_as_string":)");
+      AppendLabel(slot, text, true);
+    }
+    _sb.EndObject();
+  }
+
+  const std::vector<Level>& _levels;
+  duckdb::QueryResult& _result;
+  sdb::utils::JsonBuilder& _sb;
+  irs::containers::FlatHashMap<std::string, size_t> _names;
+  std::vector<std::optional<ColumnTexts>> _texts;
+  // Of each level, the first row that isn't written yet and the end.
+  std::vector<size_t> _next;
+  std::vector<size_t> _ends;
+  // Of each depth, the place of the bucket among those beside it.
+  std::vector<std::vector<int64_t>> _ranks;
+};
 
 }  // namespace
 
 Aggregation TranslateAggregation(std::string_view name, JsonValue value,
                                  const Scope& scope) {
   const auto& fields = scope.fields;
+  if (name.empty() || name.find_first_of("[]>") != std::string_view::npos) {
+    Fail(absl::StrCat("Invalid aggregation name [", name,
+                      "]. Aggregation names can contain any character except ",
+                      "'[', ']', and '>'"),
+         "parsing_exception");
+  }
   Aggregation agg;
   agg.name = name;
   bool has_kind = false;
+  bool has_aggs = false;
   for (auto entry : Object(value, "aggs")) {
     const auto key = Key(entry);
     if (key == "aggs" || key == "aggregations") {
-      Fail("sub-aggregations are not supported yet");
+      if (std::exchange(has_aggs, true)) {
+        Fail(absl::StrCat("Found two sub aggregation definitions under [", name,
+                          "]"),
+             "parsing_exception");
+      }
+      for (auto inner : Object(Value(entry), key)) {
+        agg.aggs.push_back(
+          TranslateAggregation(Key(inner), Value(inner), scope));
+      }
+      continue;
     }
     if (key == "meta") {
       Fail("[meta] of an aggregation is not supported yet");
@@ -452,6 +1104,11 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     Fail(absl::StrCat("Missing definition for aggregation [", name, "]"),
          "parsing_exception");
   }
+  if (!agg.aggs.empty() && agg.filters.empty() && !HasKeys(agg) &&
+      agg.kind != Aggregation::Kind::kMissing) {
+    Fail(absl::StrCat("Aggregator [", name, "] of type [", agg.type,
+                      "] cannot accept sub-aggregations"));
+  }
   if (!agg.filters.empty()) {
     return agg;
   }
@@ -510,7 +1167,9 @@ bool RefusesAggregation(const std::vector<SearchTarget>& targets,
                    "gave in the aggregation query existed as two different ",
                    "types in two different indices"));
   }
-  return !agrees;
+  return !agrees || absl::c_any_of(agg.aggs, [&](const Aggregation& inner) {
+    return RefusesAggregation(targets, inner, writer);
+  });
 }
 
 yaclib::Task<bool> RunAggregation(IndexReader& reader,
@@ -518,221 +1177,23 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader,
                                   size_t position, std::string_view index,
                                   sdb::utils::JsonBuilder& sb,
                                   HttpResponseWriter& writer) {
-  const auto& agg = targets.front().spec.aggs[position];
-  const auto source = AggregationInput(targets, position);
-  const auto& [relation, filter, field, type] = source;
-  const bool labeled =
-    type == "date" || type == "boolean" || type == "unsigned_long";
-  std::string sql;
-  switch (agg.kind) {
-    case Aggregation::Kind::kTerms:
-      sql = absl::StrCat("SELECT ", field,
-                         " AS k, count(*) AS c, sum(count(*)) OVER () AS t "
-                         "FROM ",
-                         relation, " WHERE (", filter, ") AND ", field,
-                         " IS NOT NULL GROUP BY 1 ORDER BY c DESC, k ASC "
-                         "LIMIT ",
-                         agg.size);
-      break;
-    case Aggregation::Kind::kDateHistogram:
-      // agg.interval comes from the calendar_interval whitelist.
-      sql = absl::StrCat(
-        "SELECT epoch_ms(b) AS k, c FROM (SELECT date_trunc('", agg.interval,
-        "', ", field, ") AS b, count(*) AS c FROM ", relation, " WHERE (",
-        filter, ") AND ", field, " IS NOT NULL GROUP BY 1) ORDER BY 1");
-      break;
-    case Aggregation::Kind::kStats:
-      sql = absl::StrCat("SELECT ",
-                         MetricSql(Aggregation::Kind::kValueCount, source),
-                         ", ", MetricSql(Aggregation::Kind::kMin, source), ", ",
-                         MetricSql(Aggregation::Kind::kMax, source), ", ",
-                         MetricSql(Aggregation::Kind::kAvg, source), ", ",
-                         MetricSql(Aggregation::Kind::kSum, source), " FROM ",
-                         relation, " WHERE ", filter);
-      break;
-    case Aggregation::Kind::kMissing:
-    case Aggregation::Kind::kFilter:
-      sql = absl::StrCat("SELECT count(*) FROM ", relation, " WHERE ", filter);
-      break;
-    case Aggregation::Kind::kFilters: {
-      std::string counts;
-      std::string any;
-      for (size_t i = 0; i < agg.filters.size(); ++i) {
-        const auto* const separator = i == 0 ? "" : ", ";
-        absl::StrAppend(&counts, separator, "count(*) FILTER (\"_f", i, "\")");
-        absl::StrAppend(&any, i == 0 ? "" : " OR ", "\"_f", i, "\"");
-      }
-      if (agg.other) {
-        absl::StrAppend(&counts, ", count(*) FILTER (NOT (", any, "))");
-      }
-      sql = absl::StrCat("SELECT ", counts, " FROM ", relation);
-      break;
+  const auto refuses = [&](auto act) {
+    try {
+      act();
+      return false;
+    } catch (const DslError& error) {
+      WriteError(writer, HttpStatus::BadRequest, error.type, error.reason);
+      return true;
     }
-    default:
-      sql = absl::StrCat("SELECT ", MetricSql(agg.kind, source), " FROM ",
-                         relation, " WHERE ", filter);
-      break;
-  }
-
-  auto result = co_await reader.Run(sql, index);
-  if (!result) {
+  };
+  std::optional<Statement> statement;
+  if (refuses([&] { statement.emplace(targets, position); })) {
     co_return false;
   }
-  sb.AppendQuoted(std::string_view{agg.name});
-  sb.AppendRaw(":");
-  switch (agg.kind) {
-    case Aggregation::Kind::kTerms: {
-      const ColumnTexts keys{*result, 0, CellText::kEsJson};
-      const auto counts = ColumnValues<int64_t>(*result, 1);
-      const auto rows = keys.size();
-      int64_t shown = 0;
-      const int64_t all =
-        rows > 0 ? ColumnValues<int64_t>(*result, 2).front() : 0;
-      std::optional<connector::EsDateFormat> format;
-      if (type == "date") {
-        format.emplace(agg.format);
-      }
-      sdb::utils::JsonBuilder bucket_sb;
-      for (duckdb::idx_t row = 0; row < rows; ++row) {
-        if (row > 0) {
-          bucket_sb.AppendRaw(",");
-        }
-        bucket_sb.AppendRaw(R"({"key":)");
-        if (type == "boolean") {
-          bucket_sb.AppendRaw(keys[row] == "true"
-                                ? R"(1,"key_as_string":"true")"
-                                : R"(0,"key_as_string":"false")");
-        } else {
-          bucket_sb.AppendRaw(keys[row]);
-        }
-        if (int64_t ms = 0; format && absl::SimpleAtoi(keys[row], &ms)) {
-          bucket_sb.AppendRaw(R"(,"key_as_string":)");
-          AppendDate(bucket_sb, *format, ms);
-        }
-        bucket_sb.AppendRaw(R"(,"doc_count":)");
-        const auto count = counts[row];
-        shown += count;
-        bucket_sb.Append(count);
-        bucket_sb.AppendRaw("}");
-      }
-      sb.AppendRaw(R"({"doc_count_error_upper_bound":0,)"
-                   R"("sum_other_doc_count":)");
-      sb.Append(all - shown);
-      sb.AppendRaw(R"(,"buckets":[)");
-      sb.AppendRaw(std::string_view{bucket_sb.View()});
-      sb.AppendRaw("]}");
-      co_return true;
-    }
-    case Aggregation::Kind::kDateHistogram: {
-      const auto keys = ColumnValues<int64_t>(*result, 0);
-      const auto counts = ColumnValues<int64_t>(*result, 1);
-      const connector::EsDateFormat format{agg.format};
-      sb.AppendRaw(R"({"buckets":[)");
-      for (size_t row = 0; row < keys.size(); ++row) {
-        if (row > 0) {
-          sb.AppendRaw(",");
-        }
-        sb.AppendRaw(R"({"key_as_string":)");
-        AppendDate(sb, format, keys[row]);
-        sb.AppendRaw(R"(,"key":)");
-        sb.Append(keys[row]);
-        sb.AppendRaw(R"(,"doc_count":)");
-        sb.Append(counts[row]);
-        sb.AppendRaw("}");
-      }
-      sb.AppendRaw("]}");
-      co_return true;
-    }
-    case Aggregation::Kind::kStats: {
-      static constexpr std::string_view kNames[] = {"count", "min", "max",
-                                                    "avg", "sum"};
-      const bool empty = ColumnValues<int64_t>(*result, 0).front() == 0;
-      if (type == "date" &&
-          RefusesSum(agg, ColumnValues<double>(*result, 4).front(), writer)) {
-        co_return false;
-      }
-      sb.StartObject();
-      for (size_t i = 0; i < std::size(kNames); ++i) {
-        if (i > 0) {
-          sb.Comma();
-        }
-        sb.AppendQuoted(kNames[i]);
-        sb.Colon();
-        const ColumnTexts value{*result, i, CellText::kEsJson};
-        sb.AppendRaw(value[0]);
-      }
-      for (size_t i = 1; labeled && !empty && i < std::size(kNames); ++i) {
-        sb.Comma();
-        sb.AppendQuoted(absl::StrCat(kNames[i], "_as_string"));
-        sb.Colon();
-        const auto value = ColumnValues<double>(*result, i).front();
-        if (type == "date") {
-          AppendMetricDate(sb, agg, value);
-        } else if (type == "unsigned_long") {
-          sb.Append(value);
-        } else {
-          sb.AppendRaw(value == 0 ? "false" : "true");
-        }
-      }
-      sb.EndObject();
-      co_return true;
-    }
-    case Aggregation::Kind::kMissing:
-    case Aggregation::Kind::kFilter:
-      sb.AppendRaw(R"({"doc_count":)");
-      sb.Append(ColumnValues<int64_t>(*result, 0).front());
-      sb.EndObject();
-      co_return true;
-    case Aggregation::Kind::kFilters: {
-      using enum Aggregation::Buckets;
-      sb.AppendRaw(agg.buckets == kKeyed ? R"({"buckets":{)"
-                                         : R"({"buckets":[)");
-      for (size_t i = 0; i < result->ColumnCount(); ++i) {
-        if (i > 0) {
-          sb.Comma();
-        }
-        const auto& key =
-          i < agg.filters.size() ? agg.filters[i].key : *agg.other;
-        if (agg.buckets == kKeyed) {
-          sb.AppendQuoted(key);
-          sb.AppendRaw(R"(:{"doc_count":)");
-        } else if (agg.buckets == kListed) {
-          sb.AppendRaw(R"({"key":)");
-          sb.AppendQuoted(key);
-          sb.AppendRaw(R"(,"doc_count":)");
-        } else {
-          sb.AppendRaw(R"({"doc_count":)");
-        }
-        sb.Append(ColumnValues<int64_t>(*result, i).front());
-        sb.EndObject();
-      }
-      sb.AppendRaw(agg.buckets == kKeyed ? "}}" : "]}");
-      co_return true;
-    }
-    default: {
-      const ColumnTexts value{*result, 0, CellText::kEsJson};
-      sb.AppendRaw(R"({"value":)");
-      sb.AppendRaw(value[0]);
-      const bool counts = agg.kind == Aggregation::Kind::kValueCount ||
-                          agg.kind == Aggregation::Kind::kCardinality;
-      if (!counts && !value.IsNull(0) && labeled) {
-        const auto number = ColumnValues<double>(*result, 0).front();
-        if (type == "date" && RefusesSum(agg, number, writer)) {
-          co_return false;
-        }
-        sb.AppendRaw(R"(,"value_as_string":)");
-        if (type == "date") {
-          AppendMetricDate(sb, agg, number);
-        } else if (type == "unsigned_long") {
-          sb.AppendQuoted(connector::EsDoubleText(number));
-        } else {
-          sb.AppendRaw(number == 0 ? R"("false")" : R"("true")");
-        }
-      }
-      sb.AppendRaw("}");
-      co_return true;
-    }
-  }
+  const auto result = co_await reader.Run(statement->Sql(), index);
+  co_return result && !refuses([&] {
+    AnswerWriter{*statement, *result, sb}.Append(statement->Root(), 0);
+  });
 }
 
 }  // namespace sdb::network::http::es

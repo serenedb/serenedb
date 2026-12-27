@@ -13,6 +13,7 @@ import datetime
 import json
 import math
 import os
+import re
 import socket
 import struct
 import threading
@@ -3123,12 +3124,6 @@ def test_aggregations(conn, corpus):
     buckets = body["aggregations"]["by_author"]["buckets"]
     assert {b["key"]: b["doc_count"] for b in buckets} == \
         {"aesop": 1, "verne": 1}
-
-    status, body = _search(conn, corpus, {"size": 0, "aggs": {
-        "nested": {"terms": {"field": "author"},
-                   "aggs": {"x": {"avg": {"field": "year"}}}}}})
-    assert status == 400
-    assert body["error"]["type"] == "illegal_argument_exception"
 
 
 def test_scroll(conn, corpus):
@@ -7467,6 +7462,151 @@ def test_stats_aggregation(conn, combined):
     assert _aggregate(conn, a, {"stats": {"field": "d"}}, {"term": {"n": 9}}) == empty
 
 
+def _fill(conn, index, docs):
+    lines = "".join(f'{{"index":{{}}}}\n{json.dumps(doc)}\n' for doc in docs)
+    status, body = _bulk(conn, index, lines, refresh=True)
+    assert status == 200 and not body["errors"], body
+
+
+def _under(agg, **aggs):
+    return agg | {"aggs": aggs}
+
+
+@pytest.fixture()
+def sales(conn, fresh_indices):
+    """Two indices behind an alias, the second without `shop`."""
+    names = tuple(fresh_indices(x) for x in ("sales_a", "sales_b"))
+    for name, shop in zip(names, ({"shop": {"type": "keyword"}}, {})):
+        assert _request(conn, "PUT", f"/{name}", {
+            "aliases": {"drv_sales": {}}, "mappings": {"dynamic": False, "properties": shop | {
+                "tag": {"type": "keyword"}, "t": {"type": "text"}, "d": {"type": "date"},
+                "n": {"type": "integer"}, "f": {"type": "double"},
+                "ok": {"type": "boolean"}}}})[0] == 200
+    docs = [("a", "x", 1, "01-05", True), ("a", "x", 2, "01-20", False), ("a", "y", 3, "03-01", True),
+            ("b", "y", 4, "01-06", None), ("b", "z", 5, "03-02", False), ("c", "z", 6, "03-03", True),
+            ("d", None, 7, "03-04", True), (None, "x", 8, None, True)]
+    for name in names:
+        _fill(conn, name, ({"shop": shop, "tag": tag, "n": n, "f": n / 4, "ok": ok,
+                            "t": f"word{n % 2} all", "d": day and f"2026-{day}T10:00:00Z"}
+                           for shop, tag, n, day, ok in docs))
+    return names
+
+
+def _keys(agg, inner=None):
+    return [(b["key"], b["doc_count"]) + ((_keys(b[inner]),) if inner else ())
+            for b in agg["buckets"]]
+
+
+def test_metrics_inside_buckets(conn, sales):
+    metrics = {"avg": {"avg": {"field": "n"}}, "days": {"max": {"field": "d"}},
+               "ok": {"stats": {"field": "ok"}}, "tags": {"cardinality": {"field": "tag"}}}
+    agg = _aggregate(conn, sales[0], _under({"terms": {"field": "shop", "size": 2}}, **metrics))
+    assert agg["sum_other_doc_count"] == 2
+    a, b = agg["buckets"]
+    assert (a["key"], a["doc_count"], a["avg"], a["tags"]) == ("a", 3, {"value": 2.0}, {"value": 2})
+    assert a["days"]["value_as_string"] == "2026-03-01T10:00:00.000Z"
+    assert (a["ok"]["count"], a["ok"]["sum"]) == (3, 2.0)
+    assert (b["key"], b["ok"]["count"], b["ok"]["max_as_string"]) == ("b", 1, False)
+
+    lone = _aggregate(conn, sales[0], _under({"terms": {"field": "n", "size": 4}}, **metrics))
+    assert lone["buckets"][3]["ok"] == {
+        "count": 0, "min": None, "max": None, "avg": None, "sum": 0.0}
+
+
+def test_buckets_inside_buckets(conn, sales):
+    tags = {"terms": {"field": "tag", "size": 1}}
+    shops = _aggregate(conn, sales[0], _under({"terms": {"field": "shop"}}, i=tags))
+    assert _keys(shops, "i") == [("a", 3, [("x", 2)]), ("b", 2, [("y", 1)]), ("c", 1, [("z", 1)]),
+                                 ("d", 1, [])]
+    assert [b["i"]["sum_other_doc_count"] for b in shops["buckets"]] == [1, 1, 0, 0]
+
+    months = {"date_histogram": {"field": "d", "calendar_interval": "month"}}
+    january, march = 1767225600000, 1772323200000
+    agg = _aggregate(conn, sales[0], _under(
+        months, i=_under({"terms": {"field": "shop"}}, i=tags, m={"sum": {"field": "n"}}), ok={
+            "terms": {"field": "ok"}}))
+    assert _keys(agg, "i") == [(january, 3, [("a", 2), ("b", 1)]),
+                               (march, 4, [("a", 1), ("b", 1), ("c", 1), ("d", 1)])]
+    assert _keys(agg, "ok") == [(january, 3, [(0, 1), (1, 1)]), (march, 4, [(1, 3), (0, 1)])]
+    assert [(_keys(b["i"]), b["m"]["value"]) for m in agg["buckets"] for b in m["i"]["buckets"]] == [
+        ([("x", 2)], 3), ([("y", 1)], 4), ([("y", 1)], 3), ([("z", 1)], 5), ([("z", 1)], 6), ([], 7)]
+
+
+def test_filters_around_and_inside_buckets(conn, sales):
+    odd, low = {"match": {"t": "word1"}}, {"range": {"n": {"lt": 4}}}
+    shops, total = {"terms": {"field": "shop", "size": 2}}, {"sum": {"field": "n"}}
+    both = {"filters": {"filters": {"odd": odd, "low": low}, "other_bucket_key": "rest"}}
+    buckets = _aggregate(conn, sales[0], _under(both, i=_under(shops, s=total), s=total))["buckets"]
+    assert {key: (b["doc_count"], b["s"]["value"], _keys(b["i"]), b["i"]["sum_other_doc_count"])
+            for key, b in buckets.items()} == {
+        "odd": (4, 16, [("a", 2), ("b", 1)], 1), "low": (3, 6, [("a", 3)], 0),
+        "rest": (3, 18, [("b", 1), ("c", 1)], 0)}
+    assert [b["s"]["value"] for b in buckets["odd"]["i"]["buckets"]] == [4, 5]
+
+    inside = _aggregate(conn, sales[0], _under(shops, i=_under(both, s=total)))["buckets"]
+    assert [{key: (b["doc_count"], b["s"]["value"]) for key, b in shop["i"]["buckets"].items()}
+            for shop in inside] == [{"odd": (2, 4), "low": (3, 6), "rest": (0, 0)},
+                                    {"odd": (1, 5), "low": (0, 0), "rest": (1, 4)}]
+
+    for root, count, keys in (({"filter": odd}, 4, [("a", 2), ("b", 1)]),
+                              ({"missing": {"field": "tag"}}, 1, [("d", 1)]),
+                              ({"filter": {"term": {"n": 99}}}, 0, [])):
+        agg = _aggregate(conn, sales[0], _under(root, i=shops, m={"min": {"field": "n"}}))
+        assert (agg["doc_count"], _keys(agg["i"])) == (count, keys)
+        assert (agg["m"]["value"] is None) == (count == 0)
+        deep = _aggregate(conn, sales[0], _under({"filter": {"match_all": {}}}, i=_under(root, i=shops)))
+        assert (deep["i"]["doc_count"], _keys(deep["i"]["i"])) == (count, keys)
+
+
+def test_buckets_inside_buckets_over_indices(conn, sales):
+    agg = _aggregate(conn, "drv_sales", _under(
+        {"terms": {"field": "tag"}}, i=_under({"terms": {"field": "shop"}}, s={"sum": {"field": "n"}}),
+        s={"sum": {"field": "n"}}))
+    assert _keys(agg, "i") == [("x", 6, [("a", 2)]), ("y", 4, [("a", 1), ("b", 1)]),
+                               ("z", 4, [("b", 1), ("c", 1)])]
+    assert [b["s"]["value"] for b in agg["buckets"]] == [22, 14, 22]
+
+
+def test_equal_counts_are_in_the_order_of_their_keys(conn, sales):
+    agg = _aggregate(conn, sales[0], _under({"terms": {"field": "n", "size": 3}}, i=_under(
+        {"filter": {"match_all": {}}}, i={"terms": {"field": "tag"}})))
+    assert [key for key, _ in _keys(agg)] == [1, 2, 3]
+    agg = _aggregate(conn, "drv_sales", _under({"filter": {"match_all": {}}}, i=_under(
+        {"terms": {"field": "ok"}}, i={"terms": {"field": "n", "size": 3}})))
+    assert [[key for key, _ in _keys(b["i"])] for b in agg["i"]["buckets"]] == [[1, 3, 6], [2, 5]]
+
+
+def test_a_tree_of_aggregations_reads_an_index_once(conn, sales):
+    tree = _under({"terms": {"field": "tag"}}, s={"stats": {"field": "n"}}, i=_under(
+        {"filters": {"filters": {"a": {"term": {"ok": True}}, "b": {"match_all": {}}}}},
+        i=_under({"terms": {"field": "ok"}}, m={"avg": {"field": "f"}})))
+    settings = ("enable_logging", "logging_level", "logging_mode", "logging_storage", "enabled_log_types")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        before = [pg.execute(f"SHOW {name}").fetchone()[0] for name in settings]
+        pg.execute("CALL enable_logging('QueryLog', storage = 'memory')")
+        try:
+            for index, scans in ((sales[0], 1), ("drv_sales", 2)):
+                _aggregate(conn, index, tree)
+                sql, = pg.execute("SELECT message FROM sdb_logs WHERE starts_with(message, 'WITH g AS') "
+                                  "ORDER BY timestamp DESC LIMIT 1").fetchone()
+                plan = "\n".join(row[-1] for row in pg.execute("EXPLAIN " + sql))
+                assert len(re.findall(r"(?<!CTE_)\b\w*(?<!CTE_)SCAN\b", plan)) == scans, plan
+        finally:
+            for name, value in reversed(list(zip(settings, before))):
+                pg.execute(f"SET {name} = '{value}'")
+
+
+def test_too_many_buckets(conn, fresh_indices):
+    name = fresh_indices("many")
+    _fill(conn, name, ({"n": i} for i in range(300)))
+    each = {"terms": {"field": "n", "size": 300}}
+    ones = {"filters": {"filters": [{"match_all": {}}] * 250}}
+    status, body = _search(conn, name, {"aggs": {"a": _under(ones, i=each)}})
+    assert status == 400 and body["error"]["type"] == "too_many_buckets_exception", body
+    status, body = _search(conn, name, {"aggs": {"a": _under(ones, i=ones)}})
+    assert status == 400 and "more than 1000 counts" in body["error"]["reason"], body
+
+
 @pytest.mark.parametrize("agg, reason", [
     ({"filter": {}}, "query"), ({"filter": []}, "[START_OBJECT]"),
     ({"filter": {"bogus": {}}}, "unknown query [bogus]"),
@@ -7475,7 +7615,11 @@ def test_stats_aggregation(conn, combined):
     ({"filters": {"filters": 3}}, "Unknown key for a VALUE_NUMBER in [a]: [filters]."),
     ({"filters": {"filters": [{"match_all": {}}], "x": 1}}, "in [a]: [x]."),
     ({"filters": {"filters": [{"match_all": {}}], "other_bucket": "true"}}, "[other_bucket]"),
-    ({"filter": {"match_all": {}}, "aggs": {"x": {"min": {"field": "n"}}}}, "sub-aggregations"),
+    ({"min": {"field": "n"}, "aggs": {"x": {"min": {"field": "n"}}}},
+     "Aggregator [a] of type [min] cannot accept sub-aggregations"),
+    ({"filter": {"match_all": {}}, "aggs": {}, "aggregations": {}}, "under [a]"),
+    ({"filter": {"match_all": {}}, "aggs": {"x>y": {"min": {"field": "n"}}}}, "name [x>y]"),
+    ({"filter": {"match_all": {}}, "aggs": {"x": {"terms": {"field": "t"}}}}, "Fielddata"),
     ({"filter": {"match_all": {}}, "meta": {}}, "[meta]"),
     ({"missing": {"field": "t"}}, "Fielddata is disabled"), ({"missing": {"field": "_id"}}, "[_id]"),
     ({"missing": {"field": "n", "missing": 1}}, "[missing]"), ({"missing": {}}, "field"),

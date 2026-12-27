@@ -2459,9 +2459,10 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                "index relation (FROM <index_name>). CREATE INDEX ... USING "
                "inverted(<col>) if none exists."));
   }
-  const auto& expr = left_info ? rhs : lhs;
+  auto query = (left_info ? rhs : lhs).Copy();
+  FoldStructuredConstants(ctx.client_context, query);
   if (column_info->index_fields) {
-    BuildTSQuery(filter, ctx, *column_info, expr);
+    BuildTSQuery(filter, ctx, *column_info, *query);
     return;
   }
   auto* tokenizer = column_info->tokenizer.analyzer.get();
@@ -2471,7 +2472,7 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
       ERR_MSG("@@ column has no analyzer (not a text-indexed column)"),
       ERR_HINT("Reindex the VARCHAR column with a text-search analyzer."));
   }
-  BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, expr);
+  BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, *query);
 }
 
 absl::Status FromComparisonExpression(
@@ -2612,16 +2613,35 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
   }
 }
 
+bool HoldsEveryValue(const duckdb::LogicalType& to,
+                     const duckdb::LogicalType& from) {
+  if (irs::pg::IsTsquery(to)) {
+    return true;
+  }
+  if (to.id() == duckdb::LogicalTypeId::LIST ||
+      to.id() == duckdb::LogicalTypeId::ARRAY) {
+    return HoldsEveryValue(irs::analysis::ElementType(to),
+                           irs::analysis::ElementType(from));
+  }
+  if (from.id() == to.id() && !from.IsNested() &&
+      from.id() != duckdb::LogicalTypeId::DECIMAL &&
+      from.id() != duckdb::LogicalTypeId::ENUM) {
+    return true;
+  }
+  return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
+}
+
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  // Peel cast wrappers: the standalone ts_offsets/ts_highlight forms
-  // run the filter builder mid-bind, before the optimizer folds
-  // redundant casts the binder may have inserted around literals.
   const auto* cur = &expr;
   while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    cur = &duckdb::BoundCastExpression::Child(
+    const auto& child = duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
+    if (!HoldsEveryValue(cur->GetReturnType(), child.GetReturnType())) {
+      return nullptr;
+    }
+    cur = &child;
   }
   if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
@@ -3158,9 +3178,6 @@ const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr) {
   return *cur;
 }
 
-// After cast-peel the peeled Value's type may not match the target
-// (e.g. binder rewrites BOOLEAN literal as `Cast(BOOLEAN, Const(VARCHAR
-// "t"))` in standalone bind paths). Coerce via DefaultTryCastAs.
 template<typename T>
 bool TryCoerce(const duckdb::Value& val, duckdb::LogicalTypeId target_id,
                T& out) {
@@ -3471,6 +3488,15 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
       BuildFtsTokens(parent, ctx, column_info, duckdb::StringValue::Get(val),
                      /*require_all=*/false);
       return;
+    }
+    if (const auto column = column_info.logical_type.id();
+        column == duckdb::LogicalTypeId::VARCHAR ||
+        column == duckdb::LogicalTypeId::BLOB) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
+        ERR_MSG("cannot search a text column for a value of type ",
+                val.type().ToString()),
+        ERR_HINT("Write the search term as text, for example '1'::boost(2)."));
     }
     BuildFtsTerm(parent, ctx, column_info, val);
     return;

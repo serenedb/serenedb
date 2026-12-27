@@ -76,7 +76,17 @@ struct TypeVisitor {
 
   static bool EqualValuesCanDiffer(const LogicalType& type) {
     return Contains(type, [](const LogicalType& part) {
-      return part.IsFloating() || part.id() == LogicalTypeId::INTERVAL;
+      switch (part.id()) {
+        case LogicalTypeId::FLOAT:
+        case LogicalTypeId::DOUBLE:
+        case LogicalTypeId::INTERVAL:
+        case LogicalTypeId::VARIANT:
+          return true;
+        case LogicalTypeId::VARCHAR:
+          return !StringType::GetCollation(part).empty();
+        default:
+          return false;
+      }
     });
   }
 

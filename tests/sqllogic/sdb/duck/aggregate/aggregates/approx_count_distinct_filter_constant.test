@@ -1,0 +1,32 @@
+# description: approx_count_distinct of a value that is the same in every row, with a FILTER that passes no row of some chunks
+
+query
+SELECT approx_count_distinct(5) FILTER (WHERE i = 7000) AS n FROM generate_series(1, 10000) t(i)
+----
+n
+1
+
+query
+SELECT approx_count_distinct('one text for every row') FILTER (WHERE i = 7000) AS n, count(*) FILTER (WHERE i < 100) AS few FROM generate_series(1, 10000) t(i)
+----
+n	few
+1	99
+
+query
+SELECT approx_count_distinct({'number': 5, 'text': 'one text for every row'}) FILTER (WHERE i = 7000) AS n, approx_count_distinct(true) FILTER (WHERE i > 10000) AS none FROM generate_series(1, 10000) t(i)
+----
+n	none
+1	0
+
+query
+SELECT i % 2 AS g, approx_count_distinct(5) FILTER (WHERE i = 7000) AS n FROM generate_series(1, 10000) t(i) GROUP BY g ORDER BY g
+----
+g	n
+0	1
+1	0
+
+query
+SELECT DISTINCT approx_count_distinct(5) FILTER (WHERE i = 7000) OVER () AS n FROM generate_series(1, 10000) t(i)
+----
+n
+1

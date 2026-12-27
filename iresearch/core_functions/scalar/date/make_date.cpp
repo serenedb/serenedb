@@ -93,9 +93,6 @@ void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
 template<typename T>
 [[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange(T hour, T minute,
                                                     double seconds) {
-  for (const auto field : {hour, minute}) {
-    Cast::Operation<T, int32_t>(field);
-  }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
     ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hour,
@@ -120,12 +117,11 @@ dtime_t TimeOf(T hour, T minute, double seconds) {
 template<typename T>
 void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
   D_ASSERT(input.ColumnCount() == 3);
-  const auto& yyyy = input.data[0];
-  const auto& mm = input.data[1];
-  const auto& dd = input.data[2];
-
-  TernaryExecutor::Execute<T, T, double, dtime_t>(yyyy, mm, dd, result,
-                                                  TimeOf<T>);
+  TernaryExecutor::Execute<T, T, double, dtime_t>(
+    input.data[0], input.data[1], input.data[2], result,
+    [](T hour, T minute, double seconds) {
+      return TimeOf(hour, minute, seconds);
+    });
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {

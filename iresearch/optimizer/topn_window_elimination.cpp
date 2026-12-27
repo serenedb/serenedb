@@ -583,8 +583,16 @@ TopNWindowElimination::CreateProjectionOperator(
 }
 
 void TopNWindowElimination::SplitLimitFilter(LogicalOperator& op) {
-  if (op.type != LogicalOperatorType::LOGICAL_FILTER ||
-      op.expressions.size() < 2) {
+  if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
+    return;
+  }
+  auto& input = op.children[0];
+  while (input->type == LogicalOperatorType::LOGICAL_FILTER &&
+         input->expressions.empty() && !input->HasProjectionMap()) {
+    input = std::move(input->children[0]);
+  }
+  downCast<LogicalFilter>(op).SplitPredicates();
+  if (op.expressions.size() < 2) {
     return;
   }
   auto limit = std::make_unique<LogicalFilter>();

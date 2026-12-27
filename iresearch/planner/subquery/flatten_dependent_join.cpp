@@ -1913,12 +1913,41 @@ static bool BecomesAggregate(const LogicalLimit& limit,
          limit.limit_val.GetConstantValue() < MIN_MAX_N_MAX_VALUE;
 }
 
+static bool ReadsText(const Expression& expr) {
+  bool reads_text = false;
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      reads_text = reads_text ||
+                   (column.Depth() == 0 &&
+                    !TypeIsConstantSize(column.GetReturnType().InternalType()));
+    });
+  return reads_text;
+}
+
+static bool ReturnsInputs(const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE;
+  }
+  const std::string_view name = downCast<BoundFunctionExpression>(expr)
+                                  .Function()
+                                  .GetName()
+                                  .GetIdentifierName();
+  return name == "upper" || name == "lower" || name == "||" || name == "concat";
+}
+
+static bool ShortensText(const Expression& expr) {
+  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+    return false;
+  }
+  return ReturnsInputs(expr) ? ExpressionIterator::AnyChild(expr, ShortensText)
+                             : ReadsText(expr);
+}
+
 static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
                                    bool becomes_aggregate) {
   column_binding_set_t passed_through;
   idx_t computed_count = 0;
   idx_t computed_width = 0;
-  bool computes_unbounded = false;
   for (auto& expression : projection.expressions) {
     if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
       passed_through.insert(
@@ -1927,7 +1956,6 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
       const auto type = expression->GetReturnType().InternalType();
       computed_count++;
       computed_width += GetTypeIdSize(type);
-      computes_unbounded = computes_unbounded || !TypeIsConstantSize(type);
     }
   }
   column_binding_set_t read;
@@ -1947,7 +1975,10 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
   }
   if (becomes_aggregate) {
     return read.size() > computed_count ||
-           (reads_unbounded && !computes_unbounded);
+           absl::c_any_of(projection.expressions,
+                          [](const std::unique_ptr<Expression>& expression) {
+                            return ShortensText(*expression);
+                          });
   }
   return reads_unbounded || read_width > computed_width;
 }
@@ -1965,10 +1996,14 @@ bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
   std::vector<BoundOrderByNode> unsorted;
   auto& orders = is_sorted ? downCast<LogicalOrder>(*limited).orders : unsorted;
   const auto sorts_by_outer_column = [&](const BoundOrderByNode& order) {
-    return order.expression->GetExpressionType() !=
-             ExpressionType::BOUND_COLUMN_REF ||
-           IsCorrelated(projection.GetExpression(
-             downCast<BoundColumnRefExpression>(*order.expression).Binding()));
+    if (order.expression->GetExpressionType() !=
+        ExpressionType::BOUND_COLUMN_REF) {
+      return true;
+    }
+    const auto key =
+      downCast<BoundColumnRefExpression>(*order.expression).Binding();
+    return key.table_index != projection.table_index ||
+           IsCorrelated(projection.GetExpression(key));
   };
   const bool runs_once = !RequiresDomain(*projection.children[0]) &&
                          absl::c_none_of(orders, sorts_by_outer_column);

@@ -205,3 +205,23 @@ k	two_columns	nulls_first
 1	6	6
 2	6	2
 3	NULL	NULL
+
+
+# The limit sorts a derived table by a column of the outer query.
+
+query
+SELECT o.k, (SELECT upper(s.low) FROM (SELECT min(t.v)::TEXT || 'v' AS low FROM clw t) s ORDER BY o.z LIMIT 1) AS one_row, (SELECT coalesce(s.g, 0) FROM (SELECT t.g + t.v AS g, t.v FROM clw t) s ORDER BY s.v, o.z LIMIT 1) AS second_key FROM clw_outer o ORDER BY o.k;
+----
+k	one_row	second_key
+1	1V	2
+2	1V	2
+3	1V	2
+
+
+query
+SELECT o.k, l.name FROM clw_outer o, LATERAL (SELECT lower(s.name) AS name FROM (SELECT 'V' || max(t.v) AS name FROM clw t) s ORDER BY o.z LIMIT 2) l ORDER BY o.k;
+----
+k	name
+1	v30
+2	v30
+3	v30

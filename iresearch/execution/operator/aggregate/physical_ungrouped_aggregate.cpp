@@ -131,12 +131,7 @@ GlobalUngroupedAggregateState::GlobalUngroupedAggregateState(
 
 void GlobalUngroupedAggregateState::Combine(
   LocalUngroupedAggregateState& other) {
-  merge.Add(std::move(other.state), [](auto& own, auto& waiting) {
-    if (own->arena.AllocationSize() <= waiting->arena.AllocationSize()) {
-      std::swap(own, waiting);
-    }
-    own->Combine(*waiting);
-  });
+  merge.Add(std::move(other.state));
 }
 
 //===--------------------------------------------------------------------===//

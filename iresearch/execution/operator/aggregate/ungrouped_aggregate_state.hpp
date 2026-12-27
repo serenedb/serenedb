@@ -50,7 +50,7 @@ struct GlobalUngroupedAggregateState {
   //! Client allocator
   Allocator& client_allocator;
   std::shared_ptr<TupleDataLayout> layout;
-  irs::PairwiseMerge<std::unique_ptr<UngroupedAggregateState>> merge;
+  irs::OrderedMerge<UngroupedAggregateState> merge;
   //! The global aggregate state
   std::unique_ptr<UngroupedAggregateState> state;
 

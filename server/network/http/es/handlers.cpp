@@ -1375,6 +1375,7 @@ yaclib::Task<bool> Translate(IndexReader& reader, SearchTarget& target,
   auto& spec = target.spec;
   spec.index = target.index;
   spec.clock = &reader.Clock();
+  spec.filters = target.filters;
   const auto initial = spec;
   while (parse(target) && ApplyFilters(target, writer)) {
     if (spec.lookups.wanted.empty()) {
@@ -1455,7 +1456,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                "scroll context;");
     co_return {};
   }
-  if (spec.nearest) {
+  if (spec.searches_nearest) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "[knn] in a scroll context is not supported yet");
     co_return {};
@@ -1865,7 +1866,9 @@ class ScrollHandler final : public HttpHandler {
       WriteScrollPage(request, writer, state, nullptr, TookMs(start));
       co_return {};
     }
-    SearchTarget target{.index = state.index, .filters = state.filters};
+    SearchTarget target{.index = state.index,
+                        .spec = {.size = state.size},
+                        .filters = state.filters};
     IndexReader reader{ctx, state.index, writer};
     reader.Clock() = connector::EsClock{state.now};
     if (!FetchFieldTypes(ctx, target, writer)) {

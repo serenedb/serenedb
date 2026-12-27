@@ -782,7 +782,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | Key | Accepts |
 |---|---|
 | `query` | the clauses below; without it every document matches |
-| `knn` | the nearest vectors, instead of `query`; see [kNN search](#knn-search) |
+| `knn` | the nearest vectors, alone or together with `query`; see [kNN search](#knn-search) |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
@@ -904,7 +904,10 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 - `filter` takes a clause of the Query DSL or an array of them. The search finds the `k` nearest of the documents that match, and the filter doesn't change scores.
 - `similarity` leaves out the documents found that are less similar: farther away than that for `l2_norm`, and with a smaller cosine or product for the others.
 - The score is `1 / (1 + distance²)` for `l2_norm`, `(1 + cosine) / 2` for `cosine`, `(1 + product) / 2` for `dot_product`, and for `max_inner_product` `product + 1`, or `1 / (1 - product)` for a negative one. `boost` multiplies it.
-- `knn` together with `query`, several `knn` searches, `knn` as a clause of a query, in a scroll and over several indices fail with `400`. So do `query_vector_builder`, `rescore_vector`, `visit_percentage`, `inner_hits` and `_name`.
+- `knn` can be a list of searches, and stand beside a `query`. The hits are what any of them finds, and a document scores the sum of what they give it.
+- `knn` is also a clause of a query, such as in `bool`, with the same parameters. `k` is by default the `size` of the search, at most `num_candidates`. In a search over several indices each one gives its own `k` neighbors.
+- With a `query`, several searches or as a clause, each `knn` runs before the rest of the request, as a statement of its own. A document that is deleted in between is missing from the hits, and one that changes in between is scored by its old vector.
+- `knn` beside `query` fails with `400` in a scroll and over several indices, the clause doesn't. So do `query_vector_builder`, `rescore_vector`, `visit_percentage`, `inner_hits` and `_name`.
 
 ### Phrases
 

@@ -196,6 +196,7 @@ struct SearchRequest {
   std::string index;  // set by the caller, before it parses a body
   Lookups lookups;
   connector::EsClock* clock = nullptr;  // set by the caller too
+  std::string_view filters;             // of the alias, set by the caller
 
   Condition where;
   // A condition every row passes, for the scores of optional clauses.
@@ -218,7 +219,8 @@ struct SearchRequest {
   std::vector<SortField> sort_fields;
   std::vector<Aggregation> aggs;
   std::optional<Nearest> nearest;
-  std::string relation;  // to read instead of the index
+  bool searches_nearest = false;  // the body has a [knn]
+  std::string relation;           // to read instead of the index
   int64_t size = 10;
   int64_t from = 0;
   // How many hits the total counts, -1 = there is no total.

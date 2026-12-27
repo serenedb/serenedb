@@ -8628,8 +8628,6 @@ def test_es9_knn_refuses(conn, vectors, knn, reason):
 
 
 @pytest.mark.parametrize("body, reason", [
-    ({"knn": _knn(), "query": {"match": {"t": "red"}}}, "[knn] together with [query]"),
-    ({"knn": [_knn(), _knn("l")]}, "several [knn] searches"), ({"query": {"knn": _knn()}}, "knn"),
     ({"knn": _knn(rescore_vector={"oversample": 2})}, "[rescore_vector]"),
     ({"knn": _knn(query_vector="P4AAAAAAAAAAAAAA")}, "[query_vector]")])
 def test_knn_not_supported(conn, vectors, body, reason):
@@ -9870,3 +9868,77 @@ def test_es9_dis_max(conn, two_texts, query, scores):
 def test_dis_max_refused(conn, two_texts, body, reason):
     status, answer = _search(conn, two_texts, {"query": {"dis_max": body}})
     assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+@pytest.fixture
+def near_words(client, fresh_indices):
+    def field(similarity):
+        return {"type": "dense_vector", "dims": 2, "similarity": similarity, "index": True}
+
+    name, other = fresh_indices("near_words"), fresh_indices("near_words_other")
+    client.indices.create(index=name, mappings={"properties": {
+        "v": field("l2_norm"), "w": field("cosine"), "t": {"type": "text"}, "n": {"type": "integer"}}})
+    client.indices.create(index=other, mappings={"properties": {"n": {"type": "integer"}}})
+    docs = [([1, 1], [1, 0], "quick fox"), ([2, 2], [1, 1], "quick"), ([3, 3], [0, 1], "fox fox"),
+            ([4, 4], [-1, 1], "lazy dog"), ([5, 5], [-1, -1], "quick dog"), ([6, 6], [1, -1], "fox")]
+    for n, (v, w, t) in enumerate(docs):
+        client.index(index=name, id=str(n), document={"v": v, "w": w, "t": t, "n": n}, refresh=True)
+    client.index(index=name, id="6", document={"t": "quick fox", "n": 6}, refresh=True)
+    client.index(index=other, id="z", document={"n": 1}, refresh=True)
+    client.indices.put_alias(index=name, name=f"{name}_late", filter={"range": {"n": {"gte": 3}}})
+    return name
+
+
+def _near(field="v", vector=(1, 1), **options):
+    return {"field": field, "query_vector": list(vector), "k": 2, "num_candidates": 10, **options}
+
+
+def _near_hits(conn, index, body):
+    status, answer = _search(conn, index, body)
+    assert status == 200, answer
+    return answer, {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]}
+
+
+NEAR_TEXT = {"match": {"t": "quick"}}
+
+
+@pytest.mark.parametrize("body, total, scores", [
+    ({"knn": _near(), "query": NEAR_TEXT}, 4, "0:1.53864 1:1.02692 4:.53864 6:.53864"),
+    ({"knn": _near(vector=(6, 6)), "query": NEAR_TEXT}, 5, "5:1 4:.87197 1:.69359 0:.53864 6:.53864"),
+    ({"knn": _near(boost=.5), "query": {"match": {"t": {"query": "quick", "boost": 2}}}}, 4,
+     "0:1.57728 1:1.55385 4:1.07728 6:1.07728"),
+    ({"knn": [_near(), _near("w", (0, 1))]}, 3, "1:1.18689 0:1 2:1"),
+    ({"knn": [_near(), _near(vector=(1, 2))]}, 2, "0:1.5 1:.83333"),
+    ({"knn": [_near(), _near("w", (0, 1))], "query": NEAR_TEXT}, 5, "1:1.88048 0:1.53864 2:1 4:.53864 6:.53864"),
+    ({"knn": _near(), "query": NEAR_TEXT, "from": 1, "size": 2}, 4, "1:1.02692 4:.53864"),
+    ({"knn": _near(vector=(6, 6)), "query": NEAR_TEXT, "min_score": .6}, 3, "5:1 4:.87197 1:.69359"),
+    ({"knn": _near(similarity=.5), "query": NEAR_TEXT}, 4, "0:1.53864 1:.69359 4:.53864 6:.53864"),
+    ({"knn": _near(filter={"range": {"n": {"gte": 3}}}), "query": NEAR_TEXT}, 5, "1:.69359 4:.56894 0:.53864 6:.53864 3:.05263"),
+    ({"knn": _near("nope"), "query": NEAR_TEXT}, 4, "1:.69359 0:.53864 4:.53864 6:.53864"),
+    ({"knn": _near(vector=(6, 6)), "query": {"match_all": {}}}, 7, "5:2 4:1.33333 0:1 1:1 2:1 3:1 6:1"),
+    ({"query": {"knn": _near()}}, 2, "0:1 1:.33333"), ({"query": {"knn": _near(boost=2)}}, 2, "0:2 1:.66667"),
+    ({"query": {"knn": {"field": "v", "query_vector": [1, 1]}}, "size": 3}, 3, "0:1 1:.33333 2:.11111"),
+    ({"query": {"knn": {"field": "v", "query_vector": [1, 1], "num_candidates": 3}}}, 3, "0:1 1:.33333 2:.11111"),
+    ({"query": {"bool": {"must": [{"knn": _near(k=4)}], "should": [NEAR_TEXT]}}}, 4, "0:1.53864 1:1.02692 2:.11111 3:.05263"),
+    ({"query": {"bool": {"filter": [{"knn": _near(k=4)}], "must": [NEAR_TEXT]}}}, 2, "1:.69359 0:.53864"),
+    ({"query": {"bool": {"must_not": [{"knn": _near(k=4)}]}}}, 3, "4:0 5:0 6:0"),
+    ({"query": {"dis_max": {"queries": [{"knn": _near(k=3)}, NEAR_TEXT], "tie_breaker": .5}}}, 5,
+     "0:1.26932 1:.86026 4:.53864 6:.53864 2:.11111"),
+    ({"query": {"constant_score": {"filter": {"knn": _near(k=3)}}}}, 3, "0:1 1:1 2:1"),
+    ({"query": {"knn": _near("nope")}}, 0, "")])
+def test_es9_knn_with_queries(conn, near_words, body, total, scores):
+    answer, got = _near_hits(conn, near_words, body)
+    wanted = {id: float(score) for id, score in (hit.split(":") for hit in scores.split())}
+    assert got == pytest.approx(wanted, abs=2e-5)
+    assert answer["hits"]["total"]["value"] == total
+
+
+def test_es9_knn_clause_elsewhere(conn, near_words):
+    answer, _ = _near_hits(conn, near_words, {"knn": _near(vector=(6, 6)), "query": NEAR_TEXT, "size": 0, "aggs": {
+        "most": {"max": {"field": "n"}}, "near": {"filter": {"knn": _near(k=3)}}}})
+    assert (answer["aggregations"]["most"]["value"], answer["aggregations"]["near"]["doc_count"]) == (6, 2)
+    assert _request(conn, "POST", f"/{near_words}/_count", {"query": {"knn": _near(k=3)}})[1]["count"] == 3
+    assert set(_near_hits(conn, f"{near_words}_late", {"query": {"knn": _near()}})[1]) == {"3", "4"}
+    assert set(_near_hits(conn, f"{near_words},{near_words}_other", {"query": {"knn": _near()}})[1]) == {"0", "1"}
+    status, answer = _search(conn, near_words, {"query": {"knn": {"field": "v", "query_vector": [1, 1]}}, "size": 0})
+    assert status == 400, answer

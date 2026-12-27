@@ -870,6 +870,9 @@ struct Scope {
   bool negated = false;
   double boost = 1;
   connector::EsDateContext dates;
+  std::string_view filters;  // as in SearchRequest
+  // How many neighbours a kNN query finds if it doesn't say so.
+  int64_t size = 0;
   bool Scored() const { return scoring == Scoring::Scored; }
 
   Scope Boosted(double factor) const {
@@ -1259,6 +1262,7 @@ Clause EqualityClause(const Scope& scope, const Field& field, Operand value) {
 }
 
 Clause TranslateQuery(JsonValue value, const Scope& scope);
+Clause TranslateKnn(JsonValue value, const Scope& scope);
 Clause AllOf(const Scope& scope, std::vector<Clause> clauses);
 Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
              bool best, double tie = 0);
@@ -3742,43 +3746,18 @@ class QueryStringClause {
 // What Elasticsearch has and this API doesn't: other names are errors there
 // too.
 constexpr std::string_view kOtherQueries[] = {
-  "boosting",
-  "combined_fields",
-  "distance_feature",
-  "function_score",
-  "geo_grid",
-  "geo_polygon",
-  "geo_shape",
-  "has_child",
-  "has_parent",
-  "intervals",
-  "knn",
-  "match_none",
-  "more_like_this",
-  "nested",
-  "parent_id",
-  "percolate",
-  "pinned",
-  "rank_feature",
-  "rule",
-  "script",
-  "script_score",
-  "semantic",
-  "shape",
-  "span_containing",
-  "span_field_masking",
-  "span_first",
-  "span_multi",
-  "span_near",
-  "span_not",
-  "span_or",
-  "span_term",
-  "span_within",
-  "sparse_vector",
-  "terms_set",
-  "text_expansion",
-  "weighted_tokens",
-  "wrapper",
+  "boosting",       "combined_fields", "distance_feature",
+  "function_score", "geo_grid",        "geo_polygon",
+  "geo_shape",      "has_child",       "has_parent",
+  "intervals",      "match_none",      "more_like_this",
+  "nested",         "parent_id",       "percolate",
+  "pinned",         "rank_feature",    "rule",
+  "script",         "script_score",    "semantic",
+  "shape",          "span_containing", "span_field_masking",
+  "span_first",     "span_multi",      "span_near",
+  "span_not",       "span_or",         "span_term",
+  "span_within",    "sparse_vector",   "terms_set",
+  "text_expansion", "weighted_tokens", "wrapper",
 };
 
 constexpr std::string_view kOtherAggregations[] = {
@@ -3924,6 +3903,8 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
       out = TranslateBool(Value(entry), scope);
     } else if (key == "dis_max") {
       out = TranslateDisMax(Value(entry), scope);
+    } else if (key == "knn") {
+      out = TranslateKnn(Value(entry), scope);
     } else if (absl::c_linear_search(kOtherQueries, key)) {
       Fail(absl::StrCat("query type [", key, "] is not supported yet"));
     } else {
@@ -4978,7 +4959,8 @@ Scope UnscoredScope(const FieldTypes& fields, SearchRequest& request) {
           .index = request.index,
           .lookups = &request.lookups,
           .scoring = Scoring::None,
-          .dates = {.clock = request.clock}};
+          .dates = {.clock = request.clock},
+          .filters = request.filters};
 }
 
 Clause TranslateJson(std::string_view text, const Scope& scope) {
@@ -5198,11 +5180,8 @@ Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
     } else if (key == "boost") {
       knn.boost = ReadBoost(given, kWhat);
     } else if (key == "filter") {
-      const Scope unscored{.fields = scope.fields,
-                           .index = scope.index,
-                           .lookups = scope.lookups,
-                           .scoring = Scoring::None,
-                           .dates = scope.dates};
+      auto unscored = scope;
+      unscored.scoring = Scoring::None;
       auto filters = TranslateGroup(given, unscored, key);
       if (!filters.empty()) {
         knn.filter = AllOf(unscored, std::move(filters));
@@ -5225,18 +5204,16 @@ Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
   return knn;
 }
 
-std::optional<Knn> ReadKnn(JsonValue value, const Scope& scope) {
+std::vector<Knn> ReadKnn(JsonValue value, const Scope& scope) {
+  std::vector<Knn> out;
   if (Type(value, "knn") == simdjson::ondemand::json_type::object) {
-    return ReadKnnSearch(value, scope);
+    out.push_back(ReadKnnSearch(value, scope));
+  } else {
+    ForEachElement(value, "knn", [&](JsonValue item) {
+      out.push_back(ReadKnnSearch(item, scope));
+    });
   }
-  std::optional<Knn> knn;
-  ForEachElement(value, "knn", [&](JsonValue item) {
-    if (knn) {
-      Fail("several [knn] searches are not supported yet");
-    }
-    knn = ReadKnnSearch(item, scope);
-  });
-  return knn;
+  return out;
 }
 
 void FinishKnn(Knn knn, std::optional<float> min_score,
@@ -5339,19 +5316,89 @@ void FinishKnn(Knn knn, std::optional<float> min_score,
   }
 }
 
+// The documents an alias shows.
+Clause AliasClause(Scope scope) {
+  const auto filters = std::exchange(scope.filters, {});
+  scope.scoring = Scoring::None;
+  utils::JsonParser json;
+  JsonValue value;
+  if (json.Parse(filters) != simdjson::SUCCESS ||
+      json.Document().get_value().get(value) != simdjson::SUCCESS) {
+    Fail("malformed alias filter");
+  }
+  return AnyOf(scope, TranslateGroup(value, scope, "filter"), 1,
+               /*best=*/false);
+}
+
+// The neighbours as a clause among others: a statement of its own finds them.
+Clause KnnClause(const Scope& scope, Knn knn) {
+  if (!scope.filters.empty()) {
+    std::vector<Clause> filters;
+    filters.push_back(AliasClause(scope));
+    if (knn.filter) {
+      filters.push_back(*std::move(knn.filter));
+    }
+    auto unscored = scope;
+    unscored.scoring = Scoring::None;
+    knn.filter = AllOf(unscored, std::move(filters));
+  }
+  knn.boost = CheckedBoost(knn.boost * scope.boost);
+  SearchTarget search{.index = std::string{scope.index}};
+  FinishKnn(std::move(knn), std::nullopt, scope.fields, search.spec);
+  if (search.spec.where.MatchesNone()) {
+    return MatchNone();
+  }
+  SearchNearest(search);
+  const auto* const rows =
+    Lookup(scope, absl::StrCat("SELECT \"_id\", (", search.spec.score_sql,
+                               ")::FLOAT FROM ", SearchRelation(search),
+                               " AS t WHERE ",
+                               search.spec.where.Sql(Condition::Use::Filter)));
+  if (rows == nullptr || rows->empty()) {
+    return MatchNone();
+  }
+  auto out = ColumnClause(
+    scope, Condition{absl::StrCat(
+             "\"_id\" IN (",
+             absl::StrJoin(*rows, ", ",
+                           [](std::string* sql, const auto& row) {
+                             absl::StrAppend(sql, SqlLiteral(row[0]));
+                           }),
+             ")")});
+  if (scope.Scored()) {
+    out.score = {.varying = absl::StrCat(
+                   "coalesce((SELECT s FROM (VALUES ",
+                   absl::StrJoin(*rows, ", ",
+                                 [](std::string* sql, const auto& row) {
+                                   absl::StrAppend(sql, "(", SqlLiteral(row[0]),
+                                                   ", ", row[1], "::FLOAT)");
+                                 }),
+                   ") AS v(i, s) WHERE i = \"_id\"), 0)")};
+  }
+  return out;
+}
+
+Clause TranslateKnn(JsonValue value, const Scope& scope) {
+  auto knn = ReadKnnSearch(value, scope);
+  if (!knn.k) {
+    knn.k = std::min(scope.size, knn.candidates.value_or(scope.size));
+  }
+  return KnnClause(scope, std::move(knn));
+}
+
 // What of the body and the parameters is right or wrong without the index.
 void ReadSearch(std::string_view body, std::span<const HttpParam> query,
                 const FieldTypes& fields, bool plain_total,
                 SearchRequest& out) {
-  const Scope scope{
+  Scope scope{
     .fields = fields,
     .index = out.index,
     .lookups = &out.lookups,
     .dates = {.clock = out.clock},
+    .filters = out.filters,
   };
-  auto clause = MatchAll(scope);
   std::optional<float> min_score;
-  std::optional<Knn> knn;
+  std::vector<Knn> knn;
   ReadBody(body, [&](JsonObject& object) {
     for (auto entry : object) {
       const auto key = Key(entry);
@@ -5364,7 +5411,6 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
           Fail("malformed query");
         }
         out.query_raw = raw;
-        clause = TranslateJson(out.query_raw, scope);
       } else if (key == "knn") {
         knn = ReadKnn(Value(entry), scope);
       } else if (key == "aggs" || key == "aggregations") {
@@ -5418,14 +5464,24 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
   }
   if (auto url_query = ReadUrlQuery(query); !url_query.empty()) {
     out.query_raw = std::move(url_query);
-    clause = TranslateJson(out.query_raw, scope);
   }
-  if (knn) {
-    if (!out.query_raw.empty()) {
-      Fail("[knn] together with [query] is not supported yet");
-    }
-    FinishKnn(*std::move(knn), min_score, fields, out);
+  scope.size = out.size;
+  out.searches_nearest = !knn.empty();
+  if (knn.size() == 1 && out.query_raw.empty()) {
+    FinishKnn(std::move(knn.front()), min_score, fields, out);
   } else {
+    auto clause = !out.query_raw.empty() ? TranslateJson(out.query_raw, scope)
+                  : knn.empty()          ? MatchAll(scope)
+                                         : MatchNone();
+    if (!knn.empty()) {
+      std::vector<Clause> clauses;
+      clauses.push_back(std::move(clause));
+      for (auto& search : knn) {
+        search.k = search.k.value_or(out.size);
+        clauses.push_back(KnnClause(scope, std::move(search)));
+      }
+      clause = AnyOf(scope, std::move(clauses), 1, /*best=*/false);
+    }
     FinishQuery(std::move(clause), min_score, out);
   }
   if (!FindParam(query, "scroll").empty()) {
@@ -5777,8 +5833,9 @@ std::optional<EsError> ReadSearchBody(std::string_view body,
 bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
                           SearchRequest& out, HttpResponseWriter& writer) {
   return query_json.empty() || Guarded(writer, [&] {
-           FinishQuery(TranslateJson(query_json, UnscoredScope(fields, out)),
-                       std::nullopt, out);
+           auto scope = UnscoredScope(fields, out);
+           scope.size = out.size;
+           FinishQuery(TranslateJson(query_json, scope), std::nullopt, out);
          });
 }
 
@@ -5902,7 +5959,8 @@ bool ParseExplainBody(std::string_view body, std::span<const HttpParam> query,
               {.fields = fields,
                .index = out.index,
                .lookups = &out.lookups,
-               .dates = {.clock = out.clock}},
+               .dates = {.clock = out.clock},
+               .filters = out.filters},
               std::nullopt, /*required=*/true, out,
               [](std::string_view, JsonValue) { return false; });
   });

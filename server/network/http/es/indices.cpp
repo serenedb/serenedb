@@ -673,7 +673,7 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     return true;
   };
   const auto& spec = targets.front().spec;
-  if (spec.nearest) {
+  if (spec.searches_nearest) {
     return refuse("[knn] over several indices is not supported yet");
   }
   for (const auto& sort : spec.sort_fields) {

@@ -4219,6 +4219,84 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
   }
 }
 
+TEST_P(TermDictTest, batches_ask_for_all_their_cold_blocks_at_once) {
+  std::vector<irs::bstring> keys;
+  for (size_t i = 0; i != 300000; ++i) {
+    keys.push_back(Bytes(absl::StrCat("key-", i * 7919 % 1000003)));
+  }
+  const Field fields[]{{.id = 1, .entries = MakeEntries(std::move(keys))}};
+  Write(fields);
+  if (_reader->Store().Mapped() || _reader->Store().Input().IsUnbacked()) {
+    GTEST_SKIP() << "only a file on an object store is read on demand";
+  }
+  const auto& entries = fields[0].entries;
+  std::vector<irs::bstring> probes;
+  for (size_t i = 0; i < entries.size(); i += entries.size() / 20) {
+    probes.push_back(entries[i].key);
+    probes.push_back(entries[i].key + irs::byte_type{0});
+  }
+  const std::vector<irs::bytes_view> terms{probes.begin(), probes.end()};
+  auto& cache = irs::Runtime::Get().FileCache();
+  cache.SetEnabled(false);
+  cache.SetEnabled(true);
+  Open(dir());
+  const auto* reader = Get(fields[0]);
+  ASSERT_NE(nullptr, reader);
+  const auto& impl = Blocks(*reader);
+  const auto held = [&](irs::bytes_view term) {
+    const auto block = BlockOf(impl, term);
+    const auto offset = impl.BlockOffset(block);
+    return impl.Store().Input().IsResident(
+      offset, impl.BlockOffset(block + 1) - offset);
+  };
+  ASSERT_FALSE(held(terms.front()));
+  ASSERT_FALSE(held(terms.back()));
+  std::vector<irs::PostingMeta> metas(terms.size());
+  size_t found = 0;
+  reader->LookupBatch(
+    terms.size(), [&](size_t i) { return terms[i]; },
+    [&](size_t i, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+      metas[i] = meta;
+      if (found++ == 0) {
+        EXPECT_TRUE(absl::c_all_of(terms, held));
+      }
+    });
+  ASSERT_EQ(terms.size() / 2, found);
+  for (size_t i = 0; i != terms.size(); ++i) {
+    SCOPED_TRACE(testing::Message("term ") << i);
+    AssertSameMeta(reader->Lookup(terms[i]), metas[i]);
+    ASSERT_EQ(i % 2 == 0, metas[i].docs_count != 0);
+  }
+}
+
+TEST_P(TermDictTest, keys_of_a_wrong_declared_width_are_absent) {
+  std::vector<irs::bstring> keys;
+  for (uint32_t i = 1; i <= 5000; ++i) {
+    irs::bstring key(2 * sizeof(i), irs::byte_type{0});
+    absl::big_endian::Store32(key.data(), 3 * i);
+    keys.push_back(std::move(key));
+  }
+  const Field fields[]{{.id = 1, .entries = MakeEntries(keys)}};
+  Write(fields);
+  auto written = TakeTerms();
+  ASSERT_EQ(2 * sizeof(uint32_t), written.fields[0].width);
+  written.fields[0].width = sizeof(uint32_t);
+  RewriteTerms(written);
+  Open(dir());
+  const auto* reader = Get(fields[0]);
+  ASSERT_NE(nullptr, reader);
+  std::vector<irs::bytes_view> terms;
+  for (size_t i = 0; i < keys.size(); i += keys.size() / 50) {
+    terms.push_back(irs::bytes_view{keys[i]}.substr(0, sizeof(uint32_t)));
+  }
+  const auto metas = BatchLookup(*reader, terms);
+  for (size_t i = 0; i != terms.size(); ++i) {
+    SCOPED_TRACE(testing::Message("term ") << i);
+    AssertSameMeta(reader->Lookup(terms[i]), metas[i]);
+    ASSERT_EQ(0, metas[i].docs_count);
+  }
+}
+
 #ifdef RUSAGE_THREAD
 TEST_P(TermDictTest, batches_go_on_after_a_page_fault) {
   std::mt19937 rng{11};

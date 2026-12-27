@@ -53,6 +53,7 @@ std::shared_ptr<const Definition> Retyped(const Object& object,
 std::vector<Oid> UsesOf(const duckdb::ParsedExpression& expression);
 std::vector<Oid> UsesOf(const duckdb::QueryNode& query);
 std::vector<Oid> UsesOf(const duckdb::LogicalType& type);
+bool Reads(const duckdb::ParsedExpression& expression, Oid column);
 std::vector<Oid> ColumnsIn(const TableDefinition& table,
                            const duckdb::ParsedExpression& expression);
 

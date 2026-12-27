@@ -460,7 +460,7 @@ void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released) {
     [](Tick tick, const Released& pending) { return tick < pending.tick; });
   queue.pending.insert(at, {.tick = released, .store = store});
   queue.next.store(queue.pending.front().tick, std::memory_order_release);
-  catalog::Transactions::Get().GarbageQueued();
+  catalog::Transactions::Get().GarbageQueued(released);
 }
 
 bool ReleasedPending() noexcept {

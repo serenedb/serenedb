@@ -66,7 +66,8 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
     return nullptr;
   }
   auto& get = downCast<LogicalGet>(source.get());
-  if (!get.function.consume_top_n || !get.bind_data ||
+  if (!get.bind_data || !get.function.finds_top_n ||
+      !get.function.finds_top_n(*get.bind_data) ||
       get.extra_info.sample_options) {
     // the Top-N of a sample is taken from the sampled rows - a scan that
     // samples cannot produce it
@@ -375,6 +376,12 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
   scan_partition_indices = partition_indices;
   function.set_partitions_to_scan(std::move(partition_indices),
                                   bind_data.get());
+}
+
+bool LogicalGet::EmitsRowsAsRead() const {
+  // an in-out function decides itself which of the rows it reads it emits
+  return children.empty() && !table_filters.HasFilters() &&
+         !extra_info.sample_options && !dynamic_filters;
 }
 
 bool LogicalGet::FiltersBeforeLimit() {

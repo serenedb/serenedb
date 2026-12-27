@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+# a percentage is accepted and resolves to a concrete size
+statement ok
+SET memory_limit='100%'
+
+statement ok
+CREATE TABLE all_memory AS SELECT current_setting('memory_limit') AS v
+
+# a smaller percentage resolves to a smaller size
+statement ok
+SET memory_limit='50%'
+
+query
+SELECT (SELECT v FROM all_memory) <> current_setting('memory_limit')
+----
+t
+
+# a percentage below 1% does not resolve to a 0 byte limit
+statement ok
+SET memory_limit='0.5%'
+
+query
+SELECT current_setting('memory_limit') <> '0 bytes'
+----
+t
+
+# absolute values still work
+statement ok
+SET memory_limit='1GiB'
+
+query
+SELECT current_setting('memory_limit')
+----
+1.0 GiB
+
+statement error
+SET memory_limit='150%'
+----
+<REGEX>:.*Unable to parse valid percentage.*
+
+
+statement error
+SET memory_limit='-3%'
+----
+<REGEX>:.*Unable to parse valid percentage.*
+
+
+statement error
+SET memory_limit='abc%'
+----
+<REGEX>:.*Unable to parse valid percentage.*

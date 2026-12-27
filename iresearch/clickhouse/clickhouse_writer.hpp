@@ -28,7 +28,7 @@
 namespace sdb::remote {
 
 std::unique_ptr<catalog::RemoteSink> ClickHouseWrite(
-  const ClickHouseChannel& channel, const catalog::RemoteObject& object,
-  const catalog::WriteRequest& request);
+  catalog::RemoteSession& session, const ClickHouseChannel& channel,
+  const catalog::RemoteObject& object, const catalog::WriteRequest& request);
 
 }  // namespace sdb::remote

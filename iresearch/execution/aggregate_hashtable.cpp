@@ -409,8 +409,6 @@ idx_t GroupedAggregateHashTable::GetMaterializedCount() const {
   return partitioned_data->Count();
 }
 
-void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
-
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
   idx_t found = 0;
@@ -422,6 +420,11 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
 }
 
 void GroupedAggregateHashTable::EnableHLL(bool enable) { enable_hll = enable; }
+
+void GroupedAggregateHashTable::RestartHLL() {
+  enable_hll = true;
+  hll = HyperLogLog();
+}
 
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
   D_ASSERT(enable_hll);

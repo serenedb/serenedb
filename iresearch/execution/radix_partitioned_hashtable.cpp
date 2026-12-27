@@ -818,6 +818,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
                    RadixHTGlobalSinkState& gstate);
   void StartTable(RadixHTGlobalSinkState& gstate);
   void AbandonTable();
+  void PauseLookups();
   void DestroyData();
   double OfferedRows() const {
     return static_cast<double>(first_groups ? first_groups->OfferedRows()
@@ -842,6 +843,10 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
   bool adapted;
+  idx_t tables_per_look = 1;
+  idx_t tables_until_look = 1;
+  idx_t lookups_before_resuming = 0;
+  idx_t groups_before_resuming = 0;
   bool may_grow = true;
   bool sampled = false;
   idx_t last_bytes = 0;
@@ -919,6 +924,15 @@ void RadixHTLocalSinkState::AbandonTable() {
   offered_before = OfferedRows();
 }
 
+void RadixHTLocalSinkState::PauseLookups() {
+  tables_per_look = 1;
+  tables_until_look = 1;
+  lookups_before_resuming = 0;
+  ht->SkipLookups(true);
+  ht->EnableHLL(false);
+  adapted = true;
+}
+
 void RadixHTLocalSinkState::ResetForReuse(
   const RadixPartitionedHashTable& radix_ht, RadixHTGlobalSinkState& gstate) {
   group_chunk.Reset();
@@ -938,6 +952,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   table_count = 1;
   looks = {};
   sunk_before = 0;
+  lookups_before_resuming = 0;
   offered_before = 0;
   expected_groups = 0;
   last_judgement = 0;
@@ -1044,13 +1059,11 @@ static idx_t UniqueCountBound(const GroupedAggregateHashTable& ht) {
 }
 
 static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
-                         const GroupedAggregateHashTable& ht,
-                         const idx_t unique_count) {
+                         const idx_t unique_count, const idx_t keys) {
   //! If the number of unique values is greater than this percentage, we skip
   //! lookups altogether
   static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
   static constexpr double SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.75;
-  const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
   return static_cast<double>(unique_count) / static_cast<double>(keys) >
          (gstate.pruning ? SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD
                          : SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD);
@@ -1070,10 +1083,10 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
   const auto sink_count = ht.GetSinkCount();
   D_ASSERT(sink_count >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 
-  if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+  if (MostlyUnique(gstate, UniqueCountBound(ht), ht.GetLookupCount())) {
     // Almost everything is unique, skip lookups, just append, defer
     // deduplication to GetData phase
-    ht.SkipLookups();
+    lstate.PauseLookups();
     lstate.AbandonTable();
     return;
   }
@@ -1101,6 +1114,42 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
       ht.Resize(lstate.local_sink_capacity);
     }
   }
+}
+
+static void LookForRepeats(const RadixHTGlobalSinkState& gstate,
+                           RadixHTLocalSinkState& lstate) {
+  static constexpr idx_t MOST_TABLES_PER_LOOK = 64;
+  auto& ht = *lstate.ht;
+  if (lstate.tables_until_look != 0) {
+    if (--lstate.tables_until_look == 0) {
+      ht.RestartHLL();
+    }
+    return;
+  }
+  const auto keys = ht.Count();
+  const auto repeats = keys - std::min(ht.GetHLLUpperBound(), keys);
+  ht.EnableHLL(false);
+  if (MostlyUnique(gstate, keys - repeats / 2, keys)) {
+    lstate.tables_per_look =
+      std::min(2 * lstate.tables_per_look, MOST_TABLES_PER_LOOK);
+    lstate.tables_until_look = lstate.tables_per_look;
+    return;
+  }
+  lstate.lookups_before_resuming = ht.GetLookupCount();
+  lstate.groups_before_resuming = lstate.AddedGroups();
+  ht.SkipLookups(false);
+}
+
+static bool LooksUpInVain(const RadixHTGlobalSinkState& gstate,
+                          const RadixHTLocalSinkState& lstate) {
+  const auto& ht = *lstate.ht;
+  if (!lstate.adapted) {
+    return MostlyUnique(gstate, UniqueCountBound(ht), ht.GetLookupCount());
+  }
+  return lstate.lookups_before_resuming != 0 &&
+         MostlyUnique(gstate,
+                      lstate.AddedGroups() - lstate.groups_before_resuming,
+                      ht.GetLookupCount() - lstate.lookups_before_resuming);
 }
 
 static idx_t EstimatesOfLimit(const idx_t threads, const double input_rows) {
@@ -1883,13 +1932,12 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
       pruning->Sample(ht);
       lstate.sampled = true;
     }
-    if (is_full && !gstate.external && !ht.SkipsLookups()) {
+    if (is_full && !gstate.external && ht.SkipsLookups()) {
+      LookForRepeats(gstate, lstate);
+    } else if (is_full && !gstate.external) {
       grows = PlanGrowth(gstate, lstate);
-      if (!grows && !lstate.adapted &&
-          MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
-        ht.SkipLookups();
-        ht.EnableHLL(false);
-        lstate.adapted = true;
+      if (!grows && LooksUpInVain(gstate, lstate)) {
+        lstate.PauseLookups();
       }
     }
     // 'Reset' the HT without taking its data, we can just keep appending to the

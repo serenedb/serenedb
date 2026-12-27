@@ -352,12 +352,12 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const;
-  //! Skips lookups from here on out
-  void SkipLookups();
+  void SkipLookups(bool skip) { skip_lookups = skip; }
   bool SkipsLookups() const { return skip_lookups; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
   void EnableHLL(bool enable);
+  void RestartHLL();
   //! Get HLL count
   idx_t GetHLLUpperBound() const;
 

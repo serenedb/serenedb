@@ -177,6 +177,23 @@ first	first_ids
 20000	438926724
 
 
+query
+SELECT count(*) AS others, sum(id) AS other_ids FROM ilb_t WHERE NOT tag @@ ts_regexp('t1.*');
+----
+others	other_ids
+31092	957749706
+
+
+# Every row of the leading word is in the list that checks it
+
+query
+SELECT count(*) AS held, sum(id) AS held_ids FROM ilb_t
+WHERE tag @@ 't10' AND tag @@ ts_regexp('t1.*') AND tag @@ ts_any([ts_regexp('t1.*'), ts_phrase('t2')]);
+----
+held	held_ids
+4	120106
+
+
 statement ok
 SET sdb_index_profile_nodes = true;
 

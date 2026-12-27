@@ -201,7 +201,7 @@ struct ExcludeCosts::Totals {
 ExcludeCosts::ExcludeCosts(std::span<const PostingClause> terms,
                            std::span<const QueryBuilder::ptr> filters,
                            RowEstimate candidates, uint64_t span,
-                           doc_id_t docs_count, ExcludeUse use) noexcept
+                           doc_id_t docs_count, ExcludeUse use)
   : _candidates{static_cast<double>(candidates.most)},
     _words{static_cast<double>(SegmentWords(docs_count))},
     _windows{static_cast<double>(SegmentWindows(docs_count))} {

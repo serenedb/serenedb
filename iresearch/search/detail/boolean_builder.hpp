@@ -130,6 +130,8 @@ Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
   });
 }
 
+inline constexpr size_t kMergedLists = 64;
+
 inline bool DisjointDisjunctionIsCheaper(size_t terms, uint64_t docs,
                                          uint32_t docs_count) noexcept {
   return docs * std::bit_width(terms) <=
@@ -164,12 +166,14 @@ Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
                                         Family::BitsetTable(ctx));
   };
   const bool whole = FoldReachesSegment(docs_count);
-  if (!whole) {
+  const bool merges =
+    DisjointDisjunctionIsCheaper(terms.size(), SumDocs(terms), docs_count);
+  if (!whole && !(merges && terms.size() <= kMergedLists)) {
     if (auto shared = fold()) {
       return shared;
     }
   }
-  if (DisjointDisjunctionIsCheaper(terms.size(), SumDocs(terms), docs_count)) {
+  if (merges) {
     return MakeDisjointDisjunctionOfTerms<Family, P>(terms, field, doc, ctx);
   }
   if (whole) {
@@ -389,7 +393,15 @@ Result BuildNegationWindow(std::span<const PostingClause> terms,
                            const SegmentView& segment, Make&& make) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   const auto split = SplitMask(filters);
+  const auto segment_docs = static_cast<doc_id_t>(segment.Docs());
   std::vector<FillNode::ptr> nodes;
+  if (!FoldReachesSegment(segment_docs)) {
+    if (auto shared = MakeBitsetOf<FillNode::ptr>(
+          terms, nullptr, SegmentDoc(segment), segment_docs, nullptr)) {
+      nodes.push_back(std::move(shared));
+      terms = {};
+    }
+  }
   if (!CollectFills(terms, split.rest, segment, nodes)) {
     return {};
   }

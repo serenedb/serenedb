@@ -30,7 +30,7 @@ namespace irs::count {
 
 struct Context {
   detail::TableFilter* table = nullptr;
-  detail::FoldReach reach;
+  detail::FoldReach span = 0;
   bool partial = false;
 };
 

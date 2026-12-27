@@ -363,11 +363,11 @@ class BooleanWindowTest : public tests::IndexTestBase {
       std::vector<doc_id_t> buf(kSpan + irs::doc_limits::kDocsSlack);
       for (doc_id_t from = irs::doc_limits::kMin; from < end; from += kSpan) {
         const auto to = std::min<doc_id_t>(from + kSpan, end);
-        auto count = irs::count::MakeRoot(
-          *query, {.reach = {.span = kSpan}, .partial = true});
+        auto count =
+          irs::count::MakeRoot(*query, {.span = kSpan, .partial = true});
         ASSERT_NE(nullptr, count);
         ranged += count->Run(from, to) + count->Finish();
-        auto docs = irs::docs::MakeRoot(*query, {.reach = {.span = kSpan}});
+        auto docs = irs::docs::MakeRoot(*query, {.span = kSpan});
         ASSERT_NE(nullptr, docs);
         const auto n = docs->Run(from, to, buf.data());
         actual.insert(actual.end(), buf.begin(), buf.begin() + n);

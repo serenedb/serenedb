@@ -44,7 +44,7 @@ namespace hits {
 struct Context {
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
-  detail::FoldReach reach;
+  detail::FoldReach span = 0;
 };
 
 inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {

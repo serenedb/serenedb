@@ -60,7 +60,7 @@ void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
        .prune = true,
        .bounds = g.prune_scorer != nullptr && g.stats_scorer == g.prune_scorer,
        .k = static_cast<uint32_t>(l.hit_slice.size()),
-       .reach = g.UnitReach(unit)});
+       .span = g.UnitSpan(unit)});
     EnsurePlanned(plan != nullptr);
     l.root = std::move(plan);
     l.root_seg = unit.seg;

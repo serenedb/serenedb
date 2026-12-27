@@ -57,7 +57,7 @@ Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
     return MakeConstant(0);
   }
-  const detail::FoldReachScope reach{ctx.reach};
+  const detail::FoldReachScope reach{ctx.span};
   return ProfileRoot(query, ctx, [&](const Context& profiled) {
     return query.PlanCount(profiled);
   });

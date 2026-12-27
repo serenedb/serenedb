@@ -100,8 +100,10 @@ inline constexpr double kPlanListCost = 320.0;
 inline constexpr double kPlanVisitCost = 16.0;
 inline constexpr double kPlanProbeCost = 3.0;
 inline constexpr double kPlanMissCost = 1.0;
+inline constexpr double kPlanClusterCost = 8.0;
+inline constexpr uint64_t kPlanReadCost = 32;
 inline constexpr double kFoldMargin = 1.25;
-inline constexpr double kFoldProbeMargin = 1.75;
+inline constexpr double kFoldProbeMargin = 1.7;
 inline constexpr double kFoldExcludeMargin = 2.0;
 
 enum class ExcludeUse {
@@ -225,25 +227,26 @@ uint64_t SumDocs(Terms terms) noexcept {
   return docs;
 }
 
-struct ListExtents {
-  double read = 0;
-  double windows = 0;
-  double probe = 0;
-};
-
 template<typename Terms>
 ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
   ListExtents sum;
+  sum.build = static_cast<double>(SegmentWords(docs_count));
   double left = 1.0;
   for (size_t i = 0; i != terms.size(); ++i) {
     const PostingMeta& meta = CookieOf(terms[i]);
     const uint64_t docs = meta.docs_count;
     const uint64_t span = meta.last - meta.first + 1;
-    sum.read +=
-      static_cast<double>(DensePosting(docs, static_cast<uint32_t>(span))
-                            ? SegmentWords(static_cast<uint32_t>(span)) +
-                                docs / doc_limits::kBlockSize
-                            : docs);
+    sum.docs += static_cast<double>(docs);
+    if (DensePosting(docs, static_cast<uint32_t>(span))) {
+      const auto blocks = static_cast<double>(docs / doc_limits::kBlockSize);
+      sum.read +=
+        static_cast<double>(SegmentWords(static_cast<uint32_t>(span))) + blocks;
+      if (!DensePosting(docs, docs_count)) {
+        sum.build += kPlanClusterCost * blocks;
+      }
+    } else {
+      sum.read += static_cast<double>(docs + (docs > 2 ? kPlanReadCost : 0));
+    }
     sum.windows += static_cast<double>(std::min(docs, span / kWindowDocs + 1));
     sum.probe +=
       left * (kPlanMissCost + kPlanProbeCost * static_cast<double>(span) /
@@ -294,14 +297,18 @@ FoldKey TermsKey(Terms terms) noexcept {
 }
 
 template<typename Terms>
-bool SharedFoldIsFaster(Terms terms, double share,
-                        doc_id_t docs_count) noexcept {
-  const auto lists = SumExtents(terms, docs_count);
+ListExtents ExtentsOf(Terms terms, doc_id_t docs_count) {
+  const auto sum = [&] { return SumExtents(terms, docs_count); };
+  auto* const folds = gFoldReach.folds;
+  return folds ? folds->Extents(TermsKey(terms), sum) : sum();
+}
+
+template<typename Terms>
+bool SharedFoldIsFaster(Terms terms, double share, doc_id_t docs_count) {
+  const auto lists = ExtentsOf(terms, docs_count);
   const auto planned = kPlanListCost * static_cast<double>(terms.size()) +
                        kPlanVisitCost * share * lists.windows;
-  return planned >=
-         kFoldMargin * ((1.0 - share) * lists.read +
-                        static_cast<double>(SegmentWords(docs_count)));
+  return planned >= kFoldMargin * ((1.0 - share) * lists.read + lists.build);
 }
 
 template<typename Terms>
@@ -324,14 +331,12 @@ bool TakeBitset(Terms terms, const duckdb::InputFile* doc, doc_id_t docs_count,
 
 template<typename Term>
 bool FoldProbeIsFaster(std::span<const Term> terms, double interrogations,
-                       double share, doc_id_t docs_count,
-                       double margin) noexcept {
-  const auto lists = SumExtents(terms, docs_count);
+                       double share, doc_id_t docs_count, double margin) {
+  const auto lists = ExtentsOf(terms, docs_count);
   const auto probed =
     kPlanListCost * (1.0 - share) * static_cast<double>(terms.size()) +
     share * interrogations * lists.probe;
-  return probed >=
-         margin * (lists.read + static_cast<double>(SegmentWords(docs_count)));
+  return probed >= margin * (lists.read + lists.build);
 }
 
 template<typename Term>
@@ -347,7 +352,7 @@ bool TakeProbeBitset(std::span<const Term> terms, const duckdb::InputFile* doc,
     }
     const auto share = FoldShare(docs_count);
     const auto rows = static_cast<double>(interrogations);
-    const auto matches = static_cast<double>(SumDocs(terms));
+    const auto matches = ExtentsOf(terms, docs_count).docs;
     return share > 0 &&
            (FoldIsBuilt(TermsKey(terms)) ||
             FoldProbeIsFaster(terms, rows * matches / (docs_count + matches),

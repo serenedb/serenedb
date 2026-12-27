@@ -52,6 +52,14 @@ H AbslHashValue(H h, const FoldKey& key) {
                     key.filter_count, key.masked);
 }
 
+struct ListExtents {
+  double docs = 0;
+  double read = 0;
+  double windows = 0;
+  double probe = 0;
+  double build = 0;
+};
+
 class SegmentFolds {
  public:
   explicit SegmentFolds(double share) noexcept : _share{share} {}
@@ -60,13 +68,18 @@ class SegmentFolds {
 
   template<typename Make>
   FoldPtr Get(const FoldKey& key, Make&& make) {
-    return Slot(key).Get(std::forward<Make>(make));
+    return At(key).set.Get(std::forward<Make>(make));
+  }
+
+  template<typename Make>
+  ListExtents Extents(const FoldKey& key, Make&& make) {
+    return At(key).extents.Get(std::forward<Make>(make));
   }
 
   bool Has(const FoldKey& key) {
     absl::MutexLock lock{&_mutex};
     const auto it = _folds.find(key);
-    return it != _folds.end() && it->second.TryGet();
+    return it != _folds.end() && it->second.set.TryGet();
   }
 
   void Clear() {
@@ -75,23 +88,31 @@ class SegmentFolds {
   }
 
  private:
-  Lazy<FoldPtr>& Slot(const FoldKey& key) {
+  struct Lists {
+    Lazy<FoldPtr> set;
+    Lazy<ListExtents> extents;
+  };
+
+  Lists& At(const FoldKey& key) {
     absl::MutexLock lock{&_mutex};
     return _folds[key];
   }
 
   double _share;
   absl::Mutex _mutex;
-  containers::NodeHashMap<FoldKey, Lazy<FoldPtr>> _folds
-    ABSL_GUARDED_BY(_mutex);
+  containers::NodeHashMap<FoldKey, Lists> _folds ABSL_GUARDED_BY(_mutex);
 };
 
 struct FoldReach {
-  doc_id_t span = 0;
-  SegmentFolds* folds = nullptr;
+  constexpr explicit(false)
+    FoldReach(doc_id_t span, SegmentFolds* folds = nullptr) noexcept
+    : span{span}, folds{folds} {}
+
+  doc_id_t span;
+  SegmentFolds* folds;
 };
 
-inline constinit thread_local FoldReach gFoldReach;
+inline constinit thread_local FoldReach gFoldReach = 0;
 
 class FoldReachScope {
  public:
@@ -125,7 +146,7 @@ inline bool FoldIsBuilt(const FoldKey& key) {
 template<typename Make>
 FoldPtr MakeFold(const FoldKey& key, Make&& make) {
   auto* const folds = gFoldReach.folds;
-  const FoldReachScope whole{FoldReach{}};
+  const FoldReachScope whole{0};
   const auto build = [&] { return make(folds != nullptr); };
   return folds ? folds->Get(key, build) : build();
 }

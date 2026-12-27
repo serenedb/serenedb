@@ -22,12 +22,18 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/formats/empty_term_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
+#include <iresearch/search/detail/conjunction.hpp>
 #include <iresearch/search/detail/fold_reach.hpp>
+#include <iresearch/search/queries/boolean_query.hpp>
+#include <iresearch/search/queries/multiterm_query.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <memory>
 #include <span>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -55,7 +61,7 @@ TEST(SegmentFoldsTest, plans_of_one_segment_share_a_set_built_once) {
   std::vector<std::thread> plans;
   for (auto& set : seen) {
     plans.emplace_back([&] {
-      const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+      const FoldReachScope reach{{kUnitDocs, &folds}};
       go.wait(false);
       set = irs::detail::MakeFold(
         {.terms = terms.data(), .term_count = terms.size()}, [&](bool) {
@@ -80,7 +86,7 @@ TEST(SegmentFoldsTest, a_set_is_told_apart_by_what_it_holds) {
   const std::vector<int> terms(8);
   const std::vector<int> filters(8);
   SegmentFolds folds{1.0};
-  const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
   const FoldKey keys[]{
     {.terms = terms.data(), .term_count = 8},
     {.terms = terms.data(), .term_count = 1},
@@ -109,7 +115,7 @@ TEST(SegmentFoldsTest, a_plan_keeps_its_set_after_the_segment_is_done) {
   const std::vector<int> terms(8);
   const FoldKey key{.terms = terms.data(), .term_count = terms.size()};
   SegmentFolds folds{1.0};
-  const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
   const auto kept = irs::detail::MakeFold(key, MakeSet);
   const std::weak_ptr dropped =
     irs::detail::MakeFold({.terms = terms.data(), .term_count = 1}, MakeSet);
@@ -124,7 +130,7 @@ TEST(SegmentFoldsTest, a_shared_set_is_built_as_one_plan_of_the_segment) {
   const std::vector<int> terms(8);
   const FoldKey key{.terms = terms.data(), .term_count = terms.size()};
   SegmentFolds folds{0.25};
-  const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
   EXPECT_FALSE(irs::detail::FoldReachesSegment(kDocs));
   EXPECT_EQ(0.25, irs::detail::FoldShare(kDocs));
   irs::detail::MakeFold(key, [](bool) {
@@ -149,9 +155,9 @@ TEST(SegmentFoldsTest, only_plans_that_can_share_build_a_set_to_share) {
   };
   SegmentFolds part{0.25};
   SegmentFolds whole{1.0};
-  EXPECT_TRUE(built_shared({.span = 1, .folds = &part}));
-  EXPECT_TRUE(built_shared({.span = 0, .folds = &whole}));
-  EXPECT_FALSE(built_shared({.span = 1}));
+  EXPECT_TRUE(built_shared({1, &part}));
+  EXPECT_TRUE(built_shared({0, &whole}));
+  EXPECT_FALSE(built_shared(1));
 }
 
 TEST(SegmentFoldsTest, a_built_set_is_found_until_the_segment_is_done) {
@@ -159,7 +165,7 @@ TEST(SegmentFoldsTest, a_built_set_is_found_until_the_segment_is_done) {
   const FoldKey key{.terms = terms.data(), .term_count = terms.size()};
   EXPECT_FALSE(irs::detail::FoldIsBuilt(key));
   SegmentFolds folds{0.25};
-  const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
   EXPECT_FALSE(irs::detail::FoldIsBuilt(key));
   irs::detail::MakeFold(key, [&](bool) {
     EXPECT_FALSE(folds.Has(key));
@@ -194,17 +200,36 @@ TEST(SegmentFoldsTest, a_list_is_costed_by_the_docs_between_its_ends) {
   EXPECT_EQ(irs::detail::kPlanMissCost + irs::detail::kPlanProbeCost,
             far.probe);
   const auto spread = extent(4'096, kSegment);
-  EXPECT_EQ(4'096, spread.read);
+  EXPECT_EQ(4'096 + irs::detail::kPlanReadCost, spread.read);
+  EXPECT_EQ(4'096, spread.docs);
+  EXPECT_EQ(irs::detail::SegmentWords(kSegment), spread.build);
   EXPECT_EQ(irs::detail::SegmentWindows(kSegment), spread.windows);
   const auto packed = extent(4'096, 4'096);
   EXPECT_EQ(64 + 16 + 1, packed.read);
   EXPECT_EQ(2, packed.windows);
+  EXPECT_EQ(spread.build + 16 * irs::detail::kPlanClusterCost, packed.build);
   EXPECT_LT(packed.probe, far.probe);
   EXPECT_GT(packed.probe, irs::detail::kPlanMissCost);
   const auto dense = extent(kSegment / 2, kSegment);
   EXPECT_EQ(irs::detail::SegmentWords(kSegment) +
               kSegment / 2 / irs::doc_limits::kBlockSize,
             dense.read);
+  EXPECT_EQ(spread.build, dense.build);
+}
+
+TEST(SegmentFoldsTest, plans_of_one_segment_measure_the_lists_once) {
+  auto terms = Lists(8, 4'096, kSegment);
+  const auto read = [&] {
+    return irs::detail::ExtentsOf(std::span{terms}, kSegment).read;
+  };
+  const auto before = read();
+  SegmentFolds folds{0.25};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
+  EXPECT_EQ(before, read());
+  terms.front().cookie.docs_count = 1;
+  EXPECT_EQ(before, read());
+  folds.Clear();
+  EXPECT_GT(before, read());
 }
 
 TEST(SegmentFoldsTest, a_row_is_asked_about_until_a_list_has_it) {
@@ -215,6 +240,61 @@ TEST(SegmentFoldsTest, a_row_is_asked_about_until_a_list_has_it) {
   EXPECT_EQ(probe(1, 1), probe(1, kSegment / 2));
   EXPECT_EQ(1.5 * probe(1, 1), probe(2, kSegment / 2));
   EXPECT_EQ(probe(1, 1), probe(100, kSegment));
+}
+
+TEST(SegmentFoldsTest, a_list_is_found_among_those_that_check_it) {
+  using irs::Occur;
+  using irs::detail::PostingClause;
+  const irs::EmptyTermReader field{kDocs};
+  const irs::EmptyTermReader other{kDocs};
+  const auto& segment = irs::SegmentView::Empty();
+  const irs::PostingMeta lead{.docs_count = 8, .first = 1, .last = 90};
+  const irs::PostingMeta rest{.docs_count = 9, .first = 1, .last = 90};
+  const auto held = [&](const irs::QueryBuilder& child,
+                        const irs::PostingMeta& list) {
+    return irs::detail::HoldsList(
+      child, irs::MultiTermState::Entry{.cookie = list}, field);
+  };
+  const auto terms = [&](const irs::TermReader& reader) {
+    auto query = std::make_unique<irs::MultiTermQuery>(
+      segment, irs::kNoBoost, irs::ScoreMergeType::Sum);
+    query->State().Prepare(&reader);
+    query->State().Terms().push_back({.cookie = rest});
+    query->State().Terms().push_back({.cookie = lead});
+    return query;
+  };
+  const auto many = terms(field);
+  EXPECT_TRUE(held(*many, lead));
+  EXPECT_FALSE(held(*many, {.docs_count = 8, .first = 2, .last = 90}));
+  EXPECT_FALSE(held(*terms(other), lead));
+
+  const auto either = [&](Occur occur, uint32_t min_match, Occur also) {
+    irs::BooleanQuery::Clauses clauses;
+    clauses[irs::OccurIndex(occur)].postings = {
+      PostingClause{irs::TermState{&field, rest}},
+      PostingClause{irs::TermState{&field, lead}}};
+    if (also != occur) {
+      clauses[irs::OccurIndex(also)].postings = {
+        PostingClause{irs::TermState{&field, rest}}};
+    }
+    return std::make_unique<irs::BooleanQuery>(
+      segment, std::move(clauses), min_match, min_match, irs::kNoBoost, 0, 0, 0,
+      irs::ScoreMergeType::Sum);
+  };
+  EXPECT_TRUE(held(*either(Occur::Should, 1, Occur::Should), lead));
+  EXPECT_FALSE(held(*either(Occur::Should, 2, Occur::Should), lead));
+  EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::Must), lead));
+  EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::MustNot), lead));
+  EXPECT_FALSE(held(*either(Occur::Must, 0, Occur::Must), lead));
+
+  SegmentFolds folds{0.25};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
+  EXPECT_TRUE(held(*many, lead));
+  irs::detail::MakeFold(
+    irs::detail::TermsKey(
+      std::span<const irs::MultiTermState::Entry>{many->State().Terms()}),
+    MakeSet);
+  EXPECT_FALSE(held(*many, lead));
 }
 
 TEST(SegmentFoldsTest, a_condition_lets_its_share_of_the_rows_through) {
@@ -247,7 +327,8 @@ TEST(SegmentFoldsTest, leading_lists_in_one_place_are_cheap_to_read) {
     return irs::detail::SharedFoldIsFaster(std::span{terms}, 1.0 / 8, kSegment);
   };
   EXPECT_FALSE(shared(1'953, 4'096, kSegment));
-  EXPECT_TRUE(shared(1'953, 4'096, 4'096));
+  EXPECT_FALSE(shared(1'953, 4'096, 4'096));
+  EXPECT_TRUE(shared(7'812, 1'024, 1'024));
   EXPECT_TRUE(shared(400, 1'024, kSegment));
   EXPECT_FALSE(shared(400, 1'024, 1'024));
 }
@@ -268,10 +349,12 @@ TEST(SegmentFoldsTest, probed_lists_share_a_set_when_opening_them_costs_more) {
   EXPECT_TRUE(shared(7'812, 1'024, 16'384));
   EXPECT_FALSE(shared(1'953, 4'096, 16'384));
   EXPECT_TRUE(shared(1'953, 4'096, 65'536));
-  EXPECT_TRUE(shared(1'953, 4'096, 1, 4'096));
+  EXPECT_FALSE(shared(1'953, 4'096, 1, 4'096));
+  EXPECT_TRUE(shared(7'812, 1'024, 1, 1'024));
   EXPECT_FALSE(shared(122, 65'536, 65'536));
   EXPECT_FALSE(shared(122, 65'536, 16'384, 65'536));
-  EXPECT_TRUE(shared(122, 65'536, 65'536, 65'536));
+  EXPECT_FALSE(shared(122, 65'536, 65'536, 65'536));
+  EXPECT_TRUE(shared(122, 65'536, 262'144, 65'536));
   EXPECT_FALSE(shared(3, 2'000'000, 65'536));
   EXPECT_TRUE(shared(3, 2'000'000, 2'000'000));
 }
@@ -281,16 +364,16 @@ TEST(SegmentFoldsTest, a_unit_without_shared_sets_probes_the_lists) {
     1'000, {.cookie = {.docs_count = 1}});
   const std::span<const irs::MultiTermState::Entry> lists{terms};
   EXPECT_TRUE(irs::detail::TakeProbeBitset(lists, nullptr, kDocs, 2));
-  const FoldReachScope unit{{.span = kUnitDocs}};
+  const FoldReachScope unit{kUnitDocs};
   EXPECT_FALSE(irs::detail::TakeProbeBitset(lists, nullptr, kDocs, 2));
   SegmentFolds folds{0.25};
-  const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
   EXPECT_TRUE(irs::detail::TakeProbeBitset(lists, nullptr, kDocs, 2));
 }
 
 TEST(SegmentFoldsTest, a_shared_set_pays_off_wherever_the_rows_lie) {
   SegmentFolds folds{1.0 / 16};
-  const FoldReachScope reach{{.span = kUnitDocs, .folds = &folds}};
+  const FoldReachScope reach{{kUnitDocs, &folds}};
   const auto shared = [](size_t lists, uint32_t docs, uint64_t rows) {
     const auto terms = Lists(lists, docs, kSegment);
     return irs::detail::TakeProbeBitset(
@@ -309,7 +392,7 @@ TEST(SegmentFoldsTest, a_plan_on_its_own_builds_its_own_set) {
   EXPECT_EQ(1.0, irs::detail::FoldShare(kDocs));
   EXPECT_NE(irs::detail::MakeFold(key, MakeSet),
             irs::detail::MakeFold(key, MakeSet));
-  const FoldReachScope reach{{.span = kUnitDocs}};
+  const FoldReachScope reach{kUnitDocs};
   EXPECT_EQ(0.0, irs::detail::FoldShare(kDocs));
 }
 

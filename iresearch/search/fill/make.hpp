@@ -49,6 +49,6 @@ Node::ptr MakeAllDocs(const SegmentView& segment);
 Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
                         score_t score);
 
-Node::ptr MakeRoot(const QueryBuilder& query, detail::FoldReach reach);
+Node::ptr MakeRoot(const QueryBuilder& query, detail::FoldReach span);
 
 }  // namespace irs::fill

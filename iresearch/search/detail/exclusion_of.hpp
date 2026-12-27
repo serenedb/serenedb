@@ -63,7 +63,7 @@ class ExcludeCosts {
   ExcludeCosts(std::span<const PostingClause> terms,
                std::span<const QueryBuilder::ptr> filters,
                RowEstimate candidates, uint64_t span, doc_id_t docs_count,
-               ExcludeUse use) noexcept;
+               ExcludeUse use);
 
   double Best() const noexcept;
 

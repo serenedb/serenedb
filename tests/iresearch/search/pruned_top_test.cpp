@@ -514,7 +514,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     };
     DropCaches();
     auto count = queries[0]->PlanCount(
-      {.table = _table, .reach = {.span = kGapSpan}, .partial = true});
+      {.table = _table, .span = kGapSpan, .partial = true});
     ASSERT_NE(nullptr, count);
     uint64_t counted = 0;
     for (auto from = irs::doc_limits::kMin; from < end; from += 2 * kGapSpan) {
@@ -1034,7 +1034,7 @@ TEST(PrunedExcludeCosts,
       kCandidates,           kSegmentDocs, irs::detail::ExcludeUse::PerDoc};
   };
   EXPECT_EQ(costs().Windowed(), irs::detail::ExcludeForm::Bitset);
-  const irs::detail::FoldReachScope unit{{.span = kUnitDocs}};
+  const irs::detail::FoldReachScope unit{kUnitDocs};
   EXPECT_NE(costs().Windowed(), irs::detail::ExcludeForm::Bitset);
   EXPECT_NE(costs().Probed(), irs::detail::ExcludeForm::Bitset);
 }
@@ -1058,12 +1058,12 @@ TEST(PrunedExcludeCosts, a_shared_bitset_beats_what_each_plan_would_read) {
       .Probed();
   };
   irs::detail::SegmentFolds folds{1.0 / 8};
-  const irs::detail::FoldReach unit{.span = kUnitDocs, .folds = &folds};
-  EXPECT_EQ(probed(65, 16923, 4000000, {}), ExcludeForm::Bitset);
+  const irs::detail::FoldReach unit{kUnitDocs, &folds};
+  EXPECT_EQ(probed(65, 16923, 4000000, 0), ExcludeForm::Bitset);
   EXPECT_NE(probed(65, 16923, 4000000, unit), ExcludeForm::Bitset);
   EXPECT_EQ(probed(5000, 200, 4000000, unit), ExcludeForm::Bitset);
   EXPECT_NE(probed(65, 16923, 40000, unit), ExcludeForm::Bitset);
-  EXPECT_EQ(probed(100000, 11, 4000000, {}), ExcludeForm::Bitset);
+  EXPECT_EQ(probed(100000, 11, 4000000, 0), ExcludeForm::Bitset);
   EXPECT_EQ(probed(100000, 11, 4000000, unit), ExcludeForm::Bitset);
 }
 
@@ -1102,8 +1102,7 @@ TEST(PrunedExcludeCosts, a_partial_plan_replaces_only_a_bitset) {
             const auto candidates = static_cast<uint64_t>(segment_docs * lead);
             const auto costs = [&](irs::doc_id_t span,
                                    irs::detail::SegmentFolds* folds = nullptr) {
-              const irs::detail::FoldReachScope reach{
-                {.span = span, .folds = folds}};
+              const irs::detail::FoldReachScope reach{{span, folds}};
               return irs::detail::ExcludeCosts{std::span{clauses}, {},
                                                candidates,         candidates,
                                                segment_docs,       use};

@@ -594,7 +594,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   }
   UnitRows RowsOf(const ScanUnit& unit) const noexcept;
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
-  irs::detail::FoldReach UnitReach(const ScanUnit& unit) const noexcept;
+  irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;
 };
 
 struct RowGroupCheck {

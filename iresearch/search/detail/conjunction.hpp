@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
@@ -40,9 +41,36 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
+#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs::detail {
+
+template<typename Term>
+bool HoldsList(const QueryBuilder& child, const Term& list,
+               const TermReader& field) {
+  const auto among = [&](auto terms, const TermReader* own) {
+    return !FoldIsBuilt(TermsKey(terms)) &&
+           absl::c_any_of(terms, [&](const auto& term) {
+             return CookieOf(term) == CookieOf(list) &&
+                    &FieldOf(term, own) == &field;
+           });
+  };
+  if (child.Kind() == QueryKind::Terms) {
+    const auto& state = irs::utils::downCast<MultiTermQuery>(child).State();
+    return among(std::span<const MultiTermState::Entry>{state.Terms()},
+                 state.Reader());
+  }
+  if (child.Kind() != QueryKind::Boolean) {
+    return false;
+  }
+  const auto& query = irs::utils::downCast<BooleanQuery>(child);
+  return query.MinShouldMatch() == 1 && query.Bucket(Occur::Must).empty() &&
+         query.Bucket(Occur::MustNot).empty() &&
+         among(query.Terms(Occur::Should), nullptr);
+}
 
 template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename LeadClause, typename Make>
@@ -133,9 +161,12 @@ Result BuildConjunction(std::span<const Term> terms,
                         CookieOf(term).docs_count);
           },
           [&](const QueryBuilder& child) {
+            const bool passes =
+              !kScored && split && head_term &&
+              HoldsList(child, terms.front(), FieldOf(terms.front(), field));
             return take(
               probe_clause(PostingClause{TermState{nullptr, PostingMeta{}}},
-                           &child, reach),
+                           &child, passes ? 1 : reach),
               child.EstimateMax());
           })) {
       return {};

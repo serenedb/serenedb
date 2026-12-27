@@ -565,16 +565,15 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
 
     irs::detail::SegmentFolds folds{1.0};
     for (const irs::detail::FoldReach reach : {
-           irs::detail::FoldReach{},
-           irs::detail::FoldReach{.span = irs::detail::kWindowDocs},
-           irs::detail::FoldReach{.span = irs::detail::kWindowDocs,
-                                  .folds = &folds},
+           irs::detail::FoldReach{0},
+           irs::detail::FoldReach{irs::detail::kWindowDocs},
+           irs::detail::FoldReach{irs::detail::kWindowDocs, &folds},
          }) {
       for (const bool skip : {false, true}) {
         SCOPED_TRACE(testing::Message("span ")
                      << reach.span << " shared " << (reach.folds != nullptr)
                      << " skip " << skip);
-        auto docs = irs::docs::MakeRoot(*query, {.reach = reach});
+        auto docs = irs::docs::MakeRoot(*query, {.span = reach});
         ASSERT_NE(nullptr, docs);
         constexpr doc_id_t kWindow = 3000;
         std::vector<doc_id_t> buf(kWindow + irs::doc_limits::kDocsSlack);

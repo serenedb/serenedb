@@ -28,7 +28,7 @@
 namespace irs::docs {
 
 struct Context {
-  detail::FoldReach reach;
+  detail::FoldReach span = 0;
 };
 
 struct Root {

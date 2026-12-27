@@ -38,13 +38,12 @@ class BitsetDocs {
  public:
   static constexpr auto kBits = detail::BitsetStorage::kBits;
 
-  explicit BitsetDocs(std::shared_ptr<const detail::BitsetStorage> set) noexcept
+  explicit BitsetDocs(std::shared_ptr<const detail::BitsetStorage> set)
     : _set{std::move(set)},
       _words{_set->Words()},
-      _count{_set->UsedWords()},
-      _plain{_set->Windows() && detail::gFoldReach.span != 0 ? 0 : _count},
-      _windows{_set->Windows()},
-      _window_words{_set->WindowWords()} {}
+      _windows{detail::gFoldReach.span != 0 ? _set->FilledWindows() : nullptr},
+      _count{_windows ? _windows->used : _set->WordCount()},
+      _plain{_windows ? 0 : _count} {}
 
   const uint64_t* Words() const noexcept { return _words; }
 
@@ -91,16 +90,16 @@ class BitsetDocs {
     if (stop == _count) {
       return doc_limits::kEOF;
     }
-    const auto next = NextSetBit(_windows, window + 1, _window_words);
+    const auto next =
+      NextSetBit(_windows->filled.get(), window + 1, _windows->count);
     return NextSetBit(_words, next * detail::kWindowDocs, _count);
   }
 
   std::shared_ptr<const detail::BitsetStorage> _set;
   const uint64_t* _words;
+  const detail::BitsetStorage::Windows* _windows;
   uint32_t _count;
   uint32_t _plain;
-  const uint64_t* _windows;
-  uint32_t _window_words;
   doc_id_t _from = doc_limits::kInvalid;
   doc_id_t _next = doc_limits::kInvalid;
 };

@@ -74,16 +74,15 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   };
 }
 
-irs::detail::FoldReach ScanGlobalState::UnitReach(
+irs::detail::FoldReach ScanGlobalState::UnitSpan(
   const ScanUnit& unit) const noexcept {
   auto& segment = segments[unit.seg];
-  const bool whole =
-    unit.whole || (unit.rg_begin == 0 && !ordered && !segment.skips &&
-                   segment.groups.Count() <= fold_rgs);
-  return {
-    .span = whole ? 0 : static_cast<irs::doc_id_t>(rg_size),
-    .folds = segment.folds ? &*segment.folds : nullptr,
-  };
+  auto* const folds = segment.folds ? &*segment.folds : nullptr;
+  if (unit.whole || (unit.rg_begin == 0 && !ordered && !segment.skips &&
+                     segment.groups.Count() <= fold_rgs)) {
+    return {0, folds};
+  }
+  return {static_cast<irs::doc_id_t>(rg_size), folds};
 }
 
 void ScanUnits::Seal(size_t segments, uint32_t workers) {

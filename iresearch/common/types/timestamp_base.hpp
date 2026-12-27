@@ -62,9 +62,10 @@ struct timestamp_base_t {  // NOLINT
   inline bool IsFinite() const {
     if constexpr (LOWEST_VALUE_IS_FINITE) {
       return *this != infinity() && *this != ninfinity();
+    } else {
+      return static_cast<int64_t>(static_cast<uint64_t>(value) + 1) >
+             ninfinity().value + 1;
     }
-    return static_cast<int64_t>(static_cast<uint64_t>(value) + 1) >
-           ninfinity().value + 1;
   }
 };
 

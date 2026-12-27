@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <simdutf.h>
 
 #include <algorithm>
 #include <atomic>
@@ -412,7 +412,8 @@ std::string_view StatementOf(std::string_view text,
                              const remote::SqlDialect& dialect) {
   text = text.substr(0, text.find_last_not_of(" \t\n\v\f\r;") + 1);
   if (dialect.escape != remote::Escape::Double ||
-      (!text.contains(';') && absl::c_all_of(text, absl::ascii_isascii))) {
+      (!text.contains(';') &&
+       simdutf::validate_ascii(text.data(), text.size()))) {
     return text;
   }
   std::vector<duckdb::MatcherToken> tokens;

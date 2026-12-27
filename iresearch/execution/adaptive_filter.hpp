@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <memory>
 #include <utility>
 
@@ -40,10 +38,6 @@ class AdaptiveFilter {
   AdaptiveFilter(const Expression& expr, FilterReorder reorder);
   explicit AdaptiveFilter(const TableFilterSet& table_filters,
                           std::vector<idx_t> filter_global_pos = {});
-  //! An identity permutation over an externally owned filter list.
-  explicit AdaptiveFilter(idx_t filter_count)
-    : AdaptiveFilter(filter_count, filter_count - 1) {}
-  AdaptiveFilter(idx_t filter_count, idx_t last_place);
 
  public:
   void AdaptRuntimeStatistics(double duration);
@@ -52,13 +46,6 @@ class AdaptiveFilter {
              const std::vector<idx_t>& new_ids);
 
   bool WasMeasured() const { return !warmup || iteration_count != 0; }
-
-  bool OnTrial() const { return observe; }
-
-  bool RejectedSwap() const {
-    return absl::c_any_of(swap_likeliness,
-                          [](idx_t likeliness) { return likeliness < 100; });
-  }
 
   AdaptiveFilterState BeginFilter() const;
   void EndFilter(AdaptiveFilterState state);

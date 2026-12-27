@@ -219,3 +219,96 @@ lowest	highest	total
 
 statement ok
 DROP TABLE ffo_long;
+
+
+# conditions on parts of nested values fail and wait like the others
+statement ok
+CREATE TABLE ffo_nested AS
+SELECT i, i % 1000 AS n, i % 100 <> 99 AS is_number,
+       [CASE WHEN i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, 'x'] AS l,
+       {'v': CASE WHEN i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, 'w': i} AS s,
+       {'v': CASE WHEN i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, 'w': i}::VARIANT AS d
+FROM generate_series(0, 299999) t(i);
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE l[1]::INT >= 49000 AND is_number;
+----
+count	total
+5940	1036524060
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE (s).v::INT >= 49000 AND is_number;
+----
+count	total
+5940	1036524060
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE d.v::INT >= 49000 AND is_number;
+----
+count	total
+5940	1036524060
+
+
+query
+SELECT min(l[1]) AS lowest, max(l[1]) AS highest, count(l) AS lists FROM ffo_nested WHERE l[1]::INT >= 49000 AND l[2] = 'x' AND is_number;
+----
+lowest	highest	lists
+49000	49998	5940
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE l[1]::INT >= 49000 AND d.v::INT < 49500 AND n < 990 AND is_number;
+----
+count	total
+2970	517519530
+
+
+statement error
+SELECT count(*) FROM ffo_nested WHERE l[1]::INT >= 49000 AND n < 995;
+----
+<REGEX>:.*abc.*
+
+
+statement ok
+DROP TABLE ffo_nested;
+
+
+# two conditions that fail, each on rows that the other one removes
+statement ok
+CREATE TABLE ffo_both AS
+SELECT i, CASE WHEN i % 100 = 1 THEN 'abc' ELSE (i % 10)::TEXT END AS a, CASE WHEN i % 100 = 2 THEN 'xyz' WHEN i % 100 = 1 THEN '0' ELSE (i % 7)::TEXT END AS b, i % 3 AS c
+FROM generate_series(0, 199999) t(i);
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_both WHERE a::INT > 2 AND b::INT > 0;
+----
+count	total
+120000	12000119999
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_both WHERE b::INT > 0 AND c < 2 AND a::INT > 2;
+----
+count	total
+80002	8000280019
+
+
+query
+SELECT max(a) AS a, max(b) AS b FROM ffo_both WHERE a::INT > 2 AND b::INT > 0;
+----
+a	b
+9	6
+
+
+statement error
+SELECT count(*) FROM ffo_both WHERE a::INT >= 0 AND b::INT >= 0;
+----
+<REGEX>:.*(abc|xyz).*
+
+
+statement ok
+DROP TABLE ffo_both;

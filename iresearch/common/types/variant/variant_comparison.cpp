@@ -11,6 +11,8 @@
 
 #include "iresearch/common/types/variant_comparison.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <bit>
 #include <cmath>
@@ -26,6 +28,7 @@
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
@@ -43,17 +46,28 @@ constexpr uint64_t MAX_EXACT_DECIMAL =
 
 constexpr data_t DIGITS_FOLLOW = 0xFF;
 
-constexpr int MIN_SCALED_EXPONENT = -6;
+constexpr int FLOAT_DIGITS = std::numeric_limits<float>::digits - 1;
+constexpr int MAX_SHIFT = std::numeric_limits<uint64_t>::digits - 1;
+
+using FloatDecimals = irs::simd::Vec<double, 2>;
+
+struct FloatScale {
+  FloatDecimals ratio;
+  FloatDecimals up;
+  FloatDecimals down;
+};
 
 constexpr auto FLOAT_SCALES = [] {
-  constexpr int DIGITS = std::numeric_limits<float>::digits - 1;
-  std::array<double, DIGITS - MIN_SCALED_EXPONENT> scales;
-  for (int exponent = MIN_SCALED_EXPONENT; exponent < DIGITS; exponent++) {
-    uint64_t scale = 1;
-    while (scale * 10 < uint64_t(1) << (DIGITS - exponent)) {
-      scale *= 10;
-    }
-    scales[exponent - MIN_SCALED_EXPONENT] = static_cast<double>(scale);
+  std::array<FloatScale, 2 * MAX_SHIFT + 1> scales;
+  for (int shift = 0; shift <= MAX_SHIFT; shift++) {
+    const auto* power =
+      absl::c_upper_bound(NumberText::POW10, uint64_t(1) << shift);
+    const auto above = static_cast<double>(power[0]);
+    const auto below = static_cast<double>(power[-1]);
+    scales[MAX_SHIFT + shift] = {
+      .ratio = {1 / above, 1 / below}, .up = {1, 1}, .down = {above, below}};
+    scales[MAX_SHIFT - shift] = {
+      .ratio = {below, above}, .up = {below, above}, .down = {1, 1}};
   }
   return scales;
 }();
@@ -171,29 +185,32 @@ IRS_NO_INLINE void VisitBignum(bignum_t value, VISIT& visit) {
                    std::string_view(text).substr(text.starts_with('-')), 0));
 }
 
-template<typename VISIT>
-void VisitFloat(float value, VISIT& visit) {
-  constexpr uint32_t FIRST =
-    std::numeric_limits<float>::max_exponent - 1 + MIN_SCALED_EXPONENT;
-  const auto bits = std::bit_cast<uint32_t>(std::abs(value));
-  const auto exponent =
-    (bits >> (std::numeric_limits<float>::digits - 1)) - FIRST;
-  if (exponent < FLOAT_SCALES.size()) {
-    const auto scale = FLOAT_SCALES[exponent];
-    const auto nearest = std::nearbyint(value * scale) / scale;
-    if (static_cast<float>(nearest) == value) {
-      visit(nearest, SignificantDigits());
-      return;
-    }
-  }
-  if (!std::isfinite(value)) {
-    visit(value, SignificantDigits());
-    return;
+IRS_NO_INLINE double PrintedFloatDecimal(float value) {
+  if (value == 0 || !std::isfinite(value)) {
+    return value;
   }
   const auto shortest = fmt::zmij::to_decimal(value);
   const auto magnitude =
     fast_float::integer_times_pow10(shortest.sig, shortest.exp);
-  visit(shortest.negative ? -magnitude : magnitude, SignificantDigits());
+  return shortest.negative ? -magnitude : magnitude;
+}
+
+double FloatDecimal(uint32_t bits) {
+  constexpr uint32_t FIRST =
+    std::numeric_limits<float>::max_exponent - 1 + FLOAT_DIGITS - MAX_SHIFT;
+  const auto value = std::bit_cast<float>(bits);
+  const auto exponent = ((bits << 1) >> (FLOAT_DIGITS + 1)) - FIRST;
+  if (exponent >= FLOAT_SCALES.size()) {
+    return PrintedFloatDecimal(value);
+  }
+  const auto& [ratio, up, down] = FLOAT_SCALES[exponent];
+  const double exact = value;
+  const FloatDecimals decimals =
+    __builtin_elementwise_nearbyint(exact * ratio) * down / up;
+  const FloatDecimals longer =
+    __builtin_shufflevector(decimals, decimals, 1, 1);
+  const double back = static_cast<float>(decimals[0]);
+  return (FloatDecimals{back, back} == exact ? decimals : longer)[0];
 }
 
 template<typename VISIT>
@@ -244,7 +261,8 @@ void VisitNumber(VariantLogicalType type_id, const VariantNode& node,
     case VariantLogicalType::BIGNUM:
       return VisitBignum(bignum_t(node.GetString()), visit);
     case VariantLogicalType::FLOAT:
-      return VisitFloat(Load<float>(node.GetDataPointer()), visit);
+      return visit(FloatDecimal(Load<uint32_t>(node.GetDataPointer())),
+                   SignificantDigits());
     case VariantLogicalType::DOUBLE:
       return visit(Load<double>(node.GetDataPointer()), SignificantDigits());
     default:

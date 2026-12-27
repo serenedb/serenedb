@@ -250,6 +250,31 @@ same
 t
 
 
+# A REAL equals the DOUBLE PRECISION that its text gives and keeps its place among the REALs, from the smallest to the largest.
+statement ok
+CREATE TABLE reals AS
+SELECT (sign * 2.0::DOUBLE ^ k * (1 + m / 8388608::DOUBLE))::REAL AS r
+FROM range(-149, 128) AS exponents(k),
+  (SELECT i FROM range(-3, 4) AS near(i) UNION ALL SELECT (hash(i) % 8388608)::BIGINT FROM range(30) AS far(i)) AS mantissas(m),
+  (VALUES (1), (-1)) AS signs(sign);
+
+
+query
+SELECT count(*) AS reals, count(*) FILTER (r::VARIANT <> r::VARCHAR::DOUBLE::VARIANT) AS different FROM reals;
+----
+reals	different
+20498	0
+
+
+query
+SELECT count(*) AS misplaced
+FROM (SELECT dense_rank() OVER (ORDER BY r::VARIANT) AS by_value, dense_rank() OVER (ORDER BY r) AS by_real FROM reals)
+WHERE by_value <> by_real;
+----
+misplaced
+0
+
+
 # The numbers of a JSON document.
 query
 SELECT x, variant_typeof(x) AS type

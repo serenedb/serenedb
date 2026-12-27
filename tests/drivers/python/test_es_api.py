@@ -2830,7 +2830,7 @@ def test_search_errors(conn, corpus):
     cases = [
         ({"query": {"nested": {"path": "x"}}}, "illegal_argument_exception"),
         ({"size": 20000}, "illegal_argument_exception"),
-        ({"highlight": {}}, "illegal_argument_exception"),
+        ({"suggest": {}}, "illegal_argument_exception"),
     ]
     for body, expected in cases:
         status, response = _search(conn, corpus, body)
@@ -5523,6 +5523,192 @@ def test_collapse_refuses(conn, grouped, body, reason):
 def test_collapse_refuses_scroll(conn, grouped):
     status, body = _search(conn, grouped, {"collapse": {"field": "k"}}, "?scroll=1m")
     assert status == 400 and "scroll context" in body["error"]["reason"], body
+
+
+# --- highlight ---------------------------------------------------------------
+
+
+@pytest.fixture()
+def marked(conn, fresh_indices):
+    index = fresh_indices("highlight")
+    assert _request(conn, "PUT", f"/{index}", {"settings": {"analysis": {"analyzer": {
+        "folding": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}}}}, "mappings": {"properties": {
+        "t": {"type": "text", "fields": {"raw": {"type": "keyword"}, "short": {"type": "keyword", "ignore_above": 20}}},
+        "u": {"type": "text"}, "k": {"type": "keyword"}, "n": {"type": "long"},
+        "e": {"type": "text", "analyzer": "folding"}, "a": {"type": "alias", "path": "t"},
+    }}})[0] == 200
+    _write(conn, index, [
+        {"t": "The quick brown fox jumps over the lazy dog. A second sentence without it. Then the fox sleeps.",
+         "u": "a fox elsewhere", "k": "fox", "n": 1, "e": "Un Caf\u00e9 noir"},
+        {"t": "\u00c9t\u00e9 \U0001f600 <b>Fox</b> & \"dog\" caf\u00e9.", "k": "dog", "n": 2},
+        {"t": "nothing to see here, move along", "u": "fox", "k": "food"},
+    ])
+    return index
+
+
+def _marks(conn, index, query, highlight, **body):
+    status, answer = _search(conn, index, {"query": query, "highlight": highlight, "sort": ["_doc"], "size": 100, **body})
+    assert status == 200, answer
+    return {hit["_id"]: hit["highlight"] for hit in answer["hits"]["hits"] if "highlight" in hit}
+
+
+FIND_FOX = {"match": {"t": "fox"}}
+
+
+@pytest.mark.parametrize("query, expected", [
+    (FIND_FOX, "The quick brown *fox* jumps over the lazy dog. A second sentence without it. Then the *fox* sleeps."),
+    ({"match": {"t": {"query": "FOX dog", "operator": "and"}}},
+     "The quick brown *fox* jumps over the lazy *dog*. A second sentence without it. Then the *fox* sleeps."),
+    ({"match_phrase": {"t": "quick brown"}},
+     "The *quick brown* fox jumps over the lazy dog. A second sentence without it. Then the fox sleeps."),
+    ({"prefix": {"t": "se"}},
+     "The quick brown fox jumps over the lazy dog. A *second* *sentence* without it. Then the fox sleeps."),
+    ({"wildcard": {"t": "l?zy"}},
+     "The quick brown fox jumps over the *lazy* dog. A second sentence without it. Then the fox sleeps."),
+    ({"regexp": {"t": "sleep."}},
+     "The quick brown fox jumps over the lazy dog. A second sentence without it. Then the fox *sleeps*."),
+    ({"fuzzy": {"t": "lasy"}},
+     "The quick brown fox jumps over the *lazy* dog. A second sentence without it. Then the fox sleeps."),
+    ({"terms": {"t": ["dog", "over"]}},
+     "The quick brown fox jumps *over* the lazy *dog*. A second sentence without it. Then the fox sleeps."),
+    ({"range": {"t": {"gte": "quick", "lt": "second"}}},
+     "The *quick* brown fox jumps over the lazy dog. A second sentence without it. Then the fox sleeps."),
+    ({"query_string": {"query": "t:lazy AND NOT t:nothing"}},
+     "The quick brown fox jumps over the *lazy* dog. A second sentence without it. Then the fox sleeps."),
+    ({"bool": {"must": [{"term": {"k": "fox"}}], "filter": [{"term": {"t": "second"}}], "must_not": [{"match": {"t": "see"}}]}},
+     "The quick brown fox jumps over the lazy dog. A *second* sentence without it. Then the fox sleeps."),
+])
+def test_highlight_marks_what_matched(conn, marked, query, expected):
+    options = {"pre_tags": ["*"], "post_tags": ["*"], "number_of_fragments": 0, "fields": {"t": {}}}
+    assert _marks(conn, marked, query, options)["0"] == {"t": [expected]}
+
+
+@pytest.mark.parametrize("options, expected", [
+    ({}, ["The quick brown <em>fox</em> jumps over the lazy dog. A second sentence without it. Then the <em>fox</em> sleeps."]),
+    ({"fragment_size": 20}, ["The quick brown <em>fox</em> jumps", "Then the <em>fox</em> sleeps."]),
+    ({"fragment_size": 20, "number_of_fragments": 1}, ["Then the <em>fox</em> sleeps."]),
+    ({"fragment_size": 0}, ["The quick brown <em>fox</em> jumps over the lazy dog.", "Then the <em>fox</em> sleeps."]),
+    ({"fragment_size": "20", "order": "score"}, ["Then the <em>fox</em> sleeps.", "The quick brown <em>fox</em> jumps"]),
+])
+def test_highlight_fragments(conn, marked, options, expected):
+    assert _marks(conn, marked, FIND_FOX, {**options, "fields": {"t": {}}})["0"] == {"t": expected}
+    assert _marks(conn, marked, FIND_FOX, {"fields": [{"t": options}]})["0"] == {"t": expected}
+
+
+def test_highlight_tags_and_encoder(conn, marked):
+    text = "\u00c9t\u00e9 \U0001f600 <b>%s</b> & \"dog\" caf\u00e9."
+    assert _marks(conn, marked, FIND_FOX, {"fields": {"t": {}}})["1"] == {"t": [text % "<em>Fox</em>"]}
+    escaped = "\u00c9t\u00e9 \U0001f600 &lt;b&gt;%s&lt;&#x2F;b&gt; &amp; &quot;dog&quot; caf\u00e9."
+    for options, tags in (
+        ({"encoder": "html"}, "<em>Fox</em>"),
+        ({"encoder": "html", "tags_schema": "styled"}, '<em class="hlt1">Fox</em>'),
+        ({"encoder": "html", "pre_tags": "';--\"", "post_tags": ["$1", "x"]}, "';--\"Fox$1"),
+    ):
+        assert _marks(conn, marked, FIND_FOX, {**options, "fields": {"t": {}}})["1"] == {"t": [escaped % tags]}
+    accent = {"match": {"t": "\u00e9t\u00e9 caf\u00e9"}}
+    assert _marks(conn, marked, accent, {"fields": {"t": {}}})["1"] == {
+        "t": ["<em>\u00c9t\u00e9</em> \U0001f600 <b>Fox</b> & \"dog\" <em>caf\u00e9</em>."]}
+    assert _marks(conn, marked, accent, {"fields": {"t": {"fragment_size": 1, "number_of_fragments": 1}}})["1"] == {
+        "t": ["<em>\u00c9t\u00e9</em>"]}
+
+
+@pytest.mark.parametrize("query, expected", [
+    ({"term": {"k": "fox"}}, {"0"}), ({"terms": {"k": ["fox", "dog"]}}, {"0", "1"}), ({"prefix": {"k": "fo"}}, {"0", "2"}),
+    ({"wildcard": {"k": "*o*"}}, {"0", "1", "2"}), ({"regexp": {"k": "fo+."}}, {"0", "2"}), ({"fuzzy": {"k": "fix"}}, {"0"}),
+    ({"range": {"k": {"gte": "e", "lt": "fop"}}}, {"2"}), ({"match": {"k": "fox"}}, {"0"}), ({"exists": {"field": "k"}}, set()),
+])
+def test_highlight_keyword(conn, marked, query, expected):
+    values = {"0": "fox", "1": "dog", "2": "food"}
+    assert _marks(conn, marked, query, {"fields": {"k": {}}}) == {
+        id: {"k": [f"<em>{values[id]}</em>"]} for id in expected}
+
+
+def test_highlight_fields(conn, marked):
+    both = {"bool": {"should": [FIND_FOX, {"match": {"u": "fox"}}, {"term": {"n": 1}}, {"term": {"k": "fox"}}]}}
+    found = _marks(conn, marked, both, {"fields": {"*": {"fragment_size": 10}}})
+    assert set(found["0"]) == {"a", "t", "u", "k"} and found["2"] == {"u": ["<em>fox</em>"]}
+    assert set(_marks(conn, marked, both, {"fields": {"u*": {}, "nope": {}, "n": {}}})["0"]) == {"u"}
+    assert set(_marks(conn, marked, FIND_FOX, {"fields": {"a": {}, "u": {}}})["0"]) == {"a"}
+    other = _marks(conn, marked, FIND_FOX, {"require_field_match": False, "fields": {"u": {}, "k": {}}})
+    assert other == {"0": {"u": ["a <em>fox</em> elsewhere"]}}
+    assert _marks(conn, marked, {"match": {"e": "cafe NOIR"}}, {"fields": {"e": {}}}) == {
+        "0": {"e": ["Un <em>Caf\u00e9</em> <em>noir</em>"]}}
+    raw = {"term": {"t.raw": "nothing to see here, move along"}}
+    assert _marks(conn, marked, raw, {"fields": {"t.*": {}}}) == {
+        "2": {"t.raw": ["<em>nothing to see here, move along</em>"]}}
+    assert _marks(conn, marked, {"match_all": {}}, {"fields": {"t.short": {"no_match_size": 5}}}) == {}
+
+
+def test_highlight_query_and_no_match(conn, marked):
+    everything = {"match_all": {}}
+    assert _marks(conn, marked, everything, {"fields": {"t": {}}}) == {}
+    found = _marks(conn, marked, everything, {"highlight_query": {"match": {"t": "along"}}, "fields": {"t": {"no_match_size": 12}}})
+    assert found == {"0": {"t": ["The quick brown"]}, "1": {"t": [found["1"]["t"][0]]},
+                     "2": {"t": ["nothing to see here, move <em>along</em>"]}}
+    own = {"fields": {"t": {"highlight_query": {"match": {"t": "along"}}}, "u": {}}}
+    assert _marks(conn, marked, {"match": {"u": "fox"}}, own) == {
+        "0": {"u": ["a <em>fox</em> elsewhere"]},
+        "2": {"t": ["nothing to see here, move <em>along</em>"], "u": ["<em>fox</em>"]}}
+    excluded = {"bool": {"must": everything, "must_not": {"match": {"t": "along"}}}}
+    assert _marks(conn, marked, excluded, {"fields": {"t": {}}}) == {}
+
+
+def test_highlight_with_the_rest(conn, marked, fresh_indices):
+    found = _marks(conn, marked, FIND_FOX, {"fields": {"t": {"fragment_size": 10}}}, _source=False, fields=["n"], size=1)
+    assert found == {"0": {"t": ["quick brown <em>fox</em>", "Then the <em>fox</em>"]}}
+    found = _marks(conn, marked, FIND_FOX, {"fields": {"t": {"fragment_size": 10}}}, collapse={"field": "k"})
+    assert set(found) == {"0", "1"}
+    other = fresh_indices("highlight_other")
+    assert _request(conn, "PUT", f"/{other}", {"mappings": {"properties": {"u": {"type": "text"}}}})[0] == 200
+    _write(conn, other, [{"u": "red fox"}])
+    status, body = _search(conn, f"{marked},{other}", {"query": {"match": {"u": "fox"}}, "highlight": {"fields": {"u": {}}}})
+    assert status == 200, body
+    assert sorted(hit["highlight"]["u"][0] for hit in body["hits"]["hits"]) == [
+        "<em>fox</em>", "a <em>fox</em> elsewhere", "red <em>fox</em>"]
+    assert _search(conn, f"{marked}_none*", {"query": FIND_FOX, "highlight": {"fields": {"t": {}}}})[0] == 200
+
+
+def test_highlight_long_text(conn, fresh_indices):
+    index = fresh_indices("highlight_long")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    _write(conn, index, [{"t": "fox " * 250000}])
+    found = _marks(conn, index, FIND_FOX, {"fields": {"t": {"number_of_fragments": 2, "fragment_size": 7}}})
+    assert found == {"0": {"t": ["<em>fox</em> <em>fox</em>"] * 2}}
+    _write(conn, index, [{"t": "fox " * 250000 + "f"}], 200)
+    status, body = _search(conn, index, {"query": FIND_FOX, "highlight": {"fields": {"t": {}}}})
+    assert status == 400 and "1000000" in body["error"]["reason"], body
+
+
+@pytest.mark.parametrize("highlight, reason", [
+    ({"fields": {"t": {}}, "bogus": 1}, "[highlight] unknown field [bogus]"),
+    ({"fields": {"t": {"bogus": 1}}}, "unknown field [bogus]"),
+    ({"fields": ["t"]}, "[fields] can be a single object"),
+    ({"fields": "t"}, "fields"),
+    ("t", None),
+    ({"fields": {"t": {}}, "number_of_fragments": -1}, "must not be negative"),
+    ({"fields": {"t": {}}, "fragment_size": "x"}, "For input string"),
+    ({"fields": {"t": {}}, "pre_tags": ["x"]}, "post_tags are not set"),
+    ({"fields": {"t": {}}, "pre_tags": [], "post_tags": []}, "must not be empty"),
+    ({"fields": {"t": {}}, "tags_schema": "zz"}, "Unknown tag schema"),
+    ({"fields": {"t": {"type": "zz"}}}, "unknown highlighter type"),
+    ({"fields": {"t": {"type": "plain"}}}, "is not supported yet"),
+    ({"fields": {"t": {}}, "boundary_scanner": "word"}, "is not supported yet"),
+    ({"fields": {"t": {}}, "boundary_scanner": "zz"}, "Invalid boundary scanner"),
+    ({"fields": {"t": {"matched_fields": ["u"]}}}, "is not supported yet"),
+    ({"fields": {"n": {"no_match_size": 3}}}, "is not supported yet"),
+    ({"fields": {"e": {}}, "require_field_match": False}, "is not supported yet"),
+    ({"fields": {"t": {}}, "highlight_query": {"nope": {}}}, "nope"),
+])
+def test_highlight_refuses(conn, marked, highlight, reason):
+    status, body = _search(conn, marked, {"query": FIND_FOX, "highlight": highlight})
+    assert status == 400, body
+    assert reason is None or reason in body["error"]["reason"], body
+    if "yet" not in (reason or "yet"):
+        assert _search(conn, "drv_es_nothing*", {"query": FIND_FOX, "highlight": highlight})[0] == 400
+
+
+def test_highlight_refuses_scroll(conn, marked):
+    assert _search(conn, marked, {"query": FIND_FOX, "highlight": {"fields": {"t": {}}}}, "?scroll=1m")[0] == 400
 
 
 # --- _msearch and _mget across indices ---------------------------------------

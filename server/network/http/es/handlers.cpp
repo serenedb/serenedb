@@ -68,6 +68,7 @@
 #include "network/http/es/common.hpp"
 #include "network/http/es/dsl.hpp"
 #include "network/http/es/indices.hpp"
+#include "network/http/es/json_value.hpp"
 #include "network/http/es/parameters.hpp"
 #include "network/http/es/settings.hpp"
 #include "network/http/es/source_filter.hpp"
@@ -1242,11 +1243,12 @@ void AppendShards(sdb::utils::JsonBuilder& sb, size_t count) {
 struct FetchedSources {
   std::optional<ColumnTexts> ids;
   std::optional<ColumnTexts> texts;
-  std::vector<ColumnTexts> values;  // of the hit fields
+  std::vector<ColumnTexts> values;      // of the hit fields
+  std::vector<ColumnTexts> highlights;  // two for each
   irs::containers::FlatHashMap<std::string_view, size_t> by_id;
 
-  void Read(duckdb::QueryResult& result,
-            std::span<const HitField> fields = {}) {
+  void Read(duckdb::QueryResult& result, std::span<const HitField> fields = {},
+            size_t highlighted = 0) {
     ids.emplace(result, 0, CellText::kSqlText);
     texts.emplace(result, 1, CellText::kSqlText);
     by_id.reserve(ids->size());
@@ -1262,6 +1264,11 @@ struct FetchedSources {
             (!fields[i].doc_value || fields[i].type == "half_float")
           ? type
           : duckdb::LogicalTypeId::INVALID);
+    }
+    highlights.reserve(2 * highlighted);
+    for (size_t i = 0; i < 2 * highlighted; ++i) {
+      highlights.emplace_back(result, 2 + fields.size() + i,
+                              CellText::kSqlText);
     }
   }
 
@@ -1348,6 +1355,31 @@ void AppendHitFields(const FetchedSources& found, size_t row,
     }
   }
   if (!group.empty()) {
+    sb.EndObject();
+  }
+}
+
+void AppendHighlights(const FetchedSources& found, size_t row,
+                      std::span<const Highlight> highlights,
+                      sdb::utils::JsonBuilder& sb) {
+  std::string_view separator = ",\"highlight\":{";
+  for (size_t i = 0; i < highlights.size(); ++i) {
+    const auto& value = found.highlights[2 * i];
+    if (value.IsNull(row)) {
+      continue;
+    }
+    const auto size = sb.Size();
+    sb.AppendRaw(separator);
+    const auto& matches = found.highlights[2 * i + 1];
+    if (AppendHighlight(highlights[i], value[row],
+                        matches.IsNull(row) ? std::string_view{} : matches[row],
+                        sb)) {
+      separator = ",";
+    } else {
+      sb.Truncate(size);
+    }
+  }
+  if (separator == ",") {
     sb.EndObject();
   }
 }
@@ -1456,7 +1488,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                       !spec.sort_fields.front().descending;
   if ((!spec.sort_fields.empty() && !by_doc) || !spec.aggs.empty() ||
       spec.from != 0 || spec.explain || spec.has_min_score ||
-      !spec.hit_fields.empty() || !spec.shows_id) {
+      !spec.hit_fields.empty() || !spec.highlights.empty() || !spec.shows_id) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "scroll supports only plain _doc-ordered requests yet");
     co_return {};
@@ -1567,7 +1599,8 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   // Fetch _source for just this page, by PK -- point lookups, not a scan.
   std::vector<FetchedSources> sources(targets.size());
   if (spec.source.fetch || absl::c_any_of(targets, [](const auto& target) {
-        return !target.spec.hit_fields.empty();
+        return !target.spec.hit_fields.empty() ||
+               !target.spec.highlights.empty();
       })) {
     std::vector<std::vector<std::string_view>> in(targets.size());
     for (auto row = ranked.skipped; row < returned; ++row) {
@@ -1578,18 +1611,23 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
         continue;
       }
       const auto& fields = targets[i].spec.hit_fields;
-      const auto columns = SourceColumns(spec.source, fields);
+      const auto& highlights = targets[i].spec.highlights;
+      auto columns = SourceColumns(spec.source, fields);
+      for (const auto& highlight : highlights) {
+        absl::StrAppend(&columns, ", ", highlight.value, ", ",
+                        highlight.matches);
+      }
       const DocumentsRead read{
         .index = targets[i].index,
         .columns = columns,
         .ids = in[i],
-        .once = !fields.empty(),
+        .once = !fields.empty() || !highlights.empty(),
       };
       const auto found = co_await reader.Run(read);
       if (!found) {
         co_return {};
       }
-      sources[i].Read(*found, fields);
+      sources[i].Read(*found, fields, highlights.size());
     }
   }
 
@@ -1696,6 +1734,12 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
     if (const auto& fields = targets[target_of(row)].spec.hit_fields;
         place && !fields.empty()) {
       AppendHitFields(found, *place, fields, sb);
+    }
+    if (const auto& highlights = targets[target_of(row)].spec.highlights;
+        place && !highlights.empty() && !Guarded(writer, [&] {
+          AppendHighlights(found, *place, highlights, sb);
+        })) {
+      co_return {};
     }
     if (!sorts.empty()) {
       sb.AppendRaw(",\"sort\":[");

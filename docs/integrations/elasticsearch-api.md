@@ -786,6 +786,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `collapse` | see [One hit per value](#one-hit-per-value) |
+| `highlight` | see [Highlighting](#highlighting) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `fields`, `docvalue_fields`, `stored_fields` | see [Values of single fields](#values-of-single-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
@@ -793,7 +794,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `track_total_hits` | `true`, `false` or a number, `10000` by default; see [Counting hits](#counting-hits) |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
-Any other key fails with `400 illegal_argument_exception`, for example `highlight` or `suggest`.
+Any other key fails with `400 illegal_argument_exception`, for example `suggest` or `rescore`.
 
 In the URL, `size`, `from`, `explain` and `stored_fields` override the body, `docvalue_fields` adds to it, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest. [`q`](#searching-with-the-url) replaces the `query` of the body.
 
@@ -1055,6 +1056,40 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Several indices can be searched if each maps the field, with types that go together.
 - A collapsed search looks at every match, so it takes longer than the same search without `collapse`. Its memory grows with the number of different values, to about 500 MB for a million of them.
 
+### Highlighting
+
+```bash
+curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
+  -H 'Content-Type: application/json' -d '{
+  "query": {"match": {"title": "search"}},
+  "highlight": {"fields": {"title": {}}}
+}'
+```
+
+Each hit gets a `highlight` with the parts of the fields that the query matched, `{"title": ["<em>Search</em> with BM25 ranking"]}`. A hit without a match in any of the fields has none.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `fields` | | the fields, as an object or an array of objects with one field each; `*` stands for any characters. Each field can have options of its own |
+| `pre_tags`, `post_tags` | `<em>`, `</em>` | what goes before and after a match, a string or an array of which the first counts |
+| `tags_schema` | `default` | `styled` starts a match with `<em class="hlt1">` |
+| `fragment_size` | `100` | how long a fragment should be, in characters. `0` returns whole sentences |
+| `number_of_fragments` | `5` | the most fragments of a field. `0` returns the whole value |
+| `order` | `none` | `score` puts the best fragment first instead of the first one in the text |
+| `no_match_size` | `0` | returns that much of the start of a field without a match |
+| `require_field_match` | `true` | `false` marks in a `text` field also what the query looks for in other `text` fields |
+| `highlight_query` | the `query` | what to mark instead |
+| `encoder` | `default` | `html` escapes the text, but not the tags |
+
+- Fields of the types `text`, `match_only_text` and `keyword` are highlighted, and their subfields. Other fields are left out, and fail with `400` if they have a `no_match_size`.
+- A `text` field marks the words that the analyzer finds, so `Café` is marked for `cafe` with an analyzer that ignores accents. `match_phrase` marks the phrase as one, and `prefix`, `wildcard`, `regexp`, `fuzzy` and `range` mark the words they match. A `keyword` field is marked whole.
+- What `must_not` excludes is not marked, and `match_all` and `exists` mark nothing. Elasticsearch marks only the conditions that hold for the document. SereneDB marks the words of the others too, for example `fox` for `(fox AND lazy) OR dog` in a text without `lazy`.
+- Fragments start and end at sentences and, in a long sentence, at words. Which of many fragments are the best can differ from Elasticsearch when the query has phrases or patterns.
+- A text of more than 1000000 characters fails with `400`.
+- `require_field_match: false` needs `text` fields with the same analyzer. Elasticsearch then marks the words of a phrase one by one; SereneDB still marks the phrase as one. What the query looks for in `keyword` fields is never marked in `text` fields, nor the other way around.
+- The types `plain` and `fvh`, the `boundary_scanner` `word`, `boundary_scanner_locale`, `matched_fields` and `max_analyzed_offset` fail with `400`, and so does a highlight in a scroll or in a `knn` search without a `highlight_query`.
+- Only the hits of the page are highlighted. The text comes from the stored column and is analyzed again.
+
 ### Aggregations
 
 ```bash
@@ -1114,7 +1149,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_search?scroll=1m&size=2' \
 
 The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_id": "..."}` in the body or `?scroll_id=` in the URL, to get the next page, and repeat until a page comes back without hits. `DELETE /_search/scroll` answers success.
 
-- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from`, `min_score`, `explain` or `collapse`.
+- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from`, `min_score`, `explain`, `collapse` or `highlight`.
 - Pages come in `_id` order, with `_score` set to `null`. With `"sort": ["_doc"]`, `sort` holds the position of the hit in the scroll.
 - The scroll ID carries the query and the last `_id` returned, not a snapshot. Documents written during the scroll can appear on later pages, `hits.total` is the count from the first page, the keep-alive is not enforced and an ID can be used again.
 

@@ -35,6 +35,7 @@
 #include "connector/functions/es_date.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/condition.hpp"
+#include "network/http/es/highlight.hpp"
 #include "network/http/es/source_filter.hpp"
 #include "network/http/request.hpp"
 #include "network/http/response_writer.hpp"
@@ -234,6 +235,7 @@ struct SearchRequest {
   std::string cursor;  // the raw "search_after"
   SourceFilter source;
   std::vector<HitField> hit_fields;
+  std::vector<Highlight> highlights;
   // Sorts by _doc alone, the order that is cheapest to read.
   bool any_order = false;
   std::optional<std::vector<std::string>> stored_fields;

@@ -716,6 +716,14 @@ double CheckedBoost(double boost) {
   return boost;
 }
 
+// What a query looks for in a field, to mark it there.
+struct Mark {
+  std::string field;       // as SQL
+  std::string dictionary;  // empty for a keyword
+  // The query of a text, a condition on a keyword.
+  std::string sql;
+};
+
 struct Scope {
   const FieldTypes& fields;
   std::string_view index;
@@ -723,6 +731,7 @@ struct Scope {
   Scoring scoring = Scoring::Scored;
   bool negated = false;
   double boost = 1;
+  std::vector<Mark>* marks = nullptr;  // for a highlight
   bool Scored() const { return scoring == Scoring::Scored; }
 
   Scope Boosted(double factor) const {
@@ -807,12 +816,34 @@ Condition NullChecked(const Scope& scope, const Field& field,
   return condition;
 }
 
+void AddMark(const Scope& scope, const Field& field,
+             const Condition& condition) {
+  if (scope.marks != nullptr && field.kind == FieldKind::Keyword) {
+    scope.marks->push_back(
+      {.field = field.term, .sql = condition.Sql(Condition::Use::Filter)});
+  }
+}
+
+// A condition on the terms of a text.
+std::string MatchSql(const Scope& scope, const Field& field,
+                     std::string_view query) {
+  if (scope.marks != nullptr && field.kind == FieldKind::Text) {
+    scope.marks->push_back({
+      .field = field.term,
+      .dictionary = std::string{field.dictionary},
+      .sql = std::string{query},
+    });
+  }
+  return absl::StrCat(field.term, " @@ ", query);
+}
+
 // A condition on the values of a field, which scores its boost.
 Clause FieldClause(const Scope& scope, const Field& field,
                    Condition condition) {
   if (field.kind == FieldKind::Unmapped) {
     return MatchNone();
   }
+  AddMark(scope, field, condition);
   auto out = ColumnClause(
     scope, NullChecked(scope, field, std::move(condition)), field.indexed);
   if (scope.Scored()) {
@@ -827,6 +858,7 @@ Clause TermsClause(const Scope& scope, const Field& field, Condition condition,
   if (field.kind == FieldKind::Unmapped) {
     return MatchNone();
   }
+  AddMark(scope, field, condition);
   Clause out{.condition = NullChecked(scope, field, std::move(condition)),
              .uses_match = field.kind == FieldKind::Text,
              .indexed = true};
@@ -940,7 +972,8 @@ TextSql TextQuery(const Scope& scope, const Field& field, std::string_view text,
     }
   }
   if (repeats.empty()) {
-    return match == TextMatch::Any && IsPlainText(text)
+    return match == TextMatch::Any && IsPlainText(text) &&
+               scope.marks == nullptr
              ? TextSql{SqlLiteral(text), true}
              : TextSql{absl::StrCat(query, SqlLiteral(text), ")")};
   }
@@ -1047,8 +1080,7 @@ Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
   if (!query) {
     return MatchNone();
   }
-  auto condition =
-    Condition::Cat("(", field.term, " @@ ", std::string_view{query->sql});
+  auto condition = Condition::Cat("(", MatchSql(scope, field, query->sql));
   const bool plain = query->plain && field.scorer.empty();
   if (plain) {
     AddBoost(scope, field, condition);
@@ -1192,8 +1224,8 @@ struct FuzzyOptions {
 
 Clause TermClause(const Scope& scope, const Field& field,
                   std::string_view query) {
-  auto condition =
-    Condition::Cat("(", field.term, " @@ ts_any([", query, "]))");
+  auto condition = Condition::Cat(
+    "(", MatchSql(scope, field, absl::StrCat("ts_any([", query, "])")), ")");
   if (field.flat && scope.Scored()) {
     condition.Append(ScoringSql("::merge('max')"));
   }
@@ -1226,6 +1258,14 @@ Clause FuzzyClause(const Scope& scope, const Field& field,
   }
   const auto points = ToCodePoints(word);
   const auto distance = options.fuzziness.For(points.size());
+  // Only the index has terms, a mark compares the value.
+  const bool compares =
+    scope.marks != nullptr && field.kind == FieldKind::Keyword;
+  if (distance == 0 && compares) {
+    return FieldClause(
+      scope, field,
+      Condition{absl::StrCat(field.term, " = ", SqlLiteral(word))});
+  }
   if (distance == 0) {
     return TermClause(scope, field, TermQuery(SqlLiteral(word)));
   }
@@ -1248,6 +1288,17 @@ Clause FuzzyClause(const Scope& scope, const Field& field,
       ") ORDER BY score DESC, term LIMIT ", options.expansions));
   if (terms == nullptr || terms->empty()) {
     return MatchNone();
+  }
+  if (compares) {
+    return FieldClause(
+      scope, field,
+      Condition{
+        absl::StrCat(field.term, " IN (",
+                     absl::StrJoin(*terms, ", ",
+                                   [](std::string* out, const auto& row) {
+                                     absl::StrAppend(out, SqlLiteral(row[0]));
+                                   }),
+                     ")")});
   }
   const auto docs = [](const auto& row) {
     double out = 0;
@@ -1459,8 +1510,12 @@ Clause TranslateTerm(JsonValue value, const Scope& scope) {
   if (field.kind != FieldKind::Text) {
     return EqualityClause(within, field, term->operand);
   }
-  auto condition = Condition::Cat("(", field.term, " @@ ts_any(ts_tokenize([",
-                                  SqlLiteral(term->text), "], 'keyword')))");
+  auto condition = Condition::Cat(
+    "(",
+    MatchSql(within, field,
+             absl::StrCat("ts_any(ts_tokenize([", SqlLiteral(term->text),
+                          "], 'keyword'))")),
+    ")");
   AddBoost(within, field, condition);
   return TermsClause(within, field, std::move(condition), IndexScore::Varying);
 }
@@ -1583,9 +1638,13 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
     absl::StrJoin(terms, ", ", [](std::string* out, const Operand& term) {
       absl::StrAppend(out, term.first);
     });
-  return MatchClause(within, *field,
-                     absl::StrCat("(", field->term, " @@ ts_any(ts_tokenize([",
-                                  list, "], 'keyword')))"));
+  return MatchClause(
+    within, *field,
+    absl::StrCat(
+      "(",
+      MatchSql(within, *field,
+               absl::StrCat("ts_any(ts_tokenize([", list, "], 'keyword'))")),
+      ")"));
 }
 
 Clause ExistsClause(const Scope& scope, std::string_view name) {
@@ -1724,9 +1783,11 @@ Clause RegexpClause(const Scope& scope, const Field& field,
                           re2::RE2::FullMatch(field.constant, regexp));
   }
   const auto literal = SqlLiteral(regexp);
-  if (field.indexed) {
+  if (field.indexed &&
+      (scope.marks == nullptr || field.kind == FieldKind::Text)) {
     return MatchClause(
-      scope, field, absl::StrCat(field.term, " @@ ts_regexp(", literal, ")"));
+      scope, field,
+      MatchSql(scope, field, absl::StrCat("ts_regexp(", literal, ")")));
   }
   return FieldClause(
     scope, field,
@@ -1781,8 +1842,9 @@ Clause LikeClause(const Scope& scope, const Field& field,
   if (field.kind == FieldKind::Text) {
     return MatchClause(
       scope, field,
-      absl::StrCat(name, wildcard ? " @@ ts_like(" : " @@ ts_starts_with(",
-                   literal, ")"));
+      MatchSql(
+        scope, field,
+        absl::StrCat(wildcard ? "ts_like(" : "ts_starts_with(", literal, ")")));
   }
   // A pattern that starts with a wildcard has to test every value, of which the
   // index has fewer than the column.
@@ -2219,10 +2281,12 @@ Clause RangeClause(const Scope& scope, const Field& field,
     const auto flag = [](const std::optional<Bound>& bound) {
       return bound && bound->inclusive ? "true" : "false";
     };
-    return MatchClause(scope, field,
-                       absl::StrCat(field.term, " @@ ts_between(", term(low),
-                                    ", ", term(high), ", ", flag(low), ", ",
-                                    flag(high), ")::tokenize('keyword')"));
+    return MatchClause(
+      scope, field,
+      MatchSql(
+        scope, field,
+        absl::StrCat("ts_between(", term(low), ", ", term(high), ", ",
+                     flag(low), ", ", flag(high), ")::tokenize('keyword')")));
   }
   if (IsConstant(field)) {
     const auto order = [&](const Bound& bound) {
@@ -2774,6 +2838,7 @@ Scope NegatedScope(const Scope& scope) {
   auto out = scope;
   out.scoring = Scoring::None;
   out.negated = true;
+  out.marks = nullptr;
   return out;
 }
 
@@ -3452,7 +3517,6 @@ constexpr std::string_view kOtherAggregations[] = {
 
 constexpr std::string_view kOtherSearchKeys[] = {
   "ext",
-  "highlight",
   "include_named_queries_score",
   "indices_boost",
   "pit",
@@ -5110,6 +5174,101 @@ void FinishKnn(Knn knn, std::optional<float> min_score,
   }
 }
 
+// What the query looks for, but not what it excludes.
+std::vector<Mark> MarksOf(std::string_view query, const FieldTypes& fields,
+                          SearchRequest& out) {
+  std::vector<Mark> marks;
+  if (!query.empty()) {
+    auto scope = UnscoredScope(fields, out);
+    scope.marks = &marks;
+    TranslateJson(query, scope);
+  }
+  return marks;
+}
+
+void AddHighlight(const Field& field, const HighlightOptions& options,
+                  std::span<const Mark> marks, SearchRequest& out) {
+  const bool text = field.kind == FieldKind::Text;
+  std::vector<std::string_view> found;
+  for (const auto& mark : marks) {
+    if (mark.dictionary.empty() == text ||
+        (mark.field != field.term && !(text && options.any_field))) {
+      continue;
+    }
+    if (text && mark.dictionary != field.dictionary) {
+      Fail(absl::StrCat("[require_field_match] with fields that have other ",
+                        "analyzers than [", field.name,
+                        "] is not supported yet"));
+    }
+    found.push_back(mark.sql);
+  }
+  if (found.empty() && options.no_match_size <= 0) {
+    return;
+  }
+  std::string matches = "NULL";
+  if (!found.empty() && text) {
+    matches = absl::StrCat(
+      "CASE WHEN length(", field.column, ") <= ", kMaxHighlighted,
+      " THEN ts_offsets(",
+      SqlLiteral(absl::StrCat(connector::kEsSchema, ".", field.dictionary)),
+      ", ", field.column, ", ts_any([", absl::StrJoin(found, "::tsquery, "),
+      "::tsquery]), 0) END");
+  } else if (!found.empty()) {
+    matches = absl::StrCat("CASE WHEN (", absl::StrJoin(found, ") OR ("),
+                           ") THEN [0, strlen(", field.column, ")] END");
+  }
+  out.highlights.push_back({
+    .name = std::string{field.name},
+    .options = options,
+    .value = field.ignore_above.empty()
+               ? field.column
+               : absl::StrCat("CASE WHEN ", field.sql, " IS NOT NULL THEN ",
+                              field.column, " END"),
+    .matches = std::move(matches),
+    .analyzed = text,
+  });
+}
+
+void AddHighlights(std::span<const HighlightedField> requested,
+                   const FieldTypes& fields, SearchRequest& out) {
+  const auto marks = MarksOf(out.query_raw, fields, out);
+  for (const auto& [name, options] : requested) {
+    if (out.nearest && options.query.empty()) {
+      Fail("[highlight] of a [knn] search is not supported yet");
+    }
+    const auto own = MarksOf(options.query, fields, out);
+    const auto add = [&](std::string_view each) {
+      const auto field = FindField(fields, each);
+      const bool known = field.type == "text" ||
+                         field.type == "match_only_text" ||
+                         field.type == "keyword";
+      if (!known && !each.starts_with('_') && options.no_match_size > 0 &&
+          field.kind != FieldKind::Unmapped && each == name) {
+        Fail(absl::StrCat("[highlight] of the field [", each, "] of type [",
+                          field.type, "] is not supported yet"));
+      }
+      if (known && !each.starts_with('_') &&
+          absl::c_none_of(out.highlights, [&](const Highlight& other) {
+            return other.name == each;
+          })) {
+        AddHighlight(field, options, options.query.empty() ? marks : own, out);
+      }
+    };
+    if (!absl::StrContains(name, '*')) {
+      add(name);
+      continue;
+    }
+    std::vector<std::string_view> names;
+    for (const auto& [mapped, type] : fields) {
+      if (MatchesWildcard(mapped, name)) {
+        names.emplace_back(mapped);
+      }
+    }
+    absl::c_sort(names);
+    absl::c_for_each(names, add);
+  }
+}
+
 // What of the body and the parameters is right or wrong without the index.
 void ReadSearch(std::string_view body, std::span<const HttpParam> query,
                 const FieldTypes& fields, bool plain_total,
@@ -5119,6 +5278,7 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
   auto clause = MatchAll(scope);
   std::optional<float> min_score;
   std::optional<Knn> knn;
+  std::string highlight;
   ReadBody(body, [&](JsonObject& object) {
     for (auto entry : object) {
       const auto key = Key(entry);
@@ -5148,6 +5308,16 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
         out.from = Int(Value(entry), "from");
       } else if (key == "sort") {
         TranslateSort(Value(entry), fields, out);
+      } else if (key == "highlight") {
+        auto value = Value(entry);
+        if (Type(value, key) != simdjson::ondemand::json_type::object) {
+          FailToken(value, key);
+        }
+        std::string_view raw;
+        if (value.raw_json().get(raw) != simdjson::SUCCESS) {
+          Fail("malformed [highlight]");
+        }
+        highlight = raw;
       } else if (key == "collapse") {
         out.collapse = ReadCollapse(Value(entry), fields);
       } else if (key == "search_after") {
@@ -5199,6 +5369,9 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
   }
   if (out.collapse) {
     ApplyCollapse(fields, out);
+  }
+  if (!highlight.empty()) {
+    AddHighlights(ReadHighlight(highlight), fields, out);
   }
   if (!FindParam(query, "scroll").empty()) {
     if (out.collapse) {

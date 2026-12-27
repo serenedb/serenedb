@@ -157,6 +157,17 @@ CREATE VIEW sbw_all_read AS
 SELECT sum(octet_length(reverse(note))) AS s, min(octet_length(reverse(note))) AS lo, max(octet_length(reverse(note))) AS hi, sum(octet_length(reverse(tag))) AS t, min(octet_length(reverse(tag))) AS t1, max(octet_length(reverse(tag))) AS t2, sum(octet_length(reverse(body))) AS b, sum(octet_length(reverse(word))) AS w, min(n + 1) - 1 AS n1, max(n + 1) - 1 AS n2 FROM sbw;
 
 
+# The blocks of the numbers are longer than most groups: the first lies in one, with missing numbers, and after the merge the last, which begins inside a window.
+statement ok
+CREATE VIEW sbw_numbers AS
+SELECT id // 20000 AS g, sum(n) AS s, avg(n) AS a, count(n) AS c, min(n) AS lo, max(n) AS hi, sum(id) AS ids FROM sbw GROUP BY g;
+
+
+statement ok
+CREATE VIEW sbw_numbers_read AS
+SELECT id // 20000 AS g, sum(greatest(n, -5)) AS s, avg(greatest(n, -5)) AS a, count(greatest(n, -5)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(greatest(id, -5)) AS ids FROM sbw GROUP BY g;
+
+
 # Rows that one side has and the other does not.
 statement ok
 CREATE MACRO sbw_differing(answered, read) AS (
@@ -170,6 +181,7 @@ CREATE VIEW sbw_differences AS
 SELECT sbw_differing('sbw_sums', 'sbw_sums_read') AS sums,
        sbw_differing('sbw_bounds', 'sbw_bounds_read') AS bounds,
        sbw_differing('sbw_chapters', 'sbw_chapters_read') AS chapters,
+       sbw_differing('sbw_numbers', 'sbw_numbers_read') AS numbers,
        sbw_differing('sbw_filled', 'sbw_filled_read') AS filled,
        sbw_differing('sbw_words', 'sbw_words_read') AS words,
        sbw_differing('sbw_kept', 'sbw_kept_read') AS kept,
@@ -181,8 +193,8 @@ SELECT sbw_differing('sbw_sums', 'sbw_sums_read') AS sums,
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 query
@@ -231,8 +243,8 @@ SET threads = 4;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 statement ok
@@ -254,8 +266,8 @@ row_groups
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 # Values that change in place lie in windows with blocks that did not change.
@@ -266,8 +278,8 @@ UPDATE sbw SET word = 'short', note = '' WHERE id % 3000 = 700;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 statement ok
@@ -277,8 +289,8 @@ UPDATE sbw SET body = NULL, n = -1 WHERE id % 4000 = 900;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 # What is left of a window begins with the first row of a block of tags, a few or some hundred rows before the end of the window.
@@ -308,8 +320,8 @@ DELETE FROM sbw WHERE id >= getvariable('several') // 2048 * 2048 AND id < getva
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 # Every window has a block with a deleted row beside blocks without one.
@@ -320,8 +332,8 @@ DELETE FROM sbw WHERE id % 1000 = 5;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 query
@@ -338,8 +350,8 @@ VACUUM (COMPACT_TABLE) sbw;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 # Without a single empty word, the filter only asks for a word.
@@ -354,8 +366,8 @@ VACUUM (COMPACT_TABLE) sbw;
 query
 SELECT * FROM sbw_differences;
 ----
-sums	bounds	chapters	filled	words	kept	long	short	total
-0	0	0	0	0	0	0	0	0
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
 
 
 # An index keeps the columns it includes in blocks of its own.

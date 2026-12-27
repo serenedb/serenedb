@@ -89,10 +89,8 @@ void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
 }
 
 BlockSource BlockSummary::Enter(size_t block) {
-  if (_column.DataBlockFirstRow(block) < _unit_begin ||
-      _column.DataBlockFirstRow(block + 1) > _unit_end) {
-    reads[block] = BlockRead::Full;
-  }
+  SDB_ASSERT(_column.DataBlockFirstRow(block) >= _unit_begin &&
+             _column.DataBlockFirstRow(block + 1) <= _unit_end);
   const auto read = Decide(block, true);
   if (_counts && block >= _counted) {
     _counted = block + 1;

@@ -43,13 +43,13 @@ FROM sbd GROUP BY tenant;
 
 statement ok
 CREATE VIEW sbd_parts AS
-SELECT id // 8192 AS part, sum(octet_length(note)) AS s, avg(octet_length(note)) AS a, count(octet_length(note)) AS c, min(n) AS lo, max(n) AS hi
+SELECT id // 8192 AS part, sum(octet_length(note)) AS s, avg(octet_length(note)) AS a, count(octet_length(note)) AS c, min(n) AS lo, max(n) AS hi, sum(n) AS total
 FROM sbd GROUP BY part;
 
 
 statement ok
 CREATE VIEW sbd_parts_read AS
-SELECT id // 8192 AS part, sum(octet_length(reverse(note))) AS s, avg(octet_length(reverse(note))) AS a, count(reverse(note)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi
+SELECT id // 8192 AS part, sum(octet_length(reverse(note))) AS s, avg(octet_length(reverse(note))) AS a, count(reverse(note)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(greatest(n, -5)) AS total
 FROM sbd GROUP BY part;
 
 
@@ -485,7 +485,7 @@ s	n	lo	hi	bytes	shortest
 
 
 query
-SELECT part, count(s) AS s, count(n) AS n, min(n) AS lo, sum(octet_length(s)) AS bytes FROM sbd_late GROUP BY part ORDER BY part;
+SELECT part, count(s) AS s, count(n) AS n, min(n) AS lo, sum(n) AS total, sum(octet_length(s)) AS bytes FROM sbd_late GROUP BY part ORDER BY part;
 ----
 part	s	n	lo	bytes
 0	8192	8192	0	89002

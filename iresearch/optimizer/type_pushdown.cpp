@@ -411,7 +411,7 @@ void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis) {
 }
 
 std::string PushedColumnName(const Expression& expr, const Identifier& column) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
+  if (expr.IsFoldable()) {
     return absl::StrCat(column, " IS NOT NULL");
   }
   auto pushed = expr.Copy();

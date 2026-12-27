@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -115,7 +116,7 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     return nullptr;
   }
   auto& analysis = binding->analysis;
-  analysis.col_to_expr.try_emplace(binding->column_index, &expr);
+  analysis.col_to_expr.try_emplace(binding->column_index, any_value.get());
   analysis.worth_pushing.insert(binding->column_index);
   if (auto& filter = expr.GetFilterMutable()) {
     VisitExpression(&filter);
@@ -264,7 +265,9 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
 
 ScalarFnCollect::ScalarFnCollect(Analyses& analyses,
                                  const Projections& projections)
-  : analyses(analyses), projections(projections) {}
+  : analyses(analyses),
+    projections(projections),
+    any_value(std::make_unique<BoundConstantExpression>(Value::BIGINT(1))) {}
 
 ScalarFnReplace::ScalarFnReplace(Analyses& analyses,
                                  const Projections& projections)

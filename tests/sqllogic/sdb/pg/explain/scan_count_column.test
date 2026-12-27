@@ -1,0 +1,268 @@
+# count(column) needs to know where the column has a value, not which one. The plans show what the scan hands out for it.
+
+statement ok
+CREATE TABLE scc_hosts (host INTEGER, name TEXT);
+
+
+statement ok
+INSERT INTO scc_hosts VALUES (0, 'zero'), (1, 'one'), (2, 'two'), (3, 'three');
+
+
+statement ok
+CREATE TABLE scc (id INTEGER, host INTEGER, msg TEXT, code INTEGER, tags TEXT[], at TIMESTAMP) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO scc
+SELECT i, i % 3, CASE WHEN i % 5 <> 0 THEN CASE WHEN i % 7 = 0 THEN '' ELSE 'message ' || i END END, CASE WHEN i % 4 <> 0 THEN i END,
+       CASE WHEN i % 10 <> 0 THEN ['tag ' || i % 3, 'x'] END, CASE WHEN i % 2 = 0 THEN TIMESTAMP '2026-01-01' + to_seconds(i) END
+FROM range(10000) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) scc;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg), count(code), count(tags), count(at) FROM scc GROUP BY host;
+----
+
+
+query
+SELECT host, count(msg) AS m, count(code) AS c, count(tags) AS t, count(at) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
+----
+
+
+query
+SELECT host, count(*) FILTER (WHERE msg IS NOT NULL) AS m, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHERE tags IS NOT NULL) AS t, count(*) FILTER (WHERE at IS NOT NULL) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
+----
+
+
+# Beside the length the length is enough, in either order, and beside the text the text.
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg), avg(octet_length(msg)) FROM scc GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, max(octet_length(msg)), count(msg) FROM scc GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg), max(msg) FROM scc GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg), sum(octet_length(msg)), sum(length(msg)) FROM scc GROUP BY host;
+----
+
+
+query
+SELECT host, count(msg) AS c, avg(octet_length(msg)) AS a, max(msg) AS hi FROM scc GROUP BY host ORDER BY host;
+----
+
+
+query
+SELECT host, count(msg) AS c, max(octet_length(msg)) AS longest FROM scc GROUP BY host ORDER BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(DISTINCT msg) FROM scc GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT msg, count(msg) FROM scc GROUP BY msg;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg || 'x') FROM scc GROUP BY host;
+----
+
+
+# A condition of the count needs its own columns.
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg) FILTER (WHERE id > 100), count(msg) FILTER (WHERE code > 100) FROM scc GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(code) FILTER (WHERE code > 100) FROM scc GROUP BY host;
+----
+
+
+query
+SELECT host, count(msg) FILTER (WHERE id > 100) AS a, count(msg) FILTER (WHERE code > 100) AS b, count(code) FILTER (WHERE code > 100) AS c FROM scc GROUP BY host ORDER BY host;
+----
+
+
+# A condition on the counted column itself: some need no more than the count, others the values.
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg) FROM scc WHERE msg IS NOT NULL AND id % 11 = 0 GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(code) FROM scc WHERE code IS NULL GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg) FROM scc WHERE msg <> '' GROUP BY host;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg) FROM scc WHERE msg LIKE '%99%' GROUP BY host;
+----
+
+
+query
+SELECT (SELECT count(msg) FROM scc WHERE msg IS NOT NULL AND id % 11 = 0) AS there, (SELECT count(code) FROM scc WHERE code IS NULL) AS missing, (SELECT count(msg) FROM scc WHERE msg <> '') AS filled,
+       (SELECT count(msg) FROM scc WHERE msg = '') AS empty, (SELECT count(msg) FROM scc WHERE msg LIKE '%99%') AS alike, (SELECT count(tags) FROM scc WHERE tags IS NOT NULL AND id > 5000) AS lists;
+----
+
+
+# Few rows of a window, scattered ones, and all of them.
+query
+SELECT (SELECT count(msg) || ' ' || count(code) || ' ' || count(tags) FROM scc WHERE id % 700 < 2) AS few, (SELECT count(msg) || ' ' || count(code) || ' ' || count(tags) FROM scc WHERE id % 3 = 0) AS third,
+       (SELECT count(msg) || ' ' || count(code) || ' ' || count(tags) FROM scc WHERE id >= 0) AS all;
+----
+
+
+query
+SELECT count(*) FILTER (WHERE msg IS NOT NULL AND id % 700 < 2) || ' ' || count(*) FILTER (WHERE code IS NOT NULL AND id % 700 < 2) || ' ' || count(*) FILTER (WHERE tags IS NOT NULL AND id % 700 < 2) AS few,
+       count(*) FILTER (WHERE msg IS NOT NULL AND id % 3 = 0) || ' ' || count(*) FILTER (WHERE code IS NOT NULL AND id % 3 = 0) || ' ' || count(*) FILTER (WHERE tags IS NOT NULL AND id % 3 = 0) AS third,
+       count(*) FILTER (WHERE msg IS NOT NULL) || ' ' || count(*) FILTER (WHERE code IS NOT NULL) || ' ' || count(*) FILTER (WHERE tags IS NOT NULL) AS all FROM scc;
+----
+
+
+# Through a view, a subquery and a join: rows of the outer side without a partner have no value.
+statement ok
+CREATE VIEW scc_view AS SELECT host AS h, msg AS m, code + 1 AS next FROM scc;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT h, count(m), count(next) FROM scc_view GROUP BY h;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT name, count(msg) FROM scc_hosts LEFT JOIN scc ON scc_hosts.host = scc.host AND scc.id > 0 GROUP BY name;
+----
+
+
+query
+SELECT name, count(msg) AS c, count(*) AS n FROM scc_hosts LEFT JOIN scc ON scc_hosts.host = scc.host AND scc.id > 0 GROUP BY name ORDER BY name;
+----
+
+
+query
+SELECT h, count(m) AS m, count(next) AS n FROM scc_view GROUP BY h HAVING count(m) > 2600 ORDER BY count(m), h;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(msg) OVER (PARTITION BY host) FROM scc WHERE id < 5;
+----
+
+
+# Changed and deleted rows, rows of the own transaction, a column that older rows don't have.
+statement ok
+UPDATE scc SET msg = NULL, code = 5, tags = NULL WHERE id % 1000 = 1;
+
+
+statement ok
+UPDATE scc SET msg = 'again', code = NULL, tags = [] WHERE id % 1000 = 5;
+
+
+statement ok
+DELETE FROM scc WHERE id % 100 = 50;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO scc SELECT i, 3, CASE WHEN i % 2 = 0 THEN 'new' END, CASE WHEN i % 3 = 0 THEN i END, CASE WHEN i % 4 = 0 THEN ['new'] END, NULL FROM range(20000, 21000) r(i);
+
+
+query
+SELECT host, count(msg) AS m, count(code) AS c, count(tags) AS t, count(at) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
+----
+
+
+query
+SELECT host, count(*) FILTER (WHERE msg IS NOT NULL) AS m, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHERE tags IS NOT NULL) AS t, count(*) FILTER (WHERE at IS NOT NULL) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
+----
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+ALTER TABLE scc ADD COLUMN late INTEGER[];
+
+
+statement ok
+INSERT INTO scc (id, host, late) VALUES (30000, 3, [1]), (30001, 3, NULL);
+
+
+query
+SELECT host, count(late) AS l, count(*) AS n FROM scc GROUP BY host ORDER BY host;
+----
+
+
+statement ok
+VACUUM (COMPACT_TABLE) scc;
+
+
+query
+SELECT host, count(msg) AS m, count(code) AS c, count(tags) AS t, count(at) AS a, count(late) AS l, count(*) AS n FROM scc GROUP BY host ORDER BY host;
+----
+
+
+# Rows that an index finds.
+statement ok
+CREATE TEXT SEARCH DICTIONARY scc_dict AS split_text(case := 'lower');
+
+
+statement ok
+CREATE INDEX scc_words ON scc USING inverted (msg scc_dict) INCLUDE (host, code, tags);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(code), count(tags) FROM scc_words WHERE msg @@ 'message' GROUP BY host;
+----
+
+
+query
+SELECT host, count(code) AS c, count(tags) AS t, count(*) AS n FROM scc_words WHERE msg @@ 'message' GROUP BY host ORDER BY host;
+----
+
+
+query
+SELECT host, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHERE tags IS NOT NULL) AS t, count(*) AS n FROM scc_words WHERE msg @@ 'message' GROUP BY host ORDER BY host;
+----
+
+
+statement ok
+DROP VIEW scc_view;
+
+
+statement ok
+DROP TABLE scc;
+
+
+statement ok
+DROP TABLE scc_hosts;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY scc_dict;

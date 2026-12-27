@@ -515,6 +515,46 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 
 query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(n), avg(n), count(n) FROM sbx GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(n + 1), sum(id::NUMERIC(12, 2)), max(n::BIGINT) FROM sbx GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(n * 2) FROM sbx GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(n::DOUBLE) FROM sbx GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(n) FILTER (WHERE id > 5) FROM sbx GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT shard, sum(n) FROM sbx GROUP BY shard;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, count(title), sum(octet_length(title)), max(octet_length(title)) FROM sbx GROUP BY tenant;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(octet_length(title)) FROM sbx WHERE title IS NOT NULL GROUP BY tenant;
+----
+
+
+query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, first(octet_length(url)), stddev(octet_length(title)) FROM sbx GROUP BY tenant;
 ----
 QUERY PLAN
@@ -597,7 +637,7 @@ SET disabled_optimizers = 'summary_pushdown';
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT sum(octet_length(url)) FROM sbx;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT sum(octet_length(url)), min(octet_length(url)) FROM sbx;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
@@ -759,7 +799,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT min(id), sum(octet_length(note)) FROM sbx_few;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT min(id), sum(octet_length(note)), min(octet_length(note)) FROM sbx_few;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)

@@ -1,4 +1,4 @@
-# description: a join spills its build side although the texts of its rows stay in the object cache: the rows find their texts again when they come back from disk
+# description: a join spills its build side although the texts of its rows stay in the object cache: the rows find their texts again when they come back from disk, also rows whose texts are larger than a block
 
 control substitution on
 
@@ -17,6 +17,18 @@ SET threads = 1;
 
 statement ok
 CREATE TABLE jcs AS SELECT i, jcs_text(i) AS t FROM range(250000) r(i);
+
+
+statement ok
+CREATE TABLE jcs_wide (i INTEGER, a TEXT USING COMPRESSION dict_lz4, b TEXT USING COMPRESSION dict_lz4, c TEXT USING COMPRESSION dict_lz4, d TEXT USING COMPRESSION dict_lz4, e TEXT USING COMPRESSION dict_lz4);
+
+
+statement ok
+INSERT INTO jcs_wide SELECT i, t, t, t, t, t FROM (SELECT i, repeat(md5((i % 20)::TEXT), 2000) AS t FROM range(100) r(i));
+
+
+statement ok
+CHECKPOINT;
 
 
 statement ok
@@ -64,6 +76,14 @@ SELECT count(*) AS rows FROM jcs WHERE t IN (SELECT t FROM jcs WHERE i % 7 = 0);
 ----
 rows
 244718
+
+
+query
+SELECT count(*) AS rows, min(length(b.a || b.b || b.c || b.d || b.e)) AS len, count(*) FILTER (WHERE b.a <> repeat(md5((b.i % 20)::TEXT), 2000)) AS wrong
+FROM range(200) a(i) JOIN jcs_wide b ON a.i = b.i;
+----
+rows	len	wrong
+100	320000	0
 
 endloop
 

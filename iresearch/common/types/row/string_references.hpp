@@ -63,9 +63,9 @@ class StringReferences {
 
   void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
               StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline);
-  bool MayRefer(const DataChunk& chunk);
+  bool EnterBlock(const DataChunk& chunk);
   bool TryRefer(const DataChunk& chunk, const std::vector<column_t>& columns,
-                idx_t rows);
+                idx_t rows, idx_t copied_size);
   void Combine(StringReferences& other);
   void Clear();
 
@@ -77,7 +77,6 @@ class StringReferences {
   irs::containers::FlatHashSet<std::shared_ptr<const CachedTexts>> dictionaries;
   idx_t held_size = 0;
   idx_t referred_size = 0;
-  idx_t text_size = 0;
 
   optional_ptr<StringReferenceLimits> limits;
   optional_ptr<Pipeline> pipeline;

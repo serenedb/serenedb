@@ -13,6 +13,8 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <algorithm>
+
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"

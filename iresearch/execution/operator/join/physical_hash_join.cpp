@@ -1483,7 +1483,7 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
   void Schedule() override {
     auto block_size = sink.hash_table->buffer_manager.GetBlockSize();
 
-    idx_t total_size = 0;
+    idx_t total_size = sink.hash_table->GetStringReferences().ReferredSize();
     idx_t total_count = 0;
     for (auto& local_ht : local_hts) {
       auto& sink_collection = local_ht.get().GetSinkCollection();
@@ -1491,7 +1491,7 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
       total_count += sink_collection.Count();
     }
     auto total_blocks = (total_size + block_size - 1) / block_size;
-    auto count_per_block = total_count / total_blocks;
+    auto count_per_block = std::max<idx_t>(total_count / total_blocks, 1);
     auto blocks_per_vector =
       std::max<idx_t>(STANDARD_VECTOR_SIZE / count_per_block, 2);
 

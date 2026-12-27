@@ -9,7 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/type_util.hpp"
@@ -154,19 +157,22 @@ void TupleDataCollection::ComputeHeapSizes(TupleDataChunkState& chunk_state,
     writer.WriteValue(0);
   }
 
-  auto references = chunk_state.string_references;
-  chunk_state.refers_to_strings =
-    references &&
-    references->TryRefer(new_chunk, chunk_state.column_ids, append_count);
-  if (chunk_state.refers_to_strings) {
-    return;
-  }
-
   for (auto col_idx : chunk_state.column_ids) {
     const auto& source_v = new_chunk.data[col_idx];
     auto& source_format = chunk_state.vector_data[col_idx];
     ComputeHeapSizes(chunk_state.heap_sizes, source_v, source_format,
                      append_sel, append_count);
+  }
+
+  auto references = chunk_state.string_references;
+  const std::span heap_sizes{
+    FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes), append_count};
+  chunk_state.refers_to_strings =
+    references &&
+    references->TryRefer(new_chunk, chunk_state.column_ids, append_count,
+                         absl::c_accumulate(heap_sizes, idx_t{0}));
+  if (chunk_state.refers_to_strings) {
+    absl::c_fill(heap_sizes, 0);
   }
 }
 

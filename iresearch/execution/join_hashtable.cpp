@@ -3438,15 +3438,24 @@ idx_t JoinHashTable::GetTotalSize(
     allocated_size += ht.get().GetSinkCollection().GetAllocatedSizeInBytes();
   }
 
+  const auto logical_size = absl::c_accumulate(partition_sizes, idx_t{0});
+  const auto count = absl::c_accumulate(partition_counts, idx_t{0});
+  const auto referred_size = string_references.ReferredSize();
+  for (idx_t i = 0; i < num_partitions && count != 0; i++) {
+    partition_sizes[i] += idx_t(double(referred_size) / double(count) *
+                                double(partition_counts[i]));
+  }
+
   auto total_size = GetTotalSize(partition_sizes, partition_counts,
                                  max_partition_size, max_partition_count);
-  const auto logical_size = absl::c_accumulate(partition_sizes, idx_t{0});
   // Pinning the whole build retains unused capacity in every producer's row and
   // heap blocks.
   total_size +=
     allocated_size > logical_size ? allocated_size - logical_size : 0;
+  if (lookup_sizing == LookupSizing::SELECTED) {
+    total_size += string_references.HeldSize() - referred_size;
+  }
   if (lookup_sizing == LookupSizing::SELECTED && perfect_hash_candidate) {
-    const auto count = absl::c_accumulate(partition_counts, idx_t{0});
     const auto pointer_size = PointerTableSize(count);
     const auto perfect_size =
       perfect_hash_candidate->EstimateSize(count, pointer_size);
@@ -3464,7 +3473,7 @@ idx_t JoinHashTable::GetTotalSize(
 }
 
 idx_t JoinHashTable::GetRetainedDictionarySize() const {
-  idx_t result = string_references.HeldSize();
+  idx_t result = 0;
   if (dict_info) {
     for (const auto& column : dict_info->columns) {
       if (column.index_width) {

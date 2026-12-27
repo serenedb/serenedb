@@ -53,10 +53,9 @@ static idx_t RowsOfSource(Pipeline& pipeline) {
 }
 
 void StringReferenceLimits::Find(Pipeline& pipeline) {
-  auto& context = pipeline.GetClientContext();
-  auto& executor = Executor::Get(context);
-  memory = memory_state.GetFairShare(context, executor.GetTotalPipelines());
-  for (const auto& other : executor.GetPipelines()) {
+  memory = memory_state.GetFairShare(pipeline.GetClientContext(),
+                                     pipeline.executor.GetTotalPipelines());
+  for (const auto& other : pipeline.executor.GetPipelines()) {
     if (other->GetSink() == pipeline.GetSink()) {
       table_rows += RowsOfSource(*other);
     }
@@ -97,7 +96,7 @@ void StringReferences::Enable(TupleDataChunkState& chunk_state,
   chunk_state.string_references = this;
 }
 
-bool StringReferences::MayRefer(const DataChunk& chunk) {
+bool StringReferences::EnterBlock(const DataChunk& chunk) {
   std::shared_ptr<const CachedTexts> first;
   idx_t row_size = row_width;
   for (const auto& vector : chunk.data) {
@@ -122,12 +121,12 @@ bool StringReferences::MayRefer(const DataChunk& chunk) {
 
 bool StringReferences::TryRefer(const DataChunk& chunk,
                                 const std::vector<column_t>& columns,
-                                const idx_t rows) {
+                                const idx_t rows, const idx_t copied_size) {
   added_rows += rows;
   std::vector<std::shared_ptr<const CachedTexts>> added;
   idx_t added_size = 0;
-  idx_t chunk_size = 0;
-  idx_t block_size = 0;
+  idx_t texts_size = 0;
+  idx_t vectors = 0;
   for (const auto column : columns) {
     const auto& vector = chunk.data[column];
     if (TypeIsConstantSize(vector.GetType().InternalType())) {
@@ -137,37 +136,35 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
     if (!texts) {
       return false;
     }
-    const auto copied_length =
-      texts->mean_length > string_t::INLINE_LENGTH ? texts->mean_length : 0;
-    chunk_size += rows * copied_length;
-    block_size +=
-      std::min(rows * texts->VectorCount() * copied_length, texts->cached_size);
+    texts_size += texts->cached_size;
+    vectors = std::max(vectors, texts->VectorCount());
     if (!dictionaries.contains(texts)) {
       added_size += texts->cached_size;
       added.push_back(std::move(texts));
     }
   }
-  const auto expected_size = text_size + block_size;
-  text_size += chunk_size;
   if (!added.empty()) {
-    if (!MayRefer(chunk) || held_size + added_size > 2 * expected_size) {
+    const auto expected_size =
+      referred_size + std::min(copied_size * vectors, texts_size);
+    if (!EnterBlock(chunk) || held_size + added_size > 2 * expected_size) {
       return false;
     }
     may_refer = GlobalObjectCache::Get().TryHold(added_size);
     if (!may_refer) {
       return false;
     }
+    held_size += added_size;
     dictionaries.insert(std::make_move_iterator(added.begin()),
                         std::make_move_iterator(added.end()));
-    held_size += added_size;
   }
-  referred_size += chunk_size;
+  referred_size += copied_size;
   return true;
 }
 
 void StringReferences::Combine(StringReferences& other) {
   dictionaries.merge(other.dictionaries);
   held_size += std::exchange(other.held_size, 0);
+  referred_size += other.referred_size;
   other.Clear();
 }
 
@@ -175,7 +172,6 @@ void StringReferences::Clear() {
   dictionaries.clear();
   GlobalObjectCache::Get().Release(std::exchange(held_size, 0));
   referred_size = 0;
-  text_size = 0;
 }
 
 }  // namespace duckdb

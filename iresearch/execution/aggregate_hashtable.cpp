@@ -220,7 +220,7 @@ void GroupedAggregateHashTable::ReferToStrings(
 
 void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
   if (partitioned_append.chunk_state.string_references &&
-      string_references.MayRefer(groups)) {
+      string_references.EnterBlock(groups)) {
     absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
   }
 }

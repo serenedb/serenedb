@@ -134,4 +134,15 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
 
 std::string NumberSql(double value) { return absl::StrFormat("%.9g", value); }
 
+void AppendDate(sdb::utils::JsonBuilder& sb,
+                const connector::EsDateFormat& format, int64_t ms, bool nanos) {
+  if (nanos) {
+    sb.AppendQuoted(std::string_view{format.WriteNanos(ms)});
+    return;
+  }
+  const auto date = connector::EsDateFromEpochMs(ms);
+  SDB_ENSURE(date, "a stored date is in range");
+  sb.AppendQuoted(std::string_view{format.Write(date->first)});
+}
+
 }  // namespace sdb::network::http::es

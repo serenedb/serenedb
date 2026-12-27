@@ -15,6 +15,7 @@ target_sources(
         http/response_writer.cpp
         http/copy_response.cpp
         http/result_texts.cpp
+        http/es/aggregations.cpp
         http/es/aliases.cpp
         http/es/common.cpp
         http/es/condition.cpp

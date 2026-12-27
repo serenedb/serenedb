@@ -56,8 +56,10 @@
 #include "connector/functions/es_number.hpp"
 #include "connector/functions/es_vector.hpp"
 #include "network/http/common.hpp"
+#include "network/http/es/aggregations.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/dsl_error.hpp"
+#include "network/http/es/dsl_internal.hpp"
 #include "network/http/es/indices.hpp"
 #include "network/http/es/json_value.hpp"
 #include "network/http/es/lucene_query.hpp"
@@ -78,43 +80,6 @@ std::optional<double> ReadDouble(std::string_view text) {
   }
   return value;
 }
-
-enum class FieldKind : uint8_t {
-  Unmapped,
-  Text,
-  Keyword,
-  Number,
-  Boolean,
-  Date,
-  Ip,
-  Binary,
-  Geo,
-  Vector,
-};
-
-struct Field {
-  std::string_view name;
-  FieldKind kind = FieldKind::Unmapped;
-  std::string_view type;
-  std::string column;  // as it is stored
-  std::string sql;     // without the values an ignore_above ignores
-  std::string term;    // as the conditions of a query read it
-  bool indexed = false;
-  bool searchable = true;  // by the index or by the column
-  bool positions = true;
-  std::string_view scorer;  // empty = BM25 as it is by default
-  std::string_view ignore_above;
-  std::string_view format;      // of a date
-  bool in_format = false;       // the query names it
-  std::string_view dictionary;  // of a text
-  std::string_view search_dictionary;
-  std::string_view quote_dictionary;
-  std::string_view normalization;  // of a keyword
-  bool flat = false;               // a match scores no more than its boost
-  double factor = 0;               // of a scaled_float
-  // The value that every document has, empty = there is none yet.
-  std::string_view constant;
-};
 
 FieldKind KindOf(std::string_view type) {
   if (type == "text" || type == "match_only_text") {
@@ -170,6 +135,8 @@ void RefuseReached(const FieldTypes& fields, std::string_view pattern) {
     }
   }
 }
+
+}  // namespace
 
 Field FindField(const FieldTypes& fields, std::string_view name) {
   if (const auto* top = FindDisabled(fields, name)) {
@@ -257,6 +224,8 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
 
 // A term as the index has it, for the clauses that Elasticsearch normalizes but
 // doesn't split into words.
+namespace {
+
 std::string NormalizedTerm(const Field& field, std::string_view term) {
   // The filters of an analyzer follow its tokenizer in the name.
   const std::vector<std::string_view> filters =
@@ -326,7 +295,11 @@ std::string DateLiteral(duckdb::timestamp_t value) {
                       SqlLiteral(duckdb::Timestamp::ToString(value)));
 }
 
+}  // namespace
+
 bool IsNanos(const Field& field) { return field.type == "date_nanos"; }
+
+namespace {
 
 Operand NanosOperand(std::string_view text, const connector::EsNanos& date) {
   const auto literal = [&](absl::int128 value) {
@@ -675,16 +648,10 @@ struct Clause {
 
 Clause MatchNone() { return {.condition = Condition::None()}; }
 
-enum class Scoring : uint8_t {
-  Scored,
-  // A filter of a query that scores: the index has to be told not to.
-  Hidden,
-  // Nobody asks for the score.
-  None,
-};
-
 // Leaves room for what a score multiplies it with and for the sum of scores.
 constexpr double kMaxBoost = 1e30;
+
+}  // namespace
 
 double CheckedBoost(double boost) {
   if (std::isinf(static_cast<float>(boost))) {
@@ -697,21 +664,7 @@ double CheckedBoost(double boost) {
   return boost;
 }
 
-struct Scope {
-  const FieldTypes& fields;
-  std::string_view index;
-  Lookups* lookups = nullptr;
-  Scoring scoring = Scoring::Scored;
-  bool negated = false;
-  double boost = 1;
-  bool Scored() const { return scoring == Scoring::Scored; }
-
-  Scope Boosted(double factor) const {
-    auto out = *this;
-    out.boost = CheckedBoost(boost * factor);
-    return out;
-  }
-};
+namespace {
 
 // Elasticsearch's BM25 keeps the factor k1 + 1 that Lucene and we leave out.
 constexpr double kScoreFactor = 2.2;
@@ -3359,75 +3312,6 @@ constexpr std::string_view kOtherQueries[] = {
   "wrapper",
 };
 
-constexpr std::string_view kOtherAggregations[] = {
-  "adjacency_matrix",
-  "auto_date_histogram",
-  "avg_bucket",
-  "boxplot",
-  "bucket_correlation",
-  "bucket_count_ks_test",
-  "bucket_script",
-  "bucket_selector",
-  "bucket_sort",
-  "categorize_text",
-  "change_point",
-  "children",
-  "composite",
-  "cumulative_cardinality",
-  "cumulative_sum",
-  "date_range",
-  "derivative",
-  "diversified_sampler",
-  "extended_stats",
-  "extended_stats_bucket",
-  "frequent_item_sets",
-  "geo_bounds",
-  "geo_centroid",
-  "geo_distance",
-  "geo_line",
-  "geohash_grid",
-  "geohex_grid",
-  "geotile_grid",
-  "global",
-  "histogram",
-  "inference",
-  "ip_prefix",
-  "ip_range",
-  "matrix_stats",
-  "max_bucket",
-  "median_absolute_deviation",
-  "min_bucket",
-  "moving_fn",
-  "moving_percentiles",
-  "multi_terms",
-  "nested",
-  "normalize",
-  "parent",
-  "percentile_ranks",
-  "percentiles",
-  "percentiles_bucket",
-  "random_sampler",
-  "range",
-  "rare_terms",
-  "rate",
-  "reset_tracking",
-  "reverse_nested",
-  "sampler",
-  "scripted_metric",
-  "serial_diff",
-  "significant_terms",
-  "significant_text",
-  "stats_bucket",
-  "string_stats",
-  "sum_bucket",
-  "t_test",
-  "time_series",
-  "top_hits",
-  "top_metrics",
-  "variable_width_histogram",
-  "weighted_avg",
-};
-
 constexpr std::string_view kOtherSearchKeys[] = {
   "collapse",
   "ext",
@@ -3513,6 +3397,8 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
   return *std::move(out);
 }
 
+}  // namespace
+
 Field SortableField(const FieldTypes& fields, std::string_view name) {
   auto field = FindField(fields, name);
   if (field.type == "match_only_text") {
@@ -3531,6 +3417,8 @@ Field SortableField(const FieldTypes& fields, std::string_view name) {
   }
   return field;
 }
+
+namespace {
 
 // Documents have no fixed place here, so their order is that of the rows.
 Field SortedField(const FieldTypes& fields, std::string_view name) {
@@ -3583,6 +3471,8 @@ std::string_view MissingValue(const Field& field, bool descending) {
   return descending ? "-9223372036854775808" : "9223372036854775807";
 }
 
+}  // namespace
+
 // The values that Elasticsearch sorts, aggregates and returns: a scaled_float
 // is its whole number times 1 / factor there, which rounds.
 std::string ValueSql(const Field& field) {
@@ -3602,6 +3492,13 @@ std::string ValueSql(const Field& field) {
            : absl::StrCat("(round(", field.sql, " * ", DoubleSql(field.factor),
                           ") * ", DoubleSql(1 / field.factor), ")");
 }
+
+Filter ReadFilter(JsonValue value, const Scope& scope) {
+  auto clause = TranslateQuery(value, scope);
+  return {std::move(clause.condition), clause.uses_match};
+}
+
+namespace {
 
 void AddSort(std::string_view name, std::string_view order,
              const FieldTypes& fields, SearchRequest& out,
@@ -3937,227 +3834,6 @@ std::string TranslateSearchAfter(JsonValue value,
                    " IS NULL", tied.empty() ? "" : " OR ", tied, ")");
   }
   return after;
-}
-
-// The date_trunc unit of a calendar_interval.
-std::string_view TruncUnit(std::string_view interval) {
-  struct Unit {
-    std::string_view name;
-    std::string_view symbol;
-  };
-  static constexpr Unit kUnits[] = {
-    {"minute", "1m"}, {"hour", "1h"},    {"day", "1d"},  {"week", "1w"},
-    {"month", "1M"},  {"quarter", "1q"}, {"year", "1y"},
-  };
-  const auto unit = absl::c_find_if(kUnits, [&](const Unit& each) {
-    return interval == each.name || interval == each.symbol;
-  });
-  if (unit == std::end(kUnits)) {
-    Fail(
-      absl::StrCat("calendar_interval [", interval, "] is not supported yet"));
-  }
-  return unit->name;
-}
-
-Aggregation::Bucket ReadAggregationFilter(std::string_view key, JsonValue value,
-                                          const Scope& scope) {
-  auto clause = TranslateQuery(value, scope);
-  return {std::string{key}, {std::move(clause.condition), clause.uses_match}};
-}
-
-void ReadAggregationFilters(JsonValue value, const Scope& scope,
-                            Aggregation& agg) {
-  bool keyed = true;
-  bool other = true;
-  bool other_given = false;
-  for (auto entry : Object(value, "filters")) {
-    const auto key = Key(entry);
-    auto param = Value(entry);
-    const auto unknown = [&] {
-      FailToken(param, absl::StrCat(agg.name, "]: [", key));
-    };
-    const auto type = Type(param, key);
-    if (key == "filters" && type == simdjson::ondemand::json_type::object) {
-      for (auto filter : Object(param, key)) {
-        agg.filters.push_back(
-          ReadAggregationFilter(Key(filter), Value(filter), scope));
-      }
-      absl::c_stable_sort(agg.filters, [](const auto& lhs, const auto& rhs) {
-        return lhs.key < rhs.key;
-      });
-    } else if (key == "filters" &&
-               type == simdjson::ondemand::json_type::array) {
-      agg.buckets = Aggregation::Buckets::kAnonymous;
-      ForEachElement(param, key, [&](JsonValue filter) {
-        agg.filters.push_back(ReadAggregationFilter({}, filter, scope));
-      });
-    } else if (key == "other_bucket" &&
-               type == simdjson::ondemand::json_type::boolean) {
-      other = Bool(param, key);
-      other_given = true;
-    } else if (key == "other_bucket_key" &&
-               type == simdjson::ondemand::json_type::string) {
-      agg.other = String(param, key);
-    } else if (key == "keyed" &&
-               type == simdjson::ondemand::json_type::boolean) {
-      keyed = Bool(param, key);
-    } else {
-      unknown();
-    }
-  }
-  if (agg.filters.empty()) {
-    Fail("[filters] cannot be empty.");
-  }
-  if (!other) {
-    agg.other.reset();
-  } else if (other_given && !agg.other) {
-    agg.other = "_other_";
-  }
-  if (!keyed && agg.buckets == Aggregation::Buckets::kKeyed) {
-    agg.buckets = Aggregation::Buckets::kListed;
-  }
-}
-
-Aggregation::Kind ReadAggregationKind(std::string_view type) {
-  using enum Aggregation::Kind;
-  struct Named {
-    std::string_view name;
-    Aggregation::Kind kind;
-  };
-  static constexpr Named kKinds[] = {
-    {"terms", kTerms},
-    {"date_histogram", kDateHistogram},
-    {"min", kMin},
-    {"max", kMax},
-    {"avg", kAvg},
-    {"sum", kSum},
-    {"value_count", kValueCount},
-    {"cardinality", kCardinality},
-    {"stats", kStats},
-    {"missing", kMissing},
-    {"filter", kFilter},
-    {"filters", kFilters},
-  };
-  const auto found = absl::c_find_if(
-    kKinds, [&](const Named& each) { return each.name == type; });
-  if (found != std::end(kKinds)) {
-    return found->kind;
-  }
-  if (absl::c_linear_search(kOtherAggregations, type)) {
-    Fail(absl::StrCat("aggregation type [", type, "] is not supported yet"));
-  }
-  Fail(absl::StrCat("Unknown aggregation type [", type, "]"),
-       "parsing_exception");
-}
-
-// scope is for its filters, which don't score.
-Aggregation TranslateAggregation(std::string_view name, JsonValue value,
-                                 const Scope& scope) {
-  const auto& fields = scope.fields;
-  Aggregation agg;
-  agg.name = name;
-  bool has_kind = false;
-  for (auto entry : Object(value, "aggs")) {
-    const auto key = Key(entry);
-    if (key == "aggs" || key == "aggregations") {
-      Fail("sub-aggregations are not supported yet");
-    }
-    if (key == "meta") {
-      Fail("[meta] of an aggregation is not supported yet");
-    }
-    if (has_kind) {
-      Fail(absl::StrCat("aggregation [", name, "] must have exactly one type"));
-    }
-    has_kind = true;
-    agg.type = key;
-    agg.kind = ReadAggregationKind(key);
-    if (agg.kind == Aggregation::Kind::kFilter) {
-      auto filter = Value(entry);
-      if (Type(filter, key) != simdjson::ondemand::json_type::object) {
-        Fail(absl::StrCat("Expected [START_OBJECT] under [filter] in [", name,
-                          "]"),
-             "parsing_exception");
-      }
-      agg.filters.push_back(ReadAggregationFilter({}, filter, scope));
-      continue;
-    }
-    if (agg.kind == Aggregation::Kind::kFilters) {
-      ReadAggregationFilters(Value(entry), scope, agg);
-      continue;
-    }
-    for (auto param : Object(Value(entry), key)) {
-      const auto param_key = Key(param);
-      if (param_key == "field") {
-        agg.field = String(Value(param), "field");
-        agg.column = [&] -> std::string {
-          const bool counts_missing = agg.kind == Aggregation::Kind::kMissing;
-          if (counts_missing && agg.field.starts_with('_')) {
-            Fail(absl::StrCat("[missing] on the field [", agg.field,
-                              "] is not supported yet"));
-          }
-          auto field = SortableField(fields, agg.field);
-          agg.format = field.format;
-          const bool takes_unmapped =
-            counts_missing || agg.kind == Aggregation::Kind::kStats;
-          return takes_unmapped && field.kind == FieldKind::Unmapped
-                   ? "NULL::DOUBLE"
-                 // Elasticsearch aggregates them by the millisecond.
-                 : IsNanos(field) ? absl::StrCat("make_timestamp_ms(epoch_ns(",
-                                                 field.sql, ") // 1000000)")
-                                  : ValueSql(field);
-        }();
-      } else if (param_key == "calendar_interval" &&
-                 agg.kind == Aggregation::Kind::kDateHistogram) {
-        agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
-      } else if (param_key == "size" && agg.kind == Aggregation::Kind::kTerms) {
-        agg.size = Int(Value(param), "size");
-        if (agg.size <= 0) {
-          Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
-                            "] in [", name, "]"));
-        }
-        if (agg.size > 10000) {
-          Fail("[terms] with a [size] above 10000 is not supported yet");
-        }
-      } else {
-        Fail(absl::StrCat("[", key, "] parameter [", param_key,
-                          "] is not supported yet"));
-      }
-    }
-  }
-  if (!has_kind) {
-    Fail(absl::StrCat("Missing definition for aggregation [", name, "]"),
-         "parsing_exception");
-  }
-  if (!agg.filters.empty()) {
-    return agg;
-  }
-  if (agg.field.empty()) {
-    Fail(absl::StrCat("aggregation [", name, "] requires a field"));
-  }
-  const auto field = FindField(fields, agg.field);
-  if (field.kind == FieldKind::Vector ||
-      (field.kind == FieldKind::Boolean &&
-       agg.kind == Aggregation::Kind::kDateHistogram) ||
-      ((field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
-        field.kind == FieldKind::Geo) &&
-       (agg.kind != Aggregation::Kind::kTerms ||
-        field.kind == FieldKind::Geo) &&
-       agg.kind != Aggregation::Kind::kValueCount &&
-       agg.kind != Aggregation::Kind::kMissing &&
-       agg.kind != Aggregation::Kind::kCardinality)) {
-    Fail(absl::StrCat("Field [", agg.field, "] of type [", field.type,
-                      "] is not supported for aggregation [", agg.type, "]"));
-  }
-  if (agg.kind == Aggregation::Kind::kDateHistogram) {
-    if (field.kind == FieldKind::Number) {
-      Fail(absl::StrCat("[date_histogram] on field [", agg.field, "] of type [",
-                        field.type, "] is not supported yet"));
-    }
-    if (agg.interval.empty()) {
-      Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
-    }
-  }
-  return agg;
 }
 
 constexpr int64_t kNoTotal = -1;

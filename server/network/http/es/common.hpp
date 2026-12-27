@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 
+#include "connector/functions/es_date.hpp"
 #include "network/http/common.hpp"
 #include "network/http/handler.hpp"
 #include "network/http/response_writer.hpp"
@@ -83,5 +84,10 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
                                         HttpResponseWriter& writer);
 
 std::string NumberSql(double value);
+
+// ms = nanoseconds for a date_nanos.
+void AppendDate(sdb::utils::JsonBuilder& sb,
+                const connector::EsDateFormat& format, int64_t ms,
+                bool nanos = false);
 
 }  // namespace sdb::network::http::es

@@ -45,6 +45,7 @@
 #include "connector/functions/es_vector.hpp"
 #include "connector/functions/es_write.hpp"
 #include "network/http/common.hpp"
+#include "network/http/es/aggregations.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/parameters.hpp"
 #include "network/http/prepared_source.hpp"
@@ -106,6 +107,8 @@ class CachedFieldTypes final : public duckdb::ObjectCacheEntry {
   size_t _memory = 0;
 };
 
+}  // namespace
+
 std::string_view TypeIn(const SearchTarget& target, std::string_view field) {
   if (field == "_id") {
     return "keyword";
@@ -124,6 +127,8 @@ bool IsWhole(std::string_view type) {
   return type == "long" || type == "integer" || type == "short" ||
          type == "byte";
 }
+
+namespace {
 
 bool IsFloat(std::string_view type) {
   return type == "float" || type == "half_float";
@@ -159,12 +164,7 @@ std::string_view CommonType(std::string_view lhs, std::string_view rhs) {
   return {};
 }
 
-struct FieldColumn {
-  std::string_view cast;  // empty = as it is stored
-  std::string_view type;  // of one of the indices, empty = unmapped
-  bool compatible = true;
-  bool everywhere = true;
-};
+}  // namespace
 
 FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
                        std::string_view field) {
@@ -193,6 +193,8 @@ std::string Cast(std::string_view sql, std::string_view type) {
   return type.empty() ? std::string{sql}
                       : absl::StrCat("CAST(", sql, " AS ", type, ")");
 }
+
+namespace {
 
 std::string SortAlias(size_t i) { return absl::StrCat("\"_sort", i, "\""); }
 
@@ -251,7 +253,8 @@ bool ConstantsDiffer(const std::vector<SearchTarget>& targets) {
   });
 }
 
-// Of a statement that asks for no scores but those of a min_score.
+}  // namespace
+
 Condition::Use UseOf(const SearchRequest& spec) {
   return spec.has_min_score                ? Condition::Use::Score
          : spec.uses_match || spec.Ranks() ? Condition::Use::Filter
@@ -261,63 +264,6 @@ Condition::Use UseOf(const SearchRequest& spec) {
 std::string From(const SearchTarget& target) {
   return From(target, UseOf(target.spec), {&target.spec.where});
 }
-
-// A date_nanos is cut to milliseconds by its column.
-std::string_view AggregatedType(std::string_view type) {
-  return type == "date_nanos" ? "date" : type;
-}
-
-// The documents of a missing or filter aggregation.
-Condition CountedBy(const SearchTarget& target, const Aggregation& agg) {
-  return Condition::All(
-    {target.spec.where,
-     agg.kind == Aggregation::Kind::kMissing
-       ? Condition{absl::StrCat(agg.column, " IS NULL")}
-       : FilterCondition(target, agg.filters.front().filter)});
-}
-
-// Which of the filters each document matches.
-std::string FilterFlags(const SearchTarget& target, const Aggregation& agg) {
-  std::string sql;
-  for (size_t i = 0; i < agg.filters.size(); ++i) {
-    absl::StrAppend(&sql, i == 0 ? "" : ", ", "coalesce(",
-                    FilterCondition(target, agg.filters[i].filter)
-                      .Sql(Condition::Use::Filter),
-                    ", FALSE) AS \"_f", i, "\"");
-  }
-  return sql;
-}
-
-bool RefusesAggregation(const std::vector<SearchTarget>& targets,
-                        const Aggregation& agg, HttpResponseWriter& writer) {
-  const auto column = FindColumn(targets, agg.field);
-  const bool agrees = [&] {
-    switch (agg.kind) {
-      case Aggregation::Kind::kValueCount:
-      case Aggregation::Kind::kMissing:
-        return true;
-      case Aggregation::Kind::kCardinality:
-        return column.compatible &&
-               absl::c_none_of(targets, [&](const SearchTarget& target) {
-                 const auto type = TypeIn(target, agg.field);
-                 return !type.empty() && IsWhole(type) != IsWhole(column.type);
-               });
-      default:
-        return column.compatible;
-    }
-  }();
-  if (!agrees) {
-    WriteError(
-      writer, HttpStatus::BadRequest, "illegal_argument_exception",
-      absl::StrCat("Merging/Reducing the aggregations failed when computing ",
-                   "the aggregation [", agg.name, "] because the field you ",
-                   "gave in the aggregation query existed as two different ",
-                   "types in two different indices"));
-  }
-  return !agrees;
-}
-
-}  // namespace
 
 std::shared_ptr<const FieldTypes> FieldTypesOf(
   const catalog::LocalRelation& table) {
@@ -836,65 +782,6 @@ std::string CountSql(const std::vector<SearchTarget>& targets) {
                     "SELECT count(*) AS c", From(*target));
   }
   return absl::StrCat(sql, ") AS t");
-}
-
-AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
-                                   size_t agg) {
-  const auto& request = targets.front().spec.aggs[agg];
-  const auto kind = request.kind;
-  const auto& field = request.field;
-  const auto& column = request.column;
-  const auto rows = [&](auto select) {
-    std::string sql;
-    for (const auto* target : Matching(targets)) {
-      absl::StrAppend(&sql, sql.empty() ? "(" : " UNION ALL ",
-                      select(*target, target->spec.aggs[agg]));
-    }
-    return absl::StrCat(sql, ") AS t");
-  };
-  if (kind == Aggregation::Kind::kFilters) {
-    return {rows([](const SearchTarget& target, const Aggregation& each) {
-      return absl::StrCat("SELECT ", FilterFlags(target, each), From(target));
-    })};
-  }
-  if (kind == Aggregation::Kind::kMissing ||
-      kind == Aggregation::Kind::kFilter) {
-    if (targets.size() == 1) {
-      return {
-        absl::StrCat(SearchRelation(targets.front()), " AS t"),
-        CountedBy(targets.front(), request).Sql(UseOf(targets.front().spec))};
-    }
-    return {rows([](const SearchTarget& target, const Aggregation& each) {
-      const auto counted = CountedBy(target, each);
-      return absl::StrCat("SELECT 1",
-                          From(target, UseOf(target.spec), {&counted}));
-    })};
-  }
-  if (targets.size() == 1) {
-    return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
-            targets.front().spec.where.Sql(UseOf(targets.front().spec)), column,
-            AggregatedType(TypeIn(targets.front(), field))};
-  }
-  const auto common = FindColumn(targets, field);
-  const auto cast = kind == Aggregation::Kind::kValueCount
-                      ? std::string_view{"VARCHAR"}
-                      : common.cast;
-  std::string sql;
-  for (const auto* target : Matching(targets)) {
-    if (!TypeIn(*target, field).empty()) {
-      absl::StrAppend(&sql, sql.empty() ? "(" : " UNION ALL ", "SELECT ",
-                      Cast(target->spec.aggs[agg].column, cast),
-                      " AS \"_value\"", From(*target));
-    }
-  }
-  if (sql.empty()) {
-    absl::StrAppend(
-      &sql, "(SELECT NULL::",
-      kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
-      " AS \"_value\" WHERE FALSE");
-  }
-  return {absl::StrCat(sql, ") AS t"), "TRUE", "\"_value\"",
-          AggregatedType(common.type)};
 }
 
 }  // namespace sdb::network::http::es

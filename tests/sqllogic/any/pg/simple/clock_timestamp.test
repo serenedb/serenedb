@@ -1,0 +1,57 @@
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SELECT pg_sleep(0.05);
+
+
+query
+SELECT clock_timestamp() >= now() + interval '50 milliseconds' AS moved, clock_timestamp() >= statement_timestamp() AS after_statement, pg_typeof(clock_timestamp()) AS type;
+----
+moved	after_statement	type
+t	t	timestamp with time zone
+
+
+query
+SELECT timeofday() <> to_char(now(), 'Dy Mon DD HH24:MI:SS.US YYYY TZ') AS moved;
+----
+moved
+t
+
+
+statement ok
+SELECT pg_sleep_until(now() + interval '100 milliseconds');
+
+
+query
+SELECT clock_timestamp() >= now() + interval '100 milliseconds' AS slept;
+----
+slept
+t
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(DISTINCT clock_timestamp()) > 1 AS per_row FROM generate_series(1, 200000);
+----
+per_row
+t
+
+
+query
+SELECT timeofday() ~ '^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} [0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{6} [0-9]{4} UTC$' AS form;
+----
+form
+t
+
+
+statement ok
+RESET TimeZone;

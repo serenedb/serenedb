@@ -42,15 +42,6 @@ namespace duckdb {
 struct ICUScalarFast {
   static constexpr int64_t MAX_DAYS = 1000000;
   static constexpr int64_t MAX_MONTHS = 100000;
-  static constexpr idx_t SEARCH_STEPS = 16;
-
-  static inline int64_t TargetMillis(int64_t micros) {
-    return micros / Interval::MICROS_PER_MSEC;
-  }
-
-  static inline int64_t StartMillis(int64_t micros) {
-    return DateTrunc::FloorDiv(micros, Interval::MICROS_PER_MSEC);
-  }
 
   static inline bool TryLocal(const ZoneLUT& lut, int64_t micros,
                               int64_t& offset, int64_t& local) {
@@ -198,68 +189,6 @@ struct ICUScalarFast {
       return false;
     }
     out = Interval::GetAge(end_data, start_data, start > end);
-    return true;
-  }
-
-  static inline bool TryDayCount(const ZoneLUT& lut, int64_t origin,
-                                 int64_t end, int64_t& count, int64_t& added) {
-    ICUTimeBucketFast::DayOrigin day_origin;
-    int64_t end_day = 0;
-    if (!ICUTimeBucketFast::TryDayOrigin(lut, origin, day_origin) ||
-        !ICUOriginDay::TryLocalDay(lut, end, end_day)) {
-      return false;
-    }
-    auto add = [&](int64_t days, int64_t& moved) {
-      return ICUTimeBucketFast::TryCalendarAddDays(
-        lut, day_origin.micros, day_origin.offset, day_origin.wall, days,
-        moved);
-    };
-    return ICUTimeBucketFast::SettleCount(day_origin.millis, TargetMillis(end),
-                                          end_day - day_origin.local_day, add,
-                                          SEARCH_STEPS, count) &&
-           ICUTimeBucketFast::TryCalendarAddDays(lut, origin, count, added);
-  }
-
-  static inline bool TrySubtract(const ZoneLUT& lut, timestamp_tz_t end,
-                                 timestamp_tz_t start, interval_t& out) {
-    if (!end.IsFinite() || !start.IsFinite()) {
-      return false;
-    }
-    if (start > end) {
-      interval_t negated;
-      if (!TrySubtract(lut, start, end, negated)) {
-        return false;
-      }
-      out = Interval::Invert(negated);
-      return true;
-    }
-    if (end.value < 0 && end.value % Interval::MICROS_PER_MSEC != 0) {
-      return false;
-    }
-    const int64_t start_ms = StartMillis(start.value);
-    const uint64_t start_micros =
-      uint64_t(start.value - start_ms * Interval::MICROS_PER_MSEC);
-    int64_t end_value = end.value;
-    uint64_t end_micros = uint64_t(end_value % Interval::MICROS_PER_MSEC);
-    if (start_micros > end_micros) {
-      end_value -= Interval::MICROS_PER_MSEC;
-      end_micros += Interval::MICROS_PER_MSEC;
-    }
-    int64_t days = 0;
-    int64_t added = 0;
-    if (!TryDayCount(lut, start_ms * Interval::MICROS_PER_MSEC, end_value, days,
-                     added)) {
-      return false;
-    }
-    const int64_t remainder =
-      TargetMillis(end_value) - added / Interval::MICROS_PER_MSEC;
-    if (remainder < 0) {
-      return false;
-    }
-    out.months = 0;
-    out.days = NumericCast<int32_t>(days);
-    out.micros = remainder * Interval::MICROS_PER_MSEC +
-                 int64_t(end_micros - start_micros);
     return true;
   }
 
@@ -411,14 +340,11 @@ struct ICUScalarFast::IntervalArithmetic<timestamp_tz_t, timestamp_tz_t> {
   static bool Try(DataChunk& args, Vector& result,
                   const ICUDateFunc::BindData& info, Operation operation,
                   FALLBACK&& fallback) {
-    if (operation == Operation::ADD) {
+    if (operation != Operation::AGE) {
       return false;
     }
     auto row = [&](const ZoneLUT& lut, timestamp_tz_t end, timestamp_tz_t start,
-                   interval_t& out) {
-      return operation == Operation::AGE ? TryAge(lut, end, start, out)
-                                         : TrySubtract(lut, end, start, out);
-    };
+                   interval_t& out) { return TryAge(lut, end, start, out); };
     return ZonedBinary<timestamp_tz_t, timestamp_tz_t, interval_t>(
       args, result, info, row, fallback);
   }

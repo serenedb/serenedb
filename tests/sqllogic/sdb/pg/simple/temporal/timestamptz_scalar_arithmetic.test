@@ -237,12 +237,12 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-03-09 01:00:00.999999-04	00:00:00.999999	-00:00:00.999999	400 days 05:00:00.999999	00:00:00.999999	-00:00:00.999999	1 year 1 mon 6 days 06:00:00.999999
 2025-03-09 01:30:00-04	00:30:00	-00:30:00	400 days 05:30:00	00:30:00	-00:30:00	1 year 1 mon 6 days 06:30:00
 2025-03-09 02:30:00-04	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 6 days 07:30:00
-2025-03-10 01:00:00-04	1 day	-1 days	401 days 06:00:00	1 day	-1 days	1 year 1 mon 7 days 06:00:00
-2025-03-10 02:00:00-04	1 day 01:00:00	-1 days -01:00:00	401 days 07:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 7 days 07:00:00
-2025-04-09 01:00:00-04	31 days	-31 days	431 days 06:00:00	1 mon	-1 mons	1 year 2 mons 6 days 06:00:00
-2025-10-02 01:00:00-04	-30 days -24:00:00	30 days 24:00:00	369 days 05:00:00	-30 days -23:00:00	30 days 23:00:00	1 year 4 days 05:00:00
+2025-03-10 01:00:00-04	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 7 days 06:00:00
+2025-03-10 02:00:00-04	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 7 days 07:00:00
+2025-04-09 01:00:00-04	31 days	-31 days	431 days 05:00:00	1 mon	-1 mons	1 year 2 mons 6 days 06:00:00
+2025-10-02 01:00:00-04	-31 days	31 days	369 days 05:00:00	-30 days -23:00:00	30 days 23:00:00	1 year 4 days 05:00:00
 2025-11-01 00:00:00-04	-1 days -01:00:00	1 day 01:00:00	399 days 04:00:00	-1 days	1 day	1 year 1 mon 3 days 04:00:00
-2025-11-01 01:00:00-04	-24:00:00	24:00:00	399 days 05:00:00	-23:00:00	23:00:00	1 year 1 mon 3 days 05:00:00
+2025-11-01 01:00:00-04	-1 days	1 day	399 days 05:00:00	-23:00:00	23:00:00	1 year 1 mon 3 days 05:00:00
 2025-11-01 23:30:00-04	-01:30:00	01:30:00	400 days 03:30:00	-00:30:00	00:30:00	1 year 1 mon 4 days 03:30:00
 2025-11-02 00:00:00-05	00:00:00	00:00:00	400 days 05:00:00	00:00:00	00:00:00	1 year 1 mon 4 days 04:00:00
 2025-11-02 00:00:00.000001-05	00:00:00.000001	-00:00:00.000001	400 days 05:00:00.000001	00:00:00.000001	-00:00:00.000001	1 year 1 mon 4 days 04:00:00.000001
@@ -252,9 +252,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-11-02 00:59:59-04	-00:00:01	00:00:01	400 days 04:59:59	1 mon -29 days -23:00:01	-1 mons +29 days 23:00:01	1 year 1 mon 4 days 04:59:59
 2025-11-02 00:59:59.999999-04	-00:00:00.000001	00:00:00.000001	400 days 04:59:59.999999	1 mon -29 days -23:00:00.000001	-1 mons +29 days 23:00:00.000001	1 year 1 mon 4 days 04:59:59.999999
 2025-11-02 01:30:00-05	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 4 days 05:30:00
-2025-11-03 00:00:00-05	1 day	-1 days	401 days 04:00:00	1 day	-1 days	1 year 1 mon 5 days 04:00:00
-2025-11-03 01:00:00-05	1 day 01:00:00	-1 days -01:00:00	401 days 05:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:00:00
-2025-12-03 00:00:00-05	31 days	-31 days	431 days 04:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:00:00
+2025-11-03 00:00:00-05	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 5 days 04:00:00
+2025-11-03 01:00:00-05	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:00:00
+2025-12-03 00:00:00-05	31 days	-31 days	431 days 05:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:00:00
 2036-12-31 18:59:59.999999-05	00:00:00	00:00:00	400 days 05:00:00	00:00:00	00:00:00	1 year 1 mon 4 days 05:00:00
 
 query
@@ -1081,9 +1081,9 @@ query
 SELECT ts::VARCHAR AS ts, (ts - anchor)::VARCHAR AS sub1, (anchor - ts)::VARCHAR AS sub2, (ts - (anchor - INTERVAL '400 days 5 hours'))::VARCHAR AS sub3, age(ts, anchor)::VARCHAR AS age1, age(anchor, ts)::VARCHAR AS age2, age(ts, anchor - INTERVAL '400 days 5 hours')::VARCHAR AS age3 FROM p WHERE zone = 'Australia/Lord_Howe' ORDER BY ts NULLS FIRST;
 ----
 ts	sub1	sub2	sub3	age1	age2	age3
-2025-03-06 02:00:00+11	-30 days -24:00:00	30 days 24:00:00	369 days 05:00:00	-30 days -23:30:00	30 days 23:30:00	1 year 4 days 05:00:00
+2025-03-06 02:00:00+11	-31 days	31 days	369 days 05:00:00	-30 days -23:30:00	30 days 23:30:00	1 year 4 days 05:00:00
 2025-04-05 01:00:00+11	-1 days -01:00:00	1 day 01:00:00	399 days 04:00:00	-1 days -00:30:00	1 day 00:30:00	1 year 1 mon 3 days 04:00:00
-2025-04-05 02:00:00+11	-24:00:00	24:00:00	399 days 05:00:00	-23:30:00	23:30:00	1 year 1 mon 3 days 05:00:00
+2025-04-05 02:00:00+11	-1 days	1 day	399 days 05:00:00	-23:30:00	23:30:00	1 year 1 mon 3 days 05:00:00
 2025-04-06 00:30:00+11	-01:30:00	01:30:00	400 days 03:30:00	-01:00:00	01:00:00	1 year 1 mon 4 days 03:30:00
 2025-04-06 01:30:00+10:30	00:00:00	00:00:00	400 days 05:00:00	00:00:00	00:00:00	1 year 1 mon 4 days 04:30:00
 2025-04-06 01:30:00+11	-00:30:00	00:30:00	400 days 04:30:00	00:00:00	00:00:00	1 year 1 mon 4 days 04:30:00
@@ -1093,9 +1093,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-04-06 01:59:59.999999+11	-00:00:00.000001	00:00:00.000001	400 days 04:59:59.999999	1 mon -29 days -23:30:00.000001	-1 mons +29 days 23:30:00.000001	1 year 1 mon 4 days 04:59:59.999999
 2025-04-06 02:00:00+10:30	00:30:00	-00:30:00	400 days 05:30:00	00:30:00	-00:30:00	1 year 1 mon 4 days 05:00:00
 2025-04-06 03:00:00+10:30	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 4 days 06:00:00
-2025-04-07 01:30:00+10:30	1 day	-1 days	401 days 04:30:00	1 day	-1 days	1 year 1 mon 5 days 04:30:00
-2025-04-07 02:30:00+10:30	1 day 01:00:00	-1 days -01:00:00	401 days 05:30:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:30:00
-2025-05-07 01:30:00+10:30	31 days	-31 days	431 days 04:30:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:30:00
+2025-04-07 01:30:00+10:30	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 5 days 04:30:00
+2025-04-07 02:30:00+10:30	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:30:00
+2025-05-07 01:30:00+10:30	31 days	-31 days	431 days 05:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:30:00
 2025-09-04 02:00:00+10:30	-31 days	31 days	369 days 05:00:00	-1 mons -1 days -00:30:00	1 mon 1 day 00:30:00	1 year 4 days 05:00:00
 2025-10-04 01:00:00+10:30	-1 days -01:00:00	1 day 01:00:00	399 days 04:00:00	-1 days -01:30:00	1 day 01:30:00	1 year 1 mon 4 days 04:00:00
 2025-10-04 02:00:00+10:30	-1 days	1 day	399 days 05:00:00	-1 days -00:30:00	1 day 00:30:00	1 year 1 mon 4 days 05:00:00
@@ -1108,9 +1108,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-10-05 02:30:00.999999+11	00:00:00.999999	-00:00:00.999999	400 days 05:00:00.999999	00:00:00.999999	-00:00:00.999999	1 year 1 mon 5 days 05:30:00.999999
 2025-10-05 03:00:00+11	00:30:00	-00:30:00	400 days 05:30:00	00:30:00	-00:30:00	1 year 1 mon 5 days 06:00:00
 2025-10-05 04:00:00+11	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 5 days 07:00:00
-2025-10-06 02:30:00+11	1 day	-1 days	401 days 05:30:00	1 day	-1 days	1 year 1 mon 6 days 05:30:00
-2025-10-06 03:30:00+11	1 day 01:00:00	-1 days -01:00:00	401 days 06:30:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 6 days 06:30:00
-2025-11-05 02:30:00+11	31 days	-31 days	431 days 05:30:00	1 mon	-1 mons	1 year 2 mons 5 days 05:30:00
+2025-10-06 02:30:00+11	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 6 days 05:30:00
+2025-10-06 03:30:00+11	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 6 days 06:30:00
+2025-11-05 02:30:00+11	31 days	-31 days	431 days 05:00:00	1 mon	-1 mons	1 year 2 mons 5 days 05:30:00
 
 query
 SELECT ts::VARCHAR AS ts, date_sub('decade', anchor - INTERVAL '4000 days', ts) AS sdec, date_diff('decade', anchor - INTERVAL '4000 days', ts) AS ddec, date_diff('century', anchor - INTERVAL '4000 days', ts) AS dcen, date_diff('millennium', ts, anchor + INTERVAL '4000 days') AS dmil, date_sub('century', ts, anchor + INTERVAL '4000 days') AS scen, strftime(ts::TIMESTAMPTZ_NS, '%Y-%m-%d %H:%M:%S.%f %z %Z') AS fns, strftime(ts::TIMESTAMPTZ_NS, '%S.%n') AS nns FROM p WHERE zone = 'Australia/Lord_Howe' ORDER BY ts NULLS FIRST;
@@ -1553,9 +1553,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 1972-01-07 00:44:30.999999+00	00:00:00.999999	-00:00:00.999999	400 days 05:00:00.999999	00:00:00.999999	-00:00:00.999999	1 year 1 mon 4 days 05:44:30.999999
 1972-01-07 01:14:30+00	00:30:00	-00:30:00	400 days 05:30:00	00:30:00	-00:30:00	1 year 1 mon 4 days 06:14:30
 1972-01-07 02:14:30+00	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 4 days 07:14:30
-1972-01-08 00:44:30+00	1 day	-1 days	401 days 05:44:30	1 day	-1 days	1 year 1 mon 5 days 05:44:30
-1972-01-08 01:44:30+00	1 day 01:00:00	-1 days -01:00:00	401 days 06:44:30	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 06:44:30
-1972-02-07 00:44:30+00	31 days	-31 days	431 days 05:44:30	1 mon	-1 mons	1 year 2 mons 4 days 05:44:30
+1972-01-08 00:44:30+00	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 5 days 05:44:30
+1972-01-08 01:44:30+00	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 06:44:30
+1972-02-07 00:44:30+00	31 days	-31 days	431 days 05:00:00	1 mon	-1 mons	1 year 2 mons 4 days 05:44:30
 
 query
 SELECT ts::VARCHAR AS ts, date_sub('decade', anchor - INTERVAL '4000 days', ts) AS sdec, date_diff('decade', anchor - INTERVAL '4000 days', ts) AS ddec, date_diff('century', anchor - INTERVAL '4000 days', ts) AS dcen, date_diff('millennium', ts, anchor + INTERVAL '4000 days') AS dmil, date_sub('century', ts, anchor + INTERVAL '4000 days') AS scen, strftime(ts::TIMESTAMPTZ_NS, '%Y-%m-%d %H:%M:%S.%f %z %Z') AS fns, strftime(ts::TIMESTAMPTZ_NS, '%S.%n') AS nns FROM p WHERE zone = 'Africa/Monrovia' ORDER BY ts NULLS FIRST;
@@ -2261,9 +2261,9 @@ query
 SELECT ts::VARCHAR AS ts, (ts - anchor)::VARCHAR AS sub1, (anchor - ts)::VARCHAR AS sub2, (ts - (anchor - INTERVAL '400 days 5 hours'))::VARCHAR AS sub3, age(ts, anchor)::VARCHAR AS age1, age(anchor, ts)::VARCHAR AS age2, age(ts, anchor - INTERVAL '400 days 5 hours')::VARCHAR AS age3 FROM p WHERE zone = 'America/Santiago' ORDER BY ts NULLS FIRST;
 ----
 ts	sub1	sub2	sub3	age1	age2	age3
-2025-03-06 00:00:00-03	-30 days -24:00:00	30 days 24:00:00	369 days 05:00:00	-30 days -23:00:00	30 days 23:00:00	1 year 4 days 05:00:00
+2025-03-06 00:00:00-03	-31 days	31 days	369 days 05:00:00	-30 days -23:00:00	30 days 23:00:00	1 year 4 days 05:00:00
 2025-04-04 23:00:00-03	-1 days -01:00:00	1 day 01:00:00	399 days 04:00:00	-1 days	1 day	1 year 1 mon 3 days 04:00:00
-2025-04-05 00:00:00-03	-24:00:00	24:00:00	399 days 05:00:00	-23:00:00	23:00:00	1 year 1 mon 3 days 05:00:00
+2025-04-05 00:00:00-03	-1 days	1 day	399 days 05:00:00	-23:00:00	23:00:00	1 year 1 mon 3 days 05:00:00
 2025-04-05 22:30:00-03	-01:30:00	01:30:00	400 days 03:30:00	-00:30:00	00:30:00	1 year 1 mon 4 days 03:30:00
 2025-04-05 23:00:00-04	00:00:00	00:00:00	400 days 05:00:00	00:00:00	00:00:00	1 year 1 mon 4 days 04:00:00
 2025-04-05 23:00:00.000001-04	00:00:00.000001	-00:00:00.000001	400 days 05:00:00.000001	00:00:00.000001	-00:00:00.000001	1 year 1 mon 4 days 04:00:00.000001
@@ -2273,9 +2273,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-04-05 23:59:59-03	-00:00:01	00:00:01	400 days 04:59:59	1 mon -29 days -23:00:01	-1 mons +29 days 23:00:01	1 year 1 mon 4 days 04:59:59
 2025-04-05 23:59:59.999999-03	-00:00:00.000001	00:00:00.000001	400 days 04:59:59.999999	1 mon -29 days -23:00:00.000001	-1 mons +29 days 23:00:00.000001	1 year 1 mon 4 days 04:59:59.999999
 2025-04-06 00:30:00-04	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 4 days 05:30:00
-2025-04-06 23:00:00-04	1 day	-1 days	401 days 04:00:00	1 day	-1 days	1 year 1 mon 5 days 04:00:00
-2025-04-07 00:00:00-04	1 day 01:00:00	-1 days -01:00:00	401 days 05:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:00:00
-2025-05-06 23:00:00-04	31 days	-31 days	431 days 04:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:00:00
+2025-04-06 23:00:00-04	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 5 days 04:00:00
+2025-04-07 00:00:00-04	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:00:00
+2025-05-06 23:00:00-04	31 days	-31 days	431 days 05:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:00:00
 2025-08-07 00:00:00-04	-31 days	31 days	369 days 05:00:00	-1 mons -01:00:00	1 mon 01:00:00	1 year 4 days 05:00:00
 2025-09-05 23:00:00-04	-1 days -01:00:00	1 day 01:00:00	399 days 04:00:00	-1 days -02:00:00	1 day 02:00:00	1 year 1 mon 3 days 04:00:00
 2025-09-06 00:00:00-04	-1 days	1 day	399 days 05:00:00	-1 days -01:00:00	1 day 01:00:00	1 year 1 mon 3 days 05:00:00
@@ -2288,9 +2288,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-09-07 01:00:00.999999-03	00:00:00.999999	-00:00:00.999999	400 days 05:00:00.999999	00:00:00.999999	-00:00:00.999999	1 year 1 mon 4 days 06:00:00.999999
 2025-09-07 01:30:00-03	00:30:00	-00:30:00	400 days 05:30:00	00:30:00	-00:30:00	1 year 1 mon 4 days 06:30:00
 2025-09-07 02:30:00-03	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 4 days 07:30:00
-2025-09-08 01:00:00-03	1 day	-1 days	401 days 06:00:00	1 day	-1 days	1 year 1 mon 5 days 06:00:00
-2025-09-08 02:00:00-03	1 day 01:00:00	-1 days -01:00:00	401 days 07:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 07:00:00
-2025-10-08 01:00:00-03	31 days	-31 days	431 days 06:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 06:00:00
+2025-09-08 01:00:00-03	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 5 days 06:00:00
+2025-09-08 02:00:00-03	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 07:00:00
+2025-10-08 01:00:00-03	31 days	-31 days	431 days 05:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 06:00:00
 
 query
 SELECT ts::VARCHAR AS ts, date_sub('decade', anchor - INTERVAL '4000 days', ts) AS sdec, date_diff('decade', anchor - INTERVAL '4000 days', ts) AS ddec, date_diff('century', anchor - INTERVAL '4000 days', ts) AS dcen, date_diff('millennium', ts, anchor + INTERVAL '4000 days') AS dmil, date_sub('century', ts, anchor + INTERVAL '4000 days') AS scen, strftime(ts::TIMESTAMPTZ_NS, '%Y-%m-%d %H:%M:%S.%f %z %Z') AS fns, strftime(ts::TIMESTAMPTZ_NS, '%S.%n') AS nns FROM p WHERE zone = 'America/Santiago' ORDER BY ts NULLS FIRST;
@@ -2593,12 +2593,12 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-03-09 03:00:00.999999-02:30	00:00:00.999999	-00:00:00.999999	400 days 05:00:00.999999	00:00:00.999999	-00:00:00.999999	1 year 1 mon 6 days 06:00:00.999999
 2025-03-09 03:30:00-02:30	00:30:00	-00:30:00	400 days 05:30:00	00:30:00	-00:30:00	1 year 1 mon 6 days 06:30:00
 2025-03-09 04:30:00-02:30	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 6 days 07:30:00
-2025-03-10 03:00:00-02:30	1 day	-1 days	401 days 06:00:00	1 day	-1 days	1 year 1 mon 7 days 06:00:00
-2025-03-10 04:00:00-02:30	1 day 01:00:00	-1 days -01:00:00	401 days 07:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 7 days 07:00:00
-2025-04-09 03:00:00-02:30	31 days	-31 days	431 days 06:00:00	1 mon	-1 mons	1 year 2 mons 6 days 06:00:00
-2025-10-02 02:00:00-02:30	-30 days -24:00:00	30 days 24:00:00	369 days 05:00:00	-30 days -23:00:00	30 days 23:00:00	1 year 4 days 05:00:00
+2025-03-10 03:00:00-02:30	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 7 days 06:00:00
+2025-03-10 04:00:00-02:30	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 7 days 07:00:00
+2025-04-09 03:00:00-02:30	31 days	-31 days	431 days 05:00:00	1 mon	-1 mons	1 year 2 mons 6 days 06:00:00
+2025-10-02 02:00:00-02:30	-31 days	31 days	369 days 05:00:00	-30 days -23:00:00	30 days 23:00:00	1 year 4 days 05:00:00
 2025-11-01 01:00:00-02:30	-1 days -01:00:00	1 day 01:00:00	399 days 04:00:00	-1 days	1 day	1 year 1 mon 3 days 04:00:00
-2025-11-01 02:00:00-02:30	-24:00:00	24:00:00	399 days 05:00:00	-23:00:00	23:00:00	1 year 1 mon 3 days 05:00:00
+2025-11-01 02:00:00-02:30	-1 days	1 day	399 days 05:00:00	-23:00:00	23:00:00	1 year 1 mon 3 days 05:00:00
 2025-11-02 00:30:00-02:30	-01:30:00	01:30:00	400 days 03:30:00	-00:30:00	00:30:00	1 year 1 mon 4 days 03:30:00
 2025-11-02 01:00:00-03:30	00:00:00	00:00:00	400 days 05:00:00	00:00:00	00:00:00	1 year 1 mon 4 days 04:00:00
 2025-11-02 01:00:00.000001-03:30	00:00:00.000001	-00:00:00.000001	400 days 05:00:00.000001	00:00:00.000001	-00:00:00.000001	1 year 1 mon 4 days 04:00:00.000001
@@ -2608,9 +2608,9 @@ ts	sub1	sub2	sub3	age1	age2	age3
 2025-11-02 01:59:59-02:30	-00:00:01	00:00:01	400 days 04:59:59	1 mon -29 days -23:00:01	-1 mons +29 days 23:00:01	1 year 1 mon 4 days 04:59:59
 2025-11-02 01:59:59.999999-02:30	-00:00:00.000001	00:00:00.000001	400 days 04:59:59.999999	1 mon -29 days -23:00:00.000001	-1 mons +29 days 23:00:00.000001	1 year 1 mon 4 days 04:59:59.999999
 2025-11-02 02:30:00-03:30	01:30:00	-01:30:00	400 days 06:30:00	01:30:00	-01:30:00	1 year 1 mon 4 days 05:30:00
-2025-11-03 01:00:00-03:30	1 day	-1 days	401 days 04:00:00	1 day	-1 days	1 year 1 mon 5 days 04:00:00
-2025-11-03 02:00:00-03:30	1 day 01:00:00	-1 days -01:00:00	401 days 05:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:00:00
-2025-12-03 01:00:00-03:30	31 days	-31 days	431 days 04:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:00:00
+2025-11-03 01:00:00-03:30	1 day	-1 days	401 days 05:00:00	1 day	-1 days	1 year 1 mon 5 days 04:00:00
+2025-11-03 02:00:00-03:30	1 day 01:00:00	-1 days -01:00:00	401 days 06:00:00	1 day 01:00:00	-1 days -01:00:00	1 year 1 mon 5 days 05:00:00
+2025-12-03 01:00:00-03:30	31 days	-31 days	431 days 05:00:00	1 mon 1 day	-1 mons -1 days	1 year 2 mons 5 days 04:00:00
 
 query
 SELECT ts::VARCHAR AS ts, date_sub('decade', anchor - INTERVAL '4000 days', ts) AS sdec, date_diff('decade', anchor - INTERVAL '4000 days', ts) AS ddec, date_diff('century', anchor - INTERVAL '4000 days', ts) AS dcen, date_diff('millennium', ts, anchor + INTERVAL '4000 days') AS dmil, date_sub('century', ts, anchor + INTERVAL '4000 days') AS scen, strftime(ts::TIMESTAMPTZ_NS, '%Y-%m-%d %H:%M:%S.%f %z %Z') AS fns, strftime(ts::TIMESTAMPTZ_NS, '%S.%n') AS nns FROM p WHERE zone = 'America/St_Johns' ORDER BY ts NULLS FIRST;
@@ -2759,7 +2759,7 @@ query
 SELECT (TIMESTAMPTZ '1850-06-01 12:00:00+00' - TIMESTAMPTZ '2150-06-01 12:00:00+00')::VARCHAR, age(TIMESTAMPTZ '2150-06-01 12:00:00+00', TIMESTAMPTZ '1850-06-01 12:00:00+00')::VARCHAR, (TIMESTAMPTZ '2025-10-26 00:30:00.000123+00' - TIMESTAMPTZ '2025-10-24 22:00:00.000456+00')::VARCHAR, (TIMESTAMPTZ '1965-10-26 00:30:00.000123+00' - TIMESTAMPTZ '1965-10-24 22:00:00.000456+00')::VARCHAR, strftime(TIMESTAMPTZ '1965-10-26 00:30:00.000123+00'::TIMESTAMPTZ_NS, '%S.%n'), strftime(TIMESTAMPTZ '1850-06-01 12:00:00.5+00'::TIMESTAMPTZ_NS, '%Y-%m-%d %S.%n');
 ----
 varchar	age	varchar	varchar	strftime	strftime
--109573 days -01:06:32	300 years 01:06:32	1 day 02:29:59.999667	1 day 02:29:59.999667	00.000123000	1850-06-01 28.500000000
+-109573 days	300 years 01:06:32	1 day 02:29:59.999667	1 day 02:29:59.999667	00.000123000	1850-06-01 28.500000000
 
 statement ok
 SET Calendar = 'japanese';

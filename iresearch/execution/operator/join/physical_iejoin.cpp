@@ -30,6 +30,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -176,7 +177,7 @@ std::unique_ptr<GlobalSinkState> PhysicalIEJoin::GetGlobalSinkState(
 
 std::unique_ptr<LocalSinkState> PhysicalIEJoin::GetLocalSinkState(
   ExecutionContext& context) const {
-  auto& ie_sink = sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*sink_state);
   return std::make_unique<IEJoinLocalState>(context, *this, ie_sink);
 }
 
@@ -188,8 +189,8 @@ void IEJoinGlobalState::Sink(ExecutionContext& context, DataChunk& input,
 
 SinkResultType PhysicalIEJoin::Sink(ExecutionContext& context, DataChunk& chunk,
                                     OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<IEJoinGlobalState>();
-  auto& lstate = input.local_state.Cast<IEJoinLocalState>();
+  auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
+  auto& lstate = downCast<IEJoinLocalState>(input.local_state);
 
   if (gstate.child == 0 && gstate.tables[1]->Count() == 0 &&
       EmptyResultIfRHSIsEmpty()) {
@@ -207,8 +208,8 @@ SinkResultType PhysicalIEJoin::Sink(ExecutionContext& context, DataChunk& chunk,
 
 SinkCombineResultType PhysicalIEJoin::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<IEJoinGlobalState>();
-  auto& lstate = input.local_state.Cast<IEJoinLocalState>();
+  auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
+  auto& lstate = downCast<IEJoinLocalState>(input.local_state);
   gstate.tables[gstate.child]->Combine(context, lstate.table);
   auto& client_profiler = QueryProfiler::Get(context.client);
 
@@ -229,7 +230,7 @@ SinkCombineResultType PhysicalIEJoin::Combine(
 SinkFinalizeType PhysicalIEJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<IEJoinGlobalState>();
+  auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
   if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
@@ -483,7 +484,7 @@ class IEJoinLocalSourceState : public LocalSourceState {
     lpayload.Initialize(allocator, op.children[0].get().GetTypes());
     rpayload.Initialize(allocator, op.children[1].get().GetTypes());
 
-    auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+    auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
     auto& left_table = *ie_sink.tables[0];
     auto& right_table = *ie_sink.tables[1];
 
@@ -1046,7 +1047,7 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext& context) {
   const auto& conditions = op.conditions;
   D_ASSERT(conditions.size() >= 2);
 
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
   auto& left_table = *ie_sink.tables[0];
 
   lpayload.Reset();
@@ -1204,7 +1205,7 @@ idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext& context,
 void IEJoinLocalSourceState::ResolveAntiJoin(ExecutionContext& context,
                                              DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
   auto& left_table = *ie_sink.tables[0];
 
   // Generate the SEMI JOIN and then invert it.
@@ -1244,7 +1245,7 @@ void IEJoinLocalSourceState::ResolveMarkJoin(ExecutionContext& context,
                                              DataChunk& result) {
   // MARK JOINs return all the columns from the LHS plus the mark column
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
   auto& left_table = *ie_sink.tables[0];
   auto& right_table = *ie_sink.tables[1];
 
@@ -1283,7 +1284,7 @@ void IEJoinLocalSourceState::ResolveMarkJoin(ExecutionContext& context,
 void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext& context,
                                                 DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
 
   auto& chunk = unprojected;
 
@@ -1574,27 +1575,27 @@ ProgressData IEJoinGlobalSourceState::GetProgress() const {
 }
 std::unique_ptr<GlobalSourceState> PhysicalIEJoin::GetGlobalSourceState(
   ClientContext& client) const {
-  auto& gsink = sink_state->Cast<IEJoinGlobalState>();
+  auto& gsink = downCast<IEJoinGlobalState>(*sink_state);
   return std::make_unique<IEJoinGlobalSourceState>(*this, client, gsink);
 }
 
 std::unique_ptr<LocalSourceState> PhysicalIEJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
-  auto& gsource = gstate.Cast<IEJoinGlobalSourceState>();
+  auto& gsource = downCast<IEJoinGlobalSourceState>(gstate);
   return std::make_unique<IEJoinLocalSourceState>(context.client, gsource);
 }
 
 ProgressData PhysicalIEJoin::GetProgress(ClientContext& context,
                                          GlobalSourceState& gsource_p) const {
-  auto& gsource = gsource_p.Cast<IEJoinGlobalSourceState>();
+  auto& gsource = downCast<IEJoinGlobalSourceState>(gsource_p);
   return gsource.GetProgress();
 }
 
 SourceResultType PhysicalIEJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& result,
   OperatorSourceInput& input) const {
-  auto& gsource = input.global_state.Cast<IEJoinGlobalSourceState>();
-  auto& lsource = input.local_state.Cast<IEJoinLocalSourceState>();
+  auto& gsource = downCast<IEJoinGlobalSourceState>(input.global_state);
+  auto& lsource = downCast<IEJoinLocalSourceState>(input.local_state);
 
   // Any call to GetData must produce tuples, otherwise the pipeline executor
   // thinks that we're done Therefore, we loop until we've produced tuples, or
@@ -1643,7 +1644,7 @@ SourceResultType PhysicalIEJoin::GetDataInternal(
 void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
                                              DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
 
   const auto left_cols = op.children[0].get().GetTypes().size();
   auto& chunk = unprojected;
@@ -1677,7 +1678,7 @@ void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
 void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
                                               DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
   const auto left_cols = op.children[0].get().GetTypes().size();
 
   auto& chunk = unprojected;
@@ -1711,7 +1712,7 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext& context,
                                              DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
 
   outer_sel.reserve(STANDARD_VECTOR_SIZE);
   outer_sel.resize(0);
@@ -1737,7 +1738,7 @@ void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext& context,
 void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext& context,
                                              DataChunk& result) {
   auto& op = gsource.op;
-  auto& ie_sink = op.sink_state->Cast<IEJoinGlobalState>();
+  auto& ie_sink = downCast<IEJoinGlobalState>(*op.sink_state);
 
   outer_sel.reserve(STANDARD_VECTOR_SIZE);
   outer_sel.resize(0);

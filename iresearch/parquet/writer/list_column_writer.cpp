@@ -33,6 +33,7 @@
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -54,7 +55,7 @@ bool ListColumnWriter::HasAnalyze() { return GetChildWriter().HasAnalyze(); }
 void ListColumnWriter::Analyze(ColumnWriterState& state_p,
                                ColumnWriterState* parent, Vector& vector,
                                idx_t count) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   auto& list_child = ListVector::GetChildMutable(vector);
   auto list_count = ListVector::GetListSize(vector);
   GetChildWriter().Analyze(*state.child_state, &state_p, list_child,
@@ -62,7 +63,7 @@ void ListColumnWriter::Analyze(ColumnWriterState& state_p,
 }
 
 void ListColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   GetChildWriter().FinalizeAnalyze(*state.child_state);
 }
 
@@ -106,7 +107,7 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
                                ColumnWriterState* parent, Vector& vector,
                                idx_t count,
                                bool vector_can_span_multiple_pages) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
 
   auto list_data = FlatVector::GetData<list_entry_t>(vector);
   auto& validity = FlatVector::ValidityMutable(vector);
@@ -179,13 +180,13 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
 }
 
 void ListColumnWriter::BeginWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   GetChildWriter().BeginWrite(*state.child_state);
 }
 
 void ListColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
                              idx_t count) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
 
   auto& list_child = ListVector::GetChildMutable(vector);
   Vector child_list(Vector::Ref(list_child));
@@ -194,12 +195,12 @@ void ListColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
 }
 
 void ListColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   GetChildWriter().PrepareWrite(*state.child_state);
 }
 
 void ListColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   writer.FlushNestedColumnStats(SchemaIndex(), state.own_null_count,
                                 state.num_values);
   GetChildWriter().FinalizeWrite(*state.child_state);

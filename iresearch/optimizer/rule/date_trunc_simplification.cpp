@@ -26,6 +26,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -55,23 +56,23 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& expr = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto comparison_type = expr.GetExpressionType();
   auto& left = BoundComparisonExpression::LeftMutable(expr);
   auto& right = BoundComparisonExpression::RightMutable(expr);
 
-  auto& date_part = bindings[2].get().Cast<BoundConstantExpression>();
+  auto& date_part = downCast<BoundConstantExpression>(bindings[2].get());
   // We must have only a column on the LHS.
   if (bindings[3].get().GetExpressionType() !=
       ExpressionType::BOUND_COLUMN_REF) {
     return nullptr;
   }
 
-  auto& column_part = bindings[3].get().Cast<BoundColumnRefExpression>();
+  auto& column_part = downCast<BoundColumnRefExpression>(bindings[3].get());
   if (column_part.GetReturnType().id() == LogicalTypeId::TIMESTAMP_TZ) {
     return nullptr;
   }
-  auto& rhs = bindings[4].get().Cast<BoundConstantExpression>();
+  auto& rhs = downCast<BoundConstantExpression>(bindings[4].get());
 
   // Determine whether or not the column name is on the lhs or rhs.
   const bool col_is_lhs =

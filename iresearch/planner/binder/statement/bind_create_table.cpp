@@ -36,6 +36,7 @@
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/binder/statement/table_builder.hpp"
 #include "iresearch/planner/operator/logical_fill_table.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -169,7 +170,7 @@ BoundStatement CreateOnServer(Binder& binder, const CreateTableInfo& info,
                               std::unique_ptr<LogicalOperator> rows) {
   const auto& server = *place.in.server;
   auto statement = std::make_unique<CreateStatement>(info.Copy());
-  auto& table = statement->info->Cast<CreateTableInfo>();
+  auto& table = downCast<CreateTableInfo>(*statement->info);
   table.columns.assign(columns.begin(), columns.end());
   table.query.reset();
   for (auto& column : table.columns) {

@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_pivot.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,7 +55,7 @@ ExportPivotDefault(const BoundAggregateExpression& aggregate,
     [&](std::unique_ptr<Expression>& expression) {
       if (expression->GetExpressionClass() ==
           ExpressionClass::BOUND_COLUMN_REF) {
-        if (expression->Cast<BoundColumnRefExpression>().Depth() != 0) {
+        if (downCast<BoundColumnRefExpression>(*expression).Depth() != 0) {
           outer_reference = true;
           return;
         }
@@ -72,7 +73,7 @@ ExportPivotDefault(const BoundAggregateExpression& aggregate,
         "The PIVOT default contains an unresolved outer reference")});
   }
   auto result = BoundExpressionSQLExporter::ExportAggregateCallAtPath(
-    copy->Cast<BoundAggregateExpression>(),
+    downCast<BoundAggregateExpression>(*copy),
     LogicalPlanSQLExportHelpers::CreateBindingContext({}), path);
   if (result.HasError()) {
     return LogicalPlanVerificationResult<
@@ -149,7 +150,7 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(
   for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count;
        aggregate_idx++) {
     auto& expression = info.aggregates[aggregate_idx];
-    auto& aggregate = expression->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     auto value = ExportPivotDefault(
       aggregate,
       LogicalPlanSQLExportHelpers::PlanExpressionPath(path, aggregate_idx));

@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -146,7 +147,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   // Check for macros pretending to be aggregates
   if (!found.routines.empty()) {
     auto copy = window.Copy();
-    auto& call = copy->Cast<WindowExpression>();
+    auto& call = downCast<WindowExpression>(*copy);
     FunctionExpression macro(
       window.GetQualifiedName(), std::move(call.GetArgumentsMutable()),
       std::move(call.FilterMutable()), nullptr, window.Distinct());
@@ -162,7 +163,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   }
   auto count_star = binder.TryRewriteQualifiedCountStar(window, this);
   if (count_star) {
-    return BindWindowExpression(count_star->Cast<WindowExpression>(), depth);
+    return BindWindowExpression(downCast<WindowExpression>(*count_star), depth);
   }
 
   auto name = window.GetAlias();

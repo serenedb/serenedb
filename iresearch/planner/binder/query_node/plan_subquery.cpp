@@ -623,20 +623,25 @@ bool CallsSearchFunction(const Expression& expr) {
          ExpressionIterator::AnyChild(expr, CallsSearchFunction);
 }
 
-std::unique_ptr<Expression> PullUpValue(ClientContext& context,
-                                        const BoundSubqueryExpression& expr,
-                                        LogicalOperator& plan,
-                                        CorrelatedColumns& correlated_columns) {
+struct PulledUpValue {
+  std::unique_ptr<Expression> value;
+  std::unique_ptr<Expression> unguarded;
+};
+
+PulledUpValue PullUpValue(ClientContext& context,
+                          const BoundSubqueryExpression& expr,
+                          LogicalOperator& plan,
+                          CorrelatedColumns& correlated_columns) {
   if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION ||
       plan.expressions.size() != 1) {
-    return nullptr;
+    return {};
   }
   auto& projected = *plan.expressions[0];
   if (projected.GetReturnType() != expr.GetReturnType() ||
       projected.HasSubquery() || projected.IsVolatile() ||
       ExpressionBarrier::Contains(projected) ||
       CallsSearchFunction(projected)) {
-    return nullptr;
+    return {};
   }
   OuterColumnCollector outer;
   outer.VisitOperator(*plan.children[0]);
@@ -648,15 +653,15 @@ std::unique_ptr<Expression> PullUpValue(ClientContext& context,
     });
   frees_keys = frees_keys && outer.is_complete;
   if (frees_keys && ComputesExpensivelyFromOuter(projected)) {
-    return nullptr;
+    return {};
   }
   const bool finds_a_row = PlanReturnsExactlyOneRow(*plan.children[0]);
   if (!frees_keys && (finds_a_row || !projected.CanThrow())) {
-    return nullptr;
+    return {};
   }
   if (outer.columns.empty() &&
       plan.children[0]->type != LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    return nullptr;
+    return {};
   }
   if (frees_keys) {
     CorrelatedColumns keys;
@@ -690,6 +695,7 @@ std::unique_ptr<Expression> PullUpValue(ClientContext& context,
                               }
                             });
   const bool is_null_without_row = finds_a_row || IsNullWithoutRow(*value);
+  auto unguarded = value->Copy();
   VisitExpensiveInnerValues(
     value, !frees_keys, [&](std::unique_ptr<Expression>& part) {
       std::vector<std::unique_ptr<Expression>> fields;
@@ -699,32 +705,38 @@ std::unique_ptr<Expression> PullUpValue(ClientContext& context,
       auto guarded = std::make_unique<BoundOperatorExpression>(
         ExpressionType::OPERATOR_TRY, row->GetReturnType());
       guarded->GetChildrenMutable().push_back(std::move(row));
-      auto computed = compute_below(std::move(guarded));
-      auto failed = std::make_unique<BoundOperatorExpression>(
+      auto is_failed = std::make_unique<BoundOperatorExpression>(
         ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
-      failed->GetChildrenMutable().push_back(computed->Copy());
+      is_failed->GetChildrenMutable().push_back(guarded->Copy());
       std::vector<std::unique_ptr<Expression>> arguments;
-      arguments.push_back(std::move(computed));
+      arguments.push_back(std::move(guarded));
       arguments.push_back(
         std::make_unique<BoundConstantExpression>(Value::BIGINT(1)));
       auto result = BindBuiltinScalarFunction(context, StructExtractFun::Name,
                                               std::move(arguments));
       part = std::make_unique<BoundCaseExpression>(
-        std::move(failed), std::move(part), std::move(result));
+        compute_below(std::move(is_failed)), std::move(part),
+        compute_below(std::move(result)));
     });
-  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-    value, [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-      if (colref.Depth() > 0) {
-        colref.DepthMutable()--;
-        return;
-      }
-      auto entry = inner_columns.find(colref.Binding());
-      if (entry == inner_columns.end()) {
-        entry =
-          inner_columns.emplace(colref.Binding(), project(colref.Copy())).first;
-      }
-      colref.BindingMutable() = entry->second;
-    });
+  const auto read_projected = [&](std::unique_ptr<Expression>& computed) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      computed,
+      [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
+        if (colref.Depth() > 0) {
+          colref.DepthMutable()--;
+          return;
+        }
+        auto entry = inner_columns.find(colref.Binding());
+        if (entry == inner_columns.end()) {
+          entry =
+            inner_columns.emplace(colref.Binding(), project(colref.Copy()))
+              .first;
+        }
+        colref.BindingMutable() = entry->second;
+      });
+  };
+  read_projected(value);
+  read_projected(unguarded);
   if (!is_null_without_row || plan.expressions.empty()) {
     const auto found =
       project(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
@@ -737,22 +749,7 @@ std::unique_ptr<Expression> PullUpValue(ClientContext& context,
     }
   }
   plan.ResolveOperatorTypes();
-  return value;
-}
-
-std::vector<ColumnBinding> FindStrictColumns(
-  ClientContext& context, const Expression& value,
-  const std::vector<ColumnBinding>& columns) {
-  std::vector<ColumnBinding> result;
-  absl::c_copy_if(
-    columns, std::back_inserter(result), [&](const ColumnBinding& column) {
-      const auto is_null = [&](const BoundColumnRefExpression& colref) {
-        return colref.Depth() == 0 && colref.Binding() == column;
-      };
-      return ExpressionBecomesNull(value, is_null) &&
-             !ExpressionCanThrow(context, value, is_null);
-    });
-  return result;
+  return {std::move(value), std::move(unguarded)};
 }
 
 }  // namespace
@@ -763,13 +760,14 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
   std::unique_ptr<LogicalOperator> plan) {
   auto& correlated_columns = expr.GetBinder()->correlated_columns;
   const auto read_columns = correlated_columns.size();
-  auto value = expr.GetSubqueryType() == SubqueryType::SCALAR
-                 ? PullUpValue(binder.context, expr, *plan, correlated_columns)
-                 : nullptr;
+  auto [value, unguarded] =
+    expr.GetSubqueryType() == SubqueryType::SCALAR
+      ? PullUpValue(binder.context, expr, *plan, correlated_columns)
+      : PulledUpValue();
   const bool reads_unkeyed_columns = correlated_columns.size() != read_columns;
   if (value &&
       plan->children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    return value;
+    return std::move(value);
   }
   // Deterministic ANY queries run once per distinct outer key. Volatile ANY
   // queries require row identity for the same reason as other correlated
@@ -805,20 +803,18 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       dependent_join->any_join = false;
       dependent_join->reads_unkeyed_columns = reads_unkeyed_columns;
 
-      const auto plan_columns = plan->GetColumnBindings();
-      const auto plan_column = plan_columns.back();
-      dependent_join->strict_columns =
-        value ? FindStrictColumns(binder.context, *value, plan_columns)
-              : std::vector<ColumnBinding>{plan_column};
-      dependent_join->AddChild(std::move(plan));
-      root = std::move(dependent_join);
-      if (value) {
-        return value;
-      }
       // finally push the BoundColumnRefExpression referring to the data element
       // returned by the join
-      return std::make_unique<BoundColumnRefExpression>(
-        Identifier(expr.GetName()), expr.GetReturnType(), plan_column);
+      if (!value) {
+        value = std::make_unique<BoundColumnRefExpression>(
+          Identifier(expr.GetName()), expr.GetReturnType(),
+          plan->GetColumnBindings().back());
+        unguarded = value->Copy();
+      }
+      dependent_join->value = std::move(unguarded);
+      dependent_join->AddChild(std::move(plan));
+      root = std::move(dependent_join);
+      return std::move(value);
     }
     case SubqueryType::EXISTS: {
       // correlated EXISTS query

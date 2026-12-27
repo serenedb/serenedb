@@ -674,13 +674,87 @@ static bool FiltersByMark(const LogicalOperator& op) {
          join.mark_index.IsValid();
 }
 
-static bool IsSelectedBySubquery(const LogicalOperator& rows) {
-  std::reference_wrapper<const LogicalOperator> op = rows;
-  while (op.get().type == LogicalOperatorType::LOGICAL_FILTER) {
-    op = *op.get().children[0];
+static void FindJoinsThatSelectRows(LogicalOperator& op) {
+  StackDepth::Check();
+  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+      FiltersByMark(op)) {
+    downCast<LogicalComparisonJoin>(op).selects_outer_rows = true;
   }
-  return op.get().type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-         downCast<LogicalComparisonJoin>(op.get()).mark_index.IsValid();
+  const auto bindings = op.GetColumnBindings();
+  const column_binding_set_t columns(bindings.begin(), bindings.end());
+  for (auto& child : op.children) {
+    if (absl::c_any_of(child->GetColumnBindings(),
+                       [&](const ColumnBinding& column) {
+                         return columns.contains(column);
+                       })) {
+      FindJoinsThatSelectRows(*child);
+    }
+  }
+}
+
+using cte_definitions_t =
+  irs::containers::FlatHashMap<TableIndex, const LogicalOperator*>;
+
+static void CollectDefinitions(const LogicalOperator& op,
+                               cte_definitions_t& definitions) {
+  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+    definitions.emplace(downCast<LogicalMaterializedCTE>(op).table_index,
+                        op.children[0].get());
+  }
+  for (auto& child : op.children) {
+    CollectDefinitions(*child, definitions);
+  }
+}
+
+static void CollectReadCTEs(const LogicalOperator& op,
+                            const cte_definitions_t& definitions,
+                            irs::containers::FlatHashSet<TableIndex>& ctes) {
+  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+    const auto cte_index = downCast<LogicalCTERef>(op).cte_index;
+    const auto definition = definitions.find(cte_index);
+    if (definition != definitions.end() && ctes.insert(cte_index).second) {
+      CollectReadCTEs(*definition->second, definitions, ctes);
+    }
+  }
+  for (auto& child : op.children) {
+    CollectReadCTEs(*child, definitions, ctes);
+  }
+}
+
+static bool LooksUpOuterRows(
+  const LogicalOperator& op,
+  const irs::containers::FlatHashSet<TableIndex>& outer_rows_ctes,
+  const cte_definitions_t& definitions) {
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    return false;
+  }
+  auto& join = downCast<LogicalComparisonJoin>(op);
+  if (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) {
+    return false;
+  }
+  auto& rows = SourceOfRows(*join.children[0]);
+  if (rows.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+    return false;
+  }
+  const auto cte_index = downCast<LogicalCTERef>(rows).cte_index;
+  if (!outer_rows_ctes.contains(cte_index)) {
+    return false;
+  }
+  irs::containers::FlatHashSet<TableIndex> read_ctes;
+  CollectReadCTEs(*join.children[1], definitions, read_ctes);
+  return read_ctes.contains(cte_index);
+}
+
+static void FindJoinsThatLookUpRows(
+  LogicalOperator& op,
+  const irs::containers::FlatHashSet<TableIndex>& outer_rows_ctes,
+  const cte_definitions_t& definitions) {
+  if (LooksUpOuterRows(op, outer_rows_ctes, definitions)) {
+    downCast<LogicalComparisonJoin>(op).looks_up_outer_rows = true;
+  }
+  for (auto& child : op.children) {
+    FindJoinsThatLookUpRows(*child, outer_rows_ctes, definitions);
+  }
 }
 
 static bool NodeHasSelection(const LogicalOperator& op) {
@@ -1658,6 +1732,27 @@ static bool ColumnsAreUnique(
   return KeysAreUnique(op, std::move(keys));
 }
 
+static bool FormUniqueKey(
+  LogicalOperator& op,
+  const std::vector<std::unique_ptr<Expression>>& columns) {
+  if (!ColumnsAreUnique(op, columns)) {
+    return false;
+  }
+  for (idx_t extra = 0; extra < columns.size(); extra++) {
+    std::vector<ColumnBinding> keys;
+    for (idx_t i = 0; i < columns.size(); i++) {
+      ColumnBinding binding;
+      if (i != extra && GetBoundColumnRefBinding(*columns[i], binding)) {
+        keys.push_back(binding);
+      }
+    }
+    if (KeysAreUnique(op, std::move(keys))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class GeneratedDedupRefEliminator {
  public:
   GeneratedDedupRefEliminator(
@@ -1689,7 +1784,8 @@ class GeneratedDedupRefEliminator {
                    GeneratedDomainAction action);
   bool CanCompareEveryRow(const LogicalOperator& base,
                           const std::vector<JoinCondition>& conditions,
-                          idx_t base_side, bool filters_domain) const;
+                          idx_t base_side, bool filters_domain,
+                          bool compares_keys) const;
 
  private:
   Binder& binder;
@@ -2031,9 +2127,10 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       }
       unequal_keys.push_back(traced_bindings[condition_idx]);
     }
-    if (join_type == JoinType::MARK) {
-      comparison = is_equality ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
-                               : ExpressionType::COMPARE_DISTINCT_FROM;
+    if (is_equality && decides_mark && join_type != JoinType::SEMI) {
+      comparison = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+    } else if (join_type == JoinType::MARK) {
+      comparison = ExpressionType::COMPARE_DISTINCT_FROM;
     }
     rewritten_conditions.emplace_back(
       correlated_condition.LeftReference()->Copy(),
@@ -2049,7 +2146,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
 
 bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   const LogicalOperator& base, const std::vector<JoinCondition>& conditions,
-  idx_t base_side, bool filters_domain) const {
+  idx_t base_side, bool filters_domain, bool compares_keys) const {
   bool under_aggregate = false;
   for (idx_t index = 1; index < consumer_path.size(); index++) {
     auto& [consumer, child_idx] = consumer_path[index];
@@ -2076,15 +2173,17 @@ bool GeneratedDedupRefEliminator::CanCompareEveryRow(
       return JoinFilterPushdownUtil::PushdownJoinFilterExpression(
         base_side == 0 ? condition.GetLHS() : condition.GetRHS(), column);
     });
-  if (!passes_runtime_filter &&
-      (under_aggregate ||
-       SourceOfRows(base).type != LogicalOperatorType::LOGICAL_GET)) {
+  const bool reads_scan =
+    SourceOfRows(base).type == LogicalOperatorType::LOGICAL_GET;
+  if ((filters_domain && !reads_scan) ||
+      (!passes_runtime_filter && (under_aggregate || !reads_scan))) {
     return false;
   }
   switch (correlated_join.join_type) {
     case JoinType::SEMI:
     case JoinType::ANTI:
-      return true;
+      return compares_keys ||
+             FormUniqueKey(*correlated_join.children[0], domain_columns);
     case JoinType::SINGLE:
       if (!under_aggregate) {
         return false;
@@ -2093,14 +2192,14 @@ bool GeneratedDedupRefEliminator::CanCompareEveryRow(
     case JoinType::INNER:
     case JoinType::LEFT:
       return !filters_domain &&
-             ColumnsAreUnique(*correlated_join.children[0], domain_columns);
+             FormUniqueKey(*correlated_join.children[0], domain_columns);
     default:
       return false;
   }
 }
 
-static bool ComparesColumnWithConstant(const Expression& expression) {
-  if (!BoundComparisonExpression::IsComparison(expression)) {
+static bool EqualsConstant(const Expression& expression) {
+  if (expression.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
     return false;
   }
   auto& comparison = downCast<BoundFunctionExpression>(expression);
@@ -2166,7 +2265,7 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
           ChildContainsBindings(*join_op->children[domain_side], bindings)) {
         // Predicate motion and domain removal can expose expressions to
         // additional rows.
-        if (!ComparesColumnWithConstant(expression) ||
+        if (!EqualsConstant(expression) ||
             (!filters_domain &&
              !CanEvaluateUnmatchedRows(*correlated_join.children[1]))) {
           return false;
@@ -2218,11 +2317,12 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
   }
   const bool reads_other_columns =
     reads_unkeyed_columns && (filter || !JoinsOnDomainState(conditions));
-  if ((filters_domain || reads_other_columns ||
-       !absl::c_all_of(conditions, ComparesColumns)) &&
+  const bool compares_keys =
+    !reads_other_columns && absl::c_all_of(conditions, ComparesColumns);
+  if ((filters_domain || !compares_keys) &&
       (action == GeneratedDomainAction::PRESERVE || has_inequality ||
        !CanCompareEveryRow(*join_op->children[1 - domain_side], conditions,
-                           1 - domain_side, filters_domain))) {
+                           1 - domain_side, filters_domain, compares_keys))) {
     return false;
   }
   auto& base = join_op->children[1 - domain_side];
@@ -3145,7 +3245,7 @@ DependentJoinCTERewriter::MaterializeDomain(
         .GetIndex());
   }
 
-  const bool selected_by_subquery = IsSelectedBySubquery(*plan->children[0]);
+  FindJoinsThatSelectRows(*plan->children[0]);
   auto left_column_count = left_bindings.size();
   auto cte_source_bindings = left_bindings;
   auto cte_source = LogicalProjection::CreateIdentity(
@@ -3199,8 +3299,7 @@ DependentJoinCTERewriter::MaterializeDomain(
     Identifier(absl::StrCat("__correlated_rows_", cte_index.index)), cte_index,
     left_column_count, std::move(cte_source), std::move(dedup_cte),
     CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-  cte->holds_outer_rows = true;
-  cte->selected_by_subquery = selected_by_subquery;
+  outer_rows_cte_indexes.insert(cte_index);
   if (can_restrict_input) {
     cte->filter_dependency = std::make_unique<CTEFilterDependency>(
       left_cte_ref_index, dedup_child_index);
@@ -3406,6 +3505,11 @@ void DependentJoinCTERewriter::Rewrite(std::unique_ptr<LogicalOperator>& plan) {
       binder, plan, generated_dedup_cte_indexes, partial_dedup_cte_indexes,
       preserve_marker_indexes);
     eliminator.Rewrite();
+  }
+  if (!outer_rows_cte_indexes.empty()) {
+    cte_definitions_t definitions;
+    CollectDefinitions(*plan, definitions);
+    FindJoinsThatLookUpRows(*plan, outer_rows_cte_indexes, definitions);
   }
 }
 

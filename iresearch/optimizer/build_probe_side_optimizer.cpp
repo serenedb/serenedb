@@ -16,7 +16,6 @@
 #include <bit>
 
 #include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/ht_entry.hpp"
@@ -279,33 +278,11 @@ bool BuildProbeSideOptimizer::IsWorthBuildingOnOuterRows(
          MatchesAtMostOneRow(subquery_join);
 }
 
-void BuildProbeSideOptimizer::CollectSelectingJoins(const LogicalOperator& op) {
-  StackDepth::Check();
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    CollectSelectingJoins(*op.children[1]);
-    return;
-  }
-  bool has_two_inputs = op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT;
-  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    const auto join_type = downCast<LogicalComparisonJoin>(op).join_type;
-    has_two_inputs = join_type == JoinType::INNER;
-    if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-      selecting_joins.insert(op);
-    }
-  }
-  if (!op.children.empty()) {
-    CollectSelectingJoins(*op.children[0]);
-  }
-  if (has_two_inputs) {
-    CollectSelectingJoins(*op.children[1]);
-  }
-}
-
 bool BuildProbeSideOptimizer::CanFlip(const LogicalComparisonJoin& join) {
-  if (JoinFilterPushdownOptimizer::SelectsOuterRows(join, cte_definitions)) {
+  if (join.looks_up_outer_rows) {
     return false;
   }
-  if (!selecting_joins.contains(join)) {
+  if (!join.selects_outer_rows) {
     return true;
   }
   auto& subquery = *join.children[1];
@@ -547,13 +524,6 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
     VisitOperator(*op.children[1]);
     active_recursive_cte_indexes.pop_back();
     return;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto& cte = downCast<LogicalMaterializedCTE>(op);
-    cte_definitions.emplace(cte.table_index, &cte);
-    if (cte.selected_by_subquery) {
-      CollectSelectingJoins(*cte.children[0]);
-    }
   }
 
   VisitOperatorChildren(op);

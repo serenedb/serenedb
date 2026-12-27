@@ -106,7 +106,13 @@ enum class Effect : uint8_t {
 };
 
 bool ReturnsAtMostOneRow(const LogicalOperator& op) {
-  return PlanReturnsExactlyOneRow(SourceOfRows(op));
+  auto& source = SourceOfRows(op);
+  if (source.type == LogicalOperatorType::LOGICAL_LIMIT) {
+    auto& limit = downCast<LogicalLimit>(source).limit_val;
+    return limit.Type() == LimitNodeType::CONSTANT_VALUE &&
+           limit.GetConstantValue() <= 1;
+  }
+  return PlanReturnsExactlyOneRow(source);
 }
 
 bool ReadsAny(const Expression& expr, const repeaters_t& inputs) {
@@ -302,6 +308,7 @@ class EmptyRowTracer {
   bool PropagatesNullValues(LogicalProjection& projection) const;
   bool PropagatesNullValues(idx_t position) const;
   bool ConsumersCanFail(idx_t position) const;
+  bool HasNullValue(const LogicalDependentJoin& op, const EmptyRow& row) const;
   Effect Publish(LogicalOperator& op, EmptyRow& row) const;
   Effect Pass(LogicalOperator& op, idx_t child, EmptyRow& row) const;
   Effect PassFilter(LogicalFilter& filter, EmptyRow& row) const;
@@ -491,12 +498,25 @@ bool EmptyRowTracer::PropagatesNullValues(LogicalProjection& projection) const {
   EmptyRow row;
   const auto columns = input.GetColumnBindings();
   row.nulls.insert(columns.begin(), columns.end());
-  return input.type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN &&
-         absl::c_all_of(projection.expressions,
-                        [&](const std::unique_ptr<Expression>& expr) {
-                          return !expr->IsVolatile() && row.IsNull(*expr) &&
-                                 !CanThrow(*expr, row);
-                        });
+  if (input.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+    return false;
+  }
+  const bool reads_all = &projection != join.children[1].get() || !join.value;
+  const auto outputs = projection.GetColumnBindings();
+  for (idx_t i = 0; i < outputs.size(); i++) {
+    if (!reads_all &&
+        !ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+          *join.value, [&](const BoundColumnRefExpression& column) {
+            return column.Binding() == outputs[i];
+          })) {
+      continue;
+    }
+    auto& expr = *projection.expressions[i];
+    if (expr.IsVolatile() || !row.IsNull(expr) || CanThrow(expr, row)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool EmptyRowTracer::PropagatesNullValues(idx_t position) const {
@@ -561,8 +581,18 @@ bool EmptyRowTracer::PropagatesNullValues(idx_t position) const {
         break;
     }
   }
-  return join.join_type != JoinType::INNER &&
-         (join.join_type != JoinType::SINGLE || !join.strict_columns.empty());
+  if (join.join_type != JoinType::SINGLE) {
+    return join.join_type != JoinType::INNER;
+  }
+  EmptyRow no_row;
+  const auto columns = join.children[1]->GetColumnBindings();
+  no_row.nulls.insert(columns.begin(), columns.end());
+  return HasNullValue(join, no_row);
+}
+
+bool EmptyRowTracer::HasNullValue(const LogicalDependentJoin& op,
+                                  const EmptyRow& row) const {
+  return op.value && row.IsNull(*op.value) && !CanThrow(*op.value, row);
 }
 
 bool EmptyRowTracer::ConsumersCanFail(idx_t position) const {
@@ -725,10 +755,7 @@ Effect EmptyRowTracer::PassOuterJoin(LogicalJoin& op, const idx_t child,
     const bool is_like_no_row =
       row.HasNulls(op.children[child]->GetColumnBindings()) ||
       (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN &&
-       absl::c_any_of(downCast<LogicalDependentJoin>(op).strict_columns,
-                      [&](const ColumnBinding& column) {
-                        return row.nulls.contains(column);
-                      }));
+       HasNullValue(downCast<LogicalDependentJoin>(op), row));
     if (rejects || (is_like_no_row && row.IsSingle())) {
       return Effect::NONE;
     }

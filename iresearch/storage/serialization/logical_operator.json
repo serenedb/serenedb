@@ -472,6 +472,16 @@
         "name": "convert_mark_to_semi",
         "type": "bool",
         "serialize_skip": true
+      },
+      {
+        "name": "selects_outer_rows",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "looks_up_outer_rows",
+        "type": "bool",
+        "serialize_skip": true
       }
     ],
     "constructor": [
@@ -659,16 +669,6 @@
       {
         "name": "correlated_columns",
         "type": "CorrelatedColumns",
-        "serialize_skip": true
-      },
-      {
-        "name": "holds_outer_rows",
-        "type": "bool",
-        "serialize_skip": true
-      },
-      {
-        "name": "selected_by_subquery",
-        "type": "bool",
         "serialize_skip": true
       }
     ]

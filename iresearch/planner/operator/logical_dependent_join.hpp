@@ -33,7 +33,7 @@ class LogicalDependentJoin : public LogicalComparisonJoin {
   std::unique_ptr<Expression> condition;
   //! The list of columns that have correlations with the right
   CorrelatedColumns correlated_columns;
-  std::vector<ColumnBinding> strict_columns;
+  std::unique_ptr<Expression> value;
 
   bool deduplicate = true;
   bool any_join = false;

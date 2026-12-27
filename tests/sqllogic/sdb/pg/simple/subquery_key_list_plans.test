@@ -39,7 +39,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: k, w
     PROJECTION (est=600) Projections: 42
-      HASH_JOIN (est=600) Join Type: SEMI; Conditions: w = w, k = k
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM w, k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
         PROJECTION (est=904549) Projections: w, k
           HASH_JOIN (est=904549) Join Type: INNER; Conditions: k = k, CAST(vi AS BIGINT) != w
@@ -57,7 +57,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=3) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=16) Table: skl_outer; Projections: wn, k; Column Filter: ((wn % 10) = 0)
     PROJECTION (est=3) Projections: 42
-      HASH_JOIN (est=3) Join Type: SEMI; Conditions: wn = wn, k = k
+      HASH_JOIN (est=3) Join Type: SEMI; Conditions: wn IS NOT DISTINCT FROM wn, k IS NOT DISTINCT FROM k
         CTE_SCAN (est=16) CTE Index: 18
         PROJECTION (est=4824) Projections: wn, k
           HASH_JOIN (est=4824) Join Type: INNER; Conditions: k = k, v != wn
@@ -77,18 +77,24 @@ HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: id = id, wn != wn
   IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: v, v, id; Column Filter: (id <= 2999)
 
 
-# Keys of different types are compared directly by a subquery that filters. The join for a value builds on the inner side, so the list
-# keeps that small.
+# With keys of different types the list stays. Nothing tells how often an outer key repeats, and a short list keeps out far more inner rows
+# than many repeated outer rows do.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM skl_outer o WHERE EXISTS (SELECT 1 FROM skl_inner i WHERE i.ki = o.k);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=600) Join Type: RIGHT_SEMI; Conditions: k = k
-    PROJECTION (est=20000) Projections: CAST(ki AS BIGINT)
-      IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: ki
+  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: k
+    PROJECTION (est=600) Projections: 42
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=3000) CTE Index: 18
+        PROJECTION (est=1500000) Projections: k
+          HASH_JOIN (est=1500000) Join Type: INNER; Conditions: CAST(ki AS BIGINT) = k
+            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: ki
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+              CTE_SCAN (est=3000) CTE Index: 18
 
 
 query
@@ -182,7 +188,45 @@ PROJECTION (est=20000) Projections: id, v
     IRESEARCH_SCAN (est=3000) Table: skl_unique; Projections: id
 
 
-# It stays when the key is computed in a way that no filter of the outer rows can use.
+# A second column beside the unique one still filters the inner rows, so the list stays.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.v) FROM skl_inner i WHERE i.ki = o.id AND i.vi = o.x) FROM skl_unique o;
+----
+QUERY PLAN
+CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=3000) Table: skl_unique; Projections: id, x
+  PROJECTION (est=5000) Projections: #1, #0
+    HASH_JOIN (est=5000) Join Type: RIGHT; Conditions: x IS NOT DISTINCT FROM x, id IS NOT DISTINCT FROM id
+      PERFECT_HASH_GROUP_BY (est=5000) Groups: #0, #1; Aggregates: max(#2)
+        PROJECTION (est=10000) Projections: x, id, v
+          HASH_JOIN (est=10000) Join Type: INNER; Conditions: CAST(ki AS BIGINT) = id, CAST(vi AS BIGINT) = x
+            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: ki, vi, v
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
+              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=3000) CTE Index: 18
+      CTE_SCAN (est=3000) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM skl_unique o WHERE EXISTS (SELECT 1 FROM skl_inner i WHERE i.ki = o.id AND i.vi = o.x);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=3000) Table: skl_unique; Projections: id, x
+    PROJECTION (est=600) Projections: 42
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: x IS NOT DISTINCT FROM x, id IS NOT DISTINCT FROM id
+        CTE_SCAN (est=3000) CTE Index: 18
+        PROJECTION (est=10000) Projections: x, id
+          HASH_JOIN (est=10000) Join Type: INNER; Conditions: CAST(ki AS BIGINT) = id, CAST(vi AS BIGINT) = x
+            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: ki, vi
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
+              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=3000) CTE Index: 18
+
+
+# It also stays when the key is computed in a way that no filter of the outer rows can use.
 
 query
 EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.v) FROM skl_inner i WHERE lower(i.t) = 'k' || o.id) FROM skl_unique o;
@@ -403,10 +447,17 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM skl_struct o WHERE EXISTS (SELECT 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=3000) Join Type: RIGHT_SEMI; Conditions: struct_extract(s, 'k') = struct_extract(s, 'k')
-    IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k
+  CTE (est=600) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
     PROJECTION (est=3000) Projections: struct_extract(s, 'k')
       IRESEARCH_SCAN (est=3000) Table: skl_struct; Projections: s
+    PROJECTION (est=600) Projections: 42
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: struct_extract(s, 'k') IS NOT DISTINCT FROM struct_extract(s, 'k')
+        CTE_SCAN (est=3000) CTE Index: 20
+        PROJECTION (est=1500000) Projections: struct_extract(s, 'k')
+          HASH_JOIN (est=1500000) Join Type: INNER; Conditions: k = struct_extract(s, 'k')
+            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k
+            HASH_GROUP_BY (est=1500) Groups: #0
+              CTE_SCAN (est=3000) CTE Index: 20
 
 
 # The row an aggregate returns for no input is left out where nothing can see it, and the list with it.
@@ -534,6 +585,50 @@ HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
       IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v
 
 
+# Nor can anything see it when the value is only NULL without all columns of that row, or when it is computed in the subquery because it is
+# expensive. A single row of another table doesn't repeat it either.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.v) * 2 - min(i.id) * 3 FROM skl_inner i WHERE i.k = o.k HAVING max(i.v) > 3) FROM skl_outer o;
+----
+QUERY PLAN
+PROJECTION (est=300000) Projections: id, ((max(v) * 2) - (min(id) * 3))
+  HASH_JOIN (est=300000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
+    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+    FILTER (est=2000) Expression: (max(v) > 3)
+      PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1), min(#2)
+        IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, v, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.t)::DATE FROM skl_inner i WHERE i.k = o.k HAVING max(i.t) <> '') FROM skl_outer o;
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: id, CASE  WHEN (#0) THEN (CAST(max(t) AS DATE)) ELSE #1 END
+  HASH_JOIN (est=3000) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+    PROJECTION (est=2000) Projections: (#0 IS NULL), struct_extract(#0, 1), max(t), k
+      PROJECTION (est=2000) Projections: "TRY(\\"row\\"(CAST(max(t) AS DATE))), max(t), k"
+        PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1)
+          IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, t
+    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT s.m + l.v FROM (SELECT max(i.v) AS m FROM skl_inner i WHERE i.k = o.k) s, (SELECT v FROM skl_keyed ORDER BY v LIMIT 1) l) FROM skl_outer o;
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: id, (m + v)
+  HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+    PROJECTION (est=10000) Projections: m, v, k
+      CROSS_PRODUCT
+        PROJECTION (est=10000) Projections: m, k
+          PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1)
+            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, v
+        TOP_N (est=1) Top: 1; Order By: v ASC
+          IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v; Column Filter: optional: Dynamic Filter (v < ?)
+
+
 # The list stays where work above the aggregate could fail for a key that no outer row has.
 
 query
@@ -655,7 +750,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: k, id
     PROJECTION (est=600) Projections: 42
-      HASH_JOIN (est=600) Join Type: ANTI; Conditions: id = id, k = k
+      HASH_JOIN (est=600) Join Type: ANTI; Conditions: id IS NOT DISTINCT FROM id, k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
         PROJECTION (est=40716) Projections: id, k
           HASH_JOIN (est=40716) Join Type: INNER; Conditions: k = k, id > id
@@ -683,7 +778,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=120) Join Type: INNER; Conditions: id = (id + 1)
     CTE (est=120) CTE Name: __correlated_rows_27; Table Index: 42; Execution Mode: PIPELINE_DEPENDENT
       IRESEARCH_SCAN (est=600) Table: skl_float; Projections: id, d, x; Column Filter: (id >= 100)
-      HASH_JOIN (est=120) Join Type: ANTI; Conditions: x = x, d = d
+      HASH_JOIN (est=120) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM x, d IS NOT DISTINCT FROM d
         CTE_SCAN (est=600) CTE Index: 42
         PROJECTION (est=10000) Projections: x, d
           HASH_JOIN (est=10000) Join Type: INNER; Conditions: d = d, v != x
@@ -693,7 +788,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
                 CTE_SCAN (est=600) CTE Index: 42
     CTE (est=120) CTE Name: __correlated_rows_27; Table Index: 54; Execution Mode: PIPELINE_DEPENDENT
       IRESEARCH_SCAN (est=600) Table: skl_float; Projections: id, d, x; Column Filter: (id >= 100)
-      HASH_JOIN (est=120) Join Type: ANTI; Conditions: x = x, d = d
+      HASH_JOIN (est=120) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM x, d IS NOT DISTINCT FROM d
         CTE_SCAN (est=600) CTE Index: 54
         PROJECTION (est=10000) Projections: x, d
           HASH_JOIN (est=10000) Join Type: INNER; Conditions: d = d, v != x

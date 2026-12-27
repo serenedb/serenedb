@@ -252,6 +252,16 @@ static bool ContainsRecurringCTERef(const LogicalOperator& op) {
   return false;
 }
 
+static bool IsMarkFilterInPlace(const LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    return false;
+  }
+  auto& join = downCast<LogicalComparisonJoin>(op);
+  return (join.join_type == JoinType::SEMI ||
+          join.join_type == JoinType::ANTI) &&
+         join.mark_index.IsValid() && join.HasProjectionMap();
+}
+
 static bool JoinIsReorderable(LogicalOperator& op, bool in_recursive_cte) {
   if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
     return true;
@@ -547,12 +557,15 @@ bool RelationManager::ExtractRelations(
       stats_complete = false;
       return false;
     }
-    op->SetEstimatedCardinality(combined_stats->cardinality);
-    if (!datasource_filters.empty()) {
+    const bool filters_in_place = IsMarkFilterInPlace(*op);
+    const auto unfiltered = combined_stats->cardinality;
+    if (filters_in_place || !datasource_filters.empty()) {
       combined_stats->cardinality = (idx_t)std::max(
-        (double)1, double(combined_stats->cardinality) *
-                     RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+        (double)1,
+        double(unfiltered) * RelationStatisticsHelper::DEFAULT_SELECTIVITY);
     }
+    op->SetEstimatedCardinality(filters_in_place ? combined_stats->cardinality
+                                                 : unfiltered);
     return AddRelation(input_op, parent, *combined_stats);
   }
 
@@ -1334,6 +1347,11 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     descriptor->left_operators = left.operators;
     descriptor->right_operators = right.operators;
     descriptor->costing_predicate_indices = std::move(predicate_indices);
+    if (current.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
+      auto& join = downCast<LogicalComparisonJoin>(current);
+      descriptor->selects_outer_rows = join.selects_outer_rows;
+      descriptor->looks_up_outer_rows = join.looks_up_outer_rows;
+    }
     for (auto predicate_index : descriptor->costing_predicate_indices) {
       filters_and_bindings[predicate_index]->source_operator_index =
         optional_idx(descriptor->index);

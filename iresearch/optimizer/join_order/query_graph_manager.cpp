@@ -730,6 +730,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         join->children.push_back(std::move(left.op));
         join->children.push_back(std::move(right.op));
         join->conditions = std::move(descriptor->conditions);
+        join->selects_outer_rows = descriptor->selects_outer_rows;
+        join->looks_up_outer_rows = descriptor->looks_up_outer_rows;
         if (descriptor->type == JoinOrderOperatorType::INNER) {
           OrientInnerConditions(relation_manager, set_manager, join->conditions,
                                 *left.set, *right.set);

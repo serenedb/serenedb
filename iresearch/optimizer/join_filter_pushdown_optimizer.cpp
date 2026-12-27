@@ -1027,40 +1027,6 @@ bool JoinFilterPushdownOptimizer::IsFiltering(
   return result;
 }
 
-static void CollectReadCTEs(const LogicalOperator& op,
-                            const cte_definitions_t& cte_definitions,
-                            irs::containers::FlatHashSet<TableIndex>& ctes) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    const auto cte_index = downCast<LogicalCTERef>(op).cte_index;
-    const auto cte = cte_definitions.find(cte_index);
-    if (cte != cte_definitions.end() && ctes.insert(cte_index).second) {
-      CollectReadCTEs(*cte->second->children[0], cte_definitions, ctes);
-    }
-  }
-  for (auto& child : op.children) {
-    CollectReadCTEs(*child, cte_definitions, ctes);
-  }
-}
-
-bool JoinFilterPushdownOptimizer::SelectsOuterRows(
-  const LogicalComparisonJoin& join, const cte_definitions_t& cte_definitions) {
-  if (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) {
-    return false;
-  }
-  auto& rows = SourceOfRows(*join.children[0]);
-  if (rows.type != LogicalOperatorType::LOGICAL_CTE_REF) {
-    return false;
-  }
-  const auto cte_index = downCast<LogicalCTERef>(rows).cte_index;
-  const auto cte = cte_definitions.find(cte_index);
-  if (cte == cte_definitions.end() || !cte->second->holds_outer_rows) {
-    return false;
-  }
-  irs::containers::FlatHashSet<TableIndex> read_ctes;
-  CollectReadCTEs(*join.children[1], cte_definitions, read_ctes);
-  return read_ctes.contains(cte_index);
-}
-
 static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,
                                         ExpressionType comparison) {
   if (comparison != ExpressionType::COMPARE_EQUAL ||
@@ -1107,6 +1073,9 @@ static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,
 
 bool JoinFilterPushdownOptimizer::CanGenerateJoinFilters(
   const LogicalComparisonJoin& join) {
+  if (join.looks_up_outer_rows) {
+    return false;
+  }
   // a RIGHT ANTI join emits the build rows without a match: its probe rows only
   // mark build rows as matched. a probe row whose key is not in the build side
   // cannot mark anything, so it can be filtered out like for a RIGHT SEMI join
@@ -1144,8 +1113,7 @@ static void KeepPushedConditions(JoinFilterPushdownInfo& info) {
 void JoinFilterPushdownOptimizer::GenerateJoinFilters(
   LogicalComparisonJoin& join) {
   static constexpr idx_t MIN_SCANNED_ROWS_PER_TEXT_KEY = 32;
-  const auto can_pushdown =
-    CanGenerateJoinFilters(join) && !SelectsOuterRows(join, cte_definitions);
+  const auto can_pushdown = CanGenerateJoinFilters(join);
   const auto can_collect_probe_bounds =
     join.conditions.size() == 1 && join.conditions[0].IsComparison() &&
     join.conditions[0].GetComparisonType() == ExpressionType::COMPARE_EQUAL &&
@@ -1305,10 +1273,6 @@ void JoinFilterPushdownOptimizer::VisitOperator(LogicalOperator& op) {
     // Runtime filters disable build-side reuse across recursive iterations.
     VisitOperator(*op.children[0]);
     return;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto& cte = downCast<LogicalMaterializedCTE>(op);
-    cte_definitions.emplace(cte.table_index, &cte);
   }
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     // comparison join - try to generate join filters (if possible)

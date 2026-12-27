@@ -28,9 +28,6 @@ enum class EqualityPropagation : uint8_t {
   ENABLED,
 };
 
-using cte_definitions_t =
-  irs::containers::FlatHashMap<TableIndex, const LogicalMaterializedCTE*>;
-
 //! The JoinFilterPushdownOptimizer links comparison joins to data sources to
 //! enable dynamic execution-time filter pushdown
 class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
@@ -61,8 +58,6 @@ class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
   static bool IsFiltering(
     const LogicalOperator& op,
     reference_map_t<const LogicalOperator, bool>& filtering);
-  static bool SelectsOuterRows(const LogicalComparisonJoin& join,
-                               const cte_definitions_t& cte_definitions);
 
  private:
   void CollectCTEFilters(LogicalOperator& op);
@@ -77,7 +72,6 @@ class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
  private:
   Optimizer& optimizer;
   reference_map_t<const LogicalOperator, bool> filtering;
-  cte_definitions_t cte_definitions;
   reference_map_t<LogicalComparisonJoin, std::vector<JoinFilterPushdownFilter>>
     cte_filters;
 };

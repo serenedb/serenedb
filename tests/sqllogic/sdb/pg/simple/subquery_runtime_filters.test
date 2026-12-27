@@ -106,7 +106,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         TABLE_SCAN (est=4000, rows=4000, time=0.000000s) Table: srf_many; Projections: few_k, low
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         PROJECTION (est=800, rows=1956, time=0.000000s) Projections: 42
-          HASH_JOIN (est=800, rows=1956, time=0.000000s) Join Type: SEMI; Conditions: low = low, few_k = few_k
+          HASH_JOIN (est=800, rows=1956, time=0.000000s) Join Type: SEMI; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
             CTE_SCAN (est=4000, rows=4000, time=0.000000s) CTE Index: 18
             PROJECTION (est=100000, rows=621, time=0.000000s) Projections: low, few_k
               HASH_JOIN (est=100000, rows=621, time=0.000000s) Join Type: INNER; Conditions: k = few_k, v < low
@@ -215,7 +215,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
   CTE (est=4000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=20000) Table: srf_long; Projections: id; Column Filter: (id < 1000)
-    HASH_JOIN (est=4000) Join Type: ANTI; Conditions: id = id
+    HASH_JOIN (est=4000) Join Type: ANTI; Conditions: id IS NOT DISTINCT FROM id
       CTE_SCAN (est=20000) CTE Index: 18
       HASH_JOIN (est=1000) Join Type: RIGHT_SEMI; Conditions: id = id
         PERFECT_HASH_GROUP_BY (est=10000) Groups: #0
@@ -488,25 +488,25 @@ count	sum	count
 # A range that is known only above a join built on its kept side reaches the scan below it.
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = o.k AND b.v <> o.v) AND EXISTS (SELECT 1 FROM srf_big b JOIN srf_outer c ON c.id = b.k WHERE b.k = o.k AND b.k BETWEEN 100 AND 250);
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = o.k AND b.v <> o.v) AND EXISTS (SELECT 1 FROM srf_big b JOIN srf_outer c ON c.id = b.k WHERE b.k = o.k AND b.k BETWEEN 100 AND 180);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=28) Join Type: RIGHT_SEMI; Conditions: k = k, v != v
-    IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: ((k >= 100) AND (k <= 250))
+    IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: ((k >= 100) AND (k <= 180))
     HASH_JOIN (est=140) Join Type: RIGHT_SEMI; Conditions: k = k
       PROJECTION (est=1400) Projections: k
         HASH_JOIN (est=1400) Join Type: INNER; Conditions: k = id
-          IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: k; Column Filter: ((k >= 100) AND (k <= 250))
-          IRESEARCH_SCAN (est=140) Table: srf_outer; Projections: id; Column Filter: ((id >= 100) AND (id <= 250))
-      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: k, v
+          IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: k; Column Filter: ((k >= 100) AND (k <= 180))
+          IRESEARCH_SCAN (est=140) Table: srf_outer; Projections: id; Column Filter: ((id >= 100) AND (id <= 180))
+      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: k, v; Column Filter: ((k >= 100) AND (k <= 180))
 
 
 query
-SELECT count(*) FROM srf_outer o WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = o.k AND b.v <> o.v) AND EXISTS (SELECT 1 FROM srf_big b JOIN srf_outer c ON c.id = b.k WHERE b.k = o.k AND b.k BETWEEN 100 AND 250);
+SELECT count(*) FROM srf_outer o WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = o.k AND b.v <> o.v) AND EXISTS (SELECT 1 FROM srf_big b JOIN srf_outer c ON c.id = b.k WHERE b.k = o.k AND b.k BETWEEN 100 AND 180);
 ----
 count
-302
+162
 
 
 # A large table joined on the key of the subquery doesn't make the join with the groups look smaller than it is.
@@ -546,7 +546,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=2000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (id < 50)
     PROJECTION (est=2000) Projections: 42
-      HASH_JOIN (est=2000) Join Type: SEMI; Conditions: v = v, k = k, name = name
+      HASH_JOIN (est=2000) Join Type: SEMI; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
         FILTER (est=10000) Expression: (k <= 250)
           CTE_SCAN (est=10000) CTE Index: 18
         PROJECTION (est=999) Projections: #1, #2, #3
@@ -955,7 +955,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Column Filter:
             Column {Field: status; Check: status = 'new'}
         PROJECTION (est=28, rows=70, time=0.000000s) Projections: 42
-          HASH_JOIN (est=28, rows=70, time=0.000000s) Join Type: ANTI; Conditions: v = v, big_id = big_id
+          HASH_JOIN (est=28, rows=70, time=0.000000s) Join Type: ANTI; Conditions: v IS NOT DISTINCT FROM v, big_id IS NOT DISTINCT FROM big_id
             CTE_SCAN (est=140, rows=70, time=0.000000s) CTE Index: 18
             PROJECTION (est=70, rows=0, time=0.000000s) Projections: v, big_id
               HASH_JOIN (est=70, rows=0, time=0.000000s) Join Type: INNER; Conditions: id = big_id, v > v

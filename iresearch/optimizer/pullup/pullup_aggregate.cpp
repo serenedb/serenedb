@@ -45,24 +45,17 @@ static bool ReadsOnlyGroups(
 std::unique_ptr<LogicalOperator> FilterPullup::PullupAggregate(
   std::unique_ptr<LogicalOperator> op) {
   auto& aggregate = downCast<LogicalAggregate>(*op);
+  if (!can_pullup || !aggregate.removes_duplicates ||
+      !aggregate.expressions.empty()) {
+    return FinishPullup(std::move(op));
+  }
   column_binding_map_t<ProjectionIndex> groups;
   for (auto group_idx : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
     auto& group = *aggregate.groups[group_idx];
-    if (group.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-        absl::c_all_of(aggregate.grouping_sets, [&](const GroupingSet& set) {
-          return set.contains(group_idx);
-        })) {
+    if (group.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
       groups.emplace(downCast<BoundColumnRefExpression>(group).Binding(),
                      group_idx);
     }
-  }
-  const auto is_volatile = [](const std::unique_ptr<Expression>& expr) {
-    return expr->IsVolatile();
-  };
-  if (!can_pullup || groups.empty() ||
-      absl::c_any_of(aggregate.groups, is_volatile) ||
-      absl::c_any_of(aggregate.expressions, is_volatile)) {
-    return FinishPullup(std::move(op));
   }
   RewriteChild(*op, 0);
   const bool can_fail = absl::c_any_of(

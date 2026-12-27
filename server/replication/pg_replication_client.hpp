@@ -109,6 +109,7 @@ class PgReplicationClient final : public SyncSession {
   bool SyncSequential();
   bool SyncParallel(size_t workers);
   void MarkSynced(const SyncTable& table, uint64_t lsn);
+  bool ReconnectForStream();
   bool StartReplication();
   void Feeder();
   void Tick();

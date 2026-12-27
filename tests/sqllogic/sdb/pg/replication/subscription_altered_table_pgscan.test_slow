@@ -1,0 +1,106 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS ralt_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('ralt_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = ''ralt_sub''');
+
+
+statement ok
+CALL postgres_execute('ralt_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE ralt_a (id int PRIMARY KEY, n int); INSERT INTO ralt_a VALUES (1, 1); CREATE TABLE ralt_b (id int PRIMARY KEY); INSERT INTO ralt_b VALUES (1); CREATE PUBLICATION ralt_pub FOR TABLE ralt_a, ralt_b; END $$');
+
+
+statement ok
+CREATE TABLE ralt_a (id INTEGER PRIMARY KEY, n BIGINT);
+
+
+statement ok
+CREATE TABLE ralt_b (id INTEGER PRIMARY KEY);
+
+
+statement ok
+INSERT INTO ralt_b VALUES (1);
+
+
+statement ok
+CREATE SUBSCRIPTION ralt_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION ralt_pub;
+
+
+query ok retry 120 backoff 250ms
+SELECT srrelid::regclass::text AS relation, srsubstate = 'r' AS copied FROM pg_subscription_rel ORDER BY 1;
+----
+relation	copied
+ralt_a	t
+ralt_b	f
+
+
+statement ok
+ALTER SUBSCRIPTION ralt_sub DISABLE;
+
+
+statement ok
+CALL postgres_execute('ralt_${__DATABASE__}', 'INSERT INTO ralt_a VALUES (2, -7), (3, 2147483647)');
+
+
+statement ok
+CALL postgres_execute('ralt_${__DATABASE__}', 'DO $$ BEGIN UPDATE ralt_a SET n = 5 WHERE id = 1; ALTER TABLE ralt_a ALTER COLUMN n TYPE bigint; INSERT INTO ralt_a VALUES (4, 5000000000); END $$');
+
+
+statement ok
+DELETE FROM ralt_b;
+
+
+statement ok
+ALTER SUBSCRIPTION ralt_sub ENABLE;
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS rows, count(*) FILTER (WHERE id = 4) AS last FROM ralt_a;
+----
+rows	last
+4	1
+
+
+query
+SELECT id, n FROM ralt_a ORDER BY id;
+----
+id	n
+1	5
+2	-7
+3	2147483647
+4	5000000000
+
+
+query
+SELECT id FROM ralt_b;
+----
+id
+1
+
+
+statement ok
+DROP SUBSCRIPTION ralt_sub;
+
+
+statement ok
+DETACH ralt_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

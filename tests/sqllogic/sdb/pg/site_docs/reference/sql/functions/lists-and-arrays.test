@@ -151,6 +151,14 @@ generate_series
 2
 5
 
+# DOCS_TEST: cardinality
+
+query
+SELECT cardinality([1, 2, 3]) AS flat, cardinality([[1, 2], [3, 4]]) AS nested;
+----
+flat	nested
+3	4
+
 # DOCS_TEST: length
 # DOCS_TEST_BODY
 query

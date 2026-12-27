@@ -45,20 +45,20 @@ using duckdb::idx_t;
 using Row = std::vector<duckdb::Value>;
 using Position = std::pair<idx_t, idx_t>;
 
-class ValuesInput final : public duckdb::PresortedMergeInput {
+class ValuesInput final : public irs::PresortedMergeInput {
  public:
   explicit ValuesInput(std::vector<Row> rows) : _rows{std::move(rows)} {}
 
   idx_t Count() const override { return _rows.size(); }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
+  std::unique_ptr<irs::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>(*this);
   }
 
   idx_t RowsRead() const noexcept { return _rows_read.load(); }
 
  private:
-  class Reader final : public duckdb::PresortedMergeReader {
+  class Reader final : public irs::PresortedMergeReader {
    public:
     explicit Reader(const ValuesInput& input) : _input{input} {}
 
@@ -81,16 +81,16 @@ class ValuesInput final : public duckdb::PresortedMergeInput {
   mutable std::atomic<idx_t> _rows_read{0};
 };
 
-class FailingInput final : public duckdb::PresortedMergeInput {
+class FailingInput final : public irs::PresortedMergeInput {
  public:
   idx_t Count() const override { return 5000; }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
+  std::unique_ptr<irs::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>();
   }
 
  private:
-  class Reader final : public duckdb::PresortedMergeReader {
+  class Reader final : public irs::PresortedMergeReader {
    public:
     void Read(idx_t, idx_t, duckdb::DataChunk&) override {
       throw duckdb::IOException("unreadable input");
@@ -98,8 +98,43 @@ class FailingInput final : public duckdb::PresortedMergeInput {
   };
 };
 
-void Partition(duckdb::PresortedMerge& merge, idx_t inputs,
-               idx_t max_partitions) {
+class TurnsInput final : public irs::PresortedMergeInput {
+ public:
+  TurnsInput(idx_t input, idx_t inputs, idx_t rows)
+    : _input{input}, _inputs{inputs}, _rows{rows} {}
+
+  idx_t Count() const override { return _rows; }
+
+  std::unique_ptr<irs::PresortedMergeReader> CreateReader() const override {
+    return std::make_unique<Reader>(*this);
+  }
+
+ private:
+  class Reader final : public irs::PresortedMergeReader {
+   public:
+    explicit Reader(const TurnsInput& input) : _input{input} {}
+
+    void Read(idx_t begin, idx_t count, duckdb::DataChunk& keys) override {
+      auto* const values =
+        duckdb::FlatVector::GetDataMutable<int64_t>(keys.data[0]);
+      for (idx_t i = 0; i != count; ++i) {
+        values[i] =
+          static_cast<int64_t>((begin + i) * _input._inputs + _input._input);
+      }
+      duckdb::FlatVector::SetSize(keys.data[0], count);
+      keys.SetCardinalityUnsafe(count);
+    }
+
+   private:
+    const TurnsInput& _input;
+  };
+
+  idx_t _input;
+  idx_t _inputs;
+  idx_t _rows;
+};
+
+void Partition(irs::PresortedMerge& merge, idx_t inputs, idx_t max_partitions) {
   auto state = merge.BeginPartition(max_partitions);
   for (idx_t i = 0; i != inputs; ++i) {
     merge.Sample(state, i);
@@ -234,7 +269,7 @@ class PresortedMergeTest : public ::testing::Test {
     return out;
   }
 
-  static std::shared_ptr<duckdb::PresortedMerge> MakeMerge(
+  static std::shared_ptr<irs::PresortedMerge> MakeMerge(
     const std::vector<Key>& keys, const std::vector<std::vector<Row>>& inputs,
     std::vector<std::shared_ptr<ValuesInput>>* out = nullptr) {
     std::vector<duckdb::LogicalType> types;
@@ -243,7 +278,7 @@ class PresortedMergeTest : public ::testing::Test {
       types.push_back(key.type);
       modifiers.emplace_back(key.order, key.nulls);
     }
-    std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> sources;
+    std::vector<std::shared_ptr<irs::PresortedMergeInput>> sources;
     for (const auto& rows : inputs) {
       auto input = std::make_shared<ValuesInput>(rows);
       if (out != nullptr) {
@@ -251,12 +286,12 @@ class PresortedMergeTest : public ::testing::Test {
       }
       sources.push_back(std::move(input));
     }
-    return std::make_shared<duckdb::PresortedMerge>(
+    return std::make_shared<irs::PresortedMerge>(
       std::move(types), std::move(modifiers), std::move(sources));
   }
 
   static std::vector<Position> Expand(
-    const std::vector<duckdb::PresortedRun>& runs) {
+    const std::vector<irs::PresortedRun>& runs) {
     std::vector<Position> out;
     for (const auto& run : runs) {
       for (idx_t r = 0; r != run.count; ++r) {
@@ -266,11 +301,11 @@ class PresortedMergeTest : public ::testing::Test {
     return out;
   }
 
-  static std::vector<duckdb::PresortedRun> MergeAll(
-    const duckdb::PresortedMerge& merge) {
-    std::vector<duckdb::PresortedRun> runs;
+  static std::vector<irs::PresortedRun> MergeAll(
+    const irs::PresortedMerge& merge) {
+    std::vector<irs::PresortedRun> runs;
     for (idx_t p = 0; p != merge.PartitionCount(); ++p) {
-      std::vector<duckdb::PresortedRun> part;
+      std::vector<irs::PresortedRun> part;
       auto state = merge.BeginMerge(p);
       state.Merge(part, std::numeric_limits<idx_t>::max());
       runs.insert(runs.end(), part.begin(), part.end());
@@ -347,6 +382,36 @@ std::vector<std::vector<Row>> RandomInputs(const std::vector<Key>& keys,
   return out;
 }
 
+TEST_F(PresortedMergeTest, RowsOfAnInputWithEqualLongKeysStayInOrder) {
+  constexpr size_t kInputs = 12;
+  constexpr size_t kLongest = 300;
+  std::mt19937_64 rng{51};
+  const std::vector<Key> keys{{duckdb::LogicalType::VARCHAR}};
+  std::vector<std::vector<Row>> inputs(kInputs);
+  for (auto& rows : inputs) {
+    for (size_t length = 1; length != kLongest; ++length) {
+      rows.resize(rows.size() + 2 + rng() % 6,
+                  {duckdb::Value{std::string(length, 'a')}});
+    }
+  }
+  for (const idx_t partitions : {1, 4}) {
+    const auto merge = MakeMerge(keys, inputs);
+    Partition(*merge, kInputs, partitions);
+    std::vector<idx_t> next(kInputs);
+    size_t longest = 0;
+    for (const auto& [input, row] : Expand(MergeAll(*merge))) {
+      ASSERT_EQ(next[input]++, row) << input;
+      const auto length =
+        duckdb::StringValue::Get(inputs[input][row][0]).size();
+      ASSERT_LE(longest, length);
+      longest = length;
+    }
+    for (size_t input = 0; input != kInputs; ++input) {
+      EXPECT_EQ(inputs[input].size(), next[input]);
+    }
+  }
+}
+
 TEST_F(PresortedMergeTest, EveryKeyTypeAndModifierMatchesOrderBy) {
   const duckdb::LogicalType types[] = {
     duckdb::LogicalType::BIGINT, duckdb::LogicalType::TIMESTAMP,
@@ -374,6 +439,20 @@ TEST_F(PresortedMergeTest, CompositeKeysMatchOrderBy) {
   for (uint64_t seed = 0; seed != 6; ++seed) {
     SCOPED_TRACE(seed);
     Check(keys, RandomInputs(keys, 1 + seed * 3, 400, 50, seed), 1 + seed);
+  }
+}
+
+TEST_F(PresortedMergeTest, RandomKeysOfManyRowsMatchOrderBy) {
+  const std::vector<Key> number{{duckdb::LogicalType::BIGINT}};
+  const std::vector<Key> text_and_number{
+    {duckdb::LogicalType::VARCHAR},
+    {duckdb::LogicalType::BIGINT, duckdb::OrderType::DESCENDING}};
+  uint64_t seed = 31;
+  for (const auto* const keys : {&number, &text_and_number}) {
+    for (const idx_t partitions : {1, 2}) {
+      SCOPED_TRACE(seed);
+      Check(*keys, RandomInputs(*keys, 6, 10000, 1 << 20, seed++), partitions);
+    }
   }
 }
 
@@ -410,6 +489,33 @@ TEST_F(PresortedMergeTest, LongRunsAreNotReadRowByRow) {
   EXPECT_GT(20000, sources[0]->RowsRead() + sources[1]->RowsRead());
 }
 
+TEST_F(PresortedMergeTest, StretchesLongerThanARead) {
+  constexpr size_t kInputs = 3;
+  constexpr int64_t kRows = 60'000;
+  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
+  for (const int64_t stretch : {1500, 5000, 9000}) {
+    SCOPED_TRACE(stretch);
+    std::vector<std::vector<Row>> inputs(kInputs);
+    for (int64_t r = 0; r != kRows; ++r) {
+      inputs[r / stretch % kInputs].push_back({duckdb::Value::BIGINT(r / 3)});
+    }
+    std::vector<std::shared_ptr<ValuesInput>> sources;
+    const auto merge = MakeMerge(keys, inputs, &sources);
+    Partition(*merge, inputs.size(), 1);
+    EXPECT_EQ(Expected(keys, inputs), Expand(MergeAll(*merge)));
+    size_t read = 0;
+    for (const auto& source : sources) {
+      read += source->RowsRead();
+    }
+    EXPECT_GE(2 * kRows, read);
+  }
+}
+
+TEST_F(PresortedMergeTest, MorePartitionsThanAChunkOfSamples) {
+  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
+  Check(keys, RandomInputs(keys, 2, 9000, 1 << 20, 47), 700);
+}
+
 TEST_F(PresortedMergeTest, ManyAndEmptyInputs) {
   const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
   Check(keys, RandomInputs(keys, 64, 50, 1000, 7), 4);
@@ -419,29 +525,60 @@ TEST_F(PresortedMergeTest, ManyAndEmptyInputs) {
   Check(keys, one, 4);
 }
 
+TEST_F(PresortedMergeTest, ManyRowsThatTakeTurns) {
+  constexpr idx_t kInputs = 3;
+  constexpr idx_t kRows = 400'000;
+  std::vector<std::shared_ptr<irs::PresortedMergeInput>> sources;
+  for (idx_t input = 0; input != kInputs; ++input) {
+    sources.push_back(std::make_shared<TurnsInput>(input, kInputs, kRows));
+  }
+  irs::PresortedMerge merge{
+    {duckdb::LogicalType::BIGINT},
+    {duckdb::OrderModifiers{duckdb::OrderType::ASCENDING,
+                            duckdb::OrderByNullType::NULLS_LAST}},
+    std::move(sources)};
+  Partition(merge, kInputs, 1);
+  const auto runs = MergeAll(merge);
+  ASSERT_EQ(kInputs * kRows, runs.size());
+  for (idx_t turn = 0; turn != runs.size(); ++turn) {
+    ASSERT_EQ(turn % kInputs, runs[turn].input) << turn;
+    ASSERT_EQ(turn / kInputs, runs[turn].begin) << turn;
+    ASSERT_EQ(1, runs[turn].count) << turn;
+  }
+}
+
 TEST_F(PresortedMergeTest, MergingInStepsGivesTheSameOrder) {
   const std::vector<Key> keys{{duckdb::LogicalType::VARCHAR},
                               {duckdb::LogicalType::BIGINT}};
-  const auto inputs = SortEach(keys, RandomInputs(keys, 5, 1500, 30, 21));
-  const auto merge = MakeMerge(keys, inputs);
-  Partition(*merge, inputs.size(), 3);
-  ASSERT_LT(1, merge->PartitionCount());
-  for (const idx_t step : {idx_t{1}, idx_t{3}, idx_t{2048}}) {
-    SCOPED_TRACE(step);
-    std::vector<duckdb::PresortedRun> runs;
-    for (idx_t p = 0; p != merge->PartitionCount(); ++p) {
-      auto state = merge->BeginMerge(p);
-      while (!state.Done()) {
-        std::vector<duckdb::PresortedRun> chunk;
-        state.Merge(chunk, step);
-        ASSERT_LE(chunk.size(), step);
-        runs.insert(runs.end(), chunk.begin(), chunk.end());
+  std::vector<std::vector<Row>> blocks(3);
+  for (int64_t row = 0; row != 12000; ++row) {
+    blocks[row / 1000 % 3].push_back(
+      {duckdb::Value{"same"}, duckdb::Value::BIGINT(row)});
+  }
+  for (const auto& inputs :
+       {SortEach(keys, RandomInputs(keys, 5, 1500, 30, 21)), blocks}) {
+    SCOPED_TRACE(inputs.size());
+    const auto merge = MakeMerge(keys, inputs);
+    Partition(*merge, inputs.size(), 3);
+    ASSERT_LT(1, merge->PartitionCount());
+    const auto expected = Expected(keys, inputs);
+    for (const idx_t step : {idx_t{1}, idx_t{3}, idx_t{2048}}) {
+      SCOPED_TRACE(step);
+      std::vector<irs::PresortedRun> runs;
+      for (idx_t p = 0; p != merge->PartitionCount(); ++p) {
+        auto state = merge->BeginMerge(p);
+        while (!state.Done()) {
+          std::vector<irs::PresortedRun> chunk;
+          state.Merge(chunk, step);
+          ASSERT_LE(chunk.size(), step);
+          runs.insert(runs.end(), chunk.begin(), chunk.end());
+        }
+        std::vector<irs::PresortedRun> none;
+        state.Merge(none, step);
+        EXPECT_TRUE(none.empty());
       }
-      std::vector<duckdb::PresortedRun> none;
-      state.Merge(none, step);
-      EXPECT_TRUE(none.empty());
+      EXPECT_EQ(expected, Expand(runs));
     }
-    EXPECT_EQ(Expected(keys, inputs), Expand(runs));
   }
 }
 
@@ -495,12 +632,12 @@ TEST_F(PresortedMergeTest, PartitionStepsInAnyOrderCutLikePartition) {
 TEST_F(PresortedMergeTest, FailedReadStopsPartition) {
   const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
   const auto inputs = SortEach(keys, RandomInputs(keys, 12, 300, 100, 5));
-  std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> sources;
+  std::vector<std::shared_ptr<irs::PresortedMergeInput>> sources;
   for (const auto& rows : inputs) {
     sources.push_back(std::make_shared<ValuesInput>(rows));
   }
   sources.insert(sources.begin() + 5, std::make_shared<FailingInput>());
-  duckdb::PresortedMerge merge{
+  irs::PresortedMerge merge{
     {duckdb::LogicalType::BIGINT},
     {duckdb::OrderModifiers{duckdb::OrderType::ASCENDING,
                             duckdb::OrderByNullType::NULLS_LAST}},

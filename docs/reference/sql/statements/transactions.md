@@ -28,7 +28,7 @@ To start a transaction, run:
 
 <SqlLogicTest id="reference/sql/statements/transactions/example_006" />
 
-`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `DEFERRABLE` is accepted and changes nothing.
+`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `SET LOCAL TRANSACTION` and `SET SESSION TRANSACTION` mean the same as `SET TRANSACTION`. `DEFERRABLE` is accepted and changes nothing.
 
 ### Committing a Transaction
 

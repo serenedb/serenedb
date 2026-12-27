@@ -49,6 +49,18 @@ statement ok
 DELETE FROM placed WHERE i % 11 = 3;
 
 
+statement ok
+CREATE TABLE swapped (i INTEGER, short INTEGER, long INTEGER, whole INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO swapped SELECT i, i // 7, i // 1000, i // 170000 FROM range(170503, 330000) t(i);
+
+
+statement ok
+INSERT INTO swapped SELECT i, i // 7, i // 1000, i // 170000 FROM range(170503) t(i);
+
+
 foreach threads 1 8
 
 
@@ -65,7 +77,7 @@ a	first_b
 13	22
 
 
-foreach source,key crossing,p placed,few placed,many placed,rising placed,falling
+foreach source,key crossing,p placed,few placed,many placed,rising placed,falling swapped,short swapped,long swapped,whole
 
 
 query
@@ -161,3 +173,75 @@ rows	out_of_order
 
 
 endloop
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE falling_rows (i INTEGER, v INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO falling_rows SELECT i, CASE WHEN i < 100000 OR i >= 110000 THEN 500000 - i ELSE 400000 END FROM range(300000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) falling_rows;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE place <> CASE WHEN i < 100000 OR i >= 110000 THEN 300000 - i ELSE 190001 END) AS misplaced
+FROM (SELECT i, rank() OVER (ORDER BY v) AS place FROM falling_rows) q;
+----
+rows	misplaced
+300000	0
+
+
+statement ok
+CREATE TABLE thinned (r INTEGER, place INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO thinned SELECT i // 2048 * 1000 + i % 2048, i % 2048 FROM range(245760) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) thinned;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= r) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
+FROM (SELECT r, p, lag(r) OVER (PARTITION BY p) AS previous FROM (SELECT r, -((r + 500) // 1000) AS p FROM thinned WHERE place + random() < 1000) keyed) q;
+----
+rows	partitions	out_of_order	firsts
+120000	121	0	121
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT p) AS partitions, count(*) FILTER (WHERE previous >= r) AS out_of_order, count(*) FILTER (WHERE previous IS NULL) AS firsts
+FROM (SELECT r, p, lag(r) OVER (PARTITION BY p) AS previous FROM (SELECT r, least(r, 2049) AS p FROM thinned WHERE place + random() < 1000) keyed) q;
+----
+rows	partitions	out_of_order	firsts
+120000	2050	0	2050
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE place <> 2 * (59999 - r % 60000) + 1) AS misplaced
+FROM (SELECT r, rank() OVER (ORDER BY -(r % 60000)) AS place FROM thinned WHERE place + random() < 1000) q;
+----
+rows	misplaced
+120000	0
+
+
+statement ok
+COPY (SELECT i::INTEGER AS i FROM range(200000) t(i)) TO '${__TEST_DIR__}/window_input_order_3.parquet' (FORMAT parquet, ROW_GROUP_SIZE 200000);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE place <> 200000 - i) AS misplaced
+FROM (SELECT i, rank() OVER (ORDER BY 500000 - i) AS place FROM read_parquet('${__TEST_DIR__}/window_input_order_3.parquet')) q;
+----
+rows	misplaced
+200000	0

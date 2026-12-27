@@ -1,0 +1,78 @@
+# description: a GROUP BY starts to spill after its first thread has finished, and counts the rows of groups that come again after that, with small and large aggregate states
+
+control substitution on
+
+
+statement ok
+CREATE TABLE gsft_small AS SELECT -1 - i AS i, -1 - i AS k, repeat('y', 100) || i AS t FROM range(10) r(i);
+
+
+statement ok
+CREATE TABLE gsft_big (i BIGINT, k BIGINT, t TEXT USING COMPRESSION dict_fsst);
+
+
+statement ok
+INSERT INTO gsft_big SELECT i, k, repeat('y', 100) || k FROM (SELECT i, i // 2048 * 1024 + i % 2048 AS k FROM range(1536000) r(i));
+
+
+statement ok
+CHECKPOINT;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, max(length(t)) AS longest FROM gsft_big;
+----
+rows	longest
+1536000	106
+
+endloop
+
+
+foreach threads 1 2 4
+
+statement ok
+SET threads = ${threads};
+
+
+statement ok
+SELECT set_config('memory_limit', CASE ${threads} WHEN 1 THEN '160MB' WHEN 2 THEN '220MB' ELSE '100MB' END, false);
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(s) AS total
+FROM (SELECT k, t, count(*) AS c, sum(i) AS s FROM (SELECT * FROM gsft_small UNION ALL SELECT * FROM gsft_big) GROUP BY k, t);
+----
+groups	rows	total
+769034	1536010	1179647231945
+
+endloop
+
+endloop
+
+
+statement ok
+SET memory_limit = '160MB';
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(s) AS total, sum(m) AS medians
+FROM (SELECT k, count(*) AS c, list_sum(list(i)) AS s, median(i) AS m FROM (SELECT * FROM gsft_small UNION ALL SELECT * FROM gsft_big WHERE i < 600000) GROUP BY k);
+----
+groups	rows	total	medians
+301002	600010	179999699945	90287881193
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(n) AS letters, sum(m) AS longest
+FROM (SELECT k, count(*) AS c, length(string_agg(t, '')) AS n, length(max(t)) AS m FROM (SELECT * FROM gsft_small UNION ALL SELECT * FROM gsft_big WHERE i < 600000) GROUP BY k);
+----
+groups	rows	letters	longest
+301002	600010	63381948	31795052
+
+endloop

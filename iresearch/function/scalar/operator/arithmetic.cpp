@@ -39,6 +39,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
@@ -1532,12 +1533,38 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
   }
 }
 
+std::optional<Value> TryGetDivisor(const BindScalarFunctionInput& input) {
+  const auto& divisor = *input.GetArguments()[1];
+  if (divisor.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+      divisor.GetReturnType().IsIntegral()) {
+    return downCast<BoundConstantExpression>(divisor).GetValue();
+  }
+  return input.TryGetConstant(1);
+}
+
+template<typename OP>
+void SetDivisionErrorMode(BindScalarFunctionInput& input) {
+  const auto divisor = TryGetDivisor(input);
+  if (!divisor || divisor->IsNull()) {
+    return;
+  }
+  auto& function = input.GetBoundFunction();
+  const auto& type = function.GetArguments()[1];
+  const auto value = divisor->GetValue<double>();
+  if (value == 0 || (std::is_same_v<OP, DivideOperator> && value == -1 &&
+                     type.IsIntegral() && type.IsSigned())) {
+    return;
+  }
+  function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
+}
+
 template<typename OP>
 std::unique_ptr<FunctionData> BindDivisionByZero(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(
     bound_function.GetReturnType().InternalType()));
+  SetDivisionErrorMode<OP>(input);
   return nullptr;
 }
 
@@ -1559,9 +1586,11 @@ std::unique_ptr<FunctionData> BindBinaryFloatingPoint(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(context)) {
     bound_function.SetFunctionCallback(GetScalarBinaryFunction<OP>(
       bound_function.GetReturnType().InternalType()));
+    bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
   } else {
     bound_function.SetFunctionCallback(GetBinaryFunctionZeroCheck<OP>(
       bound_function.GetReturnType().InternalType()));
+    SetDivisionErrorMode<OP>(input);
   }
   return nullptr;
 }
@@ -1753,6 +1782,7 @@ static std::unique_ptr<FunctionData> BindDecimalModulo(
   auto& result_type = bound_function.GetReturnType();
   bound_function.SetFunctionCallback(
     GetBinaryFunctionZeroCheck<OP>(result_type.InternalType()));
+  SetDivisionErrorMode<OP>(input);
   return std::move(bind_data);
 }
 
@@ -1813,6 +1843,18 @@ dtime_t InterpolateOperator::Operation(const dtime_t& lo, const double d,
                                        const dtime_t& hi) {
   return dtime_t(std::llround(static_cast<double>(lo.value) * (1.0 - d) +
                               static_cast<double>(hi.value) * d));
+}
+
+template<>
+dtime_tz_t InterpolateOperator::Operation(const dtime_tz_t& lo, const double d,
+                                          const dtime_tz_t& hi) {
+  if (lo == hi) {
+    return lo;
+  }
+  const auto utc =
+    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros()));
+  const auto time = utc.value % Interval::MICROS_PER_DAY;
+  return {dtime_t(time < 0 ? time + Interval::MICROS_PER_DAY : time), 0};
 }
 
 template<>

@@ -484,7 +484,7 @@ DECIMAL	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	auto	auto	-	-	-	-
 FLOAT	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	auto	-	-	-	-	-	CAST	-	CAST	-
 DOUBLE	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	-	-	-	-	-	CAST	-	CAST	-
 DATE	-	-	-	-	-	-	-	-	-	-	-	-	-	NULL	-	auto	auto	-	CAST	-	-	-
-TIME	-	-	-	-	-	-	-	-	-	-	-	-	-	-	NULL	-	-	CAST	CAST	-	-	-
+TIME	-	-	-	-	-	-	-	-	-	-	-	-	-	-	NULL	-	-	auto	CAST	-	-	-
 TIMESTAMP	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	CAST	NULL	auto	-	CAST	-	-	-
 TIMESTAMPTZ	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	CAST	CAST	NULL	-	CAST	-	-	-
 INTERVAL	-	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	-	-	NULL	CAST	-	-	-

@@ -21,6 +21,17 @@
 
 namespace duckdb {
 
+struct AggregateInput {
+  idx_t rows;
+  idx_t tables;
+  bool knows_rows = false;
+
+  double LikelyRows() const {
+    static constexpr double ROWS_PER_GUESSED = 2;
+    return static_cast<double>(rows) * (knows_rows ? 1 : ROWS_PER_GUESSED);
+  }
+};
+
 class GroupingSetTable {
  public:
   GroupingSetTable(GroupingSet& grouping_set, const GroupedAggregateData& op,

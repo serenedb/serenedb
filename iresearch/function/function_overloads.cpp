@@ -280,12 +280,18 @@ bool HasUnknownPosition(std::span<const ArgumentType> arguments) {
 }
 
 bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments) {
-  const auto positional = arguments.first(PositionalCount(arguments));
-  const auto is_untyped = [](const ArgumentType& argument) {
-    return argument.untyped != nullptr;
-  };
-  return absl::c_any_of(positional, is_untyped) &&
-         !absl::c_all_of(positional, is_untyped);
+  bool typed = false;
+  bool untyped = false;
+  for (const auto& argument : arguments) {
+    if (!argument.name.empty()) {
+      break;
+    }
+    (argument.untyped ? untyped : typed) = true;
+    if (typed && untyped) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool ReadsAs(ClientContext& context, const Value& constant,
@@ -303,8 +309,7 @@ bool ReadsAs(ClientContext& context, const Value& constant,
 
 bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
                     std::span<const ArgumentType> arguments) {
-  const auto positional = PositionalCount(arguments);
-  for (idx_t i = 0; i < positional; ++i) {
+  for (idx_t i = 0; i < arguments.size() && arguments[i].name.empty(); ++i) {
     const auto* constant = arguments[i].untyped;
     if (constant && !ReadsAs(context, *constant, TypeAt(signature, i))) {
       return false;

@@ -76,8 +76,7 @@ BindResult ExpressionBinder::BindExpression(TypeExpression& type, idx_t) {
   return BindResult{std::move(result)};
 }
 
-LogicalType Binder::BindLogicalType(const TypeExpression& type,
-                                    bool any_case) {
+LogicalType Binder::BindLogicalType(const TypeExpression& type, bool any_case) {
   StackDepth::Check();
   if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
     return type.GetBoundType();

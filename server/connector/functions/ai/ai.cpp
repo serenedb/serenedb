@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ai/ai.h"
+#include "connector/functions/ai/ai.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -29,8 +29,8 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/secret.h"
-#include "connector/functions/ai/common.h"
+#include "catalog/secret.hpp"
+#include "connector/functions/ai/common.hpp"
 
 namespace sdb::connector {
 namespace {

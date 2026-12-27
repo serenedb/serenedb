@@ -32,7 +32,7 @@
 #include <ranges>
 #include <utility>
 
-#include "iresearch/formats/column/list_ingest.tpp"
+#include "iresearch/formats/column/list_ingest_impl.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {

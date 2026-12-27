@@ -37,8 +37,8 @@
 #include <iresearch/utils/string.hpp>
 #include <memory>
 
-#include "examples.h"
-#include "segments.h"
+#include "examples.hpp"
+#include "segments.hpp"
 
 // This example shows direct construction of the advanced text filters:
 //   - ByPhrase            (positional, "quick brown fox")

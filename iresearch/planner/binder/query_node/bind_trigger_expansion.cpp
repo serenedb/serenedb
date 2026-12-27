@@ -32,7 +32,7 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -65,7 +65,7 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "query/config.h"
+#include "query/config.hpp"
 
 namespace duckdb {
 namespace {
@@ -93,8 +93,8 @@ bool Fires(TriggerFiring firing, ReplicationRole role) {
 bool AnyAction(const MergeQueryNode& merge,
                absl::FunctionRef<bool(const MergeIntoAction&)> matches) {
   return absl::c_any_of(merge.actions, [&](const auto& group) {
-    return absl::c_any_of(
-      group.second, [&](const auto& action) { return matches(*action); });
+    return absl::c_any_of(group.second,
+                          [&](const auto& action) { return matches(*action); });
   });
 }
 
@@ -157,13 +157,11 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
       return !is_key && (insert.columns.empty() || is_in(insert.columns));
     }
     case QueryNodeType::MERGE_QUERY_NODE:
-      return AnyAction(node.Cast<MergeQueryNode>(),
-                       [&](const MergeIntoAction& action) {
-                         return action.action_type ==
-                                  MergeActionType::MERGE_UPDATE &&
-                                (!action.update_info ||
-                                 is_in(action.update_info->columns));
-                       });
+      return AnyAction(
+        node.Cast<MergeQueryNode>(), [&](const MergeIntoAction& action) {
+          return action.action_type == MergeActionType::MERGE_UPDATE &&
+                 (!action.update_info || is_in(action.update_info->columns));
+        });
     default:
       return false;
   }
@@ -432,8 +430,8 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   const bool is_update = node.type == QueryNodeType::UPDATE_QUERY_NODE;
   TriggerBase base{
     .old_row = is_update && absl::c_any_of(triggers, [](const Object* trigger) {
-      return !trigger->As<TriggerDefinition>().old_table.empty();
-    })};
+                 return !trigger->As<TriggerDefinition>().old_table.empty();
+               })};
   BoundStatement result;
   auto returning = std::exchange(ReturningOf(node), {});
   const auto index = GenerateTableIndex();
@@ -530,11 +528,10 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
   correlated = std::move(binder->correlated_columns);
 
   const auto refuse = [&](int code, std::string_view why) {
-    THROW_SQL_ERROR(ERR_CODE(code),
-                    ERR_MSG("FOR EACH ROW trigger \"", trigger.header.name,
-                            "\" on table \"",
-                            View().Get(trigger.header.parent).header.name,
-                            "\" ", why));
+    THROW_SQL_ERROR(
+      ERR_CODE(code),
+      ERR_MSG("FOR EACH ROW trigger \"", trigger.header.name, "\" on table \"",
+              View().Get(trigger.header.parent).header.name, "\" ", why));
   };
   if (correlated.empty()) {
     refuse(ERRCODE_INVALID_OBJECT_DEFINITION,
@@ -625,9 +622,9 @@ BoundStatement Binder::ExpandRowTriggers(
   const auto types = TypesOf(target.columns);
   const auto index = GenerateTableIndex();
   std::unique_ptr<LogicalOperator> plan = LogicalProjection::CreateIdentity(
-    index, std::make_unique<LogicalCTERef>(GenerateTableIndex(),
-                                           known.table_index, types,
-                                           NamesOfNow(target.columns).bound));
+    index,
+    std::make_unique<LogicalCTERef>(GenerateTableIndex(), known.table_index,
+                                    types, NamesOfNow(target.columns).bound));
   plan->ResolveOperatorTypes();
   for (const auto* trigger : triggers) {
     const auto& definition = trigger->As<TriggerDefinition>();

@@ -24,8 +24,8 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/object.h"
-#include "catalog/scope.h"
+#include "catalog/object.hpp"
+#include "catalog/scope.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {

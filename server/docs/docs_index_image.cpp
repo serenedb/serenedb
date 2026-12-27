@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "docs/docs_index_data.h"
+#include "docs/docs_index_data.hpp"
 
 namespace sdb::docs {
 

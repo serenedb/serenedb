@@ -1,22 +1,25 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/aggregate/physical_hash_aggregate.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <variant>
+
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/parser/group_by_node.hpp"
-
-#include <variant>
 
 namespace duckdb {
 
@@ -25,163 +28,190 @@ class BufferManager;
 class PhysicalHashAggregate;
 
 struct HashAggregateGroupingData {
-public:
-	HashAggregateGroupingData(GroupingSet &grouping_set_p, const GroupedAggregateData &grouped_aggregate_data,
-	                          std::unique_ptr<DistinctAggregateCollectionInfo> &info, TupleDataValidityType group_validity,
-	                          TupleDataValidityType distinct_validity);
+ public:
+  HashAggregateGroupingData(
+    GroupingSet& grouping_set_p,
+    const GroupedAggregateData& grouped_aggregate_data,
+    std::unique_ptr<DistinctAggregateCollectionInfo>& info,
+    TupleDataValidityType group_validity,
+    TupleDataValidityType distinct_validity);
 
-public:
-	std::variant<RadixPartitionedHashTable, GroupTopNTable> table_data;
-	std::unique_ptr<DistinctAggregateData> distinct_data;
+ public:
+  std::variant<RadixPartitionedHashTable, GroupTopNTable> table_data;
+  std::unique_ptr<DistinctAggregateData> distinct_data;
 
-public:
-	bool HasDistinct() const;
-	template <class F>
-	decltype(auto) Visit(F &&f) const {
-		return std::visit(std::forward<F>(f), table_data);
-	}
-	const GroupingSetTable &Table() const {
-		return Visit([](const GroupingSetTable &table) -> const GroupingSetTable & { return table; });
-	}
-	bool ReturnsTopGroups() const {
-		return std::holds_alternative<GroupTopNTable>(table_data);
-	}
+ public:
+  bool HasDistinct() const;
+  template<typename F>
+  decltype(auto) Visit(F&& f) const {
+    return std::visit(std::forward<F>(f), table_data);
+  }
+  const GroupingSetTable& Table() const {
+    return Visit([](const GroupingSetTable& table) -> const GroupingSetTable& {
+      return table;
+    });
+  }
+  bool ReturnsTopGroups() const {
+    return std::holds_alternative<GroupTopNTable>(table_data);
+  }
 };
 
 struct HashAggregateGroupingGlobalState {
-public:
-	HashAggregateGroupingGlobalState(const HashAggregateGroupingData &data, ClientContext &context);
-	// Radix state of the GROUPING_SET ht
-	std::unique_ptr<GlobalSinkState> table_state;
-	// State of the DISTINCT aggregates of this GROUPING_SET
-	std::unique_ptr<DistinctAggregateState> distinct_state;
+ public:
+  HashAggregateGroupingGlobalState(const HashAggregateGroupingData& data,
+                                   ClientContext& context);
+  // Radix state of the GROUPING_SET ht
+  std::unique_ptr<GlobalSinkState> table_state;
+  // State of the DISTINCT aggregates of this GROUPING_SET
+  std::unique_ptr<DistinctAggregateState> distinct_state;
 };
 
 struct HashAggregateGroupingLocalState {
-public:
-	HashAggregateGroupingLocalState(const PhysicalHashAggregate &op, const HashAggregateGroupingData &data,
-	                                ExecutionContext &context);
+ public:
+  HashAggregateGroupingLocalState(const PhysicalHashAggregate& op,
+                                  const HashAggregateGroupingData& data,
+                                  ExecutionContext& context);
 
-public:
-	// Radix state of the GROUPING_SET ht
-	std::unique_ptr<LocalSinkState> table_state;
-	// Local states of the DISTINCT aggregates hashtables
-	std::vector<std::unique_ptr<LocalSinkState>> distinct_states;
+ public:
+  // Radix state of the GROUPING_SET ht
+  std::unique_ptr<LocalSinkState> table_state;
+  // Local states of the DISTINCT aggregates hashtables
+  std::vector<std::unique_ptr<LocalSinkState>> distinct_states;
 };
 
-//! PhysicalHashAggregate is a group-by and aggregate implementation that uses a hash table to perform the grouping
-//! This only contains read-only variables, anything that is stateful instead gets stored in the Global/Local states
+//! PhysicalHashAggregate is a group-by and aggregate implementation that uses a
+//! hash table to perform the grouping This only contains read-only variables,
+//! anything that is stateful instead gets stored in the Global/Local states
 class PhysicalHashAggregate : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::HASH_GROUP_BY;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::HASH_GROUP_BY;
 
-public:
-	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
-	                      std::vector<std::unique_ptr<Expression>> expressions, idx_t estimated_cardinality);
-	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
-	                      std::vector<std::unique_ptr<Expression>> expressions, std::vector<std::unique_ptr<Expression>> groups,
-	                      idx_t estimated_cardinality);
-	PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
-	                      std::vector<std::unique_ptr<Expression>> expressions, std::vector<std::unique_ptr<Expression>> groups,
-	                      std::vector<GroupingSet> grouping_sets, std::vector<std::vector<ProjectionIndex>> grouping_functions,
-	                      idx_t estimated_cardinality, TupleDataValidityType group_validity,
-	                      TupleDataValidityType distinct_validity);
+ public:
+  PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
+                        std::vector<LogicalType> types,
+                        std::vector<std::unique_ptr<Expression>> expressions,
+                        idx_t estimated_cardinality);
+  PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
+                        std::vector<LogicalType> types,
+                        std::vector<std::unique_ptr<Expression>> expressions,
+                        std::vector<std::unique_ptr<Expression>> groups,
+                        idx_t estimated_cardinality);
+  PhysicalHashAggregate(
+    PhysicalPlan& physical_plan, ClientContext& context,
+    std::vector<LogicalType> types,
+    std::vector<std::unique_ptr<Expression>> expressions,
+    std::vector<std::unique_ptr<Expression>> groups,
+    std::vector<GroupingSet> grouping_sets,
+    std::vector<std::vector<ProjectionIndex>> grouping_functions,
+    idx_t estimated_cardinality, TupleDataValidityType group_validity,
+    TupleDataValidityType distinct_validity);
 
-	//! The grouping sets
-	GroupedAggregateData grouped_aggregate_data;
+  //! The grouping sets
+  GroupedAggregateData grouped_aggregate_data;
 
-	std::vector<GroupingSet> grouping_sets;
-	//! The radix partitioned hash tables (one per grouping set)
-	std::vector<HashAggregateGroupingData> groupings;
-	std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
-	//! A recreation of the input chunk, with nulls for everything that isnt a group
-	std::vector<LogicalType> input_group_types;
+  std::vector<GroupingSet> grouping_sets;
+  //! The radix partitioned hash tables (one per grouping set)
+  std::vector<HashAggregateGroupingData> groupings;
+  std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
+  //! A recreation of the input chunk, with nulls for everything that isnt a
+  //! group
+  std::vector<LogicalType> input_group_types;
 
-	//! Filters given to Sink and friends
-	std::vector<idx_t> non_distinct_filter;
-	std::vector<idx_t> distinct_filter;
+  //! Filters given to Sink and friends
+  std::vector<idx_t> non_distinct_filter;
+  std::vector<idx_t> distinct_filter;
 
-	reference_map_t<const Expression, size_t> filter_indexes;
+  reference_map_t<const Expression, size_t> filter_indexes;
 
-public:
-	// Source interface
-	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
-	                                                 GlobalSourceState &gstate) const override;
-	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-	                                 OperatorSourceInput &input) const override;
+ public:
+  // Source interface
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context) const override;
+  std::unique_ptr<LocalSourceState> GetLocalSourceState(
+    ExecutionContext& context, GlobalSourceState& gstate) const override;
+  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
+                                   OperatorSourceInput& input) const override;
 
-	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
+  ProgressData GetProgress(ClientContext& context,
+                           GlobalSourceState& gstate) const override;
 
-	bool IsSource() const override {
-		return true;
-	}
-	bool ParallelSource() const override {
-		return true;
-	}
+  bool IsSource() const override { return true; }
+  bool ParallelSource() const override { return true; }
 
-	OrderPreservationType SourceOrder() const override {
-		return groupings.size() == 1 && groupings[0].ReturnsTopGroups() ? OrderPreservationType::FIXED_ORDER
-		                                                                            : OrderPreservationType::NO_ORDER;
-	}
+  OrderPreservationType SourceOrder() const override {
+    return groupings.size() == 1 && groupings[0].ReturnsTopGroups()
+             ? OrderPreservationType::FIXED_ORDER
+             : OrderPreservationType::NO_ORDER;
+  }
 
-public:
-	// Sink interface
-	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
-	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
-	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
-	                          OperatorSinkFinalizeInput &input) const override;
-	SinkFinalizeType FinalizeInternal(Pipeline &pipeline, Event &event, ClientContext &context, GlobalSinkState &gstate,
-	                                  bool check_distinct) const;
+ public:
+  // Sink interface
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input) const override;
+  SinkCombineResultType Combine(ExecutionContext& context,
+                                OperatorSinkCombineInput& input) const override;
+  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
+                            ClientContext& context,
+                            OperatorSinkFinalizeInput& input) const override;
+  SinkFinalizeType FinalizeInternal(Pipeline& pipeline, Event& event,
+                                    ClientContext& context,
+                                    GlobalSinkState& gstate,
+                                    bool check_distinct) const;
 
-	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+  std::unique_ptr<LocalSinkState> GetLocalSinkState(
+    ExecutionContext& context) const override;
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
+    ClientContext& context) const override;
 
-	bool IsSink() const override {
-		return true;
-	}
+  bool IsSink() const override { return true; }
 
-	bool ParallelSink() const override {
-		return true;
-	}
-	PipelineExternalInputSupport GetExternalInputSupport() const override {
-		return PipelineExternalInputSupport::SUPPORTED;
-	}
+  bool ParallelSink() const override { return true; }
+  PipelineExternalInputSupport GetExternalInputSupport() const override {
+    return PipelineExternalInputSupport::SUPPORTED;
+  }
 
-	bool SinkOrderDependent() const override {
-		return false;
-	}
+  bool SinkOrderDependent() const override { return false; }
 
-public:
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-	//! Toggle multi-scan capability on a hash table, which prevents the scan of the aggregate from being destructive
-	//! If this is not toggled the GetData method will destroy the hash table as it is scanning it
-	static void SetMultiScan(GlobalSinkState &state);
-	static optional_ptr<PhysicalHashAggregate> GetLimitable(PhysicalOperator &plan);
-	struct AggregateColumnSource {
-		optional_idx column;
-		bool decompressed = false;
-	};
-	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
-	void FuseTopN(idx_t offset);
+ public:
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  //! Toggle multi-scan capability on a hash table, which prevents the scan of
+  //! the aggregate from being destructive If this is not toggled the GetData
+  //! method will destroy the hash table as it is scanning it
+  static void SetMultiScan(GlobalSinkState& state);
+  static optional_ptr<PhysicalHashAggregate> GetLimitable(
+    PhysicalOperator& plan);
+  struct AggregateColumnSource {
+    optional_idx column;
+    bool decompressed = false;
+  };
+  static AggregateColumnSource AggregateColumn(PhysicalOperator& plan,
+                                               idx_t column);
+  void FuseTopN(idx_t offset);
 
-private:
-	//! When we only have distinct aggregates, we can delay adding groups to the main ht
-	bool CanSkipRegularSink() const;
+ private:
+  //! When we only have distinct aggregates, we can delay adding groups to the
+  //! main ht
+  bool CanSkipRegularSink() const;
 
-	//! Finalize the distinct aggregates
-	SinkFinalizeType FinalizeDistinct(Pipeline &pipeline, Event &event, ClientContext &context,
-	                                  GlobalSinkState &gstate) const;
-	//! Combine the distinct aggregates
-	void CombineDistinct(ExecutionContext &context, OperatorSinkCombineInput &input) const;
-	//! Sink the distinct aggregates for a single grouping
-	void SinkDistinctGrouping(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
-	                          idx_t grouping_idx) const;
-	//! Sink the distinct aggregates
-	void SinkDistinct(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
-	//! Create groups in the main ht for groups that would otherwise get filtered out completely
-	SinkResultType SinkGroupsOnly(ExecutionContext &context, GlobalSinkState &state, LocalSinkState &lstate,
-	                              DataChunk &input) const;
+  //! Finalize the distinct aggregates
+  SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
+                                    ClientContext& context,
+                                    GlobalSinkState& gstate) const;
+  //! Combine the distinct aggregates
+  void CombineDistinct(ExecutionContext& context,
+                       OperatorSinkCombineInput& input) const;
+  //! Sink the distinct aggregates for a single grouping
+  void SinkDistinctGrouping(ExecutionContext& context, DataChunk& chunk,
+                            OperatorSinkInput& input, idx_t grouping_idx) const;
+  //! Sink the distinct aggregates
+  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
+                    OperatorSinkInput& input) const;
+  //! Create groups in the main ht for groups that would otherwise get filtered
+  //! out completely
+  SinkResultType SinkGroupsOnly(ExecutionContext& context,
+                                GlobalSinkState& state, LocalSinkState& lstate,
+                                DataChunk& input) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

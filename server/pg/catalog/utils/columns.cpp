@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/columns.h"
+#include "pg/catalog/utils/columns.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -30,7 +30,7 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <utility>
 
-#include "catalog/references.h"
+#include "catalog/references.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::Oid;

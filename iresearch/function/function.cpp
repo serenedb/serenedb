@@ -49,9 +49,9 @@ std::string ArgumentText(const BindFunctionInput& input,
                          std::string_view function, idx_t index) {
   const auto name = input.GetArgumentName(index);
   return absl::StrCat(
-    name.empty() ? absl::StrCat("Argument #", index + 1)
-                 : absl::StrCat("The ", SQLQuotedIdentifier::ToString(name),
-                                " argument"),
+    name.empty()
+      ? absl::StrCat("Argument #", index + 1)
+      : absl::StrCat("The ", SQLQuotedIdentifier::ToString(name), " argument"),
     " in function ", SQLQuotedIdentifier::ToString(function));
 }
 
@@ -70,8 +70,8 @@ std::string FunctionParameter::ToString() const {
     _kind == FunctionParameterKind::VAR_POSITIONAL ? "*"
     : _kind == FunctionParameterKind::VAR_KEYWORD  ? "**"
                                                    : "";
-  auto result = absl::StrCat(prefix, SQLIdentifier::ToString(_name), " ",
-                             _type.ToString());
+  auto result =
+    absl::StrCat(prefix, SQLIdentifier::ToString(_name), " ", _type.ToString());
   if (_default) {
     absl::StrAppend(&result, " := ", _default->ToString());
   }
@@ -118,10 +118,9 @@ FunctionSignature::FunctionSignature(std::vector<LogicalType> arguments,
 
 const FunctionParameter* FunctionSignature::Find(
   FunctionParameterKind kind) const noexcept {
-  const auto parameter =
-    absl::c_find_if(_parameters, [&](const FunctionParameter& each) {
-      return each.GetKind() == kind;
-    });
+  const auto parameter = absl::c_find_if(
+    _parameters,
+    [&](const FunctionParameter& each) { return each.GetKind() == kind; });
   return parameter == _parameters.end() ? nullptr : &*parameter;
 }
 
@@ -413,21 +412,19 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
     throw ParameterNotResolvedException();
   }
   if (!argument.IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(ArgumentText(*this, _function.GetName(), index),
-              " must be a constant expression"),
-      CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(ArgumentText(*this, _function.GetName(), index),
+                            " must be a constant expression"),
+                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
   }
   const auto cast = CastToParameter(index);
   auto value =
     ExpressionExecutor::EvaluateScalar(_context, cast ? *cast : argument);
   if (!accept_null && value.IsNull()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG(ArgumentText(*this, _function.GetName(), index),
-              " must not be NULL"),
-      CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG(ArgumentText(*this, _function.GetName(), index),
+                            " must not be NULL"),
+                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
   }
   return value;
 }

@@ -20,61 +20,62 @@
 
 #pragma once
 
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/typedefs.hpp"
-
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <vector>
 
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/typedefs.hpp"
+
 namespace duckdb {
 
 class SharedSteps {
-public:
-	explicit SharedSteps(const idx_t count) : steps(count) {
-	}
+ public:
+  explicit SharedSteps(const idx_t count) : steps(count) {}
 
-	template <class OP>
-	void Run(const idx_t step_idx, const idx_t units, OP &&operation) {
-		auto &step = steps[step_idx];
-		idx_t finished = 0;
-		try {
-			for (idx_t unit; (unit = step.started.fetch_add(1, std::memory_order_relaxed)) < units; ++finished) {
-				SDB_IF_FAILURE("shared_step_fails") {
-					throw IOException("intentional debug error");
-				}
-				operation(unit);
-			}
-		} catch (std::exception &ex) {
-			absl::MutexLock guard(lock);
-			error = ErrorData(ex);
-			throw;
-		}
+  template<typename OP>
+  void Run(const idx_t step_idx, const idx_t units, OP&& operation) {
+    auto& step = steps[step_idx];
+    idx_t finished = 0;
+    try {
+      for (idx_t unit; (unit = step.started.fetch_add(
+                          1, std::memory_order_relaxed)) < units;
+           ++finished) {
+        SDB_IF_FAILURE("shared_step_fails") {
+          throw IOException("intentional debug error");
+        }
+        operation(unit);
+      }
+    } catch (std::exception& ex) {
+      absl::MutexLock guard(lock);
+      error = ErrorData(ex);
+      throw;
+    }
 
-		absl::MutexLock guard(lock);
-		step.finished += finished;
-		const auto done = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-			return error.HasError() || step.finished >= units;
-		};
-		lock.Await(absl::Condition(&done));
-		if (error.HasError()) {
-			error.Throw();
-		}
-	}
+    absl::MutexLock guard(lock);
+    step.finished += finished;
+    const auto done = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+      return error.HasError() || step.finished >= units;
+    };
+    lock.Await(absl::Condition(&done));
+    if (error.HasError()) {
+      error.Throw();
+    }
+  }
 
-private:
-	struct Step {
-		std::atomic<idx_t> started {0};
-		idx_t finished = 0;
-	};
+ private:
+  struct Step {
+    std::atomic<idx_t> started{0};
+    idx_t finished = 0;
+  };
 
-	absl::Mutex lock;
-	std::vector<Step> steps;
-	ErrorData error ABSL_GUARDED_BY(lock);
+  absl::Mutex lock;
+  std::vector<Step> steps;
+  ErrorData error ABSL_GUARDED_BY(lock);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

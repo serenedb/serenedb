@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/string.h"
+#include "connector/functions/string.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -63,10 +63,10 @@
 #include <limits>
 #include <optional>
 
-#include "connector/common.h"
+#include "connector/common.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
-#include "pg/catalog/oids.h"
-#include "pg/sql_utils.h"
+#include "pg/catalog/oids.hpp"
+#include "pg/sql_utils.hpp"
 
 namespace sdb::connector {
 namespace {

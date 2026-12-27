@@ -25,8 +25,8 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/instance_directory.h"
-#include "catalog/relation.h"
+#include "catalog/instance_directory.hpp"
+#include "catalog/relation.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"

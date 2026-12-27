@@ -36,16 +36,16 @@
 #include <utility>
 #include <variant>
 
-#include "backup/commit_gate.h"
-#include "catalog/definition.h"
-#include "catalog/dependents.h"
-#include "catalog/directory.h"
-#include "catalog/record.h"
-#include "catalog/references.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
-#include "pg/progress_registry.h"
-#include "search/version_chain.tpp"
+#include "backup/commit_gate.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/dependents.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/record.hpp"
+#include "catalog/references.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
+#include "pg/progress_registry.hpp"
+#include "search/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {

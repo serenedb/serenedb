@@ -35,11 +35,11 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/geo_validate.h"
-#include "functions/search.h"
+#include "connector/geo_validate.hpp"
+#include "functions/search.hpp"
 #include "functions/ts_common.hpp"
 #include "search_filter_builder.hpp"
-#include "server/utils/simdjson_sink.h"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -24,13 +24,13 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <optional>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/oid.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/oid.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/format_type.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Kind;
 

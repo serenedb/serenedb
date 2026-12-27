@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/table_column.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,14 +17,15 @@
 namespace duckdb {
 
 struct TableColumn {
-	TableColumn() = default;
-	TableColumn(Identifier name_p, LogicalType type_p) : name(std::move(name_p)), type(std::move(type_p)) {
-	}
+  TableColumn() = default;
+  TableColumn(Identifier name_p, LogicalType type_p)
+    : name(std::move(name_p)), type(std::move(type_p)) {}
 
-	Identifier name;
-	LogicalType type;
+  Identifier name;
+  LogicalType type;
 };
 
-using virtual_column_map_t = irs::containers::NodeHashMap<column_t, TableColumn>;
+using virtual_column_map_t =
+  irs::containers::NodeHashMap<column_t, TableColumn>;
 
-} // namespace duckdb
+}  // namespace duckdb

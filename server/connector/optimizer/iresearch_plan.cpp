@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/optimizer/iresearch_plan.h"
+#include "connector/optimizer/iresearch_plan.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -74,22 +74,22 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "connector/functions/search.h"
+#include "catalog/definition.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_offsets.h"
-#include "connector/functions/ts_query_codec.h"
-#include "connector/functions/vector.h"
+#include "connector/functions/ts_offsets.hpp"
+#include "connector/functions/ts_query_codec.hpp"
+#include "connector/functions/vector.hpp"
 #include "connector/index_expression.hpp"
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/optimizer/ts_dict_plan.hpp"
-#include "connector/scan/deferred_check.h"
-#include "connector/scan/scan_bind.h"
+#include "connector/scan/deferred_check.hpp"
+#include "connector/scan/scan_bind.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "connector/term_dict.h"
-#include "search/index_form.h"
-#include "search/scorer_options.h"
-#include "search/store.h"
+#include "connector/term_dict.hpp"
+#include "search/index_form.hpp"
+#include "search/scorer_options.hpp"
+#include "search/store.hpp"
 
 namespace sdb::optimizer {
 

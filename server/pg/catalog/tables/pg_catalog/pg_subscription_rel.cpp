@@ -20,8 +20,8 @@
 
 #include <optional>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::NameSet;
 using sdb::catalog::NameView;

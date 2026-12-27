@@ -43,12 +43,12 @@
 #include <span>
 #include <vector>
 
-#include "connector/constraint_keys.h"
-#include "connector/duckdb_sink_writer_base.h"
+#include "connector/constraint_keys.hpp"
+#include "connector/duckdb_sink_writer_base.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/inet_terms.h"
-#include "search/index_form.h"
-#include "search/layout.h"
+#include "connector/inet_terms.hpp"
+#include "search/index_form.hpp"
+#include "search/layout.hpp"
 
 namespace sdb::connector {
 

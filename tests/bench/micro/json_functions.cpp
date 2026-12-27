@@ -29,7 +29,7 @@
 #include <string_view>
 #include <vector>
 
-#include "connector/functions/json.h"
+#include "connector/functions/json.hpp"
 
 namespace {
 

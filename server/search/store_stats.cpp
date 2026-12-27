@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_stats.h"
+#include "search/store_stats.hpp"
 
-#include "search/store_version.h"
+#include "search/store_version.hpp"
 
 namespace sdb::search {
 

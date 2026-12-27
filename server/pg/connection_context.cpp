@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -42,18 +42,18 @@
 #include <iresearch/utils/static_strings.hpp>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/rights.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "catalog/version.h"
-#include "catalog/view.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "connector/functions/ai/common.h"
-#include "connector/partial_index_scan.h"
-#include "network/send_gate.h"
-#include "pg/column_origin.h"
-#include "query/login_settings.h"
+#include "catalog/definition.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/version.hpp"
+#include "catalog/view.hpp"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "connector/functions/ai/common.hpp"
+#include "connector/partial_index_scan.hpp"
+#include "network/send_gate.hpp"
+#include "pg/column_origin.hpp"
+#include "query/login_settings.hpp"
 
 namespace sdb::pg {
 

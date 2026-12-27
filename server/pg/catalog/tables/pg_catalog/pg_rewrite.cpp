@@ -20,9 +20,9 @@
 
 #include <string_view>
 
-#include "catalog/print.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/tables/tables.h"
+#include "catalog/print.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/tables/tables.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

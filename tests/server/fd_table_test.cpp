@@ -25,7 +25,7 @@
 #include <fstream>
 #include <string>
 
-#include "server/utils/init.h"
+#include "server/utils/init.hpp"
 
 namespace {
 

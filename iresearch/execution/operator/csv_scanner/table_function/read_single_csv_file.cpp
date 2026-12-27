@@ -11,6 +11,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
@@ -530,6 +531,7 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState& gstate,
   if (!gstate.scan->Claim(lstate.range)) {
     if (gstate.scan->AllFinished()) {
       FinishFile(gstate);
+      SDB_PARK_ONCE_ON_FAILURE("pause_csv_scan_finished");
     }
     return false;
   }

@@ -12,12 +12,12 @@ statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN ANALYZE SELECT SUM(i) FROM integers
+EXPLAIN ANALYZE SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.*integers.*
 
 query
-EXPLAIN ANALYSE SELECT SUM(i) FROM integers
+EXPLAIN ANALYSE SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.*integers.*
 
@@ -58,7 +58,7 @@ EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM (SELECT * FROM integers i1, in
 analyzed_plan	<REGEX>:.*"type": "CROSS_PRODUCT".*
 
 query
-EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM integers;
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM integers WHERE i > 1;
 ----
 analyzed_plan	<REGEX>:.*"sql": ".*SELECT SUM\(i\) FROM integers.*".*
 
@@ -82,7 +82,7 @@ statement ok
 SET enable_profiling='json'
 
 query
-EXPLAIN ANALYZE SELECT SUM(i) FROM integers
+EXPLAIN ANALYZE SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.*"extra_info".*integers.*:.*
 
@@ -97,17 +97,17 @@ SELECT * FROM read_csv('${__TEST_DIR__}/test.json', columns={'json': 'VARCHAR'},
 ----
 
 query
-EXPLAIN (ANALYZE, FORMAT graphviz) SELECT SUM(i) FROM integers
+EXPLAIN (ANALYZE, FORMAT graphviz) SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.+EXPLAIN_ANALYZE.*
 
 query
-EXPLAIN (ANALYZE, FORMAT html) SELECT SUM(i) FROM integers
+EXPLAIN (ANALYZE, FORMAT html) SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.+"name":"EXPLAIN_ANALYZE".*
 
 query
-EXPLAIN (ANALYZE, FORMAT mermaid) SELECT SUM(i) FROM integers
+EXPLAIN (ANALYZE, FORMAT mermaid) SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.+\*\*EXPLAIN_ANALYZE\*\*.*
 

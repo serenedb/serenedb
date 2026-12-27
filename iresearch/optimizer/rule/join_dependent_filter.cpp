@@ -20,16 +20,6 @@
 
 namespace duckdb {
 
-JoinDependentFilterRule::JoinDependentFilterRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // Match on a ConjunctionExpression that has at least two
-  // ConjunctionExpressions as children
-  auto op = std::make_unique<ConjunctionExpressionMatcher>();
-  op->matchers.push_back(std::make_unique<ConjunctionExpressionMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  root = std::move(op);
-}
-
 static void GetTableIndices(
   const Expression& root_expr,
   irs::containers::NodeHashSet<TableIndex>& table_idxs) {
@@ -67,9 +57,8 @@ static inline void ExtractConjunctedExpressions(
 }
 
 std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   // Only applies to top-level expressions
   if (!is_root || !rewriter.DerivesFilters()) {
     return nullptr;

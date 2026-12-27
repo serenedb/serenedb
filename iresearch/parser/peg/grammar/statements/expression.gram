@@ -216,7 +216,7 @@ OperatorGreaterThanEquals <- '>='
 BetweenInLikeExpression <- OtherOperatorExpression InPredicate* BetweenLikeOp?
 InPredicate <- 'NOT'? InClause PredicateTails
 PredicateTails <- OperandTails OtherOperatorTail*
-OperandTails <- CastOperator* CollateExpressionTail* AtTimeZoneExpressionTail* ExponentiationExpressionTail* MultiplicativeExpressionTail* AdditiveExpressionTail* BitwiseExpressionTail*
+OperandTails <- CastOperator* CollateExpressionTail* AtTimeZoneExpressionTail* ExponentiationExpressionTail* MultiplicativeExpressionTail* AdditiveExpressionTail*
 BetweenLikeOp <- 'NOT'? BetweenLikeOpExpression
 BetweenLikeOpExpression <- BetweenClause / LikeClause
 LikeClause <- LikeVariations OtherOperatorExpression EscapeClause?
@@ -245,13 +245,13 @@ BetweenSymmetric <- 'SYMMETRIC'
 BetweenAsymmetric <- 'ASYMMETRIC'
 # LEVEL 8
 OtherOperatorExpression <- InfixOtherOperatorExpression
-InfixOtherOperatorExpression <- BitwiseExpression OtherOperatorTail*
+InfixOtherOperatorExpression <- TildeExpression OtherOperatorTail*
 OtherOperatorTail <- AnyAllTail / OtherOperatorExpressionTail
 AnyAllTail <- AnyAllOperator AnyAllOperand OperandTails
 AnyAllOperand <- AnyAllSubquery / AnyAllList
 AnyAllSubquery <- SubqueryReference
 AnyAllList <- Parens(Expression)
-OtherOperatorExpressionTail <- OtherOperator BitwiseExpression
+OtherOperatorExpressionTail <- OtherOperator TildeExpression
 OtherOperator <- QualifiedOperator / OperatorLiteral / QuestionMarkOperator
 QuestionMarkOperator <- '?' AnyOperatorLiteral
 OperatorLiteral <- Identifier
@@ -264,10 +264,6 @@ SubqueryAll <- 'ALL'
 QualifiedOperator <- 'OPERATOR' Parens(QualifiedOperatorContents)
 QualifiedOperatorContents <- ColIdDot* AnyOperatorLiteral
 # LEVEL 9
-BitwiseExpression <- TildeExpression BitwiseExpressionTail*
-BitwiseExpressionTail <- BitOperator TildeExpression
-BitOperator <- '&' / '|' / '<<' / '>>'
-# LEVEL 9.5
 TildeExpression <- TildePrefixOperator* AdditiveExpression
 # LEVEL 10
 AdditiveExpression <- MultiplicativeExpression AdditiveExpressionTail*
@@ -290,17 +286,19 @@ CollateExpression <- UnaryExpression CollateExpressionTail*
 CollateExpressionTail <- CollateOperator DottedIdentifier CastOperator*
 CollateOperator <- 'COLLATE'
 # LEVEL 15
-UnaryExpression <- PrefixExpression / PrefixedCustomExpression
+UnaryExpression <- PrefixedQualifiedExpression / PrefixExpression / PrefixedCustomExpression
+PrefixedQualifiedExpression <- PrefixOperator* QualifiedPrefixExpression
+QualifiedPrefixExpression <- QualifiedPrefixOperator TildeExpression
+QualifiedPrefixOperator <- QualifiedOperator / QuestionMarkPrefixOperator
 PrefixExpression <- PrefixOperator* BaseExpression
 PrefixedCustomExpression <- PrefixOperator* CustomPrefixExpression
 CustomPrefixExpression <- CustomPrefixOperator TildeExpression
 CustomPrefixOperator <- OperatorLiteral / TildePrefixOperator
-PrefixOperator <- QualifiedOperator / MinusPrefixOperator / PlusPrefixOperator / DoubleNotPrefixOperator / QuestionMarkPrefixOperator
+PrefixOperator <- MinusPrefixOperator / PlusPrefixOperator
 QuestionMarkPrefixOperator <- '?' '|'
 MinusPrefixOperator <- '-'
 PlusPrefixOperator <- '+'
 TildePrefixOperator <- '~'
-DoubleNotPrefixOperator <- '!!'
 # LEVEL 16 (Highest)
 BaseExpression <- SingleExpression IndirectionList?
 IndirectionList <- Indirection+

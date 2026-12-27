@@ -23,6 +23,7 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -111,6 +112,30 @@ std::shared_ptr<Object> ReadObject(duckdb::BinaryDeserializer& source) {
     object->definition = std::move(definition);
   });
   return object;
+}
+
+void WriteChange(duckdb::BinarySerializer& sink, const Object& before,
+                 const Object& after) {
+  SDB_ASSERT(before.header.kind == after.header.kind);
+  irs::utils::WriteTupleChange(sink, after.header, before.header);
+  const bool changed = after.definition != before.definition;
+  sink.WriteValue(changed);
+  if (changed) {
+    irs::Resolve<StoredDefinition>(after.header.kind, [&]<typename D> {
+      irs::utils::WriteTupleChange(sink, after.As<D>(), before.As<D>());
+    });
+  }
+}
+
+void ReadChange(duckdb::BinaryDeserializer& source, Object& object) {
+  irs::utils::ReadTupleChange(source, object.header);
+  if (source.ReadBool()) {
+    irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+      auto definition = std::make_shared<D>(object.As<D>());
+      irs::utils::ReadTupleChange(source, *definition);
+      object.definition = std::move(definition);
+    });
+  }
 }
 
 }  // namespace sdb::catalog

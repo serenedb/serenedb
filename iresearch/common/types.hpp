@@ -414,6 +414,9 @@ struct LogicalType {
   }
 
   bool operator==(const LogicalType& rhs) const;
+  bool IsSame(const LogicalType& other) const noexcept {
+    return &GetTypeInfo() == &other.GetTypeInfo();
+  }
   //! Logical type equality including collations in this type and its children.
   bool EqualsIncludingCollation(const LogicalType& rhs) const;
 
@@ -729,6 +732,9 @@ struct ArrayType {
   static LogicalType ConvertToList(const LogicalType& type);
   static LogicalType ConvertDimensionsToList(const LogicalType& type);
 };
+
+//! The child type of a LIST or ARRAY
+const LogicalType& ListOrArrayChildType(const LogicalType& type);
 
 struct AnyType {
   static LogicalType GetTargetType(const LogicalType& type);

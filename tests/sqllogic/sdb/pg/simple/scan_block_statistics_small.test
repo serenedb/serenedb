@@ -493,11 +493,14 @@ s	turn	c
 query error
 SELECT CASE WHEN 10 / (id % 5) > 5 THEN late ELSE late END AS late, sum(octet_length(body)) FROM sbe WHERE late > 0 GROUP BY 1;
 ----
+db error: ERROR: Division by zero in expression (10 // (id % 5)). Use TRY(...) to return NULL for this expression.
 
 
 query
 SELECT CASE WHEN id % 5 > 2 THEN late ELSE late END AS late, sum(octet_length(body)) AS s FROM sbe WHERE id >= 32767 GROUP BY 1;
 ----
+late	s
+1	1687502
 
 
 statement ok

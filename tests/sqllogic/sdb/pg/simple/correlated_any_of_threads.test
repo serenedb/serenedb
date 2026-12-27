@@ -171,9 +171,10 @@ f	200000
 # without rows in the subquery the answer is false, and nobody asks what the left side is
 query
 SELECT o.name::INTEGER IN (SELECT s.value FROM inside AS s WHERE s.key = o.key AND s.value > 100) AS verdict
-FROM (VALUES (7::BIGINT, 'not a number')) AS o(key, name)
+FROM (VALUES (7::BIGINT, 'not a number'), (8, 'nor this')) AS o(key, name)
 ----
 verdict
+f
 f
 
 

@@ -35,10 +35,15 @@ namespace duckdb {
 class OpaqueTexts {
  public:
   static constexpr char TEXT = '\x01';
-  static constexpr char LINE_COMMENT = '\x02';
+  static constexpr char LINES = '\x02';
+  static constexpr char LINE_COMMENT = '\x03';
 
-  void Append(std::string& out, std::string text, char marker) {
-    const auto width = irs::utf8_utils::RenderWidth(text);
+  void Append(std::string& out, std::string text) {
+    const auto first_line = std::string_view{text}.substr(0, text.find('\n'));
+    const char marker = text.starts_with("--")            ? LINE_COMMENT
+                        : first_line.size() < text.size() ? LINES
+                                                          : TEXT;
+    const auto width = irs::utf8_utils::RenderWidth(first_line);
     const auto marker_width =
       irs::utf8_utils::RenderWidth(std::string_view{&marker, 1});
     const auto filler = width - std::min(width, marker_width);
@@ -51,7 +56,7 @@ class OpaqueTexts {
     std::string result;
     auto next = texts.begin();
     for (idx_t k = 0; k < formatted.size(); k++) {
-      if (formatted[k] != TEXT && formatted[k] != LINE_COMMENT) {
+      if (formatted[k] < TEXT || formatted[k] > LINE_COMMENT) {
         result += formatted[k];
         continue;
       }
@@ -80,7 +85,11 @@ static bool IsOpaque(const MatcherToken& token) {
 }
 
 static bool HoldsLineComment(std::string_view line) {
-  return line.find(OpaqueTexts::LINE_COMMENT) != std::string_view::npos;
+  return line.contains(OpaqueTexts::LINE_COMMENT);
+}
+
+static bool HoldsLines(std::string_view line) {
+  return line.contains(OpaqueTexts::LINES);
 }
 
 class SQLFormatter {
@@ -597,8 +606,7 @@ std::string SQLFormatter::FormatMultiline(
       } else {
         write_space();
       }
-      opaque.Append(result, std::string{comment_text},
-                    is_line ? OpaqueTexts::LINE_COMMENT : OpaqueTexts::TEXT);
+      opaque.Append(result, std::string{comment_text});
       if (is_line || is_block) {
         write_newline();
       }
@@ -902,7 +910,7 @@ std::string SQLFormatter::FormatMultiline(
       for (; continues_string(i); i++) {
         absl::StrAppend(&text, "\n", tokens[i + 1].text);
       }
-      opaque.Append(result, std::move(text), OpaqueTexts::TEXT);
+      opaque.Append(result, std::move(text));
     } else {
       result += tok.text;
     }
@@ -1026,6 +1034,9 @@ std::string SQLFormatter::MergeShortClauses(
           break;
         }
         content_end = j + 1;
+        if (HoldsLines(cline)) {
+          break;
+        }
         j++;
       }
 

@@ -61,6 +61,7 @@ struct CastParameters {
       error_message(parent.error_message),
       local_state(local_state),
       query_location(parent.query_location),
+      nullify_parent(parent.nullify_parent),
       context(parent.context) {}
 
   void InterruptCheck() const;

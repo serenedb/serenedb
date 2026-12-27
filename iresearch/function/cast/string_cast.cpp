@@ -180,6 +180,26 @@ struct StringToListBoundCastData : public ListBoundCastData {
 
 static constexpr idx_t PARTS_PER_ROW = 4;
 
+template<typename PARTS>
+static void NullifyFailedRows(const Vector& texts, const Vector& values,
+                              Vector& result, idx_t count, PARTS&& parts) {
+  const auto text_validity = texts.Validity();
+  const auto value_validity = values.Validity();
+  const auto& rows = FlatVector::Validity(result);
+  for (idx_t row = 0; row < count; row++) {
+    if (!rows.RowIsValid(row)) {
+      continue;
+    }
+    const list_entry_t range = parts(row);
+    for (auto part = range.offset; part < range.offset + range.length; part++) {
+      if (text_validity.IsValid(part) && !value_validity.IsValid(part)) {
+        FlatVector::SetNull(result, row, true);
+        break;
+      }
+    }
+  }
+}
+
 template<bool CUSTOM_DELIMITER>
 static bool SplitListParts(const string_t& input, idx_t& child_end,
                            Vector& child, const CastParameters& parameters) {
@@ -250,22 +270,8 @@ static bool StringToListCastLoop(const Vector& source,
   // the child buffer
   ListVector::SetListSize(result, total);
   if (!all_converted && parameters.nullify_parent) {
-    auto result_child_validity = result_child.Validity();
-    auto varchar_vector_validity = varchar_vector.Validity();
-    // Something went wrong in the conversion, we need to nullify the parent
-    for (idx_t i = 0; i < count; i++) {
-      if (!result_mask.RowIsValid(i)) {
-        continue;
-      }
-      for (idx_t j = list_data[i].offset;
-           j < list_data[i].offset + list_data[i].length; j++) {
-        if (!result_child_validity.IsValid(j) &&
-            varchar_vector_validity.IsValid(j)) {
-          result_mask.SetInvalid(i);
-          break;
-        }
-      }
-    }
+    NullifyFailedRows(varchar_vector, result_child, result, count,
+                      [&](idx_t row) { return list_data[row]; });
   }
   return all_converted;
 }
@@ -370,6 +376,13 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
       vector_cast_data.all_converted = false;
     }
   }
+  if (!vector_cast_data.all_converted && parameters.nullify_parent) {
+    for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
+      NullifyFailedRows(child_vectors[child_idx], result_children[child_idx],
+                        result, count,
+                        [](idx_t row) { return list_entry_t{row, 1}; });
+    }
+  }
   return vector_cast_data.all_converted;
 }
 
@@ -470,6 +483,10 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
       }
     }
   }
+  if (!vector_cast_data.all_converted && parameters.nullify_parent) {
+    NullifyFailedRows(varchar_val_vector, result_val_child, result, count,
+                      [&](idx_t row) { return list_data[row]; });
+  }
   MapVector::MapConversionVerify(result, count);
   return vector_cast_data.all_converted;
 }
@@ -538,6 +555,11 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
                                   parameters.local_state);
   bool cast_result = cast_data.child_cast_info.Cast(
     varchar_vector, result_child, child_count, child_parameters);
+  if (!cast_result && parameters.nullify_parent) {
+    NullifyFailedRows(
+      varchar_vector, result_child, result, count,
+      [&](idx_t row) { return list_entry_t{row * array_size, array_size}; });
+  }
 
   return all_lengths_match && cast_result && vector_cast_data.all_converted;
 }

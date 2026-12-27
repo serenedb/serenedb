@@ -545,18 +545,18 @@ std::string ScoreSql(const Score& score) {
 
 // How the index scores a clause matters only to a statement that asks for
 // scores, so it stands in the SQL as a comment, which RankedSql() turns into
-// code. The quotes make it one that no value and no name can contain.
-constexpr std::string_view kScoring = "/*'\"";
-constexpr std::string_view kScoringEnd = "*/";
+// code.
+constexpr std::string_view kScoring = "/*=";
+constexpr std::string_view kCommentEnd = "*/";
 
 std::string ScoringSql(std::string_view sql) {
-  return absl::StrCat(kScoring, sql, kScoringEnd);
+  return absl::StrCat(kScoring, sql, kCommentEnd);
 }
 
 // Follows a condition that a scan of the column answers faster than the index.
 // It becomes code, which hides the condition from the index, in a query that
 // needs no index.
-constexpr std::string_view kColumnScan = "/*\"'*/";
+constexpr std::string_view kColumnScan = "/*~*/";
 
 Clause ColumnClause(const Scope& scope, std::string sql, bool indexed = false) {
   Clause out{.sql = std::move(sql), .indexed = indexed};
@@ -582,14 +582,44 @@ Clause MatchAll(const Scope& scope) {
 
 constexpr std::string_view kNoScore = "::score(NULL)";
 
-// Without what the index does to score a condition that it won't see.
-std::string UnscoredSql(std::string_view sql) {
+// Replaces each comment that starts so by the code for its text. Names and
+// values come from the client and can look like one, so what stands in quotes
+// is left alone.
+template<typename F>
+std::string ReplaceComments(std::string_view sql, std::string_view start,
+                            F&& code) {
   std::string out;
-  for (auto at = sql.find(kScoring); at != sql.npos; at = sql.find(kScoring)) {
-    absl::StrAppend(&out, sql.substr(0, at));
-    sql.remove_prefix(sql.find(kScoringEnd, at) + kScoringEnd.size());
+  size_t at = 0;
+  while ((at = sql.find_first_of("'\"/", at)) != sql.npos) {
+    if (sql[at] != '/') {
+      at = sql.find(sql[at], at + 1);
+      SDB_ENSURE(at != sql.npos, "a quote in generated SQL is closed");
+      ++at;
+    } else if (!sql.substr(at).starts_with(start)) {
+      ++at;
+    } else {
+      const auto from = at + start.size();
+      const auto end = sql.find(kCommentEnd, from);
+      SDB_ENSURE(end != sql.npos, "a comment in generated SQL is closed");
+      absl::StrAppend(&out, sql.substr(0, at),
+                      code(sql.substr(from, end - from)));
+      sql.remove_prefix(end + kCommentEnd.size());
+      at = 0;
+    }
   }
   return absl::StrCat(out, sql);
+}
+
+// Without what the index does to score a condition that it won't see.
+std::string UnscoredSql(std::string_view sql) {
+  return ReplaceComments(sql, kScoring,
+                         [](std::string_view) { return std::string_view{}; });
+}
+
+std::string ReplaceColumnScan(std::string_view sql, std::string_view code) {
+  constexpr auto kStart =
+    kColumnScan.substr(0, kColumnScan.size() - kCommentEnd.size());
+  return ReplaceComments(sql, kStart, [&](std::string_view) { return code; });
 }
 
 std::string NullChecked(const Scope& scope, const Field& field,
@@ -1641,7 +1671,7 @@ std::string JoinIndexed(const Scope& scope, std::span<const Clause> clauses,
 std::string InText(const Scope& scope, std::string_view sql) {
   return absl::StrCat("\"_id\" IN (SELECT \"_id\" FROM ",
                       TextRelation(scope.index), " WHERE ",
-                      absl::StrReplaceAll(sql, {{kColumnScan, ""}}), ")");
+                      ReplaceColumnScan(sql, ""), ")");
 }
 
 std::string ColumnSql(const Scope& scope, const Clause& clause) {
@@ -4307,14 +4337,8 @@ std::string TotalScoreSql(bool ranks, std::string_view score) {
 }
 
 std::string RankedSql(std::string_view sql) {
-  std::string out;
-  for (auto at = sql.find(kScoring); at != sql.npos; at = sql.find(kScoring)) {
-    const auto end = sql.find(kScoringEnd, at);
-    const auto from = at + kScoring.size();
-    absl::StrAppend(&out, sql.substr(0, at), sql.substr(from, end - from));
-    sql.remove_prefix(end + kScoringEnd.size());
-  }
-  return absl::StrCat(out, sql);
+  return ReplaceComments(sql, kScoring,
+                         [](std::string_view scoring) { return scoring; });
 }
 
 std::string ColumnsSql(std::string_view sql) {
@@ -4322,7 +4346,7 @@ std::string ColumnsSql(std::string_view sql) {
 }
 
 std::string ScannedSql(std::string_view sql) {
-  return absl::StrReplaceAll(sql, {{kColumnScan, " IS TRUE"}});
+  return ReplaceColumnScan(sql, " IS TRUE");
 }
 
 std::string HiddenSql(std::string_view sql) {

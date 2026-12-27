@@ -249,12 +249,12 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
-  if (_validity) {
-    stats.Merge(_validity->MergedStatistics());
-  } else if (_row_count > 0 && (!_children.empty() || _segments.empty())) {
-    SDB_ASSERT(!stats.CanHaveNull(),
-               "column without a validity payload carries null-bearing stats");
-    stats.SetHasNoNull();
+  const bool blocks_count_rows = _children.empty() && !_segments.empty();
+  if (!blocks_count_rows && _validity) {
+    const auto& validity = _validity->MergedStatistics();
+    stats.SetCounts(validity.NullCount(), validity.ValueCount());
+  } else if (!blocks_count_rows) {
+    stats.SetCounts(0, _row_count);
   }
   _stats = stats.ToUnique();
 }

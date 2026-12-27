@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <ranges>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/physical_operator.hpp"
@@ -67,6 +69,11 @@ class PhysicalPlan {
     return *root;
   }
   void SetRoot(PhysicalOperator& op) { root = op; }
+  void ClearStates() {
+    for (auto& op : std::views::reverse(ops)) {
+      op.get().ClearStates();
+    }
+  }
   //! Get a reference to the arena.
   ArenaAllocator& ArenaRef() { return arena; }
 

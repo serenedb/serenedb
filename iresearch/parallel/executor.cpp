@@ -429,10 +429,6 @@ void Executor::CancelTasks() {
   std::vector<std::shared_ptr<Pipeline>> finished;
   {
     absl::MutexLock elock(executor_lock);
-    for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
-      rec_cte.recursive_meta_pipeline.reset();
-    }
     finished = std::move(pipelines);
     pipelines.clear();
     root_pipelines.clear();
@@ -440,11 +436,12 @@ void Executor::CancelTasks() {
     rescheduled_early.clear();
     events.clear();
   }
+  root_executor.reset();
   for (auto& pipeline : finished) {
     pipeline->ClearSource();
   }
-  for (auto& pipeline : finished) {
-    pipeline->ClearStates();
+  if (owned_plan) {
+    owned_plan->ClearStates();
   }
   if (wake) {
     wake();

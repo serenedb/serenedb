@@ -162,6 +162,7 @@ struct JoinFilterPushdownInfo {
     ClientContext& context, JoinHashTable& ht,
     optional_ptr<JoinFilterGlobalState> gstate);
 
+  void ClearFilters(const PhysicalOperator& op) const;
   std::unique_ptr<JoinFilterGlobalState> GetGlobalState(
     ClientContext& context, const PhysicalOperator& op) const;
   std::unique_ptr<JoinFilterLocalState> GetLocalState(

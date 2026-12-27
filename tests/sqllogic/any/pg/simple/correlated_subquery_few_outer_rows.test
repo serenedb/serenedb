@@ -1,4 +1,4 @@
-# Few outer rows and a large table in the subquery: the join reads only the rows that share a key with an outer row.
+# Few outer rows and a large table in the subquery.
 
 statement ok
 CREATE TABLE fo_big AS SELECT i AS id, i % 40000 AS k, 'the key of row ' || (i % 40000) AS name, i % 7 AS v FROM generate_series(0, 119999) r(i);

@@ -22,12 +22,9 @@
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -45,10 +42,6 @@ struct JoinFilterBuildSideHeuristics {
   static constexpr idx_t MIN_FILTER_TARGET_CARDINALITY = 1000000;
   static constexpr idx_t MAX_BUILD_TO_TARGET_RATIO = 64;
   static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
-  static constexpr idx_t MAX_ANTI_JOIN_BUILD_CARDINALITY = 65536;
-  static constexpr idx_t MIN_GROUPED_ROWS_PER_FILTERED_ROW = 2;
-  static constexpr idx_t MIN_GROUPED_ROWS_PER_ROW = 8;
-  static constexpr idx_t MIN_SCANNED_ROWS_PER_KEPT_ROW = 8;
 };
 
 static void GetRowidBindings(LogicalOperator& op,
@@ -140,23 +133,16 @@ static inline idx_t ComputeOverlappingBindings(
   return result;
 }
 
-static bool IsEqualComparison(ExpressionType comparison) {
-  return comparison == ExpressionType::COMPARE_EQUAL;
-}
-
-static idx_t MaxDynamicFilterTargetCardinality(
-  LogicalComparisonJoin& join, const idx_t probe_idx,
-  bool (*uses_comparison)(ExpressionType) = IsEqualComparison) {
+static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin& join,
+                                               const idx_t probe_idx) {
   std::vector<JoinFilterPushdownColumn> columns;
   columns.reserve(join.conditions.size());
   for (auto& cond : join.conditions) {
-    if (!cond.IsComparison() || !uses_comparison(cond.GetComparisonType())) {
+    if (!cond.IsComparison() ||
+        cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
       continue;
     }
     JoinFilterPushdownColumn column;
-    column.comparison = probe_idx == 0
-                          ? cond.GetComparisonType()
-                          : FlipComparisonExpression(cond.GetComparisonType());
     if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(
           probe_idx == 0 ? cond.GetLHS() : cond.GetRHS(), column)) {
       columns.push_back(std::move(column));
@@ -201,110 +187,6 @@ static double DynamicFilterBuildBonus(
   }
   return static_cast<double>(max_target_cardinality) /
          static_cast<double>(std::max<idx_t>(build_cardinality, 1));
-}
-
-bool BuildProbeSideOptimizer::ComparesRepeatedKeys(
-  LogicalComparisonJoin& join) const {
-  return absl::c_any_of(
-           join.conditions,
-           [](const JoinCondition& cond) { return !cond.IsEquality(); }) &&
-         !CTEInlining::EndsInAggregate(*join.children[1]) &&
-         SubqueryJoinOptimizer::RepeatsKeys(context, join);
-}
-
-static idx_t EstimateGroupedRows(const LogicalOperator& groups,
-                                 ClientContext& context) {
-  idx_t result = 0;
-  std::reference_wrapper<const LogicalOperator> op = groups;
-  while (auto source = SubqueryJoinOptimizer::RowSource(op)) {
-    if (op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-      result = std::max(result, source->EstimateCardinality(context));
-    }
-    op = *source;
-  }
-  return result;
-}
-
-static bool GroupsCorrelatedRows(const LogicalOperator& groups) {
-  std::reference_wrapper<const LogicalOperator> op = groups;
-  while (op.get().type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    const auto source = SubqueryJoinOptimizer::RowSource(op);
-    if (!source) {
-      return false;
-    }
-    op = *source;
-  }
-  return downCast<LogicalAggregate>(op.get()).grouping_sets.empty();
-}
-
-static idx_t MaxScannedRows(LogicalOperator& op, ClientContext& context) {
-  idx_t result = op.type == LogicalOperatorType::LOGICAL_GET
-                   ? op.EstimateCardinality(context)
-                   : 0;
-  for (auto& child : op.children) {
-    result = std::max(result, MaxScannedRows(*child, context));
-  }
-  return result;
-}
-
-bool BuildProbeSideOptimizer::FiltersGroups(LogicalComparisonJoin& join,
-                                            const idx_t side) {
-  auto& outer = *join.children[side];
-  auto& groups = *join.children[1 - side];
-  auto join_type = join.join_type;
-  auto flipped_type = InverseJoinType(join.join_type);
-  if (side == 1) {
-    std::swap(join_type, flipped_type);
-  }
-  if (!active_recursive_cte_indexes.empty() ||
-      (flipped_type != JoinType::RIGHT_ANTI &&
-       !JoinFilterPushdownUtil::JoinTypeIsSupported(flipped_type)) ||
-      JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(join,
-                                                          cte_definitions)) {
-    return false;
-  }
-  const auto bounded_rows = MaxDynamicFilterTargetCardinality(
-    join, 1 - side, JoinFilterPushdownUtil::IsRangeComparison);
-  const auto filtered_rows = std::max(
-    bounded_rows,
-    MaxDynamicFilterTargetCardinality(join, 1 - side, IsEqualityComparison));
-  const auto grouped_rows =
-    std::min(filtered_rows, EstimateGroupedRows(groups, context));
-  const auto outer_grouped_rows = EstimateGroupedRows(outer, context);
-  if (grouped_rows == 0 ||
-      (JoinFilterPushdownUtil::JoinTypeIsSupported(join_type) &&
-       JoinFilterPushdownOptimizer::IsFiltering(groups, filtering) &&
-       std::min(outer_grouped_rows, MaxDynamicFilterTargetCardinality(
-                                      join, side)) >= grouped_rows)) {
-    return false;
-  }
-  const auto rows = outer.EstimateCardinality(context);
-  const auto outer_is_small = [&](idx_t min_grouped_rows_per_row) {
-    return GetBuildSize(outer.types, rows) <=
-           GetBuildSize(groups.types, grouped_rows / min_grouped_rows_per_row);
-  };
-  const bool keeps_few_rows =
-    outer_grouped_rows == 0 &&
-    rows <= MaxScannedRows(outer, context) /
-              JoinFilterBuildSideHeuristics::MIN_SCANNED_ROWS_PER_KEPT_ROW;
-  const bool is_filtering =
-    bounded_rows > 0 || keeps_few_rows ||
-    JoinFilterPushdownOptimizer::IsFiltering(outer, filtering);
-  const auto min_grouped_rows_per_row =
-    is_filtering
-      ? JoinFilterBuildSideHeuristics::MIN_GROUPED_ROWS_PER_FILTERED_ROW
-      : JoinFilterBuildSideHeuristics::MIN_GROUPED_ROWS_PER_ROW;
-  if (SubqueryJoinOptimizer::HoldsFewKeys(context, join, side)) {
-    return outer_is_small(min_grouped_rows_per_row);
-  }
-  if (!GroupsCorrelatedRows(groups)) {
-    return is_filtering &&
-           outer_is_small(
-             JoinFilterBuildSideHeuristics::MAX_BUILD_TO_TARGET_RATIO);
-  }
-  return outer_is_small(
-    is_filtering ? min_grouped_rows_per_row
-                 : JoinFilterBuildSideHeuristics::MAX_BUILD_TO_TARGET_RATIO);
 }
 
 BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator& op,
@@ -392,10 +274,6 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
 
   auto& left_child = *op.children[0];
   auto& right_child = *op.children[1];
-  const bool keeps_left_rows =
-    op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-    (downCast<LogicalComparisonJoin>(op).join_type == JoinType::SEMI ||
-     downCast<LogicalComparisonJoin>(op).join_type == JoinType::ANTI);
   const auto lhs_cardinality = left_child.has_estimated_cardinality
                                  ? left_child.estimated_cardinality
                                  : left_child.EstimateCardinality(context);
@@ -418,14 +296,6 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
     if (HasInverseJoinType(join.join_type) &&
         JoinFilterPushdownUtil::JoinTypeIsSupported(
           InverseJoinType(join.join_type))) {
-      left_side_build_cost /=
-        DynamicFilterBuildBonus(join, 1, 0, lhs_cardinality, filtering);
-    }
-    if (join.join_type == JoinType::ANTI &&
-        active_recursive_cte_indexes.empty() &&
-        lhs_cardinality <=
-          JoinFilterBuildSideHeuristics::MAX_ANTI_JOIN_BUILD_CARDINALITY &&
-        SubqueryJoinOptimizer::HasUniqueKeys(join)) {
       left_side_build_cost /=
         DynamicFilterBuildBonus(join, 1, 0, lhs_cardinality, filtering);
     }
@@ -463,16 +333,6 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   if (right_side_build_cost > left_side_build_cost) {
     swap = true;
   }
-  if (swap && keeps_left_rows &&
-      (JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(
-         downCast<LogicalComparisonJoin>(op), cte_definitions) ||
-       ComparesRepeatedKeys(downCast<LogicalComparisonJoin>(op)))) {
-    swap = false;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-      FiltersGroups(downCast<LogicalComparisonJoin>(op), swap)) {
-    swap = !swap;
-  }
 
   // swap for preferred on probe side
   if (rhs_cardinality == lhs_cardinality && !preferred_on_probe_side.empty()) {
@@ -495,6 +355,13 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
     }
   }
 
+  if (swap && op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    auto& join = downCast<LogicalComparisonJoin>(op);
+    swap =
+      (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) ||
+      !JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(join,
+                                                           cte_definitions);
+  }
   if (swap) {
     FlipChildren(op);
   }

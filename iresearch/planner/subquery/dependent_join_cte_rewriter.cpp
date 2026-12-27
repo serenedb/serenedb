@@ -24,7 +24,6 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -1679,7 +1678,6 @@ class GeneratedDedupRefEliminator {
     bool preserve_nested_evidence_side);
 
   idx_t Remove(BindingReplacementGraph& exported_replacements);
-  bool MarkerCanBeNull() const { return marker_can_be_null; }
 
  private:
   std::unique_ptr<GeneratedDomainRef> GetGeneratedDedupRef(
@@ -1710,7 +1708,6 @@ class GeneratedDedupRefEliminator {
   LogicalOperator& rewrite_root;
   EvidenceDomainPreservation evidence_preservation;
   bool preserve_nested_evidence_side;
-  bool marker_can_be_null = false;
   std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>>
     consumer_path;
   std::vector<ColumnBinding> unpublished_bindings;
@@ -1943,15 +1940,6 @@ static bool ConsumersCanThrow(
   return false;
 }
 
-static bool HasOneBoundedInequality(
-  ClientContext& context, const std::vector<JoinCondition>& conditions) {
-  return conditions.size() == 1 &&
-         conditions[0].GetComparisonType() !=
-           ExpressionType::COMPARE_DISTINCT_FROM &&
-         SubqueryJoinOptimizer::BoundsDecideInequality(
-           context, conditions[0].GetRHS().GetReturnType());
-}
-
 bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   LogicalOperator& target_op, const std::vector<JoinCondition>& join_conditions,
   idx_t dedup_idx) {
@@ -1963,12 +1951,10 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
        join_type != JoinType::SEMI && join_type != JoinType::SINGLE)) {
     return false;
   }
-  if (absl::c_none_of(join_conditions,
-                      [](const JoinCondition& condition) {
-                        return condition.IsEquality();
-                      }) &&
-      (join_type == JoinType::SINGLE ||
-       !HasOneBoundedInequality(binder.context, join_conditions))) {
+  if ((join_type == JoinType::SINGLE || join_type == JoinType::MARK) &&
+      absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
+        return condition.IsEquality();
+      })) {
     return false;
   }
 
@@ -2013,7 +1999,6 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   std::vector<JoinCondition> rewritten_conditions;
   rewritten_conditions.reserve(correlated_conditions.size());
   std::vector<ColumnBinding> unequal_keys;
-  bool compares_null = false;
   for (idx_t condition_idx = 0; condition_idx < correlated_conditions.size();
        condition_idx++) {
     auto& correlated_condition = correlated_conditions[condition_idx];
@@ -2034,6 +2019,10 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
                         : FlipComparisonExpression(entry->GetComparisonType());
     const bool is_equality = entry->IsEquality();
     if (!is_equality) {
+      if (comparison != ExpressionType::COMPARE_NOTEQUAL &&
+          comparison != ExpressionType::COMPARE_DISTINCT_FROM) {
+        return false;
+      }
       unequal_keys.push_back(traced_bindings[condition_idx]);
     }
     if (join_type == JoinType::MARK &&
@@ -2041,11 +2030,11 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
         comparison != ExpressionType::COMPARE_DISTINCT_FROM) {
       if (is_equality) {
         comparison = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-      } else if (!nullability.IsNotNull(*correlated_join.children[0],
-                                        correlated_condition.GetLHS())) {
-        compares_null = true;
-      } else if (comparison == ExpressionType::COMPARE_NOTEQUAL) {
+      } else if (nullability.IsNotNull(*correlated_join.children[0],
+                                       correlated_condition.GetLHS())) {
         comparison = ExpressionType::COMPARE_DISTINCT_FROM;
+      } else {
+        return false;
       }
     }
     rewritten_conditions.emplace_back(
@@ -2056,7 +2045,6 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
     return false;
   }
   correlated_join.conditions = std::move(rewritten_conditions);
-  marker_can_be_null = compares_null;
   return true;
 }
 
@@ -2185,11 +2173,11 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
       conditions.push_back(condition.Copy());
     }
   }
-  const bool has_inequality = absl::c_any_of(
-    conditions,
-    [](const JoinCondition& condition) { return !condition.IsEquality(); });
-  if (has_inequality) {
-    action = GeneratedDomainAction::REMOVE;
+  if (action == GeneratedDomainAction::PRESERVE &&
+      absl::c_any_of(conditions, [](const JoinCondition& condition) {
+        return !condition.IsEquality();
+      })) {
+    return false;
   }
   if (action == GeneratedDomainAction::PRESERVE &&
       join_op->expressions.empty() &&
@@ -2789,30 +2777,6 @@ static void RetargetDomainRefs(LogicalOperator& op, TableIndex original,
   }
 }
 
-static void ReadNullMarkerAsFalse(Binder& binder,
-                                  std::unique_ptr<LogicalOperator>& plan,
-                                  BindingReplacementGraph& replacements) {
-  const auto mark_index = downCast<LogicalComparisonJoin>(*plan).mark_index;
-  const auto old_bindings = plan->GetColumnBindings();
-  auto projection = LogicalProjection::CreateIdentity(
-    binder.GenerateTableIndex(), std::move(plan));
-  for (idx_t i = 0; i < old_bindings.size(); i++) {
-    if (old_bindings[i].table_index != mark_index) {
-      continue;
-    }
-    auto marker = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_COALESCE, LogicalType::BOOLEAN);
-    marker->GetChildrenMutable().push_back(
-      std::move(projection->expressions[i]));
-    marker->GetChildrenMutable().push_back(
-      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
-    projection->expressions[i] = std::move(marker);
-  }
-  replacements.Merge(CreateConstructedBindingReplacements(
-    old_bindings, projection->GetColumnBindings()));
-  plan = std::move(projection);
-}
-
 struct DependentJoinCTERewriter::RewriteResult {
   BindingReplacementGraph replacements;
   // The deduplicated correlation keys of this MARK, if both the producer and
@@ -3072,7 +3036,6 @@ DependentJoinCTERewriter::MaterializeDomain(
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
   idx_t dedup_ref_count;
-  bool marker_can_be_null = false;
   if (eliminate_domains) {
     auto domain_elimination_timer =
       QueryProfiler::Get(binder.context)
@@ -3094,7 +3057,6 @@ DependentJoinCTERewriter::MaterializeDomain(
       binder, plan, dedup_cte_index, domain_columns, *rewrite_root,
       preservation, preserve_nested_evidence_side);
     dedup_ref_count = eliminator.Remove(result.replacements);
-    marker_can_be_null = eliminator.MarkerCanBeNull();
     if (SingleJoinRHSIsDeduplicated(join)) {
       if (null_rejecting_filter_above) {
         join.join_type = JoinType::INNER;
@@ -3114,12 +3076,8 @@ DependentJoinCTERewriter::MaterializeDomain(
     dedup_ref_count = CountCTERefs(*plan->children[1], dedup_cte_index);
   }
   if (dedup_ref_count == 0) {
-    if (marker_can_be_null) {
-      ReadNullMarkerAsFalse(binder, plan, result.replacements);
-    }
     return result;
   }
-  D_ASSERT(!marker_can_be_null);
   irs::containers::NodeHashSet<TableIndex> local_ctes{dedup_cte_index};
   const bool requires_left_row =
     join.join_type == JoinType::INNER || join.join_type == JoinType::LEFT ||

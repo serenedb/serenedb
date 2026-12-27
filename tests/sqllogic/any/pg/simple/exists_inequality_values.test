@@ -185,7 +185,7 @@ found	known	otherwise	otherwise_known
 318	2533	318	3000
 
 
-# Bytes and strings are compared by their smallest and greatest value as well.
+# Bytes and strings.
 
 query
 SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND decode(lpad(i.v::TEXT, 4, '0'), 'hex') > decode(lpad(coalesce(o.w, 0)::TEXT, 4, '0'), 'hex'))) AS bytes,

@@ -16,6 +16,7 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -34,8 +35,6 @@ enum class RecursiveProbeSidePreference : uint8_t {
   SWAP,
 };
 
-class LogicalComparisonJoin;
-
 class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
@@ -45,19 +44,17 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   explicit BuildProbeSideOptimizer(ClientContext& context, LogicalOperator& op);
   void VisitOperator(LogicalOperator& op) override;
   void VisitExpression(std::unique_ptr<Expression>* expression) override {};
-  static double GetBuildSize(std::vector<LogicalType> types, idx_t cardinality);
 
  private:
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);
-  bool ComparesRepeatedKeys(LogicalComparisonJoin& join) const;
-  bool FiltersGroups(LogicalComparisonJoin& join, idx_t side);
   bool ContainsActiveRecursiveReference(const LogicalOperator& op) const;
   RecursiveProbeSidePreference GetRecursiveProbeSidePreference(
     const LogicalOperator& op) const;
 
   static BuildSize GetBuildSizes(const LogicalOperator& op,
                                  idx_t lhs_cardinality, idx_t rhs_cardinality);
+  static double GetBuildSize(std::vector<LogicalType> types, idx_t cardinality);
 
  private:
   ClientContext& context;

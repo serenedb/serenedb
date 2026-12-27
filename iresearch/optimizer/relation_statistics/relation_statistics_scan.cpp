@@ -11,15 +11,12 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <cmath>
 #include <span>
 
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -29,7 +26,6 @@
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -362,140 +358,6 @@ static idx_t InspectFilterExpression(ClientContext& context, idx_t cardinality,
     left.IsFoldable() ? BoundComparisonExpression::Right(comparison) : left,
     base_stats, column_count);
   return (cardinality + values - 1) / values;
-}
-
-static std::optional<double> GetPosition(const Value& value) {
-  if (value.IsNull()) {
-    return std::nullopt;
-  }
-  const auto if_finite = [](bool is_finite, auto position) {
-    return is_finite ? std::optional(static_cast<double>(position))
-                     : std::nullopt;
-  };
-  if (value.type().IsNumeric()) {
-    const auto position = value.GetValue<double>();
-    return if_finite(std::isfinite(position), position);
-  }
-  if (!value.type().IsTemporal()) {
-    return std::nullopt;
-  }
-  switch (value.type().InternalType()) {
-    case PhysicalType::INT32: {
-      const date_t date(value.GetValueUnsafe<int32_t>());
-      return if_finite(date.IsFinite(), date.days);
-    }
-    case PhysicalType::INT64: {
-      const timestamp_t timestamp(value.GetValueUnsafe<int64_t>());
-      return if_finite(timestamp.IsFinite(), timestamp.value);
-    }
-    default:
-      return std::nullopt;
-  }
-}
-
-static void NarrowRange(const Expression& expr, double& lower, double& upper) {
-  if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    for (auto& child :
-         downCast<BoundConjunctionExpression>(expr).GetChildren()) {
-      NarrowRange(*child, lower, upper);
-    }
-    return;
-  }
-  if (!BoundComparisonExpression::IsComparison(expr)) {
-    return;
-  }
-  auto& comparison = downCast<BoundFunctionExpression>(expr);
-  auto& column = BoundComparisonExpression::Left(comparison);
-  auto& constant = BoundComparisonExpression::Right(comparison);
-  if (column.GetExpressionClass() != ExpressionClass::BOUND_REF ||
-      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return;
-  }
-  const auto position =
-    GetPosition(downCast<BoundConstantExpression>(constant).GetValue());
-  if (!position) {
-    return;
-  }
-  const auto bound = *position;
-  switch (comparison.GetExpressionType()) {
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      upper = std::min(upper, bound);
-      break;
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      lower = std::max(lower, bound);
-      break;
-    default:
-      break;
-  }
-}
-
-static std::optional<ValueRange> GetValueRange(
-  const BaseStatistics& statistics) {
-  const auto& type = statistics.GetType();
-  if ((!type.IsNumeric() && !type.IsTemporal()) ||
-      !NumericStats::HasMinMax(statistics)) {
-    return std::nullopt;
-  }
-  const auto min = GetPosition(NumericStats::Min(statistics));
-  const auto max = GetPosition(NumericStats::Max(statistics));
-  return min && max ? std::optional(ValueRange{*min, *max}) : std::nullopt;
-}
-
-std::optional<ValueRange> RelationStatisticsHelper::FindValueRange(
-  LogicalOperator& op, const ColumnBinding& column, ClientContext& context) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = downCast<LogicalGet>(op);
-    if (get.table_index != column.table_index) {
-      return std::nullopt;
-    }
-    const auto statistics = GetColumnStatistics(
-      get, context, get.GetColumnIndex(column.column_index));
-    return statistics ? GetValueRange(*statistics) : std::nullopt;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = downCast<LogicalProjection>(op);
-    if (projection.table_index != column.table_index) {
-      return std::nullopt;
-    }
-    auto& value = *projection.expressions[column.column_index];
-    return value.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
-             ? FindValueRange(
-                 *op.children[0],
-                 downCast<BoundColumnRefExpression>(value).Binding(), context)
-             : std::nullopt;
-  }
-  for (auto& child : op.children) {
-    if (const auto range = FindValueRange(*child, column, context)) {
-      return range;
-    }
-  }
-  return std::nullopt;
-}
-
-idx_t RelationStatisticsHelper::EstimateRowsInRange(LogicalGet& get,
-                                                    ClientContext& context) {
-  const auto rows = get.EstimateSourceCardinality(context);
-  double selectivity = 1;
-  for (auto& entry : get.table_filters) {
-    const auto statistics =
-      GetColumnStatistics(get, context, get.GetColumnIndex(entry.GetIndex()));
-    const auto range = statistics ? GetValueRange(*statistics) : std::nullopt;
-    if (!range || range->min >= range->max) {
-      continue;
-    }
-    auto matching = *range;
-    NarrowRange(*ExpressionFilter::GetExpressionFilter(entry.Filter(),
-                                                       "EstimateRowsInRange")
-                   .expr,
-                matching.min, matching.max);
-    selectivity =
-      std::min(selectivity, std::max(matching.max - matching.min, 0.0) /
-                              (range->max - range->min));
-  }
-  return LossyNumericCast<idx_t>(
-    std::ceil(static_cast<double>(rows) * selectivity));
 }
 
 idx_t RelationStatisticsHelper::InspectTableFilter(ClientContext& context,

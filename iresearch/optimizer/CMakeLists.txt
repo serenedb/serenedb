@@ -30,7 +30,6 @@ add_library_unity(
   cte_inlining.cpp
   execution_rewrites.cpp
   multi_stage_aggregate_rewriter.cpp
-  subquery_join_optimizer.cpp
   expression_heuristics.cpp
   expression_pattern.cpp
   expression_rewriter.cpp

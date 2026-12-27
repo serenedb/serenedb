@@ -65,7 +65,6 @@
 #include "iresearch/optimizer/sampling_pushdown.hpp"
 #include "iresearch/optimizer/scalar_fn_pushdown.hpp"
 #include "iresearch/optimizer/statistics_propagator.hpp"
-#include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/optimizer/topn_optimizer.hpp"
 #include "iresearch/optimizer/topn_window_elimination.hpp"
 #include "iresearch/optimizer/type_pushdown.hpp"
@@ -415,11 +414,6 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN, [&] {
     PartialAggregatePushdown partial_aggregate_pushdown(*this);
     partial_aggregate_pushdown.VisitOperator(plan);
-  });
-
-  RunOptimizer(OptimizerType::DOMAIN_ELIMINATION, [&] {
-    SubqueryJoinOptimizer subquery_joins(*this, plan);
-    subquery_joins.Optimize();
   });
 
   RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&] {

@@ -49,6 +49,9 @@ enum class Check : uint8_t {
   Shards,
   Json,
   CatFormat,
+  Completion,
+  Slices,
+  Throttle,
   Unsupported,
 };
 
@@ -251,20 +254,20 @@ constexpr auto kDeleteByQuery = std::to_array<Parameter>({
   {"q"},
   {"refresh"},
   {"request_cache", Check::Flag},
-  {"requests_per_second", Check::Unsupported},
+  {"requests_per_second", Check::Throttle},
   {"routing", Check::Unsupported},
   {"scroll", Check::Time},
   {"scroll_size"},
   {"search_timeout", Check::Time},
   {"search_type"},
-  {"slices", Check::Unsupported},
+  {"slices", Check::Slices},
   {"sort", Check::Unsupported},
   {"stats"},
   {"terminate_after", Check::Unsupported},
   {"timeout", Check::Time},
   {"version", Check::Unsupported},
   {"wait_for_active_shards", Check::Shards},
-  {"wait_for_completion", Check::Unsupported},
+  {"wait_for_completion", Check::Completion},
 });
 
 constexpr auto kUpdateByQuery = std::to_array<Parameter>({
@@ -285,32 +288,32 @@ constexpr auto kUpdateByQuery = std::to_array<Parameter>({
   {"q"},
   {"refresh"},
   {"request_cache", Check::Flag},
-  {"requests_per_second", Check::Unsupported},
+  {"requests_per_second", Check::Throttle},
   {"routing", Check::Unsupported},
   {"scroll", Check::Time},
   {"scroll_size"},
   {"search_timeout", Check::Time},
   {"search_type"},
-  {"slices", Check::Unsupported},
+  {"slices", Check::Slices},
   {"sort", Check::Unsupported},
   {"stats"},
   {"terminate_after", Check::Unsupported},
   {"timeout", Check::Time},
   {"version", Check::Unsupported},
   {"wait_for_active_shards", Check::Shards},
-  {"wait_for_completion", Check::Unsupported},
+  {"wait_for_completion", Check::Completion},
 });
 
 constexpr auto kReindex = std::to_array<Parameter>({
   {"max_docs"},
   {"refresh"},
-  {"requests_per_second", Check::Unsupported},
+  {"requests_per_second", Check::Throttle},
   {"require_alias", Check::Boolean},
   {"scroll", Check::Time},
-  {"slices", Check::Unsupported},
+  {"slices", Check::Slices},
   {"timeout", Check::Time},
   {"wait_for_active_shards", Check::Shards},
-  {"wait_for_completion", Check::Unsupported},
+  {"wait_for_completion", Check::Completion},
 });
 
 constexpr auto kScroll = std::to_array<Parameter>({
@@ -581,6 +584,18 @@ std::string ValueError(const Parameter& parameter, std::string_view value) {
       return value == "json" || value == "text"
                ? std::string{}
                : absl::StrCat("[format] [", value, "] is not supported yet");
+    case Check::Completion:
+      return value.empty() || value == "true" ? std::string{}
+                                              : NotSupported(parameter.name);
+    case Check::Slices:
+      return value == "1" || value == "auto" ? std::string{}
+                                             : NotSupported(parameter.name);
+    case Check::Throttle: {
+      float rate = 0;
+      return absl::SimpleAtof(value, &rate) && rate == -1
+               ? std::string{}
+               : NotSupported(parameter.name);
+    }
     case Check::Unsupported:
       return NotSupported(parameter.name);
   }

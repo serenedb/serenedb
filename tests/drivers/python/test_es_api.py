@@ -7493,6 +7493,24 @@ def test_reindex_beside_writes(conn, copied):
             run.result()
 
 
+@pytest.mark.parametrize("path, body", [
+    ("/{0}/_update_by_query", {}),
+    ("/_reindex", {"source": {"index": "{0}"}, "dest": {"index": "{1}"}}),
+    ("/{0}/_delete_by_query", {"query": {"match_all": {}}}),
+])
+def test_by_query_defaults(conn, copied, path, body):
+    a, _, dest = copied
+    path = path.format(a)
+    body = json.loads(json.dumps(body).replace("{0}", a).replace("{1}", dest))
+    for qs, reason in (("slices=2", "[slices]"), ("slices=0", "[slices]"), ("requests_per_second=500", "[requests_per_second]"),
+                       ("requests_per_second=x", "[requests_per_second]"), ("wait_for_completion=false", "[wait_for_completion]")):
+        status, answer = _request(conn, "POST", f"{path}?{qs}", body)
+        assert status == 400 and reason in answer["error"]["reason"], (qs, answer)
+    for qs in ("slices=1", "slices=auto&requests_per_second=-1&wait_for_completion=true"):
+        status, answer = _request(conn, "POST", f"{path}?{qs}", body)
+        assert status == 200, (qs, answer)
+
+
 def test_document_functions_are_not_for_sql():
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
         for call in ("sdb_es_document('1', '{}')", "sdb_es_new_fields('{}')", "sdb_es_filter_source('{}')"):

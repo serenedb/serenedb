@@ -33,6 +33,7 @@
 #include <span>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/reserve.hpp"
@@ -204,21 +205,17 @@ typename OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
   return out;
 }
 
+BoostLinestring AsLine(const BoostPolygon::ring_type& ring) {
+  return {ring.begin(), ring.end()};
+}
+
 void AppendRings(const BoostPolygon& poly, BoostMultiLinestring& out) {
-  const auto ring_to_line = [](const auto& ring) {
-    BoostLinestring line;
-    line.reserve(ring.size());
-    for (const auto& vertex : ring) {
-      line.push_back(vertex);
-    }
-    return line;
-  };
   irs::containers::ReserveMore(out, poly.inners().size() + 1);
   if (!poly.outer().empty()) {
-    out.push_back(ring_to_line(poly.outer()));
+    out.push_back(AsLine(poly.outer()));
   }
   for (const auto& inner : poly.inners()) {
-    out.push_back(ring_to_line(inner));
+    out.push_back(AsLine(inner));
   }
 }
 
@@ -1315,6 +1312,47 @@ bool IsValid(const BoostGeometry& geom) {
   return valid(geom.Single());
 }
 
+namespace {
+
+int TurnBeyondRounding(const BoostPoint& from, const BoostPoint& at,
+                       const BoostPoint& to) {
+  constexpr auto kRounding = 4 * std::numeric_limits<double>::epsilon();
+  const auto left = (at.x() - from.x()) * (to.y() - at.y());
+  const auto right = (at.y() - from.y()) * (to.x() - at.x());
+  const auto rounding = kRounding * (std::abs(left) + std::abs(right)) +
+                        std::numeric_limits<double>::min();
+  const auto turn = left - right;
+  return (turn > rounding) - (turn < -rounding);
+}
+
+template<typename POINTS>
+bool IsConvexRing(const POINTS& points) {
+  if (points.size() < 4 || ComparePoints(points.front(), points.back()) != 0) {
+    return false;
+  }
+  const auto* from = &points[points.size() - 2];
+  const auto way = TurnBeyondRounding(*from, points[0], points[1]);
+  if (way == 0) {
+    return false;
+  }
+  auto ascending = ComparePoints(*from, points[0]) < 0;
+  size_t reversals = 0;
+  for (size_t i = 0; i + 1 < points.size(); ++i) {
+    const auto& at = points[i];
+    const auto& to = points[i + 1];
+    if (TurnBeyondRounding(*from, at, to) != way) {
+      return false;
+    }
+    const auto was_ascending =
+      std::exchange(ascending, ComparePoints(at, to) < 0);
+    reversals += was_ascending != ascending;
+    from = &at;
+  }
+  return reversals == 2;
+}
+
+}  // namespace
+
 bool IsSimple(const BoostGeometry& geom) {
   const auto is_simple = [](const auto& g) {
     if (bg::is_simple(g)) {
@@ -1325,11 +1363,22 @@ bool IsSimple(const BoostGeometry& geom) {
     return bg::num_points(distinct) != bg::num_points(g) &&
            bg::is_simple(distinct);
   };
+  const auto is_simple_ring = [&](const BoostPolygon::ring_type& ring) {
+    return ring.empty() || IsConvexRing(ring) || is_simple(AsLine(ring));
+  };
+  const auto has_simple_rings = [&](const BoostPolygon& poly) {
+    return is_simple_ring(poly.outer()) &&
+           absl::c_all_of(poly.inners(), is_simple_ring);
+  };
   return absl::c_all_of(geom.Parts(), [&](const BoostSingle& part) {
     return boost::variant2::visit(
       [&]<typename G>(const G& g) {
-        if constexpr (DimOfType<G>() == 2) {
-          return absl::c_all_of(RingsOf(g), is_simple);
+        if constexpr (std::is_same_v<G, BoostPolygon>) {
+          return has_simple_rings(g);
+        } else if constexpr (std::is_same_v<G, BoostMultiPolygon>) {
+          return absl::c_all_of(g, has_simple_rings);
+        } else if constexpr (std::is_same_v<G, BoostLinestring>) {
+          return IsConvexRing(g) || is_simple(g);
         } else {
           return is_simple(g);
         }

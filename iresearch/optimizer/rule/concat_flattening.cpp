@@ -16,6 +16,7 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ bool IsConcatOfType(const Expression& expr, const LogicalType& type) {
     return false;
   }
   return ConcatFlatteningRule::IsConcatOperator(
-    expr.Cast<BoundFunctionExpression>());
+    downCast<BoundFunctionExpression>(expr));
 }
 
 class ConcatChainMatcher : public ExpressionMatcher {
@@ -48,7 +49,7 @@ class ConcatChainMatcher : public ExpressionMatcher {
     if (!IsConcatOfType(expr, type)) {
       return false;
     }
-    for (auto& child : expr.Cast<BoundFunctionExpression>().GetChildren()) {
+    for (auto& child : downCast<BoundFunctionExpression>(expr).GetChildren()) {
       if (IsConcatOfType(*child, type)) {
         bindings.push_back(expr);
         return true;
@@ -79,7 +80,7 @@ void CollectConcatOperands(std::unique_ptr<Expression>& expr,
       continue;
     }
     auto& children =
-      current->Cast<BoundFunctionExpression>().GetChildrenMutable();
+      downCast<BoundFunctionExpression>(*current).GetChildrenMutable();
     for (idx_t i = children.size(); i > 0; i--) {
       stack.push_back(children[i - 1]);
     }
@@ -96,7 +97,7 @@ std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& concat = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& concat = downCast<BoundFunctionExpression>(bindings[0].get());
   auto type = concat.GetReturnType();
   auto parent = rewriter.CurrentParent();
   if (parent && IsConcatOfType(*parent, type)) {

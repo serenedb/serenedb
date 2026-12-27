@@ -13,6 +13,7 @@
 
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,7 +30,7 @@ std::unique_ptr<Expression> LeastGreatestSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = root.GetChildrenMutable();
   D_ASSERT(children.size() == 2);
   if (children[0]->IsVolatile() || !children[0]->Equals(*children[1])) {

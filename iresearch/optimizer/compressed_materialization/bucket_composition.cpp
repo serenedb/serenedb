@@ -47,13 +47,14 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 bool TryFoldConstant(ClientContext& context, const Expression& expr,
                      Value& value) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    value = expr.Cast<BoundConstantExpression>().GetValue();
+    value = downCast<BoundConstantExpression>(expr).GetValue();
     return true;
   }
   return expr.IsFoldable() &&
@@ -63,7 +64,7 @@ bool TryFoldConstant(ClientContext& context, const Expression& expr,
 
 std::unique_ptr<Expression>& BucketRewriteInput(Expression& group,
                                                 idx_t index) {
-  auto& function = group.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(group);
   if (BoundCastExpression::IsCast(function)) {
     return BoundCastExpression::ChildMutable(function);
   }
@@ -75,7 +76,7 @@ std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext& context,
   if (group.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& function = group.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(group);
   if (BoundCastExpression::IsCast(function)) {
     auto& bound_cast = BoundCastExpression::GetBoundCast(function);
     if (!bound_cast.bucket_rewrite) {
@@ -239,7 +240,7 @@ bool TryGetInteger(const Value& value, int64_t& result) {
 }
 
 std::string_view FunctionName(const Expression& expr) {
-  return PrimaryName(expr.Cast<BoundFunctionExpression>());
+  return PrimaryName(downCast<BoundFunctionExpression>(expr));
 }
 
 std::unique_ptr<Expression> ReplaceColumn(
@@ -359,7 +360,7 @@ bool ZonedTyped(const LogicalType& type) {
 
 optional_ptr<Expression> UnwrapDateCasts(optional_ptr<Expression> expr) {
   while (expr && BoundCastExpression::IsCast(*expr)) {
-    auto& cast = expr->Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(*expr);
     auto& child = BoundCastExpression::ChildMutable(cast);
     if (BoundCastExpression::IsTryCast(cast) || !DateTyped(cast) ||
         !DateTyped(*child) ||
@@ -374,7 +375,7 @@ optional_ptr<Expression> UnwrapDateCasts(optional_ptr<Expression> expr) {
 
 bool IsEpochBase(const Folder& folder, Expression& expr,
                  optional_ptr<Expression>& column, idx_t& columns) {
-  auto& children = expr.Cast<BoundFunctionExpression>().GetChildrenMutable();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildrenMutable();
   const auto& name = FunctionName(expr);
   optional_ptr<Expression> argument;
   if (children.size() == 1 &&
@@ -412,7 +413,7 @@ bool IsMonotone(const Folder& folder, Expression& expr,
       return expr.GetReturnType().IsNumeric();
     case ExpressionClass::BOUND_FUNCTION: {
       if (BoundCastExpression::IsCast(expr)) {
-        auto& cast = expr.Cast<BoundFunctionExpression>();
+        auto& cast = downCast<BoundFunctionExpression>(expr);
         auto& child = BoundCastExpression::ChildMutable(cast);
         return !BoundCastExpression::IsTryCast(cast) &&
                cast.GetReturnType().IsNumeric() &&
@@ -420,13 +421,13 @@ bool IsMonotone(const Folder& folder, Expression& expr,
                IsMonotone(folder, *child, column, columns);
       }
       auto& children =
-        expr.Cast<BoundFunctionExpression>().GetChildrenMutable();
+        downCast<BoundFunctionExpression>(expr).GetChildrenMutable();
       const auto& name = FunctionName(expr);
       if (IsEpochBase(folder, expr, column, columns)) {
         return true;
       }
       if (children.size() == 2 && NameIn(name, {"+", "-", "*"})) {
-        return !ArithmeticWraps(expr.Cast<BoundFunctionExpression>()) &&
+        return !ArithmeticWraps(downCast<BoundFunctionExpression>(expr)) &&
                (folder.IsConstant(*children[0]) ||
                 folder.IsConstant(*children[1])) &&
                IsMonotone(folder, *children[0], column, columns) &&
@@ -437,7 +438,7 @@ bool IsMonotone(const Folder& folder, Expression& expr,
                IsMonotone(folder, *children[0], column, columns);
       }
       if (children.size() == 1 && name == "-" &&
-          ArithmeticWraps(expr.Cast<BoundFunctionExpression>())) {
+          ArithmeticWraps(downCast<BoundFunctionExpression>(expr))) {
         return false;
       }
       if (children.size() == 1 &&
@@ -459,7 +460,7 @@ bool IntegerValued(const Folder& folder, const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& children = expr.Cast<BoundFunctionExpression>().GetChildren();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
   const auto& name = FunctionName(expr);
   if (NameIn(name, {"floor", "ceil", "sign"})) {
     return true;
@@ -514,7 +515,7 @@ class CaseBucketRewrite : public BucketRewrite {
   }
   std::unique_ptr<Expression> Bucket(
     std::unique_ptr<Expression> input) const override {
-    auto& original = input->Cast<BoundCaseExpression>();
+    auto& original = downCast<BoundCaseExpression>(*input);
     auto result = std::make_unique<BoundCaseExpression>(LogicalType::BIGINT);
     idx_t index = 0;
     for (auto& check : original.CaseChecksMutable()) {
@@ -562,7 +563,7 @@ std::unique_ptr<CaseBucketRewrite> TryCaseLeaf(const Folder& folder,
       expr.IsVolatile()) {
     return nullptr;
   }
-  auto& kase = expr.Cast<BoundCaseExpression>();
+  auto& kase = downCast<BoundCaseExpression>(expr);
   std::vector<Value> values;
   std::vector<int64_t> branches;
   auto branch_of = [&](const Expression& result, int64_t& branch) {
@@ -641,14 +642,14 @@ optional_ptr<Expression> SingleNonConstantChild(const Folder& folder,
   if (BoundCastExpression::IsCast(expr)) {
     index = 0;
     return BoundCastExpression::ChildMutable(
-             expr.Cast<BoundFunctionExpression>())
+             downCast<BoundFunctionExpression>(expr))
       .get();
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
   optional_ptr<Expression> found;
-  auto& children = expr.Cast<BoundFunctionExpression>().GetChildrenMutable();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildrenMutable();
   for (idx_t i = 0; i < children.size(); i++) {
     if (folder.IsNonNullConstant(*children[i])) {
       continue;
@@ -800,7 +801,7 @@ bool NumericStep(std::string_view name, idx_t child_index,
 bool ArithmeticWrapper(const Folder& folder, const Expression& expr,
                        std::string_view name, idx_t child_index,
                        const LogicalType& child_type, LeafInfo& info) {
-  auto& children = expr.Cast<BoundFunctionExpression>().GetChildren();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
   Value constant;
   if (!folder.TryValue(*children[1 - child_index], constant)) {
     return false;
@@ -882,13 +883,13 @@ bool EpochWrapper(std::string_view name, const LogicalType& type,
 bool WrapperAllowed(const Folder& folder, const Expression& expr,
                     idx_t child_index, LeafInfo& info) {
   if (BoundCastExpression::IsCast(expr)) {
-    return CastAllowed(expr.Cast<BoundFunctionExpression>(), info);
+    return CastAllowed(downCast<BoundFunctionExpression>(expr), info);
   }
-  auto& children = expr.Cast<BoundFunctionExpression>().GetChildren();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
   const auto& name = FunctionName(expr);
   const auto& child_type = children[child_index]->GetReturnType();
   if (NameIn(name, {"+", "-", "*"}) && children.size() == 2 &&
-      ArithmeticWraps(expr.Cast<BoundFunctionExpression>())) {
+      ArithmeticWraps(downCast<BoundFunctionExpression>(expr))) {
     return false;
   }
   if (NameIn(name, {"+", "-", "*", "/", "//"}) && children.size() == 2) {
@@ -1042,9 +1043,9 @@ Expression& StripVarcharCasts(Expression& expr) {
   while (BoundCastExpression::IsCast(current.get()) &&
          current.get().GetReturnType().id() == LogicalTypeId::VARCHAR &&
          !BoundCastExpression::IsTryCast(
-           current.get().Cast<BoundFunctionExpression>())) {
+           downCast<BoundFunctionExpression>(current.get()))) {
     current = *BoundCastExpression::ChildMutable(
-      current.get().Cast<BoundFunctionExpression>());
+      downCast<BoundFunctionExpression>(current.get()));
   }
   return current.get();
 }
@@ -1058,7 +1059,7 @@ void FlattenConcat(Expression& expr,
                    std::vector<std::reference_wrapper<Expression>>& parts) {
   if (IsConcat(expr)) {
     for (auto& child :
-         expr.Cast<BoundFunctionExpression>().GetChildrenMutable()) {
+         downCast<BoundFunctionExpression>(expr).GetChildrenMutable()) {
       FlattenConcat(*child, parts);
     }
     return;
@@ -1103,7 +1104,7 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& children = expr.Cast<BoundFunctionExpression>().GetChildrenMutable();
+  auto& children = downCast<BoundFunctionExpression>(expr).GetChildrenMutable();
   const auto& name = FunctionName(expr);
   DatePartSpecifier part;
   if (name == "strftime" && children.size() == 2) {
@@ -1278,7 +1279,7 @@ std::unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder& folder,
   if (!BoundCastExpression::IsCast(group)) {
     return nullptr;
   }
-  auto& cast = group.Cast<BoundFunctionExpression>();
+  auto& cast = downCast<BoundFunctionExpression>(group);
   if (BoundCastExpression::IsTryCast(cast) ||
       cast.GetReturnType().id() != LogicalTypeId::TIME) {
     return nullptr;

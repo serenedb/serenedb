@@ -21,6 +21,7 @@
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/re2.h"
 #include "re2/regexp.h"
@@ -164,8 +165,8 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& constant_expr = bindings[2].get().Cast<BoundConstantExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& constant_expr = downCast<BoundConstantExpression>(bindings[2].get());
   D_ASSERT(root.GetChildrenMutable().size() == 2 ||
            root.GetChildrenMutable().size() == 3);
   for (idx_t i = 0; i < 2; i++) {
@@ -175,7 +176,8 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
       return nullptr;
     }
   }
-  auto regexp_bind_data = root.BindInfo().get()->Cast<RegexpMatchesBindData>();
+  auto regexp_bind_data =
+    downCast<RegexpMatchesBindData>(*root.BindInfo().get());
 
   auto constant_value =
     ExpressionExecutor::EvaluateScalar(rewriter.context, constant_expr);
@@ -286,11 +288,11 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (!root.BindInfo()) {
     return nullptr;
   }
-  auto& bind_data = root.BindInfo()->Cast<RegexpReplaceBindData>();
+  auto& bind_data = downCast<RegexpReplaceBindData>(*root.BindInfo());
   if (!bind_data.constant_pattern || bind_data.global_replace) {
     return nullptr;
   }
@@ -300,7 +302,8 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
     return nullptr;
   }
 
-  const auto& replace_const = bindings[3].get().Cast<BoundConstantExpression>();
+  const auto& replace_const =
+    downCast<BoundConstantExpression>(bindings[3].get());
   const auto& replace_str = StringValue::Get(replace_const.GetValue());
   int32_t group_index;
   // Only a bare backreference can be represented by regexp_extract. Replacement
@@ -326,7 +329,7 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   std::string options_str = "k";
   if (root.GetChildrenMutable().size() == 4) {
     auto& options_const =
-      root.GetChildrenMutable()[3]->Cast<BoundConstantExpression>();
+      downCast<BoundConstantExpression>(*root.GetChildrenMutable()[3]);
     if (options_const.GetValue().IsNull() ||
         options_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
       return nullptr;

@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -58,7 +59,7 @@ static optional_ptr<BoundFunctionExpression> GetTimestampCast(
   if (!BoundCastExpression::IsCast(expr)) {
     return nullptr;
   }
-  auto& cast_expr = expr.Cast<BoundFunctionExpression>();
+  auto& cast_expr = downCast<BoundFunctionExpression>(expr);
   if (cast_expr.GetReturnType().id() != LogicalTypeId::DATE) {
     return nullptr;
   }
@@ -84,7 +85,7 @@ std::unique_ptr<Expression> TimeStampComparison::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   D_ASSERT(comparison.GetChildren().size() == 2);
 
   optional_ptr<BoundFunctionExpression> cast_expr;

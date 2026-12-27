@@ -26,6 +26,7 @@
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -111,7 +112,7 @@ class StringColumnReader : public ColumnReader {
 struct StringParquetValueConversion {
   template<bool CHECKED>
   static string_t PlainRead(ByteBuffer& plain_data, ColumnReader& reader) {
-    auto& scr = reader.Cast<StringColumnReader>();
+    auto& scr = downCast<StringColumnReader>(reader);
     uint32_t str_len = scr.fixed_width_string_length == 0
                          ? plain_data.read<uint32_t>()
                          : scr.fixed_width_string_length;
@@ -128,7 +129,7 @@ struct StringParquetValueConversion {
   }
   template<bool CHECKED>
   static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    auto& scr = reader.Cast<StringColumnReader>();
+    auto& scr = downCast<StringColumnReader>(reader);
     uint32_t str_len = scr.fixed_width_string_length == 0
                          ? plain_data.read<uint32_t>()
                          : scr.fixed_width_string_length;

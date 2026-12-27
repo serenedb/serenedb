@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& expr = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& list_arg = expr.GetChildren()[0];
   auto& probe_arg = expr.GetChildren()[1];
 

@@ -40,6 +40,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -72,7 +73,7 @@ class RuleIndex {
       return rules;
     }
     const auto named = _of_function.find(
-      expr.Cast<BoundFunctionExpression>().Function().GetName());
+      downCast<BoundFunctionExpression>(expr).Function().GetName());
     return rules &
            (named == _of_function.end() ? _of_any_function : named->second);
   }
@@ -262,7 +263,7 @@ bool ExpressionRewriter::RewriteLambdaBody(LogicalOperator& op,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   if (!function.Function().HasBindLambdaCallback()) {
     return false;
   }
@@ -272,7 +273,7 @@ bool ExpressionRewriter::RewriteLambdaBody(LogicalOperator& op,
       return child->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA;
     });
   D_ASSERT(child != children.end());
-  auto& lambda = (*child)->Cast<BoundLambdaExpression>();
+  auto& lambda = downCast<BoundLambdaExpression>(**child);
   bool changed = false;
   std::shared_ptr<Expression> body =
     ApplyRules(op, lambda.LambdaExpr()->Copy(), changed);
@@ -280,8 +281,8 @@ bool ExpressionRewriter::RewriteLambdaBody(LogicalOperator& op,
     return false;
   }
   lambda.SetLambdaExpr(body);
-  function.BindInfoMutable()->Cast<LambdaFunctionData>().SetLambdaExpression(
-    std::move(body));
+  downCast<LambdaFunctionData>(*function.BindInfoMutable())
+    .SetLambdaExpression(std::move(body));
   return true;
 }
 
@@ -310,7 +311,7 @@ void ExpressionRewriter::VisitOperator(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
     // For FILTER we want to ensure we always visit the split predicates
     // Rewrites can add more predicates, so we need to loop
-    auto& filter = op.Cast<LogicalFilter>();
+    auto& filter = downCast<LogicalFilter>(op);
     for (auto& expression : filter.expressions) {
       InvokeInliningRule::InlinePredicate(expression);
     }

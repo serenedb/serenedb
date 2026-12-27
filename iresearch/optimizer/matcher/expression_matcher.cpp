@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -65,7 +66,7 @@ bool ConstantExpressionMatcher::Match(
   std::vector<std::reference_wrapper<Expression>>& bindings) const {
   if (_null == NullConstant::Skip &&
       expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-      expr.Cast<BoundConstantExpression>().GetValue().IsNull()) {
+      downCast<BoundConstantExpression>(expr).GetValue().IsNull()) {
     return false;
   }
   return ExpressionMatcher::Match(expr, bindings);
@@ -86,7 +87,7 @@ bool ComparisonExpressionMatcher::Match(
   if (!ExpressionMatcher::Match(expr_p, bindings)) {
     return false;
   }
-  auto& expr = expr_p.Cast<BoundFunctionExpression>();
+  auto& expr = downCast<BoundFunctionExpression>(expr_p);
   if (!BoundComparisonExpression::IsComparison(expr.GetExpressionType())) {
     return false;
   }
@@ -106,7 +107,7 @@ bool CastExpressionMatcher::Match(
   if (!matcher) {
     return true;
   }
-  auto& expr = expr_p.Cast<BoundFunctionExpression>();
+  auto& expr = downCast<BoundFunctionExpression>(expr_p);
   return matcher->Match(*BoundCastExpression::ChildMutable(expr), bindings);
 }
 
@@ -116,7 +117,7 @@ bool InClauseExpressionMatcher::Match(
   if (!ExpressionMatcher::Match(expr_p, bindings)) {
     return false;
   }
-  auto& expr = expr_p.Cast<BoundOperatorExpression>();
+  auto& expr = downCast<BoundOperatorExpression>(expr_p);
   if (expr.GetExpressionType() != ExpressionType::COMPARE_IN ||
       expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN) {
     return false;
@@ -139,7 +140,7 @@ bool InUniformExpressionMatcher::Match(
   if (!ExpressionMatcher::Match(expr_p, bindings)) {
     return false;
   }
-  auto& expr = expr_p.Cast<BoundOperatorExpression>();
+  auto& expr = downCast<BoundOperatorExpression>(expr_p);
 
   auto& entries = expr.GetChildrenMutable();
   if (entries.size() < 2) {
@@ -165,7 +166,7 @@ bool ConjunctionExpressionMatcher::Match(
   if (!ExpressionMatcher::Match(expr_p, bindings)) {
     return false;
   }
-  auto& expr = expr_p.Cast<BoundConjunctionExpression>();
+  auto& expr = downCast<BoundConjunctionExpression>(expr_p);
   if (!SetMatcher::Match(matchers, expr.GetChildrenMutable(), bindings,
                          policy)) {
     return false;
@@ -179,7 +180,7 @@ bool FunctionExpressionMatcher::Match(
   if (!ExpressionMatcher::Match(expr_p, bindings)) {
     return false;
   }
-  auto& expr = expr_p.Cast<BoundFunctionExpression>();
+  auto& expr = downCast<BoundFunctionExpression>(expr_p);
   if (function &&
       !function->Match(expr.Function().GetName(), expr.GetChildren())) {
     return false;
@@ -197,7 +198,7 @@ bool AggregateExpressionMatcher::Match(
   if (!ExpressionMatcher::Match(expr_p, bindings)) {
     return false;
   }
-  auto& expr = expr_p.Cast<BoundAggregateExpression>();
+  auto& expr = downCast<BoundAggregateExpression>(expr_p);
   if (expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT) {
     return false;
   }

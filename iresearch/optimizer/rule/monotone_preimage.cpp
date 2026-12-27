@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -89,7 +90,7 @@ static bool EvalFunc(ClientContext& context,
                      const BoundFunctionExpression& func,
                      const LogicalType& col_type, int64_t i, Value& out) {
   auto clone = func.Copy();
-  auto& clone_func = clone->Cast<BoundFunctionExpression>();
+  auto& clone_func = downCast<BoundFunctionExpression>(*clone);
   clone_func.GetChildrenMutable()[0] =
     std::make_unique<BoundConstantExpression>(Value::Numeric(col_type, i));
   return ExpressionExecutor::TryEvaluateFoldable(context, clone_func, out) &&
@@ -180,9 +181,9 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) const {
-  auto& comparison = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
-  auto& func = bindings[2].get().Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(bindings[2].get());
 
   // the matched function must be a monotone, deterministic unary function of a
   // bare column
@@ -202,7 +203,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
       ExpressionClass::BOUND_COLUMN_REF) {
     return nullptr;
   }
-  auto& col = func.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+  auto& col = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
   auto& col_type = col.GetReturnType();
 
   int64_t dom_lo, dom_hi;

@@ -50,8 +50,11 @@ std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(
       return nullptr;
     }
   }
-  return BoundCastExpression::AddCastToType(
-    rewriter.context, std::move(elements[position]), extract.GetReturnType());
+  const auto& return_type = extract.GetReturnType();
+  return Expression::PreserveReturnType(
+    return_type,
+    BoundCastExpression::AddCastToType(
+      rewriter.context, std::move(elements[position]), return_type));
 }
 
 }  // namespace duckdb

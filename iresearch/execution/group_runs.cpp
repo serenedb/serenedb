@@ -134,6 +134,14 @@ bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count, idx_t most,
 using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
 constexpr idx_t kMostSkipped = 64;
 
+idx_t CountRunStarts(const validity_t starts[], idx_t count) {
+  idx_t runs = 0;
+  for (idx_t word = 0; word < ValidityMask::EntryCount(count); word++) {
+    runs += UnsafeNumericCast<idx_t>(std::popcount(starts[word]));
+  }
+  return runs;
+}
+
 bool CanMarkRunStarts(const Vector& vector) {
   switch (vector.GetVectorType()) {
     case VectorType::CONSTANT_VECTOR:
@@ -153,11 +161,17 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
   const auto type = vector.GetType().InternalType();
   UnifiedVectorFormat format;
   vector.ToUnifiedFormat(format);
-  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-      (DictionaryVector::DictionarySize(vector).IsValid() ||
-       !RunKeyAxis::Contains(type))) {
-    MarkRunStarts(format.sel->data(), {}, count, starts);
-    return true;
+  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    validity_t entries[ValidityMask::STANDARD_ENTRY_COUNT] = {1};
+    MarkRunStarts(format.sel->data(), {}, count, entries);
+    if (DictionaryVector::DictionarySize(vector).IsValid() ||
+        !RunKeyAxis::Contains(type) ||
+        CountRunStarts(entries, count) != count) {
+      for (idx_t word = 0; word < ValidityMask::EntryCount(count); word++) {
+        starts[word] |= entries[word];
+      }
+      return true;
+    }
   }
   return irs::Resolve<RunKeyAxis>(type, [&]<typename T> IRS_FORCE_INLINE {
     return MarkRunStarts<T>(format, count, most, starts);
@@ -195,10 +209,7 @@ std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
     if (!MarkRunStarts(column, count, most, _bits)) {
       return std::nullopt;
     }
-    runs = 0;
-    for (idx_t word = 0; word < words; word++) {
-      runs += UnsafeNumericCast<idx_t>(std::popcount(_bits[word]));
-    }
+    runs = CountRunStarts(_bits, count);
     if (runs > most || runs == count) {
       return std::nullopt;
     }

@@ -34,29 +34,29 @@ namespace duckdb {
 
 class OpaqueTexts {
  public:
-  static constexpr char TEXT = '\x01';
-  static constexpr char LINES = '\x02';
-  static constexpr char LINE_COMMENT = '\x03';
+  static constexpr char kText = '\x01';
+  static constexpr char kLines = '\x02';
+  static constexpr char kLineComment = '\x03';
 
   void Append(std::string& out, std::string text) {
     const auto first_line = std::string_view{text}.substr(0, text.find('\n'));
-    const char marker = text.starts_with("--")            ? LINE_COMMENT
-                        : first_line.size() < text.size() ? LINES
-                                                          : TEXT;
+    const char marker = text.starts_with("--")            ? kLineComment
+                        : first_line.size() < text.size() ? kLines
+                                                          : kText;
     const auto width = irs::utf8_utils::RenderWidth(first_line);
     const auto marker_width =
       irs::utf8_utils::RenderWidth(std::string_view{&marker, 1});
     const auto filler = width - std::min(width, marker_width);
     out += marker;
     out.append(filler, '_');
-    texts.push_back({std::move(text), filler});
+    _texts.push_back({std::move(text), filler});
   }
 
   std::string Restore(std::string_view formatted) const {
     std::string result;
-    auto next = texts.begin();
+    auto next = _texts.begin();
     for (idx_t k = 0; k < formatted.size(); k++) {
-      if (formatted[k] < TEXT || formatted[k] > LINE_COMMENT) {
+      if (formatted[k] < kText || formatted[k] > kLineComment) {
         result += formatted[k];
         continue;
       }
@@ -73,7 +73,7 @@ class OpaqueTexts {
     size_t filler;
   };
 
-  std::vector<Text> texts;
+  std::vector<Text> _texts;
 };
 
 static bool IsOpaque(const MatcherToken& token) {
@@ -92,11 +92,11 @@ static bool IsStarExcept(const std::vector<MatcherToken>& tokens, idx_t i) {
 }
 
 static bool HoldsLineComment(std::string_view line) {
-  return line.contains(OpaqueTexts::LINE_COMMENT);
+  return line.contains(OpaqueTexts::kLineComment);
 }
 
 static bool HoldsLines(std::string_view line) {
-  return line.contains(OpaqueTexts::LINES);
+  return line.contains(OpaqueTexts::kLines);
 }
 
 class SQLFormatter {

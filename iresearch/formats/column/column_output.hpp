@@ -159,8 +159,7 @@ class ScanColumn {
   bool Answers(const ScanColumn& input) const noexcept {
     return _output == input._output ||
            (input._output == ColumnOutput::NonZeroLength &&
-            (_output == ColumnOutput::ByteLength ||
-             _output == ColumnOutput::CharLength));
+            _output == ColumnOutput::ByteLength);
   }
   bool KeepsType() const noexcept {
     return !Derived() || _output == ColumnOutput::Substring;

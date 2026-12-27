@@ -1471,8 +1471,8 @@ db error: ERROR: "interval" units "dow" not recognized
 statement error
 SELECT make_interval(hours => 1.5);
 ----
-db error: ERROR: Macro make_interval() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function make_interval() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	make_interval(years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0, days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0, secs DOUBLE := 0.0)
 
 

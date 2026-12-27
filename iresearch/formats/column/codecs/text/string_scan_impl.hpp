@@ -621,12 +621,17 @@ Fetch& OpenFetch(const ColumnSegment& segment, ColumnFetchState& state,
   return fetch;
 }
 
+template<typename Fetch>
+bool DecodesWhole(Fetch& fetch, const_data_ptr_t base) {
+  return fetch.Whole() ||
+         (fetch.frames.order.size() > 1 && fetch.PlanBatch(base));
+}
+
 template<typename Scan>
 void DecodeWhenWorth(const ColumnSegment& segment, typename Scan::Fetch& fetch,
                      const_data_ptr_t base) {
   auto& frames = fetch.frames;
-  if (!frames.decoded &&
-      (fetch.Whole() || (frames.order.size() > 1 && fetch.PlanBatch(base)))) {
+  if (!frames.decoded && DecodesWhole(fetch, base)) {
     frames.decoded = DecodeWhole<Scan>(segment);
   }
 }
@@ -647,7 +652,7 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
     if (fetch.room) {
       DecodeWhenWorth<Scan>(segment, fetch, base);
     } else if (!frames.decoded) {
-      if (const auto* whole = fetch.template WholeLengths<O>(segment)) {
+      if (const auto* whole = fetch.template WholeLengths<O>(segment, base)) {
         for (const auto& [entry, at] : order) {
           lengths[at] = whole[entry];
         }

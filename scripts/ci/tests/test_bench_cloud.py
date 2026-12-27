@@ -120,7 +120,8 @@ def test_the_report_job_checks_out_every_file_the_table_reads(tmp_path):
     res = subprocess.run([sys.executable, "-I", "scripts/ci/bench_report.py", "table", "--dir", str(tmp_path / "results")],
                          cwd=checkout, capture_output=True, text=True, timeout=60)
     assert res.returncode == 0, res.stderr
-    assert res.stdout.splitlines()[2] == "| tpch 10 | c6a.metal | | | No earlier run. | $0.42 |"
+    assert res.stdout.splitlines()[:5] == ["#### tpch 10", "", "| on | place | this run | best other | cost |",
+                                           "| --- | ---: | ---: | --- | ---: |", "| c6a.metal | | | No earlier run. | $0.42 |"]
 
 
 FAKE_BENCH_SH = """#!/bin/bash

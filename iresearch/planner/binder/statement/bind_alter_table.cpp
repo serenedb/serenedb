@@ -34,6 +34,7 @@
 
 #include "catalog/names.hpp"
 #include "catalog/print.hpp"
+#include "catalog/references.hpp"
 #include "catalog/statement/describe.hpp"
 #include "catalog/statement/drop.hpp"
 #include "catalog/statement/table.hpp"
@@ -483,18 +484,31 @@ class TableAlteration final {
     Convert(column, std::move(changed->type), std::move(value));
   }
 
-  void CheckDefault(const Column& column) {
+  bool ConvertsDefault(const Column& column) {
     try {
-      const auto value =
+      auto value =
         RowBinder::BindUnchecked(_context, _table.Table(), *column.value,
-                                 column.type, RowBinder::kDefault);
+                                 LogicalType::ANY, RowBinder::kDefault);
+      if (!CastFunctionSet::Get().HasCast(_context, value->GetReturnType(),
+                                          column.type)) {
+        return false;
+      }
+      value = BoundCastExpression::AddCastToType(_context, std::move(value),
+                                                 column.type);
       if (value->IsFoldable()) {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
+      return true;
     } catch (const std::exception& e) {
       if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
         throw;
       }
+      return false;
+    }
+  }
+
+  void CheckDefault(const Column& column) {
+    if (!ConvertsDefault(column)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("default for column \"", column.name,
                               "\" cannot be cast automatically to type ",
@@ -515,10 +529,7 @@ class TableAlteration final {
                                         RowBinder::kTransform)
                      ->GetReturnType()
                  : column.type;
-    GetCastFunctionInput input{_context};
-    if (from == type || !CastFunctionSet::Get()
-                           .GetCastFunction(from, type, input)
-                           .IsNullCast()) {
+    if (CastFunctionSet::Get().HasCast(_context, from, type)) {
       return;
     }
     const auto name = TypeName(type);

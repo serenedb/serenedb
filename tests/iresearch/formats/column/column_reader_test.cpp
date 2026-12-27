@@ -3122,7 +3122,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     const ScanColumn values;
     const auto blocks = col.DataBlocks();
     ASSERT_GT(blocks.size(), 4);
-    constexpr uint64_t kPage = duckdb::PageResidency::PAGE_SIZE;
+    constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
     const auto* base = r.File()->Data();
     std::vector<uint64_t> string_pages;
     uint64_t strings = 0;
@@ -3270,7 +3270,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 640 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr uint64_t kEverything = std::numeric_limits<uint64_t>::max();
   constexpr irs::field_id kPlain = 1;
   constexpr irs::field_id kRuns = 2;
@@ -3446,7 +3446,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
 TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   constexpr uint32_t kRgSize = 128 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 3 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr irs::field_id kWide = 1;
   const auto value = [](uint64_t row) {
     return static_cast<int64_t>(absl::HashOf(row));

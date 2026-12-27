@@ -461,22 +461,66 @@ SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_blob_firs
 1
 3
 
+# a file whose text is no BLOB says which column of which file it is, and is not asked for more than a NULL check needs
 statement ok
-COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/00_scalar_fn_case.parquet' (FORMAT PARQUET);
+COPY (SELECT 1 AS id, from_hex('AA')::BLOB AS s) TO '${__TEST_DIR__}/00_scalar_fn_no_blob.parquet' (FORMAT PARQUET);
 
 statement ok
-COPY (SELECT '12345' AS S) TO '${__TEST_DIR__}/01_scalar_fn_case.parquet' (FORMAT PARQUET);
+COPY (SELECT * FROM (VALUES (2, 'a\xq'), (3, NULL)) t(id, s)) TO '${__TEST_DIR__}/01_scalar_fn_no_blob.parquet' (FORMAT PARQUET);
 
 query
-SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') ORDER BY ALL;
+SELECT id, octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_no_blob.parquet') WHERE s IS NULL;
 ----
-3
-5
+3	NULL
+
+statement error
+SELECT id, octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_no_blob.parquet');
+----
+db error: ERROR: Error while reading file "<slt:ignore>": failed to cast column "s" from type VARCHAR to BLOB: invalid input syntax for type bytea
+
+In file "<slt:ignore>" the column "s" has type VARCHAR, but we are trying to read it as type BLOB.
+This can happen when reading multiple Parquet files. The schema information is taken from the first Parquet file by default. Possible solutions:
+* Enable the union_by_name=True option to combine the schema of all Parquet files
+* Use a COPY statement to automatically derive types from an existing table.
+
+
+# later files that spell the name in other letters, store another type (BIGINT is also the type of a length) or have their columns in another order
+statement ok
+COPY (SELECT 1 AS id, 'abc' AS "Name") TO '${__TEST_DIR__}/00_scalar_fn_case.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT 2 AS id, '12345' AS "NAME") TO '${__TEST_DIR__}/01_scalar_fn_case.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT 1234567::BIGINT AS name, 3 AS id) TO '${__TEST_DIR__}/02_scalar_fn_case.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT 'ab' AS other, 4 AS id, NULL::VARCHAR AS "Name") TO '${__TEST_DIR__}/03_scalar_fn_case.parquet' (FORMAT PARQUET);
 
 query
-SELECT count(*) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') WHERE s <> '';
+SELECT id, octet_length("Name") FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') ORDER BY ALL;
+----
+1	3
+2	5
+3	7
+4	NULL
+
+query
+SELECT id FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') WHERE octet_length("Name") > 4 ORDER BY ALL;
 ----
 2
+3
+
+query
+SELECT count(*), sum(octet_length("Name")) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') WHERE "Name" <> '';
+----
+3	15
+
+query
+SELECT id, octet_length("Name") FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') WHERE "Name" IS NOT NULL AND octet_length("Name") < 6 ORDER BY ALL;
+----
+1	3
+2	5
 
 statement ok
 COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/scalar_fn_virtual.parquet' (FORMAT PARQUET);

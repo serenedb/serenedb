@@ -173,7 +173,8 @@ HINT: Change it with ALTER TABLE ... SET (compaction_max_segments = ...).
 statement error
 ALTER TABLE opt_t SET (compaction_interval = 5000000000);
 ----
-db error: ERROR: Failed to cast value: Type INT64 with value 5000000000 can't be cast because the value is out of range for the destination type UINT32
+db error: ERROR: invalid value for parameter "compaction_interval": "5000000000"
+HINT: The parameter has the type UINTEGER.
 
 
 statement error

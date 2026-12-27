@@ -15,6 +15,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,8 +43,8 @@ struct VariantPathFunction {
       (void)path;
     }
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<VariantPathBindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<VariantPathBindData>(*func_expr.BindInfo());
     auto n_columns = input.ColumnCount();
 
     if (n_columns == 1) {

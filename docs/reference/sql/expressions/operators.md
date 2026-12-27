@@ -216,7 +216,7 @@ Operators with a higher precedence apply first. From the highest to the lowest:
 | 4 | `^` and `**` |
 | 5 | `*`, `/`, `//` and `%` |
 | 6 | `+` and `-` |
-| 7 | Other operators, such as text concatenation and `@>` |
+| 7 | Other operators, such as text concatenation, the bitwise operators and `@>` |
 | 8 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
 | 9 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
 | 10 | `IS` tests, `ISNULL` and `NOTNULL` |

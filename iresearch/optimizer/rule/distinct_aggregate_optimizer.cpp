@@ -15,15 +15,9 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-DistinctAggregateOptimizer::DistinctAggregateOptimizer(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  root = std::make_unique<ExpressionMatcher>();
-  root->expr_class = ExpressionClass::BOUND_AGGREGATE;
-}
 
 std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(
   ClientContext& context, BoundAggregateExpression& aggr, bool& changes_made) {
@@ -43,18 +37,10 @@ std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(
 }
 
 std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
-  auto& aggr = bindings[0].get().Cast<BoundAggregateExpression>();
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& aggr = downCast<BoundAggregateExpression>(bindings[0].get());
   return Apply(rewriter.context, aggr, changes_made);
-}
-
-DistinctWindowedOptimizer::DistinctWindowedOptimizer(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  root = std::make_unique<ExpressionMatcher>();
-  root->expr_class = ExpressionClass::BOUND_WINDOW;
 }
 
 std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(
@@ -79,10 +65,9 @@ std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(
 }
 
 std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
-  auto& wexpr = bindings[0].get().Cast<BoundWindowExpression>();
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& wexpr = downCast<BoundWindowExpression>(bindings[0].get());
   return Apply(rewriter.context, wexpr, changes_made);
 }
 

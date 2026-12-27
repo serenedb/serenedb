@@ -340,10 +340,16 @@ SELECT tags || 'new'::TEXT AS typed, tags || '{new,red}' AS list FROM products W
 typed	list
 {office,light,sale,new,new}	{office,light,sale,new,new,red}
 
+query
+SELECT [[1, 2]] || [3, 4] AS row_added, [[1, 2]] || '{3,4}' AS quoted_row, [[1, 2]] || NULL::INT[] || []::INT[] AS nothing_added, [1, 2] || NULL::INT AS null_element;
+----
+row_added	quoted_row	nothing_added	null_element
+{{1,2},{3,4}}	{{1,2},{3,4}}	{{1,2}}	{1,2,NULL}
+
 statement error
 UPDATE products SET tags = tags || 'new' WHERE name = 'rug';
 ----
-db error: ERROR: <slt:ignore>'new'<slt:ignore>
+db error: ERROR: Type VARCHAR with value 'new' can't be cast to the destination type VARCHAR[]
 
 
 statement error

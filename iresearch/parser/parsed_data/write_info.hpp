@@ -33,6 +33,7 @@
 namespace duckdb {
 
 class Deserializer;
+class SelectStatement;
 class Serializer;
 
 enum class InsertColumnOrder : uint8_t {
@@ -49,6 +50,10 @@ enum class OnConflictAction : uint8_t {
 
 class UpdateSetInfo {
  public:
+  static std::unique_ptr<ParsedExpression> RowOf(
+    std::unique_ptr<SelectStatement> source);
+  size_t FieldsOfRow(size_t first) const;
+
   std::string ToString() const;
   std::unique_ptr<UpdateSetInfo> Copy() const;
   static bool Equals(const std::unique_ptr<UpdateSetInfo>& left,

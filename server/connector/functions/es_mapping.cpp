@@ -593,6 +593,10 @@ void ReduceAnalyzers(EsFieldMapping& field) {
 }
 
 void CheckFormat(std::string_view field, std::string_view format) {
+  if (format.empty()) {
+    RefuseEsMapping(absl::StrCat("Error parsing [format] on field [", field,
+                                 "]: No date pattern provided"));
+  }
   try {
     EsDateFormat{format};
   } catch (const irs::SqlException& error) {

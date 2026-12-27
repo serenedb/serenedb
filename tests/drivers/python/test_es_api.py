@@ -8973,6 +8973,7 @@ def test_null_value(conn, fresh_indices, field, shown, stored):
     ({"type": "long", "null_value": "x"}, 'For input string: "x"'),
     ({"type": "long", "null_value": 7.5}, "Value [7.5] has a decimal part"),
     ({"type": "integer", "null_value": 3000000000}, "Value [3000000000] is out of range for an integer"),
+    ({"type": "date", "format": ""}, "Error parsing [format] on field [f]: No date pattern provided"),
     ({"type": "float", "null_value": -1e300}, "[float] supports only finite values, but got [-Infinity]"),
     ({"type": "boolean", "null_value": 1}, "Failed to parse value [1] as only [true] or [false] are allowed."),
     ({"type": "date", "null_value": "x"}, "Error parsing [null_value] on field [f]: failed to parse date field [x]"),

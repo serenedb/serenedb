@@ -179,17 +179,10 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
       plan.Walk(irs::utils::downCast<ColumnRef>(input).Binding());
     return computed ? none : stored(binding);
   };
-  Inputs read{plan};
-  for (const auto* op = aggregate.children[0].get(); op != source;
-       op = op->children[0].get()) {
-    for (const auto& expr : op->expressions) {
-      if (WithoutCasts(*expr, widens).GetExpressionClass() != ColumnRef::TYPE) {
-        read.Add(*expr);
-      }
-    }
-  }
   irs::SummaryScope summary;
   summary.answers.resize(columns.ids.size());
+  std::vector<bool> used(columns.ids.size());
+  Inputs read{plan};
   for (const auto& expr : aggregate.expressions) {
     const auto& function =
       irs::utils::downCast<duckdb::BoundAggregateExpression>(*expr);
@@ -202,8 +195,27 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     if (answer) {
       summary.answers[column].sum |= answer->sum;
       summary.answers[column].bounds |= answer->bounds;
+      used[column] = true;
     } else {
       read.Add(function);
+    }
+  }
+  Inputs computed_from{plan};
+  for (const auto* op = aggregate.children[0].get(); op != source;
+       op = op->children[0].get()) {
+    for (const auto& expr : op->expressions) {
+      if (WithoutCasts(*expr, widens).GetExpressionClass() != ColumnRef::TYPE) {
+        computed_from.Add(*expr);
+      }
+    }
+  }
+  for (const auto* inputs : {&read, &computed_from}) {
+    for (const auto& [binding, computed] : inputs->All()) {
+      const auto column = computed ? none : stored(binding);
+      if (column != none) {
+        summary.answers[column] = {};
+        used[column] = used[column] || inputs == &read;
+      }
     }
   }
   const auto answered = [&] {
@@ -235,8 +247,9 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     });
     slots.emplace(binding, known - summary.keys.begin());
     if (known == summary.keys.end()) {
-      summary.keys.push_back(
-        {.field = columns.ids[column], .type = columns.types[column]});
+      summary.keys.push_back({.field = columns.ids[column],
+                              .type = columns.types[column],
+                              .only_groups = !used[column]});
     }
   }
   const auto slot_of = [&](const duckdb::Expression& ref) {
@@ -269,11 +282,6 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     summary.groups.push_back(group->GetExpressionClass() == ColumnRef::TYPE
                                ? slot_of(*group)
                                : add(*group));
-  }
-  for (const auto& [binding, computed] : read.All()) {
-    if (const auto column = computed ? none : stored(binding); column != none) {
-      summary.answers[column] = {};
-    }
   }
   if (answered()) {
     bind->summary = std::move(summary);

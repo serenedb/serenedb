@@ -61,6 +61,7 @@ struct ColumnstoreProjection {
 struct SummaryKey {
   irs::field_id field;
   duckdb::LogicalType type;
+  bool only_groups = false;
 };
 
 struct SummaryScope {

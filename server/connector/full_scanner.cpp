@@ -40,6 +40,14 @@ namespace {
 
 constexpr size_t kNotLoaded = std::numeric_limits<size_t>::max();
 
+void RepeatFirst(duckdb::Vector& vector, duckdb::idx_t count) {
+  if (vector.GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR) {
+    vector.Flatten();
+    vector.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  }
+  duckdb::FlatVector::SetSize(vector, duckdb::count_t(count));
+}
+
 }  // namespace
 
 FullScanner::FullScanner(
@@ -111,6 +119,8 @@ FullScanner::FullScanner(
     b.state->column = projection.output;
     b.state->read_share = read_share;
     b.state->choice = choice;
+    b.only_groups = _summaries && _summaries->OnlyGroups(b.reader->Id());
+    _binds_groups |= b.only_groups;
   }
 
   _filters.FinishBind();
@@ -162,10 +172,23 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
+  const bool one_group =
+    _binds_groups && _summaries->OneGroup(start_row, start_row + count);
+  const auto project_group = [&](Binding& b, duckdb::Vector& out) {
+    if (!one_group || !b.only_groups) {
+      return false;
+    }
+    b.reader->GatherDense(*b.state, start_row, {}, 1, 1, out);
+    RepeatFirst(out, survivors);
+    return true;
+  };
   if (_selection == nullptr) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {
       auto& out = output.data[b.output_slot];
+      if (project_group(b, out)) {
+        continue;
+      }
       if (b.extract) {
         b.extract->MaterializeContiguous(start_row, count, out);
         continue;
@@ -189,6 +212,9 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
   }
   for (auto& b : _bound) {
     auto& out = output.data[b.output_slot];
+    if (project_group(b, out)) {
+      continue;
+    }
     if (b.extract) {
       if (survivors == count) {
         b.extract->MaterializeContiguous(start_row, count, out);

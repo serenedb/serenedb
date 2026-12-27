@@ -87,15 +87,39 @@ void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
   }
 }
 
-BlockSource BlockSummary::Enter(size_t block) {
-  SDB_ASSERT(_column.DataBlockFirstRow(block) >= _unit_begin &&
-             _column.DataBlockFirstRow(block + 1) <= _unit_end);
-  const auto read = Decide(block, true);
-  if (_counts && block >= _counted) {
-    _counted = block + 1;
-    _counts->answered += read != BlockRead::Full;
+bool BlockSummary::Answers(uint64_t begin, uint64_t end) {
+  if (begin < _window.begin || begin >= _window.end) {
+    _window = _column.Locate(begin, _window);
   }
-  return SourceOf(block, read);
+  return end <= _window.end && Decide(_window.block, true) != BlockRead::Full;
+}
+
+BlockSource BlockSummary::SourceOf(size_t block, bool entered) {
+  const auto read = Decide(block, entered);
+  if (entered) {
+    SDB_ASSERT(_column.DataBlockFirstRow(block) >= _unit_begin &&
+               _column.DataBlockFirstRow(block + 1) <= _unit_end);
+    if (_counts && block >= _counted) {
+      _counted = block + 1;
+      _counts->answered += read != BlockRead::Full;
+    }
+  }
+  switch (read) {
+    case BlockRead::Nothing:
+      return {
+        .column = _output,
+        .functions = &codecs::StatisticsRows(
+          _output, _column.Type().InternalType(), _answer),
+        .unread = true,
+      };
+    case BlockRead::Emptiness:
+      return {
+        .column = ScanColumn{ColumnOutput::NonZeroLength},
+        .functions = &codecs::NonEmptyStatisticsRows(),
+      };
+    default:
+      return {.column = _output};
+  }
 }
 
 BlockRead BlockSummary::Decide(size_t block, bool entered) {
@@ -191,27 +215,6 @@ duckdb::FileRange BlockSummary::Needs(const ColumnBlockMeta& block) const {
                     : block.byte_size};
 }
 
-BlockSource BlockSummary::SourceOf(size_t block, BlockRead read) const {
-  const auto* stats = &_column.DataBlocks()[block].statistics;
-  if (read == BlockRead::Nothing) {
-    return {
-      .column = _output,
-      .functions = &codecs::StatisticsRows(
-        _output, _column.Type().InternalType(), _answer),
-      .stats = stats,
-      .unread = true,
-    };
-  }
-  if (read == BlockRead::Emptiness) {
-    return {
-      .column = ScanColumn{ColumnOutput::NonZeroLength},
-      .functions = &codecs::NonEmptyStatisticsRows(),
-      .stats = stats,
-    };
-  }
-  return {.column = _output};
-}
-
 Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
                      ReadContext& ctx, duckdb::ClientContext& context)
   : _segment{segment},
@@ -280,6 +283,21 @@ void Summaries::BeginUnit(uint64_t begin, uint64_t end) {
   for (auto& column : _columns) {
     column.BeginUnit(begin, end);
   }
+}
+
+bool Summaries::OnlyGroups(field_id field) const {
+  return absl::c_any_of(_work.scope.keys, [&](const SummaryKey& key) {
+    return key.field == field && key.only_groups;
+  });
+}
+
+bool Summaries::OneGroup(uint64_t begin, uint64_t end) {
+  for (auto& column : _columns) {
+    if (column.Answers(begin, end)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool Summaries::HoldsStatistics(const ColumnReader* column) const {

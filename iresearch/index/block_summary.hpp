@@ -40,13 +40,10 @@ class BlockSummary final : public BlockChoice {
                const ColumnstoreProjection& projection, GroupKeys& keys,
                SummaryWork& work);
 
-  BlockSource Expect(size_t block) final {
-    return SourceOf(block, Decide(block, false));
-  }
-  BlockSource Enter(size_t block) final;
-
+  BlockSource SourceOf(size_t block, bool entered) final;
   void FinishBind(std::span<ColFilterChain::Col> filters);
   void BeginUnit(uint64_t begin, uint64_t end);
+  bool Answers(uint64_t begin, uint64_t end);
 
  private:
   struct Filter {
@@ -59,7 +56,6 @@ class BlockSummary final : public BlockChoice {
   BlockRead Allows(const ColumnBlockMeta& block) const;
   uint64_t FailsUntil(uint64_t begin, uint64_t end);
   duckdb::FileRange Needs(const ColumnBlockMeta& block) const;
-  BlockSource SourceOf(size_t block, BlockRead read) const;
 
   const SegmentView& _segment;
   const ColumnReader& _column;
@@ -70,6 +66,7 @@ class BlockSummary final : public BlockChoice {
   SummaryCounts* const _counts;
   std::vector<Filter> _others;
   bool _keeps_non_empty = false;
+  BlockWindow _window;
   uint64_t _unit_begin = 0;
   uint64_t _unit_end = 0;
   size_t _counted = 0;
@@ -85,6 +82,8 @@ class Summaries {
                    std::span<const ColFilterSpec> filters);
   void FinishBind(ColFilterChain& filters);
   void BeginUnit(uint64_t begin, uint64_t end);
+  bool OnlyGroups(field_id field) const;
+  bool OneGroup(uint64_t begin, uint64_t end);
 
  private:
   bool HoldsStatistics(const ColumnReader* column) const;

@@ -350,7 +350,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
     .function =
       source.functions ? *source.functions : codec.Functions(output.Output()),
     .type = m.statistics.GetType(),
-    .stats = source.stats ? *source.stats : m.statistics,
+    .stats = m.statistics,
     .ctx = ctx,
     .column = output,
     .count = m.tuple_count,
@@ -523,7 +523,7 @@ uint64_t ColumnReader::AheadBytes(size_t block, const ScanState& s) const {
       s.ctx->File()->Warm(m.file_offset, bytes) == bytes) {
     return bytes;
   }
-  const auto source = s.choice->Expect(block);
+  const auto source = s.choice->SourceOf(block, false);
   return source.unread ? 0 : bytes_of(source.column);
 }
 
@@ -601,7 +601,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   }
   const auto block = s.window.block;
   auto& segment =
-    *s.segments.emplace_back(Open(block, *s.ctx, EnterBlock(block, s), &s));
+    *s.segments.emplace_back(Open(block, *s.ctx, SourceOf(block, s), &s));
   ShareState(s, segment);
   s.opened_block = block;
   s.st.scan_state = segment.function.init_scan(segment);
@@ -818,7 +818,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       const auto block = s.fetch_window.block;
-      s.fetch.segment = Open(block, *s.ctx, EnterBlock(block, s));
+      s.fetch.segment = Open(block, *s.ctx, SourceOf(block, s));
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;

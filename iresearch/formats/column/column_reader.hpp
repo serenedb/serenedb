@@ -123,7 +123,6 @@ struct ListScanState;
 struct BlockSource {
   ScanColumn column;
   const codecs::DecompressionFunction* functions = nullptr;
-  const duckdb::BaseStatistics* stats = nullptr;
   bool unread = false;
 };
 
@@ -138,8 +137,7 @@ struct BlockChoice {
   explicit BlockChoice(size_t blocks) : reads(blocks) {}
   virtual ~BlockChoice() = default;
 
-  virtual BlockSource Expect(size_t block) = 0;
-  virtual BlockSource Enter(size_t block) = 0;
+  virtual BlockSource SourceOf(size_t block, bool entered) = 0;
 
   std::vector<BlockRead> reads;
 };
@@ -502,17 +500,14 @@ class ColumnReader {
   static bool Chooses(size_t block, const ScanState& s) noexcept {
     return s.choice && s.choice->reads[block] != BlockRead::Full;
   }
-  static BlockSource ExpectBlock(size_t block, const ScanState& s) {
-    return Chooses(block, s) ? s.choice->Expect(block)
-                             : BlockSource{.column = s.column};
-  }
-  static BlockSource EnterBlock(size_t block, const ScanState& s) {
-    return Chooses(block, s) ? s.choice->Enter(block)
+  static BlockSource SourceOf(size_t block, const ScanState& s,
+                              bool entered = true) {
+    return Chooses(block, s) ? s.choice->SourceOf(block, entered)
                              : BlockSource{.column = s.column};
   }
   const codecs::DecompressionFunction& Functions(size_t block,
                                                  const ScanState& s) const {
-    const auto source = EnterBlock(block, s);
+    const auto source = SourceOf(block, s);
     return source.functions ? *source.functions
                             : Functions(block, source.column);
   }
@@ -527,7 +522,7 @@ class ColumnReader {
     if (_segments[block].shared_size == 0) {
       return false;
     }
-    const auto source = ExpectBlock(block, s);
+    const auto source = SourceOf(block, s, false);
     return !source.unread && !ReadsPrefix(block, source.column, s);
   }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,

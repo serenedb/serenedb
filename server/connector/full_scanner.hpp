@@ -118,6 +118,7 @@ class FullScanner {
     const irs::ColumnReader* reader = nullptr;
     duckdb::idx_t output_slot = 0;
     bool is_list_like = false;
+    bool only_groups = false;
     std::unique_ptr<irs::ColumnReader::ScanState> state;
     std::unique_ptr<irs::ExtractBinding> extract;
   };
@@ -125,6 +126,7 @@ class FullScanner {
   std::shared_ptr<irs::ReadContext> _ctx;
   std::optional<irs::Summaries> _summaries;
   std::vector<Binding> _bound;
+  bool _binds_groups = false;
   std::vector<duckdb::idx_t> _absent;
   irs::ColFilterChain _filters;
   std::vector<MultiFilter> _multi;

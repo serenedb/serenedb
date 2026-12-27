@@ -879,6 +879,69 @@ statement ok
 DROP VIEW sbs_first;
 
 
+# Where a block belongs to one group, one key is enough for all its rows, unless something else reads the column of the key: the last time of a day, the sum of the numbers of a part, a condition, a filter, a list.
+statement ok
+CREATE VIEW sbs_keys AS
+SELECT 'only the key' AS part, date_trunc('day', ts)::TEXT AS k, sum(octet_length(url)) AS s, count(*)::TEXT AS x FROM sbs GROUP BY date_trunc('day', ts)
+UNION ALL SELECT 'last', date_trunc('day', ts)::TEXT, sum(octet_length(url)), max(ts)::TEXT FROM sbs GROUP BY date_trunc('day', ts)
+UNION ALL SELECT 'next', date_trunc('day', ts)::TEXT, sum(octet_length(url)), min(ts + INTERVAL 1 second)::TEXT FROM sbs GROUP BY date_trunc('day', ts)
+UNION ALL SELECT 'sum', (id // 8192)::TEXT, sum(octet_length(url)), sum(id)::TEXT FROM sbs GROUP BY id // 8192
+UNION ALL SELECT 'condition', (id // 8192)::TEXT, sum(octet_length(url)), (count(*) FILTER (WHERE id % 3 = 0))::TEXT FROM sbs GROUP BY id // 8192
+UNION ALL SELECT 'filter', (id // 8192)::TEXT, sum(octet_length(url)), count(*)::TEXT FROM sbs WHERE id % 3 = 0 GROUP BY id // 8192
+UNION ALL SELECT 'list', (id // 8192)::TEXT, sum(octet_length(url)), md5(string_agg(id::TEXT, ',' ORDER BY id)) FROM sbs GROUP BY id // 8192
+UNION ALL SELECT 'two', (id // 8192) || ' ' || (id // 4096), sum(octet_length(url)), count(*)::TEXT FROM sbs GROUP BY id // 8192, id // 4096
+UNION ALL SELECT 'distinct', (id // 8192)::TEXT, sum(octet_length(url)), count(DISTINCT id)::TEXT FROM sbs GROUP BY id // 8192
+UNION ALL SELECT 'missing', coalesce(tenant::TEXT, 'none'), sum(octet_length(url)), count(tenant)::TEXT FROM sbs GROUP BY tenant
+UNION ALL SELECT 'filled', tenant::TEXT, sum(octet_length(word)), count(*)::TEXT FROM sbs WHERE word <> '' GROUP BY tenant;
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbs_keys_read AS FROM sbs_keys;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT part, count(*) AS groups, sum(s) AS s FROM sbs_keys_read GROUP BY part ORDER BY part;
+----
+
+
+query
+SELECT (SELECT count(*) FROM (FROM sbs_keys EXCEPT ALL FROM sbs_keys_read)) AS wrong, (SELECT count(*) FROM (FROM sbs_keys_read EXCEPT ALL FROM sbs_keys)) AS missing;
+----
+wrong	missing
+0	0
+
+
+statement ok
+SET threads = 4;
+
+
+query
+SELECT (SELECT count(*) FROM (FROM sbs_keys EXCEPT ALL FROM sbs_keys_read)) AS wrong, (SELECT count(*) FROM (FROM sbs_keys_read EXCEPT ALL FROM sbs_keys)) AS missing;
+----
+wrong	missing
+0	0
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+DROP TABLE sbs_keys_read;
+
+
+statement ok
+DROP VIEW sbs_keys;
+
+
 statement ok
 DROP TABLE sbs;
 

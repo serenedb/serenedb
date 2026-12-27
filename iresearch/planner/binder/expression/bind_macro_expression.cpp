@@ -224,6 +224,12 @@ bool NamesColumn(const ParsedExpression& argument, const Identifier& name,
            : !column.resolved &&
                absl::EqualsIgnoreCase(column.ColumnNames().front(), name));
     });
+  ParsedExpressionIterator::VisitExpressionClass(
+    argument, ExpressionClass::FUNCTION, [&](const ParsedExpression& child) {
+      auto& call = downCast<FunctionExpression>(child).GetQualifiedName();
+      found = found || absl::EqualsIgnoreCase(
+                         call.place.empty() ? call.schema : call.place, name);
+    });
   return found;
 }
 

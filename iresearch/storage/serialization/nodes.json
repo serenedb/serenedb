@@ -17,11 +17,6 @@
         "type": "CTEMaterialize"
       },
       {
-        "id": 103,
-        "name": "key_targets",
-        "type": "std::vector<ParsedExpression*>"
-      },
-      {
         "id": 104,
         "name": "payload_aggregates",
         "type": "std::vector<ParsedExpression*>"

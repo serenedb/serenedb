@@ -13,13 +13,11 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
-#include <absl/synchronization/mutex.h>
 #include <stdint.h>
 
 #include <cstdlib>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -456,51 +454,15 @@ static void ParquetWriteCombine(ExecutionContext& context,
                                 FunctionData& bind_data_p,
                                 GlobalFunctionData& gstate,
                                 LocalFunctionData& lstate) {
-  auto& bind_data = downCast<ParquetWriteBindData>(bind_data_p);
-  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
-  auto& local_state = downCast<ParquetWriteLocalState>(lstate);
-
-  if (local_state.buffer.Count() >= bind_data.row_group_size / 2 ||
-      local_state.buffer.SizeInBytes() >= bind_data.row_group_size_bytes / 2) {
-    // local state buffer is more than half of the row_group_size(_bytes), just
-    // flush it
-    global_state.writer->Flush(local_state.buffer);
-    return;
-  }
-
-  std::unique_lock<absl::Mutex> guard(global_state.lock);
-  if (global_state.combine_buffer) {
-    // There is still some data, combine it
-    global_state.combine_buffer->Combine(local_state.buffer);
-    if (global_state.combine_buffer->Count() >= bind_data.row_group_size / 2 ||
-        global_state.combine_buffer->SizeInBytes() >=
-          bind_data.row_group_size_bytes / 2) {
-      // After combining, the combine buffer is more than half of the
-      // row_group_size(_bytes), so we flush
-      auto owned_combine_buffer = std::move(global_state.combine_buffer);
-      guard.unlock();
-      // Lock free, of course
-      global_state.writer->Flush(*owned_combine_buffer);
-    }
-    return;
-  }
-
-  global_state.combine_buffer = std::make_unique<ColumnDataCollection>(
-    context.client, local_state.buffer.Types());
-  global_state.combine_buffer->Combine(local_state.buffer);
+  downCast<ParquetWriteGlobalState>(gstate).writer->Flush(
+    downCast<ParquetWriteLocalState>(lstate).buffer);
 }
 
 static void ParquetWriteFinalize(ClientContext& context,
                                  FunctionData& bind_data,
                                  GlobalFunctionData& gstate) {
-  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
-  // flush the combine buffer (if it's there)
-  if (global_state.combine_buffer) {
-    global_state.writer->Flush(*global_state.combine_buffer);
-  }
-
   // finalize: write any additional metadata to the file here
-  global_state.writer->Finalize();
+  downCast<ParquetWriteGlobalState>(gstate).writer->Finalize();
 }
 
 static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(

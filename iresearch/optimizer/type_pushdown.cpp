@@ -12,6 +12,7 @@
 #include "iresearch/optimizer/type_pushdown.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <memory>
 
@@ -410,6 +411,9 @@ void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis) {
 }
 
 std::string PushedColumnName(const Expression& expr, const Identifier& column) {
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
+    return absl::StrCat(column, " IS NOT NULL");
+  }
   auto pushed = expr.Copy();
   downCast<BoundFunctionExpression>(*pushed).GetChildrenMutable()[0]->SetAlias(
     column);

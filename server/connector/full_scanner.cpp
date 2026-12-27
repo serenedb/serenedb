@@ -26,6 +26,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
@@ -95,7 +96,7 @@ FullScanner::FullScanner(
       continue;
     }
     auto& b = _bound.emplace_back();
-    b.reader = column_reader;
+    b.reader = &irs::ReaderOf(*column_reader, projection.output, b.owned);
     b.output_slot = projection.output_slot;
     if (projection.IsExtract()) {
       b.extract = std::make_unique<irs::ExtractBinding>();
@@ -103,12 +104,11 @@ FullScanner::FullScanner(
                       projection.extract_scan_type, context);
       continue;
     }
-    const auto type_id = column_reader->Type().id();
+    const auto type_id = projection.output.Type(column_reader->Type()).id();
     b.is_list_like = type_id == duckdb::LogicalTypeId::LIST ||
                      type_id == duckdb::LogicalTypeId::MAP;
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
-      share_payloads ? column_reader->InitScan(_ctx)
-                     : column_reader->InitScan(*_ctx));
+      share_payloads ? b.reader->InitScan(_ctx) : b.reader->InitScan(*_ctx));
     b.state->column = projection.output;
     b.state->read_share = read_share;
     b.state->choice = choice;

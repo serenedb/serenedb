@@ -106,6 +106,7 @@ class HitBatcher {
 
  private:
   struct Column {
+    std::unique_ptr<const irs::ColumnReader> owned;
     const irs::ColumnReader* reader = nullptr;
     duckdb::idx_t slot = 0;
     bool is_pk = false;

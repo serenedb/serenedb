@@ -61,7 +61,7 @@ BlockSummary::BlockSummary(const SegmentView& segment,
     _segment{segment},
     _column{column},
     _output{projection.output},
-    _bounds{projection.answer == Answer::Bounds},
+    _answer{projection.answer},
     _keys{keys},
     _attempts{attempts},
     _counts{counts} {}
@@ -155,20 +155,15 @@ BlockRead BlockSummary::Reject(size_t block, uint64_t until) {
 
 BlockRead BlockSummary::Allows(const ColumnBlockMeta& block) const {
   const auto& stats = block.statistics;
-  auto read = BlockRead::Nothing;
-  if (_keeps_non_empty && !HoldsOnlyNonEmpty(stats)) {
-    const auto& codec = *block.codec;
-    if (_bounds || !codec.Functions(ColumnOutput::NonZeroLength).prefix_bytes ||
-        codec.Functions(ColumnOutput::ByteLength).prefix_bytes) {
-      return BlockRead::Full;
-    }
-    read = BlockRead::Emptiness;
-  } else if (stats.CanHaveNull() ||
-             (_bounds && _column.Patched() && !_output.Derived())) {
-    return BlockRead::Full;
+  if (!_keeps_non_empty || HoldsOnlyNonEmpty(stats)) {
+    return codecs::HoldRows(stats, _output, _answer) ? BlockRead::Nothing
+                                                     : BlockRead::Full;
   }
-  return stats.CanHaveNoNull() && codecs::HoldRows(stats, _output, _bounds)
-           ? read
+  const auto& codec = *block.codec;
+  return codec.Functions(ColumnOutput::NonZeroLength).prefix_bytes &&
+             !codec.Functions(ColumnOutput::ByteLength).prefix_bytes &&
+             codecs::HoldNonEmptyRows(stats, _output, _answer)
+           ? BlockRead::Emptiness
            : BlockRead::Full;
 }
 
@@ -205,7 +200,7 @@ BlockSource BlockSummary::SourceOf(size_t block, BlockRead read) const {
     return {
       .column = _output,
       .functions = &codecs::StatisticsRows(
-        _output, _column.Type().InternalType(), _bounds),
+        _output, _column.Type().InternalType(), _answer),
       .stats = stats,
       .unread = true,
     };
@@ -237,7 +232,7 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection,
                             std::span<const ColFilterSpec> filters) {
-  if (projection.answer == Answer::None) {
+  if (!projection.answer) {
     return nullptr;
   }
   const auto on_column = [&](const ColFilterSpec& filter) {

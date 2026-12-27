@@ -49,7 +49,12 @@ SELECT i,
        (TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMP_NS AS moment_ns,
        (TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMPTZ_NS AS instant_ns,
        (i * 1000)::BIGNUM AS bignum,
-       (i % 8)::BIT AS bits
+       (i % 8)::BIT AS bits,
+       ((i % 9000) / 4.0)::MONEY AS cash,
+       i::NUMERIC AS plain,
+       [i, i + 1, i + 2]::INTEGER[3] AS fixed,
+       MAP {i: 'x'} AS pairs,
+       CASE WHEN i % 5 = 0 THEN 'null'::JSON::VARIANT ELSE {'a': i}::VARIANT END AS variant
 FROM range(32768) r(i);
 
 
@@ -172,6 +177,352 @@ SELECT count(*) AS groups, count(lo) AS bounds, sbt_differing('sbt_answered', 's
 ----
 groups	bounds	differences
 2	2	0
+
+
+statement ok
+DROP TABLE sbt_read;
+
+
+statement ok
+DROP TABLE sbt CASCADE;
+
+
+endloop
+
+
+# The sum and average of every type that has one, alone and beside the bounds, with values missing at the start, here and there and at the end. sum() takes some types only through a cast.
+foreach type small usual big huge cents money positive tiny utiny usmall uusual ubig pennies salary cash plain
+
+
+statement ok
+CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384) AS
+SELECT i, i // 16384 AS k, CASE WHEN i < 500 OR i % 10 = 0 AND i BETWEEN 8192 AND 16383 OR i > 27000 THEN NULL ELSE ${type} END AS v FROM sbt_values ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+statement ok
+CREATE VIEW sbt_answered AS
+SELECT 'alone' AS part, k, sum(v)::TEXT AS s, count(v) AS c, NULL::TEXT AS lo, NULL::TEXT AS hi FROM sbt GROUP BY k
+UNION ALL
+SELECT 'beside', k, sum(v)::TEXT, count(v), min(v)::TEXT, max(v)::TEXT FROM sbt GROUP BY k;
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbt_read AS FROM sbt_answered;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT k, sum(v), count(v) FROM sbt GROUP BY k;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "4 of 4".*
+
+
+query
+SELECT count(*) AS groups, count(s) AS sums, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+groups	sums	differences
+4	4	0
+
+
+statement ok
+DROP TABLE sbt_read;
+
+
+statement ok
+DROP TABLE sbt CASCADE;
+
+
+endloop
+
+
+# The ends of every type that has a sum. A part holds only the smallest value, only the largest, both in turn, the smallest once among zeros, the largest in every third row and nothing else, nothing at all, the largest once in the last row and nothing else, and the smallest first, the largest last and ones between them.
+statement ok
+CREATE TABLE sbt_ends AS
+SELECT 0 AS side, (-128)::TINYINT AS tiny, (-32768)::SMALLINT AS small, (-2147483648)::INTEGER AS usual, (-9223372036854775808)::BIGINT AS big,
+       0::UTINYINT AS utiny, 0::USMALLINT AS usmall, 0::UINTEGER AS uusual, 0::UBIGINT AS ubig,
+       (-999.9)::DECIMAL(4, 1) AS pennies, (-9999999.99)::DECIMAL(9, 2) AS price, (-9999999999999999.99)::DECIMAL(18, 2) AS salary
+UNION ALL
+SELECT 1, 127, 32767, 2147483647, 9223372036854775807, 255, 65535, 4294967295, 18446744073709551615, 999.9, 9999999.99, 9999999999999999.99;
+
+
+foreach type tiny small usual big utiny usmall uusual ubig pennies price salary
+
+
+statement ok
+CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 2048) AS
+SELECT i, i // 2048 AS k,
+       CASE i // 2048 WHEN 0 THEN low WHEN 1 THEN high WHEN 2 THEN CASE WHEN i % 2 = 0 THEN high ELSE low END
+            WHEN 3 THEN CASE WHEN i % 2048 = 100 THEN low ELSE low - low END WHEN 4 THEN CASE WHEN i % 3 = 0 THEN high END WHEN 5 THEN NULL
+            WHEN 6 THEN CASE WHEN i % 2048 = 2047 THEN high END
+            ELSE CASE i % 2048 WHEN 0 THEN low WHEN 2047 THEN high ELSE low - low + 1 END END AS v
+FROM range(16384) r(i), (SELECT ${type} AS low FROM sbt_ends WHERE side = 0), (SELECT ${type} AS high FROM sbt_ends WHERE side = 1) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+statement ok
+CREATE VIEW sbt_answered AS
+SELECT 'alone' AS part, k, sum(v)::TEXT AS s, count(v) AS c, NULL::TEXT AS lo, NULL::TEXT AS hi FROM sbt GROUP BY k
+UNION ALL
+SELECT 'beside', k, sum(v)::TEXT, count(v), min(v)::TEXT, max(v)::TEXT FROM sbt GROUP BY k;
+
+
+statement ok
+SET disabled_optimizers = 'summary_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbt_read AS FROM sbt_answered;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT count(*) AS groups, count(s) AS sums, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+groups	sums	differences
+16	14	0
+
+
+statement ok
+DROP TABLE sbt_read;
+
+
+statement ok
+DROP TABLE sbt CASCADE;
+
+
+endloop
+
+
+statement ok
+DROP TABLE sbt_ends;
+
+
+# Numbers of 128 bits: a sum that fits has parts that don't, in another order of the rows.
+statement ok
+CREATE TABLE sbt_wide WITH (compaction_interval = 0, row_group_size = 2048) AS
+SELECT i, i // 2048 AS k,
+       CASE WHEN i // 2048 = 2 THEN high WHEN i % 2 = 0 THEN high ELSE -high END AS huge,
+       CASE WHEN i // 2048 = 2 THEN top WHEN i % 2 = 0 THEN top ELSE -top END AS wide,
+       CASE WHEN i % 2 = 0 THEN high ELSE 0 END AS large
+FROM range(6144) r(i), (SELECT 170141183460469231731687303715884105727::HUGEINT AS high, 99999999999999999999999999999999999999::DECIMAL(38, 0) AS top) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt_wide;
+
+
+query
+SELECT k, sum(huge) AS huge, sum(wide) AS wide, avg(wide) AS average, count(*) AS c FROM sbt_wide WHERE k < 2 GROUP BY k ORDER BY k;
+----
+
+
+query
+SELECT k, sum(huge) AS huge, min(huge) AS lo, max(huge) AS hi, sum(wide) AS wide, min(wide) AS wlo, max(wide) AS whi FROM sbt_wide WHERE k < 2 GROUP BY k ORDER BY k;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(huge), sum(wide) FROM sbt_wide WHERE k < 2 GROUP BY k;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(huge), min(huge) FROM sbt_wide WHERE k < 2 GROUP BY k;
+----
+
+
+statement error
+SELECT k, sum(huge) FROM sbt_wide WHERE k = 2 GROUP BY k;
+----
+
+
+statement error
+SELECT k, sum(large) FROM sbt_wide GROUP BY k;
+----
+
+
+statement ok
+DROP TABLE sbt_wide;
+
+
+# A cast that can fail reads the values, so it does.
+statement ok
+CREATE TABLE sbt_narrow WITH (compaction_interval = 0, row_group_size = 2048) AS
+SELECT i, i // 2048 AS k, CASE WHEN i = 3000 THEN 40000 ELSE i % 100 END AS v FROM range(6144) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt_narrow;
+
+
+statement error
+SELECT k, sum(v::SMALLINT) FROM sbt_narrow GROUP BY k;
+----
+
+
+query
+SELECT k, sum(TRY_CAST(v AS SMALLINT)) AS tried, sum(v::BIGINT) AS wider, sum(v::NUMERIC(12, 2)) AS scaled, sum(v::DOUBLE) AS inexact FROM sbt_narrow GROUP BY k ORDER BY k;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(v::BIGINT), max(v::NUMERIC(12, 2)) FROM sbt_narrow GROUP BY k;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(v::DOUBLE) FROM sbt_narrow GROUP BY k;
+----
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(TRY_CAST(v AS SMALLINT)) FROM sbt_narrow GROUP BY k;
+----
+
+
+statement ok
+DROP TABLE sbt_narrow;
+
+
+# Infinite days and times: only infinity, only minus infinity, both, infinity beside missing days, infinity beside others, and none.
+statement ok
+CREATE TABLE sbt_infinite WITH (compaction_interval = 0, row_group_size = 2048) AS
+SELECT i, i // 2048 AS k,
+       CASE i // 2048 WHEN 0 THEN 'infinity'::DATE WHEN 1 THEN '-infinity'::DATE WHEN 2 THEN CASE WHEN i % 2 = 0 THEN 'infinity'::DATE ELSE '-infinity'::DATE END
+            WHEN 3 THEN CASE WHEN i % 2 = 0 THEN 'infinity'::DATE END WHEN 4 THEN CASE WHEN i % 2 = 0 THEN 'infinity'::DATE ELSE DATE '2026-01-01' END ELSE DATE '2026-01-01' + (i % 7)::INTEGER END AS day
+FROM range(12288) r(i) ORDER BY i;
+
+
+statement ok
+ALTER TABLE sbt_infinite ADD COLUMN moment TIMESTAMP;
+
+
+statement ok
+UPDATE sbt_infinite SET moment = day::TIMESTAMP;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sbt_infinite;
+
+
+query
+SELECT k, min(day) AS d1, max(day) AS d2, min(moment) AS m1, max(moment) AS m2, count(day) AS c FROM sbt_infinite GROUP BY k ORDER BY k;
+----
+
+
+statement ok
+DROP TABLE sbt_infinite;
+
+
+# count() asks only where the values of a column are: some are missing in the first row group, none in the second, all in the third, the fourth has few different ones. The next segment misses none, and the last rows are in memory. Then rows change and go.
+foreach type flag small usual big huge narrow wide cents money day clock moment instant span id brief long bytes mood positive json list pair tiny utiny usmall uusual ubig uhuge pennies salary clock_ns clock_tz moment_s moment_ms moment_ns instant_ns bignum bits cash plain fixed pairs variant
+
+
+statement ok
+CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384) AS
+SELECT w.i, w.i // 3000 AS k, CASE WHEN w.i < 8192 AND w.i % 10 = 0 OR w.i BETWEEN 16384 AND 24575 OR w.i >= 24576 AND w.i % 999 < 50 THEN NULL ELSE u.${type} END AS v
+FROM sbt_values w JOIN sbt_values u ON u.i = CASE WHEN w.i >= 24576 THEN w.i % 5 ELSE w.i END ORDER BY w.i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+statement ok
+INSERT INTO sbt SELECT i + 32768, 11, ${type} FROM sbt_values WHERE i < 3000 ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+statement ok
+INSERT INTO sbt SELECT i + 40000, 12, CASE WHEN i % 4 = 0 THEN NULL ELSE ${type} END FROM sbt_values WHERE i < 3000 ORDER BY i;
+
+
+statement ok
+CREATE VIEW sbt_answered AS
+SELECT 'parts' AS part, k, count(v) AS c, count(*) AS n FROM sbt GROUP BY k
+UNION ALL SELECT 'mixed', i % 7, count(v), count(*) FROM sbt GROUP BY i % 7
+UNION ALL SELECT 'few', i % 2, count(v), count(*) FROM sbt WHERE i % 700 < 2 GROUP BY i % 2
+UNION ALL SELECT 'third', i % 4, count(v), count(*) FROM sbt WHERE i % 3 = 0 GROUP BY i % 4
+UNION ALL SELECT 'there', k, count(v), count(*) FROM sbt WHERE v IS NOT NULL GROUP BY k
+UNION ALL SELECT 'missing', k, count(v), count(*) FROM sbt WHERE v IS NULL GROUP BY k;
+
+
+statement ok
+SET disabled_optimizers = 'scalar_fn_pushdown';
+
+
+statement ok
+CREATE TEMP TABLE sbt_read AS FROM sbt_answered;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+EXPLAIN (FORMAT json) SELECT k, count(v) FROM sbt GROUP BY k;
+----
+QUERY PLAN
+<REGEX>:(?s).*v IS NOT NULL.*
+
+
+query
+SELECT sum(c) FILTER (WHERE part = 'parts') AS there, sum(n) FILTER (WHERE part = 'parts') AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+there	rows	differences
+25797	38768	0
+
+
+statement ok
+UPDATE sbt SET v = NULL WHERE i % 1000 = 3;
+
+
+statement ok
+UPDATE sbt SET v = (SELECT ${type} FROM sbt_values WHERE i = 17) WHERE i % 1000 = 500;
+
+
+statement ok
+DELETE FROM sbt WHERE i % 97 = 5;
+
+
+statement ok
+SET disabled_optimizers = 'scalar_fn_pushdown';
+
+
+statement ok
+CREATE OR REPLACE TEMP TABLE sbt_read AS FROM sbt_answered;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT sum(c) FILTER (WHERE part = 'parts') AS there, sum(n) FILTER (WHERE part = 'parts') AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+there	rows	differences
+25797	38768	0
 
 
 statement ok

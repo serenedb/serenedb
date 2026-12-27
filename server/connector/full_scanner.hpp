@@ -116,6 +116,7 @@ class FullScanner {
   };
 
   struct Binding {
+    std::unique_ptr<const irs::ColumnReader> owned;
     const irs::ColumnReader* reader = nullptr;
     duckdb::idx_t output_slot = 0;
     bool is_list_like = false;

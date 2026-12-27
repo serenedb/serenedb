@@ -27,6 +27,7 @@
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <limits>
 
+#include "iresearch/formats/column/column_patch.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -104,10 +105,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 
   const auto bind = [&](Column& c, const irs::ColumnReader& r,
                         irs::ScanColumn output) {
-    c.reader = &r;
+    c.reader = &ReaderOf(r, output, c.owned);
     c.out_type = output.Type(r.Type());
-    c.list_like = IsListLike(r.Type());
-    c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
+    c.list_like = IsListLike(c.out_type);
+    c.state =
+      std::make_unique<irs::ColumnReader::ScanState>(c.reader->InitScan(*_ctx));
     c.state->column = output;
     c.state->read_share = read_share;
     if (!_rg_col) {
@@ -175,7 +177,9 @@ void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
     collect(_pk_field_id);
   }
   for (const auto& p : _projections) {
-    collect(p.column_id);
+    if (p.output.Output() != ColumnOutput::NonZeroLength) {
+      collect(p.column_id);
+    }
   }
 }
 

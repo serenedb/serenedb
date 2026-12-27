@@ -24,13 +24,19 @@
 
 #include <algorithm>
 #include <array>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/numeric_sum.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
 #include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -39,7 +45,10 @@
 namespace irs::codecs {
 namespace {
 
+using duckdb::BaseStatistics;
 using duckdb::FlatVector;
+using duckdb::Hugeint;
+using duckdb::hugeint_t;
 using duckdb::idx_t;
 using duckdb::NumericStats;
 using duckdb::ScanVectorType;
@@ -48,11 +57,13 @@ using duckdb::StringStats;
 
 template<typename T>
 struct BlockValues final : SegmentScanState {
-  size_t RunOf(uint64_t row) const noexcept {
-    return size_t{row >= ends[0]} + size_t{row >= ends[1]};
-  }
+  static constexpr size_t kNulls = 3;
+  static constexpr auto kEnd = std::numeric_limits<uint64_t>::max();
 
-  T At(uint64_t row) const noexcept { return values[RunOf(row)]; }
+  size_t RunOf(uint64_t row) const noexcept {
+    return size_t{row >= ends[0]} + size_t{row >= ends[1]} +
+           size_t{row >= ends[2]};
+  }
 
   bool OneRun(uint64_t row, idx_t count) const noexcept {
     return RunOf(row) == RunOf(row + count - 1);
@@ -64,6 +75,11 @@ struct BlockValues final : SegmentScanState {
     for (idx_t i = 0; i != count;) {
       const auto run = RunOf(row + i);
       const auto end = std::min<uint64_t>(count, ends[run] - row);
+      if (run == kNulls) {
+        SetInvalidRange(FlatVector::ValidityMutable(out), to(i),
+                        to(end - 1) + 1);
+        return;
+      }
       for (; i != end; ++i) {
         data[to(i)] = values[run];
       }
@@ -71,29 +87,38 @@ struct BlockValues final : SegmentScanState {
   }
 
   void WriteConstant(uint64_t row, idx_t count, duckdb::Vector& out) const {
-    FlatVector::GetDataMutable<T>(out)[0] = At(row);
+    const auto run = RunOf(row);
+    if (run == kNulls) {
+      duckdb::ConstantVector::SetNull(out, duckdb::count_t(count));
+      return;
+    }
+    FlatVector::GetDataMutable<T>(out)[0] = values[run];
     out.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
     FlatVector::SetSize(out, duckdb::count_t(count));
   }
 
-  std::array<T, 3> values{};
-  std::array<uint64_t, 3> ends{0, 0, std::numeric_limits<uint64_t>::max()};
+  std::array<T, kNulls> values{};
+  std::array<uint64_t, kNulls + 1> ends{0, 0, kEnd, kEnd};
 };
 
-bool HoldsLengths(const duckdb::BaseStatistics& stats, bool bounds) {
-  const auto shortest = StringStats::MinStringLength(stats);
-  return StringStats::TotalStringLength(stats).IsValid() &&
-         StringStats::HasMaxStringLength(stats) &&
-         (!bounds || (shortest.IsValid() &&
-                      shortest.GetIndex() <
-                        duckdb::StringStatsData::MAXIMUM_MIN_STRING_LENGTH));
-}
-
-bool HoldsBounds(const duckdb::BaseStatistics& stats) {
+bool HoldsBounds(const BaseStatistics& stats, bool lengths) {
   using enum duckdb::StringStatsType;
+  if (!stats.ValueCount().IsValid()) {
+    return false;
+  }
+  if (lengths) {
+    const auto shortest = StringStats::MinStringLength(stats);
+    return StringStats::HasMaxStringLength(stats) && shortest.IsValid() &&
+           shortest.GetIndex() <
+             duckdb::StringStatsData::MAXIMUM_MIN_STRING_LENGTH;
+  }
+  const auto& type = stats.GetType();
   switch (stats.GetStatsType()) {
     case duckdb::StatisticsType::NUMERIC_STATS:
-      return NumericStats::HasMinMax(stats);
+      return NumericStats::HasMinMax(stats) &&
+             (!type.IsTemporal() ||
+              (NumericStats::Min(stats) != duckdb::Value::MaximumValue(type) &&
+               NumericStats::Max(stats) != duckdb::Value::MinimumValue(type)));
     case duckdb::StatisticsType::STRING_STATS:
       return StringStats::GetMinType(stats) == EXACT_STATS &&
              StringStats::GetMaxType(stats) == EXACT_STATS;
@@ -102,44 +127,74 @@ bool HoldsBounds(const duckdb::BaseStatistics& stats) {
   }
 }
 
-void KeepSum(BlockValues<int64_t>& block, const ColumnSegment& segment,
-             int64_t low) {
-  const auto high = int64_t{StringStats::MaxStringLength(segment.stats)};
-  const auto step = std::max<int64_t>(high - low, 1);
-  const auto total = StringStats::TotalStringLength(segment.stats).GetIndex();
-  const auto excess = static_cast<int64_t>(total - low * segment.count);
-  block.values = {high, low + excess % step, low};
-  block.ends[0] = excess / step;
-  block.ends[1] = block.ends[0] + (excess % step != 0);
-}
-
-template<bool Bounds>
-std::unique_ptr<SegmentScanState> InitLengths(const ColumnSegment& segment) {
-  SDB_ASSERT(HoldsLengths(segment.stats, Bounds));
-  auto block = std::make_unique<BlockValues<int64_t>>();
-  KeepSum(*block, segment,
-          Bounds ? StringStats::MinStringLength(segment.stats).GetIndex() : 0);
-  return block;
-}
-
 template<typename T>
-std::unique_ptr<SegmentScanState> InitAny(const ColumnSegment&) {
-  return std::make_unique<BlockValues<T>>();
-}
-
-template<typename T>
-std::unique_ptr<SegmentScanState> InitBounds(const ColumnSegment& segment) {
-  SDB_ASSERT(HoldsBounds(segment.stats));
-  auto block = std::make_unique<BlockValues<T>>();
-  const auto& stats = segment.stats;
+std::pair<T, T> BoundsOf(const BaseStatistics& stats) {
   if constexpr (std::is_same_v<T, duckdb::string_t>) {
-    const duckdb::string_t low{StringStats::Min(stats)};
-    block->values = {duckdb::string_t{StringStats::Max(stats)}, low, low};
+    return {T{StringStats::Min(stats)}, T{StringStats::Max(stats)}};
   } else {
-    const auto low = NumericStats::GetMinUnsafe<T>(stats);
-    block->values = {NumericStats::GetMaxUnsafe<T>(stats), low, low};
+    if constexpr (std::is_same_v<T, int64_t>) {
+      if (stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS) {
+        return {StringStats::MinStringLength(stats).GetIndex(),
+                StringStats::MaxStringLength(stats)};
+      }
+    }
+    return {NumericStats::GetMinUnsafe<T>(stats),
+            NumericStats::GetMaxUnsafe<T>(stats)};
   }
-  block->ends[0] = block->ends[1] = 1;
+}
+
+std::optional<hugeint_t> SumOf(const BaseStatistics& stats, bool bounds) {
+  const bool wide =
+    stats.GetType().InternalType() == duckdb::PhysicalType::INT128;
+  if (wide && bounds && NumericStats::GetMinUnsafe<hugeint_t>(stats) < 0) {
+    return std::nullopt;
+  }
+  return stats.Sum();
+}
+
+template<typename T>
+hugeint_t Wide(T value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
+    return value;
+  } else {
+    return Hugeint::Convert(value);
+  }
+}
+
+template<typename T>
+void KeepSum(BlockValues<T>& block, hugeint_t sum, uint64_t count,
+             hugeint_t low, hugeint_t high) {
+  hugeint_t rest;
+  const auto highs = hugeint_t::DivMod(
+    sum - low * Wide(count), std::max<hugeint_t>(high - low, 1), rest);
+  block.values = {static_cast<T>(high), static_cast<T>(low + rest),
+                  static_cast<T>(low)};
+  block.ends[0] = highs.lower;
+  block.ends[1] = highs.lower + (rest != 0);
+}
+
+template<typename T, bool Bounds>
+std::unique_ptr<SegmentScanState> InitAnswer(const ColumnSegment& segment) {
+  const auto& stats = segment.stats;
+  const auto count = segment.count - stats.NullCount().GetIndex();
+  auto block = std::make_unique<BlockValues<T>>();
+  block->ends[2] = count;
+  if constexpr (Bounds) {
+    const auto [low, high] = BoundsOf<T>(stats);
+    block->values = {high, low, low};
+    block->ends[0] = block->ends[1] = 1;
+    if constexpr (duckdb::SUMMABLE<T>) {
+      if (const auto sum = SumOf(stats, true)) {
+        KeepSum(*block, *sum, count, Wide(low), Wide(high));
+      }
+    }
+  } else {
+    const auto sum = *stats.Sum();
+    hugeint_t rest;
+    auto low = hugeint_t::DivMod(sum, Wide(count), rest);
+    low -= hugeint_t(rest < 0);
+    KeepSum(*block, sum, count, low, low + 1);
+  }
   return block;
 }
 
@@ -178,15 +233,15 @@ void FetchAnswer(const ColumnSegment& segment, ColumnFetchState& state,
                  const SelectionVector& sel, idx_t at) {
   const auto& block = state.GetOrCreateSegmentState<BlockValues<T>>(
     [&] { return segment.function.init_scan(segment); });
-  auto* data = FlatVector::GetDataMutable<T>(result) + at;
   for (idx_t i = 0; i != count; ++i) {
-    data[sel.get_index(i)] = block.At(rows[i]);
+    block.Write(rows[i], 1, result,
+                [&](idx_t) { return at + sel.get_index(i); });
   }
 }
 
-template<typename T, auto Init>
+template<typename T, bool Bounds>
 constexpr DecompressionFunction kAnswer{
-  .init_scan = Init,
+  .init_scan = InitAnswer<T, Bounds>,
   .scan = ScanAnswer<T>,
   .select = SelectAnswer<T>,
   .filter = PassAnswer<T>,
@@ -206,7 +261,8 @@ std::unique_ptr<SegmentScanState> InitSurvivors(const ColumnSegment& segment) {
   survivors->emptiness = &GetCodec(segment.codec, segment.type.InternalType())
                             ->Functions(segment.column.Output());
   survivors->read = survivors->emptiness->init_scan(segment);
-  KeepSum(survivors->lengths, segment, 0);
+  KeepSum(survivors->lengths, *segment.stats.Sum(), segment.count, 0,
+          StringStats::MaxStringLength(segment.stats));
   return survivors;
 }
 
@@ -278,26 +334,38 @@ constexpr DecompressionFunction kSurvivors{
 
 }  // namespace
 
-bool HoldRows(const duckdb::BaseStatistics& stats, const ScanColumn& output,
-              bool bounds) {
-  const auto block_output = output.ForBlock(stats);
-  if (block_output.Derived()) {
-    return block_output.Output() == ColumnOutput::ByteLength &&
-           HoldsLengths(stats, bounds);
-  }
-  return !bounds || HoldsBounds(stats);
+bool HoldRows(const BaseStatistics& stats, const ScanColumn& output,
+              Answer answer) {
+  const auto held = output.ForBlock(stats).Output();
+  const bool lengths = held == ColumnOutput::ByteLength;
+  return (lengths || held == ColumnOutput::Values) && stats.CanHaveNoNull() &&
+         stats.NullCount().IsValid() &&
+         (!answer.bounds || HoldsBounds(stats, lengths)) &&
+         (!answer.sum || SumOf(stats, answer.bounds));
+}
+
+bool HoldNonEmptyRows(const BaseStatistics& stats, const ScanColumn& output,
+                      Answer answer) {
+  return output.ForBlock(stats).Output() == ColumnOutput::ByteLength &&
+         !answer.bounds && StringStats::HasMaxStringLength(stats) &&
+         stats.Sum();
 }
 
 const DecompressionFunction& StatisticsRows(const ScanColumn& output,
                                             duckdb::PhysicalType physical,
-                                            bool bounds) {
-  if (output.Derived()) {
-    return bounds ? kAnswer<int64_t, InitLengths<true>>
-                  : kAnswer<int64_t, InitLengths<false>>;
-  }
+                                            Answer answer) {
   const auto rows = [&]<typename T>() -> const DecompressionFunction* {
-    return bounds ? &kAnswer<T, InitBounds<T>> : &kAnswer<T, InitAny<T>>;
+    if constexpr (duckdb::SUMMABLE<T>) {
+      if (!answer.bounds) {
+        return &kAnswer<T, false>;
+      }
+    }
+    SDB_ASSERT(answer.bounds);
+    return &kAnswer<T, true>;
   };
+  if (output.Derived()) {
+    return *rows.template operator()<int64_t>();
+  }
   return physical == duckdb::PhysicalType::VARCHAR
            ? *rows.template operator()<duckdb::string_t>()
            : *Resolve<NumericAxis>(physical, rows);

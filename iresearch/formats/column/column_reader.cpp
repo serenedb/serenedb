@@ -719,11 +719,16 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
       remaining -= scan_count;
     }
     if (remaining > 0) {
+      const bool keeps_nulls = s.segments.back()->function.KeepsNulls();
       if (!NextSegment(s.window)) {
         break;
       }
       s.st.offset_in_column = 0;
       OpenScanSegment(s);
+      if (_validity &&
+          s.segments.back()->function.KeepsNulls() != keeps_nulls) {
+        break;
+      }
     }
   }
   s.st.internal_index = s.st.offset_in_column;
@@ -734,24 +739,37 @@ duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
                                        duckdb::idx_t count,
                                        duckdb::ScanVectorType scan_type,
                                        duckdb::idx_t result_offset) const {
-  const auto* buffer = result.GetBufferRef().get();
-  const auto n = ScanVector(s, result, count, scan_type, result_offset);
   if (!_validity) {
-    return n;
+    return ScanVector(s, result, count, scan_type, result_offset);
   }
   SDB_ASSERT(!s.child_states.empty());
-  const auto scan = [&] {
-    _validity->ScanVector(s.child_states[0], result, count, scan_type,
-                          result_offset);
-  };
-  if (result.GetBufferRef().get() == buffer ||
-      result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
-    scan();
-    return n;
+  duckdb::idx_t scanned = 0;
+  while (scanned != count) {
+    const auto* buffer = result.GetBufferRef().get();
+    const auto at = result_offset + scanned;
+    BeginScanVector(s);
+    const bool keeps_nulls = s.segments.back()->function.KeepsNulls();
+    const auto n = ScanVector(s, result, count - scanned, scan_type, at);
+    if (n == 0) {
+      break;
+    }
+    scanned += n;
+    if (keeps_nulls) {
+      SkipValidity(s, n);
+      continue;
+    }
+    const auto scan = [&] {
+      _validity->ScanVector(s.child_states[0], result, n, scan_type, at);
+    };
+    if (result.GetBufferRef().get() == buffer ||
+        result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
+      scan();
+    } else {
+      ScanWithSpare(duckdb::FlatVector::ValidityMutable(result),
+                    s.validity_spare, scan);
+    }
   }
-  ScanWithSpare(duckdb::FlatVector::ValidityMutable(result), s.validity_spare,
-                scan);
-  return n;
+  return scanned;
 }
 
 duckdb::idx_t ColumnReader::Scan(ScanState& s, duckdb::Vector& result,
@@ -844,11 +862,16 @@ bool ColumnReader::FetchSparse(ScanState& s, uint64_t anchor,
                          positions.data(), out, at);
     valid = 0;
     for (duckdb::idx_t i = 0; i < hits; ++i) {
-      if (mask.RowIsValid(at + i)) {
-        rows[valid] = rows[i];
-        positions[valid] = static_cast<duckdb::sel_t>(i);
-        ++valid;
+      if (!mask.RowIsValid(at + i)) {
+        if (!s.choice ||
+            !Functions(Locate(rows[i], s.window).block, s).KeepsNulls()) {
+          continue;
+        }
+        mask.SetValid(at + i);
       }
+      rows[valid] = rows[i];
+      positions[valid] = static_cast<duckdb::sel_t>(i);
+      ++valid;
     }
   }
   FetchInto(s, {rows.data(), valid}, positions.data(), out, at);
@@ -1086,8 +1109,7 @@ bool ColumnReader::SelectNative(ScanState& s,
       (!within && !SelectsAcross(s, span))) {
     return false;
   }
-  const bool self_valid =
-    function.validity == codecs::CompressionValidity::NoValidityRequired;
+  const bool self_valid = function.KeepsNulls();
   if (_validity && !self_valid) {
     auto& vs = s.child_states[0];
     _validity->BeginScanVector(vs);
@@ -1214,8 +1236,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const auto& function = seg.function;
   duckdb::idx_t approved = sel_count;
   const bool within_segment = RowsLeft(s) >= span;
-  const bool self_valid =
-    function.validity == codecs::CompressionValidity::NoValidityRequired;
+  const bool self_valid = function.KeepsNulls();
   const bool codec_filter =
     within_segment && function.filter && !filter_state.can_throw &&
     (self_valid || (null_check == NullCheckKind::None &&

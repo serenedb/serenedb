@@ -47,19 +47,13 @@ struct DocRows {
   uint32_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
-enum class Answer : uint8_t {
-  None,
-  Values,
-  Bounds,
-};
-
 struct ColumnstoreProjection {
   duckdb::idx_t output_slot;
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
   ScanColumn output;
-  Answer answer = Answer::None;
+  Answer answer;
   duckdb::LogicalType type = duckdb::LogicalType::INVALID;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
@@ -72,7 +66,7 @@ struct SummaryKey {
 
 struct SummaryScope {
   Answer Of(size_t column) const noexcept {
-    return column < answers.size() ? answers[column] : Answer::None;
+    return column < answers.size() ? answers[column] : Answer{};
   }
 
   std::vector<Answer> answers;

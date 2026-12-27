@@ -29,11 +29,13 @@
 namespace irs::codecs {
 
 bool HoldRows(const duckdb::BaseStatistics& stats, const ScanColumn& output,
-              bool bounds);
+              Answer answer);
+bool HoldNonEmptyRows(const duckdb::BaseStatistics& stats,
+                      const ScanColumn& output, Answer answer);
 
 const DecompressionFunction& StatisticsRows(const ScanColumn& output,
                                             duckdb::PhysicalType physical,
-                                            bool bounds);
+                                            Answer answer);
 
 const DecompressionFunction& NonEmptyStatisticsRows();
 

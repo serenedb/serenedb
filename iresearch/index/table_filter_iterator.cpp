@@ -255,7 +255,9 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
       c.choice = choice;
       return true;
     }
-    c.projected = output;
+    if (output.Output() != ColumnOutput::NonZeroLength) {
+      c.projected = output;
+    }
   }
   return false;
 }

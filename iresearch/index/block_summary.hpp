@@ -64,7 +64,7 @@ class BlockSummary final : public BlockChoice {
   const SegmentView& _segment;
   const ColumnReader& _column;
   const ScanColumn _output;
-  const bool _bounds;
+  const Answer _answer;
   GroupKeys& _keys;
   KeyAttempts::Column& _attempts;
   SummaryCounts* const _counts;

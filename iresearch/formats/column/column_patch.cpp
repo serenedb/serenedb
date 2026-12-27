@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 
@@ -292,6 +293,32 @@ std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
   });
   return blocks;
 }
+
+class EveryRowValid final : public ColumnReader {
+ public:
+  explicit EveryRowValid(uint64_t rows) : EveryRowValid{OneBlock(rows)} {}
+
+ private:
+  explicit EveryRowValid(std::vector<ColumnBlockMeta> blocks)
+    : ColumnReader{0, blocks.front().statistics.GetType(), blocks, nullptr, {}},
+      _blocks{std::move(blocks)} {}
+
+  static std::vector<ColumnBlockMeta> OneBlock(uint64_t rows) {
+    const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
+    auto stats = duckdb::BaseStatistics::CreateEmpty(type);
+    stats.SetCounts(0, rows);
+    std::vector<ColumnBlockMeta> blocks;
+    blocks.push_back(ColumnBlockMeta{
+      .statistics = std::move(stats),
+      .tuple_count = rows,
+      .codec = codecs::GetCodec(duckdb::CompressionType::COMPRESSION_EMPTY,
+                                type.InternalType()),
+    });
+    return blocks;
+  }
+
+  std::vector<ColumnBlockMeta> _blocks;
+};
 
 }  // namespace
 
@@ -905,6 +932,31 @@ bool PatchedColumnReader::ValidPoint(PointReader& reader, uint64_t row,
     }
   }
   return _patch_base->ValidPoint(reader, row, scratch);
+}
+
+const ColumnReader& ReaderOf(const ColumnReader& column,
+                             const ScanColumn& output,
+                             std::unique_ptr<const ColumnReader>& owned) {
+  const auto& stored = column.Patched() ? *column.PatchBase() : column;
+  if (output.Output() != ColumnOutput::NonZeroLength || stored.InMemory() ||
+      absl::c_any_of(stored.DataBlocks(), [](const ColumnBlockMeta& block) {
+        return block.codec->decompression.KeepsNulls() &&
+               block.statistics.CanHaveNull();
+      })) {
+    return column;
+  }
+  const auto* validity = stored.Validity();
+  if (!validity) {
+    owned = std::make_unique<EveryRowValid>(stored.RowCount());
+    validity = owned.get();
+  }
+  if (!column.Patched()) {
+    return *validity;
+  }
+  const auto& patch = utils::downCast<PatchedColumnReader>(column).Patch();
+  owned = owned ? std::make_unique<PatchedColumnReader>(std::move(owned), patch)
+                : std::make_unique<PatchedColumnReader>(*validity, patch);
+  return *owned;
 }
 
 }  // namespace irs

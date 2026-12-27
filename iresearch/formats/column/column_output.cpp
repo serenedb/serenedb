@@ -37,6 +37,9 @@ ColumnOutput LengthOutput(
 }  // namespace
 
 std::optional<ScanColumn> ScanColumn::Of(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_AGGREGATE) {
+    return ScanColumn{ColumnOutput::NonZeroLength};
+  }
   const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
   if (!function) {
     return std::nullopt;

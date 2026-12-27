@@ -272,6 +272,9 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
 // predicate (`@@` or the match sugar) that cannot run as a scalar.
 bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr);
 
+bool IsLosslessWidening(const duckdb::LogicalType& from,
+                        const duckdb::LogicalType& to);
+
 // Term-surface comparison shapes: comparisons plus the scalar pattern
 // functions, excluding the index-only match sugar.
 bool IsStrictComparisonShape(const duckdb::Expression& expr);

@@ -272,6 +272,10 @@ class CompressedSegment {
 };
 
 struct DecompressionFunction {
+  bool KeepsNulls() const noexcept {
+    return validity == CompressionValidity::NoValidityRequired;
+  }
+
   std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
     nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,

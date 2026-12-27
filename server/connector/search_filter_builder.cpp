@@ -2730,6 +2730,8 @@ std::optional<IntegerKind> IntegerKindOf(duckdb::LogicalTypeId id) {
   }
 }
 
+}  // namespace
+
 bool IsLosslessWidening(const duckdb::LogicalType& from,
                         const duckdb::LogicalType& to) {
   using enum duckdb::LogicalTypeId;
@@ -2774,6 +2776,8 @@ bool IsLosslessWidening(const duckdb::LogicalType& from,
   return target->bits > source->bits ||
          (!target->is_signed && target->bits == source->bits);
 }
+
+namespace {
 
 bool KeepsValue(const duckdb::Expression& cast) {
   const auto& bound = duckdb::BoundCastExpression::GetBoundCast(

@@ -28,12 +28,15 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/optimizer/plan_index.hpp"
+#include "connector/search_filter_builder.hpp"
 
 namespace sdb::optimizer {
 namespace {
@@ -70,14 +73,23 @@ class Inputs {
   std::vector<Input> _all;
 };
 
-const duckdb::Expression& WithoutIntegerCasts(const duckdb::Expression& expr) {
+using SkipsCast = bool (*)(const duckdb::LogicalType& from,
+                           const duckdb::LogicalType& to);
+
+bool BetweenIntegers(const duckdb::LogicalType& from,
+                     const duckdb::LogicalType& to) {
+  return from.IsIntegral() && to.IsIntegral();
+}
+
+const duckdb::Expression& WithoutCasts(const duckdb::Expression& expr,
+                                       SkipsCast skips) {
   using Cast = duckdb::BoundCastExpression;
   const auto* input = &expr;
   while (Cast::IsCast(*input)) {
     const auto& cast =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*input);
-    if (Cast::IsTryCast(cast) || !Cast::SourceType(cast).IsIntegral() ||
-        !Cast::TargetType(cast).IsIntegral()) {
+    if (Cast::IsTryCast(cast) ||
+        !skips(Cast::SourceType(cast), Cast::TargetType(cast))) {
       break;
     }
     input = &Cast::Child(cast);
@@ -85,48 +97,52 @@ const duckdb::Expression& WithoutIntegerCasts(const duckdb::Expression& expr) {
   return *input;
 }
 
-const duckdb::Expression& KeyOf(const PlanIndex& plan,
-                                const duckdb::Expression& group) {
-  const auto* key = &WithoutIntegerCasts(group);
-  while (key->GetExpressionClass() == ColumnRef::TYPE) {
+const duckdb::Expression& InputOf(const PlanIndex& plan,
+                                  const duckdb::Expression& expr,
+                                  SkipsCast skips) {
+  const auto* input = &WithoutCasts(expr, skips);
+  while (input->GetExpressionClass() == ColumnRef::TYPE) {
     const auto [binding, computed] =
-      plan.Walk(irs::utils::downCast<ColumnRef>(*key).Binding());
-    const auto* input = computed ? &WithoutIntegerCasts(*computed) : nullptr;
-    if (input == computed) {
+      plan.Walk(irs::utils::downCast<ColumnRef>(*input).Binding());
+    const auto* below = computed ? &WithoutCasts(*computed, skips) : nullptr;
+    if (below == computed) {
       break;
     }
-    key = input;
+    input = below;
   }
-  return *key;
+  return *input;
 }
 
 bool AsksOneColumn(const duckdb::Expression& expr) {
   const auto& aggregate =
     irs::utils::downCast<duckdb::BoundAggregateExpression>(expr);
-  return aggregate.GetChildren().size() == 1 &&
-         aggregate.GetChildren()[0]->GetExpressionClass() == ColumnRef::TYPE &&
-         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
-         !aggregate.GetOrderBys();
+  return aggregate.GetChildren().size() == 1 && !aggregate.IsDistinct() &&
+         !aggregate.GetFilter() && !aggregate.GetOrderBys();
 }
 
-irs::Answer AnswerOf(const duckdb::BoundAggregateExpression& aggregate,
-                     const irs::ScanColumn& output,
-                     const duckdb::LogicalType& type) {
+std::optional<irs::Answer> AnswerOf(
+  const duckdb::BoundAggregateExpression& aggregate,
+  const irs::ScanColumn& output, const duckdb::LogicalType& type) {
   using enum irs::ColumnOutput;
+  const auto& name = aggregate.Function().GetName();
+  if (name == "count") {
+    return irs::Answer{};
+  }
   const bool length =
     output.Output() == ByteLength || output.Output() == CharLength;
-  if (!length &&
-      (output.Output() != Values || !(type.IsNumeric() || type.IsTemporal() ||
-                                      type == duckdb::LogicalType::VARCHAR))) {
-    return irs::Answer::None;
+  if (!length && output.Output() != Values) {
+    return std::nullopt;
   }
-  const auto& name = aggregate.Function().GetName();
-  if (name == "min" || name == "max") {
-    return irs::Answer::Bounds;
+  if ((name == "min" || name == "max") &&
+      (length || type.IsNumeric() || type.IsTemporal() ||
+       type == duckdb::LogicalType::VARCHAR)) {
+    return irs::Answer{.bounds = true};
   }
-  const bool sum = name == "sum" || name == "sum_no_overflow" || name == "avg";
-  return name == "count" || (sum && length) ? irs::Answer::Values
-                                            : irs::Answer::None;
+  if ((name == "sum" || name == "sum_no_overflow" || name == "avg") &&
+      duckdb::BaseStatistics::CanHaveSum(type)) {
+    return irs::Answer{.sum = true};
+  }
+  return std::nullopt;
 }
 
 void PushSummary(const duckdb::LogicalAggregate& aggregate) {
@@ -146,16 +162,28 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   }
   const auto& get = irs::utils::downCast<duckdb::LogicalGet>(*source);
   const auto& columns = bind->columns;
-  const auto stores = [&](const duckdb::ColumnBinding& binding) {
-    return StoredColumn(get, *bind, binding);
+  const auto none = columns.ids.size();
+  const auto stored = [&](const duckdb::ColumnBinding& binding) {
+    return StoredColumn(get, *bind, binding) ? PrimaryColumn(binding, get)
+                                             : none;
   };
 
+  constexpr SkipsCast widens = connector::IsLosslessWidening;
   const PlanIndex plan{*aggregate.children[0]};
+  const auto asked = [&](const duckdb::Expression& argument) {
+    const auto& input = InputOf(plan, argument, widens);
+    if (input.GetExpressionClass() != ColumnRef::TYPE) {
+      return none;
+    }
+    const auto [binding, computed] =
+      plan.Walk(irs::utils::downCast<ColumnRef>(input).Binding());
+    return computed ? none : stored(binding);
+  };
   Inputs read{plan};
   for (const auto* op = aggregate.children[0].get(); op != source;
        op = op->children[0].get()) {
     for (const auto& expr : op->expressions) {
-      if (expr->GetExpressionClass() != ColumnRef::TYPE) {
+      if (WithoutCasts(*expr, widens).GetExpressionClass() != ColumnRef::TYPE) {
         read.Add(*expr);
       }
     }
@@ -165,24 +193,23 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   for (const auto& expr : aggregate.expressions) {
     const auto& function =
       irs::utils::downCast<duckdb::BoundAggregateExpression>(*expr);
-    if (AsksOneColumn(function)) {
-      const auto [binding, computed] = plan.Walk(
-        irs::utils::downCast<ColumnRef>(*function.GetChildren()[0]).Binding());
-      if (!computed && stores(binding)) {
-        const auto column = PrimaryColumn(binding, get);
-        const auto answer =
-          AnswerOf(function, columns.Output(column), columns.types[column]);
-        if (answer != irs::Answer::None) {
-          summary.answers[column] = std::max(summary.answers[column], answer);
-          continue;
-        }
-      }
+    const auto column =
+      AsksOneColumn(function) ? asked(*function.GetChildren()[0]) : none;
+    const auto answer =
+      column == none
+        ? std::nullopt
+        : AnswerOf(function, columns.Output(column), columns.types[column]);
+    if (answer) {
+      summary.answers[column].sum |= answer->sum;
+      summary.answers[column].bounds |= answer->bounds;
+    } else {
+      read.Add(function);
     }
-    read.Add(function);
   }
   const auto answered = [&] {
-    return absl::c_any_of(
-      summary.answers, [](auto answer) { return answer != irs::Answer::None; });
+    return absl::c_any_of(summary.answers, [](const irs::Answer& answer) {
+      return static_cast<bool>(answer);
+    });
   };
   if (!answered()) {
     return;
@@ -191,19 +218,18 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   std::vector<const duckdb::Expression*> groups;
   Inputs keys{plan};
   for (const auto& group : aggregate.groups) {
-    keys.Add(*groups.emplace_back(&KeyOf(plan, *group)));
+    keys.Add(*groups.emplace_back(&InputOf(plan, *group, BetweenIntegers)));
   }
   duckdb::column_binding_map_t<size_t> slots;
   for (const auto& [binding, computed] : keys.All()) {
     if (computed) {
       continue;
     }
-    const auto column =
-      stores(binding) ? PrimaryColumn(binding, get) : columns.ids.size();
-    if (column == columns.ids.size() || columns.Output(column).Derived()) {
+    const auto column = stored(binding);
+    if (column == none || columns.Output(column).Derived()) {
       return;
     }
-    summary.answers[column] = irs::Answer::None;
+    summary.answers[column] = {};
     const auto known = absl::c_find_if(summary.keys, [&](const auto& key) {
       return key.field == columns.ids[column];
     });
@@ -245,8 +271,8 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
                                : add(*group));
   }
   for (const auto& [binding, computed] : read.All()) {
-    if (!computed && stores(binding)) {
-      summary.answers[PrimaryColumn(binding, get)] = irs::Answer::None;
+    if (const auto column = computed ? none : stored(binding); column != none) {
+      summary.answers[column] = {};
     }
   }
   if (answered()) {

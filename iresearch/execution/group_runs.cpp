@@ -172,6 +172,7 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
       }
       return true;
     }
+    most = std::min(most, count / 2);
   }
   return irs::Resolve<RunKeyAxis>(type, [&]<typename T> IRS_FORCE_INLINE {
     return MarkRunStarts<T>(format, count, most, starts);

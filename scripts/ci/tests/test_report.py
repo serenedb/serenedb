@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -159,3 +160,20 @@ def test_a_change_with_too_many_uncovered_files_lists_the_first_and_counts_the_r
 def test_a_change_with_few_uncovered_files_lists_them_all():
     summary, body, _ = coverage_report(3)
     assert f"```\n{summary}\n```" in body
+
+
+def size_report(outputs):
+    needs = {"prepare": {"result": "success", "outputs": outputs}}
+    return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")
+
+
+def test_the_size_of_the_change_is_a_table():
+    size = {"code": {"files": 2, "added": 1201, "removed": 2}, "tests": {"files": 0, "added": 0, "removed": 0}}
+    body, data = size_report({"size": json.dumps(size)})
+    assert "| code | 2 | 1,201 | 2 |\n| tests | 0 | 0 | 0 |\n" in body and data["size"] == size
+
+
+def test_a_run_of_main_has_no_size():
+    unchanged = json.dumps({"code": {"files": 0, "added": 0, "removed": 0}})
+    for outputs in ({}, {"size": unchanged}):
+        assert "Size of the change" not in size_report(outputs)[0]

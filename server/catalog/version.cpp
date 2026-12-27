@@ -25,6 +25,7 @@
 #include <atomic>
 #include <functional>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -54,6 +55,15 @@ uint64_t NextNumber() noexcept {
 
 bool SameHalves(const Object& a, const Object& b) {
   return a.definition == b.definition && a.header == b.header;
+}
+
+bool SameDefinition(const ObjectPtr& before, const ObjectPtr& after) {
+  return before && after && before->definition == after->definition;
+}
+
+bool RefersToTheSame(const Header& a, const Header& b) {
+  return a.parent == b.parent && a.owner == b.owner && a.grants == b.grants &&
+         a.parts == b.parts;
 }
 
 void DropMissingParts(Object& object) {
@@ -145,23 +155,16 @@ struct NameAndOidLess {
   bool operator()(const ObjectName& a, const ObjectName& b) const noexcept {
     const NameView left = a.key;
     const NameView right = b.key;
-    return left != right ? left < right : a.oid < b.oid;
+    const auto order = left <=> right;
+    return order != 0 ? order < 0 : a.oid < b.oid;
   }
 };
-
-template<typename Less, typename T>
-void SortUnique(std::vector<T>& entries) {
-  absl::c_sort(entries, Less{});
-  const auto repeated = std::ranges::unique(
-    entries, [](const T& a, const T& b) { return !Less{}(a, b); });
-  entries.erase(repeated.begin(), repeated.end());
-}
 
 template<typename Less = std::less<>, typename T, typename Erase, typename Put>
 void Exchange(std::vector<T> before, std::vector<T> after, Erase erase,
               Put put) {
-  SortUnique<Less>(before);
-  SortUnique<Less>(after);
+  irs::containers::SortUnique(before, Less{});
+  irs::containers::SortUnique(after, Less{});
   std::vector<T> changed;
   absl::c_set_difference(before, after, std::back_inserter(changed), Less{});
   for (const auto& entry : changed) {
@@ -342,7 +345,7 @@ std::vector<CatalogVersion::Change> CatalogVersion::LastOf(
   std::span<const Operation> operations) {
   std::vector<Change> changes;
   changes.reserve(operations.size());
-  for (const auto& operation : operations) {
+  for (const auto& operation : operations | std::views::reverse) {
     if (const auto* put = std::get_if<Put>(&operation)) {
       changes.emplace_back(put->object->header.oid, put->object);
     } else if (const auto* drop = std::get_if<Drop>(&operation)) {
@@ -351,15 +354,9 @@ std::vector<CatalogVersion::Change> CatalogVersion::LastOf(
   }
   absl::c_stable_sort(
     changes, [](const Change& a, const Change& b) { return a.oid < b.oid; });
-  std::vector<Change> last;
-  last.reserve(changes.size());
-  for (auto& change : changes) {
-    if (last.empty() || last.back().oid != change.oid) {
-      last.emplace_back(change.oid);
-    }
-    last.back().after = std::move(change.after);
-  }
-  return last;
+  const auto earlier = std::ranges::unique(changes, {}, &Change::oid);
+  changes.erase(earlier.begin(), earlier.end());
+  return changes;
 }
 
 std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
@@ -395,13 +392,21 @@ std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
   for (const auto& change : changes) {
     const auto& before = Find(change.oid);
     const auto& after = change.after;
-    if (before) {
-      AppendNames(old_names, *before, SchemaOf(*before));
+    const auto from = before ? SchemaOf(*before) : 0;
+    const auto to = after ? next->SchemaOf(*after) : 0;
+    const bool same = SameDefinition(before, after);
+    const bool moved =
+      before && after && before->header.parent != after->header.parent;
+    if (!same || moved || from != to ||
+        before->header.name != after->header.name) {
+      if (before) {
+        AppendNames(old_names, *before, from);
+      }
+      if (after) {
+        AppendNames(new_names, *after, to);
+      }
     }
-    if (after) {
-      AppendNames(new_names, *after, next->SchemaOf(*after));
-    }
-    if (before && after && before->header.parent != after->header.parent) {
+    if (moved) {
       ForEachIndex(change.oid, [&](const Object& index) {
         if (!is_changed(index.header.oid)) {
           AppendNames(old_names, index, before->header.parent);
@@ -409,7 +414,7 @@ std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
         }
       });
     }
-    if (before && after && before->definition == after->definition) {
+    if (same) {
       continue;
     }
     if (before) {
@@ -443,7 +448,12 @@ std::shared_ptr<CatalogVersion> CatalogVersion::Changed(
   std::vector<ReferenceKey> old_references;
   std::vector<ReferenceKey> new_references;
   for (const auto& change : changes) {
-    if (const auto& before = Find(change.oid)) {
+    const auto& before = Find(change.oid);
+    if (SameDefinition(before, change.after) &&
+        RefersToTheSame(before->header, change.after->header)) {
+      continue;
+    }
+    if (before) {
       AppendReferences(old_references, *before, *this);
     }
     if (change.after) {

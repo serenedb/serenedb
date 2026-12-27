@@ -26,7 +26,6 @@
 #include <fast_float/fast_float.h>
 
 #include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <limits>
 #include <system_error>
@@ -262,59 +261,6 @@ OwnType FindOwnType(const Session& session, uint64_t oid) {
                                      : OwnType{};
 }
 
-std::string ArrayTypeName(const catalog::CatalogVersion& version,
-                          const Object& element) {
-  const std::string_view name = element.header.name;
-  const auto schema = version.SchemaOf(element);
-  const auto find = [&](std::string_view text) {
-    return version.Find(NameView{schema, NameSet::Types, text});
-  };
-  auto array = absl::StrCat("_", name);
-  if (!name.starts_with('_') && find(array) == 0) {
-    return array;
-  }
-  const auto stem = [](std::string_view text) {
-    const auto first = text.find_first_not_of('_');
-    return first == std::string_view::npos ? std::string_view{}
-                                           : text.substr(first);
-  };
-  struct Member {
-    Oid oid = 0;
-    std::string_view name;
-  };
-  std::vector<Member> family;
-  if (const auto oid = find(stem(name))) {
-    family.emplace_back(oid, stem(name));
-  }
-  version.ForEachStartingWith(schema, NameSet::Types, "_", [&](Oid oid) {
-    const auto& own = version.Find(oid);
-    const std::string_view other =
-      (own ? own : version.Find(version.ObjectOfPart(oid)))->header.name;
-    if (stem(other) == stem(name)) {
-      family.emplace_back(oid, other);
-    }
-  });
-  absl::c_sort(family, [](const Member& left, const Member& right) {
-    return left.oid < right.oid;
-  });
-  irs::containers::FlatHashSet<std::string> names;
-  names.reserve(2 * family.size());
-  for (const auto& member : family) {
-    names.emplace(member.name);
-  }
-  for (const auto& member : family) {
-    auto candidate = absl::StrCat("_", member.name);
-    while (names.contains(candidate)) {
-      candidate.insert(0, "_");
-    }
-    names.insert(candidate);
-    if (member.oid == TypeOidOf(element)) {
-      return candidate;
-    }
-  }
-  return array;
-}
-
 SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
                               const Object& element) {
   const auto schema = version.SchemaOf(element);
@@ -329,7 +275,7 @@ SystemText ArrayTypeNames::Of(const catalog::CatalogVersion& version,
   if (_unprefixed) {
     return SystemConcatText{{"_", name}};
   }
-  return ArrayTypeName(version, element);
+  return catalog::ArrayTypeName(version, element);
 }
 
 catalog::ProgressValue ProgressOf(duckdb::ClientContext& context,

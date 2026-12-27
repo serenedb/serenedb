@@ -104,6 +104,11 @@ class PhysicalCopyToFile : public PhysicalOperator {
     return per_thread_output || partition_output || parallel;
   }
 
+  OperatorPartitionInfo RequiredPartitionInfo() const override {
+    return {false, batch_size.IsValid() ? batch_size
+                                        : optional_idx(DEFAULT_ROW_GROUP_SIZE)};
+  }
+
  public:
   //===--------------------------------------------------------------------===//
   // Source Interface

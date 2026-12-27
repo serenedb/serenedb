@@ -45,6 +45,7 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
@@ -294,11 +295,21 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
     if (parsed.IsGenerated()) {
       auto value = parsed.value->Copy();
       ExpressionBinder::QualifyColumnNames(*names, value);
-      ForEachColumn(*value, [&](std::string_view name) {
+      const auto add_first = [&](std::string_view name) {
         if (const auto it = generated.find(name); it != generated.end()) {
           self(it->second);
         }
-      });
+      };
+      ForEachColumn(*value, add_first);
+      ParsedExpressionIterator::VisitExpressionClass(
+        *value, ExpressionClass::POSITIONAL_REFERENCE,
+        [&](const ParsedExpression& place) {
+          const auto position =
+            downCast<PositionalReferenceExpression>(place).Index();
+          if (position != 0 && position <= _definition->columns.size()) {
+            add_first(_definition->columns[position - 1].name);
+          }
+        });
     }
     SetValue(added[i], *parsed.value);
     states[i] = State::Done;
@@ -611,7 +622,8 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
     }
     std::unique_ptr<Expression> probe =
       std::make_unique<BoundReferenceExpression>(column.type, storage_t{0});
-    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type)) {
+    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type,
+                                        CollationType::SORT_KEY_COLLATIONS)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(

@@ -1,0 +1,71 @@
+control substitution on
+
+# A restart that replays a tablespace's drop removes what is left in the
+# dropped location only while the location's OWNER file names this server:
+# once the file is gone, or names another server that has claimed the
+# location since, the files there are not this server's to remove.
+
+statement ok
+CREATE TABLESPACE not_owned_released LOCATION '${__TEST_DIR__}/not_owned_released';
+
+
+statement ok
+CREATE TABLESPACE not_owned_claimed LOCATION '${__TEST_DIR__}/not_owned_claimed';
+
+
+statement ok
+CREATE TABLESPACE not_owned_removed LOCATION '${__TEST_DIR__}/not_owned_removed';
+
+
+statement ok
+DROP TABLESPACE not_owned_released;
+
+
+statement ok
+DROP TABLESPACE not_owned_claimed;
+
+
+statement ok
+DROP TABLESPACE not_owned_removed;
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/not_owned_*/OWNER');
+----
+owners
+0
+
+
+system ok
+rmdir $__TEST_DIR__/not_owned_removed/segments $__TEST_DIR__/not_owned_removed
+
+
+system ok
+printf 0123456789abcdef > $__TEST_DIR__/not_owned_claimed/OWNER && touch $__TEST_DIR__/not_owned_claimed/segments/0000000000000001.seg $__TEST_DIR__/not_owned_released/segments/0000000000000001.seg
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT replace(file, '${__TEST_DIR__}', '<dir>') AS file
+FROM glob('${__TEST_DIR__}/not_owned_*/**') ORDER BY file;
+----
+file
+<dir>/not_owned_claimed/OWNER
+<dir>/not_owned_claimed/segments/0000000000000001.seg
+<dir>/not_owned_released/segments/0000000000000001.seg
+
+
+connection after_crash
+query
+SELECT content FROM read_text('${__TEST_DIR__}/not_owned_claimed/OWNER');
+----
+content
+0123456789abcdef

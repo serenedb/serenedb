@@ -721,16 +721,18 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
           _subxacts.erase(abort.xid);
           return true;
         }
-        auto& subxacts = _subxacts[abort.xid];
-        const auto it = absl::c_find_if(
-          subxacts, [&](const std::pair<uint32_t, size_t>& subxact) {
-            return subxact.first == abort.subxid;
-          });
-        if (it != subxacts.end()) {
+        auto& [xids, offsets] = _subxacts[abort.xid];
+        const auto it = offsets.find(abort.subxid);
+        if (it != offsets.end()) {
           if (auto spool = _spools.find(abort.xid); spool != _spools.end()) {
             spool->second.Truncate(it->second);
           }
-          subxacts.erase(it, subxacts.end());
+          uint32_t last = 0;
+          do {
+            last = xids.back();
+            xids.pop_back();
+            offsets.erase(last);
+          } while (last != abort.subxid);
         }
         return true;
       }
@@ -764,12 +766,9 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
     }
     const auto xid = StreamedMessageXid(message);
     if (xid != *_streamed_xid) {
-      auto& subxacts = _subxacts[*_streamed_xid];
-      if (absl::c_none_of(subxacts,
-                          [&](const std::pair<uint32_t, size_t>& subxact) {
-                            return subxact.first == xid;
-                          })) {
-        subxacts.emplace_back(xid, spool.Size());
+      auto& [xids, offsets] = _subxacts[*_streamed_xid];
+      if (offsets.try_emplace(xid, spool.Size()).second) {
+        xids.push_back(xid);
       }
     }
     spool.Append(message);

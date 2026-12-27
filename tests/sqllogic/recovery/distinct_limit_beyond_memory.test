@@ -1,0 +1,22 @@
+# description: a SELECT DISTINCT with a LIMIT whose groups don't fit into the memory of a thread, on many threads
+
+statement ok
+SET threads = 16;
+
+statement ok
+CREATE TABLE numbers AS SELECT i FROM range(3000000) r(i);
+
+statement ok
+SET memory_limit = '600MB';
+
+query
+SELECT count(*), min(length(s)), max(length(s)) FROM (SELECT DISTINCT repeat(md5((i % 60000)::VARCHAR), 24) AS s FROM numbers LIMIT 90000) q;
+----
+count	min	max
+60000	768	768
+
+query
+SELECT count(*), min(length(s)), max(length(s)) FROM (SELECT DISTINCT repeat(md5((i % 60000)::VARCHAR), 24) AS s FROM numbers LIMIT 50000) q;
+----
+count	min	max
+50000	768	768

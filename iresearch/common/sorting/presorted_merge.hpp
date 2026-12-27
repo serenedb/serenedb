@@ -20,139 +20,172 @@
 
 #pragma once
 
-#include <absl/container/fixed_array.h>
-
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/sorting/loser_tree.hpp"
+#include "iresearch/common/sorting/key_chunk.hpp"
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/utils/ordering/border.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/sorted_merge.hpp"
 
-namespace duckdb {
+namespace irs {
 
 class PresortedMergeReader {
  public:
   virtual ~PresortedMergeReader() = default;
 
-  virtual void Read(idx_t begin, idx_t count, DataChunk& keys) = 0;
+  virtual void Read(uint64_t begin, uint64_t count,
+                    duckdb::DataChunk& keys) = 0;
 };
 
 class PresortedMergeInput {
  public:
   virtual ~PresortedMergeInput() = default;
 
-  virtual idx_t Count() const = 0;
+  virtual uint64_t Count() const = 0;
+  virtual KeyRange Range(size_t, const duckdb::LogicalType& type,
+                         const duckdb::OrderModifiers& modifiers) const {
+    return KeyRange::Of(type, modifiers);
+  }
   virtual std::unique_ptr<PresortedMergeReader> CreateReader() const = 0;
 };
 
 struct PresortedRun {
-  idx_t input;
-  idx_t begin;
-  idx_t count;
+  uint64_t input;
+  uint64_t begin;
+  uint64_t count;
 };
 
-class PresortedKeyEncoder {
- public:
-  PresortedKeyEncoder(const std::vector<LogicalType>& types,
-                      const std::vector<OrderModifiers>& modifiers);
+using KeyBorder = ordering::Border<ordering::WordRow>;
 
-  void Load(PresortedMergeReader& reader, idx_t begin, idx_t count,
-            DataChunk& keys);
-  string_t Encode(PresortedMergeReader& reader, idx_t row);
+struct PresortedSamples {
+  std::vector<std::unique_ptr<KeyChunk>> keys;
+  std::vector<uint64_t> rows;
 
- private:
-  const std::vector<OrderModifiers>& modifiers;
-  DataChunk chunk;
-  DataChunk row_key;
-};
-
-struct PresortedKeyRow {
-  std::string key;
-  idx_t input;
-  idx_t row;
+  KeyBorder At(size_t input, size_t i) const {
+    return {keys[i / KeyChunk::kRows]->Item(i % KeyChunk::kRows), input,
+            rows[i]};
+  }
 };
 
 struct PresortedPartitionState {
-  idx_t max_partitions;
+  uint64_t max_partitions;
   bool sampling;
   std::vector<std::unique_ptr<PresortedMergeReader>> readers;
-  std::vector<std::vector<PresortedKeyRow>> sampled;
-  std::vector<std::reference_wrapper<const PresortedKeyRow>> splits;
-  std::vector<std::vector<idx_t>> located;
-};
-
-struct PresortedCursor {
-  idx_t input;
-  idx_t next;
-  idx_t end;
-  std::unique_ptr<PresortedMergeReader> reader;
-  DataChunk keys;
-  const string_t* data = nullptr;
-  idx_t window_begin = 0;
-  idx_t size = 0;
-  idx_t at = 0;
-  bool done = false;
-
-  const string_t& Head() const { return data[at]; }
-  idx_t HeadRow() const { return window_begin + at; }
-  idx_t WindowEnd() const { return window_begin + size; }
+  std::vector<PresortedSamples> samples;
+  std::vector<KeyBorder> splits;
+  std::vector<std::vector<uint64_t>> located;
 };
 
 class PresortedMergeState {
  public:
+  static constexpr uint64_t kRowsPerRead = STANDARD_VECTOR_SIZE / 2;
+
   PresortedMergeState(
+    const KeyLayout& layout,
     std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
-    std::span<const idx_t> begins, std::span<const idx_t> ends,
-    const std::vector<LogicalType>& types,
-    const std::vector<OrderModifiers>& modifiers);
+    std::span<const uint64_t> begins, std::span<const uint64_t> ends);
 
-  bool Done() const { return done; }
+  bool Done() const { return _done; }
 
-  void Merge(std::vector<PresortedRun>& runs, idx_t max_runs);
+  void Merge(std::vector<PresortedRun>& runs, uint64_t max_runs);
 
  private:
-  void Load(PresortedCursor& cursor);
-  void Advance(PresortedCursor& cursor, idx_t end);
-  bool HeadBefore(idx_t a, idx_t b) const;
-  idx_t RunnerUp() const;
-  idx_t RunEnd(PresortedCursor& cursor, idx_t rival);
+  class Source {
+   public:
+    using Item = ordering::WordRow;
+    using Keys = KeyLayout::Keys;
 
-  absl::FixedArray<PresortedCursor> cursors;
-  PresortedKeyEncoder encoder;
-  LoserTree<> tree;
-  idx_t last = 0;
-  bool started = false;
-  bool done;
+    static constexpr size_t kRowsPerRead = PresortedMergeState::kRowsPerRead;
+
+    struct Cursor {
+      size_t input;
+      uint64_t begin;
+      uint64_t end;
+      std::unique_ptr<PresortedMergeReader> reader;
+      std::unique_ptr<KeyChunk> probe;
+      std::vector<std::unique_ptr<KeyChunk>> chunks;
+    };
+
+    Source(const KeyLayout& layout,
+           std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
+           std::span<const uint64_t> begins, std::span<const uint64_t> ends);
+
+    const Cursor& CursorOf(size_t input) const { return _cursors[input]; }
+
+    Keys SortKeys() const { return _layout.SortKeys(); }
+    size_t Inputs() const { return _cursors.size(); }
+    size_t Known(size_t input) const {
+      return _cursors[input].end - _cursors[input].begin;
+    }
+    size_t RoundRows() const {
+      constexpr size_t kLeast = size_t{1} << 12;
+      constexpr size_t kLeastOfInput = 4;
+      return std::max(kLeast, kLeastOfInput * _cursors.size());
+    }
+
+    size_t HeldEnd(size_t input, size_t row) const;
+    Item At(size_t input, size_t row);
+    std::optional<KeyBorder> Ahead(size_t input, size_t begin, size_t row);
+    size_t Load(size_t input, size_t kept, size_t begin, size_t count,
+                Item* to);
+
+   private:
+    static const KeyChunk* Held(const Cursor& cursor, uint64_t row);
+    const KeyChunk& ReadChunk(Cursor& cursor, uint64_t kept, uint64_t row);
+
+    const KeyLayout& _layout;
+    std::vector<Cursor> _cursors;
+    duckdb::DataChunk _rows;
+  };
+
+  bool Append(std::vector<PresortedRun>& runs, uint64_t max_runs,
+              uint64_t input, uint64_t count);
+
+  Source _source;
+  ordering::SortedMerge<Source>::Buffers _buffers;
+  std::optional<ordering::SortedMerge<Source>> _merge;
+  ordering::MergedRows<ordering::WordRow> _next;
+  std::vector<uint64_t> _next_rows;
+  bool _done;
 };
 
 class PresortedMerge {
  public:
-  PresortedMerge(std::vector<LogicalType> key_types,
-                 std::vector<OrderModifiers> modifiers,
+  static constexpr uint64_t kRowsPerRead = PresortedMergeState::kRowsPerRead;
+
+  PresortedMerge(const std::vector<duckdb::LogicalType>& types,
+                 const std::vector<duckdb::OrderModifiers>& modifiers,
                  std::vector<std::shared_ptr<PresortedMergeInput>> inputs);
 
   PresortedMerge(const PresortedMerge&) = delete;
   PresortedMerge& operator=(const PresortedMerge&) = delete;
 
-  PresortedPartitionState BeginPartition(idx_t max_partitions) const;
-  void Sample(PresortedPartitionState& state, idx_t input) const;
+  PresortedPartitionState BeginPartition(uint64_t max_partitions) const;
+  void Sample(PresortedPartitionState& state, size_t input) const;
   void Split(PresortedPartitionState& state) const;
-  void Locate(PresortedPartitionState& state, idx_t input) const;
+  void Locate(PresortedPartitionState& state, size_t input) const;
   void EndPartition(PresortedPartitionState& state);
-  idx_t PartitionCount() const;
-  idx_t PartitionBegin(idx_t partition, idx_t input) const;
-  PresortedMergeState BeginMerge(idx_t partition) const;
+
+  uint64_t PartitionCount() const;
+  uint64_t PartitionBegin(size_t partition, size_t input) const {
+    return _bounds[partition][input];
+  }
+  PresortedMergeState BeginMerge(size_t partition) const;
 
  private:
-  std::vector<LogicalType> key_types;
-  std::vector<OrderModifiers> modifiers;
-  std::vector<std::shared_ptr<PresortedMergeInput>> inputs;
-  std::vector<std::vector<idx_t>> bounds;
+  std::vector<std::shared_ptr<PresortedMergeInput>> _inputs;
+  KeyLayout _layout;
+  std::vector<std::vector<uint64_t>> _bounds;
 };
 
-}  // namespace duckdb
+}  // namespace irs

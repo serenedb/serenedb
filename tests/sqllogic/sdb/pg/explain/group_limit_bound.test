@@ -12,7 +12,7 @@ EXPLAIN (FORMAT compact) SELECT a, b, count(*) FROM group_limit_bound_t GROUP BY
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 5
   PROJECTION (est=99999) Projections: #0, __internal_decompress_string(#1), #2
-    HASH_GROUP_BY (est=99999) Groups: #0, #1; Aggregates: count_star(); Top: 5; Order By: #0 ASC, #1 ASC
+    HASH_GROUP_BY (est=99999) Groups: #0, #1; Aggregates: count_star(); Group Limit: 5
       PROJECTION (est=100000) Projections: a, __internal_compress_string_utinyint(b)
         IRESEARCH_SCAN (est=100000) Table: group_limit_bound_t; Projections: a, b; Column Filter: optional: Dynamic Filter (a <= ?)
 
@@ -80,3 +80,38 @@ TOP_N (est=3) Top: 3; Order By: count DESC, a ASC
 
 statement ok
 DROP TABLE group_limit_bound_t;
+
+
+# Ids that grow with the table while the old ones go on: the largest of them lie in few row groups, the smallest in all
+
+
+statement ok
+CREATE TABLE group_limit_bound_visits (id BIGINT, visitor BIGINT) WITH (row_group_size = 2048, compaction_interval = 0);
+
+
+statement ok
+INSERT INTO group_limit_bound_visits SELECT i, (hash(i) >> 1)::BIGINT % (100 + i // 8) * 1000003 FROM range(131072) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) group_limit_bound_visits;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM group_limit_bound_visits GROUP BY visitor LIMIT 8000;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 8000
+  HASH_GROUP_BY (est=82853) Groups: #0; Aggregates: count_star(); Group Limit: 8000
+    IRESEARCH_SCAN (est=131072) Table: group_limit_bound_visits; Projections: visitor; Column Filter: optional: Dynamic Filter (visitor >= ?)
+
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM group_limit_bound_visits v WHERE v.visitor = r.visitor)) FROM (SELECT visitor, count(*) AS c FROM group_limit_bound_visits GROUP BY visitor LIMIT 8000) r;
+----
+count	bool_and
+8000	t
+
+
+statement ok
+DROP TABLE group_limit_bound_visits;

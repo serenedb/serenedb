@@ -1,0 +1,132 @@
+show-column-names false
+
+control substitution on
+
+# description: An inequality join finds the pairs a nested loop finds, for keys at random and for overlapping intervals in order
+
+statement ok
+CREATE TABLE a_mixed AS
+SELECT i, CASE WHEN i % 97 != 0 THEN hash(i) % 1000 END AS x, hash(i + 100000) % 1000 AS y FROM range(6000) r(i);
+
+
+statement ok
+CREATE TABLE b_mixed AS
+SELECT i, hash(i + 200000) % 1000 AS x, CASE WHEN i % 89 != 0 THEN hash(i + 300000) % 1000 + 850 END AS y FROM range(5000) r(i);
+
+
+statement ok
+CREATE TABLE a_ordered AS SELECT i, i // 3 AS x, i // 3 + 2 AS y FROM range(6000) r(i);
+
+
+statement ok
+CREATE TABLE b_ordered AS SELECT i, i // 3 + 2 AS x, i // 3 AS y FROM range(5000) r(i);
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+statement ok
+SET merge_join_threshold = 0;
+
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a_mixed a JOIN b_mixed b ON a.x < b.x AND b.y < a.y;
+----
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IE_JOIN (est=300000) Join Type: INNER; Conditions: x < x, y > y
+    IRESEARCH_SCAN (est=6000) Table: a_mixed; Projections: x, y; Column Filter: (y >= 850)
+    IRESEARCH_SCAN (est=5000) Table: b_mixed; Projections: x, y; Column Filter: (y <= 999)
+
+
+foreach keys mixed ordered
+
+
+foreach below < <=
+
+
+foreach kind INNER LEFT RIGHT FULL
+
+
+statement ok
+SET nested_loop_join_threshold = 1000000;
+
+
+statement ok
+CREATE OR REPLACE TABLE expected AS
+SELECT a.i AS ai, b.i AS bi FROM a_${keys} a ${kind} JOIN b_${keys} b ON a.x ${below} b.x AND b.y ${below} a.y;
+
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+WITH found AS MATERIALIZED (
+  SELECT a.i AS ai, b.i AS bi FROM a_${keys} a ${kind} JOIN b_${keys} b ON a.x ${below} b.x AND b.y ${below} a.y
+)
+SELECT (SELECT count(*) FROM found) = (SELECT count(*) FROM expected), (SELECT count(*) FROM (FROM found EXCEPT ALL FROM expected) q),
+       (SELECT count(*) > 1000 FROM found);
+----
+t	0	t
+
+
+endloop
+
+
+endloop
+
+
+foreach kind SEMI ANTI
+
+
+statement ok
+SET nested_loop_join_threshold = 1000000;
+
+
+statement ok
+CREATE OR REPLACE TABLE expected AS
+SELECT a.i AS ai FROM a_${keys} a ${kind} JOIN b_${keys} b ON a.x ${below} b.x AND b.y ${below} a.y;
+
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+WITH found AS MATERIALIZED (
+  SELECT a.i AS ai FROM a_${keys} a ${kind} JOIN b_${keys} b ON a.x ${below} b.x AND b.y ${below} a.y
+)
+SELECT (SELECT count(*) FROM found) = (SELECT count(*) FROM expected), (SELECT count(*) FROM (FROM found EXCEPT ALL FROM expected) q);
+----
+t	0
+
+
+endloop
+
+
+endloop
+
+
+endloop
+
+
+endloop

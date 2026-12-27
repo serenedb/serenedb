@@ -57,6 +57,8 @@ namespace irs::codecs::text {
 inline constexpr uint64_t kSingleRowCost = 100;
 inline constexpr uint64_t kFrameRowCost = 25;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
+inline constexpr uint64_t kLoneEntryCost = 4;
+inline constexpr uint64_t kFilterCallCost = 16;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
 struct PackedReader {

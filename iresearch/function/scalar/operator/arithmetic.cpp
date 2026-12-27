@@ -1609,13 +1609,14 @@ std::optional<Value> TryGetDivisor(const BindScalarFunctionInput& input) {
 template<typename OP>
 void SetDivisionErrorMode(BindScalarFunctionInput& input) {
   const auto divisor = TryGetDivisor(input);
-  if (!divisor || divisor->IsNull() || *divisor == 0) {
+  if (!divisor || divisor->IsNull()) {
     return;
   }
   auto& function = input.GetBoundFunction();
   const auto& type = function.GetArguments()[1];
-  if (std::is_same_v<OP, DivideOperator> && type.IsIntegral() &&
-      type.IsSigned() && *divisor == -1) {
+  const auto value = divisor->GetValue<double>();
+  if (value == 0 || (std::is_same_v<OP, DivideOperator> && value == -1 &&
+                     type.IsIntegral() && type.IsSigned())) {
     return;
   }
   function.SetErrorMode(FunctionErrors::CANNOT_ERROR);

@@ -87,6 +87,38 @@ CALL es_mapping('slt_es_missing');
 statement error (?i)no such index \[slt_es_missing\]
 CALL es_drop_index('slt_es_missing');
 
+# An index without a text field has its documents counted, too.
+query
+CALL es_create_index('slt_es_tags', '{"mappings":{"properties":{"tag":{"type":"keyword"}}}}');
+----
+acknowledged
+t
+
+statement count 2
+INSERT INTO es.slt_es_tags SELECT * FROM es_bulk('slt_es_tags', '{"index":{"_id":"1"}}
+{"tag":"a"}
+{"index":{"_id":"2"}}
+{"tag":"b"}
+');
+
+query
+CALL es_refresh('slt_es_tags');
+----
+acknowledged
+t
+
+query
+SELECT docs_count FROM es_cat_indices() WHERE index = 'slt_es_tags';
+----
+docs_count
+2
+
+query
+CALL es_drop_index('slt_es_tags');
+----
+acknowledged
+t
+
 query
 CALL es_drop_index('slt_es_books');
 ----

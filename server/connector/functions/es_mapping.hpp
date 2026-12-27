@@ -171,6 +171,10 @@ void CheckEsTemplates(const EsTypeMapping& mapping,
 // The fields that a `copy_to` as the mapping keeps it names.
 std::vector<std::string> EsCopyTargets(std::string_view copy_to);
 
+// Whether the value is JSON all the way down. A valid one that has a number out
+// of range or is nested too deep for simdjson can't be iterated afterwards.
+bool IsJson(simdjson::ondemand::value value);
+
 bool HasEsValue(simdjson::ondemand::value value);
 
 // The first name of a dotted path.

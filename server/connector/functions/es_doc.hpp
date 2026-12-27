@@ -124,6 +124,7 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
 
 [[noreturn]] IRS_NO_INLINE void ThrowDuplicateField(std::string_view field);
 [[noreturn]] IRS_NO_INLINE void RefuseEsStrict(std::string_view field);
+[[noreturn]] IRS_NO_INLINE void ThrowMalformedDocument(std::string_view index);
 
 // A document field, read exactly once. An ondemand value cannot be re-read:
 // every get_string() unescapes into the parser's string buffer again, so

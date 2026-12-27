@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 
 #include <cmath>
@@ -66,16 +67,25 @@ namespace {
                           index, "]: expected ", expected));
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowMalformedDocument(std::string_view index) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("malformed document for index [", index, "]"));
+template<typename T>
+[[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
+  text = absl::StripAsciiWhitespace(text);
+  const char* const end = text.data() + text.size();
+  const fast_float::parse_options options{
+    fast_float::chars_format::general |
+    fast_float::chars_format::allow_leading_plus |
+    fast_float::chars_format::no_infnan};
+  const auto [ptr, ec] =
+    fast_float::from_chars_advanced(text.data(), end, out, options);
+  return ec == std::errc{} && ptr == end;
 }
 
 template<typename T>
 bool ParseText(std::string_view text, T& out) {
   return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
            text.data(), text.size(), text.data() + text.size(), '.', out)
-    .Ok();
+           .Ok() ||
+         ParseLooseText(text, out);
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and
@@ -614,13 +624,16 @@ IRS_NO_INLINE void WriteWithOptions(const EsWriteBindData& bind,
     auto& vec = output.data[to.second.column];
     switch (WriteEsField(vec, row, value, read, bind.index, to.first,
                          to.second.options)) {
-      case EsWritten::Null:
-        break;
       case EsWritten::Value:
         SetWritten(to, vec, row);
         break;
       case EsWritten::Ignored:
         ignored.push_back(to.first);
+        [[fallthrough]];
+      case EsWritten::Null:
+        if (!to.second.options || !to.second.options->copied_to) {
+          duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
+        }
         break;
     }
   };
@@ -635,6 +648,11 @@ IRS_NO_INLINE void WriteWithOptions(const EsWriteBindData& bind,
 }
 
 }  // namespace
+
+void ThrowMalformedDocument(std::string_view index) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("malformed document for index [", index, "]"));
+}
 
 void ThrowDuplicateField(std::string_view field) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -892,16 +910,17 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       }
       const auto it = bind.field_columns.find(key);
       if (it == bind.field_columns.end()) {
+        simdjson::ondemand::value unmapped;
+        if (field.value().get(unmapped) != simdjson::SUCCESS ||
+            !IsJson(unmapped)) {
+          ThrowMalformedDocument(bind.index);
+        }
         if (!bind.aliases.empty() && bind.aliases.contains(EsTopName(key)))
           [[unlikely]] {
           ThrowEsAliasWrite(EsTopName(key));
         }
         if (bind.dynamic != EsDynamic::False &&
             !bind.disabled_fields.contains(EsTopName(key))) {
-          simdjson::ondemand::value unmapped;
-          if (field.value().get(unmapped) != simdjson::SUCCESS) {
-            ThrowMalformedDocument(bind.index);
-          }
           MeetUnmappedField(bind, key, unmapped);
         }
         continue;
@@ -951,6 +970,8 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       WriteWithOptions(bind, *column, value, read, ignored, output, row);
     } else if (WriteField(vec, row, value, read, bind.index, column->first)) {
       SetWritten(*column, vec, row);
+    } else {
+      duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
     }
   }
   if (!ignored.empty() && bind.ignored_column) [[unlikely]] {

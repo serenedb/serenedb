@@ -377,6 +377,8 @@ TEST(TextParseTest, DecimalsWithAndWithoutTheFastPath) {
   ASSERT_EQ(75, out);
   ASSERT_TRUE(parse("1e2", 5, 1, out, '.').Ok());
   ASSERT_EQ(1000, out);
+  ASSERT_TRUE(parse("0x10", 4, 2, out, '.').Ok());
+  ASSERT_EQ(1600, out);
   ASSERT_TRUE(parse("1,5", 4, 2, out, ',').Ok());
   ASSERT_EQ(150, out);
   ASSERT_TRUE(parse("99999999999999.9999", 18, 4, out, '.').Ok());
@@ -394,7 +396,8 @@ TEST(TextParseTest, DecimalsWithAndWithoutTheFastPath) {
   ASSERT_EQ(TextFailure::RANGE, failure("1_000.5", 3, 0));
   ASSERT_EQ(TextFailure::SYNTAX, failure("abc", 4, 2));
   ASSERT_EQ(TextFailure::SYNTAX, failure("1.2.3", 4, 2));
-  ASSERT_EQ(TextFailure::SYNTAX, failure("0x10", 4, 2));
+  ASSERT_EQ(TextFailure::SYNTAX, failure("0x", 4, 2));
+  ASSERT_EQ(TextFailure::RANGE, failure("0xff", 4, 2));
   ASSERT_EQ(TextFailure::SYNTAX, failure("_1", 4, 2));
   ASSERT_EQ(TextFailure::SYNTAX, failure("", 4, 2));
   hugeint_t wide;

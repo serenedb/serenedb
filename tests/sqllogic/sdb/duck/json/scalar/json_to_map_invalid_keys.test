@@ -26,12 +26,12 @@ NULL
 {"(2024-01-04,\\"{4,5}\\")"}
 
 query
-SELECT from_json(j, '["MAP(DATE,INT)"]') AS l FROM (VALUES ('[{"2024-01-02":1},{"x":2},{"2024-01-03":3}]'), ('[]'), ('[{"y":4}]')) t(j);
+SELECT from_json(j, '["MAP(DATE,INT)"]')::TEXT AS l FROM (VALUES ('[{"2024-01-02":1},{"x":2},{"2024-01-03":3}]'), ('[]'), ('[{"y":4}]')) t(j);
 ----
 l
-{{"(2024-01-02,1)"},NULL,{"(2024-01-03,3)"}}
-{}
-{NULL}
+[{2024-01-02=1}, NULL, {2024-01-03=3}]
+[]
+[NULL]
 
 statement error
 SELECT json_transform_strict('{"x":2}', '"MAP(INT,INT)"');

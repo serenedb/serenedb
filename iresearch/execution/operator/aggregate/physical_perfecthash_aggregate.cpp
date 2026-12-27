@@ -187,9 +187,14 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
     }
   }
 
-  irs::PartMerge<PerfectAggregateHashTable> merge;
+  irs::OrderedMerge<PerfectAggregateHashTable> merge;
+  std::atomic<bool> any_combined = false;
+  //! The lock for updating the global aggregate state
+  absl::Mutex lock;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others
+    ABSL_GUARDED_BY(lock);
 
   idx_t most_groups = 0;
   std::unique_ptr<std::atomic<bool>[]> is_found;
@@ -284,9 +289,20 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
   auto& lstate = downCast<PerfectHashAggregateLocalState>(input.local_state);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
-  if (lstate.ht) {
-    gstate.merge.Add(std::move(lstate.ht));
+  if (!lstate.ht) {
+    return SinkCombineResultType::FINISHED;
   }
+
+  const bool is_first = !gstate.any_combined.exchange(true);
+  if (lstate.ht->CombinesQuickly()) {
+    gstate.merge.Add(std::move(lstate.ht));
+  } else if (is_first) {
+    gstate.ht = std::move(lstate.ht);
+  } else {
+    const absl::MutexLock guard{gstate.lock};
+    gstate.others.push_back(std::move(lstate.ht));
+  }
+
   return SinkCombineResultType::FINISHED;
 }
 
@@ -294,12 +310,19 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   Pipeline&, Event&, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
-  auto tables = gstate.merge.Take();
-  if (tables.empty()) {
-    tables.push_back(CreateHT(Allocator::Get(context), context));
+  auto merged = gstate.merge.Take();
+  if (!gstate.ht) {
+    gstate.ht =
+      merged ? std::move(merged) : CreateHT(Allocator::Get(context), context);
+  } else if (merged) {
+    gstate.ht->Combine(*merged);
   }
-  gstate.ht = std::move(tables.front());
-  gstate.ht->Combine(irs::QueryWorkers(context), std::span{tables}.subspan(1));
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
+  {
+    const absl::MutexLock guard{gstate.lock};
+    others.swap(gstate.others);
+  }
+  gstate.ht->Combine(irs::QueryWorkers(context), others);
   if (gstate.limit) {
     gstate.limit->Tighten();
   }

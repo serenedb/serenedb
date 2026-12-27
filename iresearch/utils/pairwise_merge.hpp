@@ -20,13 +20,11 @@
 
 #pragma once
 
-#include <algorithm>
 #include <atomic>
-#include <iterator>
+#include <cstddef>
 #include <memory>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 namespace irs {
 
@@ -74,27 +72,28 @@ class PairwiseMerge {
 };
 
 template<typename T>
-class PartMerge {
+class OrderedMerge {
  public:
-  using Parts = std::vector<std::unique_ptr<T>>;
-
-  void Add(std::unique_ptr<T> part) {
-    Parts parts;
-    parts.push_back(std::move(part));
-    _merge.Add(std::move(parts), [](Parts& own, Parts& waiting) {
-      std::swap(own, waiting);
-      auto next = waiting.begin();
-      if (own.back()->CombinesQuickly() && (*next)->CombinesQuickly()) {
-        own.back()->Combine(**next++);
+  void Add(std::unique_ptr<T> value) {
+    const auto number = _parts.fetch_add(1, std::memory_order_relaxed);
+    _merge.Add({std::move(value), number}, [](Part& own, Part& waiting) {
+      if (waiting.number < own.number) {
+        std::swap(own, waiting);
       }
-      std::move(next, waiting.end(), std::back_inserter(own));
+      own.value->Combine(*waiting.value);
     });
   }
 
-  Parts Take() { return _merge.Take(); }
+  std::unique_ptr<T> Take() { return _merge.Take().value; }
 
  private:
-  PairwiseMerge<Parts> _merge;
+  struct Part {
+    std::unique_ptr<T> value;
+    size_t number = 0;
+  };
+
+  std::atomic<size_t> _parts{0};
+  PairwiseMerge<Part> _merge;
 };
 
 }  // namespace irs

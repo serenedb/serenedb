@@ -19,7 +19,6 @@
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/storage/storage_info.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
 
 namespace duckdb {
@@ -31,15 +30,11 @@ struct ABSL_CACHELINE_ALIGNED UngroupedAggregateState {
                           std::shared_ptr<TupleDataLayout> layout);
   ~UngroupedAggregateState();
 
-  bool CombinesQuickly() const {
-    return arena.AllocationSize() - taken_bytes <= DEFAULT_BLOCK_ALLOC_SIZE;
-  }
   void Combine(UngroupedAggregateState& other);
 
  public:
   std::shared_ptr<TupleDataLayout> layout;
   ArenaAllocator arena;
-  idx_t taken_bytes = 0;
   //! The aggregate values
   data_ptr_t row;
   //! Counts (used for verification)
@@ -55,7 +50,7 @@ struct GlobalUngroupedAggregateState {
   //! Client allocator
   Allocator& client_allocator;
   std::shared_ptr<TupleDataLayout> layout;
-  irs::PartMerge<UngroupedAggregateState> merge;
+  irs::OrderedMerge<UngroupedAggregateState> merge;
   //! The global aggregate state
   std::unique_ptr<UngroupedAggregateState> state;
 

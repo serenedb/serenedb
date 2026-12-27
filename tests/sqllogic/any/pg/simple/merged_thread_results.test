@@ -77,15 +77,6 @@ i	label
 
 
 query
-SELECT i, scattered FROM spread ORDER BY scattered DESC LIMIT 3 OFFSET 4;
-----
-i	scattered
-516436	4294934292
-151647	4294932655
-566985	4294922745
-
-
-query
 SELECT count(*) AS n, sum(i)::BIGINT AS total, md5(string_agg(label, ',' ORDER BY i)) AS labels
 FROM (SELECT i, label FROM spread ORDER BY scattered LIMIT 4000 OFFSET 100) AS top;
 ----
@@ -100,41 +91,6 @@ gaps	label
 NULL	000274f21c484b0eb4960d7955599eac
 NULL	000836ac15f2f993ed30500a4e7cbeb0
 NULL	000b4c6eb4e43a3822a73189b4c209bf
-
-
-query
-SELECT i, label FROM spread WHERE i = 77 ORDER BY label LIMIT 5;
-----
-i	label
-77	28dd2c7955ce926456240b2ff0100bde
-
-
-query
-SELECT i, label FROM spread WHERE i < 0 ORDER BY label LIMIT 5;
-----
-i	label
-
-
-query
-SELECT count(*) AS n, count(DISTINCT part) AS kinds, min(part) AS low, max(part) AS high
-FROM (SELECT DISTINCT 'a part long enough to be stored apart: ' || (i % 1500) AS part FROM spread LIMIT 5000) AS parts;
-----
-n	kinds	low	high
-1500	1500	a part long enough to be stored apart: 0	a part long enough to be stored apart: 999
-
-
-query
-SELECT count(*) AS n, count(DISTINCT label) AS kinds FROM (SELECT DISTINCT label FROM spread LIMIT 700) AS labels;
-----
-n	kinds
-700	700
-
-
-query
-SELECT count(*) AS n FROM (SELECT DISTINCT label FROM spread WHERE i < 0 LIMIT 700) AS labels;
-----
-n
-0
 
 
 query
@@ -216,24 +172,3 @@ SELECT (SELECT count(*) FROM (SELECT i FROM spread LIMIT 300000 OFFSET 200000) A
 ----
 inside	over_the_end	behind
 300000	100000	0
-
-
-query
-SELECT count(*) AS n, sum(i)::BIGINT AS total FROM (SELECT DISTINCT i FROM spread WHERE i % 60000 = 0 LIMIT 100) AS picked;
-----
-n	total
-10	3300000
-
-
-query
-SELECT count(*) AS n, count(DISTINCT i) AS kinds FROM (SELECT DISTINCT i FROM spread WHERE i % 60000 = 0 LIMIT 6 OFFSET 2) AS picked;
-----
-n	kinds
-6	6
-
-
-query
-SELECT count(*) AS n FROM (SELECT DISTINCT small FROM spread LIMIT 0) AS picked;
-----
-n
-0

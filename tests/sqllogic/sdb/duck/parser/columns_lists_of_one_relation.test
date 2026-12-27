@@ -47,21 +47,25 @@ query
 SELECT COLUMNS([x FOR x IN c.*] || [x FOR x IN d.*])
 FROM (SELECT 1 b) c CROSS JOIN (SELECT 2 b) d
 ----
+1	2
 
 query
 SELECT COLUMNS([x FOR x IN d.*] || [x FOR x IN c.*])
 FROM (SELECT 1 b) c CROSS JOIN (SELECT 2 b) d
 ----
+1	2
 
 query
 SELECT COLUMNS([x FOR x IN c.*] || [x FOR x IN *])
 FROM (SELECT 1 b) c CROSS JOIN (SELECT 2 b) d
 ----
+1	2
 
 query
 SELECT COLUMNS([x FOR x IN *] || [x FOR x IN c.*])
 FROM (SELECT 1 b) c CROSS JOIN (SELECT 2 b) d
 ----
+1	2
 
 # All resulting names resolve within the selected relation, including literal names.
 query

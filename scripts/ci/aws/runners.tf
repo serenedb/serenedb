@@ -1,159 +1,263 @@
-locals {
-  github_app_ssm = {
-    for key in ["id", "key_base64", "webhook_secret"] : key => {
-      name = "${var.github_app_ssm_prefix}/${key}"
-      arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.github_app_ssm_prefix}/${key}"
+data "aws_iam_policy_document" "trust" {
+  for_each = toset(["ec2", "lambda"])
+
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["${each.key}.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_group" "logs" {
+  for_each          = toset(["/aws/lambda/${var.name}-runners", "/${var.name}/vms"])
+  name              = each.key
+  retention_in_days = 14
+}
+
+resource "aws_security_group" "vm" {
+  name        = "${var.name}-vm"
+  description = "The CI VMs: outbound only"
+  vpc_id      = aws_vpc.ci.id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+data "aws_iam_policy_document" "vm" {
+  statement {
+    actions   = ["ssm:GetParameter", "ssm:DeleteParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/${var.name}/runners/*"]
+
+    condition {
+      test     = "StringLike"
+      variable = "ec2:SourceInstanceARN"
+      values   = ["*/&{aws:ResourceTag/InstanceId}"]
     }
   }
 
-  bench_machines = jsondecode(file("${path.module}/../bench_machines.json")).machines
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+    resources = ["${aws_cloudwatch_log_group.logs["/${var.name}/vms"].arn}:*"]
+  }
+}
 
-  ami = {
-    for arch, name in {
-      x64   = "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"
-      arm64 = "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-arm64-server-*"
-    } : arch => { filter = { name = [name], state = ["available"] }, owners = ["099720109477"] }
+resource "aws_iam_role" "vm" {
+  name               = "${var.name}-vm"
+  assume_role_policy = data.aws_iam_policy_document.trust["ec2"].json
+}
+
+resource "aws_iam_role_policy" "vm" {
+  name   = "vm"
+  role   = aws_iam_role.vm.name
+  policy = data.aws_iam_policy_document.vm.json
+}
+
+resource "aws_iam_role_policy_attachment" "vm_store" {
+  role       = aws_iam_role.vm.name
+  policy_arn = aws_iam_policy.store_access.arn
+}
+
+resource "aws_iam_instance_profile" "vm" {
+  name = aws_iam_role.vm.name
+  role = aws_iam_role.vm.name
+}
+
+resource "aws_launch_template" "vm" {
+  for_each = { x64 = "amd64", arm64 = "arm64" }
+
+  name                                 = "${var.name}-${each.key}"
+  update_default_version               = true
+  image_id                             = "resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/${each.value}/hvm/ebs-gp3/ami-id"
+  user_data                            = base64encode(replace(file("${path.module}/vm.sh"), "@NAME@", var.name))
+  instance_initiated_shutdown_behavior = "terminate"
+
+  iam_instance_profile {
+    arn = aws_iam_instance_profile.vm.arn
   }
 
-  runner = {
-    runner_os                            = "linux"
-    enable_organization_runners          = true
-    runner_group_name                    = var.runner_group_name
-    runner_run_as                        = "ubuntu"
-    userdata_template                    = "${path.module}/templates/user-data.sh"
-    scale_down_schedule_expression       = "cron(* * * * ? *)"
-    runner_iam_role_managed_policy_arns  = [aws_iam_policy.store_access.arn]
-    instance_target_capacity_type        = "spot"
-    instance_allocation_strategy         = "price-capacity-optimized"
-    enable_on_demand_failover_for_errors = ["InsufficientInstanceCapacity"]
-    runner_log_files = [
-      for file in [
-        { group = "messages", path = "/var/log/syslog" },
-        { group = "user_data", path = "/var/log/user-data.log" },
-        { group = "runner", path = "/opt/actions-runner/_diag/Runner_**.log" },
-        { group = "runner-startup", path = "/var/log/runner-startup.log" },
-        ] : {
-        log_group_name   = file.group
-        prefix_log_group = true
-        file_path        = file.path
-        log_stream_name  = "{instance_id}"
-      }
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
+  network_interfaces {
+    associate_public_ip_address = true
+    delete_on_termination       = true
+    security_groups             = [aws_security_group.vm.id]
+  }
+}
+
+resource "aws_sqs_queue" "wake" {
+  name                        = "${var.name}-wake.fifo"
+  fifo_queue                  = true
+  content_based_deduplication = true
+  visibility_timeout_seconds  = aws_lambda_function.runners.timeout
+  message_retention_seconds   = 300
+  sqs_managed_sse_enabled     = true
+}
+
+resource "aws_cloudwatch_event_rule" "wake" {
+  for_each = {
+    minute  = { schedule = "rate(1 minute)", pattern = null }
+    vm-gone = { schedule = null, pattern = { source = ["aws.ec2"], detail-type = ["EC2 Instance State-change Notification"], detail = { state = ["terminated"] } } }
+  }
+
+  name                = "${var.name}-${each.key}"
+  schedule_expression = each.value.schedule
+  event_pattern       = each.value.pattern == null ? null : jsonencode(each.value.pattern)
+}
+
+resource "aws_cloudwatch_event_target" "wake" {
+  for_each = toset(["minute", "vm-gone"])
+  rule     = aws_cloudwatch_event_rule.wake[each.key].name
+  arn      = aws_sqs_queue.wake.arn
+
+  sqs_target {
+    message_group_id = "pass"
+  }
+}
+
+data "aws_iam_policy_document" "wake" {
+  statement {
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.wake.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.wake["minute"].arn, aws_cloudwatch_event_rule.wake["vm-gone"].arn]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "wake" {
+  queue_url = aws_sqs_queue.wake.url
+  policy    = data.aws_iam_policy_document.wake.json
+}
+
+data "aws_iam_policy_document" "runners" {
+  statement {
+    actions   = ["ec2:DescribeInstances", "ec2:CreateFleet", "ec2:RunInstances", "ec2:CreateTags"]
+    resources = ["*"]
+  }
+
+  statement {
+    actions   = ["ec2:TerminateInstances"]
+    resources = ["*"]
+
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/ci-vm"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.vm.arn]
+  }
+
+  statement {
+    actions = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = [
+      "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.github_app_ssm_prefix}/*",
+      "arn:aws:ssm:${var.region}::parameter/aws/service/canonical/ubuntu/server/24.04/*",
     ]
   }
-}
 
-moved {
-  from = module.runners.module.runner_binaries[0]
-  to   = module.runners.module.runner_binaries["linux_x64"]
-}
-
-module "runners" {
-  source  = "github-aws-runners/github-runner/aws//modules/multi-runner"
-  version = "8.1.2"
-
-  prefix     = var.name
-  aws_region = var.region
-  vpc_id     = aws_vpc.ci.id
-  subnet_ids = aws_subnet.public[*].id
-
-  associate_public_ipv4_address = true
-
-  github_app = {
-    id_ssm             = local.github_app_ssm["id"]
-    key_base64_ssm     = local.github_app_ssm["key_base64"]
-    webhook_secret_ssm = local.github_app_ssm["webhook_secret"]
+  statement {
+    actions   = ["ssm:PutParameter", "ssm:AddTagsToResource"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/${var.name}/runners/*"]
   }
 
-  webhook_lambda_zip                = "${path.module}/${var.lambda_dir}/webhook.zip"
-  runners_lambda_zip                = "${path.module}/${var.lambda_dir}/runners.zip"
-  runner_binaries_syncer_lambda_zip = "${path.module}/${var.lambda_dir}/runner-binaries-syncer.zip"
+  statement {
+    actions   = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    resources = ["arn:aws:sqs:${var.region}:${var.account_id}:${var.name}-wake.fifo"]
+  }
 
-  logging_retention_in_days = 14
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.logs["/aws/lambda/${var.name}-runners"].arn}:*"]
+  }
+}
 
-  multi_runner_config = merge(
-    {
-      test = {
-        matcherConfig = {
-          labelMatchers = [var.runner_labels]
-          exactMatch    = true
-        }
-        runner_config = merge(local.runner, {
-          runner_architecture                  = "x64"
-          ami                                  = local.ami.x64
-          runner_extra_labels                  = var.runner_labels
-          runner_name_prefix                   = "aws-"
-          instance_types                       = var.runner_instance_types
-          create_service_linked_role_spot      = true
-          runners_maximum_count                = var.runners_maximum_count
-          minimum_running_time_in_minutes      = var.runner_idle_minutes
-          scale_down_idle_confirmation_seconds = var.runner_idle_minutes * 60
-          block_device_mappings = [{
-            device_name = "/dev/sda1"
-            volume_size = var.runner_disk_gb
-            volume_type = "gp3"
-            iops        = 6000
-            throughput  = 250
-          }]
-        })
-      }
-    },
-    {
-      for arch, pool in var.build_pools : "build-${arch}" => {
-        matcherConfig = {
-          labelMatchers = [pool.labels]
-          exactMatch    = true
-        }
-        runner_config = merge(local.runner, {
-          runner_architecture                  = arch
-          ami                                  = local.ami[arch]
-          runner_extra_labels                  = pool.labels
-          runner_name_prefix                   = "aws-build-"
-          instance_types                       = pool.instance_types
-          userdata_post_install                = "sysctl -w kernel.randomize_va_space=0"
-          instance_allocation_strategy         = "capacity-optimized-prioritized"
-          runners_maximum_count                = -1
-          minimum_running_time_in_minutes      = var.build_runner_idle_minutes
-          scale_down_idle_confirmation_seconds = var.build_runner_idle_minutes * 60
-          delay_webhook_event                  = var.build_box_wait_seconds
-          enable_job_queued_check              = true
-          enable_on_demand_failover_for_errors = []
-          block_device_mappings = [{
-            device_name = "/dev/sda1"
-            volume_size = var.build_runner_disk_gb
-            volume_type = "gp3"
-            iops        = 6000
-            throughput  = 500
-          }]
-        })
-      }
-    },
-    {
-      for type, machine in local.bench_machines : "bench-${replace(type, ".", "-")}" => {
-        matcherConfig = {
-          labelMatchers = [["bench", type]]
-          exactMatch    = true
-        }
-        runner_config = merge(local.runner, {
-          runner_architecture         = machine.arch
-          ami                         = local.ami[machine.arch]
-          runner_extra_labels         = ["bench", type]
-          runner_name_prefix          = "aws-bench-"
-          instance_types              = [type]
-          enable_ephemeral_runners    = true
-          runners_maximum_count       = var.bench_runners_maximum_count
-          runner_boot_time_in_minutes = var.bench_runner_boot_minutes
-          userdata_post_install       = "mount -o remount,noinit_itable /"
+resource "aws_iam_role" "runners" {
+  name               = "${var.name}-runners"
+  assume_role_policy = data.aws_iam_policy_document.trust["lambda"].json
+}
 
-          enable_on_demand_failover_for_errors = ["InsufficientInstanceCapacity", "UnfulfillableCapacity"]
-          block_device_mappings = [{
-            device_name = "/dev/sda1"
-            volume_size = machine.disk_gb
-            volume_type = machine.volume_type
-            iops        = try(machine.iops, null)
-            throughput  = try(machine.throughput, null)
-          }]
-        })
-      }
-    },
-  )
+resource "aws_iam_role_policy" "runners" {
+  name   = "runners"
+  role   = aws_iam_role.runners.name
+  policy = data.aws_iam_policy_document.runners.json
+}
+
+resource "aws_lambda_function" "runners" {
+  function_name    = "${var.name}-runners"
+  description      = "Picks a machine for every waiting CI job"
+  role             = aws_iam_role.runners.arn
+  runtime          = "python3.14"
+  architectures    = ["arm64"]
+  handler          = "runners.handler"
+  filename         = "${path.module}/build/runners.zip"
+  source_code_hash = filebase64sha256("${path.module}/build/runners.zip")
+  memory_size      = 1024
+  timeout          = 180
+
+  environment {
+    variables = {
+      NAME       = var.name
+      SUBNETS    = join(",", aws_subnet.public[*].id)
+      QUEUE_URL  = "https://sqs.${var.region}.amazonaws.com/${var.account_id}/${var.name}-wake.fifo"
+      APP_PREFIX = var.github_app_ssm_prefix
+    }
+  }
+
+  depends_on = [aws_cloudwatch_log_group.logs, aws_iam_role_policy.runners]
+}
+
+resource "aws_lambda_event_source_mapping" "wake" {
+  event_source_arn = aws_sqs_queue.wake.arn
+  function_name    = aws_lambda_function.runners.arn
+  batch_size       = 10
+}
+
+resource "aws_lambda_function_url" "github" {
+  function_name      = aws_lambda_function.runners.function_name
+  authorization_type = "NONE"
+}
+
+resource "aws_lambda_permission" "github_url" {
+  statement_id           = "github-url"
+  function_name          = aws_lambda_function.runners.function_name
+  action                 = "lambda:InvokeFunctionUrl"
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+resource "aws_lambda_permission" "github_invoke" {
+  statement_id             = "github-invoke"
+  function_name            = aws_lambda_function.runners.function_name
+  action                   = "lambda:InvokeFunction"
+  principal                = "*"
+  invoked_via_function_url = true
+}
+
+resource "aws_lambda_invocation" "point_the_app_here" {
+  function_name = aws_lambda_function.runners.function_name
+  input         = jsonencode({ hook = aws_lambda_function_url.github.function_url })
+  depends_on    = [aws_lambda_permission.github_url, aws_lambda_permission.github_invoke]
 }

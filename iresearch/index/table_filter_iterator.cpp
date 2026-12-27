@@ -21,7 +21,7 @@
 #include "iresearch/index/table_filter_iterator.hpp"
 
 #include <absl/algorithm/container.h>
-#include <time.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <array>
@@ -52,12 +52,6 @@ namespace irs {
 namespace {
 
 constexpr uint32_t kPointHeapFetches = 1024;
-
-int64_t ThreadNanos() {
-  timespec now;
-  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
-  return int64_t{now.tv_sec} * 1'000'000'000 + now.tv_nsec;
-}
 
 duckdb::SelectionVector PositionsIn(const duckdb::SelectionVector& gathered,
                                     const duckdb::SelectionVector& rows,
@@ -167,14 +161,6 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   return *e.chunk;
 }
 
-FilterTrial& ColFilterStateCache::Trial(const duckdb::TableFilter& filter) {
-  auto& e = Find(filter);
-  if (!e.trial) {
-    e.trial = std::make_unique<FilterTrial>();
-  }
-  return *e.trial;
-}
-
 ColFilterStateCache::Entry& ColFilterStateCache::Find(
   const duckdb::TableFilter& filter) {
   for (auto& e : _entries) {
@@ -277,7 +263,6 @@ void ColFilterChain::FinishBind() {
   // Filter-only columns (not projected) decode into a cache-owned scratch just
   // to evaluate the predicate.
   for (auto& c : _cols) {
-    c.trial = &_states->Trial(*c.filter);
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
@@ -307,48 +292,35 @@ void ColFilterChain::FinishBind() {
 void ColFilterChain::OrderFilters() {
   _order.resize(_cols.size());
   absl::c_iota(_order, 0);
-  const auto barriers =
-    std::stable_partition(_order.begin(), _order.end(), [&](uint32_t i) {
-      return !duckdb::ExpressionBarrier::Contains(*_cols[i].expr->expr);
+  const auto rank = [&](uint32_t i) {
+    return duckdb::ExpressionBarrier::Contains(*_cols[i].expr->expr) ? 2
+           : _cols[i].state->has_failed                              ? 1
+                                                                     : 0;
+  };
+  absl::c_stable_sort(
+    _order, [&](uint32_t lhs, uint32_t rhs) { return rank(lhs) < rank(rhs); });
+  _movable = absl::c_count_if(_order, [&](uint32_t i) { return rank(i) != 2; });
+  const auto movable = std::span{_order}.first(_movable);
+  // Reordering must not evaluate a throwing expression on rows an earlier
+  // filter would have excluded (duckdb's AdaptiveFilter applies the same
+  // guard); keep such chains in push order.
+  const bool can_reorder =
+    _movable > 1 && absl::c_none_of(movable, [&](uint32_t i) {
+      return _cols[i].state->can_throw;
     });
-  const std::span movable{_order.begin(), barriers};
-  _movable = movable.size();
-  if (absl::c_none_of(movable,
-                      [&](uint32_t i) { return _cols[i].state->can_throw; })) {
+  if (can_reorder) {
+    // The learned order survives rebinding onto the next segment as long as
+    // the active filter count is unchanged.
     absl::c_stable_sort(movable, [&](uint32_t lhs, uint32_t rhs) {
       return duckdb::ExpressionHeuristics::Cost(*_cols[lhs].filter) <
              duckdb::ExpressionHeuristics::Cost(*_cols[rhs].filter);
     });
+    if (!_adaptive || _adaptive->GetPermutation().size() != _movable) {
+      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(_movable);
+    }
+  } else {
+    _adaptive.reset();
   }
-  SortFilters();
-}
-
-void ColFilterChain::SortFilters() {
-  const auto movable = std::span{_order}.first(_movable);
-  absl::c_stable_sort(movable, [&](uint32_t lhs, uint32_t rhs) {
-    const auto& left = *_cols[lhs].trial;
-    const auto& right = *_cols[rhs].trial;
-    return std::pair{left.has_failed, left.nanos_per_removed} <
-           std::pair{right.has_failed, right.nanos_per_removed};
-  });
-  const auto candidates = movable.first(absl::c_count_if(
-    movable, [&](uint32_t i) { return !_cols[i].trial->has_failed; }));
-  const auto untried = absl::c_find_if(
-    candidates, [&](uint32_t i) { return _cols[i].trial->round != _round; });
-  _on_trial = candidates.size() > 1 && untried != candidates.end();
-  if (_on_trial) {
-    std::rotate(candidates.begin(), untried, untried + 1);
-  }
-}
-
-void ColFilterChain::EndTrial() {
-  auto& trial = *_cols[_order.front()].trial;
-  const auto done = std::exchange(trial, {.round = _round});
-  if (done.removed != 0) {
-    trial.nanos_per_removed =
-      static_cast<double>(done.nanos) / static_cast<double>(done.removed);
-  }
-  SortFilters();
 }
 
 duckdb::idx_t ColFilterChain::ApplyAgain(Col& f, duckdb::idx_t span,
@@ -527,47 +499,33 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
-  if (_offered >= _next_round) {
-    _next_round = kRoundGrowth * _offered;
-    ++_round;
-    SortFilters();
+  duckdb::AdaptiveFilterState timing;
+  if (_adaptive) {
+    timing = _adaptive->BeginFilter();
   }
-  _offered += survivors;
-  bool failed = false;
+  Col* failed = nullptr;
   for (duckdb::idx_t i = 0; i < _movable && survivors != 0; ++i) {
-    auto& f = _cols[_order[i]];
-    auto& state = *f.state;
-    state.speculative = state.can_throw && i + 1 < _movable;
-    const auto offered = survivors;
-    const bool timed = i == 0 && _on_trial;
-    const auto begin = timed ? ThreadNanos() : 0;
+    auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[i] : i]];
+    f.state->speculative = f.state->can_throw && i + 1 < _movable;
     survivors = Apply(f, anchor, span, sel, survivors, output);
-    if (timed) {
-      f.trial->nanos += ThreadNanos() - begin;
-      f.trial->offered += offered;
-      f.trial->removed += offered - survivors;
+    if (std::exchange(f.state->failed, false)) {
+      failed = &f;
     }
-    failed |= state.failed;
   }
   if (failed) {
-    for (const auto i : std::span{_order}.first(_movable)) {
-      auto& f = _cols[i];
-      if (std::exchange(f.state->failed, false)) {
-        f.trial->has_failed = true;
-        if (survivors != 0) {
-          survivors = ApplyAgain(f, span, sel, survivors, output);
-        }
-      }
+    failed->state->has_failed = true;
+    OrderFilters();
+    if (survivors != 0) {
+      survivors = ApplyAgain(*failed, span, sel, survivors, output);
     }
-    SortFilters();
-  } else if (_on_trial &&
-             _cols[_order.front()].trial->offered >= kRowsPerTrial) {
-    EndTrial();
   }
   for (duckdb::idx_t i = _movable; i < _order.size() && survivors != 0; ++i) {
     auto& f = _cols[_order[i]];
     f.state->speculative = false;
     survivors = Apply(f, anchor, span, sel, survivors, output);
+  }
+  if (_adaptive) {
+    _adaptive->EndFilter(timing);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
@@ -708,6 +666,11 @@ detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
 bool ColFilterChain::AdmitRow(uint64_t row) {
   SDB_ASSERT(_col_reader);
   Col* failed = nullptr;
+  const absl::Cleanup stay_behind = [&] {
+    if (failed) {
+      OrderFilters();
+    }
+  };
   const auto rejects = [&](Col& f, bool speculative) {
     duckdb::SelectionVector sel;
     duckdb::idx_t approved = 1;
@@ -716,8 +679,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
                               approved) == 0;
   };
   for (duckdb::idx_t i = 0; i < _order.size(); ++i) {
-    if (i == _movable && failed &&
-        rejects(*std::exchange(failed, nullptr), false)) {
+    if (i == _movable && failed && rejects(*failed, false)) {
       return false;
     }
     auto& f = _cols[_order[i]];
@@ -751,11 +713,11 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       return false;
     }
     if (std::exchange(f.state->failed, false)) {
-      f.trial->has_failed = true;
+      f.state->has_failed = true;
       failed = &f;
     }
   }
-  if (failed && rejects(*failed, false)) {
+  if (failed && _movable == _order.size() && rejects(*failed, false)) {
     return false;
   }
   return _rows.empty() || AdmitRows(row);

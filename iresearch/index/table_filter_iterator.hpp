@@ -25,6 +25,7 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/execution/adaptive_filter.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
@@ -99,15 +100,6 @@ struct ColFilterSpec {
   const duckdb::BaseStatistics* stats = nullptr;
 };
 
-struct FilterTrial {
-  bool has_failed = false;
-  uint32_t round = 0;
-  uint64_t offered = 0;
-  uint64_t removed = 0;
-  int64_t nanos = 0;
-  double nanos_per_removed = std::numeric_limits<double>::infinity();
-};
-
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL
 // replacements live for the query). duckdb builds these once per scan
@@ -127,7 +119,6 @@ class ColFilterStateCache {
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
                            const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);
-  FilterTrial& Trial(const duckdb::TableFilter& filter);
 
  private:
   struct Entry {
@@ -135,7 +126,6 @@ class ColFilterStateCache {
     std::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
-    std::unique_ptr<FilterTrial> trial;
     std::optional<bool> admits_null;
   };
 
@@ -184,7 +174,6 @@ class ColFilterChain {
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
-    FilterTrial* trial = nullptr;
     irs::ColumnReader::ScanState scan;
     // Codec Scan/Filter may morph the vector (e.g. dict_fsst emits a
     // DICTIONARY view over codec-owned buffers), so every use goes through
@@ -313,10 +302,6 @@ class ColFilterChain {
                                irs::score_t* scores_out);
 
  private:
-  static constexpr uint64_t kRowsBeforeTrials = 64 * STANDARD_VECTOR_SIZE;
-  static constexpr uint64_t kRowsPerTrial = 2 * STANDARD_VECTOR_SIZE;
-  static constexpr uint64_t kRoundGrowth = 16;
-
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
@@ -343,8 +328,6 @@ class ColFilterChain {
   };
 
   void OrderFilters();
-  void SortFilters();
-  void EndTrial();
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
                       duckdb::SelectionVector& sel, duckdb::idx_t survivors,
                       duckdb::DataChunk* output);
@@ -370,10 +353,10 @@ class ColFilterChain {
   duckdb::SelectionVector _sel;
   std::vector<uint32_t> _order;
   duckdb::idx_t _movable = 0;
-  bool _on_trial = false;
-  uint32_t _round = 0;
-  uint64_t _offered = 0;
-  uint64_t _next_round = kRowsBeforeTrials;
+  // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
+  // more selective filters drift to the front by measured runtime. Kept
+  // across segments while the filter count is stable.
+  std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
 };
 
 // Whole-segment classification of a scan's pushed `.col` filters (see

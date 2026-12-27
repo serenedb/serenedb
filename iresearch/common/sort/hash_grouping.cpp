@@ -90,18 +90,22 @@ bool HashBinTracker::HasSingleHash(const idx_t bin) const {
 
 static constexpr idx_t SHARED_UNIT_ROWS = 15 * STANDARD_VECTOR_SIZE;
 
-static idx_t RowsPerUnit(const idx_t count, const idx_t thread_rows) {
+static idx_t RowsPerUnit(const idx_t count, const idx_t thread_rows,
+                         const idx_t thread_rows_left) {
   constexpr idx_t LEAST_SHARED_ROWS = 60 * STANDARD_VECTOR_SIZE;
   constexpr idx_t BINS_PER_THREAD = 4;
-  return count <= std::max(LEAST_SHARED_ROWS, thread_rows / BINS_PER_THREAD)
-           ? AlignValue<idx_t, STANDARD_VECTOR_SIZE>(count)
-           : SHARED_UNIT_ROWS;
+  const auto most_alone =
+    std::max(LEAST_SHARED_ROWS,
+             std::min(thread_rows / BINS_PER_THREAD, thread_rows_left));
+  return count <= most_alone ? AlignValue<idx_t, STANDARD_VECTOR_SIZE>(count)
+                             : SHARED_UNIT_ROWS;
 }
 
 HashGrouping::HashGrouping(ClientContext& client, const HashedSort& hashed_sort,
                            TupleDataCollection& rows,
                            std::vector<Batch> batches_p,
                            const idx_t max_sort_rows,
+                           const idx_t thread_rows_left,
                            const bool has_single_hash)
   : client(client),
     hashed_sort(hashed_sort),
@@ -111,7 +115,7 @@ HashGrouping::HashGrouping(ClientContext& client, const HashedSort& hashed_sort,
       std::min<idx_t>(max_sort_rows, std::numeric_limits<int32_t>::max())),
     has_single_hash(has_single_hash),
     count(rows.Count()),
-    unit_rows(RowsPerUnit(count, this->max_sort_rows)),
+    unit_rows(RowsPerUnit(count, this->max_sort_rows, thread_rows_left)),
     units(irs::math::DivCeil64(count, unit_rows)),
     hash_offset(
       rows.GetLayout().GetOffsets()[hashed_sort.payload_types.size()]),

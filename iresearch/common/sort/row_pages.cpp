@@ -80,7 +80,7 @@ void PageWriter::Finish() {
 }
 
 void PageWriter::Flush() {
-  constexpr size_t kKeyShare = 32;
+  constexpr size_t kKeyShare = 512;
   const size_t row_bytes = _rows * _format.Width();
   const size_t bytes = row_bytes + _heap_bytes;
   RowPage page{

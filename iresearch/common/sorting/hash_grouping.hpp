@@ -65,7 +65,8 @@ class HashGrouping {
 
   HashGrouping(ClientContext& client, const HashedSort& hashed_sort,
                TupleDataCollection& rows, std::vector<Batch> batches,
-               idx_t max_sort_rows, bool has_single_hash);
+               idx_t max_sort_rows, idx_t thread_rows_left,
+               bool has_single_hash);
 
   bool Run();
 

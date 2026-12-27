@@ -116,16 +116,16 @@ class RadixSorter {
         return Deliver(items, wanted, n);
       }
     }
+    const Bits bits{varying};
     if (n > _spare_size) {
-      SortBucketsInPlace(items, spare, n, depth, Bits{varying}, levels);
+      SortBucketsInPlace(items, spare, n, depth, bits, levels);
       return Deliver(items, wanted, n);
     }
-    if (n > kUnsplitItems) {
-      return SortBuckets(items, spare, n, wanted ? wanted : spare, depth,
-                         Bits{varying}, levels);
+    if (n > kUnsplitItems && bits.width > 2 * kDigitBits) {
+      return SortBuckets(items, spare, n, wanted ? wanted : spare, depth, bits,
+                         levels);
     }
-    return Deliver(SortDigits(items, spare, n, depth, Bits{varying}, levels),
-                   wanted, n);
+    return Deliver(SortDigits(items, spare, n, depth, bits, levels), wanted, n);
   }
 
   T* SortTied(T* items, T* spare, size_t n, T* wanted, size_t depth,
@@ -176,8 +176,11 @@ class RadixSorter {
       Pass(items, spare, n, depth, digit, 0);
     } else {
       const uint32_t leaves_few_ties = (2 * size + 4) / 3;
+      const uint32_t half = (covered + 1) / 2;
+      const bool settles_all =
+        _keys.LastForAll(depth) && half < size && covered <= 2 * kDigitBits;
       const uint32_t bits =
-        std::min({kDigitBits, leaves_few_ties, (covered + 1) / 2});
+        std::min({kDigitBits, settles_all ? half : leaves_few_ties, half});
       covered = std::min(covered, 2 * bits);
       const Digit low{varying.top - covered, bits};
       const Digit high{low.shift + bits, bits};

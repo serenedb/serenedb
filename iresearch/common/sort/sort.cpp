@@ -205,6 +205,7 @@ class SortGlobalSourceState : public GlobalSourceState {
   std::atomic<idx_t> next_part{0};
   std::atomic<idx_t> unfinished_parts;
   std::atomic<idx_t> given_rows{0};
+  std::atomic<idx_t> materializing{0};
 
   //! Materialized column data (optional)
   std::unique_ptr<BatchedDataCollection> column_data;
@@ -367,6 +368,10 @@ OperatorPartitionData Sort::GetPartitionData(
 void Sort::MaterializeColumnData(ExecutionContext& context,
                                  OperatorSourceInput& input) const {
   auto& gstate = downCast<SortGlobalSourceState>(input.global_state);
+  if (gstate.materializing.fetch_add(1, std::memory_order_relaxed) >=
+      gstate.MaxThreads()) {
+    return;
+  }
   const auto& types = rows.OutputTypes();
   DataChunk chunk;
   chunk.Initialize(context.client, types);

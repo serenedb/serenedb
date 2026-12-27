@@ -16,7 +16,9 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/planner/group_limit.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 
 namespace duckdb {
@@ -44,6 +46,9 @@ class TopN {
   void PushdownGroupLimitFilter(LogicalLimit& limit);
   bool PushdownGroupOrderBound(LogicalTopN& op);
   bool PushdownDistinctOrderBound(LogicalTopN& op);
+  void BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
+                   const BoundColumnRefExpression& key, idx_t column,
+                   GroupLimit& group_limit);
 
  private:
   ClientContext& context;

@@ -42,9 +42,12 @@ struct ScatterScratch {
     uint64_t offsets;
   };
 
-  ordering::SortBuffer<uint32_t> sorted_docs;
-  ordering::SortBuffer<uint64_t> sorted_positions;
-  ordering::SortBuffer<Occurrence> sorted_occurrences;
+  template<typename T>
+  using SortBuffer = ordering::SortBuffer<T, ordering::kSpareForAll>;
+
+  SortBuffer<uint32_t> sorted_docs;
+  SortBuffer<uint64_t> sorted_positions;
+  SortBuffer<Occurrence> sorted_occurrences;
   ordering::SortBuffer<ordering::WordRow> terms;
   std::vector<duckdb::AllocatedData> blocks;
   std::vector<uint32_t> cursors;

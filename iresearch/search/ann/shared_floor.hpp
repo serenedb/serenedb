@@ -52,7 +52,7 @@ class SharedFloor {
   }
 
   void Merge(std::span<const score_t> lowers) {
-    constexpr size_t kCheapToCut = 4096;
+    constexpr size_t kCheapToCut = 256;
     if (_k == 0 || lowers.empty()) {
       return;
     }

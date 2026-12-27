@@ -1398,6 +1398,27 @@ TEST_F(SortTest, ThreadsReadSortedRowsAtAnyPlace) {
   }
 }
 
+TEST_F(SortTest, OnlyTheThreadsThatFitIntoTheMemoryMergeSortedRows) {
+  const auto table = RowsAndTheirPlaces();
+  Run("SET memory_limit = '1GB'");
+  _connection.context->config.verify_parallelism = true;
+  AlwaysSpill(true);
+  const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
+  if (StoredBytes() == 0) {
+    GTEST_SKIP() << "needs fault points";
+  }
+  AlwaysSpill(false);
+  Run("SET memory_limit = '20MB'");
+  constexpr size_t kThreads = 16;
+  const auto rows = MergeRows(sorted, kThreads);
+  ASSERT_LT(rows->Tasks(), kThreads);
+  EXPECT_LE(duckdb::BufferManager::GetBufferManager(*_connection.context)
+              .GetTemporaryFiles()
+              .size(),
+            rows->Tasks());
+  ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
+}
+
 TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
   const auto table = RowsAndTheirPlaces();
   Run("SET memory_limit = '1GB'");
@@ -1581,7 +1602,7 @@ TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
 
 TEST_F(SortTest, PagesKeepOnlyBoundsOfLongKeysInMemory) {
   constexpr size_t kPageBytes = size_t{1} << 14;
-  constexpr size_t kKept = kPageBytes / 32;
+  constexpr size_t kKept = 264;
   std::mt19937_64 rng{41};
   const std::array starts{std::string{}, std::string(kKept - 4, 'x'),
                           std::string(kKept + 100, 'x'),
@@ -1639,7 +1660,7 @@ TEST_F(SortTest, RunsOfLongKeysLeaveLittleInMemory) {
   const auto before = used();
   {
     const auto sorted = SinkTable(table, orders, {0, 1}, 2);
-    EXPECT_LE(used(), before + kRows * kText / 8);
+    EXPECT_LE(used(), before + kRows * kText / 64);
   }
   CheckOnce(table, orders, {0, 1}, 2);
   AlwaysSpill(false);
@@ -2106,6 +2127,26 @@ TEST_F(SortTest, TheProgressCountsWhatIsLeftToSort) {
   EXPECT_GE(parts.front(), 0.25);
   EXPECT_LT(parts.back(), 0.5);
   EXPECT_DOUBLE_EQ(1, sort->GetSinkProgress(*sink, all).ProgressDone());
+}
+
+TEST_F(SortTest, TheProgressCanBeReadWhileTheMergeStarts) {
+  const auto table = RowsAndTheirPlaces();
+  const duckdb::ProgressData all{.done = 100, .total = 100};
+  const auto sorted = SinkTable(table, kByPlace, {0, 1}, 4);
+  auto& context = *_connection.context;
+  OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
+    const auto still_sorting = sorted.sort->GetLocalSinkState(execution);
+    duckdb::DataChunk& chunk = *table.chunks[0];
+    duckdb::InterruptState interrupt;
+    duckdb::OperatorSinkInput input{*sorted.sink, *still_sorting, interrupt};
+    sorted.sort->Sink(execution, chunk, input);
+    const auto source =
+      sorted.sort->GetGlobalSourceState(context, *sorted.sink);
+    const auto done =
+      sorted.sort->GetSinkProgress(*sorted.sink, all).ProgressDone();
+    EXPECT_GE(done, 0.5);
+    EXPECT_LT(done, 1);
+  });
 }
 
 TEST_F(SortTest, TheProgressIsThatOfAllPartitions) {

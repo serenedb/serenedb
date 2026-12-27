@@ -162,6 +162,7 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _size{sorter.SortedRows()},
     _merging{_size == 0 ? RowSorter::Merging{} : sorter.StartMerge(0, {})},
     _parts{_merging.merge ? _merging.merge->Parts() : 0},
+    _tasks{std::max<size_t>(std::min(_parts, _merging.threads), 1)},
     _parts_left{_parts},
     _in_pages{
       _merging.merge &&
@@ -185,6 +186,9 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
 }
 
 bool SortedRows::Merge() {
+  if (_workers.fetch_add(1, std::memory_order_relaxed) >= _tasks) {
+    return false;
+  }
   RowMerge::Scan::Buffers buffers;
   std::shared_ptr<duckdb::TemporaryRunFile> file;
   while (true) {

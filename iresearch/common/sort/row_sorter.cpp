@@ -133,7 +133,10 @@ double RowSorter::SortedPart() const {
     return 1;
   }
   const auto sorted = static_cast<double>(SortedRows());
-  const auto collected = static_cast<double>(collecting * NextUnit().rows) / 2;
+  const auto collected =
+    static_cast<double>(collecting *
+                        _unit_rows.load(std::memory_order_relaxed)) /
+    2;
   return sorted / (sorted + collected);
 }
 
@@ -258,6 +261,7 @@ void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   SDB_ASSERT(rows.size() != 0);
   if (local.unit->Size() == 0) {
     local.unit_size = NextUnit();
+    _unit_rows.store(local.unit_size.rows, std::memory_order_relaxed);
   }
   const size_t before = local.unit->Bytes();
   local.unit->Append(rows, local.unit_size.rows, LeavesCache());

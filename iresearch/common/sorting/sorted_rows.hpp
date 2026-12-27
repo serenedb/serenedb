@@ -63,9 +63,7 @@ class SortedRows {
   bool Merge();
 
   size_t Size() const { return _size; }
-  size_t Tasks() const {
-    return std::max<size_t>(std::min(_parts, _merging.threads), 1);
-  }
+  size_t Tasks() const { return _tasks; }
   const RowFormat& Format() const { return _format; }
   Plan::Rows KeyRows() const { return Plan::Rows{_plan}; }
 
@@ -102,6 +100,8 @@ class SortedRows {
   const size_t _size;
   RowSorter::Merging _merging;
   const size_t _parts;
+  const size_t _tasks;
+  std::atomic<size_t> _workers{0};
   std::atomic<size_t> _next_part{0};
   std::atomic<size_t> _parts_left;
   const bool _in_pages;

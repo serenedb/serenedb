@@ -40,7 +40,8 @@ namespace irs {
 
 class RowHeap {
  public:
-  duckdb::data_ptr_t Take(duckdb::Allocator& allocator, size_t size);
+  void Place(duckdb::Allocator& allocator, std::span<const duckdb::idx_t> sizes,
+             duckdb::data_ptr_t* to);
   void Add(RowHeap&& more);
   void Restart();
 

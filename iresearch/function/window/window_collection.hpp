@@ -15,6 +15,8 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 
@@ -203,6 +205,43 @@ class WindowCollectionChunkScanner {
   ColumnDataScanState state;
   DataChunk chunk;
   idx_t curr_idx;
+};
+
+class WindowStartMarker {
+ public:
+  WindowStartMarker(WindowCollectionChunkScanner& scanner,
+                    const idx_t block_begin, const idx_t block_end) {
+    scanner.Seek(block_begin);
+    own_begin =
+      AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
+    scanner.Seek(block_end);
+    own_end =
+      AlignValueFloor<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
+  }
+
+  template<typename RowOf>
+  void Mark(ValidityMask& mask, const idx_t row_idx, const idx_t row_count,
+            const idx_t start_count, RowOf&& row_of) const {
+    const auto shared = row_idx < own_begin || row_idx + row_count > own_end;
+    irs::Resolve(shared, [&]<bool SHARED> IRS_FORCE_INLINE {
+      for (idx_t i = 0; i < start_count; ++i) {
+        idx_t entry_idx;
+        idx_t shift;
+        mask.GetEntryIndex(row_idx + row_of(i), entry_idx, shift);
+        auto& entry = mask.GetValidityEntryUnsafe(entry_idx);
+        const auto start = validity_t(1) << shift;
+        if constexpr (SHARED) {
+          std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
+        } else {
+          entry |= start;
+        }
+      }
+    });
+  }
+
+ private:
+  idx_t own_begin;
+  idx_t own_end;
 };
 
 template<typename OP>

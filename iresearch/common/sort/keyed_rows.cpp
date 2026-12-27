@@ -298,11 +298,12 @@ void KeyedRows::Fill(const duckdb::DataChunk& input,
     if (const size_t words = _text_words[column]; words != 0) {
       PackTexts(values, count, words, &rows.data[column]);
     } else if (IsEncodedKey(_order_types[order])) {
-      const bool decode_exactly = duckdb::CreateSortKeyHelpers::CreateSortKey(
-        values, count, _order_modifiers[order], rows.data[column]);
-      if (const auto exact = ExactColumn(column); !exact) {
-        continue;
-      } else if (decode_exactly) {
+      const auto exact = ExactColumn(column);
+      if (!exact) {
+        duckdb::CreateSortKeyHelpers::CreateSortKey(
+          values, count, _order_modifiers[order], rows.data[column]);
+      } else if (duckdb::CreateSortKeyHelpers::CreateCheckedSortKey(
+                   values, count, _order_modifiers[order], rows.data[column])) {
         duckdb::ConstantVector::SetNull(rows.data[*exact],
                                         duckdb::count_t(count));
       } else {

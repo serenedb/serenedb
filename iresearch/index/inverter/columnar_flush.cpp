@@ -91,8 +91,29 @@ constexpr uint32_t LowOf(uint64_t joined) noexcept {
   return static_cast<uint32_t>(joined);
 }
 
+template<typename Keys>
+struct ByDoc : ordering::OneWordKeys {
+  static constexpr bool kOrdersTiedWords = true;
+
+  [[no_unique_address]] Keys keys;
+
+  explicit ByDoc(Keys keys) : keys{keys} {}
+
+  template<typename T>
+  uint32_t Word(const T& item, size_t) const {
+    return HighOf(keys.Word(item, 0));
+  }
+
+  template<typename T>
+  bool Tied(const T& lhs, const T& rhs) const {
+    return Word(lhs, 0) == Word(rhs, 0);
+  }
+
+  auto LessFrom(size_t) const { return keys.LessFrom(0); }
+};
+
 template<typename T, typename Keys, typename Read, typename Write>
-void SortOccurrences(ordering::SortBuffer<T>& buffer, uint64_t begin,
+void SortOccurrences(ScatterScratch::SortBuffer<T>& buffer, uint64_t begin,
                      uint64_t end, Keys keys, Read read, Write write) {
   const size_t n = end - begin;
   T* const items = buffer.Start(n);
@@ -132,7 +153,8 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
         [&](uint64_t i, uint32_t doc) { Put(docs, i, doc); });
     } else if constexpr (kLayout == TokenLayout::TermsPos) {
       SortOccurrences(
-        _s->sorted_positions, begin, end, ordering::OneWord{std::identity{}},
+        _s->sorted_positions, begin, end,
+        ByDoc{ordering::OneWord{std::identity{}}},
         [&](uint64_t i) { return Joined(Get(docs, i), Get(positions, i)); },
         [&](uint64_t i, uint64_t doc_pos) {
           Put(docs, i, HighOf(doc_pos));
@@ -143,10 +165,10 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
       auto* const* offs_end = _s->offs_end.data();
       SortOccurrences(
         _s->sorted_occurrences, begin, end,
-        ordering::TwoWords{
+        ByDoc{ordering::TwoWords{
           [](const ScatterScratch::Occurrence& occurrence, size_t depth) {
             return depth == 0 ? occurrence.doc_pos : occurrence.offsets;
-          }},
+          }}},
         [&](uint64_t i) {
           return ScatterScratch::Occurrence{
             .doc_pos = Joined(Get(docs, i), Get(positions, i)),
@@ -167,11 +189,11 @@ uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
   const auto occurrences = field.Log().Size();
   switch (field.Layout()) {
     case TokenLayout::Terms:
-      return ordering::SortBuffer<uint32_t>::BytesFor(occurrences);
+      return ScatterScratch::SortBuffer<uint32_t>::BytesFor(occurrences);
     case TokenLayout::TermsPos:
-      return ordering::SortBuffer<uint64_t>::BytesFor(occurrences);
+      return ScatterScratch::SortBuffer<uint64_t>::BytesFor(occurrences);
     case TokenLayout::TermsPosOffs:
-      return ordering::SortBuffer<ScatterScratch::Occurrence>::BytesFor(
+      return ScatterScratch::SortBuffer<ScatterScratch::Occurrence>::BytesFor(
         occurrences);
   }
   SDB_UNREACHABLE();

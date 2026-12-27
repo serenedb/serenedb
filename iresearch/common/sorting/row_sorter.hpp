@@ -217,6 +217,7 @@ class RowSorter {
   std::atomic<size_t> _sorted_rows{0};
   std::atomic<size_t> _sorted_bytes{0};
   std::atomic<size_t> _collecting{0};
+  std::atomic<size_t> _unit_rows{0};
 
   mutable absl::Mutex _mutex;
   SortedPieces _pieces ABSL_GUARDED_BY(_mutex);

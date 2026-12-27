@@ -41,25 +41,37 @@ using duckdb::FlatVector;
 using duckdb::PhysicalType;
 using duckdb::TupleDataCollection;
 
-data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
+void RowHeap::Place(duckdb::Allocator& allocator,
+                    std::span<const duckdb::idx_t> sizes, data_ptr_t* to) {
   constexpr size_t kLeastBlock = size_t{1} << 12;
   constexpr size_t kMostBlock = size_t{1} << 18;
-  if (size == 0) {
-    return nullptr;
+  size_t left = absl::c_accumulate(sizes, size_t{0});
+  _used += left;
+  if (left == 0) {
+    std::fill_n(to, sizes.size(), nullptr);
+    return;
   }
-  while (_block != _blocks.size() && size > _blocks[_block].GetSize() - _at) {
-    ++_block;
-    _at = 0;
+  for (size_t i = 0; i != sizes.size();) {
+    if (_block == _blocks.size()) {
+      const size_t wanted = _blocks.empty()
+                              ? _expected
+                              : std::clamp(_bytes, kLeastBlock, kMostBlock);
+      const size_t block = std::max(left, wanted);
+      _blocks.push_back(allocator.Allocate(block));
+      _bytes += block;
+    }
+    const data_ptr_t block = _blocks[_block].get();
+    const size_t room = _blocks[_block].GetSize();
+    for (; i != sizes.size() && sizes[i] <= room - _at; ++i) {
+      to[i] = block + _at;
+      _at += sizes[i];
+      left -= sizes[i];
+    }
+    if (i != sizes.size()) {
+      ++_block;
+      _at = 0;
+    }
   }
-  if (_block == _blocks.size()) {
-    const size_t wanted =
-      _blocks.empty() ? _expected : std::clamp(_bytes, kLeastBlock, kMostBlock);
-    const size_t block = std::max(size, wanted);
-    _blocks.push_back(allocator.Allocate(block));
-    _bytes += block;
-  }
-  _used += size;
-  return _blocks[_block].get() + std::exchange(_at, _at + size);
 }
 
 void RowHeap::Add(RowHeap&& more) {
@@ -167,19 +179,9 @@ void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count,
   const auto slice = _slices.Slice(begin, count);
   if (!_format.Layout().AllConstant()) {
     TupleDataCollection::ComputeHeapSizes(_state, rows, slice, count);
-    const auto* const sizes =
-      FlatVector::GetData<duckdb::idx_t>(_state.heap_sizes);
-    size_t bytes = 0;
-    for (size_t i = 0; i < count; ++i) {
-      bytes += sizes[i];
-    }
-    data_ptr_t heap = _heap.Take(_allocator, bytes);
-    auto* const heaps =
-      FlatVector::GetDataMutable<data_ptr_t>(_state.heap_locations);
-    for (size_t i = 0; i < count; ++i) {
-      heaps[i] = heap;
-      heap += sizes[i];
-    }
+    _heap.Place(_allocator,
+                {FlatVector::GetData<duckdb::idx_t>(_state.heap_sizes), count},
+                FlatVector::GetDataMutable<data_ptr_t>(_state.heap_locations));
   }
   _format.Rows().Scatter(_state, rows, slice, count);
   _format.StoreTextWords(rows, begin, count, locations);

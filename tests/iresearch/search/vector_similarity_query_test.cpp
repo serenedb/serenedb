@@ -486,9 +486,9 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
 }
 
 TEST(SharedFloorTest, TheFloorStaysCloseToTheWorstOfTheBest) {
-  constexpr size_t kExactBelow = 4096;
+  constexpr size_t kExactBelow = 256;
   std::mt19937_64 rng{47};
-  for (const uint32_t k : {10, 4096, 20000}) {
+  for (const uint32_t k : {10, 256, 4096, 20000}) {
     for (const size_t batch : {64, 3000, 30000}) {
       SCOPED_TRACE(absl::StrCat("k ", k, ", batches of ", batch));
       irs::ann::SharedFloor floor{k};

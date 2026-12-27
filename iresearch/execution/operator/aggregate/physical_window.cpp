@@ -693,28 +693,7 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
     sort_ids.begin() + NumericCast<int64_t>(order_end));
   const auto key_count = order_begin - scan_begin;
   WindowCollectionChunkScanner scanner(collection, scan_cols, block_begin);
-  const auto own_begin =
-    AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
-  scanner.Seek(block_end);
-  const auto own_end =
-    AlignValueFloor<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
-  const auto set_starts = [](ValidityMask& mask, const bool shared,
-                             const idx_t start_count, auto&& row_of) {
-    irs::Resolve(shared, [&]<bool SHARED> IRS_FORCE_INLINE {
-      for (idx_t i = 0; i < start_count; ++i) {
-        idx_t entry_idx;
-        idx_t shift;
-        mask.GetEntryIndex(row_of(i), entry_idx, shift);
-        auto& entry = mask.GetValidityEntryUnsafe(entry_idx);
-        const auto start = validity_t(1) << shift;
-        if constexpr (SHARED) {
-          std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
-        } else {
-          entry |= start;
-        }
-      }
-    });
-  };
+  const WindowStartMarker marker(scanner, block_begin, block_end);
   irs::containers::NodeHashMap<idx_t, DataChunk> prefixes;
   for (auto& order_mask : order_masks) {
     D_ASSERT(order_mask.first >= order_begin);
@@ -733,15 +712,15 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
         const idx_t ndistinct, SelectionVector& distinct,
         const SelectionVector& matching) {
       const auto count = std::min<idx_t>(prev.size(), curr.size());
-      const auto shared = row_idx < own_begin || row_idx + count > own_end;
 
       // Process the partition boundaries
       const auto partition_start = [&](const idx_t i) IRS_FORCE_INLINE {
-        return row_idx + distinct.get_index(i);
+        return distinct.get_index(i);
       };
-      set_starts(partition_mask, shared, ndistinct, partition_start);
+      marker.Mark(partition_mask, row_idx, count, ndistinct, partition_start);
       for (auto& order_mask : order_masks) {
-        set_starts(order_mask.second, shared, ndistinct, partition_start);
+        marker.Mark(order_mask.second, row_idx, count, ndistinct,
+                    partition_start);
       }
 
       // Process the peers with each partition
@@ -770,10 +749,10 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
         }
         const auto m = VectorOperations::DistinctFrom(
           order_curr, order_prev, nullptr, nmatch, &distinct, nullptr);
-        set_starts(order_mask.second, shared, m,
-                   [&](const idx_t i) IRS_FORCE_INLINE {
-                     return row_idx + matching.get_index(distinct.get_index(i));
-                   });
+        marker.Mark(order_mask.second, row_idx, count, m,
+                    [&](const idx_t i) IRS_FORCE_INLINE {
+                      return matching.get_index(distinct.get_index(i));
+                    });
       }
     });
 }

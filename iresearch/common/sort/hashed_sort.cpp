@@ -465,28 +465,32 @@ SinkFinalizeType HashedSort::Finalize(
   const auto group_in_memory =
     group_partitions && !SDB_FAILURE_ARMED("force_external");
   const auto max_group_size = PhysicalOperator::GetMaxThreadMemory(client);
-  const auto max_sort_rows = std::max<idx_t>(
-    DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));
+  const idx_t threads = TaskScheduler::QueryThreads(client);
+  const auto max_sort_rows =
+    std::max<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / threads);
 
   // OVER(PARTITION BY...)
   auto& partitions = gsink.grouping_data->GetPartitions();
   D_ASSERT(!gsink.hash_groups.empty());
+  std::vector<hash_t> smallest_first;
   for (hash_t hash_bin = 0; hash_bin < partitions.size(); ++hash_bin) {
+    if (partitions[hash_bin]->Count() != 0 && gsink.hash_groups[hash_bin]) {
+      smallest_first.push_back(hash_bin);
+    }
+  }
+  absl::c_sort(smallest_first, [&](const hash_t lhs, const hash_t rhs) {
+    return partitions[lhs]->Count() < partitions[rhs]->Count();
+  });
+  idx_t smaller_rows = 0;
+  for (const auto hash_bin : smallest_first) {
     auto& partition = *partitions[hash_bin];
-    if (!partition.Count()) {
-      continue;
-    }
-
     auto& hash_group = gsink.hash_groups[hash_bin];
-    if (!hash_group) {
-      continue;
-    }
-
     if (group_in_memory && partition.SizeInBytes() <= max_group_size) {
       hash_group->grouping = std::make_unique<HashGrouping>(
         client, *this, partition, std::move(hash_group->batches), max_sort_rows,
-        gsink.hash_bins.HasSingleHash(hash_bin));
+        smaller_rows / threads, gsink.hash_bins.HasSingleHash(hash_bin));
     }
+    smaller_rows += partition.Count();
 
     // Prepare to scan into the sort
     auto& parallel_scan = hash_group->parallel_scan;

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <span>
 
@@ -33,6 +34,7 @@
 namespace irs::ordering {
 
 inline constexpr size_t kMostSpareItems = size_t{1} << 20;
+inline constexpr size_t kSpareForAll = std::numeric_limits<size_t>::max();
 
 template<typename T, typename Keys>
 T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys,
@@ -47,7 +49,7 @@ T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys,
   return RadixSorter<T, Keys>{keys, check_stop}.Sort(items, spare, n);
 }
 
-template<typename T>
+template<typename T, size_t MostSpare = kMostSpareItems>
 class SortBuffer {
  public:
   static constexpr size_t SpareBytes(size_t most) {
@@ -69,7 +71,7 @@ class SortBuffer {
 
  private:
   static constexpr size_t SpareItems(size_t most) {
-    return std::min(most, kMostSpareItems);
+    return std::min(most, MostSpare);
   }
 
   ScratchVector<T> _items;

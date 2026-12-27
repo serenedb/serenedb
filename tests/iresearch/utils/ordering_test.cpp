@@ -369,6 +369,51 @@ TEST(OrderingTest, ManyWordsOfAnyValueAreSorted) {
   }
 }
 
+TEST(OrderingTest, WordsWithAnyNumberOfVaryingBitsAreSorted) {
+  Rng rng{36};
+  for (const size_t rows : {300, 700, 1500, 3000, 20000, 600000}) {
+    for (uint32_t bits = 1; bits <= 64; bits += rows < 20000 ? 1 : 9) {
+      SCOPED_TRACE(absl::StrCat(rows, " rows, ", bits, " bits"));
+      std::vector<uint64_t> words(rows);
+      absl::c_generate(words, [&] { return rng() >> (64 - bits); });
+      ASSERT_NO_FATAL_FAILURE(CheckSorts(
+        words, irs::ordering::OneWord{std::identity{}}, std::less<>{}));
+    }
+  }
+}
+
+struct ByKeyInOrder : irs::ordering::OneWordKeys {
+  static constexpr bool kOrdersTiedWords = true;
+
+  uint64_t Word(const KeyAndPlace& row, size_t) const { return row.key; }
+  bool Tied(const KeyAndPlace& lhs, const KeyAndPlace& rhs) const {
+    return lhs.key == rhs.key;
+  }
+  auto LessFrom(size_t) const {
+    return [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+      return std::tie(lhs.key, lhs.place) < std::tie(rhs.key, rhs.place);
+    };
+  }
+};
+
+TEST(OrderingTest, ItemsWithTheSameWordStayInOrderWithRoomForAll) {
+  Rng rng{37};
+  irs::ordering::SortBuffer<KeyAndPlace, irs::ordering::kSpareForAll> buffer;
+  for (const size_t rows : {200, 3000, 100000, 600000, 1500000}) {
+    for (const size_t keys : {rows / 100, rows / 3, rows}) {
+      for (const bool falls : {false, true}) {
+        SCOPED_TRACE(absl::StrCat(rows, " rows, ", keys, " keys ", falls));
+        KeyAndPlace* const items = buffer.Start(rows);
+        for (size_t i = 0; i != rows; ++i) {
+          items[i] = {falls ? (rows - i) * keys / rows : rng() % keys, i};
+        }
+        const auto sorted = buffer.Sort(rows, ByKeyInOrder{});
+        ASSERT_TRUE(absl::c_is_sorted(sorted, ByKeyInOrder{}.LessFrom(0)));
+      }
+    }
+  }
+}
+
 TEST(OrderingTest, FewLongStretchesOfManyItemsArePutTogether) {
   constexpr size_t kRows = irs::ordering::kMostSpareItems + 200'000;
   Rng rng{38};

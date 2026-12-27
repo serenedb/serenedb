@@ -2522,18 +2522,18 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask& task) {
   const auto key_count = partitioned_copy.op.partition_columns.size();
   if (key_count != 0) {
     auto& scan_cols = partitioned_copy.sort_strategy->sort_ids;
+    WindowCollectionChunkScanner scanner(*collection, scan_cols, chunk_begin);
+    const WindowStartMarker marker(scanner, chunk_begin, chunk_end);
     WindowDeltaScanner(
       *collection, chunk_begin, chunk_end, scan_cols, key_count,
-      [&](const idx_t row_idx, DataChunk&, DataChunk&, const idx_t ndistinct,
-          const SelectionVector& distinct, const SelectionVector&) {
-        for (idx_t i = 0; i < ndistinct; i++) {
-          idx_t entry_idx;
-          idx_t idx_in_entry;
-          ValidityMask::GetEntryIndex(row_idx + distinct.get_index_unsafe(i),
-                                      entry_idx, idx_in_entry);
-          std::atomic_ref(partition_mask.GetValidityEntryUnsafe(entry_idx))
-            .fetch_or(validity_t(1) << idx_in_entry, std::memory_order_relaxed);
-        }
+      [&](const idx_t row_idx, DataChunk& prev, DataChunk& curr,
+          const idx_t ndistinct, const SelectionVector& distinct,
+          const SelectionVector&) {
+        marker.Mark(partition_mask, row_idx,
+                    std::min<idx_t>(prev.size(), curr.size()), ndistinct,
+                    [&](const idx_t i) IRS_FORCE_INLINE {
+                      return distinct.get_index_unsafe(i);
+                    });
       });
   }
 

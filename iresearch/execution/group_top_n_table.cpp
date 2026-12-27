@@ -578,7 +578,7 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   void SinkShared(ClientContext& context, const GroupTopNTable& top_n,
                   irs::GroupsInBound& groups, const std::vector<idx_t>& filter,
                   idx_t rows_of_thread) ABSL_NO_THREAD_SAFETY_ANALYSIS;
-  std::vector<std::unique_ptr<GroupTopNRun>> TakeSharedRuns();
+  std::unique_ptr<GroupTopNRun> TakeSharedRun();
   void KeepSharedRuns(ClientContext& context, const GroupTopNTable& top_n);
   void StartSinking() { sinking.fetch_add(1, std::memory_order_relaxed); }
   void StopSinking() { sinking.fetch_sub(1, std::memory_order_relaxed); }
@@ -911,7 +911,7 @@ double GroupTopNGlobalSinkState::GrowthAfter(const idx_t rows_of_thread) const {
 }
 
 void GroupTopNGlobalSinkState::ShareRunsOf(const idx_t bytes) {
-  static constexpr double MOST_PART_OF_CACHES = 0.4;
+  static constexpr double MOST_PART_OF_CACHES = 0.8;
   const auto caches = static_cast<double>(cpus.Count() * cpus.CacheBytes());
   if (static_cast<double>(threads * bytes) > MOST_PART_OF_CACHES * caches) {
     shares_runs.store(true, std::memory_order_relaxed);
@@ -1123,21 +1123,22 @@ void GroupTopNGlobalSinkState::Keep(ClientContext& context,
   Add(threads == 1 ? std::move(kept) : MergeWithOthers(std::move(kept)));
 }
 
-std::vector<std::unique_ptr<GroupTopNRun>>
-GroupTopNGlobalSinkState::TakeSharedRuns() {
-  std::vector<std::unique_ptr<GroupTopNRun>> taken;
+std::unique_ptr<GroupTopNRun> GroupTopNGlobalSinkState::TakeSharedRun() {
   for (auto& shared : shared_runs) {
     const absl::MutexLock guard{shared.lock};
     if (shared.run) {
-      taken.push_back(std::move(shared.run));
+      return std::move(shared.run);
     }
   }
-  return taken;
+  return nullptr;
 }
 
 void GroupTopNGlobalSinkState::KeepSharedRuns(ClientContext& context,
                                               const GroupTopNTable& top_n) {
-  const auto left = TakeSharedRuns();
+  std::vector<std::unique_ptr<GroupTopNRun>> left;
+  while (auto shared = TakeSharedRun()) {
+    left.push_back(std::move(shared));
+  }
   irs::ParallelFor(context, left.size(),
                    [&](const idx_t i) { Keep(context, top_n, *left[i]); });
 }
@@ -1258,13 +1259,10 @@ LocalSinkState& GroupTopNLocalSinkState::Partitioned(
   auto& sink = *gstate.partitioned->sink;
   partitioned = table.GetLocalSinkState(context);
   if (gstate.has_left_memory) {
-    auto held = gstate.TakeSharedRuns();
-    if (run) {
-      held.push_back(std::move(run));
-    }
-    for (auto& each : held) {
-      auto groups = each->TakeTable();
-      each.reset();
+    for (auto held = run ? std::move(run) : gstate.TakeSharedRun(); held;
+         held = gstate.TakeSharedRun()) {
+      auto groups = held->TakeTable();
+      held.reset();
       table.TakeGroups(context, sink, *partitioned, std::move(groups));
     }
   } else if (run) {

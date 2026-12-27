@@ -65,6 +65,7 @@ struct RowGroupOrderOptions {
   std::shared_ptr<const Expression> row_offset_expression;
   bool keeps_any_groups = false;
   idx_t cost_above = 0;
+  double rows_per_group = 0;
 
   void Serialize(Serializer& serializer) const;
 };

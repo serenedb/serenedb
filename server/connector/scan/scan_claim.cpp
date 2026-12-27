@@ -402,21 +402,23 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
   return bound.valid ? &bound.key : nullptr;
 }
 
-bool OrderPruned(const ScanGlobalState& g, ScanLocalState& l,
-                 const duckdb::RowGroupOrderKey& key) {
-  if (IsNullKey(g, key)) {
-    return false;
-  }
+auto OrderPruned(const ScanGlobalState& g, ScanLocalState& l) {
   l.last_key.Refresh(g.known_keys.last);
-  if (l.last_key && *l.last_key < key) {
-    return true;
-  }
-  const auto* bound = OrderBound(g, l);
-  if (!bound) {
-    return false;
-  }
-  const auto order = key <=> *bound;
-  return order > 0 || (order == 0 && g.order_strict);
+  const auto* const last = l.last_key ? &*l.last_key : nullptr;
+  const auto* const bound = OrderBound(g, l);
+  return [&g, last, bound](const duckdb::RowGroupOrderKey& key) {
+    if (IsNullKey(g, key)) {
+      return false;
+    }
+    if (last && *last < key) {
+      return true;
+    }
+    if (!bound) {
+      return false;
+    }
+    const auto order = key <=> *bound;
+    return order > 0 || (order == 0 && g.order_strict);
+  };
 }
 
 auto KeysOfRuns(ScanGlobalState& g) {
@@ -521,14 +523,17 @@ duckdb::idx_t CostOfFilters(const ScanGlobalState& g) {
     });
 }
 
-bool GainsFromSiblings(const ScanGlobalState& g) {
+bool GainsFromSiblings(const ScanGlobalState& g, uint64_t threads) {
   constexpr duckdb::idx_t kMostKept = duckdb::idx_t{1} << 17;
   constexpr duckdb::idx_t kCostly = 50;
+  constexpr double kManyRowsPerThread = 8;
   const auto& order = *g.Bind().scan_order;
   const auto& kept =
     order.group_limit.IsValid() ? order.group_limit : order.row_limit;
   return !kept.IsValid() || kept.GetIndex() > kMostKept ||
          !duckdb::TypeIsConstantSize(g.order_type.InternalType()) ||
+         order.rows_per_group >=
+           kManyRowsPerThread * static_cast<double>(threads) ||
          std::saturating_add(CostOfFilters(g), order.cost_above) >= kCostly;
 }
 
@@ -570,7 +575,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
   if (ordered && g.shape == ScanShape::ColScan && !g.remote &&
-      g.total_segments != 0 && !GainsFromSiblings(g) &&
+      g.total_segments != 0 && !GainsFromSiblings(g, threads) &&
       OrderColumnIsAtHand(g)) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
@@ -733,9 +738,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
       more = g.units.ClaimOrdered(
         claimed, l.claimed_run, KeysOfRuns(g),
         [&](const duckdb::RowGroupOrderKey& key) { return IsNullKey(g, key); },
-        [&](const duckdb::RowGroupOrderKey& key) {
-          return OrderPruned(g, l, key);
-        });
+        OrderPruned(g, l));
     } else {
       if (!l.slot) {
         l.slot = g.units.SlotOf(l.worker);

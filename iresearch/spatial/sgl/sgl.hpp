@@ -583,8 +583,7 @@ class prepared_geometry : public geometry {
   // Check if the prepared geometry "contains" a vertex
   point_in_polygon_result contains(const vertex_xy& vertex) const;
 
-  // Get the distance to the nearest vertex in the prepared geometry
-  bool try_get_distance(const vertex_xy& vertex, double& distance) const;
+  double get_distance(const vertex_xy& vertex) const;
 
   // Get the distance between the nearest segments of this prepared geometry and
   // another prepared geometry
@@ -601,11 +600,6 @@ class prepared_geometry : public geometry {
     extent = index.level_array[0].entry_array[0];
     return true;
   }
-
- public:
-  bool try_get_distance_recursive(uint32_t depth, uint32_t entry,
-                                  const vertex_xy& vertex,
-                                  double& distance_sq) const;
 
   struct prepared_index {
     static constexpr uint32_t NODE_SIZE = 32;

@@ -1598,6 +1598,24 @@ std::optional<double> GetDistance(const sgl::prepared_geometry& lhs,
   return distance;
 }
 
+constexpr uint32_t kMinIndexedVertices = 40;
+
+bool IndexLines(sgl::prepared_geometry& geom, uint32_t min_vertices,
+                GeometryLocalState& lstate) {
+  bool has_index = false;
+  sgl::visit_parts<sgl::geometry>(geom, [&](sgl::geometry& part) {
+    if (part.get_type() == sgl::geometry_type::LINESTRING &&
+        part.get_vertex_count() >= min_vertices) {
+      if (!part.is_prepared()) {
+        static_cast<sgl::prepared_geometry&>(part).build(lstate.GetAllocator());
+      }
+      has_index = true;
+    }
+    return part.is_multi_part();
+  });
+  return has_index;
+}
+
 template<typename T, typename CALLBACK>
 void ExecuteDistance(const Vector& lhs, const Vector& rhs, Vector& result,
                      idx_t count, GeometryLocalState& lstate,
@@ -1623,10 +1641,14 @@ void ExecuteDistance(const Vector& lhs, const Vector& rhs, Vector& result,
   sgl::prepared_geometry constant;
   lstate.Deserialize(
     *ConstantVector::GetData<string_t>(is_lhs_constant ? lhs : rhs), constant);
+  const auto has_index = IndexLines(constant, kMinIndexedVertices, lstate);
   UnaryExecutor::Execute<string_t, T>(
     is_lhs_constant ? rhs : lhs, result, count, [&](const string_t& blob) {
       sgl::prepared_geometry geom;
       lstate.Deserialize(blob, geom);
+      if (has_index) {
+        IndexLines(geom, 2, lstate);
+      }
       return callback(GetDistance(constant, geom));
     });
 }

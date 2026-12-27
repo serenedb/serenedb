@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,7 +36,7 @@ static void ReplaceExpressionBinding(
   TableIndex proj_table_idx) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     bool found_proj_col = false;
-    BoundColumnRefExpression& colref = expr.Cast<BoundColumnRefExpression>();
+    BoundColumnRefExpression& colref = downCast<BoundColumnRefExpression>(expr);
     // find the corresponding column index in the projection expressions
     for (idx_t proj_idx = 0; proj_idx < proj_expressions.size(); proj_idx++) {
       auto& proj_expr = *proj_expressions[proj_idx];
@@ -99,7 +100,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
   RewriteChild(*op, 0);
   if (!filters_expr_pullup.empty()) {
-    auto& proj = op->Cast<LogicalProjection>();
+    auto& proj = downCast<LogicalProjection>(*op);
     for (auto& expr : filters_expr_pullup) {
       if (expr->CanThrow()) {
         // Keep fallible predicates and their guards below the projection.

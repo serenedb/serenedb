@@ -14,6 +14,7 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar/like_matcher.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
 
@@ -102,7 +103,7 @@ struct RegexpExtractAllStructBindData : public RegexpBaseBindData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<RegexpExtractAllStructBindData>();
+    auto& other = downCast<RegexpExtractAllStructBindData>(other_p);
     return RegexpBaseBindData::Equals(other) &&
            group_names == other.group_names;
   }

@@ -46,6 +46,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -77,8 +78,9 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(
       // a leaf carries an index into the symbols rather than the name
       auto result = std::make_unique<MatchRecognizePattern>(
         MatchRecognizePatternType::SYMBOL);
-      auto entry = symbol_index.find(
-        expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+      auto entry = symbol_index.find(downCast<ColumnRefExpression>(expr)
+                                       .GetColumnName()
+                                       .GetIdentifierName());
       if (entry == symbol_index.end()) {
         throw InternalException(
           "MATCH_RECOGNIZE pattern symbol %s has no condition",
@@ -90,11 +92,11 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(
     case ExpressionType::ANCHOR: {
       auto result = std::make_unique<MatchRecognizePattern>(
         MatchRecognizePatternType::ANCHOR);
-      result->at_end = expr.Cast<AnchorExpression>().at_end;
+      result->at_end = downCast<AnchorExpression>(expr).at_end;
       return result;
     }
     case ExpressionType::ALTERNATION: {
-      auto& alternation = expr.Cast<AlternationExpression>();
+      auto& alternation = downCast<AlternationExpression>(expr);
       auto result = std::make_unique<MatchRecognizePattern>(
         MatchRecognizePatternType::ALTERNATION);
       result->children.push_back(
@@ -106,13 +108,13 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(
     case ExpressionType::CONCATENATION: {
       auto result = std::make_unique<MatchRecognizePattern>(
         MatchRecognizePatternType::CONCATENATION);
-      for (auto& child : expr.Cast<ConcatenationExpression>().children) {
+      for (auto& child : downCast<ConcatenationExpression>(expr).children) {
         result->children.push_back(BuildPattern(*child, symbol_index));
       }
       return result;
     }
     case ExpressionType::QUANTIFIER: {
-      auto& quantifier = expr.Cast<QuantifiedExpression>();
+      auto& quantifier = downCast<QuantifiedExpression>(expr);
       auto result = std::make_unique<MatchRecognizePattern>(
         MatchRecognizePatternType::QUANTIFIER);
       result->min_count = quantifier.min_count;
@@ -191,7 +193,7 @@ static void HoistInputReferences(
   const NameIndex& aliases, HoistedInputRefs& refs,
   std::vector<identifier_set_t>& lambda_parameters) {
   if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-    auto& lambda = expr->Cast<LambdaExpression>();
+    auto& lambda = downCast<LambdaExpression>(*expr);
     lambda_parameters.push_back(lambda.ParameterNames());
     HoistInputReferences(lambda.RightMutable(), symbols, aliases, refs,
                          lambda_parameters);
@@ -199,7 +201,7 @@ static void HoistInputReferences(
     return;
   }
   if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    auto& colref = expr->Cast<ColumnRefExpression>();
+    auto& colref = downCast<ColumnRefExpression>(*expr);
     auto& names = colref.ColumnNames();
     if (LambdaExpression::IsLambdaParameter(lambda_parameters, names[0])) {
       return;
@@ -234,7 +236,7 @@ static void HoistInputReferences(
 //! Whether any part of the pattern sits inside a {- -}
 static bool HasExclusion(const ParsedExpression& expr) {
   if (expr.GetExpressionType() == ExpressionType::QUANTIFIER &&
-      expr.Cast<QuantifiedExpression>().excluded) {
+      downCast<QuantifiedExpression>(expr).excluded) {
     return true;
   }
   bool found = false;
@@ -257,7 +259,7 @@ static void HoistMeasureNavigation(
   std::vector<std::unique_ptr<ParsedExpression>>& hoisted,
   GeneratedNames& names) {
   if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& function = expr->Cast<FunctionExpression>();
+    auto& function = downCast<FunctionExpression>(*expr);
     const std::string function_name{MatchRecognizeCall(function)};
     // A step always reads the row it steps to, so how much of the match is
     // visible is not its to say: RUNNING and FINAL belong on the navigation it
@@ -267,7 +269,7 @@ static void HoistMeasureNavigation(
       auto& wrapped = function.GetArguments()[0].GetExpression();
       if (wrapped.GetExpressionType() == ExpressionType::FUNCTION) {
         const auto wrapped_name =
-          MatchRecognizeCall(wrapped.Cast<FunctionExpression>());
+          MatchRecognizeCall(downCast<FunctionExpression>(wrapped));
         if (wrapped_name == "PREV" || wrapped_name == "NEXT") {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -317,7 +319,7 @@ static void HoistMeasureNavigation(
       // from there.
       auto stepped = MatchRecognizePeelStep(inner);
       auto navigation = pattern_window.Copy();
-      auto& window = navigation->Cast<WindowExpression>();
+      auto& window = downCast<WindowExpression>(*navigation);
       window.SetQualifiedName(
         Identifier{function_name == "PREV" ? "lag" : "lead"});
       window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
@@ -362,7 +364,7 @@ static void RemapToProjection(std::unique_ptr<Expression>& expr,
     throw BinderException("A DEFINE condition may not contain a subquery");
   }
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& colref = expr->Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(*expr);
     if (colref.Binding().table_index == inputs.projection.projection_index ||
         colref.Binding().table_index == inputs.match_number_index) {
       return;
@@ -430,7 +432,7 @@ static void RebindToMatcherInputs(
     throw BinderException("A DEFINE condition may not contain a subquery");
   }
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    if (expr->Cast<BoundColumnRefExpression>().Binding().table_index ==
+    if (downCast<BoundColumnRefExpression>(*expr).Binding().table_index ==
         match_number_index) {
       // the matcher supplies this one itself, so the plan hands it no column
       // for it
@@ -757,7 +759,8 @@ static MatchRecognizeReportedNames CollectReportedNames(
     if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
       return {};
     }
-    return input_columns.Find(expr.Cast<ColumnRefExpression>().GetColumnName());
+    return input_columns.Find(
+      downCast<ColumnRefExpression>(expr).GetColumnName());
   };
   for (auto& expr : config.partition_expressions) {
     const auto column =

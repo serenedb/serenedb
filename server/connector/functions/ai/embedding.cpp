@@ -29,6 +29,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
@@ -56,7 +57,7 @@ struct EmbeddingBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<EmbeddingBindData>();
+    const auto& o = irs::utils::downCast<EmbeddingBindData>(other);
     return endpoint == o.endpoint && dimensions == o.dimensions &&
            similarity == o.similarity;
   }

@@ -64,10 +64,6 @@ static void SetGenericCopyOptionExpression(
           magic_enum::enum_name(child->GetExpressionClass()));
       }
     }
-  } else if (expression->GetExpressionType() == ExpressionType::FUNCTION ||
-             expression->GetExpressionType() ==
-               ExpressionType::VALUE_PARAMETER) {
-    copy_option.expression = std::move(expression);
   } else if (expression->GetExpressionType() == ExpressionType::STAR) {
     copy_option.children.push_back(Value("*"));
   } else if (expression->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
@@ -88,9 +84,7 @@ static void SetGenericCopyOptionExpression(
       copy_option.expression = std::move(expression);
     }
   } else {
-    throw NotImplementedException(
-      "Unrecognized expression type %s",
-      ExpressionTypeToString(expression->GetExpressionType()));
+    copy_option.expression = std::move(expression);
   }
 }
 

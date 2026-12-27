@@ -122,6 +122,10 @@ struct ColumnMapper {
     const std::vector<MultiFileColumnDefinition>& global_columns) const = 0;
   virtual MultiFileLocalIndex Find(
     const MultiFileColumnDefinition& column) const = 0;
+  virtual MultiFileLocalIndex FindListChild(
+    const MultiFileColumnDefinition& column) const {
+    return Find(column);
+  }
   virtual std::unique_ptr<Expression> GetDefaultExpression(
     ClientContext& context, const MultiFileColumnDefinition& column,
     bool is_root) const = 0;
@@ -195,7 +199,9 @@ struct NameMapper : public ColumnMapper {
   NameMapper(MultiFileColumnMapper& mapper,
              const std::vector<MultiFileColumnDefinition>& local_columns,
              const std::vector<MultiFileColumnDefinition>& global_columns)
-    : mapper(mapper), columns(local_columns, global_columns) {}
+    : mapper(mapper),
+      columns(local_columns, global_columns),
+      column_count(local_columns.size()) {}
 
   std::unique_ptr<ColumnMapper> Create(
     const std::vector<MultiFileColumnDefinition>& local_columns,
@@ -206,6 +212,10 @@ struct NameMapper : public ColumnMapper {
   MultiFileLocalIndex Find(
     const MultiFileColumnDefinition& column) const override {
     return columns.Find(column);
+  }
+  MultiFileLocalIndex FindListChild(
+    const MultiFileColumnDefinition& column) const override {
+    return column_count == 1 ? MultiFileLocalIndex(0) : Find(column);
   }
   std::unique_ptr<Expression> GetDefaultExpression(
     ClientContext& context, const MultiFileColumnDefinition& column,
@@ -226,6 +236,7 @@ struct NameMapper : public ColumnMapper {
  private:
   MultiFileColumnMapper& mapper;
   FileColumns columns;
+  size_t column_count;
 };
 
 void MultiFileColumnMapper::ThrowColumnNotFoundError(
@@ -292,6 +303,13 @@ static ColumnMapResult MapColumn(
   const ColumnMapper& mapper,
   MultiFileLocalIndex top_level_index = MultiFileLocalIndex());
 
+static ColumnMapResult MapColumnToLocal(
+  ClientContext& context, const MultiFileColumnDefinition& global_column,
+  const ColumnIndex& global_index,
+  const std::vector<MultiFileColumnDefinition>& local_columns,
+  const ColumnMapper& mapper, MultiFileLocalIndex local_idx,
+  MultiFileLocalIndex top_level_index = MultiFileLocalIndex());
+
 static ColumnMapResult MapColumnList(
   ClientContext& context, const MultiFileColumnDefinition& global_column,
   const ColumnIndex& global_index,
@@ -337,8 +355,9 @@ static ColumnMapResult MapColumnList(
 
   ColumnMapResult child_map;
   if (is_selected) {
-    child_map = MapColumn(context, global_child, global_child_index.get(),
-                          local_column.children, *nested_mapper);
+    child_map = MapColumnToLocal(
+      context, global_child, global_child_index.get(), local_column.children,
+      *nested_mapper, nested_mapper->FindListChild(global_child));
   } else {
     // column is not relevant for the query - push a NULL value
     child_map.default_value =
@@ -356,7 +375,7 @@ static ColumnMapResult MapColumnList(
 
   ColumnMapResult result;
   result.local_column = local_column;
-  if (!column_mapping.empty()) {
+  if (!column_mapping.empty() || !is_root) {
     // we have column mappings at this level - construct the struct
     result.column_map = Value::STRUCT(std::move(column_mapping));
     if (!is_root) {
@@ -380,7 +399,7 @@ static ColumnMapResult MapColumnList(
   result.column_index = std::make_unique<ColumnIndex>(local_id.GetIndex(),
                                                       std::move(child_indexes));
   if (global_index.HasType()) {
-    result.column_index->SetType(global_column.type);
+    result.column_index->SetType(local_column.type);
   }
   result.mapping = std::move(mapping);
   return result;
@@ -445,7 +464,6 @@ static ColumnMapResult MapColumnMap(
   }
 
   D_ASSERT(local_column.children.size() == 1);
-  D_ASSERT(local_column.children[0].name == "key_value");
   auto& local_key_value = local_column.children[0];
 
   auto nested_mapper =
@@ -499,7 +517,7 @@ static ColumnMapResult MapColumnMap(
 
   ColumnMapResult result;
   result.local_column = local_column;
-  if (!column_mapping.empty()) {
+  if (!column_mapping.empty() || !is_root) {
     // we have column mappings at this level - construct the struct
     result.column_map = Value::STRUCT(std::move(column_mapping));
     if (!is_root) {
@@ -521,7 +539,7 @@ static ColumnMapResult MapColumnMap(
   result.column_index =
     std::make_unique<ColumnIndex>(local_id.GetIndex(), std::move(map_indexes));
   if (global_index.HasType()) {
-    result.column_index->SetType(global_column.type);
+    result.column_index->SetType(local_column.type);
   }
   result.mapping = std::move(mapping);
   return result;
@@ -554,7 +572,7 @@ static ColumnMapResult MapColumnStruct(
       single_child.push_back(std::move(*child_mapping.column_index));
       child_mapping.column_index =
         std::make_unique<ColumnIndex>(local_id.GetIndex(), single_child);
-      child_mapping.column_index->SetType(global_column.type);
+      child_mapping.column_index->SetType(local_column.type);
       child_mapping.column_index->SetPushdownExtract();
 
       mapping->child_mapping.emplace(MultiFileGlobalIndex(0),
@@ -639,7 +657,7 @@ static ColumnMapResult MapColumnStruct(
   result.column_index = std::make_unique<ColumnIndex>(local_id.GetIndex(),
                                                       std::move(child_indexes));
   if (global_index.HasType()) {
-    result.column_index->SetType(global_column.type);
+    result.column_index->SetType(local_column.type);
   }
   result.mapping = std::move(mapping);
   return result;
@@ -650,9 +668,18 @@ static ColumnMapResult MapColumn(
   const ColumnIndex& global_index,
   const std::vector<MultiFileColumnDefinition>& local_columns,
   const ColumnMapper& mapper, MultiFileLocalIndex top_level_index) {
+  return MapColumnToLocal(context, global_column, global_index, local_columns,
+                          mapper, mapper.Find(global_column), top_level_index);
+}
+
+static ColumnMapResult MapColumnToLocal(
+  ClientContext& context, const MultiFileColumnDefinition& global_column,
+  const ColumnIndex& global_index,
+  const std::vector<MultiFileColumnDefinition>& local_columns,
+  const ColumnMapper& mapper, MultiFileLocalIndex local_idx,
+  MultiFileLocalIndex top_level_index) {
   bool is_root = top_level_index.IsValid();
   ColumnMapResult result;
-  auto local_idx = mapper.Find(global_column);
   if (!local_idx.IsValid()) {
     // entry not present in map, use default value
     result.default_value =
@@ -720,6 +747,10 @@ static std::unique_ptr<Expression> ConstructMapExpression(
   const LogicalType& local_column_type, bool is_trivially_mappable) {
   std::unique_ptr<Expression> expr = std::make_unique<BoundReferenceExpression>(
     local_column_type, local_idx.GetIndex());
+  if (mapping.column_map.type().id() == LogicalTypeId::TUPLE) {
+    auto child_mapping = StructValue::GetChildren(mapping.column_map)[1];
+    mapping.column_map = std::move(child_mapping);
+  }
   const bool can_use_remap_struct =
     global_column_type.IsNested() &&
     (mapping.column_map.IsNull() ||

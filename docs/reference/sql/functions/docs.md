@@ -185,8 +185,8 @@ which silently returns rows it was meant to remove.
 Finds the objects of the catalog documented under `name`, matching the name or one of
 its aliases without regard to case, so `INT8` finds `BIGINT`. One name can belong to
 several kinds at once, a function and a data type for example, and every one of them is
-returned. When no object carries the name, the documentation rows whose title is `name`
-or `name` applied to arguments are returned instead.
+returned. When no object carries the name, the documentation rows whose title is `name`,
+alone or with a summary after a colon, or `name` applied to arguments are returned instead.
 
 With `kind`, the lookup is restricted to one kind of object, for when a name is both a
 function and a data type and only one of them is wanted. It then never falls back to

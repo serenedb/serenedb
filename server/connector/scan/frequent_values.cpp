@@ -148,8 +148,7 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
-FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t values,
-                                            uint64_t rows_seen,
+FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t rows_seen,
                                             uint64_t texts) noexcept {
   auto way = _way.load(std::memory_order_relaxed);
   if (way != Way::Open) {
@@ -157,12 +156,11 @@ FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t values,
   }
   auto found = Way::Choose;
   if (rows < texts) {
-    const auto usual_values =
-      values * _rows_to_count / (_blocks_to_count * rows_seen);
-    const bool can_choose = _limit == 0
-                              ? _minimum > _blocks_to_count
-                              : ChosenAtOnce(_limit, usual_values) != 0;
-    if (usual_values <= kFewValues) {
+    const auto usual_rows =
+      rows * _rows_to_count / (_blocks_to_count * rows_seen);
+    const bool can_choose = _limit == 0 ? _minimum > _blocks_to_count
+                                        : usual_rows >= kRowsPerChoice * _limit;
+    if (usual_rows <= kFewValues) {
       found = Way::AddFew;
     } else if (!can_choose) {
       found = Way::PassOn;
@@ -189,7 +187,7 @@ bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     packed[entry] = std::min(counts[entry], CountedBlock::kMost);
   }
   own.rows += rows;
-  const auto way = FindWay(rows, values, rows_seen, texts);
+  const auto way = FindWay(rows, rows_seen, texts);
   const bool adds_all = way == Way::AddFew && rows < texts;
   if (values <= kFewValues || adds_all || way == Way::PassOn) {
     ListEntries<uint8_t>(packed, chosen, 1);
@@ -300,7 +298,7 @@ bool FrequentValues::SetThresholds() {
     per_weight = 2.0 / 3.0 * static_cast<double>(least) / weight;
     added = values * ShareAdded(per_weight);
   }
-  if (least == 0 || 4 * added > values) {
+  if (least == 0 || (4 * added > values && kRowsPerAdded * added > _rows)) {
     ListCandidates(0);
     return false;
   }

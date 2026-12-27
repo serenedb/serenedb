@@ -321,7 +321,10 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
   auto& c = l.counter;
   auto& top = *g.top_values;
   g.client_context->InterruptCheck();
-  if (top.frequent->GivesUp() || !(l.has_unit || NextColUnit(g, l))) {
+  if (top.frequent->GivesUp()) {
+    return c.keeps_blocks ? StagePiece::NoneLeft : StagePiece::Quit;
+  }
+  if (!l.has_unit && !NextColUnit(g, l)) {
     const bool stays = c.keeps_blocks || !top.frequent->IsSmall() ||
                        top.waits_for_plain++ < g.plain_rows.size();
     return stays ? StagePiece::NoneLeft : StagePiece::Quit;

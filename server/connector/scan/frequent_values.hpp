@@ -128,6 +128,8 @@ class FrequentValues {
  private:
   static constexpr uint64_t kValuesPerChoice = 32;
   static constexpr uint64_t kMostPerSlot = 8;
+  static constexpr uint64_t kRowsPerChoice = 48;
+  static constexpr uint64_t kRowsPerAdded = 64;
   static constexpr uint32_t kFewValues = 64;
 
   enum class Way : uint8_t {
@@ -149,8 +151,7 @@ class FrequentValues {
 
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
   void CheckRoom(const Worker& worker, uint64_t added) noexcept;
-  Way FindWay(uint64_t rows, uint64_t values, uint64_t rows_seen,
-              uint64_t texts) noexcept;
+  Way FindWay(uint64_t rows, uint64_t rows_seen, uint64_t texts) noexcept;
   uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
   double ShareAdded(double left_out_per_weight) const;
   uint64_t LeastToWin() const;

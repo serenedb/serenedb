@@ -280,6 +280,7 @@ def generate_member_copy(member, indent='\t'):
 
     if is_parsed_expression_list(type_str):
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &child : {field}) {{',
             f'{ii}copy->{field}.push_back(child->Copy());',
             f'{indent}}}',
@@ -301,6 +302,7 @@ def generate_member_copy(member, indent='\t'):
 
     if type_str == 'std::vector<CaseCheck>':
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &check : {field}) {{',
             f'{ii}CaseCheck new_check;',
             f'{ii}new_check.when_expr = check.when_expr->Copy();',
@@ -311,6 +313,7 @@ def generate_member_copy(member, indent='\t'):
 
     if type_str == 'std::vector<FunctionArgument>':
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &arg : {field}) {{',
             f'{ii}copy->{field}.emplace_back(arg.Copy());',
             f'{indent}}}',
@@ -318,6 +321,7 @@ def generate_member_copy(member, indent='\t'):
 
     if type_str == 'std::vector<OrderByNode>':
         return [
+            f'{indent}copy->{field}.reserve({field}.size());',
             f'{indent}for (auto &order : {field}) {{',
             f'{ii}copy->{field}.emplace_back(order.type, order.null_order, order.expression->Copy());',
             f'{indent}}}',

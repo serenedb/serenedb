@@ -21,8 +21,11 @@
 #include "iresearch/planner/routine.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <functional>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -33,6 +36,7 @@
 #include "iresearch/function/default_types.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -43,11 +47,169 @@ namespace {
 namespace catalog = sdb::catalog;
 
 constexpr idx_t kUntypedCost = 1000000;
+constexpr char kTextCategory = 'S';
 
 struct Argument {
   std::unique_ptr<ParsedExpression> expression;
   std::unique_ptr<Expression> bound;
 };
+
+struct ListedType {
+  bool HasType() const noexcept { return type.id() != LogicalTypeId::INVALID; }
+
+  LogicalType type;
+  char category = 0;
+  bool preferred = false;
+};
+
+using ListedTypes = absl::InlinedVector<ListedType, 4>;
+
+struct Candidate {
+  const catalog::Object* function = nullptr;
+  catalog::ArgumentPlaces places;
+  ListedTypes types;
+  idx_t cost = 0;
+};
+
+using Candidates = absl::InlinedVector<Candidate, 2>;
+
+ListedType ListedTypeOf(const LogicalType& type) {
+  const auto* row = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(type.Base()));
+  const char category = [&] {
+    if (row) {
+      return row->category;
+    }
+    switch (type.id()) {
+      case LogicalTypeId::ENUM:
+        return 'E';
+      case LogicalTypeId::STRUCT:
+        return 'C';
+      case LogicalTypeId::LIST:
+      case LogicalTypeId::ARRAY:
+        return 'A';
+      default:
+        return 'U';
+    }
+  }();
+  return {
+    .type = WithoutModifiers(type),
+    .category = category,
+    .preferred = row && row->preferred && !type.HasBase(),
+  };
+}
+
+bool HasNoType(const LogicalType& type) noexcept {
+  return type.id() == LogicalTypeId::UNKNOWN ||
+         type.id() == LogicalTypeId::SQLNULL ||
+         type.id() == LogicalTypeId::STRING_LITERAL;
+}
+
+template<typename Key>
+void KeepLowest(Candidates& candidates, const Key& key) {
+  auto lowest = std::numeric_limits<size_t>::max();
+  for (const auto& candidate : candidates) {
+    lowest = std::min<size_t>(lowest, key(candidate));
+  }
+  absl::erase_if(candidates, [&](const Candidate& candidate) {
+    return key(candidate) != lowest;
+  });
+}
+
+void KeepAsPostgres(CastFunctionSet& casts, std::span<const LogicalType> types,
+                    Candidates& candidates) {
+  ListedTypes given(types.size());
+  for (size_t i = 0; i < types.size(); ++i) {
+    const auto& type = types[i];
+    if (!HasNoType(type)) {
+      given[i] = ListedTypeOf(type.id() == LogicalTypeId::INTEGER_LITERAL
+                                ? IntegerLiteral::GetType(type)
+                                : type.Base());
+    }
+  }
+  for (auto& candidate : candidates) {
+    const auto& parameters =
+      candidate.function->As<catalog::FunctionDefinition>().parameters;
+    candidate.types.resize(types.size());
+    for (size_t i = 0; i < parameters.size(); ++i) {
+      if (candidate.places[i] != catalog::kOmittedArgument &&
+          parameters[i].type) {
+        candidate.types[candidate.places[i]] =
+          ListedTypeOf(*parameters[i].type);
+      }
+    }
+  }
+  const auto count = [&](const Candidate& candidate, const auto& counts) {
+    size_t result = 0;
+    for (size_t i = 0; i < given.size(); ++i) {
+      result += counts(given[i], candidate.types[i]) ? 1 : 0;
+    }
+    return result;
+  };
+  const auto is_converted = [](const ListedType& from, const ListedType& to) {
+    return from.HasType() && from.type != to.type;
+  };
+  KeepLowest(candidates, [&](const Candidate& candidate) {
+    return count(candidate, is_converted);
+  });
+  KeepLowest(candidates, [&](const Candidate& candidate) {
+    return count(candidate, [&](const ListedType& from, const ListedType& to) {
+      return is_converted(from, to) &&
+             !(to.preferred && to.category == from.category);
+    });
+  });
+  if (candidates.size() == 1 || absl::c_none_of(types, HasNoType)) {
+    return;
+  }
+
+  bool agree = true;
+  for (size_t i = 0; i < given.size(); ++i) {
+    if (given[i].HasType()) {
+      continue;
+    }
+    const auto any_of = [&](char category, bool preferred) {
+      return absl::c_any_of(candidates, [&](const Candidate& candidate) {
+        const auto& type = candidate.types[i];
+        return type.category == category && (type.preferred || !preferred);
+      });
+    };
+    auto& wanted = given[i];
+    wanted.category = any_of(kTextCategory, false)
+                        ? kTextCategory
+                        : candidates.front().types[i].category;
+    wanted.preferred = any_of(wanted.category, true);
+    agree =
+      agree && (wanted.category == kTextCategory ||
+                absl::c_all_of(candidates, [&](const Candidate& candidate) {
+                  return candidate.types[i].category == wanted.category;
+                }));
+  }
+  const auto keep_if_any = [&](const auto& takes) {
+    const auto fits = [&](const Candidate& candidate) {
+      return count(candidate,
+                   [&](const ListedType& from, const ListedType& to) {
+                     return !from.HasType() && !takes(from, to);
+                   }) == 0;
+    };
+    if (absl::c_any_of(candidates, fits)) {
+      absl::erase_if(candidates, std::not_fn(fits));
+    }
+  };
+  if (agree) {
+    keep_if_any([](const ListedType& from, const ListedType& to) {
+      return to.category == from.category && (to.preferred || !from.preferred);
+    });
+  }
+  const auto known = absl::c_find_if(
+    given, [](const ListedType& type) { return type.HasType(); });
+  if (known != given.end() &&
+      absl::c_all_of(given, [&](const ListedType& type) {
+        return !type.HasType() || type.type == known->type;
+      })) {
+    keep_if_any([&](const ListedType&, const ListedType& to) {
+      return to.HasType() && casts.ImplicitCastCost(known->type, to.type) >= 0;
+    });
+  }
+}
 
 optional_idx CostOf(CastFunctionSet& casts, const LogicalType& argument,
                     const catalog::Parameter& parameter) {
@@ -104,27 +266,93 @@ std::string CandidateOf(const catalog::CatalogView& view,
   return absl::StrCat(text, ")");
 }
 
+Candidates CandidatesOf(std::span<const catalog::Object* const> overloads,
+                        const catalog::ArgumentNames& written,
+                        std::span<const LogicalType> types) {
+  auto& casts = CastFunctionSet::Get();
+  Candidates candidates;
+  for (const auto* function : overloads) {
+    if (!candidates.empty() &&
+        candidates.back().function->header.parent != function->header.parent &&
+        absl::c_all_of(candidates, [](const Candidate& candidate) {
+          return candidate.cost >= kUntypedCost;
+        })) {
+      break;
+    }
+    const auto& definition = function->As<catalog::FunctionDefinition>();
+    auto places = catalog::PlacesOf(definition, written);
+    const auto cost =
+      places ? CostOf(casts, definition, *places, types) : optional_idx{};
+    if (cost.IsValid()) {
+      candidates.push_back({
+        .function = function,
+        .places = std::move(*places),
+        .cost = cost.GetIndex(),
+      });
+    }
+  }
+  if (candidates.size() < 2) {
+    return candidates;
+  }
+  KeepLowest(candidates, [](const Candidate& candidate) {
+    return candidate.cost / kUntypedCost;
+  });
+  const bool fits_as_written =
+    absl::c_none_of(types, HasNoType) &&
+    absl::c_any_of(candidates, [](const Candidate& candidate) {
+      return candidate.cost == 0;
+    });
+  if (!fits_as_written) {
+    KeepAsPostgres(casts, types, candidates);
+  }
+  KeepLowest(candidates,
+             [](const Candidate& candidate) { return candidate.cost; });
+  const auto schema = candidates.front().function->header.parent;
+  absl::erase_if(candidates, [&](const Candidate& candidate) {
+    return candidate.function->header.parent != schema;
+  });
+  return candidates;
+}
+
+std::string_view KindOf(const catalog::Object& routine) {
+  const auto& definition = routine.As<catalog::FunctionDefinition>();
+  if (definition.type == catalog::FunctionDefinition::Type::Procedure) {
+    return "Procedure";
+  }
+  return IsMacro(definition) && !catalog::IsBuiltin(routine.header.oid)
+           ? "Macro"
+           : "Function";
+}
+
 [[noreturn]] void ThrowNoSingleMatch(
   Binder& binder, const FunctionExpression& call,
   std::span<const catalog::Object* const> overloads,
-  std::span<const catalog::Object* const> matches) {
+  std::span<const Candidate> matches) {
   const bool none = matches.empty();
+  catalog::Functions listed;
+  if (none) {
+    listed.assign(overloads.begin(), overloads.end());
+  }
+  for (const auto& match : matches) {
+    listed.push_back(match.function);
+  }
   const auto& view = binder.View();
   std::string candidates;
-  for (const auto* function : none ? overloads : matches) {
+  for (const auto* function : listed) {
     if (catalog::Sees(view, binder.Role(), *function)) {
       absl::StrAppend(&candidates, "\n\t", CandidateOf(view, *function));
     }
   }
+  const auto kind = KindOf(*overloads.front());
   THROW_SQL_ERROR(
     ERR_CODE(none ? ERRCODE_UNDEFINED_FUNCTION : ERRCODE_AMBIGUOUS_FUNCTION),
-    ERR_MSG("Macro ", SQLIdentifier::ToString(overloads.front()->header.name),
+    ERR_MSG(kind, " ", SQLIdentifier::ToString(overloads.front()->header.name),
             none ? "() does not support the supplied arguments. You might need "
                    "to add explicit type casts."
                  : "() has multiple overloads that match the supplied "
                    "arguments.\nIn order to select one, please supply all "
                    "arguments by name, and/or add explicit type casts.",
-            "\nCandidate macros:", candidates),
+            "\nCandidate ", absl::AsciiStrToLower(kind), "s:", candidates),
     CURSOR_POS(call.GetQueryLocation().CursorPosition()));
 }
 
@@ -226,13 +454,13 @@ bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared) {
 }
 
 optional_idx CostOf(std::span<const catalog::Object* const> overloads,
+                    const catalog::ArgumentNames& written,
                     std::span<const LogicalType> types) {
   auto& casts = CastFunctionSet::Get();
   optional_idx result;
   for (const auto* function : overloads) {
     const auto& definition = function->As<catalog::FunctionDefinition>();
-    const auto places = catalog::PlacesOf(
-      definition, {.count = static_cast<uint32_t>(types.size())});
+    const auto places = catalog::PlacesOf(definition, written);
     const auto cost =
       places ? CostOf(casts, definition, *places, types) : optional_idx{};
     if (cost.IsValid() &&
@@ -292,7 +520,8 @@ RoutineCall ChooseRoutine(Binder& binder,
       if (named != 0) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+          ERR_MSG(KindOf(*overloads.front()), " ",
+                  SQLQuotedIdentifier::ToString(name),
                   "() has positional argument following named argument"),
           CURSOR_POS(call.GetQueryLocation().CursorPosition()));
       }
@@ -301,7 +530,8 @@ RoutineCall ChooseRoutine(Binder& binder,
     if (absl::c_linear_search(std::span{written.names}.first(named),
                               each.GetName())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+                      ERR_MSG(KindOf(*overloads.front()), " ",
+                              SQLQuotedIdentifier::ToString(name),
                               "() has named argument repeated ",
                               SQLQuotedIdentifier::ToString(each.GetName())),
                       CURSOR_POS(call.GetQueryLocation().CursorPosition()));
@@ -309,43 +539,14 @@ RoutineCall ChooseRoutine(Binder& binder,
     ++named;
   }
 
-  auto& casts = CastFunctionSet::Get();
-  idx_t lowest = 0;
-  catalog::Functions matches;
-  catalog::ArgumentPlaces places;
-  for (const auto* function : overloads) {
-    const auto& definition = function->As<catalog::FunctionDefinition>();
-    auto fits = catalog::PlacesOf(definition, written);
-    if (!fits) {
-      continue;
-    }
-    const auto valid = CostOf(casts, definition, *fits, types);
-    if (!valid.IsValid()) {
-      continue;
-    }
-    const auto cost = valid.GetIndex();
-    if (!matches.empty()) {
-      const bool is_later =
-        matches.front()->header.parent != function->header.parent;
-      if (is_later ? KeepsCall(lowest, cost) : lowest < cost) {
-        continue;
-      }
-      if (cost < lowest) {
-        matches.clear();
-      }
-    }
-    if (matches.empty()) {
-      lowest = cost;
-      places = std::move(*fits);
-    }
-    matches.push_back(function);
+  const auto candidates = CandidatesOf(overloads, written, types);
+  if (candidates.size() != 1) {
+    ThrowNoSingleMatch(binder, call, overloads, candidates);
   }
-  if (matches.size() != 1) {
-    ThrowNoSingleMatch(binder, call, overloads, matches);
-  }
+  const auto& places = candidates.front().places;
 
   RoutineCall result{
-    .function = matches.front(),
+    .function = candidates.front().function,
     .positional = written.count - named,
   };
   const auto& definition = result.function->As<catalog::FunctionDefinition>();
@@ -353,11 +554,17 @@ RoutineCall ChooseRoutine(Binder& binder,
   result.bound.reserve(definition.parameters.size());
   for (size_t i = 0; i < places.size(); ++i) {
     const auto& parameter = definition.parameters[i];
-    if (!parameter.IsInput()) {
-      continue;
-    }
     auto* argument =
       places[i] == catalog::kOmittedArgument ? nullptr : &arguments[places[i]];
+    if (!parameter.IsInput()) {
+      if (argument && argument->expression->HasParameter()) {
+        std::unique_ptr<ParsedExpression> placeholder =
+          std::make_unique<CastExpression>(*parameter.type,
+                                           std::move(argument->expression));
+        expression_binder.Bind(placeholder);
+      }
+      continue;
+    }
     auto expression = argument ? std::move(argument->expression)
                                : expression_binder.DefaultArgument(
                                    *result.function, *parameter.default_value,

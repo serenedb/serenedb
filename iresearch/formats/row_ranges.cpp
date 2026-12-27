@@ -1651,7 +1651,7 @@ RowTurn RowRangeReader::ClaimIntake(optional_ptr<TableFunctionInput> input) {
     lex_stop = CutIntake(search, taken->idle);
     if (lex_stop != DConstants::INVALID_INDEX) {
       cut_origin = ranges.Origin(*window.bytes, lex_stop);
-      cut_line_end = LineEndBefore(*window.bytes, lex_stop, lex_start);
+      cut_line_end = LineEndBeforeCut(lex_stop);
     }
   }
   if (lex_stop == DConstants::INVALID_INDEX) {
@@ -1685,7 +1685,7 @@ idx_t RowRangeReader::CutParts(RowSearch& search, bool idle, idx_t from,
     if (cut != DConstants::INVALID_INDEX) {
       window.Rewind(cut - 1);
       cut_origin = ranges.Origin(*window.bytes, cut);
-      cut_line_end = LineEndBefore(*window.bytes, cut, lex_start);
+      cut_line_end = LineEndBeforeCut(cut);
       return cut;
     }
   }
@@ -1713,7 +1713,7 @@ idx_t RowRangeReader::CutParts(RowSearch& search, bool idle, idx_t from,
     if (found != DConstants::INVALID_INDEX && found != cut) {
       cut = found;
       cut_origin = ranges.Origin(*window.bytes, cut);
-      cut_line_end = LineEndBefore(*window.bytes, cut, lex_start);
+      cut_line_end = LineEndBeforeCut(cut);
     }
     if (last) {
       return cut;
@@ -1931,6 +1931,13 @@ idx_t RowRangeReader::LineEndBefore(const RowBytes& bytes, idx_t position,
     end--;
   }
   return end;
+}
+
+idx_t RowRangeReader::LineEndBeforeCut(const idx_t cut) const {
+  const idx_t end = LineEndBefore(*window.bytes, cut, lex_start);
+  const bool is_blank = end == DConstants::INVALID_INDEX &&
+                        dialect.merge_terms && !dialect.empty_lines;
+  return is_blank && cut - line_end <= RowWindow::PIECE ? line_end : end;
 }
 
 idx_t RowRangeReader::RowEndBefore(idx_t position) const {

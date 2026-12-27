@@ -139,14 +139,18 @@ void PreparedStatementData::PopulateMissingParameterValues(
   }
 }
 
+bool PreparedStatementData::NeedsValues() const {
+  return properties.always_require_rebind ||
+         properties.executes_prepared_statement ||
+         !properties.bound_all_parameters;
+}
+
 bool PreparedStatementData::RequireRebind(
   ClientContext& context,
   const identifier_map_t<BoundParameterData>& values) const {
   D_ASSERT(unbound_statement);
   VerifyParameters(*this, context, values);
-  if (properties.always_require_rebind ||
-      properties.executes_prepared_statement ||
-      !properties.bound_all_parameters) {
+  if (NeedsValues()) {
     return true;
   }
   return absl::c_any_of(value_map, [&](const auto& entry) {

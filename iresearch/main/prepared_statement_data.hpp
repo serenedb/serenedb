@@ -46,6 +46,7 @@ class PreparedStatementData {
   explicit PreparedStatementData(StatementType type);
   ~PreparedStatementData();
 
+  bool NeedsValues() const;
   bool RequireRebind(ClientContext& context,
                      const identifier_map_t<BoundParameterData>& values) const;
   bool IsCurrent(ClientContext& context) const;

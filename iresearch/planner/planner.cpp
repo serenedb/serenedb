@@ -13,15 +13,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <optional>
-
-#include "catalog/oid.hpp"
 #include "catalog/plan_uses.hpp"
 #include "connector/optimizer/wrap_unsupported_types.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/function/type_constructor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -37,6 +32,7 @@
 #include "iresearch/planner/operator/logical_explain.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
 #include "iresearch/planner/planner_pass.hpp"
+#include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -219,18 +215,6 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
   LogicalPlanVerifier::Verify(*bound);
   return bound;
-}
-
-static LogicalType CurrentType(Binder& binder, const LogicalType& type) {
-  return TypeVisitor::Replace(
-    type, [&](const LogicalType& part) -> std::optional<LogicalType> {
-      if (sdb::catalog::IsBuiltin(part.Oid())) {
-        return std::nullopt;
-      }
-      const auto found =
-        binder.GetType(Identifier{part.Name()}, {.oid = part.Oid()}, {});
-      return TypeOf(*found.object);
-    });
 }
 
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {

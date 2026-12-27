@@ -28,6 +28,7 @@
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/cast.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -117,7 +118,7 @@ struct ByteaOutCastData final : public duckdb::BoundCastData {
 bool ByteaToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto use_escape =
-    parameters.cast_data->Cast<ByteaOutCastData>().use_escape;
+    irs::utils::downCast<ByteaOutCastData>(*parameters.cast_data).use_escape;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t input) -> duckdb::string_t {
       auto value = input.AsView();

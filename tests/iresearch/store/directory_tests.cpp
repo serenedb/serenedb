@@ -4321,7 +4321,7 @@ TEST_P(DirectoryTestCase, evict_keeps_contents) {
 }
 
 TEST_P(DirectoryTestCase, warm_counts_leading_hinted_bytes) {
-  constexpr uint64_t kPage = duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
   {
     auto out = _dir->Create("warm");
     ASSERT_FALSE(!out);

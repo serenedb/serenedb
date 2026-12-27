@@ -30,6 +30,7 @@
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -113,7 +114,7 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
 
 void VariantColumnWriter::AnalyzeSchema(ParquetAnalyzeSchemaState& state_p,
                                         Vector& input, idx_t count) {
-  auto& state = state_p.Cast<VariantAnalyzeSchemaState>();
+  auto& state = downCast<VariantAnalyzeSchemaState>(state_p);
 
   RecursiveUnifiedVectorFormat recursive_format;
   Vector::RecursiveToUnifiedFormat(input, recursive_format);
@@ -257,7 +258,7 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
 
 void VariantColumnWriter::AnalyzeSchemaFinalize(
   const ParquetAnalyzeSchemaState& state_p) {
-  auto& state = state_p.Cast<VariantAnalyzeSchemaState>();
+  auto& state = downCast<VariantAnalyzeSchemaState>(state_p);
   LogicalType shredded_type;
   if (!ConstructShreddedType(state.analyze_data, shredded_type)) {
     //! Can't shred, keep the original children

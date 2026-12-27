@@ -19,11 +19,11 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -33,7 +33,7 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
       parent->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& extract = parent->Cast<BoundFunctionExpression>();
+  auto& extract = downCast<BoundFunctionExpression>(*parent);
   auto& name = extract.Function().GetName();
   return (name == "list_extract" || name == "array_extract") &&
          extract.GetChildren()[1]->IsFoldable();
@@ -41,27 +41,15 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 
 }  // namespace
 
-ListTransformUnrollingRule::ListTransformUnrollingRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kFunctions[]{
-    "list_transform", "array_transform", "list_apply", "array_apply", "apply"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
-  func->policy = SetMatcher::Policy::SOME;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
-  auto& transform = bindings[0].get().Cast<BoundFunctionExpression>();
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& transform = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = transform.GetChildrenMutable();
   if (children[0]->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& list = children[0]->Cast<BoundFunctionExpression>();
+  auto& list = downCast<BoundFunctionExpression>(*children[0]);
   auto& elements = list.GetChildrenMutable();
   if (list.Function().GetName() != "list_value" || elements.empty() ||
       (elements.size() != 1 && !IsConstantExtract(rewriter.CurrentParent()))) {
@@ -71,12 +59,12 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
     return argument->CanThrow();
   };
   if (ExpressionIterator::CapturesErrors(
-        *children[1]->Cast<BoundLambdaExpression>().LambdaExpr()) &&
+        *downCast<BoundLambdaExpression>(*children[1]).LambdaExpr()) &&
       (absl::c_any_of(elements, can_throw) ||
        absl::c_any_of(std::span{children}.subspan(2), can_throw))) {
     return nullptr;
   }
-  auto& bind_data = transform.BindInfo()->Cast<ListLambdaBindData>();
+  auto& bind_data = downCast<ListLambdaBindData>(*transform.BindInfo());
   std::vector<std::unique_ptr<Expression>> results;
   results.reserve(elements.size());
   for (idx_t i = 0; i < elements.size(); i++) {
@@ -87,15 +75,15 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
       arguments.push_back(std::make_unique<BoundConstantExpression>(
         Value::BIGINT(NumericCast<int64_t>(i + 1))));
     }
-    auto invoke = BindBuiltinScalarFunction(GetContext(), InvokeFun::Name,
+    auto invoke = BindBuiltinScalarFunction(rewriter.context, InvokeFun::Name,
                                             std::move(arguments));
     for (idx_t extra = 2; extra < children.size(); extra++) {
       invoke->GetChildrenMutable().push_back(children[extra]->Copy());
     }
     results.push_back(std::move(invoke));
   }
-  auto result =
-    BindBuiltinScalarFunction(GetContext(), "list_value", std::move(results));
+  auto result = BindBuiltinScalarFunction(rewriter.context, "list_value",
+                                          std::move(results));
   D_ASSERT(result->GetReturnType() == transform.GetReturnType());
   return std::move(result);
 }

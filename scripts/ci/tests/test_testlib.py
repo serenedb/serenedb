@@ -442,6 +442,23 @@ def test_every_instance_of_a_service_keeps_its_log(monkeypatch, tmp_path):
     assert [(tmp_path / f"{name}.log").read_text() for name in names] == [f"log of {name}\n" for name in names]
 
 
+@pytest.mark.parametrize("start", [
+    lambda s: s.run("minio", "image"), lambda s: s.oneshot("minio", "image", []), lambda s: s.pod("minio", [])])
+@pytest.mark.parametrize("here", [True, False])
+def test_an_image_the_machine_lacks_has_hours_to_download_before_its_container_starts(monkeypatch, start, here):
+    calls = []
+
+    def docker(*args, timeout=600, **kwargs):
+        calls.append((args, timeout))
+        return SimpleNamespace(stdout=b"", stderr=b"", returncode=int(args[0] == "image" and not here))
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setattr(services, "POD_IMAGE", "image")
+    start(services.ServiceSet())
+    assert [args[0] for args, _ in calls if args[0] in ("pull", "run")] == (["run"] if here else ["pull", "run"])
+    assert [call for call in calls if call[0][0] == "pull"] == ([] if here else [(("pull", "image"), 7200)])
+
+
 def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
     calls = []
 

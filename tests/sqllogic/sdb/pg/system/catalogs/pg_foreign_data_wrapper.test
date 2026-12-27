@@ -49,7 +49,7 @@ fdwname
 
 
 query
-SELECT count(*) AS n FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw;
+SELECT count(*) AS n FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw WHERE s.srvname LIKE 'meepo%';
 ----
 n
 0

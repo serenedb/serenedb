@@ -536,10 +536,19 @@ select currval('fresh');
 
 
 # convert inputs into varchar if that's not the case
+onlyif duckdb
 statement error
 select nextval(1 + 1);
 ----
 <REGEX>:.*No function matches.*
+
+
+# As in PostgreSQL a number is the oid of a sequence.
+skipif duckdb
+statement error
+select nextval(1 + 1);
+----
+<REGEX>:.*(could not open relation with OID 2|is not a sequence).*
 
 
 statement error

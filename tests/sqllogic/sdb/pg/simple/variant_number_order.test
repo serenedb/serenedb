@@ -209,6 +209,11 @@ SELECT d::VARIANT, d::VARCHAR::DECIMAL(38, 20) FROM doubles
 UNION ALL
 SELECT d::REAL::VARIANT, d::REAL::VARCHAR::DECIMAL(38, 20) FROM doubles
 UNION ALL
+SELECT long::REAL::VARIANT, long::REAL::VARCHAR::DECIMAL(38, 20) FROM doubles
+UNION ALL
+SELECT r::VARIANT, r::VARCHAR::DECIMAL(38, 20)
+FROM (SELECT (2 ^ k * (1 + j / 8388608::DOUBLE))::REAL AS r FROM range(-10, 26) AS p(k), range(-3, 4) AS s(j))
+UNION ALL
 SELECT long::VARIANT, long::VARCHAR::DECIMAL(38, 20) FROM doubles
 UNION ALL
 SELECT long::VARCHAR::DECIMAL(38, 20)::VARIANT, long::VARCHAR::DECIMAL(38, 20) FROM doubles
@@ -227,7 +232,7 @@ SELECT count(*) AS numbers, count(*) FILTER (by_value <> by_exact) AS misplaced
 FROM (SELECT dense_rank() OVER (ORDER BY v) AS by_value, dense_rank() OVER (ORDER BY exact) AS by_exact FROM numbers);
 ----
 numbers	misplaced
-36000	0
+40252	0
 
 
 query

@@ -86,8 +86,7 @@ optional_idx ChooseForConstants(
   std::span<const ArgumentType> arguments);
 
 optional_idx ChoosePreferred(std::span<const SimpleFunction* const> functions,
-                             std::span<const ArgumentType> arguments,
-                             OverloadIndexes cheapest);
+                             std::span<const ArgumentType> arguments);
 
 ErrorData OverloadError(const Identifier& name,
                         std::span<const SimpleFunction* const> functions,
@@ -188,7 +187,7 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
       chosen = ChooseForConstants(context, functions, arguments);
     }
   } else if (cheapest.size() > 1) {
-    chosen = ChoosePreferred(FunctionsOf(set), arguments, cheapest);
+    chosen = ChoosePreferred(FunctionsOf(set), arguments);
   }
   if (chosen.IsValid()) {
     return chosen;

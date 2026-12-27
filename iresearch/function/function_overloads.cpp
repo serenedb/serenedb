@@ -29,6 +29,7 @@
 #include <limits>
 #include <ranges>
 #include <string>
+#include <utility>
 
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -195,6 +196,21 @@ ArgumentTypes WithoutConstants(std::span<const ArgumentType> arguments) {
 }
 
 using Signatures = absl::InlinedVector<const FunctionSignature*, 8>;
+
+template<typename Keep>
+std::pair<Signatures, OverloadIndexes> Fitting(
+  std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, Keep&& keep) {
+  std::pair<Signatures, OverloadIndexes> fitting;
+  for (uint32_t i = 0; i < functions.size(); ++i) {
+    const auto& signature = functions[i]->GetSignature();
+    if (OverloadCost(signature, arguments) != kNoMatch && keep(signature)) {
+      fitting.first.push_back(&signature);
+      fitting.second.push_back(i);
+    }
+  }
+  return fitting;
+}
 
 template<typename Keep>
 void KeepOnly(Signatures& signatures, OverloadIndexes& indexes, Keep&& keep) {
@@ -480,16 +496,10 @@ optional_idx ChooseSameType(ClientContext& context,
 optional_idx ChooseForConstants(
   ClientContext& context, std::span<const SimpleFunction* const> functions,
   std::span<const ArgumentType> arguments) {
-  Signatures readable;
-  OverloadIndexes indexes;
-  for (uint32_t i = 0; i < functions.size(); ++i) {
-    const auto& signature = functions[i]->GetSignature();
-    if (OverloadCost(signature, arguments) != kNoMatch &&
-        ReadsConstants(context, signature, arguments)) {
-      readable.push_back(&signature);
-      indexes.push_back(i);
-    }
-  }
+  auto [readable, indexes] =
+    Fitting(functions, arguments, [&](const FunctionSignature& signature) {
+      return ReadsConstants(context, signature, arguments);
+    });
   if (readable.empty()) {
     return {};
   }
@@ -505,14 +515,11 @@ optional_idx ChooseForConstants(
 }
 
 optional_idx ChoosePreferred(std::span<const SimpleFunction* const> functions,
-                             std::span<const ArgumentType> arguments,
-                             OverloadIndexes cheapest) {
-  Signatures signatures;
-  for (const auto i : cheapest) {
-    signatures.push_back(&functions[i]->GetSignature());
-  }
-  KeepPreferred(arguments, signatures, cheapest);
-  return cheapest.size() == 1 ? optional_idx{cheapest.front()} : optional_idx{};
+                             std::span<const ArgumentType> arguments) {
+  auto [signatures, indexes] = Fitting(
+    functions, arguments, [](const FunctionSignature&) { return true; });
+  KeepPreferred(arguments, signatures, indexes);
+  return indexes.size() == 1 ? optional_idx{indexes.front()} : optional_idx{};
 }
 
 ErrorData OverloadError(const Identifier& name,

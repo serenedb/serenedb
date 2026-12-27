@@ -150,7 +150,8 @@ bool IsTermColumn(connector::ColumnId id) {
 
 std::string TsDictColName(const connector::ScanBindData& bind_data,
                           const TsDictReq& req, TsDictColumn kind) {
-  return absl::StrCat(SpecOf(kind).prefix, bind_data.DisplayName(req));
+  return absl::StrCat(SpecOf(kind).prefix,
+                      bind_data.DisplayName(req.display_id, req.field.path));
 }
 
 constexpr std::optional<std::pair<TsDictColumn, std::string_view>> TsDictFnFor(
@@ -268,15 +269,24 @@ std::unique_ptr<duckdb::Expression> MakeTsDictAggregate(
   irs::field_id field_id, irs::DictLayout layout, bool bytes,
   irs::field_id display_id, TsDictColumn kind, std::string_view agg_name,
   duckdb::TableIndex table_index, const duckdb::Identifier& alias) {
-  auto& req = scan.Bind().ts_dict.For({.id = field_id});
+  auto& bind = scan.Bind();
+  auto& req = bind.ts_dict.For({.id = field_id});
   req.display_id = display_id;
   req.layout = layout;
   req.bytes = bytes;
+  if (const auto type = bind.ColumnTypeById(display_id);
+      !req.value && bind.relation.Stores(display_id) &&
+      bind.relation.config->IsKeywordField(field_id) &&
+      (type == duckdb::LogicalType::VARCHAR ||
+       type == duckdb::LogicalType::BLOB)) {
+    req.value = std::make_shared<duckdb::BoundColumnRefExpression>(
+      type, connector::RowBinding(display_id));
+  }
   const duckdb::LogicalType col_type{SpecOf(kind).type};
   const auto get_column = EnsureTsDictColumn(scan, req, kind);
   using enum connector::TsDictTermUses;
   req.term_uses |= agg_name == "min" ? Min : agg_name == "max" ? Max : Full;
-  const auto name = TsDictColName(scan.Bind(), req, kind);
+  const auto name = TsDictColName(bind, req, kind);
   const auto binding =
     index.Expose(table_index, scan, get_column, name, col_type);
   auto result =
@@ -1022,8 +1032,7 @@ bool AnswersGroups(const connector::ScanBindData& bind,
   const auto segments = connector::FacetSegments(context, bind, key.field);
   const auto counted =
     absl::c_count_if(segments, [&](const irs::SegmentView& segment) {
-      return !connector::RowsOnlySegment(segment) &&
-             connector::HoldsOnlyTexts(segment, key.field);
+      return connector::DictionaryHoldsGroups(segment, key.field);
     });
   return counted == std::ssize(segments) || (counted != 0 && key.value);
 }
@@ -1042,8 +1051,10 @@ std::shared_ptr<const irs::Filter> RowsOf(const irs::FieldRef& field,
 // untouched otherwise. Phases, in order: grouping shape, group keys
 // (indexed keyword columns/expressions of ONE scan over the target),
 // aggregates (count_star, or count(<front key column>) on a NOT NULL
-// key), WHERE claimability dry-run, then emission: scan term/count
-// columns, grouping-set collapse, aggregate rewrite, projection rebuild.
+// key), WHERE claimability dry-run, the groups of a path, which opens the
+// segments and so comes after everything that can refuse without them, then
+// emission: scan term/count columns, grouping-set collapse, aggregate rewrite,
+// projection rebuild.
 class TsDictFacetPushdown {
  public:
   TsDictFacetPushdown(std::unique_ptr<duckdb::LogicalOperator>& plan,
@@ -1079,9 +1090,10 @@ class TsDictFacetPushdown {
                             TsDictFacetKey& key);
   bool ResolvePathKey(const duckdb::Expression& expr, TsDictFacetKey& key);
   bool ResolveKeys();
-  bool ResolveGroups();
   bool AggregatesOk() const;
   bool WhereOk();
+  bool DictionariesAnswer() const;
+  bool ResolveGroups();
   void EmitScanColumns();
   void CollapseGroupingSets();
   void RewriteAggregates();
@@ -1394,9 +1406,6 @@ bool TsDictFacetPushdown::ResolveKeys() {
         })) {
       return false;
     }
-    if (key.path_text && !AnswersGroups(_found->Bind(), _context, key)) {
-      return false;
-    }
     _keys.push_back(std::move(key));
   }
   return !_multi_set ||
@@ -1433,6 +1442,12 @@ bool TsDictFacetPushdown::AggregatesOk() const {
     }
   }
   return true;
+}
+
+bool TsDictFacetPushdown::DictionariesAnswer() const {
+  return absl::c_all_of(_keys, [&](const TsDictFacetKey& key) {
+    return !key.path_text || AnswersGroups(_found->Bind(), _context, key);
+  });
 }
 
 bool TsDictFacetPushdown::ResolveGroups() {
@@ -1596,7 +1611,7 @@ void TsDictFacetPushdown::RebuildProjection() {
 
 bool TsDictFacetPushdown::Convert() {
   if (!ShapeOk() || !ResolveKeys() || !AggregatesOk() || !WhereOk() ||
-      !ResolveGroups()) {
+      !DictionariesAnswer() || !ResolveGroups()) {
     return false;
   }
   EmitScanColumns();
@@ -2078,7 +2093,10 @@ bool TsDictFacetPushdown::WhereOk() {
             !ContainsTSQueryExpr(*expr) &&
             !connector::ContainsIndexOnlyPredicate(*expr) &&
             IsIncludedColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
-          if (ComputesOverColumn(*expr) && ++computed_column_filters > 1) {
+          if (ComputesOverColumn(*expr) &&
+              !ClaimOptimizedConjunct(expr, getter, expr_getter,
+                                      analyzed_fields, _context) &&
+              ++computed_column_filters > 1) {
             return false;
           }
           continue;
@@ -2208,6 +2226,14 @@ class TsDictFilterClaim {
 
   bool Enumerated(const irs::FieldRef& field) const {
     return _key_by_field.contains(field);
+  }
+
+  bool RestrictsEveryField(size_t i) const {
+    return EnumeratedFieldCount() > 1 && _row_origin[i] && !_multi_term[i];
+  }
+
+  bool FiltersRows() const {
+    return _bind_data.search.filter && !_bind_data.search.narrows_only;
   }
 
   template<typename Getter>
@@ -2344,7 +2370,7 @@ class TsDictFilterClaim {
       _multi_term[i] = multi_tok;
       _row_origin[i] = source_ref;
       if (!term_level) {
-        if (_bind_data.search.filter) {
+        if (FiltersRows()) {
           continue;
         }
         if (auto one = ClaimConjunct(_filters[i], _getters.getter,
@@ -2362,9 +2388,7 @@ class TsDictFilterClaim {
       for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
         const auto& req = _bind_data.ts_dict.requests[f];
         if (IsCompilableAcceptorOn(*one, req.field)) {
-          if (req.having_filter ||
-              (_bind_data.search.filter && EnumeratedFieldCount() > 1 &&
-               _row_origin[i] && !_multi_term[i])) {
+          if (req.having_filter || (FiltersRows() && RestrictsEveryField(i))) {
             break;
           }
           if (!_having_and[f]) {
@@ -2416,6 +2440,7 @@ class TsDictFilterClaim {
           const auto col = ColumnFilterTarget(filter, _scan);
           if (IsReadableColumn(col, _scan)) {
             if (!filter.IsVolatile()) {
+              NarrowRows(filter);
               continue;
             }
             reason = Unclaimable::Volatile;
@@ -2425,6 +2450,16 @@ class TsDictFilterClaim {
         }
       }
       ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), reason, include);
+    }
+  }
+
+  void NarrowRows(const duckdb::Expression& filter) {
+    if (FiltersRows() || !connector::ReadsJsonPath(filter)) {
+      return;
+    }
+    if (auto node = connector::MakeNarrowingFilter(
+          filter, _getters.getter, _context, _getters.expr_getter)) {
+      _where_and->Add(std::move(node), irs::Occur::Must);
     }
   }
 
@@ -2466,12 +2501,8 @@ class TsDictFilterClaim {
       if (_routes[i] != TsDictRoute::HavingFast) {
         continue;
       }
-      const bool mandatory =
-        EnumeratedFieldCount() > 1 && _row_origin[i] && !_multi_term[i];
-      if (EnumeratedFieldCount() > 1 && !mandatory) {
-        continue;
-      }
-      if (!mandatory && !had_where) {
+      const bool mandatory = RestrictsEveryField(i);
+      if (!mandatory && (EnumeratedFieldCount() > 1 || !had_where)) {
         continue;
       }
       auto one = ClaimConjunct(_filters[i], _term_getter, _term_expr_getter);
@@ -2490,6 +2521,15 @@ class TsDictFilterClaim {
     if (_where_and->Size(irs::Occur::Must) == 0) {
       return;
     }
+    std::vector<std::unique_ptr<duckdb::Expression>> claimed;
+    for (size_t i = 0; i < _filters.size(); ++i) {
+      if (_routes[i] == TsDictRoute::Where ||
+          (_routes[i] == TsDictRoute::HavingFast && RestrictsEveryField(i))) {
+        claimed.push_back(std::move(_filters[i]));
+      }
+    }
+    _bind_data.search.narrows_only = claimed.empty();
+    KeepRowForms(_bind_data, _getters, std::move(claimed), _context);
     irs::Filter::ptr doc = std::move(_where_and);
     Optimize(doc);
     _bind_data.search.filter = std::move(doc);

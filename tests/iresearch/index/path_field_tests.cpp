@@ -31,6 +31,8 @@
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/index_features.hpp>
+#include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/norms_unit.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/path_fields.hpp>
 #include <iresearch/index/path_tree.hpp>
@@ -45,6 +47,7 @@
 
 #include "index/doc_generator.hpp"
 #include "index/merge/support/parallel_merge.hpp"
+#include "index/merge/support/segment_gen.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "mock_tokenizer.hpp"
@@ -327,13 +330,16 @@ TEST_P(PathFieldsTest, FindsTheFieldOfEachPath) {
   EXPECT_EQ((Docs{1}), DocsOf(*segment, meta_name, "ann"));
   EXPECT_EQ((Docs{0}), DocsOf(*segment, kPlain, "plain"));
 
-  for (const auto field : {name, city, meta_name}) {
-    const auto key = segment->PathKeyOf(field);
+  Paths visited;
+  segment->VisitPaths({}, [&](irs::field_id field, irs::bytes_view key) {
     EXPECT_EQ(field,
               segment->PathField(irs::PathKeyRoot(key), irs::PathKeyPath(key)));
-  }
-  ASSERT_SQL_ERROR(segment->PathKeyOf(irs::PathFieldOf(3)),
-                   ERRCODE_INDEX_CORRUPTED);
+    visited.emplace(irs::ViewCast<char>(key), field);
+  });
+  EXPECT_EQ((Paths{{KeyOf(kDoc, "city"), city},
+                   {KeyOf(kDoc, "name"), name},
+                   {KeyOf(kMeta, "name"), meta_name}}),
+            visited);
 
   EXPECT_EQ(irs::field_limits::invalid(),
             segment->PathField(kDoc, Step("nam")));
@@ -584,27 +590,29 @@ INSTANTIATE_TEST_SUITE_P(Written, PathFieldsTest, ::testing::Bool(),
                                                          : "Flushed"};
                          });
 
-TEST(PathFieldsSessionTest, KeepsAPathsFieldThroughTheSession) {
+TEST(PathFieldsSessionTest, NumbersThePathsOfEachSegmentAnew) {
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto session = dir.Session();
-  irs::field_id a = irs::field_limits::invalid();
-  irs::field_id b = irs::field_limits::invalid();
-  irs::field_id c = irs::field_limits::invalid();
+  const auto a = irs::PathFieldOf(1);
+  const auto b = irs::PathFieldOf(2);
+  const auto unused = irs::PathFieldOf(3);
   {
     auto rows = session.Insert(1);
-    a = PathOf(rows, kDoc, "a");
-    b = PathOf(rows, kDoc, "b");
-    PathOf(rows, kDoc, "unused");
+    EXPECT_EQ(a, PathOf(rows, kDoc, "a"));
+    EXPECT_EQ(b, PathOf(rows, kDoc, "b"));
+    EXPECT_EQ(unused, PathOf(rows, kDoc, "unused"));
     Keyword(rows, a, "x", rows.DocId());
     Keyword(rows, b, "y", rows.DocId());
   }
   dir.Commit(session);
+  const auto second_b = irs::PathFieldOf(1);
+  const auto second_c = irs::PathFieldOf(2);
   {
     auto rows = session.Insert(1);
-    EXPECT_EQ(b, PathOf(rows, kDoc, "b"));
-    c = PathOf(rows, kDoc, "c");
-    Keyword(rows, b, "y", rows.DocId());
-    Keyword(rows, c, "z", rows.DocId());
+    EXPECT_EQ(second_b, PathOf(rows, kDoc, "b"));
+    EXPECT_EQ(second_c, PathOf(rows, kDoc, "c"));
+    Keyword(rows, second_b, "y", rows.DocId());
+    Keyword(rows, second_c, "z", rows.DocId());
   }
   dir.Commit(session);
 
@@ -612,18 +620,35 @@ TEST(PathFieldsSessionTest, KeepsAPathsFieldThroughTheSession) {
   ASSERT_EQ(2, reader.size());
   const auto& first = reader[0].Base();
   const auto& second = reader[1].Base();
-  EXPECT_EQ(irs::PathFieldOf(4), c);
   EXPECT_EQ((Paths{{KeyOf(kDoc, "a"), a}, {KeyOf(kDoc, "b"), b}}),
             PathsOf(first));
-  EXPECT_EQ((Paths{{KeyOf(kDoc, "b"), b}, {KeyOf(kDoc, "c"), c}}),
+  EXPECT_EQ((Paths{{KeyOf(kDoc, "b"), second_b}, {KeyOf(kDoc, "c"), second_c}}),
             PathsOf(second));
   EXPECT_EQ(irs::field_limits::invalid(),
             first.PathField(kDoc, Step("unused")));
+  EXPECT_TRUE(first.Fields(unused).empty());
   EXPECT_EQ(irs::field_limits::invalid(), second.PathField(kDoc, Step("a")));
   EXPECT_EQ((Docs{0}), DocsOf(first, a, "x"));
-  EXPECT_EQ((Docs{0}), DocsOf(second, b, "y"));
-  EXPECT_EQ((Docs{0}), DocsOf(second, c, "z"));
-  EXPECT_TRUE(second.Fields(a).empty());
+  EXPECT_EQ((Docs{0}), DocsOf(first, b, "y"));
+  EXPECT_EQ((Docs{0}), DocsOf(second, second_b, "y"));
+  EXPECT_EQ((Docs{}), DocsOf(second, second_b, "x"));
+  EXPECT_EQ((Docs{0}), DocsOf(second, second_c, "z"));
+  EXPECT_TRUE(second.Fields(unused).empty());
+
+  MergeAll(dir);
+  const auto merged = dir.Read();
+  ASSERT_EQ(1, merged.size());
+  const auto& segment = merged[0].Base();
+  const auto merged_a = irs::PathFieldOf(0);
+  const auto merged_b = irs::PathFieldOf(1);
+  const auto merged_c = irs::PathFieldOf(2);
+  EXPECT_EQ((Paths{{KeyOf(kDoc, "a"), merged_a},
+                   {KeyOf(kDoc, "b"), merged_b},
+                   {KeyOf(kDoc, "c"), merged_c}}),
+            PathsOf(segment));
+  EXPECT_EQ((Docs{0}), DocsOf(segment, merged_a, "x"));
+  EXPECT_EQ((Docs{0, 1}), DocsOf(segment, merged_b, "y"));
+  EXPECT_EQ((Docs{1}), DocsOf(segment, merged_c, "z"));
 }
 
 TEST(PathFieldsSessionTest, RefusesAPathThatNamesTwoFields) {
@@ -654,8 +679,8 @@ TEST(PathFieldsSessionTest, FindsNoPathInASegmentWithoutAny) {
   ASSERT_NE(nullptr, segment);
   EXPECT_EQ(irs::field_limits::invalid(),
             segment->PathField(kDoc, Step("name")));
-  ASSERT_SQL_ERROR(segment->PathKeyOf(irs::PathFieldOf(0)),
-                   ERRCODE_INDEX_CORRUPTED);
+  segment->VisitPaths({},
+                      [](irs::field_id, irs::bytes_view) { ADD_FAILURE(); });
 }
 
 TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
@@ -756,6 +781,95 @@ TEST(PathFieldsSessionTest, MergesAMergedSegmentAgain) {
   EXPECT_EQ((Docs{3}), DocsOf(segment, a, "w"));
   EXPECT_EQ((Docs{0}), DocsOf(segment, b, "x"));
   EXPECT_EQ((Docs{2}), DocsOf(segment, c, "z"));
+}
+
+TEST(PathFieldsSessionTest, RarePathsMergeTheirNormsInSharedUnits) {
+  constexpr uint32_t kRows = 6'400;
+  constexpr uint32_t kKeys = 241;
+  constexpr uint32_t kDense = 230;
+  constexpr uint32_t kLargest = 240;
+  const auto key = [](uint32_t path) {
+    return absl::StrCat(absl::Dec(path, absl::kZeroPad3));
+  };
+  const auto length = [](uint32_t path, uint32_t row) -> uint32_t {
+    if (path == kDense) {
+      return 1 + row % 7;
+    }
+    const uint32_t every = path == kLargest ? 100 : 200;
+    return row % every == path % every ? 1 + (row / every + path) % 5 : 0;
+  };
+  MergeCase test;
+  for (const bool reversed : {false, true}) {
+    WriteSource(test, false, [&](irs::SegmentSession& session) {
+      Repeat tokens;
+      auto rows = session.Insert(kRows);
+      for (uint32_t i = 0; i != kKeys; ++i) {
+        const auto path = reversed ? kKeys - 1 - i : i;
+        const auto field = PathOf(rows, kDoc, key(path));
+        for (uint32_t row = 0; row != kRows; ++row) {
+          const auto count = length(path, row);
+          if (count == 0) {
+            continue;
+          }
+          tokens.Reset(count);
+          ASSERT_TRUE(tests::InsertField(
+            rows, rows.DocId() + static_cast<irs::doc_id_t>(row),
+            Text{field, &tokens}));
+        }
+      }
+    });
+  }
+  test.reader.Add(test.written);
+  ASSERT_EQ(2, test.reader.size());
+  auto inputs = irs::MakeMergeDocMap(test.reader);
+  const tests::IndexOptions options;
+  const auto planned = tests::merge::PlanMerge(test.dir, options.Writer());
+  irs::MergePlan plan{
+    test.dir.Directory(), *planned.tracker, inputs, planned.options, {}};
+  ASSERT_TRUE(tests::merge::PreparePlan(plan, 1));
+
+  const auto sources = irs::MergeSources(inputs);
+  const auto bytes = [&](uint32_t path) {
+    return irs::NormMergeBytes(
+      irs::MergedDocOrder::Concatenated,
+      irs::PlannedNorms(sources, irs::PathFieldOf(path)), plan.Docs(),
+      sources.size());
+  };
+  EXPECT_LT(bytes(kDense + 1), bytes(kLargest));
+  const struct {
+    uint32_t first;
+    uint32_t largest;
+    uint64_t cost;
+  } expected[] = {
+    {.first = 0, .largest = 0, .cost = 200 * 64},
+    {.first = 200, .largest = 200, .cost = 30 * 64},
+    {.first = kDense, .largest = kDense, .cost = 2 * kRows},
+    {.first = kDense + 1, .largest = kLargest, .cost = 9 * 64 + 128},
+  };
+  const auto units = plan.Units();
+  ASSERT_LT(std::size(expected), units.size());
+  for (size_t i = 0; i != std::size(expected); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(irs::MergeUnitKind::Norms, units[i].kind);
+    EXPECT_EQ(irs::PathFieldOf(expected[i].first), units[i].id);
+    EXPECT_EQ(expected[i].cost, units[i].cost);
+    EXPECT_EQ(bytes(expected[i].largest), units[i].memory);
+  }
+  EXPECT_NE(irs::MergeUnitKind::Norms, units[std::size(expected)].kind);
+
+  ASSERT_TRUE(tests::merge::ExecutePlan(plan));
+  const auto merged = tests::merge::OpenMerged(test.dir, planned, plan);
+  ASSERT_NE(nullptr, merged);
+  for (uint32_t path = 0; path != kKeys; ++path) {
+    SCOPED_TRACE(path);
+    const auto field = merged->Base().PathField(kDoc, Step(key(path)));
+    ASSERT_EQ(irs::PathFieldOf(path), field);
+    const auto norms = NormsOf(merged->Base(), field);
+    ASSERT_EQ(2 * kRows, norms.size());
+    for (uint32_t row = 0; row != norms.size(); ++row) {
+      ASSERT_EQ(length(path, row % kRows), norms[row]) << "row " << row;
+    }
+  }
 }
 
 TEST(PathFieldsSessionTest, MergeRefusesABrokenPathDictionary) {

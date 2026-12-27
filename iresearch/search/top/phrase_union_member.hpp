@@ -49,10 +49,8 @@ class PhraseUnionMember : public UnionMember,
                     const irs::detail::ScoreArgs& args, bool stored,
                     Args&&... slots)
     : Base{segment, field, args, std::forward<Args>(slots)...},
-      _bound{segment, field, args, stored} {
-    _own.score = Base::PrepareScore();
-    _own.norms = args.fetcher->Find(field.meta().norm);
-  }
+      _bound{segment, field, args, stored},
+      _own{Base::PrepareFieldScore()} {}
 
   bool Bounded() const noexcept { return _bound.Bounded(); }
 

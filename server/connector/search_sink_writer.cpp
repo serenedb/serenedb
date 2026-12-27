@@ -29,6 +29,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/formats/json_ranges.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -146,12 +147,6 @@ class InetTermWriter {
     ERR_MSG("JSON expression indexed by an inverted index must point to "
             "a primitive (string/number/boolean/null) leaf; got an "
             "object or array"));
-}
-
-bool StartsComposite(std::string_view json) noexcept {
-  const auto first = json.find_first_not_of(" \t\n\r");
-  return first != std::string_view::npos &&
-         (json[first] == '{' || json[first] == '[');
 }
 
 constexpr uint16_t KindBit(duckdb::JSONValueType kind) noexcept {
@@ -708,7 +703,8 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
             const irs::doc_id_t doc = first_doc + i;
             const auto json = data[idx].AsView();
             if constexpr (Paths) {
-              if (StartsComposite(json)) {
+              if (duckdb::JsonContainerStart(json.data(), json.size()) <
+                  json.size()) {
                 _paths->documents.emplace_back(doc, json);
                 if (store_writer) {
                   AppendBlobAt(*store_writer, doc, duckdb::string_t{});
@@ -836,11 +832,9 @@ void SearchSinkInsertBaseImpl::WritePathField(const PathGroup& group,
         if (static_cast<uint32_t>(last - first) + 1 == rows) {
           members.PushAll(irs::DictMember::Present, rows, first);
         } else {
-          members.PushEach(irs::DictMember::Present, [&](auto&& push) {
-            for (const auto i : order) {
-              push(leaves[i].doc);
-            }
-          });
+          for (const auto i : order) {
+            members.Push(irs::DictMember::Present, leaves[i].doc);
+          }
         }
       }
       if (!(group.kinds & kMemberLeaves)) {
@@ -976,13 +970,14 @@ void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
   vec.ToUnifiedFormat(fmt);
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
-  irs::analysis::ForEachValidRow(fmt, static_cast<uint32_t>(count),
-                                 [&](uint32_t, uint32_t idx) {
-                                   if (StartsComposite(data[idx].AsView())) {
-                                     ThrowJsonComposite();
-                                   }
-                                   return true;
-                                 });
+  irs::analysis::ForEachValidRow(
+    fmt, static_cast<uint32_t>(count), [&](uint32_t, uint32_t idx) {
+      const auto json = data[idx].AsView();
+      if (duckdb::JsonContainerStart(json.data(), json.size()) < json.size()) {
+        ThrowJsonComposite();
+      }
+      return true;
+    });
 }
 
 void SearchSinkInsertBaseImpl::SwitchExpressionImpl(

@@ -33,6 +33,7 @@
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/optimizer/column_lifetime_analyzer.hpp>
+#include <iresearch/optimizer/execution_rewrites.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/parser/expression_map.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -426,6 +427,76 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
   };
 
   return fn(SearchGetters{getter, expr_getter, analyzed_fields, column_id});
+}
+
+namespace {
+
+bool StoredRowForm(const duckdb::Expression& conjunct,
+                   const SearchGetters& getters, connector::RowFilter& row) {
+  auto form = RowFormOf(conjunct);
+  if (!form) {
+    return false;
+  }
+  for (const auto* ref : form->columns) {
+    const auto info = getters.getter(*ref);
+    if (!info || !info->column_stored) {
+      return false;
+    }
+    row.columns.push_back(getters.column_id(*ref));
+    row.types.push_back(ref->GetReturnType());
+  }
+  row.filter =
+    std::make_shared<duckdb::ExpressionFilter>(std::move(form->expr));
+  return true;
+}
+
+}  // namespace
+
+RowForms MakeRowForms(std::vector<std::unique_ptr<duckdb::Expression>> claimed,
+                      const SearchGetters& getters,
+                      duckdb::ClientContext& context) {
+  RowForms forms;
+  std::erase_if(claimed, [&](const auto& conjunct) {
+    connector::RowFilter row;
+    if (!StoredRowForm(*conjunct, getters, row)) {
+      return false;
+    }
+    forms.duals.push_back(std::move(row));
+    return true;
+  });
+  if (forms.duals.empty()) {
+    return forms;
+  }
+  auto rest = std::make_unique<irs::BooleanFilter>();
+  connector::FilterScorers rest_scorers;
+  for (const auto& conjunct : claimed) {
+    const bool reclaimed =
+      TryClaimIResearchConjunct(*rest, conjunct, getters.getter,
+                                getters.expr_getter, context, &rest_scorers);
+    SDB_ENSURE(reclaimed);
+  }
+  if (!rest->Empty()) {
+    irs::Filter::ptr filter = std::move(rest);
+    connector::EnsureIncludeSides(*filter);
+    irs::Optimize(
+      filter, {.scored = false, .analyzed_fields = getters.analyzed_fields});
+    forms.index_only = std::move(filter);
+  }
+  return forms;
+}
+
+void KeepRowForms(connector::ScanBindData& scan, const SearchGetters& getters,
+                  std::vector<std::unique_ptr<duckdb::Expression>> claimed,
+                  duckdb::ClientContext& context) {
+  if (!scan.KeepsColumnForms() && !scan.ReadsRowsOnlySegments()) {
+    return;
+  }
+  auto forms = MakeRowForms(std::move(claimed), getters, context);
+  if (forms.duals.empty()) {
+    return;
+  }
+  scan.search.duals = std::move(forms.duals);
+  scan.search.index_only = std::move(forms.index_only);
 }
 
 namespace {
@@ -1343,29 +1414,10 @@ bool ClaimSearchConjuncts(
   deferred.column_id = &column_id;
   DeferredClaimBuilder* const deferred_ptr =
     scan.ts_dict.Active() || scan.offsets.Active() ? nullptr : &deferred;
-  const auto stored_row = [&](const duckdb::Expression& conjunct)
-    -> std::optional<connector::RowFilter> {
-    auto form = RowFormOf(conjunct);
-    if (!form) {
-      return std::nullopt;
-    }
-    connector::RowFilter row;
-    for (const auto* ref : form->columns) {
-      const auto info = getter(*ref);
-      if (!info || !info->column_stored) {
-        return std::nullopt;
-      }
-      row.columns.push_back(column_id(*ref));
-      row.types.push_back(ref->GetReturnType());
-    }
-    row.filter =
-      std::make_shared<duckdb::ExpressionFilter>(std::move(form->expr));
-    return row;
-  };
   const bool narrows = deferred_ptr && !scan.score.vector;
   std::vector<std::unique_ptr<duckdb::Expression>> claimed;
   for (size_t i = 0; i < filters.size();) {
-    if (narrows && connector::MatchesJsonText(*filters[i]) &&
+    if (narrows && connector::MatchesJsonText(*filters[i], &expr_getter) &&
         !CallsSearchStub(*filters[i])) {
       ++i;
       continue;
@@ -1398,7 +1450,7 @@ bool ClaimSearchConjuncts(
       }
     }
     absl::c_stable_partition(candidates, [](const auto* filter) {
-      return !connector::MatchesJsonText(*filter);
+      return !connector::MatchesJsonText(*filter, nullptr);
     });
     for (const auto* filter : candidates) {
       auto node = connector::MakeNarrowingFilter(*filter, recording_columns,
@@ -1428,33 +1480,8 @@ bool ClaimSearchConjuncts(
                                           analyzed_fields.end());
     scan.plan_cache.deferred = std::move(deferred.claim);
   }
-  if (!deferring && (scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments())) {
-    std::vector<connector::RowFilter> duals;
-    std::vector<std::unique_ptr<duckdb::Expression>> index_only;
-    for (auto& c : claimed) {
-      if (auto row = stored_row(*c)) {
-        duals.push_back(std::move(*row));
-      } else {
-        index_only.push_back(std::move(c));
-      }
-    }
-    if (!duals.empty()) {
-      auto rest = std::make_unique<irs::BooleanFilter>();
-      connector::FilterScorers rest_scorers;
-      for (const auto& c : index_only) {
-        const bool reclaimed = TryClaimIResearchConjunctImpl(
-          *rest, c, getter, expr_getter, context, &rest_scorers, nullptr);
-        SDB_ENSURE(reclaimed);
-      }
-      if (!rest->Empty()) {
-        irs::Filter::ptr filter = std::move(rest);
-        connector::EnsureIncludeSides(*filter);
-        irs::Optimize(filter,
-                      {.scored = false, .analyzed_fields = analyzed_fields});
-        scan.search.index_only = std::move(filter);
-      }
-      scan.search.duals = std::move(duals);
-    }
+  if (!deferring) {
+    KeepRowForms(scan, getters, std::move(claimed), context);
   }
 
   const bool has_clauses = !root_and->Empty();
@@ -1548,19 +1575,27 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
 
 constexpr auto kEveryRow = std::numeric_limits<uint64_t>::max();
 
-uint64_t RowsWanted(const duckdb::LogicalLimit& op) {
+uint64_t RowsWanted(const duckdb::LogicalLimit& op, uint64_t above) {
   constexpr uint64_t kUnknown = 1;
-  if (op.limit_val.Type() == duckdb::LimitNodeType::UNSET) {
-    return kEveryRow;
-  }
-  if (op.limit_val.Type() != duckdb::LimitNodeType::CONSTANT_VALUE) {
-    return kUnknown;
+  switch (op.limit_val.Type()) {
+    using enum duckdb::LimitNodeType;
+    case UNSET:
+      break;
+    case CONSTANT_VALUE:
+      above = std::min<uint64_t>(above, op.limit_val.GetConstantValue());
+      break;
+    case EXPRESSION_VALUE:
+      above = kUnknown;
+      break;
+    case CONSTANT_PERCENTAGE:
+    case EXPRESSION_PERCENTAGE:
+      return kEveryRow;
   }
   const uint64_t skipped =
     op.offset_val.Type() == duckdb::LimitNodeType::CONSTANT_VALUE
       ? op.offset_val.GetConstantValue()
       : 0;
-  return op.limit_val.GetConstantValue() + skipped;
+  return skipped < kEveryRow - above ? above + skipped : kEveryRow;
 }
 
 void PassRowsWanted(duckdb::LogicalOperator& op, uint64_t wanted, bool sorted) {
@@ -1568,10 +1603,12 @@ void PassRowsWanted(duckdb::LogicalOperator& op, uint64_t wanted, bool sorted) {
     bind->search.rows_wanted = wanted;
     bind->search.wants_sorted = sorted;
   }
+  const duckdb::LogicalOperator* read_whole = nullptr;
   switch (op.type) {
     case duckdb::LogicalOperatorType::LOGICAL_LIMIT:
-      wanted = std::min(
-        wanted, RowsWanted(irs::utils::downCast<duckdb::LogicalLimit>(op)));
+      wanted = RowsWanted(irs::utils::downCast<duckdb::LogicalLimit>(op),
+                          sorted ? kEveryRow : wanted);
+      sorted = false;
       break;
     case duckdb::LogicalOperatorType::LOGICAL_ORDER_BY:
       sorted = true;
@@ -1579,20 +1616,43 @@ void PassRowsWanted(duckdb::LogicalOperator& op, uint64_t wanted, bool sorted) {
     case duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
     case duckdb::LogicalOperatorType::LOGICAL_DISTINCT:
     case duckdb::LogicalOperatorType::LOGICAL_WINDOW:
+    case duckdb::LogicalOperatorType::LOGICAL_EXCEPT:
+    case duckdb::LogicalOperatorType::LOGICAL_INTERSECT:
+    case duckdb::LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+    case duckdb::LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case duckdb::LogicalOperatorType::LOGICAL_DELIM_JOIN:
+    case duckdb::LogicalOperatorType::LOGICAL_SAMPLE:
       wanted = kEveryRow;
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
+      const auto type = irs::utils::downCast<duckdb::LogicalJoin>(op).join_type;
+      if (type == duckdb::JoinType::RIGHT_SEMI ||
+          type == duckdb::JoinType::RIGHT_ANTI) {
+        wanted = kEveryRow;
+      }
+      read_whole = op.children[1].get();
+      break;
+    }
+    case duckdb::LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case duckdb::LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+    case duckdb::LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
+      read_whole = op.children[1].get();
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+      read_whole = op.children[0].get();
       break;
     default:
       break;
   }
   for (auto& child : op.children) {
-    PassRowsWanted(*child, wanted, sorted);
+    PassRowsWanted(*child, child.get() == read_whole ? kEveryRow : wanted,
+                   sorted);
   }
 }
 
 void FinishSearchScans(duckdb::OptimizerPassInput&,
                        std::unique_ptr<duckdb::LogicalOperator>& plan) {
   LimitTsDictEnumerations(*plan);
-  PassRowsWanted(*plan, kEveryRow, false);
   if (HasRowOffsets(*plan)) {
     PlanIndex index{*plan};
     GiveOffsetsTheirFilter(*plan, index);
@@ -1733,6 +1793,7 @@ bool TakeRowFilter(const PlannedScan& scan, const SearchGetters& getters,
     row.columns.push_back(bind_data.columns.ids[col_idx]);
     row.types.push_back(bind_data.columns.types[col_idx]);
   }
+  duckdb::ExecutionRewrites().VisitExpression(&split);
   row.leaves = std::move(leaves);
   row.filter = std::make_shared<duckdb::ExpressionFilter>(std::move(split));
   bind_data.search.row_filters.push_back(std::move(row));
@@ -2391,6 +2452,7 @@ std::optional<RowForm> RowFormOf(const duckdb::Expression& conjunct) {
   if (form.expr->CanThrow()) {
     return std::nullopt;
   }
+  duckdb::ExecutionRewrites().VisitExpression(&form.expr);
   return form;
 }
 
@@ -2432,4 +2494,8 @@ void duckdb::RewriteSearchCalls(
 void duckdb::FinishSearchScans(duckdb::OptimizerPassInput& input,
                                std::unique_ptr<duckdb::LogicalOperator>& plan) {
   sdb::optimizer::FinishSearchScans(input, plan);
+}
+
+void duckdb::PassRowsWanted(duckdb::LogicalOperator& plan) {
+  sdb::optimizer::PassRowsWanted(plan, sdb::optimizer::kEveryRow, false);
 }

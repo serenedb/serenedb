@@ -86,7 +86,7 @@ class SlotsScore {
     return _spreads;
   }
 
-  ScoreFunction Prepare() {
+  FieldScore Prepare() {
     if constexpr (kHasFreq) {
       std::get<FreqBlockAttr>(_provider.attrs).value = _freqs;
     }
@@ -95,8 +95,8 @@ class SlotsScore {
     }
     const auto& recipe = _provider.recipe;
     SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
-    return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
-                        _provider);
+    return PrepareFieldScore(recipe.args, *recipe.segment, recipe.field->meta(),
+                             _provider);
   }
 
   const ScoreInputs* Inputs() const noexcept { return &_provider; }
@@ -151,10 +151,16 @@ class TwoPhaseBase {
     _score.Fetch(_slots, slot);
   }
 
-  ScoreFunction PrepareScore()
+  FieldScore PrepareFieldScore()
     requires Scored
   {
     return _score.Prepare();
+  }
+
+  ScoreFunction PrepareScore()
+    requires Scored
+  {
+    return PrepareFieldScore().score;
   }
 
   const ScoreInputs* Inputs() const noexcept

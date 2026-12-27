@@ -42,9 +42,11 @@ class PackedU32Column : util::Noncopyable {
 
  public:
   static constexpr size_t kBlockValues = 1024;
+  static constexpr size_t kMinValues = 16;
   static constexpr size_t kSimdValues = block_codec::kBlock;
   static constexpr uint32_t kRawBits = 32;
 
+  static_assert(kMinValues * 64 == kBlockValues);
   static_assert(kBlockValues % kSimdValues == 0);
 
   explicit PackedU32Column(duckdb::ArenaAllocator& arena) noexcept
@@ -183,8 +185,7 @@ class PackedU32Column : util::Noncopyable {
       Seal();
       return;
     }
-    const auto capacity =
-      _staging ? std::min(staged * 4, kBlockValues) : kSimdValues;
+    const auto capacity = _staging ? staged * 4 : kMinValues;
     auto* buf = Alloc16(capacity * sizeof(uint32_t));
     if (staged) {
       std::memcpy(buf, _staging, staged * sizeof(uint32_t));

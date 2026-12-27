@@ -22,11 +22,13 @@
 
 #include <algorithm>
 #include <functional>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
@@ -585,6 +587,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (l.units_exhausted) {
     return false;
   }
+  SDB_PARK_ONCE_ON_FAILURE("pause_scan_claim");
+  g.client_context->InterruptCheck();
   auto& claimed = l.claimed;
   if (claimed.next == claimed.end) {
     bool more = false;

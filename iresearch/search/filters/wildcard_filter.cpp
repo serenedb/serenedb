@@ -23,7 +23,6 @@
 #include "wildcard_filter.hpp"
 
 #include "iresearch/search/detail/term_acceptor.hpp"
-#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
 
@@ -33,20 +32,6 @@ QueryBuilder::ptr ByWildcard::PrepareSegment(const SegmentView&,
                                              const PrepareContext&) const {
   THROW_SQL_ERROR(
     ERR_MSG("ByWildcard must be lowered by the optimizer before prepare"));
-}
-
-Filter::ptr LowerWildcard(const FieldRef& field, DictRef dict,
-                          const ByWildcardOptions& options, score_t boost) {
-  const FieldTarget target{
-    .field = field, .dict = dict, .boost = boost, .merge = options.merge};
-  bstring buf;
-  return ExecuteWildcard(
-    buf, options.term, options.bytes,
-    [&](bytes_view term) { return target.Term(term); },
-    [&](bytes_view prefix) { return target.Prefix(prefix); },
-    [&](bytes_view pattern) {
-      return target.Automaton(pattern, WildcardPattern(options.bytes));
-    });
 }
 
 Filter::ptr CreateByWildcard(const FieldRef& field, DictRef dict,

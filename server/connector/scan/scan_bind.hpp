@@ -160,6 +160,10 @@ class TsDictColumns {
     return self._columns[std::to_underlying(kind)];
   }
 
+  bool Has(TsDictColumn kind) const noexcept {
+    return (*this)[kind] != duckdb::DConstants::INVALID_INDEX;
+  }
+
   auto begin() const noexcept { return _columns.begin(); }
   auto end() const noexcept { return _columns.end(); }
 
@@ -316,7 +320,7 @@ struct ScanBindData final : duckdb::FunctionData {
   duckdb::LogicalType ColumnTypeById(ColumnId col_id) const;
   duckdb::LogicalType FieldType(ColumnId col_id, irs::DictRef dict) const;
   std::string DisplayColumnName(ColumnId col_id) const;
-  std::string DisplayName(const TsDictRequest& request) const;
+  std::string DisplayName(ColumnId col_id, irs::bytes_view path) const;
   bool IsColumnNotNull(ColumnId col_id) const;
 
   std::unique_ptr<duckdb::NodeStatistics> Cardinality(
@@ -349,17 +353,11 @@ uint32_t ClampCandidates(double pool, double k, uint64_t live) noexcept;
 void RefreshVectorKnobs(VectorScorerOptions& vs,
                         duckdb::ClientContext& context);
 
-struct DeferredRowFilter {
-  std::vector<ColumnId> columns;
-  std::vector<duckdb::LogicalType> types;
-  std::unique_ptr<duckdb::TableFilter> filter;
-};
-
 struct DeferredBuild {
   std::shared_ptr<const irs::Filter> filter;
   std::shared_ptr<const irs::Filter> index_only;
   std::vector<std::shared_ptr<irs::Scorer>> scorers;
-  std::vector<DeferredRowFilter> dual_filters;
+  std::vector<RowFilter> duals;
   std::vector<DeferredCheck> checks;
 };
 
@@ -372,7 +370,8 @@ std::span<const irs::SegmentView> FacetSegments(duckdb::ClientContext& context,
                                                 const irs::FieldRef& field);
 
 bool RowsOnlySegment(const irs::SegmentView& segment);
-bool HoldsOnlyTexts(const irs::SegmentView& segment, const irs::FieldRef& path);
+bool DictionaryHoldsGroups(const irs::SegmentView& segment,
+                           const irs::FieldRef& field);
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
                                          const irs::Filter& filter);

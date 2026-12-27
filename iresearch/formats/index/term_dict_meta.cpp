@@ -234,10 +234,10 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head,
         WriteKeyed(level, head.levels[i], scratch);
       });
     });
-  SDB_ASSERT(head.term_count != 1 || head.index.trie.Empty());
-  if (!head.index.trie.Empty()) {
+  SDB_ASSERT(head.term_count != 1 || !head.index);
+  if (head.index) {
     scratch.Rewind();
-    WriteTrie(scratch, head.index, GatesTerms(head.member, head.width));
+    WriteTrie(scratch, *head.index, GatesTerms(head.member, head.width));
     WriteBytes(out, kDictIndex, "index",
                {scratch.GetData(), scratch.GetPosition()});
   }

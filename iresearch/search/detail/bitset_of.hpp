@@ -38,9 +38,7 @@
 #include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/fill/bitset_docs.hpp"
 #include "iresearch/search/lead/bitset_docs.hpp"
-#include "iresearch/search/lead/constant_scored.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
-#include "iresearch/search/probe/constant_scored.hpp"
 
 namespace irs::detail {
 
@@ -302,44 +300,29 @@ bool TakeConjunctionFold(const BitsetBuckets& buckets,
 template<typename Result>
 struct BitsetNode;
 
-template<>
-struct BitsetNode<FillNode::ptr> {
-  static FillNode::ptr Of(BitsetStorage&& docs) {
-    return std::make_unique<fill::Impl<fill::BitsetDocs>>(std::move(docs));
+template<typename Result, typename Impl>
+struct BitsetNodeOf {
+  static Result Of(BitsetStorage&& docs) {
+    return std::make_unique<Impl>(std::move(docs));
   }
 
-  static FillNode::ptr Make(BitsetBuckets&& buckets,
-                            const duckdb::InputFile* doc, doc_id_t docs_count,
-                            TableFilter*) {
+  static Result Make(BitsetBuckets&& buckets, const duckdb::InputFile* doc,
+                     doc_id_t docs_count, TableFilter*) {
     return Of(BuildBitset(buckets, doc, docs_count));
   }
 };
 
 template<>
-struct BitsetNode<ProbeNode::ptr> {
-  static ProbeNode::ptr Of(BitsetStorage&& docs) {
-    return std::make_unique<probe::Impl<probe::BitsetDocs>>(std::move(docs));
-  }
-
-  static ProbeNode::ptr Make(BitsetBuckets&& buckets,
-                             const duckdb::InputFile* doc, doc_id_t docs_count,
-                             TableFilter*) {
-    return Of(BuildBitset(buckets, doc, docs_count));
-  }
-};
+struct BitsetNode<FillNode::ptr>
+  : BitsetNodeOf<FillNode::ptr, fill::Impl<fill::BitsetDocs>> {};
 
 template<>
-struct BitsetNode<LeadNode::ptr> {
-  static LeadNode::ptr Of(BitsetStorage&& docs) {
-    return std::make_unique<lead::Impl<lead::BitsetDocs>>(std::move(docs));
-  }
+struct BitsetNode<ProbeNode::ptr>
+  : BitsetNodeOf<ProbeNode::ptr, probe::Impl<probe::BitsetDocs>> {};
 
-  static LeadNode::ptr Make(BitsetBuckets&& buckets,
-                            const duckdb::InputFile* doc, doc_id_t docs_count,
-                            TableFilter*) {
-    return Of(BuildBitset(buckets, doc, docs_count));
-  }
-};
+template<>
+struct BitsetNode<LeadNode::ptr>
+  : BitsetNodeOf<LeadNode::ptr, lead::Impl<lead::BitsetDocs>> {};
 
 template<typename Term>
 BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
@@ -356,35 +339,16 @@ BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
 template<typename Result, typename Term>
 Result MakeBitsetOf(std::span<const Term> terms, const TermReader* field,
                     const duckdb::InputFile* doc, doc_id_t docs_count,
-                    TableFilter* table) {
+                    [[maybe_unused]] TableFilter* table) {
   if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
     return {};
   }
-  return BitsetNode<Result>::Make(DisjunctionBuckets(terms, field), doc,
-                                  docs_count, table);
+  using Node = BitsetNode<Result>;
+  if constexpr (requires(BitsetStorage docs) { Node::Of(std::move(docs)); }) {
+    return Node::Of(BuildUnion(terms, field, doc, docs_count));
+  } else {
+    return Node::Make(DisjunctionBuckets(terms, field), doc, docs_count, table);
+  }
 }
-
-template<typename Result>
-struct ConstantBitsetNode;
-
-template<>
-struct ConstantBitsetNode<ProbeNode::ptr> {
-  static ProbeNode::ptr Make(BitsetBuckets&& buckets,
-                             const duckdb::InputFile* doc, doc_id_t docs_count,
-                             score_t value) {
-    return std::make_unique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
-      value, BuildBitset(buckets, doc, docs_count));
-  }
-};
-
-template<>
-struct ConstantBitsetNode<LeadNode::ptr> {
-  static LeadNode::ptr Make(BitsetBuckets&& buckets,
-                            const duckdb::InputFile* doc, doc_id_t docs_count,
-                            score_t value) {
-    return std::make_unique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
-      value, BuildBitset(buckets, doc, docs_count));
-  }
-};
 
 }  // namespace irs::detail

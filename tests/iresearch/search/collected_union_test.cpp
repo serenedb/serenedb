@@ -23,12 +23,15 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
+#include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -37,11 +40,17 @@
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
+#include <iresearch/search/hits/make.hpp>
+#include <iresearch/search/queries/boolean_query.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/queries/multiterm_query.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
+#include <iresearch/search/top/make.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/string.hpp>
+#include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -90,9 +99,9 @@ irs::bytes_view Bytes(std::string_view text) noexcept {
   return irs::ViewCast<irs::byte_type>(text);
 }
 
-irs::Filter::ptr Prefix(std::string_view prefix) {
+irs::Filter::ptr Prefix(std::string_view prefix, irs::field_id field = kField) {
   auto filter = std::make_unique<irs::ByPrefix>();
-  *filter->mutable_field_id() = kField;
+  *filter->mutable_field_id() = field;
   filter->mutable_options()->term = Bytes(prefix);
   return filter;
 }
@@ -211,6 +220,61 @@ void ExpectRows(const irs::QueryBuilder& query, const Docs& expected) {
     }
     EXPECT_EQ(expected, found);
     EXPECT_EQ(expected.size(), count);
+  }
+}
+
+void ExpectNoScores(const irs::QueryBuilder& query, const Docs& expected) {
+  const irs::BM25 scorer;
+  irs::ColumnArgsFetcher fetcher;
+  for (const auto span : kSpans) {
+    SCOPED_TRACE(absl::StrCat("span ", span));
+    constexpr doc_id_t kCapacity = 2048;
+    const auto step = span == 0 ? kRows : span;
+    Docs docs(kCapacity + irs::doc_limits::kDocsSlack);
+    std::vector<irs::score_t> scores(docs.size());
+    Docs found;
+    for (doc_id_t begin = 0; begin < kRows; begin += step) {
+      const auto end = std::min(begin + step, kRows);
+      const auto root = irs::hits::MakeRoot(
+        query, {.scorer = scorer, .fetcher = fetcher, .span = span});
+      ASSERT_NE(nullptr, root);
+      for (auto min = begin; min < end; min += kCapacity) {
+        absl::c_fill(scores, 1);
+        const auto n = root->Run(min, std::min(min + kCapacity, end),
+                                 docs.data(), scores.data());
+        found.insert(found.end(), docs.begin(), docs.begin() + n);
+        EXPECT_EQ(n, absl::c_count(std::span{scores}.first(n), 0));
+      }
+    }
+    EXPECT_EQ(expected, found);
+  }
+  for (const bool prune : {false, true}) {
+    SCOPED_TRACE(absl::StrCat("prune ", prune));
+    constexpr uint32_t kTop = 10;
+    std::vector<irs::ScoreDoc> hits(kTop);
+    std::atomic<irs::score_t> threshold{
+      std::numeric_limits<irs::score_t>::lowest()};
+    irs::LoserScoreCollector collector{threshold, hits};
+    collector.SetSegment(0);
+    const auto root = irs::top::MakeRoot(query, {.scorer = scorer,
+                                                 .fetcher = fetcher,
+                                                 .prune = prune,
+                                                 .bounds = prune,
+                                                 .k = kTop});
+    ASSERT_NE(nullptr, root);
+    root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
+    ASSERT_EQ(kTop, collector.AcceptedCount());
+    Docs found;
+    for (const auto& hit : hits) {
+      EXPECT_EQ(0, hit.score);
+      EXPECT_TRUE(absl::c_binary_search(expected, hit.doc));
+      found.emplace_back(hit.doc);
+    }
+    absl::c_sort(found);
+    EXPECT_EQ(found.end(), absl::c_adjacent_find(found));
+    if (!prune) {
+      EXPECT_EQ(expected.size(), collector.TotalMatches());
+    }
   }
 }
 
@@ -455,6 +519,169 @@ TEST_F(CollectedUnionTest, WorkersShareTheRowsOfAListOfTerms) {
   auto twice = list(std::pair{"w", kField}, std::pair{"z", kOther});
   EXPECT_EQ(nullptr,
             Collected(*Prepare(*Boolean(std::move(twice), 2), kShared)));
+}
+
+TEST_F(CollectedUnionTest, PartsOfAUnionShareOneSetOfRows) {
+  using enum irs::Occur;
+  constexpr doc_id_t kFew = 30;
+  constexpr doc_id_t kListed = 70;
+  const auto union_of = [](doc_id_t listed, auto&&... clauses) {
+    std::vector<Clause> all;
+    (all.push_back(std::forward<decltype(clauses)>(clauses)), ...);
+    for (doc_id_t value = 0; value != listed; ++value) {
+      all.push_back({Term(Padded("z", value), kOther), Should});
+    }
+    return Boolean(std::move(all), 1);
+  };
+  const auto rows_with = [](auto&& accepts) {
+    Docs rows;
+    for (doc_id_t row = 0; row != kRows; ++row) {
+      if (accepts(row)) {
+        rows.emplace_back(row);
+      }
+    }
+    return rows;
+  };
+  const auto has = [](doc_id_t row, std::string_view prefix) {
+    return absl::c_any_of(WordsOf(row), [&](std::string_view word) {
+      return absl::StartsWith(word, prefix);
+    });
+  };
+  const auto other_between = [](doc_id_t row, doc_id_t min, doc_id_t max) {
+    return absl::c_any_of(OtherWordsOf(row), [&](std::string_view word) {
+      return Padded("z", min) <= word && word < Padded("z", max);
+    });
+  };
+
+  const struct {
+    std::string_view name;
+    irs::Filter::ptr filter;
+    Docs rows;
+  } joined[]{
+    {"a set and a list of terms",
+     union_of(kListed, Clause{Prefix("w1"), Should}),
+     rows_with([&](doc_id_t row) {
+       return has(row, "w1") || other_between(row, 0, kListed);
+     })},
+    {"two sets",
+     union_of(0, Clause{Prefix("w1"), Should},
+              Clause{Prefix("z1", kOther), Should}),
+     rows_with([&](doc_id_t row) {
+       return has(row, "w1") || other_between(row, 1000, 2000);
+     })},
+  };
+  for (const auto& [name, filter, rows] : joined) {
+    SCOPED_TRACE(name);
+    const auto shared = Prepare(*filter, kShared);
+    ASSERT_NE(nullptr, Collected(*shared));
+    EXPECT_EQ(rows.size(), shared->EstimateMin());
+    EXPECT_EQ(rows.size(), shared->EstimateMax());
+    const auto own = Prepare(*filter, {});
+    EXPECT_EQ(nullptr, Collected(*own));
+    EXPECT_EQ(own->Postings(), shared->Postings());
+    EXPECT_EQ(own->Leaves(), shared->Leaves());
+    Check(*filter, rows);
+  }
+
+  const struct {
+    std::string_view name;
+    irs::Filter::ptr filter;
+    irs::Occur occur;
+    size_t terms;
+    size_t parts;
+    Docs rows;
+  } mixed[]{
+    {"a set and a few terms", union_of(kFew, Clause{Prefix("w1"), Should}),
+     Should, kFew, 1, rows_with([&](doc_id_t row) {
+       return has(row, "w1") || other_between(row, 0, kFew);
+     })},
+    {"a set, a list of terms and two words of a row",
+     union_of(kListed, Clause{Prefix("w1"), Should},
+              Clause{BooleanOf(0, Clause{Prefix("x"), Must},
+                               Clause{Term("y0007"), Must}),
+                     Should}),
+     Should, 0, 2, rows_with([&](doc_id_t row) {
+       return has(row, "w1") || other_between(row, 0, kListed) ||
+              (has(row, "x") && has(row, "y0007"));
+     })},
+    {"rows outside of two sets",
+     BooleanOf(0, Clause{std::make_unique<irs::All>(), Must},
+               Clause{Prefix("w1"), MustNot},
+               Clause{Prefix("z1", kOther), MustNot}),
+     MustNot, 0, 1, rows_with([&](doc_id_t row) {
+       return !has(row, "w1") && !other_between(row, 1000, 2000);
+     })},
+  };
+  for (const auto& [name, filter, occur, terms, parts, rows] : mixed) {
+    SCOPED_TRACE(name);
+    const auto shared = Prepare(*filter, kShared);
+    ASSERT_EQ(irs::QueryKind::Boolean, shared->Kind());
+    const auto& boolean = irs::utils::downCast<irs::BooleanQuery>(*shared);
+    EXPECT_EQ(terms, boolean.Terms(occur).size());
+    EXPECT_EQ(parts, boolean.Queries(occur).size());
+    Check(*filter, rows);
+  }
+
+  Docs removed;
+  for (doc_id_t row = 0; row < kRows; row += 7) {
+    removed.emplace_back(row);
+  }
+  RemoveRows(removed);
+  const auto check_left = [&](std::string_view name, const irs::Filter& filter,
+                              Docs rows) {
+    SCOPED_TRACE(absl::StrCat(name, " without the removed rows"));
+    std::erase_if(rows, [](doc_id_t row) { return row % 7 == 0; });
+    Check(filter, rows);
+  };
+  for (const auto& [name, filter, rows] : joined) {
+    check_left(name, *filter, rows);
+  }
+  for (const auto& part : mixed) {
+    check_left(part.name, *part.filter, part.rows);
+  }
+}
+
+TEST_F(CollectedUnionTest, ScoredRootsGiveAnUnscoredUnionNoScore) {
+  using enum irs::Occur;
+  std::vector<Clause> terms;
+  for (doc_id_t value = 1000; value != 1200; ++value) {
+    terms.push_back({Term(Padded("w", value)), Should});
+  }
+  const struct {
+    std::string_view name;
+    irs::Filter::ptr filter;
+    Docs rows;
+  } roots[]{
+    {"a union", Prefix("w1"), RowsStarting("w1")},
+    {"the one clause with terms",
+     BooleanOf(1, Clause{Term("absent"), Should}, Clause{Prefix("w1"), Should}),
+     RowsStarting("w1")},
+    {"a list of terms", Boolean(std::move(terms), 1),
+     RowsWith([](std::string_view word) {
+       return "w1000" <= word && word < "w1200";
+     })},
+  };
+  for (const auto& [name, filter, rows] : roots) {
+    SCOPED_TRACE(name);
+    for (const auto& ctx : {irs::PrepareContext{}, kShared}) {
+      SCOPED_TRACE(absl::StrCat("workers ", ctx.workers));
+      const auto query = Prepare(*filter, ctx);
+      EXPECT_EQ(ctx.workers > 1, Collected(*query) != nullptr);
+      ExpectNoScores(*query, rows);
+    }
+  }
+
+  Docs removed;
+  for (doc_id_t row = 0; row < kRows; row += 3) {
+    removed.emplace_back(row);
+  }
+  RemoveRows(removed);
+  for (const auto& [name, filter, rows] : roots) {
+    SCOPED_TRACE(absl::StrCat(name, " without the removed rows"));
+    auto left = rows;
+    std::erase_if(left, [](doc_id_t row) { return row % 3 == 0; });
+    ExpectNoScores(*Prepare(*filter, kShared), left);
+  }
 }
 
 TEST_F(CollectedUnionTest, OtherUnionsKeepTheirTerms) {

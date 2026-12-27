@@ -490,8 +490,8 @@ class PostingLeaf {
                  const ScoreArgs& args) {
     static_assert(Shape.scored && Shape.freqs);
     _provider.freq.value = _freqs.data;
-    _score.score = PrepareScore(args, segment, field.meta(), _provider);
-    _score.norms = args.fetcher->Find(field.meta().norm);
+    static_cast<FieldScore&>(_score) =
+      PrepareFieldScore(args, segment, field.meta(), _provider);
   }
 
   IRS_FORCE_INLINE void SetRecipe(const SegmentView& segment,
@@ -501,13 +501,13 @@ class PostingLeaf {
     _provider.recipe = {.segment = &segment, .field = &field, .args = args};
   }
 
-  ScoreFunction MakeDeferredScore() {
+  FieldScore MakeDeferredScore() {
     static_assert(Shape.defer && Shape.gather);
     _provider.freq.value = _gather.data;
     const auto& recipe = _provider.recipe;
     SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
-    return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
-                        _provider);
+    return PrepareFieldScore(recipe.args, *recipe.segment, recipe.field->meta(),
+                             _provider);
   }
 
   IRS_FORCE_INLINE void SkipFreqs(uint32_t len) {

@@ -158,6 +158,8 @@ class BooleanBuilder {
 
   void Inherit(const BooleanQuery& nested);
 
+  bool MatchesNothing() const noexcept { return _empty; }
+
   QueryBuilder::ptr Finish();
 
  private:

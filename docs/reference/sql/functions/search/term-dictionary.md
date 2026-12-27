@@ -45,6 +45,8 @@ The `ts_dict_*` aggregates read an inverted index's term dictionary, so they wor
 
 `ts_dict_agg`, `ts_dict_min` and `ts_dict_max` return text, so they reject a column whose terms are binary with `column has no text term dictionary`: a `BYTEA` column, unless its dictionary turns the bytes into text, as an [`sql`](../../statements/create-text-search-dictionary/sql.md) stage returning `VARCHAR` does, and a column whose dictionary emits binary terms, such as [`collate_tokens`](./tokenizers/collate-tokens.md) or [`generate_wildcard_ngrams`](./tokenizers/generate-wildcard-ngrams.md). `ts_dict_raw_agg` lists those terms, and the aligned lists work on them as on text.
 
+On a `JSON` column that [indexes every path](../../../../search/json.md#indexing-every-path-of-a-json-column), `ts_dict_agg(doc)` and the other functions list the documents that are a string themselves, such as `'"red"'`, and return `NULL` when there are none. The values of one path come from a [`GROUP BY`](#implicit-rewrites) on its text.
+
 #### `ts_dict_agg` and the aligned lists {#ts_dict_agg}
 
 All list aggregates over the same column are positionally aligned, so `unnest` zips them into rows.
@@ -103,7 +105,7 @@ For keyword-analyzed columns on the index relation, ordinary aggregates are answ
 
 A keyword column here is a `VARCHAR` column. The text of a path is an expression such as `doc ->> 'plan'` over a `JSON` column that [indexes every path](../../../../search/json.md#indexing-every-path-of-a-json-column) with a `keyword()` dictionary; the other queries of the table read the documents of a `JSON` column. Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results). A `WHERE` may hold conditions on the aggregated or grouped column and `@@` matches on any indexed column; a `GROUP BY` also takes the other conditions the index evaluates and conditions on `INCLUDE`d columns, at most one of which computes over its column (such as `abs(amount) >= 100`). Any other condition, and any condition calling a volatile function such as `random()` or `nextval()`, makes the query read the documents. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
 
-With a `WHERE`, a `GROUP BY` takes the way that is less work in each part of the index: it counts the rows of every value in the dictionary, or, where the condition leaves few rows for the number of values, it reads the values of those rows. A facet over a column with many values, such as a URL, therefore stays fast under a selective condition.
+With a `WHERE`, a `GROUP BY` takes the way that is less work in each part of the index: it counts the rows of every value in the dictionary, or, where the condition leaves few rows for the number of values, it reads the values of those rows. So do `count(DISTINCT col)`, `array_agg(DISTINCT col)` and `ts_dict_agg` over a keyword column. A facet or a distinct count over a column with many values, such as a URL, therefore stays fast under a selective condition.
 
 `GROUPING SETS` of single-column sets are answered together, counting every dimension's marginal in one pass over the dictionaries — the [faceted sidebar](../../../../search/facets.md#count-every-dimension-in-one-query) shape. Combining columns inside one set (`GROUP BY a, b`) asks for the cross-product, which the per-column dictionaries cannot answer, so that query reads the documents.
 

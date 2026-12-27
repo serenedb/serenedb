@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -186,22 +185,12 @@ bool NGramSimilarityLowerRule::Apply(Filter::ptr& slot,
     slot = std::make_unique<Empty>();
     return true;
   }
-  const auto terms_count = ngrams.size();
-  const auto threshold = std::clamp(node.options().threshold, 0.F, 1.F);
-  const auto min_match = std::clamp(
-    static_cast<size_t>(std::ceil(static_cast<float>(terms_count) * threshold)),
-    size_t{1}, terms_count);
-  if (terms_count == 1) {
-    auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field() = node.field();
-    *by_term->mutable_dict() = node.dict();
-    by_term->mutable_options()->term = ngrams.front();
-    by_term->SetBoost(node.GetBoost());
-    by_term->SetScorer(node.GetScorer());
-    slot = std::move(by_term);
+  if (ngrams.size() == 1) {
+    slot = TargetOf(node).Term(ngrams.front());
     return true;
   }
-  if (ScoreIsIgnored(node, ctx) && min_match == 1) {
+  if (ScoreIsIgnored(node, ctx) &&
+      MinMatchCount(ngrams.size(), node.options().threshold) == 1) {
     auto disjunction_node = std::make_unique<BooleanFilter>();
     for (const auto& ngram : ngrams) {
       disjunction_node->Add(
@@ -405,13 +394,14 @@ bool LowerCast(Filter::ptr& slot, const OptimizeContext& ctx) {
 void LowerNode(Filter::ptr& slot) {
   const auto type = slot->type();
   if (type == Type<ByWildcard>::id()) {
-    auto& node = irs::utils::downCast<ByWildcard>(*slot);
-    slot =
-      LowerWildcard(node.field(), node.dict(), node.options(), node.GetBoost());
+    const auto& node = irs::utils::downCast<ByWildcard>(*slot);
+    const auto& opts = node.options();
+    slot = TargetOf(node).Automaton(opts.term, WildcardPattern(opts.bytes));
   } else if (type == Type<ByRegexp>::id()) {
-    auto& node = irs::utils::downCast<ByRegexp>(*slot);
-    slot =
-      LowerRegexp(node.field(), node.dict(), node.options(), node.GetBoost());
+    const auto& node = irs::utils::downCast<ByRegexp>(*slot);
+    const auto& opts = node.options();
+    slot = TargetOf(node).Automaton(opts.pattern,
+                                    RegexpPattern(opts.syntax, opts.bytes));
   } else if (type == Type<ByEditDistance>::id()) {
     auto& node = irs::utils::downCast<ByEditDistance>(*slot);
     const auto& opts = node.options();

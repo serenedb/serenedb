@@ -24,7 +24,6 @@
 
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/index/path_tree.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -118,8 +117,8 @@ auto MakeFieldNameResolver(const ScanBindData& bind_data) {
   return [&bind_data](ColumnId col_id, irs::bytes_view path,
                       irs::DictRef dict) -> std::string {
     if (!path.empty()) {
-      return absl::StrCat(bind_data.DisplayColumnName(col_id),
-                          irs::PathText(path), DictSuffix(dict));
+      return absl::StrCat(bind_data.DisplayName(col_id, path),
+                          DictSuffix(dict));
     }
     if (const auto* key = KeyOfField(bind_data, col_id)) {
       return absl::StrCat(bind_data.DisplayColumnName(key->columns.front()),
@@ -493,9 +492,11 @@ void ScanBindData::AppendSummary(
     if (!req.having_filter) {
       continue;
     }
-    auto key = ts_dict.requests.size() == 1
-                 ? std::string{"Index Filter"}
-                 : absl::StrCat("Index Filter(", DisplayName(req), ")");
+    auto key =
+      ts_dict.requests.size() == 1
+        ? std::string{"Index Filter"}
+        : absl::StrCat("Index Filter(",
+                       DisplayName(req.display_id, req.field.path), ")");
     out.insert(std::move(key),
                duckdb::ExplainValue(irs::ToExplainNode(
                  *req.having_filter, name_of, type_of, key_of)));
@@ -549,8 +550,9 @@ void ScanBindData::AppendSummary(
   }
   if (ts_dict.Active()) {
     auto names = absl::StrJoin(
-      ts_dict.requests | std::views::transform(
-                           [&](const auto& req) { return DisplayName(req); }),
+      ts_dict.requests | std::views::transform([&](const auto& req) {
+        return DisplayName(req.display_id, req.field.path);
+      }),
       ", ");
     out.insert("TsDict", std::move(names));
   }

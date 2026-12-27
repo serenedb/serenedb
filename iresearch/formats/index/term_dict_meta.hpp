@@ -25,6 +25,7 @@
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -73,7 +74,7 @@ struct FieldHead {
   uint32_t last_block = 0;
   uint32_t last_entry = 0;
   std::string fsst_table;
-  DictTrie index;
+  std::unique_ptr<DictTrie> index;
   TextHead text;
   std::vector<FieldHead> levels;
   bool single_valued = false;

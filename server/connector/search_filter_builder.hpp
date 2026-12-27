@@ -270,9 +270,6 @@ inline BoolTarget NegateScoped(BoolTarget parent,
   return target;
 }
 
-void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
-                irs::Filter::ptr target);
-
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
   std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
@@ -284,11 +281,13 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
-bool MatchesJsonText(const duckdb::Expression& expr);
+bool MatchesJsonText(const duckdb::Expression& expr,
+                     const ExpressionGetter* keys);
 
 std::unique_ptr<irs::BooleanFilter> MakeNarrowingFilter(
-  const duckdb::Expression& conjunct, const ColumnGetter& column_getter,
-  duckdb::ClientContext& context, const ExpressionGetter& expr_getter);
+  const duckdb::Expression& declined_conjunct,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter);
 
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.

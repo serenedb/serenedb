@@ -99,10 +99,6 @@ class ByRange : public FilterWithField<ByRangeOptions> {
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
-                                          const PrepareContext& ctx,
-                                          const TermReader* reader,
-                                          const options_type& options);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,

@@ -175,7 +175,7 @@ class PrunedLeaves {
   uint32_t Apply(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
                  uint32_t len, score_t threshold) {
     const auto count = _leaves.size();
-    uint32_t fetched = 0;
+    Fetched fetched;
     for (size_t i = 0; i != count && len != 0; ++i) {
       if (const auto required = threshold - _suffix[i]; required > 0) {
         const auto kept =
@@ -191,10 +191,7 @@ class PrunedLeaves {
       if (len == 0) {
         break;
       }
-      if (fetched != len) {
-        _fetcher.Fetch(docs, static_cast<scores_size_t>(len));
-        fetched = len;
-      }
+      FetchFor(_leaves[c], docs, len, fetched);
       _scorers[c].template Score<ScoreMergeType::Sum>(
         scores, static_cast<scores_size_t>(len));
     }
@@ -325,6 +322,26 @@ class PrunedLeaves {
   }
 
  private:
+  struct Fetched {
+    const NormColumn* column = nullptr;
+    uint32_t len = 0;
+  };
+
+  IRS_FORCE_INLINE void FetchFor(const Leaf& leaf, const doc_id_t* docs,
+                                 uint32_t len, Fetched& fetched) {
+    const auto n = static_cast<scores_size_t>(len);
+    if constexpr (requires { leaf.Norms(); }) {
+      auto* const norms = leaf.Norms();
+      if (norms && (norms != fetched.column || len != fetched.len)) {
+        norms->Fetch(docs, n);
+        fetched = {.column = norms, .len = len};
+      }
+    } else if (len != fetched.len) {
+      _fetcher.Fetch(docs, n);
+      fetched.len = len;
+    }
+  }
+
   IRS_FORCE_INLINE static uint32_t Keep(Leaf& leaf, doc_id_t* IRS_RESTRICT docs,
                                         score_t* IRS_RESTRICT scores,
                                         uint32_t len) {

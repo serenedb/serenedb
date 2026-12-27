@@ -105,10 +105,9 @@ class Segment {
   }
   bool PrefetchPaths(field_id root, bytes_view prefix) const;
   field_id PathField(field_id root, bytes_view path) const;
-  void VisitPathFields(
-    field_id root, bytes_view prefix,
-    absl::FunctionRef<void(field_id field, bytes_view path)> visit) const;
-  bstring PathKeyOf(field_id field) const;
+  void VisitPaths(
+    bytes_view key_prefix,
+    absl::FunctionRef<void(field_id field, bytes_view key)> visit) const;
   const HnswIndex* Hnsw(field_id field) const { return Reader().Hnsw(field); }
   const CentroidsTree* Centroids(field_id field) const {
     return Reader().Centroids(field);

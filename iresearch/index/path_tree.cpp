@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
-#include <absl/strings/str_format.h>
 
 #include <cstring>
 
+#include "iresearch/json/json_common.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -45,40 +45,6 @@ inline constexpr bytes_view kDescendantStep{kPathDescendantStep,
             kMaxPathBytes, " bytes in an inverted index"),
     ERR_HINT("Index the keys you search as expressions instead of the whole "
              "column, as in USING inverted ((doc -> 'key') dict)."));
-}
-
-bool IsIdentifier(std::string_view key) noexcept {
-  if (key.empty() || (key[0] >= '0' && key[0] <= '9')) {
-    return false;
-  }
-  for (const char c : key) {
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-          (c >= '0' && c <= '9') || c == '_')) {
-      return false;
-    }
-  }
-  return true;
-}
-
-void AppendQuotedKey(std::string& out, std::string_view key) {
-  out += '"';
-  for (const char c : key) {
-    switch (c) {
-      case '"':
-        out += "\\\"";
-        break;
-      case '\\':
-        out += "\\\\";
-        break;
-      default:
-        if (static_cast<unsigned char>(c) < 0x20) {
-          absl::StrAppendFormat(&out, "\\u%04x", static_cast<unsigned char>(c));
-        } else {
-          out += c;
-        }
-    }
-  }
-  out += '"';
 }
 
 }  // namespace
@@ -163,12 +129,7 @@ std::string PathText(bytes_view path) {
       }
     }
     ++i;
-    out += '.';
-    if (IsIdentifier(key)) {
-      out += key;
-    } else {
-      AppendQuotedKey(out, key);
-    }
+    duckdb::JSONCommon::AppendPathKey(out, key);
   }
   return out;
 }
@@ -228,6 +189,13 @@ uint32_t PathTree::Elements(uint32_t array) {
 size_t PathTree::Memory() const noexcept {
   return _bytes.SizeInBytes() + _nodes.capacity() * sizeof(Node) +
          _members.capacity() * sizeof(decltype(_members)::value_type);
+}
+
+void PathTree::Clear() noexcept {
+  _roots.clear();
+  _members = decltype(_members){};
+  _nodes = decltype(_nodes){};
+  _bytes.Reset();
 }
 
 void PathTree::ReadKey(uint32_t node, bstring& key) const {

@@ -26,8 +26,10 @@
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "connector/optimizer/plan_index.hpp"
 #include "connector/scan/scan_bind.hpp"
@@ -70,5 +72,18 @@ struct SearchGetters {
 
 bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
                        absl::FunctionRef<bool(const SearchGetters&)> fn);
+
+struct RowForms {
+  std::vector<connector::RowFilter> duals;
+  irs::Filter::ptr index_only;
+};
+
+RowForms MakeRowForms(std::vector<std::unique_ptr<duckdb::Expression>> claimed,
+                      const SearchGetters& getters,
+                      duckdb::ClientContext& context);
+
+void KeepRowForms(connector::ScanBindData& scan, const SearchGetters& getters,
+                  std::vector<std::unique_ptr<duckdb::Expression>> claimed,
+                  duckdb::ClientContext& context);
 
 }  // namespace sdb::optimizer

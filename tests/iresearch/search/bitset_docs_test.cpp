@@ -728,6 +728,15 @@ TEST(bitset_docs_test, run) {
   }
 }
 
+TEST(bitset_docs_test, workers_read_one_set) {
+  const auto expected = Range(0, 299);
+  const auto shared = MakeSet(300, expected);
+  for (int worker = 0; worker != 2; ++worker) {
+    irs::docs::BooleanBitset root{shared.Borrow()};
+    ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 300));
+  }
+}
+
 TEST(bitset_docs_test, run_across_dense_sparse_and_empty_words) {
   constexpr irs::doc_id_t kDocs = 20000;
   auto expected = Range(0, 4200);

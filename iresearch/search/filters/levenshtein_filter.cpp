@@ -308,35 +308,30 @@ class SelectedTermsIterator : public TermIterator {
 
 QueryBuilder::ptr PrepareLevenshteinSegment(
   const SegmentView& segment, const PrepareContext& ctx,
-  const TermReader* reader, const LevenshteinAutomatonOptions& options,
-  size_t terms_limit, score_t boost) {
-  if (!reader) {
-    return QueryBuilder::Empty();
-  }
-
+  const TermReader& reader, const LevenshteinAutomatonOptions& options) {
   auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost * boost, options.merge);
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;
   if (collector) {
-    collector->Field(ctx.thread).Collect(*reader);
+    collector->Field(ctx.thread).Collect(reader);
   }
 
   const auto stats = ctx.Record().stats;
-  if (!terms_limit) {
+  if (!options.max_terms) {
     AllTermsVisitor term_collector{query->State(), collector, ctx.thread, stats,
                                    ctx.needs_terms};
-    VisitImpl(segment, *reader, options, term_collector);
+    VisitImpl(segment, reader, options, term_collector);
   } else {
     AggregatedStatsVisitor aggregate_stats{query->State(), collector,
                                            ctx.thread, stats, ctx.needs_terms};
     if (options.with_ties) {
       SelectTopTerms<TiedTermsSelector<TopTermState<score_t>>>(
-        segment, *reader, options, terms_limit, aggregate_stats);
+        segment, reader, options, options.max_terms, aggregate_stats);
     } else {
       SelectTopTerms<TopTermsSelector<TopTermState<score_t>>>(
-        segment, *reader, options, terms_limit, aggregate_stats);
+        segment, reader, options, options.max_terms, aggregate_stats);
     }
   }
 
@@ -384,10 +379,10 @@ field_visitor LevenshteinAutomatonFilter::visitor(
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().parametric);
-  return PrepareField(segment, ctx, [&](const TermReader* reader) {
-    return PrepareLevenshteinSegment(segment, ctx, reader, options(),
-                                     options().max_terms, GetBoost());
-  });
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      return PrepareLevenshteinSegment(segment, sub_ctx, reader, options());
+    });
 }
 
 PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(

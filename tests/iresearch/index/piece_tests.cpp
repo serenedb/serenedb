@@ -269,14 +269,16 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
 }
 
 absl::btree_map<FieldRef, field_id> IdsOfFields(const SegmentView& segment) {
+  absl::btree_map<field_id, FieldRef> paths;
+  segment.Base().VisitPaths({}, [&](field_id id, bytes_view key) {
+    paths.emplace(
+      id, FieldRef{.id = PathKeyRoot(key), .path = bstring{PathKeyPath(key)}});
+  });
   absl::btree_map<FieldRef, field_id> ids;
   for (const auto id : segment.FieldIds()) {
-    FieldRef field{.id = id};
-    if (field_limits::IsPath(id)) {
-      const auto key = segment.Base().PathKeyOf(id);
-      field = {.id = PathKeyRoot(key), .path = bstring{PathKeyPath(key)}};
-    }
-    EXPECT_TRUE(ids.emplace(std::move(field), id).second);
+    const auto field =
+      field_limits::IsPath(id) ? paths.at(id) : FieldRef{.id = id};
+    EXPECT_TRUE(ids.emplace(field, id).second);
   }
   return ids;
 }

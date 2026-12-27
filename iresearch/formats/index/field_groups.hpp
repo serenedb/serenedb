@@ -24,8 +24,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iterator>
 #include <memory>
@@ -174,7 +176,7 @@ class FieldGroups final {
   Group& Append(field_id id) {
     if (!_groups) {
       _groups = std::make_unique<Loaded[]>(1);
-      _groups[0].Get([] { return std::make_unique<Group>(); });
+      _groups[0].Get([] { return std::make_unique<Held>(); });
       _shift = kOneGroup;
     }
     SDB_ASSERT(_shift == kOneGroup);
@@ -182,7 +184,7 @@ class FieldGroups final {
       const bool added = _ids.Add(id);
       SDB_ENSURE(added, "field ", id, " comes after field ", _ids.back());
     }
-    return *_groups[0].TryGet();
+    return _groups[0].TryGet()->group;
   }
 
   bool Prefetch(field_id id) const noexcept {
@@ -202,19 +204,26 @@ class FieldGroups final {
     }
     const auto index = at >> _shift;
     const auto first = index << _shift;
-    const auto& group = _groups[index].Get([&] {
-      std::unique_ptr<Group> loaded;
+    const auto& held = _groups[index].Get([&] {
+      std::unique_ptr<Held> loaded;
       _stored.Read(index, [&](duckdb::BinaryDeserializer& in,
                               duckdb::InputFileReader& stream) {
-        loaded = load(in, stream, first);
+        loaded = std::make_unique<Held>(load(in, stream, first));
       });
+      loaded->reservation = {duckdb::BufferAllocator::Get().Budget(),
+                             duckdb::MemoryTag::EXTENSION};
+      loaded->reservation.Resize(loaded->group.MemoryBytes());
       return loaded;
     });
-    return {.group = group.get(), .at = at - first};
+    return {.group = &held->group, .at = at - first};
   }
 
  private:
-  using Loaded = Lazy<std::unique_ptr<Group>>;
+  struct Held {
+    Group group;
+    duckdb::BufferPoolReservation reservation;
+  };
+  using Loaded = Lazy<std::unique_ptr<Held>>;
 
   static constexpr uint32_t kOneGroup = 63;
 

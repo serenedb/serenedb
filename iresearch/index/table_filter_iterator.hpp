@@ -64,6 +64,8 @@ class ColFilterLeaf {
 
   bool Contains(doc_id_t doc);
 
+  uint64_t CountIn(detail::LazyBitset& docs, doc_id_t begin, doc_id_t end);
+
  private:
   void Prepare();
 

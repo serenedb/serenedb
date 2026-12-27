@@ -53,6 +53,8 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
     const SegmentView& segment, std::span<const detail::PostingClause> terms,
     uint64_t docs);
 
+  static QueryBuilder::ptr Joined(QueryBuilder::ptr lhs, QueryBuilder::ptr rhs);
+
   const MultiTermState& State() const noexcept { return _state; }
 
   const detail::BitsetStorage* Docs() const noexcept {
@@ -66,8 +68,7 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
-  template<typename Term>
-  void Collect(std::span<const Term> terms, const TermReader* field);
+  void SetDocs(detail::BitsetStorage&& docs);
 
   MultiTermState _state;
   detail::BitsetStorage _docs;

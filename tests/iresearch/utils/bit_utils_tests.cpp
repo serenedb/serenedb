@@ -167,6 +167,28 @@ TEST(bit_utils_test, select_in_word) {
   }
 }
 
+TEST(bit_utils_test, count_shared_bits_of_every_range) {
+  constexpr uint32_t kWords = 4;
+  constexpr uint32_t kBits = kWords * 64;
+  std::array<uint64_t, kWords> lhs;
+  std::array<uint64_t, kWords> rhs;
+  std::mt19937_64 rng{13};
+  for (uint32_t i = 0; i != kWords; ++i) {
+    lhs[i] = rng();
+    rhs[i] = rng();
+  }
+  for (uint32_t begin = 0; begin != kBits; ++begin) {
+    uint64_t shared = 0;
+    for (uint32_t end = begin + 1; end <= kBits; ++end) {
+      const auto bit = end - 1;
+      shared += irs::CheckBit(lhs[bit / 64] & rhs[bit / 64], bit % 64);
+      ASSERT_EQ(shared,
+                irs::CountSharedBits(lhs.data(), rhs.data(), begin, end))
+        << begin << ' ' << end;
+    }
+  }
+}
+
 TEST(bit_utils_test, materialize_word_lists_set_bits_then_pads) {
   constexpr uint32_t kCanary = 0xDEADBEEF;
   constexpr uint32_t kOffset = 4097;

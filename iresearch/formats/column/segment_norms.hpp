@@ -56,13 +56,16 @@ class SegmentNorms final {
     NormColumnMeta meta;
     Lazy<NormColumnReader> reader;
   };
-  using Columns = std::vector<std::unique_ptr<LazyColumn>>;
+  struct ColumnGroup {
+    uint64_t MemoryBytes() const noexcept;
 
-  std::unique_ptr<Columns> Load(duckdb::BinaryDeserializer& in,
-                                size_t first) const;
+    std::vector<std::unique_ptr<LazyColumn>> columns;
+  };
+
+  ColumnGroup Load(duckdb::BinaryDeserializer& in, size_t first) const;
 
   std::shared_ptr<duckdb::InputFile> _file;
-  FieldGroups<Columns> _columns;
+  FieldGroups<ColumnGroup> _columns;
 };
 
 }  // namespace irs

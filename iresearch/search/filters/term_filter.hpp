@@ -49,11 +49,11 @@ class ByTerm : public FilterWithField<ByTermOptions> {
  public:
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {
-    auto sub_ctx = ctx;
-    sub_ctx.boost *= GetBoost();
-    return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
-      return PrepareSegment(segment, sub_ctx, reader, options().term);
-    });
+    return PrepareField(
+      segment, ctx,
+      [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+        return PrepareSegment(segment, sub_ctx, &reader, options().term);
+      });
   }
   static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,

@@ -37,6 +37,19 @@ GROUPS = [None, None, None, None, "k LIKE '%7'", "k LIKE '%7'",
           "k = 'Title 7'", "k = 'k3'", "k IN ('k3', 'Title 11', 'v7')",
           "k <> 'Title 7'", "k IS NULL", "k IS NOT NULL",
           "k < 'http://site2'", "n > 1", "length(k) = 7"]
+MATCHES = [
+    ("title", "kind @@ 'k3'", "kind = 'k3'"),
+    ("title", "kind @@ 'k3' AND title LIKE '%7'",
+     "kind = 'k3' AND title LIKE '%7'"),
+    ("title", "url @@ ts_starts_with('http://site7/')",
+     "url LIKE 'http://site7/%'"),
+    ("kind", "url @@ ts_starts_with('http://site7/')",
+     "url LIKE 'http://site7/%'"),
+    ("url", "kind @@ ts_any(['k1', 'k3'])", "kind IN ('k1', 'k3')"),
+]
+OWN_CONDITIONS = [None, "w = 3", "w < 10", "w < 900", "kind = 'k3'",
+                  "kind = 'k3' AND w < 50", "id BETWEEN 17900 AND 18100",
+                  "w < 20 OR kind = 'k1' AND w < 90"]
 
 
 def rows(sql):
@@ -63,6 +76,13 @@ def extremes(relation, key, where):
     return f"SELECT min({key}), max({key}) FROM {relation}{condition}"
 
 
+def distinct(relation, key, where):
+    condition = f" WHERE {where}" if where else ""
+    listed = "" if key == "url" else f", list_sort(array_agg(DISTINCT {key}))"
+    return (f"SELECT count(DISTINCT {key}), max({key}){listed} "
+            f"FROM {relation}{condition}")
+
+
 def check(count):
     for key in KEYS[:3]:
         for where in rng.sample(CONDITIONS, count // 2):
@@ -79,6 +99,9 @@ def check(count):
         for where in rng.sample(CONDITIONS, 3):
             t.same_rows(sets("frm_idx", keys, where),
                         sets("frm_plain", keys, where))
+    for key, match, where in MATCHES:
+        t.same_rows(distinct("frm_idx", key, match),
+                    distinct("frm_plain", key, where))
 
 
 def insert(first, last, value):
@@ -122,9 +145,28 @@ for name in ("frm", "frm_plain"):
 check(16)
 
 t.section("Rows of the transaction itself.")
+t.statement("CREATE TABLE frm_own (id INTEGER, w INTEGER, kind VARCHAR, "
+            "title VARCHAR, PRIMARY KEY (w, kind, title, id)) "
+            "WITH (compaction_interval = 0, row_group_size = 2048)")
+t.statement("INSERT INTO frm_own SELECT id, w, kind, title FROM frm_plain")
 t.statement("BEGIN")
 insert(3 * ROWS + 1, 3 * ROWS + 300, "'\"v' || (i % 1500) || '\"'")
 check(6)
+
+t.section("The same rows in a table with no index but its primary key.")
+t.statement("INSERT INTO frm_own SELECT id, w, kind, title FROM frm_plain "
+            f"WHERE id > {3 * ROWS}")
+for key in KEYS[:2]:
+    for where in OWN_CONDITIONS:
+        for having in (None, "k LIKE '%3'"):
+            t.same_rows(grouped("frm_own", key, where, having, True),
+                        grouped("frm_plain", key, where, having, True))
+    for where in (None, f"{key} LIKE '%3'"):
+        t.same_rows(distinct("frm_own", key, where),
+                    distinct("frm_plain", key, where))
+for where in OWN_CONDITIONS[:6]:
+    t.same_rows(sets("frm_own", KEYS[:2], where),
+                sets("frm_plain", KEYS[:2], where))
 t.statement("ROLLBACK")
 
 t.section("One segment, read by several threads.")

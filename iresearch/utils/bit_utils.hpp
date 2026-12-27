@@ -216,6 +216,18 @@ CountBlock(const uint64_t* IRS_RESTRICT dst, uint32_t begin,
   return total;
 }
 
+inline uint64_t CountSharedBits(const uint64_t* IRS_RESTRICT lhs,
+                                const uint64_t* IRS_RESTRICT rhs,
+                                uint32_t begin, uint32_t end) noexcept {
+  constexpr auto kBits = BitsRequired<uint64_t>();
+  SDB_ASSERT(begin < end);
+  const auto first = begin / kBits;
+  const auto last = (end - 1) / kBits;
+  return CountBlock(lhs, first * kBits, rhs + first, last - first + 1) -
+         std::popcount(lhs[first] & rhs[first] & ~HeadMask(begin)) -
+         std::popcount(lhs[last] & rhs[last] & ~TailMask(end));
+}
+
 template<typename T>
 IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
                                         simd::Vec<T, 8> lanes,

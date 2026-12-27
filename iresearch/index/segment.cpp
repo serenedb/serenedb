@@ -36,7 +36,7 @@
 #include "iresearch/index/path_fields.hpp"
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
+#include "iresearch/utils/acceptor_bounds.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/group_commit.hpp"
@@ -317,35 +317,19 @@ field_id Segment::PathField(field_id root, bytes_view path) const {
   return ReadPathField(root, meta);
 }
 
-void Segment::VisitPathFields(
-  field_id root, bytes_view prefix,
-  absl::FunctionRef<void(field_id field, bytes_view path)> visit) const {
+void Segment::VisitPaths(
+  bytes_view key_prefix,
+  absl::FunctionRef<void(field_id field, bytes_view key)> visit) const {
   const auto* paths = Field(field_limits::kPaths);
   if (!paths) {
     return;
   }
-  const auto from = MakePathKey(root, prefix);
-  const bytes_view keys{from.data(), from.size()};
   const auto it = paths->iterator();
-  for (bool more = it->seek_ge(keys) != SeekResult::End;
-       more && it->value().starts_with(keys); more = it->next()) {
-    visit(ReadPathField(root, it->cookie()), PathKeyPath(it->value()));
+  for (bool more = it->seek_ge(key_prefix) != SeekResult::End;
+       more && it->value().starts_with(key_prefix); more = it->next()) {
+    const auto key = it->value();
+    visit(ReadPathField(PathKeyRoot(key), it->cookie()), key);
   }
-}
-
-bstring Segment::PathKeyOf(field_id field) const {
-  SDB_ASSERT(field_limits::IsPath(field));
-  if (const auto* paths = Field(field_limits::kPaths)) {
-    for (auto it = paths->iterator(); it->next();) {
-      const auto key = it->value();
-      if (ReadPathField(PathKeyRoot(key), it->cookie()) == field) {
-        return bstring{key};
-      }
-    }
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-    ERR_MSG("path field ", PathNumberOf(field), " of a segment has no path"));
 }
 
 }  // namespace irs

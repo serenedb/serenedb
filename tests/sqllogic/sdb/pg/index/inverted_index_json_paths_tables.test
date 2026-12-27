@@ -375,3 +375,25 @@ id
 8
 9
 11
+
+# Another index of the same table has no paths of its own.
+statement ok
+CREATE TABLE jpt_beside (id INTEGER PRIMARY KEY, code INTEGER, doc JSON);
+
+statement ok
+INSERT INTO jpt_beside VALUES (1, 10, '{"a": "x"}'), (2, 20, '{"b": 1}');
+
+statement ok
+CREATE INDEX jpt_beside_doc ON jpt_beside USING inverted (id, doc jpt_kw);
+
+statement ok
+CREATE UNIQUE INDEX jpt_beside_code ON jpt_beside (code);
+
+query
+SELECT DISTINCT index_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name LIKE 'jpt_beside%'
+ORDER BY index_name, path;
+----
+index_name	path
+jpt_beside_doc	$.a
+jpt_beside_doc	$.b

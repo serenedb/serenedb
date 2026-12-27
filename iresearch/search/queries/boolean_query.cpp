@@ -25,9 +25,11 @@
 #include <cmath>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <utility>
 
 #include "iresearch/search/count/disjoint.hpp"
+#include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/estimate.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
@@ -265,6 +267,17 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     }
     return;
   }
+  if (kind == QueryKind::CollectedTerms && SplicesTerms(occur)) {
+    const auto collected =
+      absl::c_find_if(bucket.filters, [](const QueryBuilder::ptr& child) {
+        return child && child->Kind() == QueryKind::CollectedTerms;
+      });
+    if (collected != bucket.filters.end()) {
+      *collected =
+        MultiTermQuery::Joined(std::move(*collected), std::move(query));
+      return;
+    }
+  }
   bucket.filters.emplace_back(std::move(query));
 }
 
@@ -444,6 +457,16 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
       return QueryBuilder::Empty();
     }
   }
+  if (_workers > 1 && !KeepsTerms() && msm == 1 && must.empty() &&
+      must_not.empty() && should.all_docs.empty()) {
+    const auto rows = detail::SumDocs(std::span{should.postings});
+    if (MultiTermQuery::CollectsOnce(_segment, should.postings.size(), rows)) {
+      auto collected =
+        MultiTermQuery::Collected(_segment, should.postings, rows);
+      should.postings.clear();
+      Add(std::move(collected), Occur::Should);
+    }
+  }
   Order(must, true);
   Order(should, false);
   Order(must_not, false);
@@ -488,13 +511,6 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     } else if (msm == 1 && must.empty()) {
       if (auto only = lone(should)) {
         return only;
-      }
-      if (_workers > 1 && !KeepsTerms() && should.filters.empty()) {
-        const auto rows = SumEstimate(should);
-        if (MultiTermQuery::CollectsOnce(_segment, should.postings.size(),
-                                         rows)) {
-          return MultiTermQuery::Collected(_segment, should.postings, rows);
-        }
       }
     }
   }

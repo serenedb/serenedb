@@ -213,13 +213,18 @@ struct JSONCommon {
     return ReadDocument(parser, input.GetData(), input.GetSize());
   }
   static inline const JSONNode& ReadBorrowedDocument(JSONTreeParser& parser,
-                                                     const string_t& input) {
+                                                     const char* data,
+                                                     idx_t size) {
     JSONParseError error;
-    auto root = parser.ParseBorrowed(input.GetData(), input.GetSize(), error);
+    auto root = parser.ParseBorrowed(data, size, error);
     if (!root) {
-      ThrowParseError(input.GetData(), input.GetSize(), error);
+      ThrowParseError(data, size, error);
     }
     return *root;
+  }
+  static inline const JSONNode& ReadBorrowedDocument(JSONTreeParser& parser,
+                                                     const string_t& input) {
+    return ReadBorrowedDocument(parser, input.GetData(), input.GetSize());
   }
   static std::string FormatParseError(const char* data, idx_t length,
                                       const JSONParseError& error,
@@ -301,6 +306,10 @@ struct JSONCommon {
   //! elements
   static std::vector<JSONPathElement> ParsePathElements(const char* ptr,
                                                         idx_t len, bool binder);
+  //! Appends ".key" to the path, quoting the key (as in "$.\"a.b\"") when
+  //! needed so that the resulting path round-trips through JSON path extraction
+  //! (issue #23148)
+  static void AppendPathKey(std::string& path, std::string_view key);
 
   //! Decodes the JSON Pointer reference token at [ptr] up to the next '/',
   //! false on an invalid '~' escape

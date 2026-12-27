@@ -151,3 +151,102 @@ id
 39777
 38777
 37779
+
+# An order above the LIMIT sorts only the rows the LIMIT leaves.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT id FROM (SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE 'v07%' LIMIT 3) ORDER BY id;
+----
+QUERY PLAN
+<slt:ignore>Starts With {Field: doc$.sku; Prefix: v07}<slt:ignore>
+
+# A join returns rows while it reads its left side, so the LIMIT ends that side
+# early.
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT i.id, few.name
+FROM jpm_idx i LEFT JOIN (VALUES (7000, 'first'), (7001, 'second')) few(id, name) ON i.id = few.id
+WHERE i.doc->>'sku' LIKE 'v07%' LIMIT 3;
+----
+QUERY PLAN
+<slt:ignore>Starts With {Field: doc$.sku; Prefix: v07}<slt:ignore>
+
+# An input that is read to its end before the first row comes out has as many
+# rows to check as without the LIMIT.
+statement ok
+CREATE TABLE jpm_stock (id INTEGER, stock INTEGER);
+
+statement ok
+INSERT INTO jpm_stock SELECT g, g % 100 FROM generate_series(0, 39999) g;
+
+statement ok
+CREATE VIEW jpm_thousand AS SELECT id FROM jpm_idx WHERE doc->>'sku' LIKE 'v07%';
+
+statement ok
+CREATE VIEW jpm_join AS
+SELECT i.id FROM jpm_stock s JOIN jpm_thousand i ON s.id = i.id;
+
+statement ok
+CREATE VIEW jpm_in AS
+SELECT id FROM jpm_stock WHERE id IN (SELECT id FROM jpm_thousand);
+
+statement ok
+CREATE VIEW jpm_few_in AS
+SELECT id FROM (VALUES (7000), (7001), (7002), (8000)) few(id)
+WHERE id IN (SELECT id FROM jpm_thousand);
+
+statement ok
+CREATE VIEW jpm_pairs AS SELECT i.id FROM jpm_stock s, jpm_thousand i;
+
+statement ok
+CREATE VIEW jpm_asof AS
+SELECT i.id FROM jpm_stock s ASOF JOIN jpm_thousand i ON s.id >= i.id;
+
+statement ok
+CREATE VIEW jpm_intersect AS
+SELECT id FROM jpm_stock INTERSECT SELECT id FROM jpm_thousand;
+
+statement ok
+CREATE VIEW jpm_except AS
+SELECT id FROM jpm_thousand EXCEPT SELECT id FROM jpm_stock WHERE stock < 50;
+
+statement ok
+CREATE VIEW jpm_with AS
+WITH found AS MATERIALIZED (SELECT id FROM jpm_thousand) SELECT id FROM found;
+
+statement ok
+CREATE VIEW jpm_recursive AS
+WITH RECURSIVE found AS (
+  SELECT id FROM jpm_thousand UNION ALL SELECT id + 1 FROM found WHERE id < 0)
+SELECT id FROM found;
+
+statement ok
+CREATE VIEW jpm_sample AS SELECT id FROM jpm_thousand USING SAMPLE 5 ROWS;
+
+statement ok
+CREATE VIEW jpm_part AS SELECT id FROM jpm_thousand LIMIT 1%;
+
+control substitution on
+
+foreach view jpm_join jpm_in jpm_few_in jpm_pairs jpm_asof jpm_intersect jpm_except jpm_recursive jpm_sample jpm_part
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT id FROM ${view} LIMIT 3;
+----
+QUERY PLAN
+<slt:ignore>Starts With {Field: doc$.sku; Prefix: v07; Posting Lists: 1,000; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}<slt:ignore>
+
+endloop
+
+# A common table expression hands rows on while it is filled, so the LIMIT can
+# end its scan before the scan has reported what it did.
+foreach view jpm_join jpm_in jpm_few_in jpm_pairs jpm_asof jpm_intersect jpm_except jpm_with jpm_recursive jpm_sample jpm_part
+
+query
+SELECT count(*) = 3 AND bool_and(id BETWEEN 7000 AND 7999) AS found
+FROM (SELECT id FROM ${view} LIMIT 3);
+----
+found
+t
+
+endloop

@@ -33,7 +33,9 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace irs {
 namespace {
@@ -326,10 +328,10 @@ void NormColumnWriter::EncodeRegion(std::span<const NormEntry> entries,
                                     const NormStats& stats) {
   Begin(stats);
   if (_sparse_region) {
-    Put(entries, stats.rows);
+    Write(entries, stats.rows);
   } else {
     _region.stats = stats;
-    EncodeEntries(entries, _meta.row_count, 0, stats.rows);
+    EncodeEntries(entries, _meta.row_count);
   }
   CloseRegion();
 }
@@ -355,20 +357,22 @@ void NormColumnWriter::Write(std::span<const uint32_t> values) {
 
 void NormColumnWriter::Write(std::span<const NormEntry> entries,
                              uint64_t rows) {
-  SDB_ASSERT(_open_region || rows == 0);
-  if (_sparse_region) {
-    Put(entries, rows);
-    return;
-  }
-  const uint64_t first_row = _region.stats.rows;
-  _region.stats.Add(entries, rows);
-  EncodeEntries(entries, _meta.row_count + first_row, first_row, rows);
+  const auto first = Written();
+  auto entry = entries.begin();
+  Put(rows, [&](uint64_t at, uint32_t n) {
+    for (; entry != entries.end() && entry->row - first < at + n; ++entry) {
+      _window.emplace_back(
+        _window_rows + static_cast<uint32_t>(entry->row - first - at),
+        entry->value);
+    }
+  });
+  SDB_ASSERT(entry == entries.end());
 }
 
 void NormColumnWriter::WriteRepeated(uint64_t rows, uint32_t value) {
   SDB_ASSERT(_open_region || rows == 0);
   if (_sparse_region && value == 0) {
-    Put(std::span<const NormEntry>{}, rows);
+    Write(std::span<const NormEntry>{}, rows);
     return;
   }
   if (!_sparse_region && _region.bits == 0) {
@@ -396,7 +400,7 @@ void NormColumnWriter::CloseRegion() {
 
 template<typename Collect>
 void NormColumnWriter::Put(uint64_t rows, Collect&& collect) {
-  SDB_ASSERT(_sparse_region);
+  SDB_ASSERT(_sparse_region || rows == 0);
   for (uint64_t at = 0; at != rows;) {
     const auto n = static_cast<uint32_t>(
       std::min<uint64_t>(rows - at, kNormWindowDocs - _window_rows));
@@ -419,19 +423,6 @@ void NormColumnWriter::Put(std::span<const uint32_t> values) {
   });
 }
 
-void NormColumnWriter::Put(std::span<const NormEntry> entries, uint64_t rows) {
-  const auto first = Written();
-  auto entry = entries.begin();
-  Put(rows, [&](uint64_t at, uint32_t n) {
-    for (; entry != entries.end() && entry->row - first < at + n; ++entry) {
-      _window.emplace_back(
-        _window_rows + static_cast<uint32_t>(entry->row - first - at),
-        entry->value);
-    }
-  });
-  SDB_ASSERT(entry == entries.end());
-}
-
 void NormColumnWriter::CloseWindow() {
   NormStats stats;
   stats.Add(_window, _window_rows);
@@ -446,7 +437,7 @@ void NormColumnWriter::CloseWindow() {
     Begin(stats);
     SDB_ASSERT(!_sparse_region);
     _region.stats = stats;
-    EncodeEntries(_window, 0, 0, stats.rows);
+    EncodeEntries(_window, 0);
     End();
     Begin(planned);
   }
@@ -613,16 +604,12 @@ void NormColumnWriter::EncodeSlotsOf(size_t count, EntryAt entry_at) {
 
 template<typename EntryAt>
 void NormColumnWriter::EncodeSlots(size_t count, EntryAt entry_at) {
-  switch (_region.bits) {
-    case 0:
-      return;
-    case 8:
-      return EncodeSlotsOf<1>(count, entry_at);
-    case 16:
-      return EncodeSlotsOf<2>(count, entry_at);
-    default:
-      return EncodeSlotsOf<4>(count, entry_at);
+  if (_region.bits == 0) {
+    return;
   }
+  Resolve<NormBytesAxis>(_region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    EncodeSlotsOf<Bytes>(count, entry_at);
+  });
 }
 
 void NormColumnWriter::EncodeValues(std::span<const uint32_t> values,
@@ -644,8 +631,8 @@ void NormColumnWriter::EncodeValues(std::span<const uint32_t> values,
 }
 
 void NormColumnWriter::EncodeEntries(std::span<const NormEntry> entries,
-                                     uint64_t base, uint64_t first_row,
-                                     uint64_t rows) {
+                                     uint64_t base) {
+  const auto rows = _region.stats.rows;
   if (_region.bits == 0) {
     SDB_ASSERT(entries.size() == (_region.value == 0 ? 0 : rows));
     return;
@@ -658,7 +645,7 @@ void NormColumnWriter::EncodeEntries(std::span<const NormEntry> entries,
     for (; entry != entries.end() && entry->row - base < at + n; ++entry) {
       values[entry->row - base - at] = entry->value;
     }
-    EncodeValues({values.data(), n}, first_row + at);
+    EncodeValues({values.data(), n}, at);
     at += n;
   }
   SDB_ASSERT(entry == entries.end());

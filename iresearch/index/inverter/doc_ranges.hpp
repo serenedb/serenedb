@@ -24,83 +24,113 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
 class DocRanges {
  public:
-  void Push(doc_id_t doc) {
+  struct Block {
+    Block* next;
+    uint32_t size;
+    uint32_t capacity;
+    doc_id_t marks[];
+  };
+
+  void Push(duckdb::ArenaAllocator& arena, doc_id_t doc) {
     SDB_ASSERT(doc >= 0);
-    if (_size == _marks.size()) [[unlikely]] {
-      _marks.resize(std::max(kMinMarks, 2 * _size));
-    }
-    if (_size == 0) [[unlikely]] {
-      _marks[_size++] = doc;
+    if (!_last) [[unlikely]] {
+      Grow(arena);
+      _last->marks[_last->size++] = doc;
       return;
     }
-    const auto last = Last();
+    const auto last = LastDoc();
     SDB_ASSERT(last <= doc);
     if (last == doc) {
       return;
     }
+    if (_last->size == _last->capacity) [[unlikely]] {
+      Grow(arena);
+    }
+    auto size = _last->size;
     const bool next = doc == last + 1;
-    _size -= static_cast<size_t>(next) & (_marks[_size - 1] < 0);
-    _marks[_size++] = next ? ~doc : doc;
+    size -= static_cast<uint32_t>(next) & (_last->marks[size - 1] < 0);
+    _last->marks[size] = next ? ~doc : doc;
+    _last->size = size + 1;
   }
 
-  void PushRange(doc_id_t first, uint32_t count) {
+  void PushRange(duckdb::ArenaAllocator& arena, doc_id_t first,
+                 uint32_t count) {
     SDB_ASSERT(count != 0);
-    Push(first);
+    Push(arena, first);
     if (count != 1) {
-      Push(first + 1);
-      _marks[_size - 1] = ~(first + static_cast<doc_id_t>(count) - 1);
+      Push(arena, first + 1);
+      _last->marks[_last->size - 1] =
+        ~(first + static_cast<doc_id_t>(count) - 1);
     }
   }
 
-  bool Empty() const noexcept { return _size == 0; }
+  bool Empty() const noexcept { return !_last; }
 
   bool Covers(size_t rows) const noexcept {
-    return _size == std::min<size_t>(rows, 2) && _size != 0 && _marks[0] == 0 &&
-           Last() == static_cast<doc_id_t>(rows - 1);
+    return _last && _last->size == std::min<size_t>(rows, 2) &&
+           _last->marks[0] == 0 &&
+           (rows == 1 || _last->marks[1] == ~static_cast<doc_id_t>(rows - 1));
   }
 
-  std::span<const doc_id_t> Marks() const noexcept {
-    return {_marks.data(), _size};
-  }
-
-  size_t Memory() const noexcept {
-    return _marks.capacity() * sizeof(doc_id_t);
-  }
+  const Block* LastBlock() const noexcept { return _last; }
 
  private:
-  static constexpr size_t kMinMarks = 4;
+  static constexpr uint32_t kMinMarks = 4;
+  static constexpr uint32_t kMaxMarks = 1024;
 
-  doc_id_t Last() const noexcept {
-    const auto mark = _marks[_size - 1];
+  doc_id_t LastDoc() const noexcept {
+    const auto mark = _last->marks[_last->size - 1];
     return mark < 0 ? ~mark : mark;
   }
 
-  ScratchVector<doc_id_t> _marks;
-  size_t _size = 0;
+  IRS_NO_INLINE void Grow(duckdb::ArenaAllocator& arena) {
+    const auto capacity =
+      _last ? std::min(2 * _last->capacity, kMaxMarks) : kMinMarks;
+    auto* const block = reinterpret_cast<Block*>(
+      arena.AllocateAligned(sizeof(Block) + capacity * sizeof(doc_id_t)));
+    block->next = block;
+    block->size = 0;
+    block->capacity = capacity;
+    if (_last) {
+      block->marks[block->size++] = _last->marks[--_last->size];
+      block->next = std::exchange(_last->next, block);
+    }
+    _last = block;
+  }
+
+  Block* _last = nullptr;
 };
 
 class DocRangesCursor final : public TermPostings {
  public:
   explicit DocRangesCursor(const DocRanges& ranges) noexcept
-    : _marks{ranges.Marks()} {}
+    : _last{ranges.LastBlock()}, _block{_last ? _last->next : nullptr} {}
+  explicit DocRangesCursor(std::span<const doc_id_t> docs) noexcept
+    : _marks{docs} {}
 
   uint32_t NextDocs(doc_id_t* docs, uint32_t* /*freqs*/) final {
     uint32_t n = 0;
     while (n != doc_limits::kBlockSize) {
       if (_next == _end) {
         if (_marks.empty()) {
-          break;
+          if (!_block) {
+            break;
+          }
+          _marks = {_block->marks, _block->size};
+          _block = _block == _last ? nullptr : _block->next;
         }
         const auto mark = _marks.front();
         _marks = _marks.subspan(1);
@@ -124,6 +154,8 @@ class DocRangesCursor final : public TermPostings {
 
  private:
   std::span<const doc_id_t> _marks;
+  const DocRanges::Block* _last = nullptr;
+  const DocRanges::Block* _block = nullptr;
   doc_id_t _next = 0;
   doc_id_t _end = 0;
 };

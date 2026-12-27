@@ -21,7 +21,6 @@
 #include "regexp_filter.hpp"
 
 #include "iresearch/search/detail/term_acceptor.hpp"
-#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 
@@ -31,21 +30,6 @@ QueryBuilder::ptr ByRegexp::PrepareSegment(const SegmentView&,
                                            const PrepareContext&) const {
   THROW_SQL_ERROR(
     ERR_MSG("ByRegexp must be lowered by the optimizer before prepare"));
-}
-
-Filter::ptr LowerRegexp(const FieldRef& field, DictRef dict,
-                        const ByRegexpOptions& options, score_t boost) {
-  const FieldTarget target{
-    .field = field, .dict = dict, .boost = boost, .merge = options.merge};
-  bstring buf;
-  return ExecuteRegexp(
-    buf, options.pattern, options.syntax,
-    [&](bytes_view term) { return target.Term(term); },
-    [&](bytes_view prefix) { return target.Prefix(prefix); },
-    [&](bytes_view pattern) {
-      return target.Automaton(pattern,
-                              RegexpPattern(options.syntax, options.bytes));
-    });
 }
 
 Filter::ptr CreateByRegexp(const FieldRef& field, DictRef dict,

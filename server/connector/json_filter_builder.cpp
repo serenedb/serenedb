@@ -24,14 +24,14 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
-#include <absl/strings/numbers.h>
 
 #include <array>
 #include <cmath>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/analysis/token_type.hpp>
+#include <iresearch/common/json_document.hpp>
 #include <iresearch/index/path_tree.hpp>
-#include <iresearch/json/json_common.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
@@ -49,69 +49,23 @@
 #include <iresearch/utils/json_leaf.hpp>
 #include <limits>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
+
+#include "connector/functions/json.hpp"
 
 namespace sdb::connector {
 namespace {
 
-enum class JsonAccessor : uint8_t {
-  None,
-  Key,
-  KeyText,
-  Segments,
-  SegmentsText,
-};
-
-JsonAccessor JsonAccessorOf(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION ||
-      duckdb::BoundCastExpression::IsCast(expr)) {
-    return JsonAccessor::None;
-  }
-  const auto& name = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
-                       .Function()
-                       .GetName()
-                       .GetIdentifierName();
-  if (name == "json_extract") {
-    return JsonAccessor::Key;
-  }
-  if (name == "->>" || name == "json_extract_string") {
-    return JsonAccessor::KeyText;
-  }
-  if (name == "pg_json_extract_path" || name == "json_extract_path") {
-    return JsonAccessor::Segments;
-  }
-  if (name == "pg_json_extract_path_text" || name == "json_extract_path_text") {
-    return JsonAccessor::SegmentsText;
-  }
-  return JsonAccessor::None;
+bool ReturnsJson(const duckdb::Expression& expr) {
+  return irs::analysis::ElementType(expr.GetReturnType()).IsJSONType();
 }
 
-bool GivesText(JsonAccessor accessor) {
-  return accessor == JsonAccessor::KeyText ||
-         accessor == JsonAccessor::SegmentsText;
-}
-
-bool AppendSegment(const duckdb::Value& segment, irs::bstring& path) {
-  if (segment.IsNull() ||
-      segment.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return false;
-  }
-  const auto& text = duckdb::StringValue::Get(segment);
-  if (int64_t index = 0; absl::SimpleAtoi(text, &index)) {
-    return false;
-  }
-  irs::AppendKeyStep(path, text);
-  return true;
-}
-
-bool AppendJsonPath(std::string_view text, irs::bstring& path) {
-  if (text.empty() || text.front() != '$') {
-    return false;
-  }
-  duckdb::JSONPath parsed;
-  duckdb::JSONCommon::ParsePath(text.data(), text.size(), false, false, parsed);
-  for (const auto& step : parsed.steps) {
+bool AppendSteps(std::span<const duckdb::JSONPathStep> steps,
+                 irs::bstring& path) {
+  for (const auto& step : steps) {
     if (step.type == duckdb::JSONPathStepType::KEY) {
       irs::AppendKeyStep(path, step.key);
     } else if (step.type == duckdb::JSONPathStepType::ELEMENTS) {
@@ -122,51 +76,6 @@ bool AppendJsonPath(std::string_view text, irs::bstring& path) {
   }
   return true;
 }
-
-bool AppendAccessorSteps(const duckdb::BoundFunctionExpression& func,
-                         JsonAccessor accessor, irs::bstring& path) {
-  const auto& args = func.GetChildren();
-  if (accessor == JsonAccessor::Key || accessor == JsonAccessor::KeyText) {
-    SDB_ASSERT(args.size() == 2);
-    const auto* key = TryGetUnmodifiedConstant(*args[1]);
-    if (!key || key->IsNull() ||
-        key->type().id() != duckdb::LogicalTypeId::VARCHAR) {
-      return false;
-    }
-    const auto& text = duckdb::StringValue::Get(*key);
-    if (!args[0]->GetReturnType().IsJSONType()) {
-      return AppendJsonPath(text, path);
-    }
-    irs::AppendKeyStep(path, text);
-    return true;
-  }
-  if (args.size() == 2 &&
-      args[1]->GetReturnType().id() == duckdb::LogicalTypeId::LIST) {
-    const auto* list = TryGetUnmodifiedConstant(*args[1]);
-    if (!list || list->IsNull() ||
-        list->type().id() != duckdb::LogicalTypeId::LIST) {
-      return false;
-    }
-    for (const auto& segment : duckdb::ListValue::GetChildren(*list)) {
-      if (!AppendSegment(segment, path)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  for (size_t i = 1; i != args.size(); ++i) {
-    const auto* segment = TryGetUnmodifiedConstant(*args[i]);
-    if (!segment || !AppendSegment(*segment, path)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-struct AccessorCall {
-  const duckdb::BoundFunctionExpression* func;
-  JsonAccessor accessor;
-};
 
 bool KeepsWholeStrings(const SearchColumnInfo& info) {
   return info.tokenizer.analyzer->type() ==
@@ -206,7 +115,7 @@ bool ResolveOperand(const FilterContext& ctx, const duckdb::Expression& expr,
     cur = &duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
   }
-  operand.text = GivesText(JsonAccessorOf(*cur));
+  operand.text = !ReturnsJson(*cur);
   return FoldJsonPath(ctx.column_getter, *cur, operand.info) &&
          operand.info.layout == irs::DictLayout::Json;
 }
@@ -555,12 +464,14 @@ void SetPath(SearchColumnInfo& info, irs::bstring path,
 }  // namespace
 
 bool ReadsJsonPath(const duckdb::Expression& expr) {
-  return JsonAccessorOf(expr) != JsonAccessor::None ||
+  std::span<const duckdb::JSONPathStep> steps;
+  return ConstantPathSteps(expr, steps) ||
          duckdb::ExpressionIterator::AnyChild(expr, ReadsJsonPath);
 }
 
 bool ReadsJsonText(const duckdb::Expression& expr) {
-  return GivesText(JsonAccessorOf(expr)) ||
+  std::span<const duckdb::JSONPathStep> steps;
+  return (!ReturnsJson(expr) && ConstantPathSteps(expr, steps)) ||
          duckdb::ExpressionIterator::AnyChild(expr, ReadsJsonText);
 }
 
@@ -583,7 +494,7 @@ std::string_view JsonPlaceOf(const SearchColumnInfo& info) noexcept {
 
 bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info) {
-  absl::InlinedVector<AccessorCall, 4> chain;
+  absl::InlinedVector<std::span<const duckdb::JSONPathStep>, 4> chain;
   const auto* cur = &expr;
   const bool elements =
     duckdb::BoundCastExpression::IsCast(expr) &&
@@ -593,15 +504,15 @@ bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
     cur = &duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   }
-  for (auto accessor = JsonAccessorOf(*cur); accessor != JsonAccessor::None;
-       accessor = JsonAccessorOf(*cur)) {
-    if (GivesText(accessor) && (elements || !chain.empty())) {
+  std::span<const duckdb::JSONPathStep> steps;
+  while (ConstantPathSteps(*cur, steps)) {
+    if ((elements || !chain.empty()) && !ReturnsJson(*cur)) {
       return false;
     }
-    const auto& func =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur);
-    chain.emplace_back(&func, accessor);
-    cur = func.GetChildren()[0].get();
+    chain.emplace_back(steps);
+    cur = irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur)
+            .GetChildren()[0]
+            .get();
   }
   if (chain.empty()) {
     return false;
@@ -616,8 +527,8 @@ bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
   }
   irs::bstring path;
   size_t null_path = 0;
-  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    if (!AppendAccessorSteps(*it->func, it->accessor, path)) {
+  for (const auto accessor_steps : chain | std::views::reverse) {
+    if (!AppendSteps(accessor_steps, path)) {
       return false;
     }
     if (!irs::HasArrayStep(path)) {
@@ -648,9 +559,14 @@ bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
   return true;
 }
 
+bool FoldJsonValue(const ColumnGetter& columns, const duckdb::Expression& expr,
+                   SearchColumnInfo& info) {
+  return ReturnsJson(expr) && FoldJsonPath(columns, expr, info);
+}
+
 bool FoldJsonText(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info) {
-  return GivesText(JsonAccessorOf(expr)) && FoldJsonPath(columns, expr, info) &&
+  return !ReturnsJson(expr) && FoldJsonPath(columns, expr, info) &&
          info.layout == irs::DictLayout::Json;
 }
 

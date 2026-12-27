@@ -34,7 +34,6 @@
 #include <iresearch/common/types/variant/variant_builder.hpp>
 #include <iresearch/common/types/variant_iterator.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/index/path_tree.hpp>
 #include <iresearch/pg/types/float.hpp>
 #include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -270,10 +269,7 @@ class Emitter {
     auto [it, added] = _columns.try_emplace(
       irs::FieldRef{.id = subject.field, .path = irs::bstring{subject.path}});
     if (added) {
-      it->second = _bind.DisplayColumnName(subject.field);
-      if (!subject.path.empty()) {
-        it->second += irs::PathText(subject.path);
-      }
+      it->second = _bind.DisplayName(subject.field, subject.path);
     }
     return it->second;
   }

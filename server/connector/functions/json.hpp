@@ -25,11 +25,17 @@
 #include <cstdint>
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <span>
 #include <string_view>
+#include <vector>
 
 namespace sdb::connector {
 
 void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader);
+
+bool ConstantPathSteps(const duckdb::Expression& expr,
+                       std::span<const duckdb::JSONPathStep>& steps);
 
 class PgJsonPath {
  public:
@@ -58,6 +64,8 @@ class PgJsonPath {
                                        0 - static_cast<uint64_t>(index), true)
         : duckdb::JSONPathStep::Member(segment, static_cast<uint64_t>(index)));
   }
+
+  std::span<const duckdb::JSONPathStep> Steps() const { return _steps; }
 
   const duckdb::JSONPathTree& Tree() {
     _tree.Clear();

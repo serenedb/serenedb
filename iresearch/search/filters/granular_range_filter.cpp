@@ -99,33 +99,29 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
 
 QueryBuilder::ptr ByGranularRange::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
-  auto sub_ctx = ctx;
-  sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, Reader(segment), options());
-}
-
-QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
-                                                  const PrepareContext& ctx,
-                                                  const TermReader* reader,
-                                                  const options_type& options) {
-  const auto& rng = options.range;
+  const auto& rng = options().range;
   if (rng.max_type == BoundType::Exclusive && rng.max.empty()) {
     return QueryBuilder::Empty();
   }
-  if (!reader) {
-    return QueryBuilder::Empty();
-  }
-  const bool has_min = rng.min_type != BoundType::Unbounded && !rng.min.empty();
-  const bool has_max = rng.max_type != BoundType::Unbounded && !rng.max.empty();
-  const bstring from = has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
-  const bstring to = has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost, ScoreMergeType::Max);
-  const auto inside = VisitInto(*query, ctx, *reader, from, to);
-  if (auto complement = Complement(segment, ctx, *reader, from, to, inside)) {
-    return complement;
-  }
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      const bool has_min =
+        rng.min_type != BoundType::Unbounded && !rng.min.empty();
+      const bool has_max =
+        rng.max_type != BoundType::Unbounded && !rng.max.empty();
+      const bstring from =
+        has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
+      const bstring to =
+        has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
+      auto query = std::make_unique<MultiTermQuery>(segment, sub_ctx.boost,
+                                                    ScoreMergeType::Max);
+      const auto inside = VisitInto(*query, sub_ctx, reader, from, to);
+      if (auto complement =
+            Complement(segment, sub_ctx, reader, from, to, inside)) {
+        return complement;
+      }
+      return MultiTermQuery::Finish(std::move(query), sub_ctx);
+    });
 }
 
 PrepareCollector::ptr ByGranularRange::MakeCollectorImpl(

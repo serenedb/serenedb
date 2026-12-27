@@ -33,12 +33,12 @@
 #include "iresearch/search/detail/search_range.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/common.hpp"
+#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/search/filters/filter_optimizer.hpp"
 #include "iresearch/search/filters/granular_range_filter.hpp"
 #include "iresearch/search/filters/levenshtein_filter.hpp"
 #include "iresearch/search/filters/prefix_filter.hpp"
 #include "iresearch/search/filters/range_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -124,12 +124,9 @@ Filter::ptr MergeRangeBounds(const Range& lo, const Range& hi,
   if (RangeBound(lo, true) == RangeBound(hi, false)) {
     if (lo.options().range.min_type == BoundType::Inclusive &&
         hi.options().range.max_type == BoundType::Inclusive) {
-      auto by_term = std::make_unique<ByTerm>();
-      *by_term->mutable_field() = lo.field();
-      *by_term->mutable_dict() = lo.dict();
-      by_term->mutable_options()->term = RangeBound(lo, true);
-      by_term->SetBoost(boost);
-      return by_term;
+      const FieldTarget target{
+        .field = lo.field(), .dict = lo.dict(), .boost = boost};
+      return target.Term(RangeBound(lo, true));
     }
     return std::make_unique<Empty>();
   }
@@ -520,13 +517,7 @@ bool Degenerate(Filter::ptr& slot) {
   }
   if (rng.min_type == BoundType::Inclusive &&
       rng.max_type == BoundType::Inclusive) {
-    auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field() = node.field();
-    *by_term->mutable_dict() = node.dict();
-    by_term->mutable_options()->term = rng.min;
-    by_term->SetBoost(node.GetBoost());
-    by_term->SetScorer(node.GetScorer());
-    slot = std::move(by_term);
+    slot = TargetOf(node).Term(rng.min);
     return true;
   }
   slot = std::make_unique<Empty>();

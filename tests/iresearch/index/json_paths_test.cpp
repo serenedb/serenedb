@@ -25,6 +25,7 @@
 #include <iresearch/index/json_paths.hpp>
 #include <iresearch/index/path_fields.hpp>
 #include <iresearch/index/path_tree.hpp>
+#include <iresearch/json/json_common.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -112,8 +113,8 @@ TEST(JsonPathsTest, KeepsEveryByteOfAKey) {
   EXPECT_FALSE(irs::HasArrayStep(zero));
   EXPECT_FALSE(irs::HasArrayStep(escape));
   EXPECT_TRUE(irs::HasArrayStep(array));
-  EXPECT_EQ("$.\"a\\u0000b\"", irs::PathText(zero));
-  EXPECT_EQ("$.\"\\u0001\"", irs::PathText(escape));
+  EXPECT_EQ((std::string_view{"$.\"a\0b\"", 7}), irs::PathText(zero));
+  EXPECT_EQ("$.\"\x01\"", irs::PathText(escape));
 }
 
 TEST(JsonPathsTest, ShowsAPathAsJsonPath) {
@@ -132,12 +133,26 @@ TEST(JsonPathsTest, QuotesEveryKeyThatIsNoIdentifier) {
     return irs::PathText(KeyPath({key}));
   };
   EXPECT_EQ("$.azAZ_09", text("azAZ_09"));
-  for (const char c : std::string_view{"/:@[`{-. "}) {
+  for (const char c : std::string_view{"/:@[`{-. \t\n"}) {
     const std::string key{'a', c};
     EXPECT_EQ(absl::StrCat("$.\"", key, "\""), text(key));
   }
+  EXPECT_EQ("$.\"_a\"", text("_a"));
   EXPECT_EQ("$.\"a\\\\b\"", text("a\\b"));
-  EXPECT_EQ("$.\"\\u000a\"", text("\n"));
+  EXPECT_EQ("$.\"\n\"", text("\n"));
+}
+
+TEST(JsonPathsTest, AShownPathReadsAsTheKeysItIsOf) {
+  for (int byte = 0; byte != 256; ++byte) {
+    const std::string first{static_cast<char>(byte), 'a'};
+    const std::string second{'a', static_cast<char>(byte)};
+    const auto text = irs::PathText(KeyPath({first, second}));
+    const auto elements =
+      duckdb::JSONCommon::ParsePathElements(text.data(), text.size(), false);
+    ASSERT_EQ(2, elements.size()) << byte;
+    EXPECT_EQ(first, elements[0].key) << byte;
+    EXPECT_EQ(second, elements[1].key) << byte;
+  }
 }
 
 TEST(JsonPathsTest, ShowsATruncatedPathToItsEnd) {
@@ -145,8 +160,8 @@ TEST(JsonPathsTest, ShowsATruncatedPathToItsEnd) {
     return irs::PathText(irs::ViewCast<irs::byte_type>(bytes));
   };
   EXPECT_EQ("$.ab", text("ab"));
-  EXPECT_EQ("$.\"a\\u0001\"", text("a\x01"));
-  EXPECT_EQ("$.\"\\u0001\"", text("\x01"));
+  EXPECT_EQ("$.\"a\x01\"", text("a\x01"));
+  EXPECT_EQ("$.\"\x01\"", text("\x01"));
 }
 
 TEST(JsonPathsTest, WalksObjectsAndArrays) {
@@ -172,7 +187,7 @@ TEST(JsonPathsTest, WalksObjectsAndArrays) {
                                "nested": {"empty": {}, "list": []}})"));
 }
 
-TEST(JsonPathsTest, KeepsThePathsOfASession) {
+TEST(JsonPathsTest, KeepsThePathsOfASegment) {
   Walked walked;
   walked.Walk(1, R"({"user": {"name": "ann"}})");
   ASSERT_EQ(2, walked.leaves.size());
@@ -303,9 +318,11 @@ TEST(JsonPathsTest, BorrowsStringsAndCopiesOnlyEscapedOnes) {
 
 TEST(JsonPathsTest, UnescapesKeysAndKeepsTheirBytes) {
   Walked walked;
-  EXPECT_EQ((std::vector<std::string>{
-              "$.\"a\\u0000b\"@1=1", "$.\"\\u0001\"@1=2", "$.\"\"@1=3",
-              "$.\"\xC3\xA9t\xC3\xA9\"@1=4", "$.a_long_key_of_many_bytes@1=5"}),
+  EXPECT_EQ((std::vector<std::string>{{"$.\"a\0b\"@1=1", 11},
+                                      "$.\"\x01\"@1=2",
+                                      "$.\"\"@1=3",
+                                      "$.\"\xC3\xA9t\xC3\xA9\"@1=4",
+                                      "$.a_long_key_of_many_bytes@1=5"}),
             walked.Walk(1, R"({"a\u0000b": 1, "\u0001": 2, "": 3,
                                "\u00e9t\u00e9": 4,
                                "a_long_key_of_many_bytes": 5})"));

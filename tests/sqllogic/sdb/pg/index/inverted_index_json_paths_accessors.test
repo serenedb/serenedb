@@ -132,6 +132,219 @@ EXECUTE jpx_key(NULL);
 ----
 id
 
+statement ok
+CREATE TABLE jpx_given (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpx_given_idx ON jpx_given USING inverted (id, doc jpx_en);
+
+statement ok
+INSERT INTO jpx_given VALUES
+  (1, '{"size": 4, "sku": [7, 8], "name": "red fox"}'),
+  (2, '{"size": 5, "sku": [4]}'),
+  (3, '{"sku": {"0": 4}}'),
+  (4, '[4, 5]'),
+  (5, '{"0": 4}');
+
+# The value decides whether the index can answer: a segment that is a number
+# is an element of an array or a key of an object.
+statement ok
+PREPARE jpx_segment AS
+SELECT id FROM jpx_given_idx WHERE json_extract_path(doc, $1)::DOUBLE = 4;
+
+query
+EXPLAIN (FORMAT compact) EXECUTE jpx_segment('size');
+----
+QUERY PLAN
+EXECUTE
+  IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+    Index Filter:
+      Or
+        Terms {Field: doc$.size(numeric); Values: 4}
+        Terms {Field: doc$.size(text numeric); Values: 4}
+
+query
+EXECUTE jpx_segment('size');
+----
+id
+1
+
+query rowsort
+EXECUTE jpx_segment('0');
+----
+id
+4
+5
+
+statement ok
+PREPARE jpx_member(VARCHAR) AS
+SELECT id FROM jpx_given_idx WHERE (doc->$1)::DOUBLE = 4;
+
+query
+EXECUTE jpx_member('size');
+----
+id
+1
+
+query
+EXECUTE jpx_member('0');
+----
+id
+5
+
+query
+EXECUTE jpx_member(NULL);
+----
+id
+
+statement ok
+PREPARE jpx_element(VARCHAR) AS
+SELECT id FROM jpx_given_idx WHERE (doc #> ARRAY['sku', $1])::DOUBLE = 4;
+
+query rowsort
+EXECUTE jpx_element('0');
+----
+id
+2
+3
+
+query
+EXECUTE jpx_element('1');
+----
+id
+
+statement ok
+PREPARE jpx_path(VARCHAR) AS
+SELECT id FROM jpx_given_idx
+WHERE json_extract(doc::VARCHAR, '$.' || $1)::DOUBLE = 4;
+
+query
+EXECUTE jpx_path('size');
+----
+id
+1
+
+query
+EXECUTE jpx_path('sku[0]');
+----
+id
+2
+
+statement ok
+PREPARE jpx_words(VARCHAR) AS
+SELECT id FROM jpx_given_idx WHERE (doc->$1) @@ 'fox';
+
+query
+EXECUTE jpx_words('name');
+----
+id
+1
+
+query
+EXECUTE jpx_words('sku');
+----
+id
+
+# A constant expression and the argument of a macro are constant keys.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_given_idx WHERE (doc->('si' || 'ze'))::DOUBLE = 4;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.size(numeric); Values: 4}
+      Terms {Field: doc$.size(text numeric); Values: 4}
+
+statement ok
+CREATE MACRO jpx_number(attrs, field) AS (attrs->field)::DOUBLE;
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_given_idx WHERE jpx_number(doc, 'size') = 4;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.size(numeric); Values: 4}
+      Terms {Field: doc$.size(text numeric); Values: 4}
+
+# So is a key inside a view or a common table expression.
+statement ok
+CREATE VIEW jpx_given_names AS
+SELECT id, doc->'name' AS name FROM jpx_given_idx;
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jpx_given_names WHERE name @@ 'fox';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.name; Value: fox}
+
+query
+EXPLAIN (FORMAT compact)
+WITH names AS (SELECT id, doc->'name' AS name FROM jpx_given_idx)
+SELECT id FROM names WHERE name @@ 'fox';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.name; Value: fox}
+
+# A key that is itself a column, even one that holds a constant, is read for
+# each row.
+query
+SELECT id FROM (SELECT id, doc, 'size' AS field FROM jpx_given_idx) given
+WHERE (doc->field)::DOUBLE = 4;
+----
+id
+1
+
+query
+SELECT id, 'size' AS field FROM jpx_given_idx
+WHERE (doc->field)::DOUBLE = 4 OR (doc->field)::DOUBLE = 5 ORDER BY id;
+----
+id	field
+1	size
+2	size
+
+statement ok
+CREATE VIEW jpx_given_fields AS
+SELECT id, doc, 'size' AS field FROM jpx_given_idx;
+
+query
+SELECT id FROM jpx_given_fields WHERE (doc->field)::DOUBLE = 4;
+----
+id
+1
+
+query
+WITH given AS (SELECT id, doc, 'size' AS field FROM jpx_given_idx)
+SELECT id FROM given WHERE (doc->field)::DOUBLE = 4;
+----
+id
+1
+
+statement error
+SELECT id FROM (SELECT id, doc, 'name' AS field FROM jpx_given_idx) given
+WHERE (doc->field) @@ 'fox';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+statement ok
+DROP VIEW jpx_given_fields;
+
+statement ok
+DROP VIEW jpx_given_names;
+
+statement ok
+DROP TABLE jpx_given;
+
 # A negated group the index can answer in part only is checked on each row.
 query
 EXPLAIN (FORMAT compact)

@@ -143,9 +143,10 @@ inline score_t SingleDocScore(const SegmentView& segment,
     freq = 1;
   }
   provider.freq.value = &freq;
-  auto score = PrepareScore(args, segment, field.meta(), provider);
-  args.fetcher->Fetch(doc);
-  return score.Score();
+  score_t score;
+  PrepareFieldScore(args, segment, field.meta(), provider)
+    .Score(&doc, &score, 1);
+  return score;
 }
 
 inline uint32_t InlineScores(const SegmentView& segment,
@@ -158,8 +159,8 @@ inline uint32_t InlineScores(const SegmentView& segment,
     InlineDocs<true>(meta, docs + meta.docs_count, freqs + meta.docs_count);
   LeafProvider provider;
   provider.freq.value = freqs;
-  const auto score = PrepareScore(args, segment, field.meta(), provider);
-  FetchAndScore(*args.fetcher, score, docs, scores, n);
+  PrepareFieldScore(args, segment, field.meta(), provider)
+    .Score(docs, scores, n);
   return n;
 }
 

@@ -277,3 +277,59 @@ pk
 1523
 1533
 1543
+
+# A path of a JSON column takes one reading of the document, however many keys
+# it has.
+statement ok
+CREATE TEXT SEARCH DICTIONARY hd_whole AS keyword();
+
+statement ok
+CREATE TABLE hd_docs (pk INTEGER PRIMARY KEY, emb FLOAT[2], grp INTEGER, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX hd_docs_idx ON hd_docs
+  USING inverted(pk, doc hd_whole, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO hd_docs SELECT i, [i::FLOAT, 0]::FLOAT[2], i % 3,
+  json_object('user', json_object('plan', CASE WHEN i % 2 = 0 THEN 'pro' ELSE 'free' END))
+FROM range(1000) t(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM hd_docs WHERE doc->'user'->>'plan' = 'pro'
+  ORDER BY emb <-> [100.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=<slt:ignore>) Table: hd_docs; Index or Column Filter: (json_extract_path_text(doc, 'user', 'plan') = 'pro'); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Term {Field: doc$.user.plan; Value: pro}
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM hd_docs WHERE doc->'user'->>'plan' = 'pro' OR grp = 1
+  ORDER BY emb <-> [100.4, 0]::FLOAT[2] LIMIT 4;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=<slt:ignore>) Table: hd_docs; Row Filter: ((json_extract_path_text(doc, 'user', 'plan') = 'pro') OR (grp = 1)); Score: l2_distance(emb, FLOAT[2]); Top: 4; Projections: pk
+
+statement ok
+SET sdb_hnsw_column_filter = 'read';
+
+query
+SELECT pk FROM hd_docs WHERE doc->'user'->>'plan' = 'pro'
+  ORDER BY emb <-> [100.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+100
+102
+98
+
+query
+SELECT pk FROM hd_docs WHERE doc->'user'->>'plan' = 'pro' OR grp = 1
+  ORDER BY emb <-> [100.4, 0]::FLOAT[2] LIMIT 4;
+----
+pk
+100
+102
+98
+103

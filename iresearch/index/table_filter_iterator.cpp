@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -103,6 +104,24 @@ bool ColFilterLeaf::Contains(doc_id_t doc) {
     Prepare();
   }
   return _set && doc < _set->End() && _set->Contains(doc);
+}
+
+uint64_t ColFilterLeaf::CountIn(detail::LazyBitset& docs, doc_id_t begin,
+                                doc_id_t end) {
+  if (_filter) [[unlikely]] {
+    Prepare();
+  }
+  if (!_set) {
+    return 0;
+  }
+  end = std::min({end, docs.End(), _set->End()});
+  if (begin >= end) {
+    return 0;
+  }
+  _set->SkipTo(begin);
+  _set->Reach(end);
+  docs.Reach(end);
+  return CountSharedBits(docs.Words(), _set->Words(), begin, end);
 }
 
 duckdb::TableFilterState& ColFilterStateCache::State(

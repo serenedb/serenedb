@@ -21,7 +21,6 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/search/detail/term_acceptor.hpp>
-#include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
@@ -32,6 +31,7 @@
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
+#include <iresearch/utils/acceptor_bounds.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/regexp_utils.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>

@@ -39,6 +39,7 @@
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/flush_order.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
@@ -103,6 +104,13 @@ void SegmentWriter::Rollback() noexcept {
   _valid = false;
 }
 
+void SegmentWriter::CountGrowth(FieldInverter& slot) noexcept {
+  _fields.CountGrowth(slot);
+  if (Sorts()) {
+    _reorder_bytes = std::max(_reorder_bytes, ReorderScratchBytes(slot));
+  }
+}
+
 size_t SegmentWriter::MemoryActive() const noexcept {
   const auto held = _removed.ByteSize() + _fields.MemoryActive();
   if (!Sorts() || !_col_writer) {
@@ -118,7 +126,7 @@ size_t SegmentWriter::MemoryActive() const noexcept {
   const auto order = rows * 2 * sizeof(doc_id_t);
   const auto largest = std::max<uint64_t>(staged.largest, norms);
   const auto columns = staged.total + norms + std::max(sort, largest + order);
-  return held + std::max(columns, order + _fields.ReorderBytes());
+  return held + std::max(columns, order + _reorder_bytes);
 }
 
 bool SegmentWriter::Remove(doc_id_t doc) noexcept {
@@ -336,6 +344,7 @@ void SegmentWriter::ResetState() noexcept {
   _removed.Clear();
   _batch_first = doc_limits::kEOF;
   _fields.Reset();
+  _reorder_bytes = 0;
   if (_col_writer) {
     _col_writer->Rollback();
     _col_writer.reset();

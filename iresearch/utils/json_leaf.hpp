@@ -26,6 +26,8 @@
 
 #include <cstdint>
 #include <cstring>
+#include <iresearch/common/json_parser_buffers.hpp>
+#include <iresearch/formats/json_ranges.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <string_view>
 
@@ -60,30 +62,22 @@ class JsonLeafReader {
     : _strings{strings} {}
 
   JsonLeaf Read(std::string_view json) {
-    if (json.size() > 1 && json.front() == '"' && json.back() == '"') {
+    if (json.size() > 1 && json.starts_with('"') && json.ends_with('"')) {
       return StringOf(json.substr(1, json.size() - 2));
     }
-    const auto first = json.find_first_not_of(kSpace);
-    if (first == std::string_view::npos || json[first] != '"') {
+    json.remove_prefix(duckdb::JsonSkipSpace(json.data(), json.size(), 0));
+    json = duckdb::TrimJSONToken(json);
+    if (!json.starts_with('"')) {
       return ValueOf(json);
     }
-    const auto last = json.find_last_not_of(kSpace);
-    if (first == last || json[last] != '"') {
+    if (json.size() == 1 || json.back() != '"') {
       return {};
     }
-    return StringOf(json.substr(first + 1, last - first - 1));
+    return StringOf(json.substr(1, json.size() - 2));
   }
 
  private:
-  static constexpr std::string_view kSpace = " \t\n\r";
-
-  static JsonLeaf NumberOf(std::string_view json) {
-    const auto first = json.find_first_not_of(kSpace);
-    if (first == std::string_view::npos) {
-      return {};
-    }
-    const auto last = json.find_last_not_of(kSpace);
-    const auto token = json.substr(first, last - first + 1);
+  static JsonLeaf NumberOf(std::string_view token) {
     auto leaf = ScalarOfText(token);
     if (leaf.kind != JsonLeafKind::Number) {
       return {};

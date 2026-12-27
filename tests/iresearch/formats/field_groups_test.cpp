@@ -28,6 +28,8 @@
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_groups.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -169,6 +171,10 @@ TEST(FieldGroupsMetaTest, DamagedMetadataIsRefused) {
 class FieldGroupsTest : public tests::DirectoryTestCaseBase {
  protected:
   struct Values {
+    uint64_t MemoryBytes() const noexcept {
+      return values.size() * sizeof(uint64_t);
+    }
+
     std::vector<uint64_t> values;
   };
   using Groups = irs::FieldGroups<Values>;
@@ -234,10 +240,10 @@ class FieldGroupsTest : public tests::DirectoryTestCaseBase {
                   size_t first) {
       ++_loads;
       EXPECT_EQ(0, first % irs::kFieldsPerGroup);
-      auto group = std::make_unique<Values>();
+      Values group;
       in.ReadList(0, "values",
                   [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-                    group->values.push_back(list.ReadElement<uint64_t>());
+                    group.values.push_back(list.ReadElement<uint64_t>());
                   });
       return group;
     };
@@ -330,6 +336,39 @@ TEST_P(FieldGroupsTest, ADamagedGroupFailsOnlyItsFields) {
     }
     ExpectValue(groups, ids.back());
   }
+  const auto groups = Open();
+  try {
+    groups.Find(ids[irs::kFieldsPerGroup], Loader());
+    FAIL() << "read a damaged group";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ("segment file 'groups' does not match its checksum", e.message());
+  }
+}
+
+TEST_P(FieldGroupsTest, LoadedGroupsCountAgainstTheMemoryLimit) {
+  const auto used = [] {
+    return irs::Runtime::Get()
+      .Buffers()
+      .GetMemoryUsageInfo()[static_cast<size_t>(duckdb::MemoryTag::EXTENSION)]
+      .size;
+  };
+  constexpr auto kGroupBytes = irs::kFieldsPerGroup * sizeof(uint64_t);
+  const auto ids = MixedIds();
+  Write(ids);
+  _bytes[_meta.offset + _meta.ends[0]] ^= 1;
+  auto groups = Open();
+  const auto before = used();
+  ExpectValue(groups, ids[0]);
+  EXPECT_EQ(before + kGroupBytes, used());
+  ExpectValue(groups, ids[irs::kFieldsPerGroup - 1]);
+  EXPECT_EQ(before + kGroupBytes, used());
+  ASSERT_SQL_ERROR(groups.Find(ids[irs::kFieldsPerGroup], Loader()),
+                   ERRCODE_INDEX_CORRUPTED);
+  EXPECT_EQ(before + kGroupBytes, used());
+  ExpectValue(groups, ids[2 * irs::kFieldsPerGroup]);
+  EXPECT_EQ(before + 2 * kGroupBytes, used());
+  groups = {};
+  EXPECT_EQ(before, used());
 }
 
 TEST_P(FieldGroupsTest, InMemoryFieldsShareOneGroup) {

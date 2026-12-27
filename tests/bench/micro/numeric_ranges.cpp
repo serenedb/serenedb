@@ -560,9 +560,8 @@ uint64_t WideRows() {
 
 irs::detail::BitsetStorage Fold(
   const Data& data, std::span<const irs::MultiTermState::Entry> terms) {
-  auto buckets = irs::detail::DisjunctionBuckets(terms, data.field);
-  return irs::detail::BuildBitset(buckets, data.field->Handles().doc,
-                                  static_cast<irs::doc_id_t>(data.rows));
+  return irs::detail::BuildUnion(terms, data.field, data.field->Handles().doc,
+                                 static_cast<irs::doc_id_t>(data.rows));
 }
 
 std::string ValidateFold(const Data& data) {

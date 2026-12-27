@@ -27,6 +27,7 @@
 
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -152,6 +153,14 @@ struct FieldScore {
   NormColumn* norms = nullptr;
   ScoreFunction score;
 };
+
+inline FieldScore PrepareFieldScore(const detail::ScoreArgs& args,
+                                    const SegmentView& segment,
+                                    const FieldProperties& field,
+                                    const AttributeProvider& attrs) {
+  auto score = detail::PrepareScore(args, segment, field, attrs);
+  return {.norms = args.fetcher->Find(field.norm), .score = std::move(score)};
+}
 
 inline IRS_FORCE_INLINE void FetchAndScore(ColumnArgsFetcher& fetcher,
                                            const ScoreFunction& score,

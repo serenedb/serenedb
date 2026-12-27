@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 #include <string_view>
@@ -43,10 +44,6 @@
 namespace irs {
 
 static_assert(kNormWindowDocs <= doc_limits::kHeadroom);
-
-struct NormBytesAxis : Axis<uint32_t{1}, uint32_t{2}, uint32_t{4}> {
-  static constexpr uint32_t Of(uint32_t bits) noexcept { return bits / 8; }
-};
 
 template<uint32_t Bytes>
 IRS_FORCE_INLINE inline uint32_t LoadNormSlot(const byte_type* base,
@@ -76,6 +73,10 @@ struct NormWindow {
   doc_id_t end_doc = 0;
   uint32_t count = 0;
   uint32_t shift = 0;
+
+  IRS_FORCE_INLINE uint32_t RowAt(uint32_t slot) const noexcept {
+    return LoadNormSlot<sizeof(uint16_t)>(rows, slot);
+  }
 };
 
 inline auto FindNormWindow(std::span<const NormWindow> windows,
@@ -114,9 +115,7 @@ IRS_FORCE_INLINE inline NormHit FindNormSlot(const NormWindow& window,
     const auto slot = ScanNormRows(
       window.rows, std::max(first + static_cast<uint32_t>(kNormRowLanes), from),
       window.count, row);
-    return {slot, slot != window.count &&
-                    absl::little_endian::Load16(
-                      window.rows + size_t{slot} * sizeof(uint16_t)) == row};
+    return {slot, slot != window.count && window.RowAt(slot) == row};
   }
   const auto same = simd::MoveMask(std::bit_cast<simd::U8x16>(rows == want));
   const auto at = static_cast<uint32_t>(std::countr_zero(past));
@@ -267,6 +266,7 @@ class NormColumnReader final {
   std::vector<NormWindow> _sparse;
   duckdb::PageResidencyMap _residency;
   std::vector<duckdb::FilePin> _pins;
+  duckdb::BufferPoolReservation _reservation;
   uint64_t _row_count = 0;
   uint64_t _sum = 0;
   uint64_t _non_zero = 0;

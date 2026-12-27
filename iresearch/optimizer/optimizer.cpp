@@ -512,6 +512,9 @@ void Optimizer::RunBuiltInOptimizers() {
     plan = sampling_pushdown.Optimize(std::move(plan));
   });
 
+  RunOptimizer(OptimizerType::SEARCH_ROWS_WANTED,
+               [&] { PassRowsWanted(*plan); });
+
   // transform ORDER BY + LIMIT to TopN
   RunOptimizer(OptimizerType::TOP_N, [&] {
     TopN topn(context);

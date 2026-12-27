@@ -328,11 +328,7 @@ struct ScanOrderBound {
 };
 
 struct TsDictField {
-  irs::FieldRef field;
-  irs::DictLayout layout = irs::DictLayout::String;
-  TsDictTermUses term_uses = TsDictTermUses::None;
-  std::span<const TsDictGroup> groups;
-  const irs::Filter* having_filter = nullptr;
+  const TsDictRequest* request = nullptr;
   TsDictColumns slots;
   std::vector<duckdb::idx_t> foreign_slots;
 };
@@ -473,7 +469,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<ColFilter> dual_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
-  std::vector<std::unique_ptr<duckdb::TableFilter>> deferred_filters;
+  std::vector<RowFilter> owned_duals;
   std::vector<DeferredCheck> deferred_checks;
   std::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
   std::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;
@@ -525,18 +521,16 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   struct TsDictCounts {
     irs::BlockingOnce opened;
-    std::unique_ptr<std::atomic_uint64_t[]> slots;
+    std::unique_ptr<std::atomic_uint32_t[]> slots;
     uint32_t terms = 0;
 
     void Open(uint32_t n, size_t groups) {
-      opened.Call([&] {
-        slots = std::make_unique<std::atomic_uint64_t[]>(n + groups);
-        terms = n;
-      });
+      slots = std::make_unique<std::atomic_uint32_t[]>(n + groups);
+      terms = n;
     }
 
-    std::atomic_uint64_t& Term(uint32_t i) const noexcept { return slots[i]; }
-    std::atomic_uint64_t& Group(size_t i) const noexcept {
+    std::atomic_uint32_t& Term(uint32_t i) const noexcept { return slots[i]; }
+    std::atomic_uint32_t& Group(size_t i) const noexcept {
       return slots[terms + i];
     }
   };
@@ -552,6 +546,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::vector<ColumnId> columns;
     std::vector<duckdb::LogicalType> types;
     std::vector<uint32_t> uses;
+    bool by_price = false;
   };
   TsDictRows ts_dict_rows;
 

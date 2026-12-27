@@ -178,3 +178,78 @@ SELECT count(*) AS n FROM jpm_idx WHERE doc @@ ts_any(['word1', 'last']);
 ----
 n
 180
+
+statement ok
+CREATE TABLE jpm_batches (n INTEGER, doc JSON)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1, segment_memory_max = 1);
+
+statement ok
+CREATE INDEX jpm_batches_idx ON jpm_batches USING inverted (n, doc jpm_words);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO jpm_batches
+SELECT i, ('{"name' || (i // 1000) || '": "word' || (i % 4) || '", "sku": "s' || (i % 3) || '"}')::JSON
+FROM range(6144) t(i);
+
+statement ok
+RESET threads;
+
+query
+SELECT path, count(*) AS segments FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpm_batches_idx'
+GROUP BY path ORDER BY path;
+----
+path	segments
+$.name0	1
+$.name1	1
+$.name2	2
+$.name3	1
+$.name4	2
+$.name5	1
+$.name6	1
+$.sku	3
+
+query
+SELECT name, count(*) AS matches, min(n) AS first, max(n) AS last FROM (
+  SELECT 'name0' AS name, n FROM jpm_batches_idx WHERE (doc->'name0') @@ 'word1'
+  UNION ALL
+  SELECT 'name2', n FROM jpm_batches_idx WHERE (doc->'name2') @@ 'word1'
+  UNION ALL
+  SELECT 'name4', n FROM jpm_batches_idx WHERE (doc->'name4') @@ 'word1'
+  UNION ALL
+  SELECT 'name6', n FROM jpm_batches_idx WHERE (doc->'name6') @@ 'word1'
+)
+GROUP BY name ORDER BY name;
+----
+name	matches	first	last
+name0	250	1	997
+name2	250	2001	2997
+name4	250	4001	4997
+name6	36	6001	6141
+
+query
+SELECT count(*) AS matches FROM jpm_batches_idx WHERE (doc->'sku') @@ 's2';
+----
+matches
+2048
+
+statement ok
+VACUUM (COMPACT_TABLE) jpm_batches;
+
+query
+SELECT count(*) AS paths, count(DISTINCT path) AS names, count(DISTINCT segment) AS segments
+FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpm_batches_idx';
+----
+paths	names	segments
+8	8	1
+
+query
+SELECT count(*) AS matches, min(n) AS first, max(n) AS last
+FROM jpm_batches_idx WHERE (doc->'name2') @@ 'word1';
+----
+matches	first	last
+250	2001	2997

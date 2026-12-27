@@ -139,6 +139,12 @@ irs::Filter::ptr Term(const irs::FieldRef& field, std::string_view term,
   return filter;
 }
 
+irs::Filter::ptr Equals(const irs::FieldRef& field, double value) {
+  auto filter = Over<irs::ByTerm>(field, kNumbers);
+  irs::SetGranularNumericTerm(filter->mutable_options()->term, value);
+  return filter;
+}
+
 irs::Filter::ptr Prefix(const irs::FieldRef& field, std::string_view term,
                         irs::DictRef dict = kStrings) {
   auto filter = Over<irs::ByPrefix>(field, dict);
@@ -681,6 +687,16 @@ TEST_F(PathFilterTest, TermClausesOfTwoPathsMeetPerRow) {
             Matches(Any(Term(kName, "apple"), Term(kNick, "apple"))));
 }
 
+TEST_F(PathFilterTest, TermClausesOfTwoDictionariesOfTwoPathsMeetPerRow) {
+  EXPECT_EQ((std::vector<Docs>{{0, 2}, {0, 1}, {}}),
+            Matches(Any(Term(kName, "apple"), Equals(kName, 7),
+                        Term(kNick, "apple"), Equals(kNick, 7))));
+  EXPECT_EQ((std::vector<Docs>{{}, {1}, {}}),
+            Matches(All(Term(kName, "apple"), Equals(kNick, 7))));
+  EXPECT_EQ((std::vector<Docs>{{2}, {}, {}}),
+            Matches(All(Equals(kName, 7), Term(kNick, "apple"))));
+}
+
 TEST_F(PathFilterTest, PatternsAndRangesResolveThePath) {
   EXPECT_EQ((std::vector<Docs>{{0, 1}, {1}, {}}), Matches(Prefix(kName, "ap")));
   EXPECT_EQ((std::vector<Docs>{{1}, {}, {}}),
@@ -1218,6 +1234,10 @@ TEST(PathFilterRulesTest, ARequiredPathDropsThePresenceOfThePathsAboveIt) {
     {irs::bstring{Bytes("a")}, irs::bstring{Bytes("b")}});
   EXPECT_EQ(1, required_with(std::move(prefixes), Path({"user"})));
   EXPECT_EQ(1, required_with(Any(Term(kName, "a"), Term(kName, "b")), kName));
+  EXPECT_EQ(1, required_with(Any(Term(kName, "a"), Equals(kName, 7)), kName));
+  EXPECT_EQ(
+    2, required_with(Any(Term(kName, "a"), Term(kName, "b"), Term(kNick, "c")),
+                     kName));
   EXPECT_EQ(2, required_with(Term(kName, "a"), kNick));
   EXPECT_EQ(2, required_with(Term(kName, "a"), Path({"use"})));
   EXPECT_EQ(2, required_with(Term(Path({"user"}), "a"), kName));
@@ -1232,6 +1252,45 @@ TEST(PathFilterRulesTest, ARequiredPathDropsThePresenceOfThePathsAboveIt) {
              irs::Occur::Must);
   }
   EXPECT_EQ(2, Clauses(*Optimized(std::move(two)), irs::Occur::Must));
+}
+
+TEST(PathFilterRulesTest, AConditionOnTheValuesOfAPathImpliesThePathsAboveIt) {
+  const auto conditions = [] {
+    std::vector<irs::Filter::ptr> filters;
+    filters.emplace_back(AtLeast(kName, "a"));
+    auto numbers = Over<irs::ByGranularRange>(kName, kNumbers);
+    irs::SetGranularNumericTerm(numbers->mutable_options()->range.min, 7.);
+    numbers->mutable_options()->range.min_type = irs::BoundType::Inclusive;
+    filters.emplace_back(std::move(numbers));
+    filters.emplace_back(irs::CreateByWildcard(kName, kStrings, Bytes("%a%")));
+    filters.emplace_back(irs::CreateByRegexp(kName, kStrings, Bytes("a|b")));
+    filters.emplace_back(Fuzzy(kName, "apple"));
+    auto ngrams = Over<irs::ByNGramSimilarity>(kName);
+    ngrams->mutable_options()->ngrams = {irs::bstring{Bytes("ap")},
+                                         irs::bstring{Bytes("pp")}};
+    filters.emplace_back(std::move(ngrams));
+    filters.emplace_back(
+      Candidates({irs::DictMember::Strings}, Term(kNick, "a")));
+    return filters;
+  };
+  const auto check = [&](irs::Occur occur, irs::DictRef rows) {
+    const auto keeps = [&](irs::Filter::ptr condition,
+                           const irs::FieldRef& field) {
+      auto root = std::make_unique<irs::BooleanFilter>();
+      root->Add(std::move(condition), irs::Occur::Must);
+      root->Add(Term(kNick, "x"), irs::Occur::MustNot);
+      root->Add(irs::TermClause{.field = field, .dict = rows}, occur);
+      return Clauses(*Optimized(std::move(root)), occur) == 2;
+    };
+    for (size_t i = 0; i != conditions().size(); ++i) {
+      SCOPED_TRACE(i);
+      EXPECT_FALSE(keeps(std::move(conditions()[i]), kName));
+      EXPECT_FALSE(keeps(std::move(conditions()[i]), Path({"user"})));
+      EXPECT_TRUE(keeps(std::move(conditions()[i]), kNick));
+    }
+  };
+  check(irs::Occur::Must, irs::JsonLayout::kPresent);
+  check(irs::Occur::MustNot, irs::JsonLayout::kNulls);
 }
 
 TEST(PathFilterRulesTest, PatternsJoinOnOnePathOnly) {
@@ -1299,6 +1358,69 @@ TEST(PathFilterRulesTest, TwoBoundsStayApartOverSeveralValues) {
     All(AtLeast(kName, "m", kElements), AtMost(kName, "b", kElements)));
   EXPECT_EQ(irs::Type<irs::BooleanFilter>::id(), kept->type());
   EXPECT_EQ(2, Clauses(*kept, irs::Occur::Must));
+}
+
+TEST(PathFilterRulesTest, AConditionOnOneValueBecomesItsTerm) {
+  const irs::BM25 scorer;
+  const auto check = [&](auto filter) {
+    filter->SetBoost(2.F);
+    filter->SetScorer(&scorer);
+    const auto dict = filter->dict();
+    const auto optimized = Optimized(std::move(filter));
+    ASSERT_EQ(irs::Type<irs::ByTerm>::id(), optimized->type());
+    const auto& term = irs::utils::downCast<irs::ByTerm>(*optimized);
+    EXPECT_EQ(kName, term.field());
+    EXPECT_EQ(dict, term.dict());
+    EXPECT_EQ(irs::bstring{Bytes("a")}, term.options().term);
+    EXPECT_EQ(2.F, term.GetBoost());
+    EXPECT_EQ(&scorer, term.GetScorer());
+  };
+  const auto both_bounds = [](auto filter) {
+    auto& range = filter->mutable_options()->range;
+    range.min = Bytes("a");
+    range.min_type = irs::BoundType::Inclusive;
+    range.max = Bytes("a");
+    range.max_type = irs::BoundType::Inclusive;
+    return filter;
+  };
+  check(both_bounds(Over<irs::ByRange>(kName)));
+  check(both_bounds(Over<irs::ByGranularRange>(kName, kNumbers)));
+  auto ngrams = Over<irs::ByNGramSimilarity>(kName, kElements);
+  ngrams->mutable_options()->ngrams = {irs::bstring{Bytes("a")}};
+  check(std::move(ngrams));
+
+  const auto met = Optimized(All(AtLeast(kName, "a"), AtMost(kName, "a")));
+  ASSERT_EQ(irs::Type<irs::ByTerm>::id(), met->type());
+  const auto& term = irs::utils::downCast<irs::ByTerm>(*met);
+  EXPECT_EQ(kName, term.field());
+  EXPECT_EQ(kStrings, term.dict());
+  EXPECT_EQ(irs::bstring{Bytes("a")}, term.options().term);
+}
+
+TEST(PathFilterRulesTest, APatternKeepsItsFieldAndScore) {
+  const irs::BM25 scorer;
+  const auto check = [&](auto filter, irs::PatternKind kind) {
+    filter->mutable_options()->merge = irs::ScoreMergeType::Sum;
+    filter->SetBoost(2.F);
+    filter->SetScorer(&scorer);
+    const auto optimized = Optimized(std::move(filter));
+    ASSERT_EQ(irs::Type<irs::AutomatonFilter>::id(), optimized->type());
+    const auto& pattern =
+      irs::utils::downCast<irs::AutomatonFilter>(*optimized);
+    EXPECT_EQ(kName, pattern.field());
+    EXPECT_EQ(kElements, pattern.dict());
+    EXPECT_EQ(kind, pattern.options().kind);
+    EXPECT_EQ(irs::ScoreMergeType::Sum, pattern.options().merge);
+    EXPECT_EQ(2.F, pattern.GetBoost());
+    EXPECT_EQ(&scorer, pattern.GetScorer());
+  };
+  auto like = Over<irs::ByWildcard>(kName, kElements);
+  like->mutable_options()->term = Bytes("%a%");
+  check(std::move(like), irs::PatternKind::Wildcard);
+  auto regexp = Over<irs::ByRegexp>(kName, kElements);
+  regexp->mutable_options()->pattern = Bytes("a.*b");
+  regexp->mutable_options()->bytes = true;
+  check(std::move(regexp), irs::PatternKind::RegexpPerlBytes);
 }
 
 TEST(PathFilterRulesTest, AFuzzyTermTakesAPrefixOfItsOwnSingleValue) {

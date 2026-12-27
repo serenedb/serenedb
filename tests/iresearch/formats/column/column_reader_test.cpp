@@ -5979,6 +5979,17 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
   r = region(8);
   r.stats.min = 300;
   OpenWithFooter(kRegion, norm({r}), {});
+  r = region(8);
+  r.stats.non_zero = uint64_t{1} << 58;
+  OpenWithFooter(kRegion, norm({r}), {});
+  r.stats.non_zero = 50;
+  r.stats.wide8 = 51;
+  OpenWithFooter(kRegion, norm({r}), {});
+  r.stats.wide8 = 50;
+  r.stats.wide16 = 51;
+  OpenWithFooter(kRegion, norm({r}), {});
+  r.stats.wide16 = 50;
+  OpenWithFooter("", norm({r}), {});
   OpenWithFooter(kRegion, norm({region(1)}), {});
   r = region(8);
   r.file_offset = 8190;
@@ -6026,7 +6037,7 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
   OpenWithFooter(kWindows, norm({r}), {});
   r = sparse(8);
   r.stats.non_zero = 1001;
-  OpenWithFooter(kWindows, norm({r}), {});
+  OpenWithFooter(kRegion, norm({r}), {});
   r = sparse(0);
   r.file_offset = r.window_offset + 1;
   OpenWithFooter(kWindows, norm({r}), {});

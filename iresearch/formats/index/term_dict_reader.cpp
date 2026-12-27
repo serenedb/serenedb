@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <cstring>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -34,26 +33,12 @@
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 
 namespace irs::term_dict {
 namespace {
 
 constexpr size_t kBatchTerms = 64;
-constexpr size_t kBatchKeyBytes = 4096;
-
-template<typename Ranges>
-void DropBefore(Ranges& ranges, uint64_t at) {
-  const auto rest =
-    absl::c_find_if(ranges, [&](const duckdb::FileRange& range) {
-      return range.offset + range.size > at;
-    });
-  ranges.erase(ranges.begin(), rest);
-  if (!ranges.empty() && ranges.front().offset < at) {
-    auto& first = ranges.front();
-    first.size -= at - first.offset;
-    first.offset = at;
-  }
-}
 
 uint32_t BlocksOf(const BlockStore& store, const FieldHead& head) {
   if (head.last_block < head.first_block ||
@@ -126,6 +111,42 @@ class TermIteratorImpl : public SeekTermIterator {
   TermAttr _term;
   Position _position = Position::Before;
 };
+
+IRS_NO_INLINE void WalkBatch(const TermReaderImpl& field, uint32_t block,
+                             uint32_t end, size_t i, size_t count,
+                             TermReader::TermAt term,
+                             TermReader::FoundTerm found) {
+  Cursor cursor{field};
+  cursor.ReadaheadUntil(end, true);
+  auto& entries = cursor.Entries();
+  const auto prefix = field.KeyPrefix();
+  PaddedKey padded;
+  while (i != count) {
+    cursor.Load(block);
+    while (i != count) {
+      SDB_ASSERT(i == 0 || term(i - 1) <= term(i));
+      const auto probe = padded.Assign(prefix, term(i));
+      if (!entries.LowerBound(probe)) {
+        break;
+      }
+      if (entries.Shared() == probe.size &&
+          entries.Key().size() == probe.size) {
+        found(i, cursor.Meta(), [&] { return cursor.Positions(); });
+      }
+      const auto next = entries.Key().substr(prefix.size());
+      i = GallopIndex(i + 1, count, [&](size_t j) { return term(j) < next; });
+    }
+    const uint32_t walked = block;
+    i = GallopIndex(i, count, [&](size_t j) {
+      const uint32_t holding = field.Index().BlockOf(term(j));
+      if (holding == walked) {
+        return true;
+      }
+      block = holding;
+      return false;
+    });
+  }
+}
 
 }  // namespace
 
@@ -278,8 +299,7 @@ bool TermReaderImpl::Prefetch(bytes_view term) const {
   if (Excludes(term)) {
     return false;
   }
-  PaddedKey padded;
-  const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
+  const uint32_t block = _index.BlockOf(term);
   const uint64_t offset = BlockOffset(block);
   return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
 }
@@ -320,18 +340,18 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
   if (Excludes(term)) {
     return {};
   }
-  PaddedKey padded;
-  const auto probe = padded.Assign(KeyPrefix(), term);
-  const uint32_t block = _index.BlockHolding(probe);
+  const uint32_t block = _index.BlockHolding(term);
   if (block == kNoBlock) {
     return {};
   }
   HintBlock(block);
   PinnedRange pinned;
   const auto view = Parse(Block(block, pinned), Fsst());
+  PaddedKey padded;
   uint32_t from = 0;
-  const auto entry = Find(view, probe, Fsst(), from);
-  if (entry == kNoEntry) {
+  const auto [entry, equal] =
+    Find(view, padded.Assign(KeyPrefix(), term), Fsst(), from);
+  if (!equal) {
     return {};
   }
   RecordCursor records{meta().index_features};
@@ -340,101 +360,111 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
 
 void TermReaderImpl::LookupBatch(size_t count, TermAt term,
                                  FoundTerm found) const {
-  struct Probed {
-    uint32_t index;
+  constexpr size_t kDenseBatch = 64;
+  constexpr size_t kDenseTerms = 4;
+  auto i = GallopIndex(0, count, [&](size_t j) { return term(j) < min(); });
+  if (i != count && max() < term(count - 1)) {
+    count = GallopIndex(i, count, [&](size_t j) { return !(max() < term(j)); });
+  }
+  if (count - i >= kDenseBatch) {
+    const uint32_t first = _index.BlockOf(term(i));
+    const uint32_t end = _index.BlockOf(term(count - 1)) + 1;
+    if (end - first <= (count - i) / kDenseTerms) {
+      WalkBatch(*this, first, end, i, count, term, found);
+      return;
+    }
+  }
+
+  struct Run {
     uint32_t block;
-    uint32_t key;
-    uint32_t size;
+    uint32_t begin;
+    uint32_t end;
   };
-  containers::SmallVector<Probed, kBatchTerms> probes;
-  containers::SmallVector<byte_type, kBatchKeyBytes> keys;
-  containers::SmallVector<duckdb::FileRange, kBatchTerms> blocks;
+  const auto& in = Store().Input();
+  const auto extent = [&](uint32_t block) -> duckdb::FileRange {
+    const uint64_t offset = BlockOffset(block);
+    return {.offset = offset, .size = BlockOffset(block + 1) - offset};
+  };
+  const auto hint = [&](std::span<const Run> runs) {
+    containers::SmallVector<duckdb::FileRange, kBatchTerms> blocks;
+    for (const auto& run : runs) {
+      blocks.push_back(extent(run.block));
+    }
+    in.Hint(blocks);
+  };
+
+  containers::SmallVector<Run, kBatchTerms> runs;
   PrefixTrie::Finger finger;
-  const auto prefix = KeyPrefix();
-  uint32_t last = kNoBlock;
-  size_t visited = 0;
-  bytes_view last_term;
-  bool below_min = true;
-  for (size_t i = 0; i != count; ++i) {
+  for (; i != count; ++i) {
     const auto value = term(i);
-    SDB_ASSERT(i == 0 || last_term <= value);
-    last_term = value;
-    if (below_min) {
-      if (value < min()) {
-        continue;
-      }
-      below_min = false;
-    }
-    if (max() < value) {
-      break;
-    }
+    SDB_ASSERT(i == 0 || term(i - 1) <= value);
     if (key_width != 0 && value.size() != key_width) {
       continue;
     }
-    const auto at = keys.size();
-    const auto size = prefix.size() + value.size();
-    keys.resize(at + size + kKeyPad, boost::container::default_init);
-    auto* key = keys.data() + at;
-    std::memcpy(key, prefix.data(), prefix.size());
-    if (!value.empty()) {
-      std::memcpy(key + prefix.size(), value.data(), value.size());
-    }
-    std::memset(key + size, 0, kKeyPad);
-    const Probe probe{key, size};
-    const uint32_t block = _index.BlockHolding(probe, finger);
+    const uint32_t block = _index.BlockHolding(value, finger);
     if (block == kNoBlock) {
-      keys.resize(at);
       continue;
     }
-    if (!OneBlock() && block != last) {
-      ++visited;
-      const uint64_t offset = BlockOffset(block);
-      blocks.push_back(
-        {.offset = offset, .size = BlockOffset(block + 1) - offset});
+    const auto at = static_cast<uint32_t>(i);
+    if (!runs.empty() && runs.back().block == block && runs.back().end == at) {
+      ++runs.back().end;
+      continue;
     }
-    probes.push_back({
-      .index = static_cast<uint32_t>(i),
-      .block = block,
-      .key = static_cast<uint32_t>(at),
-      .size = static_cast<uint32_t>(size),
-    });
-    last = block;
+    runs.push_back({.block = block, .begin = at, .end = at + 1});
   }
-  const auto& in = Store().Input();
-  const bool hinted = visited > 1;
-  if (hinted) {
-    in.Hint(blocks);
+  if (runs.empty()) {
+    return;
   }
-  auto epoch = duckdb::PageResidency::Epoch();
+  const bool ahead = runs.size() > 1;
+  if (!ahead) {
+    HintBlock(runs.front().block);
+  } else if (!absl::c_all_of(runs, [&](const Run& run) {
+               const auto range = extent(run.block);
+               return in.IsResident(range.offset, range.size);
+             })) {
+    hint(runs);
+  }
 
   PinnedRange pinned;
-  BlockView view{};
+  PaddedKey padded;
+  BlockView view;
   RecordCursor records{meta().index_features};
-  uint32_t parsed = kNoBlock;
+  uint32_t opened = kNoBlock;
   uint32_t from = 0;
-  for (const auto& probe : probes) {
-    if (probe.block != parsed) {
-      parsed = probe.block;
+  const auto find = [&](size_t j, uint32_t& start) {
+    return Find(view, padded.Assign(KeyPrefix(), term(j)), Fsst(), start);
+  };
+  for (const auto& run : runs) {
+    if (ahead && duckdb::PageResidency::Poll(kPage)) {
+      hint({&run, runs.data() + runs.size()});
+    }
+    if (run.block != opened) {
+      opened = run.block;
       from = 0;
-      const uint64_t offset = BlockOffset(parsed);
-      if (hinted &&
-          in.Evicted(offset, BlockOffset(parsed + 1) - offset, epoch)) {
-        DropBefore(blocks, offset);
-        in.Hint(blocks);
-      }
-      if (!hinted) {
-        HintBlock(parsed);
-      }
-      view = Parse(Block(parsed, pinned), Fsst());
+      view = Parse(Block(opened, pinned), Fsst());
       records.Reset();
     }
-    const auto entry =
-      Find(view, Probe{keys.data() + probe.key, probe.size}, Fsst(), from);
-    if (entry != kNoEntry) {
-      const auto& meta = records.Holds(entry)
-                           ? records.Meta()
-                           : records.Read(*this, view, parsed, entry);
-      found(probe.index, meta, [&] { return records.Positions(); });
+    size_t end = run.end;
+    uint32_t gap = kNoEntry;
+    for (size_t j = run.begin; j != end; ++j) {
+      const auto [entry, equal] = find(j, from);
+      if (equal) {
+        found(j,
+              records.Holds(entry) ? records.Meta()
+                                   : records.Read(*this, view, opened, entry),
+              [&] { return records.Positions(); });
+        continue;
+      }
+      if (j == run.begin && end - j > 2) {
+        auto start = from;
+        if (const auto last = find(end - 1, start); !last.equal) {
+          gap = last.entry;
+          --end;
+        }
+      }
+      if (entry == gap) {
+        break;
+      }
     }
   }
 }

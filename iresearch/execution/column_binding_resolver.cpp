@@ -34,10 +34,10 @@ ColumnBindingResolver::ColumnBindingResolver(
 //! type verification was skipped for that side (e.g., legacy extension
 //! operators), in which case we skip it for the combined set too.
 static std::vector<LogicalType> CombineJoinTypes(
-  const std::vector<ColumnBinding>& left_bindings,
+  std::span<const ColumnBinding> left_bindings,
   const std::vector<LogicalType>& left_types,
-  const std::vector<ColumnBinding>& right_bindings,
-  const std::vector<LogicalType>& right_types) {
+  std::span<const ColumnBinding> right_bindings,
+  std::span<const LogicalType> right_types) {
   if ((left_types.empty() && !left_bindings.empty()) ||
       (right_types.empty() && !right_bindings.empty())) {
     return std::vector<LogicalType>();

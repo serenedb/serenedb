@@ -771,7 +771,7 @@ FullSortGlobalSourceState::FullSortGlobalSourceState(
 // FullSort
 //===--------------------------------------------------------------------===//
 FullSort::FullSort(ClientContext& client,
-                   const std::vector<BoundOrderByNode>& order_bys,
+                   std::span<const BoundOrderByNode> order_bys,
                    const Types& input_types, bool may_be_ordered,
                    idx_t partition_key_count, idx_t estimated_cardinality)
   : SortStrategy(input_types),

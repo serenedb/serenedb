@@ -11,6 +11,7 @@
 
 #include "iresearch/function/window/window_boundaries_state.hpp"
 
+#include <array>
 #include <bit>
 
 #include "iresearch/common/operator/add.hpp"
@@ -428,7 +429,8 @@ WindowBoundariesState::WindowBoundariesState(
     has_preceding_range(HasPrecedingRange(gstate.executor.wexpr)),
     has_following_range(HasFollowingRange(gstate.executor.wexpr)),
     range_idx(gstate.executor.range_idx) {
-  std::vector<LogicalType> bounds_types(8, LogicalType(LogicalTypeId::UBIGINT));
+  std::array<LogicalType, 8> bounds_types;
+  bounds_types.fill(LogicalType::UBIGINT);
   bounds.Initialize(Allocator::Get(context.client), bounds_types);
 }
 

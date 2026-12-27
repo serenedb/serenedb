@@ -730,7 +730,7 @@ Value Value::TIMESTAMP(date_t date, dtime_t time) {
 
 Value Value::STRUCT(const LogicalType& type, std::vector<Value> struct_values) {
   Value result;
-  auto child_types = StructType::GetChildTypes(type);
+  auto& child_types = StructType::GetChildTypes(type);
   for (size_t i = 0; i < struct_values.size(); i++) {
     if (struct_values[i].type() != child_types[i].second) {
       struct_values[i] = struct_values[i].DefaultCastAs(child_types[i].second);
@@ -820,14 +820,10 @@ Value Value::MAP(const LogicalType& key_type, const LogicalType& value_type,
   result.is_null = false;
   value_set_t unique_keys;
 
+  const auto& struct_type = ListType::GetChildType(result.type_);
   for (idx_t i = 0; i < keys.size(); i++) {
-    child_list_t<LogicalType> struct_types;
     std::vector<Value> new_children;
-    struct_types.reserve(2);
     new_children.reserve(2);
-
-    struct_types.emplace_back(std::make_pair("key", key_type));
-    struct_types.emplace_back(std::make_pair("value", value_type));
 
     auto& key = keys[i];
     if (key.type() != key_type) {
@@ -837,7 +833,6 @@ Value Value::MAP(const LogicalType& key_type, const LogicalType& value_type,
 
     new_children.push_back(std::move(key));
     new_children.push_back(std::move(values[i]));
-    auto struct_type = LogicalType::STRUCT(std::move(struct_types));
     values[i] = Value::STRUCT(struct_type, std::move(new_children));
   }
 
@@ -2021,7 +2016,7 @@ const Value& UnionValue::GetValue(const Value& value) {
 
 union_tag_t UnionValue::GetTag(const Value& value) {
   D_ASSERT(value.type().id() == LogicalTypeId::UNION);
-  auto children = StructValue::GetChildren(value);
+  auto& children = StructValue::GetChildren(value);
   auto tag = children[0].GetValueUnsafe<union_tag_t>();
   D_ASSERT(tag < children.size() - 1);
   return tag;
@@ -2198,7 +2193,7 @@ static bool SerializeTypeMatches(const LogicalType& expected_type,
 }
 
 void Value::SerializeChildren(Serializer& serializer,
-                              const std::vector<Value>& children,
+                              std::span<const Value> children,
                               const LogicalType& parent_type) {
   serializer.WriteObject(102, "value", [&](Serializer& child_serializer) {
     child_serializer.WriteList(

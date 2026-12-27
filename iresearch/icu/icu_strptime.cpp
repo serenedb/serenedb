@@ -143,7 +143,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   template<typename T>
   static T ParseOne(CalendarCacheState& cache, string_t input,
-                    const std::vector<StrpTimeFormat>& formats) {
+                    std::span<const StrpTimeFormat> formats) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -185,9 +185,8 @@ struct ICUStrptime : public ICUDateFunc {
   }
 
   template<typename T>
-  static std::optional<T> TryParseOne(
-    CalendarCacheState& cache, string_t input,
-    const std::vector<StrpTimeFormat>& formats) {
+  static std::optional<T> TryParseOne(CalendarCacheState& cache, string_t input,
+                                      std::span<const StrpTimeFormat> formats) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -316,7 +315,7 @@ struct ICUStrptime : public ICUDateFunc {
   }
 
   static void TailPatch(const Identifier& name, BuiltinFunctions& loader,
-                        const std::vector<LogicalType>& types) {
+                        std::span<const LogicalType> types) {
     // Find the old function
     auto& scalar_function = loader.GetFunction(name);
     auto& functions = scalar_function.functions.functions;
@@ -354,11 +353,9 @@ struct ICUStrptime : public ICUDateFunc {
 
   static void AddBinaryTimestampFunction(const Identifier& name,
                                          BuiltinFunctions& loader) {
-    std::vector<LogicalType> types{LogicalType::VARCHAR, LogicalType::VARCHAR};
-    TailPatch(name, loader, types);
-
-    types[1] = LogicalType::LIST(LogicalType::VARCHAR);
-    TailPatch(name, loader, types);
+    TailPatch(name, loader, {LogicalType::VARCHAR, LogicalType::VARCHAR});
+    TailPatch(name, loader,
+              {LogicalType::VARCHAR, LogicalType::LIST(LogicalType::VARCHAR)});
   }
 
   static std::optional<timestamp_tz_t> VarcharToTimestampTZUS(

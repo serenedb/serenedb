@@ -138,7 +138,7 @@ class ListReduceBindLambdaContext final : public BindLambdaContext {
 };
 
 LogicalType ListReduceBindLambdaOverride(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   D_ASSERT(bind_lambda_context);

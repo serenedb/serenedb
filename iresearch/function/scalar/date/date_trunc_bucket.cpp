@@ -311,9 +311,8 @@ bool TryMoveBuckets(const Value& value, DateTruncUnit& unit) {
   }
 }
 
-bool TryGetTimeBucketSpec(
-  const std::vector<std::unique_ptr<Expression>>& children,
-  DateBucketSpec& spec) {
+bool TryGetTimeBucketSpec(std::span<const std::unique_ptr<Expression>> children,
+                          DateBucketSpec& spec) {
   const auto& width =
     downCast<BoundConstantExpression>(*children[0]).GetValue();
   if (width.IsNull() || width.type().id() != LogicalTypeId::INTERVAL) {

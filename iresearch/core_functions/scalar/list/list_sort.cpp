@@ -425,7 +425,7 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
 
 static std::unique_ptr<FunctionData> ListSortBind(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, OrderType order,
+  std::span<std::unique_ptr<Expression>> arguments, OrderType order,
   OrderByNullType null_order) {
   LogicalType child_type;
   if (arguments[0]->GetReturnType() == LogicalTypeId::UNKNOWN) {

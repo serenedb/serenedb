@@ -63,7 +63,7 @@ struct date_t {  // NOLINT
   }  // NOLINT
 
   inline bool IsFinite() const {
-    return *this != infinity() && *this != ninfinity();
+    return *this > ninfinity() && *this < infinity();
   }
 };
 

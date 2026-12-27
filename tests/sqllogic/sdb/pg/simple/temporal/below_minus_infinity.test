@@ -1,0 +1,32 @@
+# no function returns the one value that a TIMESTAMP or a DATE could hold below -infinity
+
+
+query
+SELECT TRY(time_bucket(INTERVAL '5 hours', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00', TIMESTAMPTZ '1970-01-01 01:59:05.224192+00')) AS zoned,
+       TRY(time_bucket(INTERVAL '5 hours', TIMESTAMP '290309-12-22 (BC) 00:00:00', TIMESTAMP '1970-01-01 01:59:05.224192')) AS naive,
+       TRY(make_timestamp(-9223372036854775808)) AS from_micros,
+       TRY(make_timestamptz(-9223372036854775808)) AS zoned_from_micros,
+       TRY(DATE '1970-01-01' + (-2147483647 - 1)) AS plus_days,
+       TRY(DATE '5877642-06-25 (BC)' - 2) AS minus_days;
+----
+zoned	naive	from_micros	zoned_from_micros	plus_days	minus_days
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+statement error
+SELECT time_bucket(INTERVAL '5 hours', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00', TIMESTAMPTZ '1970-01-01 01:59:05.224192+00');
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT DATE '5877642-06-25 (BC)' - 2;
+----
+db error: ERROR: Date out of range
+
+
+query
+SELECT make_timestamp(-9223372036854775806) > '-infinity' AS lowest_timestamp, DATE '5877642-06-25 (BC)' > '-infinity' AS lowest_date, make_timestamp_ns(-9223372036854775808)::TEXT AS lowest_nanosecond, isfinite(TIMESTAMP '-infinity') AS infinite;
+----
+lowest_timestamp	lowest_date	lowest_nanosecond	infinite
+t	t	1677-09-21 00:12:43.145224192	f

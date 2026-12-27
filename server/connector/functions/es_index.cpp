@@ -105,10 +105,8 @@ std::string KeywordSql(std::string_view column, std::string_view limit) {
 }
 
 std::string TextSql(std::string_view column, std::string_view subfield) {
-  return absl::StrCat(
-    kEsTextFunction, "(",
-    duckdb::SQLIdentifier::ToString(duckdb::Identifier{column}), ", ",
-    duckdb::SQLString::ToString(subfield), ")");
+  return absl::StrCat(kEsTextFunction, "(", Quoted(column), ", ",
+                      duckdb::SQLString::ToString(subfield), ")");
 }
 
 // Only a term of text has the score that Elasticsearch gives to a boolean.
@@ -620,11 +618,13 @@ std::string EsMappings(const catalog::LocalRelation& relation, bool internal) {
   const EsSimilarities similarities{table.tags};
   sdb::utils::JsonBuilder sb;
   sb.StartObject();
-  if (const auto tag = table.tags.find(kEsDynamicTag);
-      tag == table.tags.end() || !tag->second.empty()) {
-    if (sb.View().size() > 1) {
+  const auto start = [&] {
+    if (sb.Size() > 1) {
       sb.Comma();
     }
+  };
+  if (const auto tag = table.tags.find(kEsDynamicTag);
+      tag == table.tags.end() || !tag->second.empty()) {
     sb.AppendRaw(R"("dynamic":)");
     sb.AppendQuoted(tag == table.tags.end() ? "false" : tag->second);
   }
@@ -636,26 +636,20 @@ std::string EsMappings(const catalog::LocalRelation& relation, bool internal) {
     });
   for (const auto& [parameter, name] : kParameters) {
     if (const auto tag = table.tags.find(name); tag != table.tags.end()) {
-      if (sb.View().size() > 1) {
-        sb.Comma();
-      }
+      start();
       sb.AppendRaw(parameter);
       sb.AppendRaw(tag->second);
     }
   }
   if (const auto window = table.tags.find(kEsMaxResultWindowTag);
       internal && window != table.tags.end()) {
-    if (sb.View().size() > 1) {
-      sb.Comma();
-    }
+    start();
     sb.AppendRaw(R"("max_result_window":)");
     sb.AppendRaw(window->second);
   }
   bool first = true;
   const auto start_field = [&](std::string_view name) {
-    if (!first || sb.View().size() > 1) {
-      sb.Comma();
-    }
+    start();
     if (std::exchange(first, false)) {
       sb.AppendRaw(R"("properties":{)");
     }
@@ -723,7 +717,7 @@ std::string EsMappings(const catalog::LocalRelation& relation, bool internal) {
                              ? TextSql(name, sub)
                              : KeywordKeySql(name, mapping, analyzers, true))
             : std::nullopt;
-        sb.Truncate(sb.View().size() - 1);
+        sb.Truncate(sb.Size() - 1);
         AppendInternal(sb, name, mapping, found.has_value(), found.value_or(""),
                        analyzers, similarities);
         sb.EndObject();

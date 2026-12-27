@@ -49,7 +49,6 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -64,6 +63,7 @@
 #include "connector/functions/es_number.hpp"
 #include "connector/functions/es_similarity.hpp"
 #include "connector/functions/es_vector.hpp"
+#include "network/http/es/source_filter.hpp"
 #include "search/store.hpp"
 #include "server/utils/simdjson_sink.hpp"
 #include "utils/json_builder.hpp"
@@ -881,7 +881,7 @@ class DynamicTemplates {
         const auto text =
           condition.ends_with("_mapping_type") ? type.name : name;
         return absl::c_any_of(it->second, [&](std::string_view pattern) {
-          return MatchesPattern(pattern, text);
+          return network::http::es::MatchesWildcard(text, pattern);
         });
       };
       return any("match", true) && any("path_match", true) &&
@@ -905,7 +905,7 @@ class DynamicTemplates {
       const auto fits = [&](const MatchType& type) {
         if (types != entry.conditions.end() &&
             absl::c_none_of(types->second, [&](std::string_view pattern) {
-              return MatchesPattern(pattern, type.name);
+              return network::http::es::MatchesWildcard(type.name, pattern);
             })) {
           return false;
         }
@@ -937,25 +937,6 @@ class DynamicTemplates {
     std::map<std::string, std::vector<std::string>, std::less<>> conditions;
     std::string mapping;
   };
-
-  static bool MatchesPattern(std::string_view pattern, std::string_view text) {
-    const std::vector<std::string_view> parts = absl::StrSplit(pattern, '*');
-    if (parts.size() == 1) {
-      return pattern == text;
-    }
-    if (!absl::ConsumePrefix(&text, parts.front()) ||
-        !absl::ConsumeSuffix(&text, parts.back())) {
-      return false;
-    }
-    for (const auto part : std::span{parts}.subspan(1, parts.size() - 2)) {
-      const auto at = text.find(part);
-      if (at == std::string_view::npos) {
-        return false;
-      }
-      text.remove_prefix(at + part.size());
-    }
-    return true;
-  }
 
   static EsFieldMapping Map(const Template& entry, std::string_view name,
                             const MatchType& type) {

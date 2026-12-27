@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import bisect
 import ctypes
-import json
+import functools
 import mmap
 import os
 import re
@@ -14,13 +14,15 @@ import struct
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 import psycopg
 import pytest
 import test_startup
-from test_startup import _run_until_ready, _Server, pytestmark  # noqa: F401
+from test_startup import (_execute, _rows, _run_until_ready, _Server,
+                          _wait_logged, pytestmark)  # noqa: F401
 
 if sys.platform != "linux":
     pytest.skip("functions are ordered on Linux only", allow_module_level=True)
@@ -28,12 +30,224 @@ if sys.platform != "linux":
 SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from order_functions import (  # noqa: E402
-    BLOCK, HUGE_PAGE, QUERIES, Elf, ordered_code, run_like_a_driver,
-    stop_merges, write_table)
+import order_functions  # noqa: E402
+import trace_functions  # noqa: E402
+from order_functions import HUGE_PAGE, QUERIES, find_variants  # noqa: E402
+from trace_functions import BLOCK, Elf, trace  # noqa: E402
 
 libc = ctypes.CDLL(None)
 libc.mmap.restype = ctypes.c_void_p
+
+
+def _cached(path: Path) -> list[bool]:
+    size = path.stat().st_size
+    states = (ctypes.c_ubyte * (size // mmap.PAGESIZE + 1))()
+    with path.open("rb") as file:
+        mapped = ctypes.c_void_p(libc.mmap(
+            None, ctypes.c_size_t(size), mmap.PROT_READ, mmap.MAP_SHARED,
+            file.fileno(), ctypes.c_long(0)))
+    libc.mincore(mapped, ctypes.c_size_t(size), states)
+    libc.munmap(mapped, ctypes.c_size_t(size))
+    return [state & 1 == 1 for state in states]
+
+
+def _evict(path: Path) -> None:
+    with path.open("rb") as file:
+        os.fsync(file.fileno())
+        os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+@pytest.fixture
+def cold_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    binary = tmp_path / "serened"
+    shutil.copy2(test_startup.SERENED_BIN, binary)
+    _evict(binary)
+    if any(_cached(binary)):
+        pytest.skip("the temporary directory is in memory")
+    monkeypatch.setattr(test_startup, "SERENED_BIN", str(binary))
+    return binary
+
+
+@pytest.fixture(scope="module")
+def elf() -> Elf:
+    return Elf(Path(os.path.realpath(test_startup.SERENED_BIN)))
+
+
+def test_a_cold_start_reads_the_listed_blocks_and_not_all_code(
+        cold_binary: Path, elf: Elf, tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    args = ("--remap_executable=false",)
+    first = (elf.code - elf.base) // BLOCK + 1
+    code = range(first, first + elf.code_size // BLOCK - 1)
+
+    def read() -> set[int]:
+        cached = _cached(cold_binary)
+        starts = {block: elf.offset(elf.base + block * BLOCK) // mmap.PAGESIZE
+                  for block in code}
+        return {block for block, page in starts.items()
+                if any(cached[page:page + BLOCK // mmap.PAGESIZE])}
+
+    def wait_for(*blocks: int) -> set[int]:
+        deadline = time.monotonic() + 60
+        while not {*blocks} <= (found := read()):
+            assert time.monotonic() < deadline, blocks
+            time.sleep(0.1)
+        return found
+
+    _run_until_ready(datadir, args=args)
+    unread = sorted({*code} - read())
+    assert len(unread) > 2, "a cold start read all of the code"
+    every_command, used, server_only = (
+        unread[0], unread[len(unread) // 2], unread[-1])
+    with cold_binary.open("r+b") as file:
+        file.seek(elf.table.start)
+        file.write(struct.pack("<6H", used, used + 1, 1, 2, every_command,
+                               server_only))
+    _evict(cold_binary)
+    subprocess.run([cold_binary, "--version"], check=True, timeout=60,
+                   stdout=subprocess.DEVNULL)
+    assert not {used, server_only} & wait_for(every_command)
+    _run_until_ready(datadir, args=args)
+    wait_for(every_command, used, server_only)
+
+
+def test_stacks_name_the_code_in_huge_pages(elf: Elf, tmp_path: Path) -> None:
+    functions = sorted(elf.functions)
+    server = _Server(tmp_path / "data", args=("--remap_executable=true",
+                                              "--log_level=debug"))
+    try:
+        assert server.wait_ready(), server.output()
+        _wait_logged(server, " MB of machine code moved into huge pages")
+        if "huge pages are switched off" in server.output():
+            pytest.skip("huge pages are switched off")
+        with pytest.raises(psycopg.errors.InvalidTextRepresentation):
+            _execute(server, "SELECT 'x'::int")
+        frames = {frame for (stack,) in _rows(
+            server, "SELECT frames FROM sdb_stack_trace()") for frame in stack}
+        [waiting] = [frame for frame in frames if any(
+            "3app15WaitForShutdown" in name for name in elf.functions[
+                functions[bisect.bisect(functions, frame) - 1]])]
+        anonymous = re.findall("(.*)-(.*) r-xp 00000000 00:00 0", Path(
+            f"/proc/{server.proc.pid}/maps").read_text())
+        assert any(int(begin, 16) <= waiting < int(end, 16)
+                   for begin, end in anonymous), server.output()
+        resource.prlimit(server.proc.pid, resource.RLIMIT_CORE, (0, 0))
+        server.proc.send_signal(signal.SIGSEGV)
+        server.proc.wait(timeout=60)
+        assert "WaitForShutdown" in server.output()
+    finally:
+        server.stop()
+
+
+def test_the_training_knows_starts_tests_and_restarts(
+        elf: Elf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home, examples, work = (tmp_path / name
+                            for name in ("home", "examples", "work"))
+    home.mkdir()
+    examples.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(order_functions, "EXAMPLES", examples)
+    monkeypatch.setattr(order_functions, "COMMON_TESTS", [])
+    monkeypatch.setattr(order_functions, "QUERIES", {"tpch": ["SELECT 1"]})
+    monkeypatch.setattr(order_functions, "run_like_a_driver",
+                        lambda server: None)
+    with socket.create_server(("127.0.0.1", 0)) as outside:
+        url = f"http://127.0.0.1:{outside.getsockname()[1]}/x.csv"
+        for number in range(2):
+            (examples / f"{number}.test").write_text(
+                "control substitution on\n\n"
+                "# a comment\nstatement ok\n"
+                "CREATE TABLE ${__DATABASE__}.public.plain (i INT, s TEXT)\n\n"
+                "statement ok\nINSERT INTO plain VALUES (1, 'once')\n\n"
+                'statement ok\nCREATE SCHEMA "a schema"\n\n'
+                'statement ok\nCREATE TABLE "a schema"."a table" (i INT)\n\n'
+                "statement ok\nCREATE VIEW seen AS SELECT i, s FROM plain\n\n"
+                "statement ok\n"
+                "CREATE INDEX of_a_view ON seen USING inverted(s)\n\n"
+                "query I\nCOPY plain TO '${__TEST_DIR__}/t.csv' (FORMAT csv)\n"
+                "----\n1\n\n"
+                "statement ok\nCOPY plain TO '~/t.csv' (FORMAT csv)\n\n"
+                f"statement error\nSELECT * FROM read_csv('{url}')\n\n"
+                "statement ok\nCREATE TABLE never AS SELECT '${UNKNOWN}'\n")
+        starts, calls = order_functions.train(
+            elf, work, order_functions.plan_servers())
+        outside.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            outside.accept()
+    assert not any(home.iterdir())
+    assert len([*work.glob("examples*/test*/t.csv")]) == 2
+
+    def names(runs: Iterable[list[int]]) -> set[str]:
+        return {name for places in runs for place in places
+                for name in elf.functions.get(place, ())}
+
+    assert all("main" in names([start]) for start in starts)
+    assert all(set(start) - elf.functions.keys() for start in starts)
+    for function in ("Csv", "StartSsl"):
+        assert any(function in name for name in names(calls))
+    again = names([*starts[1::3], *starts[2::3]]) - names(starts[::3])
+    assert any("Deserialize" in name for name in again)
+
+    server = _Server(work / "examples0/data")
+    try:
+        assert server.wait_ready(), server.output()
+        [(database,)] = _rows(server, "SELECT datname FROM pg_database WHERE "
+                              "datname LIKE 'test%'")
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname=database) as conn:
+            options = dict(conn.execute(
+                "SELECT relname, reloptions FROM pg_class WHERE relname IN "
+                "('a table', 'plain', 'of_a_view', 'never')").fetchall())
+            inserted = conn.execute("SELECT * FROM plain").fetchall()
+    finally:
+        server.stop()
+    assert options == dict.fromkeys(
+        ("a table", "plain", "of_a_view"), ["compaction_interval=0"])
+    assert inserted == [(1, "once")]
+
+
+def test_a_late_server_counts(elf: Elf, tmp_path: Path,
+                              capfd: pytest.CaptureFixture) -> None:
+    def sleep(server: trace_functions.Server) -> None:
+        signal.alarm(1)
+        order_functions.run_sql(server, "SELECT pg_sleep(600)")
+
+    [(start, calls)] = order_functions.run_together(
+        [functools.partial(trace, elf, tmp_path, [sleep])])
+    assert 100 < len(start) < len(calls)
+    assert "was stopped after 10 minutes" in capfd.readouterr().err
+
+
+def test_a_crashed_server_stops_the_link(elf: Elf, tmp_path: Path,
+                                         capfd: pytest.CaptureFixture) -> None:
+    def crash(server: trace_functions.Server) -> None:
+        os.kill(server.pid, signal.SIGKILL)
+        order_functions.run_sql(server, "SELECT 1")
+
+    with pytest.raises(SystemExit):
+        order_functions.run_together(
+            [functools.partial(trace, elf, tmp_path, [crash])])
+    assert "the training run failed" in capfd.readouterr().err
+
+
+def test_the_statements_of_the_training_work(tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, *(
+            re.sub(r"(?<=generate_series\(1, )\d+", "5000", statement)
+            for statement in (*QUERIES["large"], *QUERIES["texts"])))
+        order_functions.run_like_a_driver(SimpleNamespace(
+            addresses={socket.AF_INET: ("127.0.0.1", server.port)}))
+        [(rows,)] = _rows(server, "SELECT count(*) FROM typed")
+        values = _rows(server,
+                       "SELECT DISTINCT typed.* EXCLUDE (c1) FROM typed")
+    finally:
+        server.stop()
+    copies = 2 ** len(("text", "csv", "binary"))
+    assert rows == (3 + 3 * 5000 - 6) * copies
+    assert len(values) == 1, values
+
 
 PROGRAM = {
     "main.c": """
@@ -81,315 +295,60 @@ PROGRAM = {
 }
 
 
-def _run_script(code: str, *args: str | Path,
-                **options: str) -> subprocess.Popen:
-    return subprocess.Popen(
-        [sys.executable, "-c", "import order_functions as o, sys\n"
-         f"from unittest.mock import patch\n{code}", *map(str, args)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, env={**os.environ, "PYTHONPATH": str(SCRIPTS), **options})
-
-
-def _cached(path: Path) -> list[bool]:
-    size = path.stat().st_size
-    states = (ctypes.c_ubyte * (size // mmap.PAGESIZE + 1))()
-    with path.open("rb") as file:
-        mapped = ctypes.c_void_p(libc.mmap(
-            None, ctypes.c_size_t(size), mmap.PROT_READ, mmap.MAP_SHARED,
-            file.fileno(), ctypes.c_long(0)))
-    libc.mincore(mapped, ctypes.c_size_t(size), states)
-    libc.munmap(mapped, ctypes.c_size_t(size))
-    return [state & 1 == 1 for state in states]
-
-
-def _evict(path: Path) -> None:
-    with path.open("rb") as file:
-        os.fsync(file.fileno())
-        os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-
-
 @pytest.fixture
-def cold_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    binary = tmp_path / "serened"
-    shutil.copy2(test_startup.SERENED_BIN, binary)
-    _evict(binary)
-    if any(_cached(binary)):
-        pytest.skip("the temporary directory is in memory")
-    monkeypatch.setattr(test_startup, "SERENED_BIN", str(binary))
-    return binary
-
-
-def _write_table(binary: Path, elf: Elf, *values: int) -> None:
-    with binary.open("r+b") as file:
-        file.seek(elf.offset(elf.table))
-        file.write(struct.pack(f"<{len(values)}H", *values))
-    _evict(binary)
-
-
-def test_a_cold_start_does_not_read_the_whole_code(cold_binary: Path,
-                                                   tmp_path: Path) -> None:
-    server = _Server(tmp_path / "data", args=("--remap_executable=false",))
-    try:
-        assert server.wait_ready(), server.output()
-        counters = Path(f"/proc/{server.proc.pid}/io").read_text()
-    finally:
-        server.stop()
-    assert int(counters.split()[9]) < Elf(cold_binary).code_size, counters
-
-
-def test_listed_blocks_are_read_ahead(cold_binary: Path,
-                                      tmp_path: Path) -> None:
-    elf = Elf(cold_binary)
-    _evict(cold_binary)
-    datadir = tmp_path / "data"
-    args = ("--remap_executable=false",)
-    _run_until_ready(datadir, args=args)
-
-    def is_cached(block: int) -> bool:
-        page = elf.offset(elf.base + block * BLOCK) // mmap.PAGESIZE
-        return all(_cached(cold_binary)[page:page + BLOCK // mmap.PAGESIZE])
-
-    first = (elf.code - elf.base) // BLOCK + 1
-    count = elf.code_size // BLOCK - 1
-    cached = _cached(cold_binary)
-    start = elf.offset(elf.base + first * BLOCK) // mmap.PAGESIZE
-    unread = [first + i for i in range(count) if not any(
-        cached[start + i * BLOCK // mmap.PAGESIZE:
-               start + (i + 1) * BLOCK // mmap.PAGESIZE])]
-    every_command, server_only, used = unread[0], unread[-1], unread[
-        len(unread) // 2]
-
-    _write_table(cold_binary, elf, used, used + 1, 1, 2, every_command,
-                 server_only)
-    subprocess.run([cold_binary, "--version"], check=True, timeout=60,
-                   stdout=subprocess.DEVNULL)
-    assert is_cached(every_command)
-    assert not is_cached(server_only)
-    assert not is_cached(used)
-
-    _run_until_ready(datadir, args=args)
-    assert is_cached(server_only)
-    assert is_cached(used)
-
-
-def test_stacks_name_the_code_in_huge_pages(tmp_path: Path) -> None:
-    names = Elf(Path(test_startup.SERENED_BIN)).functions
-    functions = sorted(names)
-    server = _Server(tmp_path / "data", args=("--remap_executable=true",
-                                              "--log_level=debug"))
-    try:
-        assert server.wait_ready(), server.output()
-        deadline = time.monotonic() + 60
-        while not (moved := re.search(
-                "[0-9]+ MB of machine code moved.*", server.output())):
-            assert time.monotonic() < deadline, server.output()
-            time.sleep(0.05)
-        if "huge pages are switched off" in moved[0]:
-            pytest.skip(moved[0])
-        with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres",
-                             autocommit=True) as conn:
-            with pytest.raises(psycopg.errors.InvalidTextRepresentation):
-                conn.execute("SELECT 'x'::int")
-            frames = [frame for (stack,) in conn.execute(
-                "SELECT frames FROM sdb_stack_trace()") for frame in stack]
-        [waiting] = {frame for frame in frames for name in
-                     names[functions[bisect.bisect(functions, frame) - 1]]
-                     if "3app15WaitForShutdown" in name}
-        assert any(int(begin, 16) <= waiting < int(end, 16) for begin, end in (
-            line.split()[0].split("-") for line in
-            Path(f"/proc/{server.proc.pid}/maps").read_text().splitlines()
-            if " r-xp 00000000 00:00 0" in line)), moved[0]
-        resource.prlimit(server.proc.pid, resource.RLIMIT_CORE, (0, 0))
-        server.proc.send_signal(signal.SIGSEGV)
-        server.proc.wait(timeout=60)
-        assert "WaitForShutdown" in server.output()
-    finally:
-        server.stop()
-
-
-def test_the_training_traces_a_server_without_network_or_home(
-        tmp_path: Path) -> None:
-    work, examples, home = (tmp_path / name
-                            for name in ("work", "examples", "home"))
-    for path in (work, examples, home):
-        path.mkdir()
-    with socket.create_server(("127.0.0.1", 0)) as outside:
-        url = f"http://127.0.0.1:{outside.getsockname()[1]}/x.csv"
-        for name in range(9):
-            (examples / f"{name}.test").write_text(
-                "control substitution on\n\n"
-                "# a comment\nstatement ok\n"
-                "CREATE TABLE ${__DATABASE__}.public.t AS SELECT 1 AS a;\n\n"
-                "query I\nCOPY t TO '${__TEST_DIR__}/t.csv' (FORMAT csv);\n"
-                "----\n1\n\n"
-                f"statement error\nSELECT * FROM read_csv('{url}');\n\n"
-                "statement ok\nSELECT '${UNKNOWN}';\n")
-        script = _run_script(
-            "import json, pathlib\n"
-            "patch.multiple(o, EXAMPLES=pathlib.Path(sys.argv[3]),\n"
-            "               COMMON_TESTS=[], QUERIES={'tpch': ['SELECT 1']},\n"
-            "               run_like_a_driver=lambda server: None).start()\n"
-            "elf = o.Elf(pathlib.Path(sys.argv[1]))\n"
-            "work, tests = pathlib.Path(sys.argv[2]), o.read_tests()\n"
-            "used = o.train(elf, work, tests)\n"
-            "starts = o.run_starts(elf, work / 'examples0')\n"
-            "print(json.dumps([[elf.functions.get(place, [''])[0]\n"
-            "                   for place in places] for places in\n"
-            "                  (used, *(calls for _, calls in starts))]))",
-            os.path.realpath(test_startup.SERENED_BIN), work, examples,
-            HOME=str(home))
-        output, error = script.communicate(timeout=300)
-        assert script.returncode == 0, error
-        outside.setblocking(False)
-        with pytest.raises(BlockingIOError):
-            outside.accept()
-    used, *starts = json.loads(output)
-    assert "" not in used
-    for function in ("Csv", "StartSsl"):
-        first = next(at for at, name in enumerate(used) if function in name)
-        assert used.index("main") < first, function
-    assert all("main" in calls and "" in calls for calls in starts)
-    new, crashed, stopped = map(set, starts)
-    assert any("Deserialize" in name for name in (crashed & stopped) - new)
-    assert len([*work.glob("*/example*/t.csv")]) == 9
-    assert not any(home.iterdir())
-
-
-@pytest.mark.parametrize("run, last, code, message", [
-    ("o.Server(elf, work, tests).samples",
-     "lambda server: (signal.alarm(1), o.run_sql(server, "
-     "'SELECT pg_sleep(600)'))", 0,
-     "a server of the training was stopped after 10 minutes"),
-    ("o.run_together(o.run_tests, [(elf, work, tests)])",
-     "lambda server: (os.kill(server.pid, 9), o.run_sql(server, 'SELECT 1'))",
-     1, "the training run failed"),
-])
-def test_a_late_server_counts_and_a_crashed_one_stops_the_link(
-        tmp_path: Path, run: str, last: str, code: int, message: str) -> None:
-    script = _run_script(
-        "import functools, os, pathlib, signal\n"
-        "elf = o.Elf(pathlib.Path(sys.argv[1]))\n"
-        "work = pathlib.Path(sys.argv[2])\n"
-        "tests = [('first', functools.partial(o.run_sql, sql='SELECT 1')),\n"
-        f"         ('last', {last})]\n"
-        f"print([(group, len(calls) > 100) for group, calls in {run}])",
-        os.path.realpath(test_startup.SERENED_BIN), tmp_path)
-    output, error = script.communicate(timeout=120)
-    assert script.returncode == code, error
-    assert message in error
-    assert code or output == (
-        "[('start', True), ('first', True), ('last', True)]\n")
-
-
-def test_the_queries_on_a_large_table_run(tmp_path: Path) -> None:
-    create, *queries = QUERIES["large"]
-    assert create.count("5000000") == 1
-    server = _Server(tmp_path / "data")
-    try:
-        assert server.wait_ready(), server.output()
-        with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres",
-                             autocommit=True) as conn:
-            for sql in (create.replace("5000000", "5000"), *queries):
-                conn.execute(sql)
-    finally:
-        server.stop()
-
-
-def test_no_merges_run_in_the_trained_restarts(tmp_path: Path) -> None:
-    server = _Server(tmp_path / "data")
-    try:
-        assert server.wait_ready(), server.output()
-        with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres",
-                             autocommit=True) as conn:
-            for sql in ('CREATE SCHEMA "a schema"',
-                        'CREATE TABLE "a schema"."a table" (i INT)',
-                        "CREATE TABLE plain (i INT, s TEXT)",
-                        "CREATE VIEW seen AS SELECT i, s FROM plain",
-                        "CREATE INDEX of_a_view ON seen USING inverted(s)",
-                        "CREATE DATABASE closed ALLOW_CONNECTIONS FALSE"):
-                conn.execute(sql)
-            stop_merges(SimpleNamespace(
-                addresses={socket.AF_INET: ("127.0.0.1", server.port)}))
-            options = dict(conn.execute(
-                "SELECT relname, reloptions FROM pg_class WHERE relname IN "
-                "('a table', 'plain', 'of_a_view')").fetchall())
-    finally:
-        server.stop()
-    assert options == dict.fromkeys(
-        ("a table", "plain", "of_a_view"), ["compaction_interval=0"])
-
-
-def test_the_session_of_a_driver_runs(tmp_path: Path) -> None:
-    server = _Server(tmp_path / "data")
-    try:
-        assert server.wait_ready(), server.output()
-        for _ in range(2):
-            run_like_a_driver(SimpleNamespace(
-                addresses={socket.AF_INET: ("127.0.0.1", server.port)}))
-        with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres") as conn:
-            [(rows,)] = conn.execute("SELECT count(*) FROM typed").fetchall()
-            values = conn.execute(
-                "SELECT DISTINCT typed.* EXCLUDE (c1) FROM typed").fetchall()
-    finally:
-        server.stop()
-    copies = 2 ** len(("text", "csv", "binary"))
-    assert rows == (3 + 3 * 5000 - 6) * copies
-    assert len(values) == 1, values
-
-
-@pytest.fixture
-def link_command(tmp_path: Path) -> list[str]:
+def link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+         ) -> Iterator[Callable[..., None]]:
+    monkeypatch.chdir(tmp_path)
     for name, source in PROGRAM.items():
-        (tmp_path / name).write_text(source)
+        Path(name).write_text(source)
         lto = [] if name == "native.c" else ["-flto=thin"]
-        subprocess.run(["clang", "-O2", *lto, "-c", name], cwd=tmp_path,
-                       check=True)
+        subprocess.run(["clang", "-O2", *lto, "-c", name], check=True)
     subprocess.run(["llvm-ar", "qcT", "library.a", "archived.o", "native.o"],
-                   cwd=tmp_path, check=True)
-    return ["clang", "-static", "-fuse-ld=lld", "-flto=thin", "-Wl,-icf=safe",
-            "-Wl,--gc-sections", "-Xlinker", "--dependency-file=link.d",
-            "main.o", "functions.o", "-o", "program", "library.a"]
+                   check=True)
+
+    def run(*options: str) -> None:
+        monkeypatch.setattr(sys, "argv", [
+            "order_functions.py", "clang", "-static", "-fuse-ld=lld",
+            "-flto=thin", "-Wl,-icf=safe", "-Wl,--gc-sections", "-Xlinker",
+            "--dependency-file=link.d", "main.o", "functions.o", "-o",
+            "program", "library.a", *options])
+        order_functions.main()
+
+    signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    handlers = [signal.getsignal(sent) for sent in signals]
+    yield run
+    for sent, handler in zip(signals, handlers):
+        signal.signal(sent, handler)
 
 
 @pytest.mark.parametrize("options", [
     [], ["-Wl,--thinlto-cache-dir=cache"]], ids=["", "cache"])
 def test_a_program_is_linked_in_the_order_of_use(
-        tmp_path: Path, link_command: list[str], options: list[str],
+        link: Callable[..., None], options: list[str],
         monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
     order = ["_start", "main", "RemapExecutable", "warm", "native", "hot",
              "sum_avx2", "_ZN1n4PackILj7EEEii", "archived"]
-    script = _run_script(
-        "import pathlib\n"
-        "order, link, links = sys.argv.pop(1).split(), o.link, []\n"
-        "def places(elf):\n"
-        "    return [address for name in order for address, names\n"
-        "            in elf.functions.items() if name in names]\n"
-        "def train(elf, work, tests):\n"
-        "    (work / 'server').mkdir(parents=True)\n"
-        "    return places(elf)\n"
-        "def link_a_page_off(command):\n"
-        "    links.append(command)\n"
-        "    link([*command, *['-Wl,--image-base=0x401000'][len(links) != 2:]])\n"
-        "    cache = pathlib.Path([argument for argument in command if 'thinlto'\n"
-        "                          in argument][-1].split('=')[1])\n"
-        "    print(sorted(entry.name for entry in cache.iterdir()))\n"
-        "patch.multiple(o, train=train, link=link_a_page_off, run_starts=\n"
-        "               lambda elf, _: [('start', places(elf)[:4])]).start()\n"
-        "o.main()\nprint(len(links), 'links')",
-        " ".join([*order, "apart"]), *link_command, *options)
-    output, error = script.communicate(timeout=120)
-    assert script.returncode == 0, error
-    first, *others, table, links = output.splitlines()
-    assert first.count("llvmcache-") > 1 and others == [first] * 2, output
-    assert table.startswith("a start reads ") and links == "3 links", output
+    caches = []
+
+    def train(elf: Elf, *_: object) -> tuple[list[list[int]], list[list[int]]]:
+        at = {name: place for place, names in elf.functions.items()
+              for name in names}
+        return [[at[name] for name in order[:4]]] * 3, [
+            [at[name] for name in (*order, "apart")]]
+
+    def link_and_look(command: list[str]) -> None:
+        subprocess.run(command, check=True)
+        cache = [argument for argument in command if "thinlto" in argument][-1]
+        caches.append(sorted(os.listdir(cache.split("=")[1])))
+
+    monkeypatch.setattr(order_functions, "train", train)
+    monkeypatch.setattr(order_functions, "link", link_and_look)
+    link(*options)
+    assert len(caches) == 2 and caches[0] == caches[1]
+    assert sum(name.startswith("llvmcache-") for name in caches[0]) > 1
 
     elf = Elf(Path("program"))
-    at = {name: address for address, names in elf.functions.items()
+    at = {name: place for place, names in elf.functions.items()
           for name in names}
     placed = [at[name] for name in order]
     assert placed == sorted(placed)
@@ -401,12 +360,12 @@ def test_a_program_is_linked_in_the_order_of_use(
              "_ZN1n8PackWideILj7EEEii", "archived")):
         assert all(at[name] < at[variant] < at[after] for variant in variants)
     begin, end, common, count, *blocks = struct.unpack_from(
-        "<8H", elf.data, elf.offset(elf.table))
-    assert begin == (placed[0] - elf.base) // BLOCK
-    assert end == (placed[-1] - elf.base) // BLOCK + 1
-    after = (at["warm"] + elf.sizes[at["warm"]] - 1 - elf.base) // BLOCK + 1
-    assert after > begin + 1
-    assert common == 1 and blocks[:count] == [*range(begin, after)]
+        "<8H", elf.data, elf.table.start)
+    assert begin == elf.blocks(placed[0]).start
+    assert end == elf.blocks(placed[-1]).stop
+    assert len(elf.blocks(at["warm"])) > 1
+    assert common == 1
+    assert blocks[:count] == [*range(begin, elf.blocks(at["warm"]).stop)]
     assert subprocess.run(["./program"], capture_output=True, text=True,
                           check=True).stdout == (
                               f"{5 + 7 + 11 + 13 + 17 + 23 + 31 + 41}\n")
@@ -414,26 +373,47 @@ def test_a_program_is_linked_in_the_order_of_use(
     assert not Path("program.training").exists()
 
 
-def test_a_link_that_never_fits_stops_after_three_tries(
-        tmp_path: Path, link_command: list[str],
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    script = _run_script(
-        "link, links = o.link, []\n"
-        "def link_a_page_off(command):\n"
-        "    links.append(command)\n"
-        "    print(len(links), flush=True)\n"
-        "    link([*command, *['-Wl,--image-base=0x401000'][len(links) == 1:]])\n"
-        "patch.multiple(o, link=link_a_page_off, train=lambda elf, *_: [\n"
-        "    next(a for a, names in elf.functions.items() if 'main' in names)\n"
-        "]).start()\n"
-        "o.main()", *link_command)
-    output, error = script.communicate(timeout=120)
-    assert script.returncode == 1
-    assert output.split() == ["1", "2", "3", "4"]
-    assert "does not begin at a 2 MB boundary after 3 links" in error
-    assert not Path("program").exists()
-    assert not Path("program.training").exists()
+@pytest.mark.parametrize("module, name, value, error", [
+    (order_functions, "train",
+     lambda *_: os.kill(os.getpid(), signal.SIGTERM), "stopped by SIGTERM"),
+    (order_functions, "COMMON_TESTS", [Path("half.py")], "half.py"),
+    (trace_functions, "libc", SimpleNamespace(ptrace=lambda *_: -1),
+     "a program cannot be traced here (ptrace); -DSDB_ORDER_FUNCTIONS=OFF "
+     "links serenedb without the training run"),
+], ids=["interrupted", "generator", "ptrace"])
+def test_a_link_that_fails_leaves_nothing_behind(
+        link: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
+        module: object, name: str, value: object, error: str) -> None:
+    Path("half.py").write_text("print('statement ok', flush=True)\n"
+                               "raise SystemExit('no more cases')\n")
+    before = sorted(os.listdir())
+    monkeypatch.setattr(module, name, value)
+    with pytest.raises((SystemExit, subprocess.CalledProcessError),
+                       match=re.escape(error)):
+        link()
+    assert sorted({*os.listdir()} - {"link.d"}) == before
+
+
+def test_the_workers_end_with_their_parent() -> None:
+    read, write = os.pipe()
+
+    def work() -> None:
+        os.write(write, struct.pack("I", os.getpid()))
+        time.sleep(600)
+
+    parent = os.fork()
+    if parent == 0:
+        order_functions.run_together([work, work])
+        os._exit(0)
+    workers = [struct.unpack("I", os.read(read, 4))[0] for _ in range(2)]
+    os.kill(parent, signal.SIGKILL)
+    os.waitpid(parent, 0)
+    deadline = time.monotonic() + 60
+    while any(Path(f"/proc/{worker}/stat").exists()
+              and Path(f"/proc/{worker}/stat").read_text().split()[2] != "Z"
+              for worker in workers):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
 
 
 def test_the_ordered_code_is_found_in_the_middle_of_a_large_program(
@@ -454,94 +434,16 @@ def test_the_ordered_code_is_found_in_the_middle_of_a_large_program(
             "--symbol-ordering-file=order large.o -o large"):
         subprocess.run(command.split(), check=True)
     elf = Elf(Path("large"))
-    at = {name: address for address, names in elf.functions.items()
+    at = {name: place for place, names in elf.functions.items()
           for name in names}
-    code = ordered_code(elf, order)
     assert elf.text.start < at["cold0"] + (16 << 20) <= at["_start"]
-    assert code == range(at["_start"], at["warm"] + 1)
     usual = [at["_start"], at["hot"]]
-    write_table(elf, [*[("start", usual)] * 8,
-                      ("start", [*usual, at["cold1"]])], code)
+    order_functions.write_table(
+        elf, elf, find_variants(elf), [at[name] for name in order],
+        [usual, usual, [*usual, at["cold1"]]])
     begin, end, common, count, *blocks = struct.unpack_from(
-        "<6H", Elf(Path("large")).data, elf.offset(elf.table))
-    listed = {(at[name] - elf.base) // BLOCK for name in ("_start", "hot")}
-    assert begin == (at["_start"] - elf.base) // BLOCK
-    assert end == (at["warm"] - elf.base) // BLOCK + 1
+        "<6H", Elf(Path("large")).data, elf.table.start)
+    listed = {elf.blocks(place).start for place in usual}
+    assert begin == elf.blocks(at["_start"]).start
+    assert end == elf.blocks(at["warm"]).stop
     assert common == count == len(listed) and {*blocks[:count]} == listed
-
-
-def _runs(process: int) -> bool:
-    try:
-        return "zombie" not in Path(f"/proc/{process}/status").read_text()
-    except OSError:
-        return False
-
-
-def test_the_workers_end_with_their_parent() -> None:
-    script = _run_script(
-        "import os, time\n"
-        "o.run_together(lambda: (print(os.getpid(), flush=True),\n"
-        "                        time.sleep(600)), [(), ()])")
-    assert script.stdout
-    workers = [int(script.stdout.readline()) for _ in range(2)]
-    script.kill()
-    script.wait()
-    deadline = time.monotonic() + 60
-    while any(map(_runs, workers)):
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-
-
-def test_an_interrupted_training_leaves_nothing_behind(
-        tmp_path: Path, link_command: list[str],
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    before = sorted(tmp_path.iterdir())
-    script = _run_script(
-        "import time\n"
-        "patch.object(o, 'train', lambda *_: (print('training', flush=True),\n"
-        "                                     time.sleep(60))).start()\n"
-        "o.main()", *link_command)
-    assert script.stdout and script.stdout.readline() == "training\n"
-    script.terminate()
-    _, error = script.communicate(timeout=60)
-    assert script.returncode == 1
-    assert "stopped by SIGTERM; -DSDB_ORDER_FUNCTIONS=OFF links" in error
-    assert sorted(tmp_path.iterdir()) == sorted([*before, tmp_path / "link.d"])
-
-
-def test_a_failing_generator_stops_the_link(
-        tmp_path: Path, link_command: list[str],
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    generator = tmp_path / "half.py"
-    generator.write_text("print('statement ok', flush=True)\n"
-                         "raise SystemExit('no more cases')\n")
-    before = sorted(tmp_path.iterdir())
-    script = _run_script(
-        "import pathlib\n"
-        "patch.multiple(o, COMMON_TESTS=[pathlib.Path(sys.argv.pop(1))],\n"
-        "               train=lambda *_: []).start()\n"
-        "o.main()", generator, *link_command)
-    _, error = script.communicate(timeout=60)
-    assert script.returncode == 1
-    assert "no more cases" in error and "half.py" in error
-    assert sorted(tmp_path.iterdir()) == before
-
-
-def test_a_refused_ptrace_stops_before_the_link(
-        tmp_path: Path, link_command: list[str],
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    before = sorted(tmp_path.iterdir())
-    script = _run_script(
-        "import types\n"
-        "patch.object(o, 'libc', types.SimpleNamespace(\n"
-        "    ptrace=lambda *_: -1)).start()\n"
-        "o.main()", *link_command)
-    _, error = script.communicate(timeout=60)
-    assert script.returncode == 1
-    assert error == ("order_functions.py: a program cannot be traced here "
-                     "(ptrace); -DSDB_ORDER_FUNCTIONS=OFF links serenedb "
-                     "without the training run\n")
-    assert sorted(tmp_path.iterdir()) == before

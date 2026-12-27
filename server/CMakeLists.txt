@@ -63,11 +63,16 @@ if(SDB_EMBEDDED_DOCS)
 endif()
 if(SDB_ORDER_FUNCTIONS)
     set(script ${CMAKE_SOURCE_DIR}/scripts/order_functions.py)
+    set(tracer ${CMAKE_SOURCE_DIR}/scripts/trace_functions.py)
     set_property(
         TARGET serenedb
         PROPERTY CXX_LINKER_LAUNCHER ${Python3_EXECUTABLE} ${script}
     )
-    set_property(TARGET serenedb APPEND PROPERTY LINK_DEPENDS ${script})
+    set_property(
+        TARGET serenedb
+        APPEND
+        PROPERTY LINK_DEPENDS ${script} ${tracer}
+    )
 endif()
 set(aliases serened)
 if(SDB_BENCH_MICRO)

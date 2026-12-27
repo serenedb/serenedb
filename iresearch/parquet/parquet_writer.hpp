@@ -137,8 +137,6 @@ struct ParquetWriteGlobalState final : public CopyFileGlobalState {
  public:
   std::unique_ptr<ParquetWriter> writer;
   optional_ptr<const PhysicalOperator> op;
-  absl::Mutex lock;
-  std::unique_ptr<ColumnDataCollection> combine_buffer;
 };
 
 struct ParquetWriterOptions {

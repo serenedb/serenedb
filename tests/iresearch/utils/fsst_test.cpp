@@ -297,9 +297,9 @@ TEST(fsst_test, a_dangling_escape_is_corrupt) {
   const size_t table_size = irs::fsst::Export(*encoder, table);
   irs::fsst::Decoder decoder;
   ASSERT_EQ(irs::fsst::Import(decoder, table, table_size), table_size);
-  std::vector<uint8_t> in(40, 0);
-  std::vector<uint8_t> out(1024);
-  for (const size_t at : {size_t{0}, size_t{3}, size_t{9}, size_t{39}}) {
+  std::vector<uint8_t> in(128, 0);
+  std::vector<uint8_t> out(2048);
+  for (const size_t at : {0, 3, 9, 39, 63, 64, 127}) {
     in[at] = irs::fsst::kEscape;
     EXPECT_EQ(
       irs::fsst::Decompress(decoder, in.data(), at + 1, out.data(), out.size()),
@@ -307,7 +307,7 @@ TEST(fsst_test, a_dangling_escape_is_corrupt) {
     EXPECT_EQ(irs::fsst::Decompress(decoder, in.data(), at + 1, out.data(), 4),
               irs::fsst::kCorrupt);
     EXPECT_EQ(
-      irs::fsst::DecompressPrefix(decoder, in.data(), at + 1, out.data(), 512),
+      irs::fsst::DecompressPrefix(decoder, in.data(), at + 1, out.data(), 1024),
       irs::fsst::kCorrupt);
     EXPECT_EQ(irs::fsst::DecodedSize(decoder, in.data(), at + 1),
               irs::fsst::kCorrupt);

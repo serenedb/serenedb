@@ -86,9 +86,11 @@ Decompressed DecompressStrings(const Decoder& decoder,
 
 namespace detail {
 
-IRS_FORCE_INLINE inline uint32_t EscapeMask(uint32_t block) noexcept {
-  return (block & 0x80808080U) &
-         ((((~block) & 0x7F7F7F7FU) + 0x7F7F7F7FU) ^ 0x80808080U);
+template<typename Codes>
+IRS_FORCE_INLINE Codes EscapeMask(Codes block) noexcept {
+  constexpr Codes kHigh = ~Codes{0} / 255 * 0x80;
+  constexpr Codes kLow = ~kHigh;
+  return (block & kHigh) & ((((~block) & kLow) + kLow) ^ kHigh);
 }
 
 template<bool kClip>

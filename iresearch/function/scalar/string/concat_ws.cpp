@@ -13,6 +13,7 @@
 
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -26,14 +27,14 @@ struct ConcatWSBindData : public FunctionData {
     return std::make_unique<ConcatWSBindData>(is_list);
   }
   bool Equals(const FunctionData& other_p) const override {
-    return is_list == other_p.Cast<ConcatWSBindData>().is_list;
+    return is_list == downCast<ConcatWSBindData>(other_p).is_list;
   }
 };
 
 static void ConcatWSFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ConcatWSBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ConcatWSBindData>(*func_expr.BindInfo());
 
   auto count = args.size();
   auto sep_data = args.data[0].Values<string_t>();

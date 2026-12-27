@@ -27,6 +27,7 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -539,7 +540,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
   if (!input.bind_data) {
     return result;
   }
-  auto& bind = input.bind_data->Cast<ScanBindData>();
+  auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   result.insert(bind.relation.IsIndex() ? "Index" : "Table",
                 bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
@@ -600,7 +601,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
 duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
 IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input) {
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> result;
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   result.insert("Index", bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
   AppendLookup(bind, projections, false, false, result);

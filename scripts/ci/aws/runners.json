@@ -1,0 +1,33 @@
+{
+  "org": "serenedb",
+  "runner_group": 1,
+  "boxes": {
+    "labels": ["build", "test", "test-s3"],
+    "before_spot": ["bulavka-1", "stiralka-1"],
+    "after_spot": ["ranetka-1", "sushilka-1", "parilka-1"]
+  },
+  "on_demand_vms": 5,
+  "bench_vms_per_type": 2,
+  "vms": {
+    "test": {
+      "arch": "x64",
+      "labels": ["linux-amd64", "test-s3"],
+      "types": ["r8a.4xlarge"],
+      "disk_gb": 150, "volume_type": "gp3", "iops": 6000, "throughput": 250
+    },
+    "build-x64": {
+      "arch": "x64",
+      "labels": ["linux-amd64", "build"],
+      "types": ["m8a.8xlarge", "m7a.8xlarge", "m6a.8xlarge"],
+      "disk_gb": 300, "volume_type": "gp3", "iops": 6000, "throughput": 500,
+      "setup": "sysctl -w kernel.randomize_va_space=0"
+    },
+    "build-arm64": {
+      "arch": "arm64",
+      "labels": ["linux-arm64", "build", "test"],
+      "types": ["m8g.8xlarge", "m7g.8xlarge", "m6g.8xlarge"],
+      "disk_gb": 300, "volume_type": "gp3", "iops": 6000, "throughput": 500,
+      "setup": "sysctl -w kernel.randomize_va_space=0"
+    }
+  }
+}

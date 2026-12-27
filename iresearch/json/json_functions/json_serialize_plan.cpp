@@ -165,6 +165,10 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
             Planner planner(context);
             planner.CreatePlan(std::move(stmt));
             auto plan = std::move(planner.plan);
+            if (!plan) {
+              throw InvalidInputException(
+                "Cannot serialize the plan of a statement with parameters");
+            }
 
             if (info.optimize && plan->RequireOptimizer()) {
               Optimizer optimizer(*planner.binder, context);

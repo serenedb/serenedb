@@ -24,8 +24,29 @@ statement ok
 SET enable_progress_bar_print=false;
 
 # Test invalid string value (cast error)
-statement error Failed to cast value
+onlyif duckdb
+statement error
 SET enable_progress_bar='invalid';
+----
+<slt:ignore>Failed to cast value<slt:ignore>
 
-statement error Failed to cast value
+
+skipif duckdb
+statement error
+SET enable_progress_bar='invalid';
+----
+db error: ERROR: parameter "enable_progress_bar" requires a Boolean value
+
+
+onlyif duckdb
+statement error
 SET enable_progress_bar_print='invalid';
+----
+<slt:ignore>Failed to cast value<slt:ignore>
+
+
+skipif duckdb
+statement error
+SET enable_progress_bar_print='invalid';
+----
+db error: ERROR: parameter "enable_progress_bar_print" requires a Boolean value

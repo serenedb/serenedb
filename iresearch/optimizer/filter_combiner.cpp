@@ -1028,11 +1028,11 @@ static bool IsLessThan(ExpressionType type) {
 
 //! Returns the relaxation margin in native units of the source type for a
 //! temporal cast. Returns -1 if the cast pair is not supported for relaxed
-//! pushdown. Margins: 2h for DST ambiguity (TIMESTAMP<->TIMESTAMPTZ), 24h for
-//! time-of-day loss (26h from TIMESTAMPTZ, whose local day can be 2h longer),
-//! 1s for rounding loss.
+//! pushdown. Margins: 48h for casts that read the time zone, 24h for
+//! time-of-day loss, 1s for rounding loss.
 static int64_t GetTemporalCastMargin(LogicalTypeId source,
                                      LogicalTypeId target) {
+  constexpr auto kZoneMargin = 2 * Interval::MICROS_PER_DAY;
   if (source == target) {
     switch (source) {
       case LogicalTypeId::DATE:
@@ -1051,16 +1051,12 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source,
   }
   switch (source) {
     case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
       // native unit: microseconds
       switch (target) {
-        case LogicalTypeId::TIMESTAMP:
         case LogicalTypeId::TIMESTAMP_TZ:
-          return 2LL * Interval::MICROS_PER_HOUR;
+          return kZoneMargin;
         case LogicalTypeId::DATE:
-          return source == LogicalTypeId::TIMESTAMP_TZ
-                   ? Interval::MICROS_PER_DAY + 2LL * Interval::MICROS_PER_HOUR
-                   : Interval::MICROS_PER_DAY;
+          return Interval::MICROS_PER_DAY;
         case LogicalTypeId::TIMESTAMP_MS:
         case LogicalTypeId::TIMESTAMP_SEC:
           return Interval::MICROS_PER_SEC;
@@ -1068,7 +1064,6 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source,
           return -1;
       }
     case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
       // native unit: nanoseconds
       switch (target) {
         case LogicalTypeId::TIMESTAMP:
@@ -1076,10 +1071,20 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source,
         case LogicalTypeId::TIMESTAMP_SEC:
           return Interval::MICROS_PER_SEC * 1000LL;
         case LogicalTypeId::DATE:
-          return (source == LogicalTypeId::TIMESTAMP_TZ_NS
-                    ? Interval::MICROS_PER_DAY + 2LL * Interval::MICROS_PER_HOUR
-                    : Interval::MICROS_PER_DAY) *
-                 1000LL;
+          return Interval::MICROS_PER_DAY * 1000LL;
+        default:
+          return -1;
+      }
+    case LogicalTypeId::TIMESTAMP_TZ:
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      // native unit: microseconds or nanoseconds
+      switch (target) {
+        case LogicalTypeId::TIMESTAMP:
+        case LogicalTypeId::DATE:
+        case LogicalTypeId::TIMESTAMP_MS:
+        case LogicalTypeId::TIMESTAMP_SEC:
+          return source == LogicalTypeId::TIMESTAMP_TZ ? kZoneMargin
+                                                       : kZoneMargin * 1000LL;
         default:
           return -1;
       }

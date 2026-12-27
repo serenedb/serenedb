@@ -151,14 +151,30 @@ void StructLoopHash(const Vector& input, Vector& hashes,
   }
 }
 
+template<bool HAS_RSEL>
+hash_t* FlattenHashes(Vector& hashes, const SelectionVector* rsel,
+                      idx_t count) {
+  const bool is_constant =
+    hashes.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const hash_t constant =
+    is_constant ? *ConstantVector::GetData<hash_t>(hashes) : 0;
+  hashes.Flatten();
+  FlatVector::SetSize(hashes, count_t(count));
+  auto* data = FlatVector::GetDataMutable<hash_t>(hashes);
+  if (HAS_RSEL && is_constant) {
+    for (idx_t i = 0; i < count; i++) {
+      data[rsel->get_index(i)] = constant;
+    }
+  }
+  return data;
+}
+
 template<bool HAS_RSEL, bool FIRST_HASH>
 void ListLoopHash(const Vector& input, Vector& hashes,
                   const SelectionVector* rsel, idx_t count) {
   // FIXME: if we want to be more efficient we shouldn't flatten, but the logic
   // here currently requires it
-  hashes.Flatten();
-  FlatVector::SetSize(hashes, count_t(count));
-  auto hdata = FlatVector::GetDataMutable<hash_t>(hashes);
+  auto hdata = FlattenHashes<HAS_RSEL>(hashes, rsel, count);
 
   UnifiedVectorFormat idata;
   input.ToUnifiedFormat(idata);
@@ -248,9 +264,7 @@ void ListLoopHash(const Vector& input, Vector& hashes,
 template<bool HAS_RSEL, bool FIRST_HASH>
 void ArrayLoopHash(const Vector& input, Vector& hashes,
                    const SelectionVector* rsel, idx_t count) {
-  hashes.Flatten();
-  FlatVector::SetSize(hashes, count_t(count));
-  auto hdata = FlatVector::GetDataMutable<hash_t>(hashes);
+  auto hdata = FlattenHashes<HAS_RSEL>(hashes, rsel, count);
 
   UnifiedVectorFormat idata;
   input.ToUnifiedFormat(idata);

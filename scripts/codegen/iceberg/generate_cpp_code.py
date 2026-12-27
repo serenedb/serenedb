@@ -127,8 +127,12 @@ inline std::string GetString(const JSONValue &value) {{
 	return std::string(value.GetString());
 }}
 
+inline bool IsInteger(const JSONValue &value) {{
+	return value.IsInteger();
+}}
+
 template <typename T>
-bool IsInteger(const JSONValue &value) {{
+bool FitsInteger(const JSONValue &value) {{
 	switch (value.GetType()) {{
 	case JSONValueType::SIGNED_INTEGER:
 		return std::in_range<T>(value.GetSignedInteger());
@@ -137,12 +141,6 @@ bool IsInteger(const JSONValue &value) {{
 	default:
 		return false;
 	}}
-}}
-
-template <typename T>
-T GetInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::SIGNED_INTEGER ? static_cast<T>(value.GetSignedInteger())
-	                                                        : static_cast<T>(value.GetUnsignedInteger());
 }}
 
 inline bool IsBoolean(const JSONValue &value) {{
@@ -157,8 +155,20 @@ inline bool IsNumber(const JSONValue &value) {{
 	return value.IsInteger() || value.GetType() == JSONValueType::DOUBLE;
 }}
 
+inline int64_t GetSignedInteger(const JSONValue &value) {{
+	return value.GetType() == JSONValueType::SIGNED_INTEGER ? value.GetSignedInteger()
+	                                                        : static_cast<int64_t>(value.GetUnsignedInteger());
+}}
+
 inline double GetNumber(const JSONValue &value) {{
-	return value.IsInteger() ? GetInteger<double>(value) : value.GetDouble();
+	switch (value.GetType()) {{
+	case JSONValueType::SIGNED_INTEGER:
+		return static_cast<double>(value.GetSignedInteger());
+	case JSONValueType::UNSIGNED_INTEGER:
+		return static_cast<double>(value.GetUnsignedInteger());
+	default:
+		return value.GetDouble();
+	}}
 }}
 
 inline std::string GetTypeDescription(const JSONValue &value) {{
@@ -270,14 +280,12 @@ PRIMITIVE_TYPE_MAPPING = {
         type_check='json_utils::IsString', conversion='json_utils::GetString', cpp_type='std::string'
     ),
     'integer': PrimitiveTypeMapping(
-        type_check='json_utils::IsInteger<int32_t>',
-        conversion='json_utils::GetInteger<int32_t>',
+        type_check='json_utils::IsInteger',
+        conversion='json_utils::GetSignedInteger',
         cpp_type='int32_t',
         formats={
             'int64': PrimitiveTypeMapping(
-                type_check='json_utils::IsInteger<int64_t>',
-                conversion='json_utils::GetInteger<int64_t>',
-                cpp_type='int64_t',
+                type_check='json_utils::IsInteger', conversion='json_utils::GetSignedInteger', cpp_type='int64_t'
             )
         },
     ),
@@ -1132,10 +1140,14 @@ class CPPClass:
 
             type_mapping: PrimitiveTypeMapping = PRIMITIVE_TYPE_MAPPING[item_type]
             type_mapping = type_mapping.formats.get(property.format, type_mapping)
+            type_check = type_mapping.type_check
+            # Writers give ids all 64 bits, which are kept, but an integer schema is the value of a column
+            if item_type == 'integer' and source == 'obj':
+                type_check = f'json_utils::FitsInteger<{type_mapping.cpp_type}>'
             # FIXME: 'target' is not the property name in the spec, it's already been transformed to the cpp variable name
             res.extend(
                 [
-                    f'{prefix}if ({type_mapping.type_check}({source})) {{',
+                    f'{prefix}if ({type_check}({source})) {{',
                     f'{target} = {type_mapping.conversion}({source});',
                     '} else {',
                     f"""return StringUtil::Format("{self.name} property '{target}' is not of type '{item_type}', found %s instead", json_utils::GetTypeDescription({source}).c_str());""",

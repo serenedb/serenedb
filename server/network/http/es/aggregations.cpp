@@ -896,12 +896,12 @@ class Statement {
     if (!agg.field.empty() && agg.missing.empty() &&
         agg.kind != Aggregation::Kind::kMissing) {
       // Documents without the field change nothing: one index stands for all.
-      const auto absent = std::ranges::stable_partition(
-        _targets, [&](const SearchTarget* target) {
+      const auto absent =
+        absl::c_stable_partition(_targets, [&](const SearchTarget* target) {
           return !TypeIn(*target, agg.field).empty();
         });
-      _is_empty = absent.size() == _targets.size();
-      _targets.resize(_is_empty ? 1 : _targets.size() - absent.size());
+      _is_empty = absent == _targets.begin();
+      _targets.erase(_is_empty ? absent + 1 : absent, _targets.end());
     }
     for (const auto* target : _targets) {
       _roots.push_back(&target->spec.aggs[position]);

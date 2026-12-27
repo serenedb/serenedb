@@ -179,7 +179,6 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void ResetSource(bool force);
   void PrepareExternalInput();
   void ClearSource();
-  void ClearStates();
   void Schedule(std::shared_ptr<Event>& event);
   void PrepareFinalize();
 

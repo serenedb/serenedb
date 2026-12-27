@@ -128,14 +128,18 @@ JoinFilterGlobalState::~JoinFilterGlobalState() = default;
 
 JoinFilterLocalState::~JoinFilterLocalState() = default;
 
+void JoinFilterPushdownInfo::ClearFilters(const PhysicalOperator& op) const {
+  for (auto& info : probe_info) {
+    info.dynamic_filters->ClearFilters(op);
+  }
+}
+
 std::unique_ptr<JoinFilterGlobalState> JoinFilterPushdownInfo::GetGlobalState(
   ClientContext& context, const PhysicalOperator& op) const {
   // clear any previously set filters
   // we can have previous filters for this operator in case of e.g. recursive
   // CTEs
-  for (auto& info : probe_info) {
-    info.dynamic_filters->ClearFilters(op);
-  }
+  ClearFilters(op);
   auto result = std::make_unique<JoinFilterGlobalState>();
   result->global_aggregate_state =
     std::make_unique<GlobalUngroupedAggregateState>(

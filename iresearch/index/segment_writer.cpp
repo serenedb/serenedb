@@ -131,10 +131,6 @@ bool SegmentWriter::Remove(doc_id_t doc) noexcept {
 void SegmentWriter::Start(uint64_t id) {
   ResetState();
   _id = id;
-  if (!_field_writer) {
-    _field_writer = std::make_unique<term_dict::FieldWriter>(
-      /*compaction=*/false);
-  }
   const auto* active = ActiveFieldOptions();
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
@@ -214,6 +210,10 @@ WrittenSegment SegmentWriter::Flush() {
         .index = &idx,
         .clusters = idx.Clusters(),
       };
+      if (!_field_writer) {
+        _field_writer = std::make_unique<term_dict::FieldWriter>(
+          /*compaction=*/false);
+      }
       try {
         _fields.Flush(*_field_writer, state, order);
       } catch (...) {

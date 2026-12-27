@@ -432,6 +432,51 @@ IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
         Terms {Field: doc$.user.name; Values: 'ann'}
 
 query
+SELECT id FROM jp_docs_kw
+WHERE (doc->'user'->'name') @@ ts_like('%b%')
+  AND NOT ((doc->'user'->'name') @@ ts_like('ann'))
+ORDER BY id;
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw
+WHERE (doc->'user'->'name') @@ ts_like('%b%')
+  AND NOT ((doc->'user'->'name') @@ ts_like('ann'));
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Automaton {Field: doc$.user.name; Pattern: %b%}
+      Must Not
+        Terms {Field: doc$.user.name; Values: 'ann'}
+
+query
+SELECT id FROM jp_docs_kw
+WHERE (doc->>'price')::DOUBLE > 10 AND (doc->'price') IS NOT NULL
+ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw
+WHERE (doc->>'price')::DOUBLE > 10 AND (doc->'price') IS NOT NULL;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) > 10); Projections: id
+  Index Filter:
+    Candidates {Field: doc$.price(present); Kinds: Numbers, TextNumbers, JsonNulls; Score: unscored}
+      Or
+        Granular Range {Field: doc$.price(numeric); Range: >=10}
+        Granular Range {Field: doc$.price(text numeric); Range: >=10}
+
+query
 SELECT id FROM jp_docs_kw WHERE (doc->'user'->'name') @@ !!'ann'::tsquery ORDER BY id;
 ----
 id

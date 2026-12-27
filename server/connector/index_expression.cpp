@@ -28,6 +28,7 @@
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/execution/column_binding_resolver.hpp>
 #include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/optimizer/execution_rewrites.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -115,6 +116,7 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   duckdb::ColumnBindingResolver resolver{std::move(bindings), std::move(types)};
   auto resolved = normalized.Copy();
   resolver.VisitExpression(&resolved);
+  duckdb::ExecutionRewrites().VisitExpression(&resolved);
   return resolved;
 }
 

@@ -41,6 +41,42 @@ void CheckLikePattern(std::string_view pattern) {
   }
 }
 
+bool AddWildcardNGram(BoolTarget parent, const FilterContext& ctx,
+                      const SearchColumnInfo& column_info,
+                      std::string_view function, std::string_view pattern,
+                      std::optional<irs::RegexpSyntax> syntax, bool bytes) {
+  auto& analyzer = *column_info.tokenizer.analyzer;
+  if (analyzer.type() != irs::Type<irs::analysis::WildcardTokenizer>::id()) {
+    return false;
+  }
+  if (!column_info.path.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(function, " is not supported on ", JsonPlaceOf(column_info),
+              " with a wildcard dictionary"),
+      ERR_HINT("Index the path as an expression, as in "
+               "USING inverted ((doc -> 'key') dict)."));
+  }
+  auto& tokenizer =
+    irs::utils::downCast<irs::analysis::WildcardTokenizer>(analyzer);
+  const bool has_positions =
+    irs::IsSubsetOf(irs::IndexFeatures::Pos, column_info.tokenizer.features);
+  auto& filter =
+    AddMaybeNegated<irs::ByWildcardNGram>(parent, ctx, column_info);
+  filter.SetBoost(ctx.boost);
+  filter.SetScorer(&irs::ForceConstScore());
+  SetField(filter, column_info);
+  auto& options = *filter.mutable_options();
+  options =
+    syntax
+      ? irs::ByWildcardNGramOptions{irs::ViewCast<irs::byte_type>(pattern),
+                                    *syntax, tokenizer, has_positions, bytes}
+      : irs::ByWildcardNGramOptions{pattern, tokenizer, has_positions, bytes};
+  SDB_ASSERT(irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
+  options.store_field_id = column_info.tokenizer.tokenizer_column;
+  return true;
+}
+
 void FromLike(BoolTarget parent, const FilterContext& ctx,
               const SearchColumnInfo& column_info,
               const duckdb::BoundFunctionExpression& func) {
@@ -60,42 +96,15 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
   CheckLikePattern(pattern);
   const bool bytes = ComparesBytes(column_info, func);
 
-  if (column_info.tokenizer.analyzer->type() ==
-      irs::Type<irs::analysis::WildcardTokenizer>::id()) {
-    if (!column_info.path.empty()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("ts_like is not supported on ", JsonPlaceOf(column_info),
-                " with a wildcard dictionary"),
-        ERR_HINT("Index the path as an expression, as in "
-                 "USING inverted ((doc -> 'key') dict)."));
-    }
-    auto& wf = AddMaybeNegated<irs::ByWildcardNGram>(parent, ctx, column_info);
-    wf.SetBoost(ctx.boost);
-    wf.SetScorer(&irs::ForceConstScore());
-    SetField(wf, column_info);
-    auto* opts = wf.mutable_options();
-    *opts = {
-      pattern,
-      irs::utils::downCast<irs::analysis::WildcardTokenizer>(
-        *column_info.tokenizer.analyzer.get()),
-      (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
-        irs::IndexFeatures::Pos,
-      bytes,
-    };
-    SDB_ASSERT(
-      irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
-    opts->store_field_id = column_info.tokenizer.tokenizer_column;
+  if (AddWildcardNGram(parent, ctx, column_info, "ts_like", pattern,
+                       std::nullopt, bytes)) {
     return;
   }
-  auto wildcard = irs::CreateByWildcard(
-    FieldOf(column_info), TextOf(column_info),
-    irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost, bytes);
-  if (!ctx.negated) {
-    parent.Add(std::move(wildcard));
-    return;
-  }
-  AddNegated(parent, column_info, std::move(wildcard));
+  MaybeNegated(parent, ctx, column_info)
+    .Add(irs::CreateByWildcard(
+      FieldOf(column_info), TextOf(column_info),
+      irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost,
+      bytes));
 }
 
 }  // namespace sdb::connector

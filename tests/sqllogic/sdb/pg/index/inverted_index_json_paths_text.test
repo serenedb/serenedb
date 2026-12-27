@@ -84,6 +84,23 @@ id
 4
 6
 
+# A bound or an escape character that differs by row is read for each row.
+query
+SELECT id FROM jps_idx
+WHERE doc->>'kind' BETWEEN CASE WHEN id = 2 THEN 'k' ELSE 'a' END AND 'n'
+ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jps_idx
+WHERE doc->>'kind' LIKE 'm_g' ESCAPE CASE WHEN id = 1 THEN '!' ELSE '_' END
+ORDER BY id;
+----
+id
+1
+
 query
 EXPLAIN (FORMAT compact) SELECT id FROM jps_idx WHERE doc->>'kind' LIKE 'mu%';
 ----
@@ -818,3 +835,89 @@ id
 
 statement ok
 DROP TABLE jps_more;
+
+# A key on the text itself, or on a function of it, answers a pattern alone, with
+# the column as a key beside it or without.
+statement ok
+CREATE TABLE jps_keys (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jps_keys_idx ON jps_keys USING inverted
+    (id, (doc->>'kind') jps_kw, (upper(doc->>'kind')) jps_kw);
+
+statement ok
+INSERT INTO jps_keys VALUES
+  (1, '{"kind": "mug"}'),
+  (2, '{"kind": "jar", "size": "big"}'),
+  (3, '{"kind": ["mug"]}'),
+  (4, '{"kind": "Mug"}'),
+  (5, '{"kind": null}'),
+  (6, NULL),
+  (7, '{"kind": "mural"}');
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_keys_idx WHERE doc->>'kind' LIKE 'mu%';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_keys_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: (doc ->> 'kind')(string); Prefix: mu}
+
+query
+SELECT id FROM jps_keys_idx WHERE doc->>'kind' LIKE 'mu%' ORDER BY id;
+----
+id
+1
+7
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jps_keys_idx WHERE upper(doc->>'kind') LIKE '%UG%';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_keys_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: upper((doc ->> 'kind'))(string); Pattern: %UG%}
+
+query
+SELECT id FROM jps_keys_idx WHERE upper(doc->>'kind') LIKE '%UG%' ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM jps_keys_idx WHERE doc->>'kind' NOT LIKE 'mu%' ORDER BY id;
+----
+id
+2
+3
+4
+
+statement ok
+DROP INDEX jps_keys_idx;
+
+statement ok
+CREATE INDEX jps_keys_idx ON jps_keys USING inverted
+    (id, doc jps_kw, (doc->>'kind') jps_kw);
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jps_keys_idx WHERE doc->>'kind' LIKE 'mu%';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jps_keys_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: (doc ->> 'kind')(string); Prefix: mu}
+
+query
+SELECT id FROM jps_keys_idx
+WHERE doc->>'kind' LIKE 'mu%' OR doc->>'size' LIKE 'b%' ORDER BY id;
+----
+id
+1
+2
+7
+
+statement ok
+DROP TABLE jps_keys;

@@ -281,7 +281,7 @@ The `sdb_index_paths()` function returns the paths that each segment of an inver
 | `index_name`    | The SQL name of the index.                                                  | `VARCHAR` |
 | `segment`       | The segment that holds the path.                                            | `BIGINT`  |
 | `column_name`   | The `JSON` column whose documents have the path.                            | `VARCHAR` |
-| `path`          | The path as a JSONPath, such as `$.user`, `$.user.name` or `$.items[*].name`. | `VARCHAR` |
+| `path`          | The path as a JSONPath, such as `$.user`, `$.user.name`, `$.items[*].name` or `$."first name"`. | `VARCHAR` |
 
 ## `sdb_indexes`
 

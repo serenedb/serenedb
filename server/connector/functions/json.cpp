@@ -44,6 +44,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/json/json_functions.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -1780,6 +1781,30 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
 }
 
 }  // namespace
+
+bool ConstantPathSteps(const duckdb::Expression& expr,
+                       std::span<const duckdb::JSONPathStep>& steps) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  const auto& call =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  if (const auto* constant = ConstantPath(call)) {
+    steps = constant->path.Steps();
+    return true;
+  }
+  const auto& function = call.Function();
+  const std::string_view name = function.GetName();
+  if (function.GetBindCallback() != duckdb::JSONReadFunctionData::Bind ||
+      (name != "json_extract" && name != "json_extract_string" &&
+       name != "->>")) {
+    return false;
+  }
+  const auto& read =
+    irs::utils::downCast<duckdb::JSONReadFunctionData>(*call.BindInfo());
+  steps = read.parsed.steps;
+  return read.constant;
+}
 
 void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader) {
   auto JSON = duckdb::LogicalType::JSON();

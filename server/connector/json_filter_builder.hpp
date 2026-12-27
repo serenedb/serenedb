@@ -40,6 +40,9 @@ bool ReadsJsonText(const duckdb::Expression& expr);
 bool FoldJsonPath(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info);
 
+bool FoldJsonValue(const ColumnGetter& columns, const duckdb::Expression& expr,
+                   SearchColumnInfo& info);
+
 bool FoldJsonText(const ColumnGetter& columns, const duckdb::Expression& expr,
                   SearchColumnInfo& info);
 

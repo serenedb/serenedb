@@ -44,6 +44,7 @@
 #include <iresearch/utils/text_unit.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include <utility>
 
 #include "catalog/lookup.hpp"
@@ -188,8 +189,6 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 
-const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr);
-
 const duckdb::BoundColumnRefExpression* TryGetColumnRef(
   const duckdb::Expression& expr);
 
@@ -305,6 +304,11 @@ struct RegexpArgs {
 RegexpArgs ParseRegexpArgs(const duckdb::BoundFunctionExpression& func);
 
 void CheckLikePattern(std::string_view pattern);
+
+bool AddWildcardNGram(BoolTarget parent, const FilterContext& ctx,
+                      const SearchColumnInfo& column_info,
+                      std::string_view function, std::string_view pattern,
+                      std::optional<irs::RegexpSyntax> syntax, bool bytes);
 
 // ts_any/ts_all arg unpacker: handles single TSQUERY, TSQUERY[]
 // (extracts elements), and the optional min_should_match suffix.

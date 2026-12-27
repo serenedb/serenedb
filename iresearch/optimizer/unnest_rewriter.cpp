@@ -22,6 +22,7 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/column_binding.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -142,7 +143,7 @@ std::unique_ptr<LogicalOperator> UnnestRewriter::Optimize(
   return op;
 }
 
-static bool UnnestBelowProjection(LogicalOperator& root,
+static bool UnnestBelowProjection(ClientContext& context, LogicalOperator& root,
                                   std::unique_ptr<LogicalOperator>& call) {
   const auto index = call->GetTableIndex()[0];
   const auto lists = downCast<LogicalGet>(*call).input_table_types.size();
@@ -172,7 +173,8 @@ static bool UnnestBelowProjection(LogicalOperator& root,
                         ? ListType::GetChildType(list)
                         : ArrayType::GetChildType(list);
     auto value = std::make_unique<BoundUnnestExpression>(type);
-    value->ChildMutable() = std::move(input[i]);
+    value->ChildMutable() =
+      BoundCastExpression::AddArrayCastToList(context, std::move(input[i]));
     const ColumnBinding binding(
       index, ColumnBinding::PushExpression(unnested, std::move(value)));
     const BoundColumnRefExpression row(alias, type, binding);
@@ -278,14 +280,16 @@ void UnnestRewriter::FindCandidates(
     if (curr_op->get()->type == LogicalOperatorType::LOGICAL_PROJECTION &&
         curr_op->get()->children[0]->type ==
           LogicalOperatorType::LOGICAL_DELIM_GET) {
-      if (UnnestBelowProjection(*root, delim_join.children[other_idx])) {
+      if (UnnestBelowProjection(context, *root,
+                                delim_join.children[other_idx])) {
         candidates.push_back(op);
       }
     }
   }
 }
 
-static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator>& root,
+static bool ConvertCTETableInOutUnnest(ClientContext& context,
+                                       std::unique_ptr<LogicalOperator>& root,
                                        std::unique_ptr<LogicalOperator>& op,
                                        TableIndex input_cte_index,
                                        bool require_input_cte_ref = true) {
@@ -308,7 +312,7 @@ static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator>& root,
   if (require_input_cte_ref && !IsCTERef(*proj.children[0], input_cte_index)) {
     return false;
   }
-  return UnnestBelowProjection(*root, op);
+  return UnnestBelowProjection(context, *root, op);
 }
 
 static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
@@ -439,7 +443,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(
   auto domain_ref_bindings =
     join.children[domain_side.GetIndex()]->GetColumnBindings();
   if (join.children[other_side]->type == LogicalOperatorType::LOGICAL_GET &&
-      !ConvertCTETableInOutUnnest(root, join.children[other_side],
+      !ConvertCTETableInOutUnnest(context, root, join.children[other_side],
                                   domain_cte.table_index, false)) {
     return false;
   }
@@ -630,7 +634,7 @@ bool UnnestRewriter::RewriteCTECandidate(
   idx_t other_side = 1 - domain_side.GetIndex();
 
   if (join.children[other_side]->type == LogicalOperatorType::LOGICAL_GET &&
-      !ConvertCTETableInOutUnnest(root, join.children[other_side],
+      !ConvertCTETableInOutUnnest(context, root, join.children[other_side],
                                   dedup_cte.table_index)) {
     return false;
   }

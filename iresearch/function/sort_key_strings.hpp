@@ -49,6 +49,8 @@ struct SortKeyWord {
 struct SortKeyVarcharOperator {
   using TYPE = string_t;
 
+  static constexpr bool MAY_LOSE_BITS = false;
+
   static idx_t GetEncodeLength(TYPE input) { return input.GetSize() + 1; }
 
   //! Strings are encoded by incrementing every byte, so that no byte collides
@@ -104,6 +106,8 @@ struct SortKeyVarcharOperator {
 
 struct SortKeyBlobOperator {
   using TYPE = string_t;
+
+  static constexpr bool MAY_LOSE_BITS = false;
 
   //! Number of words processed per iteration of the bulk loops
   static constexpr idx_t BLOCK = 4;

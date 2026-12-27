@@ -232,7 +232,9 @@ idx_t MatchRecognizeNavigationOffset(const std::string& function_name,
 std::unique_ptr<ParsedExpression> MatchRecognizeWithoutQualifier(
   const ColumnRefExpression& colref) {
   auto copy = colref.Copy();
-  downCast<ColumnRefExpression>(*copy).DropParts(1);
+  auto& column = downCast<ColumnRefExpression>(*copy);
+  column.DropParts(1);
+  column.resolved = true;
   return copy;
 }
 
@@ -728,9 +730,10 @@ BindResult MatchRecognizeDefineBinder::BindExpression(
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
     auto& colref = downCast<ColumnRefExpression>(expr);
     auto& names = colref.ColumnNames();
-    const auto qualifier = names.size() >= 2 && !IsLambdaParameter(names[0])
-                             ? names[0].GetIdentifierName()
-                             : std::string();
+    const auto qualifier =
+      names.size() >= 2 && !colref.resolved && !IsLambdaParameter(names[0])
+        ? names[0].GetIdentifierName()
+        : std::string();
     if (!qualifier.empty() && qualifier == define_name) {
       // the variable being defined is the row being tested, so it is the row
       // itself

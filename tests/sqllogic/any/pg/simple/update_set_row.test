@@ -73,6 +73,17 @@ id	a	b	c
 2	9	2	greatest
 3	3	4	greatest
 
+statement count 1
+UPDATE usr_t SET (id, a) = (SELECT max(id), max(x) FROM usr_s), (b, c) = (SELECT max(id), max(x) FROM usr_s) WHERE id = 3;
+
+query
+SELECT * FROM usr_t ORDER BY id, a;
+----
+id	a	b	c
+1	3	4	greatest
+2	9	2	greatest
+2	9	2	9
+
 statement error
 UPDATE usr_t SET (a, b) = (SELECT x, y, id FROM usr_s LIMIT 1);
 ----
@@ -109,7 +120,7 @@ SELECT * FROM usr_t ORDER BY id;
 id	a	b	c
 1	107	8	f
 2	109	NULL	f
-3	NULL	NULL	f
+2	109	NULL	f
 
 statement ok
 DROP FUNCTION usr_set(integer);

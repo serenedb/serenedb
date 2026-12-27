@@ -21,6 +21,7 @@
 #include "iresearch/parser/parsed_data/write_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -40,7 +41,7 @@ namespace {
 
 using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
 
-constexpr std::string_view kAssignedRow = "0_assigned_row";
+constexpr std::string_view kAssignedRow = "0_assigned_row_";
 
 const SelectStatement* SourceOfRow(const ParsedExpression& value) {
   if (value.GetExpressionClass() != ExpressionClass::SUBQUERY) {
@@ -52,7 +53,7 @@ const SelectStatement* SourceOfRow(const ParsedExpression& value) {
   }
   const auto& from = downCast<SelectNode>(node).from_table;
   return from && from->type == TableReferenceType::SUBQUERY &&
-             from->alias == kAssignedRow
+             absl::StartsWith(from->alias, kAssignedRow)
            ? downCast<SubqueryRef>(*from).subquery.get()
            : nullptr;
 }
@@ -80,8 +81,9 @@ bool AreEqual(const Expressions& left, const Expressions& right) {
 }  // namespace
 
 std::unique_ptr<ParsedExpression> UpdateSetInfo::RowOf(
-  std::unique_ptr<SelectStatement> source) {
-  const Identifier row{kAssignedRow};
+  const Identifier& first_column, std::unique_ptr<SelectStatement> source) {
+  const Identifier row{
+    absl::StrCat(kAssignedRow, first_column.GetIdentifierName())};
   return SubqueryExpression::Scalar(
     SelectNode::Of(std::make_unique<ColumnRefExpression>(row),
                    std::make_unique<SubqueryRef>(std::move(source), row)));

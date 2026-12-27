@@ -99,6 +99,7 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
   result->columns = column_name;
   if (result->columns.size() > 1 && MaySelectSeveralColumns(*expression)) {
     expression = UpdateSetInfo::RowOf(
+      result->columns.front(),
       std::move(downCast<SubqueryExpression>(*expression).SubqueryMutable()));
   }
 

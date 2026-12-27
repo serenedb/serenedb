@@ -51,7 +51,7 @@ enum class OnConflictAction : uint8_t {
 class UpdateSetInfo {
  public:
   static std::unique_ptr<ParsedExpression> RowOf(
-    std::unique_ptr<SelectStatement> source);
+    const Identifier& first_column, std::unique_ptr<SelectStatement> source);
   size_t FieldsOfRow(size_t first) const;
 
   std::string ToString() const;

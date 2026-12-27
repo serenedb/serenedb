@@ -55,6 +55,8 @@ The pattern must cover the whole string. To find text anywhere in the string, pu
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_003" />
 
+`string LIKE ANY (array)` tests the string against several patterns, and `string NOT LIKE ALL (array)` is `true` when none of them matches. [ANY, SOME and ALL](../expressions/operators.md#any-some-and-all) describes both forms.
+
 ### Escape `%` and `_`
 
 An escape character before `%` or `_` makes it match itself. Without an `ESCAPE` clause, `LIKE`, `ILIKE` and their negations use the backslash (`\`), as PostgreSQL does: `'a\%c'` matches `a%c` and not `azc`. Before any other character, the escape character matches that character, so `\\` matches one backslash. This works the same in a `WHERE` clause on a table:

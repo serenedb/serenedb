@@ -591,6 +591,39 @@ SELECT
 some_equal	differs_from_all	found_with_null	all_with_null	list_value
 t	t	t	NULL	t
 
+# DOCS_TEST: any_all_empty
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 = ANY (ARRAY[]::integer[]) AS any_empty,
+    1 = ALL (ARRAY[]::integer[]) AS all_empty,
+    1 = ANY (NULL::integer[]) AS any_null,
+    1 = ALL (NULL::integer[]) AS all_null;
+----
+any_empty	all_empty	any_null	all_null
+f	t	NULL	NULL
+
+# DOCS_TEST: any_all_like
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    file,
+    file LIKE ANY (ARRAY['%.csv', '%.json']) AS is_data,
+    file NOT LIKE ALL (ARRAY['tmp%', '%.bak']) AS is_kept
+FROM (VALUES ('orders.csv'), ('tmp.json'), ('notes.md')) AS files (file)
+ORDER BY file;
+----
+file	is_data	is_kept
+notes.md	f	t
+orders.csv	t	t
+tmp.json	t	f
+
+# DOCS_TEST_END
+
 query
 SELECT
     2 = ANY (SELECT 2) AS any_subquery,

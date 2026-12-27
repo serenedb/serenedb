@@ -179,11 +179,21 @@ When the right side is a [`MAP`](../types/map.md), `IN` tests its keys. When it 
 
 ## ANY, SOME and ALL
 
-`x op ANY (array)`, where `op` is a comparison operator, is `true` when the comparison holds for at least one element of the array. `x op ALL (array)` is `true` when it holds for every element. `SOME` is another name for `ANY`.
+`x op ANY (array)` is `true` when `x op element` holds for at least one element of the array. `x op ALL (array)` is `true` when it holds for every element. `SOME` is another name for `ANY`. `op` is any operator that returns a `BOOLEAN`, such as a comparison, `~` or `&&`.
 
 A `NULL` element gives `NULL` when the other elements don't decide the result. In this, `= ANY` differs from `IN` with a list value:
 
 <SqlLogicTest id="reference/sql/expressions/operators/any_all" />
+
+For an empty array, `ANY` is `false` and `ALL` is `true`. For a `NULL` array, both are `NULL`:
+
+<SqlLogicTest id="reference/sql/expressions/operators/any_all_empty" />
+
+`LIKE`, `ILIKE` and their negations take `ANY` and `ALL` as well, to test a text against several patterns:
+
+<SqlLogicTest id="reference/sql/expressions/operators/any_all_like" />
+
+An array written as text, `'{open,paid}'`, is read as an array of the type of `x`.
 
 `ANY` and `ALL` also take a subquery in place of the array.
 

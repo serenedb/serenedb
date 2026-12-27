@@ -418,6 +418,73 @@ rows	digest	first	last
 
 
 statement ok
+CREATE TABLE few AS
+SELECT i, timestamp '2024-01-05 00:07:09.045' + i * interval '31 days 5 hours 3 minutes 2.0305 seconds' AS t FROM generate_series(0, 5) AS i;
+
+
+query
+SELECT i, to_char(t, 'HH:MI:SS') AS clock, to_char(t, 'HHth FMHH') AS hour, to_char(t, 'FMQ FMD FMW FMID') AS short, to_char(t, 'FMMS FMUS FMFF3') AS fraction,
+       to_char(t, 'Y,YYY') AS comma, to_char(t, 'Y,YYYth') AS ordinal, to_char(t, 'DDD IW HH24 US Y,YYY') AS all_kinds, to_char(t, '""') = '' AS nothing
+FROM few ORDER BY i;
+----
+i	clock	hour	short	fraction	comma	ordinal	all_kinds	nothing
+0	12:07:09	12th 12	1 6 1 5	045 045000 045	2,024	2,024th	005 01 00 045000 2,024	t
+1	05:10:11	05th 5	1 2 1 1	075 075500 075	2,024	2,024th	036 06 05 075500 2,024	t
+2	10:13:13	10th 10	1 5 1 4	106 106000 106	2,024	2,024th	067 10 10 106000 2,024	t
+3	03:16:15	03rd 3	2 1 1 7	136 136500 136	2,024	2,024th	098 14 15 136500 2,024	t
+4	08:19:17	08th 8	2 4 2 3	167 167000 167	2,024	2,024th	129 19 20 167000 2,024	t
+5	01:22:19	01st 1	2 1 2 7	197 197500 197	2,024	2,024th	161 23 01 197500 2,024	t
+
+
+query
+SELECT i, to_char(t, 'Day, DD Mon YYYY HH24:MI:SS.US') AS named, to_char(t, CASE WHEN i % 2 = 0 THEN 'YYYY-MM-DD HH24' ELSE 'DD Mon HH:MI' END) AS by_row
+FROM few ORDER BY i;
+----
+i	named	by_row
+0	Friday   , 05 Jan 2024 00:07:09.045000	2024-01-05 00
+1	Monday   , 05 Feb 2024 05:10:11.075500	05 Feb 05:10
+2	Thursday , 07 Mar 2024 10:13:13.106000	2024-03-07 10
+3	Sunday   , 07 Apr 2024 15:16:15.136500	07 Apr 03:16
+4	Wednesday, 08 May 2024 20:19:17.167000	2024-05-08 20
+5	Sunday   , 09 Jun 2024 01:22:19.197500	09 Jun 01:22
+
+
+query
+SELECT i, to_timestamp('2024-01-05 03:04:05.060708' || repeat(' ', i) || 'P.M.', 'YYYY-MM-DD HH12:MI:SS.US' || repeat(' ', i) || 'P.M.') AS moment
+FROM generate_series(1, 6) AS i ORDER BY i;
+----
+i	moment
+1	2024-01-05 15:04:05.060708+00
+2	2024-01-05 15:04:05.060708+00
+3	2024-01-05 15:04:05.060708+00
+4	2024-01-05 15:04:05.060708+00
+5	2024-01-05 15:04:05.060708+00
+6	2024-01-05 15:04:05.060708+00
+
+
+query
+SELECT text, to_date(text, 'YYYY-MM-DD') AS day
+FROM (VALUES (1, '+2024-01-05'), (2, '2024-+1-05'), (3, '2024-01- 5')) AS v(i, text) ORDER BY i;
+----
+text	day
++2024-01-05	2024-01-05
+2024-+1-05	2024-01-05
+2024-01- 5	2024-01-05
+
+
+statement error db error: ERROR: hour "0" is invalid for the 12-hour clock
+SELECT to_timestamp('2024-01-05 PM', 'YYYY-MM-DD PM');
+
+
+statement error db error: ERROR: invalid value "x" for "DD"
+SELECT to_date('2024-01- x', 'YYYY-MM-DD');
+
+
+statement ok
+DROP TABLE few;
+
+
+statement ok
 DROP TABLE texts;
 
 

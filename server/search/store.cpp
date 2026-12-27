@@ -234,7 +234,7 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
     }
     catalog::PastPlace(placed.commit, [&] { apply(placed.commit); });
   }
-  const bool logged = kLogs && placed.range.end.lsn != 0;
+  const bool logged = placed.range.end.lsn != 0;
   if constexpr (kLogs) {
     if (logged) {
       catalog::PastPlace(placed.commit, [&] {

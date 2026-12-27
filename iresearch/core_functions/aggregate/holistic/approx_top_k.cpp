@@ -151,8 +151,17 @@ struct InternalApproxTopKState {
     IncrementCount(value, increment);
   }
 
+  bool IsFull() const { return values.size() == capacity; }
+
+  bool HasSparseFilter() const {
+    constexpr idx_t kSlotsPerValue = 4;
+    const auto used =
+      absl::c_count_if(filter, [](const idx_t count) { return count != 0; });
+    return static_cast<idx_t>(used) * kSlotsPerValue <= filter.size();
+  }
+
   bool CountInFilter(const ApproxTopKString& key) {
-    if (values.size() < capacity) {
+    if (!IsFull()) {
       return false;
     }
     // instead of monitoring the value immediately, we add to its slot in the
@@ -283,25 +292,35 @@ struct ApproxTopKOperation {
         "K values must be the same for all entries within the same group");
     }
     D_ASSERT(source.filter.size() == target.filter.size());
+    const bool one_is_exact = !source.IsFull() || !target.IsFull();
+    const bool source_filter_counts = one_is_exact || source.HasSparseFilter();
+    const bool target_filter_counts = one_is_exact || target.HasSparseFilter();
     absl::InlinedVector<idx_t, 32> untracked_counts;
     untracked_counts.reserve(source.values.size());
     for (auto& source_entry : source.values) {
       auto& val = source_entry.get();
-      untracked_counts.push_back(target.lookup_map.contains(val.Key())
-                                   ? 0
-                                   : val.count + target.FilterSlot(val.hash));
+      idx_t merged_count = 0;
+      if (!target.lookup_map.contains(val.Key())) {
+        merged_count =
+          val.count + (target_filter_counts ? target.FilterSlot(val.hash) : 0);
+      }
+      untracked_counts.push_back(merged_count);
     }
     // for all entries in target
     // check if they are tracked in source
     //     if they do - add the tracked count
-    //     if they do not - add the most that the filter of source allows
+    //     if they do not - add what the filter of source has counted, unless
+    //     too many values share its slots
     for (idx_t target_idx = 0; target_idx < target.values.size();
          target_idx++) {
       auto& val = target.values[target_idx].get();
       auto source_entry = source.lookup_map.find(val.Key());
-      const idx_t increment = source_entry != source.lookup_map.end()
-                                ? source_entry->second.get().count
-                                : source.FilterSlot(val.hash);
+      idx_t increment = 0;
+      if (source_entry != source.lookup_map.end()) {
+        increment = source_entry->second.get().count;
+      } else if (source_filter_counts) {
+        increment = source.FilterSlot(val.hash);
+      }
       if (increment == 0) {
         continue;
       }
@@ -313,8 +332,7 @@ struct ApproxTopKOperation {
          filter_idx++) {
       target.filter[filter_idx] += source.filter[filter_idx];
     }
-    // now for each entry in source, if it is not tracked by the target, with
-    // the most that the filter of target allowed
+    // now for each entry in source, if it is not tracked by the target
     for (idx_t source_idx = 0; source_idx < source.values.size();
          source_idx++) {
       const auto merged_count = untracked_counts[source_idx];
@@ -324,7 +342,7 @@ struct ApproxTopKOperation {
       }
       auto& source_val = source.values[source_idx].get();
       idx_t current_min = 0;
-      if (target.values.size() == target.capacity) {
+      if (target.IsFull()) {
         // target already has capacity values
         // check if we should insert this entry
         current_min = target.values.back().get().count;

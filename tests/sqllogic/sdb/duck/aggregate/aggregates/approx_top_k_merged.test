@@ -1,6 +1,6 @@
 control substitution on
 
-# When states are merged, a value that only one of them tracks counts for the other what that one's filter allows, so the most frequent value stays on top.
+# When states are merged, a value that only one of them tracks gets what the filter of the other has counted, so the most frequent value stays on top.
 query
 SELECT finalize(combine_aggr(s ORDER BY g)) AS top FROM (
   SELECT g, approx_top_k(v, 1) EXPORT_STATE s

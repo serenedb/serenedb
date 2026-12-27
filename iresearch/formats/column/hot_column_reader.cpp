@@ -70,7 +70,7 @@ void Collect(Writer& writer, const ChunkView& chunk) {
     if (entry.IsValid()) {
       writer.Update(entry.GetValue());
     } else {
-      writer.SetHasNull();
+      writer.AddNulls();
     }
   }
 }
@@ -107,15 +107,21 @@ void SetExactBounds(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
   }
 }
 
-struct IntervalStatsWriter {
-  duckdb::BaseStatistics& stats;
-
-  void Update(duckdb::interval_t value) {
-    stats.SetHasNoNull();
-    stats.UpdateNumericStats<duckdb::interval_t>(value);
+duckdb::BaseStatistics FlatChunkStatistics(const duckdb::LogicalType& type,
+                                           const WriteChunk& chunk) {
+  auto stats = ChunkStatistics(type, chunk.data, chunk.count);
+  if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS &&
+      duckdb::BaseStatistics::CanHaveSum(type)) {
+    duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+      if constexpr (duckdb::SUMMABLE<T>) {
+        stats.SetSum(duckdb::SumOfValues(
+          duckdb::FlatVector::GetData<T>(chunk.data),
+          duckdb::FlatVector::Validity(chunk.data), 0, chunk.count));
+      }
+    });
   }
-  void SetHasNull() { stats.SetHasNull(); }
-};
+  return stats;
+}
 
 }  // namespace
 
@@ -124,71 +130,20 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
                                        duckdb::idx_t count) {
   const ChunkView chunk{data, count};
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
-  switch (duckdb::BaseStatistics::GetStatsType(type)) {
-    case duckdb::StatisticsType::NUMERIC_STATS:
-      switch (type.InternalType()) {
-        case duckdb::PhysicalType::BOOL:
-          CollectNumeric<bool>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::INT8:
-          CollectNumeric<int8_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::INT16:
-          CollectNumeric<int16_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::INT32:
-          CollectNumeric<int32_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::INT64:
-          CollectNumeric<int64_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::UINT8:
-          CollectNumeric<uint8_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::UINT16:
-          CollectNumeric<uint16_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::UINT32:
-          CollectNumeric<uint32_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::UINT64:
-          CollectNumeric<uint64_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::INT128:
-          CollectNumeric<duckdb::hugeint_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::UINT128:
-          CollectNumeric<duckdb::uhugeint_t>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::FLOAT:
-          CollectNumeric<float>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::DOUBLE:
-          CollectNumeric<double>(stats, chunk);
-          return stats;
-        case duckdb::PhysicalType::INTERVAL: {
-          IntervalStatsWriter writer{stats};
-          Collect<duckdb::interval_t>(writer, chunk);
-          return stats;
-        }
-        default:
-          break;
-      }
-      break;
-    case duckdb::StatisticsType::STRING_STATS:
-    case duckdb::StatisticsType::GEOMETRY_STATS:
-      if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
-        duckdb::StatsWriter<duckdb::string_t> writer{type};
-        Collect<duckdb::string_t>(writer, chunk);
-        writer.Merge(stats);
-        if (stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS) {
-          SetExactBounds(stats, chunk);
-        }
-        return stats;
-      }
-      break;
-    default:
-      break;
+  if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
+    duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+      CollectNumeric<T>(stats, chunk);
+    });
+    return stats;
+  }
+  if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
+    duckdb::StatsWriter<duckdb::string_t> writer{type};
+    Collect<duckdb::string_t>(writer, chunk);
+    writer.Merge(stats);
+    if (stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS) {
+      SetExactBounds(stats, chunk);
+    }
+    return stats;
   }
   return duckdb::BaseStatistics::CreateUnknown(type);
 }
@@ -196,13 +151,13 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
 duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
                                           const WriteChunk& chunk) {
   if (chunk.count != STANDARD_VECTOR_SIZE) {
-    return ChunkStatistics(type, chunk.data, chunk.count);
+    return FlatChunkStatistics(type, chunk);
   }
   const auto [it, fresh] =
     _full.try_emplace(chunk.data.GetBufferRef().get(),
                       duckdb::BaseStatistics::CreateUnknown(type));
   if (fresh) {
-    it->second = ChunkStatistics(type, chunk.data, chunk.count);
+    it->second = FlatChunkStatistics(type, chunk);
   }
   return it->second.Copy();
 }
@@ -383,7 +338,7 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
         duckdb::Vector::Ref(duckdb::ArrayVector::GetChild(chunk.data)),
         chunk.count * size});
     }
-    children.push_back(Build(std::move(child), stats));
+    children.push_back(Build(std::move(child), nullptr));
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {

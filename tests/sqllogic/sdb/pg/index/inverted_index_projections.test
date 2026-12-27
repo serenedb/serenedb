@@ -642,3 +642,54 @@ SELECT id FROM prj_first WHERE (tag = 'a')::score(NULL);
 ----
 db error: ERROR: ::score(...) is only meaningful on a predicate the inverted index answers.
 HINT: A predicate the index does not answer, such as IN (subquery), is checked after the search and adds nothing to the score: remove ::score from it.
+
+
+# A lambda that can throw stays above the view, and so does a condition that can throw with a mark in it.
+query
+SELECT id FROM prj_filtered WHERE list_sum(list_transform(string_to_array(txt, ','), lambda x: x::int)) > 1 AND (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+2
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_filtered WHERE list_sum(list_transform(string_to_array(txt, ','), lambda x: x::int)) > 1 AND (tag = 'a')::score(NULL);
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #1
+  FILTER (est=1) Expression: (list_aggr(list_transform(string_to_array(txt, ','), lambda x: CAST(x AS INTEGER)), 'sum') > 1)
+    IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: (txt != 'none'); Projections: txt, id
+      Index Filter:
+        Term {Field: tag(string); Value: a; Score: unscored}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_volatile WHERE q >= 0 AND (len(list_filter(string_to_array(txt, ','), lambda x: x::int > 1)) > 0 OR (tag = 'a')::boost(2));
+----
+QUERY PLAN
+PROJECTION (est=6) Projections: #0
+  FILTER (est=6) Expression: ((q >= 0) AND ((len(list_filter(string_to_array(txt, ','), lambda x: (CAST(x AS INTEGER) > 1))) > 0) OR CAST(CAST((tag = 'a') AS tsquery_modifier(2)) AS BOOLEAN)))
+    PROJECTION (est=6) Projections: id, tag, txt, q
+      IRESEARCH_SCAN (est=6) Index: prj_idx; Lookup: search; Projections: id, tag, txt
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_volatile WHERE q >= 0 AND (CASE WHEN (tag = 'a')::boost(2) THEN txt ELSE '0' END)::int > 0;
+----
+QUERY PLAN
+PROJECTION (est=6) Projections: #0
+  FILTER (est=6) Expression: ((q >= 0) AND (CAST(CASE  WHEN (CAST(CAST((tag = 'a') AS tsquery_modifier(2)) AS BOOLEAN)) THEN (txt) ELSE '0' END AS INTEGER) > 0))
+    PROJECTION (est=6) Projections: id, tag, txt, q
+      IRESEARCH_SCAN (est=6) Index: prj_idx; Lookup: search; Projections: id, tag, txt
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_volatile WHERE q >= 0 AND (txt::int > 1 AND (tag = 'a')::boost(2))::boost(3);
+----
+QUERY PLAN
+PROJECTION (est=6) Projections: #0
+  FILTER (est=6) Expression: ((q >= 0) AND CAST(CAST(((CAST(txt AS INTEGER) > 1) AND CAST(CAST((tag = 'a') AS tsquery_modifier(2)) AS BOOLEAN)) AS tsquery_modifier(3)) AS BOOLEAN))
+    PROJECTION (est=6) Projections: id, tag, txt, q
+      IRESEARCH_SCAN (est=6) Index: prj_idx; Lookup: search; Projections: id, tag, txt
+
+statement error
+SELECT id FROM prj_filtered WHERE (txt::int > 1 AND (tag = 'a')::boost(2))::boost(3);
+----
+db error: ERROR: ::boost(K) used on a predicate the inverted index could not claim -- boost is only meaningful inside an inverted-index match. Move the boost into an `@@` match or remove it.

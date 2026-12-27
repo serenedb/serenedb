@@ -228,6 +228,9 @@ struct MacroBodyUse {
   bool is_volatile = false;
   bool lambda_body = true;
   bool level_independent = true;
+  bool aggregates = false;
+  bool has_window = false;
+  bool returns_set = false;
   bool subquery = false;
   bool query_body = false;
   const ParsedExpression* body = nullptr;

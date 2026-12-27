@@ -474,8 +474,11 @@ class ExpressionBinder {
     std::unique_ptr<ParsedExpression>& expr, idx_t depth);
   MacroFunctionLookup LookupMacroFunction(const FunctionExpression& function);
   const MacroBodyUse& GetMacroBodyUse(const sdb::catalog::Object& function);
+  bool BodyHas(const FunctionExpression& function, bool MacroBodyUse::* what);
   bool IsAggregate(const FunctionExpression& function);
   bool HasAggregate(const ParsedExpression& expr);
+  bool HasWindowFunction(const ParsedExpression& expr);
+  bool Aggregates(const FunctionExpression& function);
   std::unique_ptr<ParsedExpression> LiteralOf(const Expression& bound,
                                               bool of_caller = true);
   [[noreturn]] static void ThrowNoModifiers(

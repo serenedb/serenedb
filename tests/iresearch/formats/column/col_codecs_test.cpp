@@ -2835,7 +2835,8 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
         cache.EvictToReduceMemory(size_t{1} << 40);
         irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
         const auto& col = *r.Column(kField);
-        for (int read = 0; read < 2; ++read) {
+        std::array<std::vector<bool>, 2> held;
+        for (auto& after_read : held) {
           auto state = col.InitScan(r.Ctx());
           state.column = column;
           auto tested = col.InitScan(r.Ctx());
@@ -2869,11 +2870,11 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
               col.GatherDense(state, pos, sel, hits, span, out);
             }
           }
-        }
-        std::vector<bool> held;
-        for (const auto& key : CacheKeys(r, col)) {
-          held.push_back(cache.Get<irs::codecs::DecodedDictionary>(
-                           irs::Runtime::Get().Objects(), key) != nullptr);
+          for (const auto& key : CacheKeys(r, col)) {
+            after_read.push_back(cache.Get<irs::codecs::DecodedDictionary>(
+                                   irs::Runtime::Get().Objects(), key) !=
+                                 nullptr);
+          }
         }
         return held;
       };
@@ -2887,13 +2888,14 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
             for (size_t b = 0; b < blocks.size(); ++b) {
               const auto output =
                 column.ForBlock(blocks[b].statistics).Output();
+              const auto what = absl::StrCat(
+                duckdb::CompressionTypeToString(codec), ", ", strings.bytes,
+                " bytes, ", selection.name, filtered ? ", not empty, " : ", ",
+                magic_enum::enum_name(output), " ", column.Args().take,
+                ", block ", b);
+              EXPECT_LE(derived[0][b], values[0][b]) << what;
               if (!blocks[b].codec->Functions(output).prefix_bytes) {
-                EXPECT_GE(derived[b], values[b])
-                  << duckdb::CompressionTypeToString(codec) << ", "
-                  << strings.bytes << " bytes, " << selection.name
-                  << (filtered ? ", not empty, " : ", ")
-                  << magic_enum::enum_name(output) << " " << column.Args().take
-                  << ", block " << b;
+                EXPECT_GE(derived[1][b], values[1][b]) << what;
               }
             }
           }

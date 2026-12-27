@@ -100,6 +100,7 @@ void ReadContext::ResetFile(const duckdb::InputFile* file) {
   _in = file ? duckdb::InputFileReader{*file} : duckdb::InputFileReader{};
   _mapping = file ? file->Mapping().get() : nullptr;
   _sizes.clear();
+  _pairs.clear();
 }
 
 duckdb::Vector ReadContext::Strings() {

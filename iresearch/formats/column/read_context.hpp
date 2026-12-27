@@ -35,9 +35,12 @@
 #include "iresearch/formats/column/internal/block_manager.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace irs {
 
+class ColumnReader;
 class SegmentReader;
 
 bool StreamsFrames(const duckdb::LogicalType& type);
@@ -82,10 +85,21 @@ class ReadContext final : public BlockManager {
   void Read(duckdb::idx_t position, duckdb::data_ptr_t target,
             duckdb::idx_t size);
 
+  using FirstTouches = containers::FlatHashSet<const std::atomic<bool>*>;
+
+  FirstTouches& PairScans(const ColumnReader& column) {
+    return _pairs[&column];
+  }
+  FirstTouches* PairedTouches(const ColumnReader& column) noexcept {
+    const auto pair = _pairs.find(&column);
+    return pair == _pairs.end() ? nullptr : &pair->second;
+  }
+
   struct CacheSlot {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
+    FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
   };
@@ -109,6 +123,7 @@ class ReadContext final : public BlockManager {
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
   containers::FlatHashMap<uint64_t, uint64_t> _sizes;
+  containers::NodeHashMap<const ColumnReader*, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
@@ -122,12 +137,19 @@ std::shared_ptr<ReadContext> MergeReadContext(
   bool streams = false);
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
-  return slot.touched->load(std::memory_order_relaxed);
+  return slot.touched->load(std::memory_order_relaxed) &&
+         !(slot.paired_touches && slot.paired_touches->contains(slot.touched));
 }
 
-inline bool SecondTouch(const ReadContext::CacheSlot& slot) noexcept {
-  return Touched(slot) ||
-         slot.touched->exchange(true, std::memory_order_relaxed);
+inline bool SecondTouch(const ReadContext::CacheSlot& slot) {
+  if (slot.touched->load(std::memory_order_relaxed) ||
+      slot.touched->exchange(true, std::memory_order_relaxed)) {
+    return Touched(slot);
+  }
+  if (slot.paired_touches) {
+    slot.paired_touches->insert(slot.touched);
+  }
+  return false;
 }
 
 }  // namespace irs

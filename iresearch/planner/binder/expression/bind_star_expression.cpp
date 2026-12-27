@@ -142,10 +142,15 @@ StarExpressionType Binder::FindStarExpression(
     if (current_star.Expression() && current_star.RelationName().empty()) {
       std::vector<Identifier> relations;
       CollectRelations(*current_star.Expression(), relations);
-      if (!relations.empty() &&
-          absl::c_all_of(relations, [&](const auto& name) {
-            return name == relations.front();
-          })) {
+      const auto is_first = [&](const Identifier& name) {
+        const auto& first = relations.front();
+        if (name == first || name.empty() || first.empty()) {
+          return name == first;
+        }
+        const auto table = bind_context.GetBinding(QualifiedName{name});
+        return table && table == bind_context.GetBinding(QualifiedName{first});
+      };
+      if (!relations.empty() && absl::c_all_of(relations, is_first)) {
         current_star.RelationNameMutable() = std::move(relations.front());
       }
     }

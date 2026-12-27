@@ -3,7 +3,7 @@ show-column-names false
 # description: Grouping sets with sum and a HAVING clause that cannot be pushed down
 
 statement ok
-CREATE TABLE t AS SELECT range i, range % 3 g, (range / 4)::DECIMAL(9,2) d FROM range(6);
+CREATE TABLE t AS SELECT range i, range % 3 g, (range * 0.25)::DECIMAL(9,2) d FROM range(6);
 
 query rowsort
 SELECT g, sum(i) FROM t GROUP BY ROLLUP (g) HAVING sum(i) > 1 OR g IS NULL;

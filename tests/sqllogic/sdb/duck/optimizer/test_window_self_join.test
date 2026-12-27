@@ -369,8 +369,8 @@ SELECT id,
 FROM arg_ties
 ORDER BY id, ord;
 ----
-1	[b2_ord2, b1_ord1]
-1	[b2_ord2, b1_ord1]
+1	{b2_ord2,b1_ord1}
+1	{b2_ord2,b1_ord1}
 
 # The frame ordering is redundant when the argument ordering determines the arguments
 
@@ -390,8 +390,8 @@ SELECT i, list(DISTINCT x ORDER BY x) OVER (
 ) FROM frame_ties
 ORDER BY i LIMIT 2;
 ----
-0	[0, 1, 2, 3]
-1	[0, 1, 2, 3]
+0	{0,1,2,3}
+1	{0,1,2,3}
 
 query
 EXPLAIN SELECT list(x ORDER BY x) OVER (
@@ -406,8 +406,8 @@ SELECT i, list(x ORDER BY x) OVER (
 ) FROM frame_ties
 ORDER BY i LIMIT 2;
 ----
-0	[0, 0, 1, 1, 2, 2, 3, 3]
-1	[0, 0, 1, 1, 2, 2, 3, 3]
+0	{0,0,1,1,2,2,3,3}
+1	{0,0,1,1,2,2,3,3}
 
 # Distinct values tie on the argument ordering, so the frame ordering still matters
 
@@ -424,8 +424,8 @@ SELECT i, list(DISTINCT x ORDER BY x % 2) OVER (
 ) FROM frame_ties
 ORDER BY i LIMIT 2;
 ----
-0	[2, 0, 3, 1]
-1	[2, 0, 3, 1]
+0	{2,0,3,1}
+1	{2,0,3,1}
 
 # a filter on two bindings runs statistics propagation first, which turns the DECIMAL sum into sum_no_overflow (HUGEINT)
 statement ok

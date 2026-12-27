@@ -206,14 +206,23 @@ std::string CountSql(const std::vector<SearchTarget>& targets);
 // The filter as a condition for either relation of the index.
 Condition FilterCondition(const SearchTarget& target, const Filter& filter);
 
-struct AggregationSource {
-  std::string relation;
-  std::string where = "TRUE";
-  std::string column;
-  std::string_view type;  // of the field in the mapping
+struct FieldColumn {
+  std::string_view cast;  // empty = as it is stored
+  std::string_view type;  // of one of the indices, empty = unmapped
+  bool compatible = true;
+  bool everywhere = true;
 };
 
-AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
-                                   size_t agg);
+// The type of the field in the index, empty = unmapped.
+std::string_view TypeIn(const SearchTarget& target, std::string_view field);
+bool IsWhole(std::string_view type);
+// What the field is in all the indices together.
+FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
+                       std::string_view field);
+std::string Cast(std::string_view sql, std::string_view type);
+
+// Of a statement that asks for no scores but those of a min_score.
+Condition::Use UseOf(const SearchRequest& spec);
+std::string From(const SearchTarget& target);
 
 }  // namespace sdb::network::http::es

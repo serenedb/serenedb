@@ -74,7 +74,8 @@ class EsDateFormat {
   std::optional<EsNanos> ReadNanos(
     std::string_view text,
     const duckdb::datetime::TimeZone* zone = nullptr) const;
-  std::string Write(duckdb::timestamp_t value) const;
+  // As a clock shows it that is ahead of UTC by the offset, in milliseconds.
+  std::string Write(duckdb::timestamp_t value, int64_t offset = 0) const;
   std::string WriteNanos(int64_t value) const;
 
   struct Piece {
@@ -97,7 +98,7 @@ class EsDateFormat {
 
  private:
   // `nanos` are those after the millisecond.
-  std::string Write(int64_t millis, int64_t nanos) const;
+  std::string Write(int64_t millis, int64_t nanos, int64_t offset) const;
 
   std::vector<Option> _options;
 };

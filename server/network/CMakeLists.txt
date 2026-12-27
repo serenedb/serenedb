@@ -15,6 +15,7 @@ target_sources(
         http/response_writer.cpp
         http/copy_response.cpp
         http/result_texts.cpp
+        http/es/aggregations.cpp
         http/es/aliases.cpp
         http/es/common.cpp
         http/es/condition.cpp
@@ -24,6 +25,7 @@ target_sources(
         http/es/lucene_query.cpp
         http/es/lucene_regexp.cpp
         http/es/handlers.cpp
+        http/es/histogram.cpp
         http/es/indices.cpp
         http/es/parameters.cpp
         http/es/settings.cpp

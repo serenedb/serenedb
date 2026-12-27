@@ -36,6 +36,7 @@
 #include "network/http/es/common.hpp"
 #include "network/http/es/condition.hpp"
 #include "network/http/es/highlight.hpp"
+#include "network/http/es/histogram.hpp"
 #include "network/http/es/source_filter.hpp"
 #include "network/http/request.hpp"
 #include "network/http/response_writer.hpp"
@@ -100,11 +101,11 @@ struct Filter {
   bool indexed = false;
 };
 
-// One aggregation request; sub-aggregations are not supported.
 struct Aggregation {
   enum class Kind {
     kTerms,
     kDateHistogram,
+    kHistogram,
     kMin,
     kMax,
     kAvg,
@@ -115,6 +116,9 @@ struct Aggregation {
     kMissing,
     kFilter,
     kFilters,
+    kRange,
+    kExtendedStats,
+    kPercentiles,
   };
   enum class Buckets {
     kKeyed,
@@ -125,20 +129,42 @@ struct Aggregation {
     std::string key;
     Filter filter;
   };
+  struct Order {
+    std::string path;  // _count, _key or a metric inside the buckets
+    bool descending;
+  };
+  // What a key has to be or must not be.
+  struct KeyTest {
+    bool excludes;
+    bool regexp = false;
+    std::string operand;  // SQL: a regular expression or a list of values
+  };
+  struct Range {
+    std::string key;  // empty = made of the ends
+    std::optional<double> from;
+    std::optional<double> to;
+  };
   std::string name;
   Kind kind;
   std::string type;  // as the request names it
   std::string field;
-  std::string column;  // the field as SQL
-  // date_histogram: the date_trunc unit resolved from calendar_interval.
-  std::string interval;
+  std::string column;   // the field as SQL
+  std::string missing;  // SQL for documents without a value, empty = none
+  Histogram histogram;
   std::string format;  // of a date
-  // terms only.
-  int64_t size = 10;
+  int64_t size = 10;   // of terms
+  // 0 = the gaps between the buckets are buckets too.
+  int64_t min_count = 1;
+  std::vector<KeyTest> tests;
+  std::vector<Order> order;  // equal ones are in the order of their keys
   // filter and filters.
   std::vector<Bucket> filters;
   std::optional<std::string> other;  // the key of the bucket for the rest
   Buckets buckets = Buckets::kKeyed;
+  std::vector<Range> ranges;
+  std::vector<double> percents;
+  double sigma = 2;               // of extended_stats
+  std::vector<Aggregation> aggs;  // inside each of its buckets
 };
 
 // A value that a hit shows under `fields`.

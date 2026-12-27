@@ -14,6 +14,7 @@ import datetime
 import json
 import math
 import os
+import re
 import socket
 import struct
 import threading
@@ -3165,12 +3166,6 @@ def test_aggregations(conn, corpus):
     assert {b["key"]: b["doc_count"] for b in buckets} == \
         {"aesop": 1, "verne": 1}
 
-    status, body = _search(conn, corpus, {"size": 0, "aggs": {
-        "nested": {"terms": {"field": "author"},
-                   "aggs": {"x": {"avg": {"field": "year"}}}}}})
-    assert status == 400
-    assert body["error"]["type"] == "illegal_argument_exception"
-
 
 def test_scroll(conn, corpus):
     status, body = _request(
@@ -3727,8 +3722,8 @@ def test_switched_alias_reaches_open_connections(pair):
 
 def _generation(conn, name):
     assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
-        "title": {"type": "text"}}}})[0] == 200
-    assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox"})[0] == 201
+        "title": {"type": "text"}, "tag": {"type": "keyword"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox", "tag": "x"})[0] == 201
 
 
 FOX_SEARCH = {"query": FOX}
@@ -3736,6 +3731,8 @@ GENERATION_REQUESTS = [
     ("GET", "/drv_gen/_doc/1", None), ("GET", "/drv_gen/_source/1", None),
     ("POST", "/drv_gen/_mget", {"ids": ["1"]}),
     ("POST", "/drv_gen/_search", FOX_SEARCH), ("POST", "/drv_gen/_search?scroll=1m", FOX_SEARCH),
+    ("POST", "/drv_gen/_search", {"size": 0, "aggs": {"a": {
+        "terms": {"field": "tag"}, "aggs": {"b": {"filter": FOX, "aggs": {"c": {"terms": {"field": "tag"}}}}}}}}),
     ("POST", "/_msearch", [{"index": "drv_gen"}, FOX_SEARCH]),
     ("POST", "/drv_gen/_count", FOX_SEARCH), ("POST", "/drv_gen/_explain/1", FOX_SEARCH),
     ("PUT", "/drv_gen/_doc/2", {"title": "dog"}), ("POST", "/drv_gen/_doc", {"title": "dog"}),
@@ -8090,6 +8087,413 @@ def test_stats_aggregation(conn, combined):
     assert _aggregate(conn, a, {"stats": {"field": "d"}}, {"term": {"n": 9}}) == empty
 
 
+def _fill(conn, index, docs):
+    lines = "".join(f'{{"index":{{}}}}\n{json.dumps(doc)}\n' for doc in docs)
+    status, body = _bulk(conn, index, lines, refresh=True)
+    assert status == 200 and not body["errors"], body
+
+
+def _under(agg, **aggs):
+    return agg | {"aggs": aggs}
+
+
+@pytest.fixture()
+def sales(conn, fresh_indices):
+    """Two indices behind an alias, the second without `shop`."""
+    names = tuple(fresh_indices(x) for x in ("sales_a", "sales_b"))
+    for name, shop in zip(names, ({"shop": {"type": "keyword"}}, {})):
+        assert _request(conn, "PUT", f"/{name}", {
+            "aliases": {"drv_sales": {}}, "mappings": {"dynamic": False, "properties": shop | {
+                "tag": {"type": "keyword"}, "t": {"type": "text"}, "d": {"type": "date"},
+                "n": {"type": "integer"}, "f": {"type": "double"},
+                "ok": {"type": "boolean"}}}})[0] == 200
+    docs = [("a", "x", 1, "01-05", True), ("a", "x", 2, "01-20", False), ("a", "y", 3, "03-01", True),
+            ("b", "y", 4, "01-06", None), ("b", "z", 5, "03-02", False), ("c", "z", 6, "03-03", True),
+            ("d", None, 7, "03-04", True), (None, "x", 8, None, True)]
+    for name in names:
+        _fill(conn, name, ({"shop": shop, "tag": tag, "n": n, "f": n / 4, "ok": ok,
+                            "t": f"word{n % 2} all", "d": day and f"2026-{day}T10:00:00Z"}
+                           for shop, tag, n, day, ok in docs))
+    return names
+
+
+def _keys(agg, inner=None):
+    return [(b["key"], b["doc_count"]) + ((_keys(b[inner]),) if inner else ())
+            for b in agg["buckets"]]
+
+
+def test_metrics_inside_buckets(conn, sales):
+    metrics = {"avg": {"avg": {"field": "n"}}, "days": {"max": {"field": "d"}},
+               "ok": {"stats": {"field": "ok"}}, "tags": {"cardinality": {"field": "tag"}}}
+    agg = _aggregate(conn, sales[0], _under({"terms": {"field": "shop", "size": 2}}, **metrics))
+    assert agg["sum_other_doc_count"] == 2
+    a, b = agg["buckets"]
+    assert (a["key"], a["doc_count"], a["avg"], a["tags"]) == ("a", 3, {"value": 2.0}, {"value": 2})
+    assert a["days"]["value_as_string"] == "2026-03-01T10:00:00.000Z"
+    assert (a["ok"]["count"], a["ok"]["sum"]) == (3, 2.0)
+    assert (b["key"], b["ok"]["count"], b["ok"]["max_as_string"]) == ("b", 1, False)
+
+    lone = _aggregate(conn, sales[0], _under({"terms": {"field": "n", "size": 4}}, **metrics))
+    assert lone["buckets"][3]["ok"] == {
+        "count": 0, "min": None, "max": None, "avg": None, "sum": 0.0}
+
+
+def test_buckets_inside_buckets(conn, sales):
+    tags = {"terms": {"field": "tag", "size": 1}}
+    shops = _aggregate(conn, sales[0], _under({"terms": {"field": "shop"}}, i=tags))
+    assert _keys(shops, "i") == [("a", 3, [("x", 2)]), ("b", 2, [("y", 1)]), ("c", 1, [("z", 1)]),
+                                 ("d", 1, [])]
+    assert [b["i"]["sum_other_doc_count"] for b in shops["buckets"]] == [1, 1, 0, 0]
+
+    months = {"date_histogram": {"field": "d", "calendar_interval": "month"}}
+    january, march = 1767225600000, 1772323200000
+    agg = _aggregate(conn, sales[0], _under(
+        months, i=_under({"terms": {"field": "shop"}}, i=tags, m={"sum": {"field": "n"}}), ok={
+            "terms": {"field": "ok"}}))
+    assert _keys(agg, "i") == [(january, 3, [("a", 2), ("b", 1)]),
+                               (march, 4, [("a", 1), ("b", 1), ("c", 1), ("d", 1)])]
+    assert _keys(agg, "ok") == [(january, 3, [(0, 1), (1, 1)]), (march, 4, [(1, 3), (0, 1)])]
+    assert [(_keys(b["i"]), b["m"]["value"]) for m in agg["buckets"] for b in m["i"]["buckets"]] == [
+        ([("x", 2)], 3), ([("y", 1)], 4), ([("y", 1)], 3), ([("z", 1)], 5), ([("z", 1)], 6), ([], 7)]
+
+
+def test_filters_around_and_inside_buckets(conn, sales):
+    odd, low = {"match": {"t": "word1"}}, {"range": {"n": {"lt": 4}}}
+    shops, total = {"terms": {"field": "shop", "size": 2}}, {"sum": {"field": "n"}}
+    both = {"filters": {"filters": {"odd": odd, "low": low}, "other_bucket_key": "rest"}}
+    buckets = _aggregate(conn, sales[0], _under(both, i=_under(shops, s=total), s=total))["buckets"]
+    assert {key: (b["doc_count"], b["s"]["value"], _keys(b["i"]), b["i"]["sum_other_doc_count"])
+            for key, b in buckets.items()} == {
+        "odd": (4, 16, [("a", 2), ("b", 1)], 1), "low": (3, 6, [("a", 3)], 0),
+        "rest": (3, 18, [("b", 1), ("c", 1)], 0)}
+    assert [b["s"]["value"] for b in buckets["odd"]["i"]["buckets"]] == [4, 5]
+
+    inside = _aggregate(conn, sales[0], _under(shops, i=_under(both, s=total)))["buckets"]
+    assert [{key: (b["doc_count"], b["s"]["value"]) for key, b in shop["i"]["buckets"].items()}
+            for shop in inside] == [{"odd": (2, 4), "low": (3, 6), "rest": (0, 0)},
+                                    {"odd": (1, 5), "low": (0, 0), "rest": (1, 4)}]
+
+    for root, count, keys in (({"filter": odd}, 4, [("a", 2), ("b", 1)]),
+                              ({"missing": {"field": "tag"}}, 1, [("d", 1)]),
+                              ({"filter": {"term": {"n": 99}}}, 0, [])):
+        agg = _aggregate(conn, sales[0], _under(root, i=shops, m={"min": {"field": "n"}}))
+        assert (agg["doc_count"], _keys(agg["i"])) == (count, keys)
+        assert (agg["m"]["value"] is None) == (count == 0)
+        deep = _aggregate(conn, sales[0], _under({"filter": {"match_all": {}}}, i=_under(root, i=shops)))
+        assert (deep["i"]["doc_count"], _keys(deep["i"]["i"])) == (count, keys)
+
+
+def test_buckets_inside_buckets_over_indices(conn, sales):
+    agg = _aggregate(conn, "drv_sales", _under(
+        {"terms": {"field": "tag"}}, i=_under({"terms": {"field": "shop"}}, s={"sum": {"field": "n"}}),
+        s={"sum": {"field": "n"}}))
+    assert _keys(agg, "i") == [("x", 6, [("a", 2)]), ("y", 4, [("a", 1), ("b", 1)]),
+                               ("z", 4, [("b", 1), ("c", 1)])]
+    assert [b["s"]["value"] for b in agg["buckets"]] == [22, 14, 22]
+
+
+def test_equal_counts_are_in_the_order_of_their_keys(conn, sales):
+    agg = _aggregate(conn, sales[0], _under({"terms": {"field": "n", "size": 3}}, i=_under(
+        {"filter": {"match_all": {}}}, i={"terms": {"field": "tag"}})))
+    assert [key for key, _ in _keys(agg)] == [1, 2, 3]
+    agg = _aggregate(conn, "drv_sales", _under({"filter": {"match_all": {}}}, i=_under(
+        {"terms": {"field": "ok"}}, i={"terms": {"field": "n", "size": 3}})))
+    assert [[key for key, _ in _keys(b["i"])] for b in agg["i"]["buckets"]] == [[1, 3, 6], [2, 5]]
+
+
+def test_a_tree_of_aggregations_reads_an_index_once(conn, sales):
+    tree = _under({"terms": {"field": "tag"}}, s={"stats": {"field": "n"}}, i=_under(
+        {"filters": {"filters": {"a": {"term": {"ok": True}}, "b": {"match_all": {}}}}},
+        i=_under({"terms": {"field": "ok"}}, m={"avg": {"field": "f"}})))
+    settings = ("enable_logging", "logging_level", "logging_mode", "logging_storage", "enabled_log_types")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        before = [pg.execute(f"SHOW {name}").fetchone()[0] for name in settings]
+        pg.execute("CALL enable_logging('QueryLog', storage = 'memory')")
+        try:
+            for index, scans in ((sales[0], 1), ("drv_sales", 2)):
+                _aggregate(conn, index, tree)
+                sql, = pg.execute("SELECT message FROM sdb_logs WHERE starts_with(message, 'WITH g AS') "
+                                  "ORDER BY timestamp DESC LIMIT 1").fetchone()
+                plan = "\n".join(row[-1] for row in pg.execute("EXPLAIN " + sql))
+                assert len(re.findall(r"(?<!CTE_)\b\w*(?<!CTE_)SCAN\b", plan)) == scans, plan
+        finally:
+            for name, value in reversed(list(zip(settings, before))):
+                pg.execute(f"SET {name} = '{value}'")
+
+
+@pytest.mark.parametrize("params, keys", [
+    ({"order": {"_key": "desc"}}, "d1 c1 b2 a3"),
+    ({"order": {"_count": "ASC"}}, "c1 d1 b2 a3"),
+    ({"order": [{"_count": "asc"}, {"_key": "desc"}]}, "d1 c1 b2 a3"),
+    ({"order": {"low": "desc"}}, "d1 c1 b2 a3"),
+    ({"order": {"low.value": "asc"}, "size": 2}, "a3 b2"),
+    ({"order": {"odd>n.max": "desc"}}, "d1 b2 a3 c1"),
+    ({"order": {"odd>n.min": "desc"}}, "c1 d1 b2 a3"),
+    ({"order": {"odd": "desc"}}, "a3 b2 d1 c1"),
+    ({"min_doc_count": 2}, "a3 b2"),
+    ({"include": ["a", "c", "nope"]}, "a3 c1"),
+    ({"include": "[ab]", "exclude": ["b"]}, "a3"),
+    ({"exclude": "a|b"}, "c1 d1"),
+    ({"include": []}, ""),
+    ({"missing": "none"}, "a3 b2 c1 d1 none1"),
+    ({"missing": "a"}, "a4 b2 c1 d1"),
+    ({"shard_size": 100, "execution_hint": "map", "collect_mode": "breadth_first",
+      "shard_min_doc_count": 0}, "a3 b2 c1 d1")])
+def test_terms_parameters(conn, sales, params, keys):
+    agg = _aggregate(conn, sales[0], _under(
+        {"terms": {"field": "shop"} | params}, low={"min": {"field": "n"}},
+        odd=_under({"filter": {"match": {"t": "word1"}}}, n={"stats": {"field": "n"}})))
+    assert " ".join(f"{key}{count}" for key, count in _keys(agg)) == keys
+
+
+def test_terms_parameters_by_type(conn, sales):
+    by = lambda field, **params: _keys(
+        _aggregate(conn, "drv_sales", {"terms": {"field": field} | params}))
+    assert by("n", include=[1, "2", 99]) == [(1, 2), (2, 2)]
+    assert by("n", exclude=[1, 2, 3, 4, 5, 6]) == [(7, 2), (8, 2)]
+    assert by("ok", missing=False) == [(1, 10), (0, 6)]
+    assert by("ok", include=["true"]) == [(1, 10)]
+    assert by("d", include=["2026-01-05T10:00:00Z"]) == [(1767607200000, 2)]
+    assert by("shop", missing="b") == [("b", 11), ("a", 3), ("c", 1), ("d", 1)]
+    day = _aggregate(conn, sales[0], {"terms": {"field": "d", "size": 1, "format": "dd.MM.yyyy"}})
+    assert day["buckets"][0]["key_as_string"] == "05.01.2026"
+    lone = _aggregate(conn, sales[0], _under(
+        {"terms": {"field": "tag", "missing": "-", "min_doc_count": 2}}, i={
+            "terms": {"field": "shop", "min_doc_count": 2}}))
+    assert _keys(lone, "i") == [("x", 3, [("a", 2)]), ("y", 2, []), ("z", 2, [])]
+    assert (lone["sum_other_doc_count"], lone["buckets"][0]["i"]["sum_other_doc_count"]) == (0, 0)
+
+
+def test_terms_of_normalized_keywords(conn, fresh_indices):
+    """Values are compared as they are indexed, and those of the request aren't normalized."""
+    name = fresh_indices("normalized")
+    fields = {"fold": {"type": "keyword", "normalizer": "fold"}, "cut": {"type": "keyword", "ignore_above": 3},
+              "short": {"type": "keyword", "normalizer": "fold", "ignore_above": 3},
+              "t": {"type": "text", "fields": {"raw": {"type": "keyword", "normalizer": "fold"}}}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": NORMALIZERS, "mappings": {"properties": fields}})[0] == 200
+    _fill(conn, name, [dict.fromkeys(fields, value) for value in ("Red", "RED", "r\u00e9d", "Green", "a")] + [{}])
+    by = lambda field, **params: _keys(_aggregate(conn, name, {"terms": {"field": field} | params}))
+    assert by("fold") == by("t.raw") == [("red", 3), ("a", 1), ("green", 1)]
+    assert by("short") == [("red", 3), ("a", 1)]
+    assert by("cut") == [("RED", 1), ("Red", 1), ("a", 1), ("r\u00e9d", 1)]
+    assert by("fold", include=["RED", "green"]) == [("green", 1)]
+    assert by("t.raw", exclude="r.*") == [("a", 1), ("green", 1)]
+    assert by("short", missing="Longer") == [("red", 3), ("Longer", 2), ("a", 1)]
+    agg = _aggregate(conn, name, _under(
+        {"filters": {"filters": {"red": {"term": {"fold": "R\u00c9D"}}, "none": {"bool": {"must_not": [{"exists": {"field": "short"}}]}}}}},
+        s={"terms": {"field": "short"}}, c={"value_count": {"field": "cut"}}, m={"missing": {"field": "short"}}))["buckets"]
+    assert (_keys(agg["red"]["s"]), agg["red"]["c"]["value"], agg["red"]["m"]["doc_count"]) == ([("red", 3)], 3, 0)
+    assert (agg["none"]["doc_count"], agg["none"]["m"]["doc_count"], agg["none"]["c"]["value"]) == (2, 2, 0)
+
+
+def test_metrics_of_missing_values(conn, sales):
+    ok = {"field": "ok", "missing": True}
+    assert _aggregate(conn, sales[0], {"value_count": ok}) == {"value": 8}
+    assert _aggregate(conn, sales[0], {"sum": ok})["value"] == 6
+    assert _aggregate(conn, "drv_sales", {"value_count": {"field": "shop", "missing": "x"}}) == {"value": 16}
+
+
+def _starts(agg):
+    return [(b["key_as_string"], b["doc_count"]) for b in agg["buckets"]]
+
+
+@pytest.mark.parametrize("params, buckets", [
+    ({"calendar_interval": "month", "min_doc_count": 0, "format": "yyyy-MM"},
+     [("2026-01", 3), ("2026-02", 0), ("2026-03", 4)]),
+    ({"calendar_interval": "month", "min_doc_count": 0, "format": "yyyy-MM", "order": {"_key": "desc"}},
+     [("2026-03", 4), ("2026-02", 0), ("2026-01", 3)]),
+    ({"calendar_interval": "month", "min_doc_count": 4, "format": "yyyy-MM"}, [("2026-03", 4)]),
+    ({"calendar_interval": "month", "format": "yyyy-MM", "order": {"_count": "desc"}},
+     [("2026-03", 4), ("2026-01", 3)]),
+    ({"calendar_interval": "quarter", "format": "yyyy-MM",
+      "extended_bounds": {"min": "2025-11", "max": "2026-07"}},
+     [("2025-10", 0), ("2026-01", 7), ("2026-04", 0), ("2026-07", 0)]),
+    ({"calendar_interval": "month", "offset": "+2d", "format": "yyyy-MM-dd"},
+     [("2026-01-03", 3), ("2026-02-03", 2), ("2026-03-03", 2)]),
+    ({"calendar_interval": "month", "time_zone": "America/New_York"},
+     [("2026-01-01T00:00:00.000-05:00", 3), ("2026-03-01T00:00:00.000-05:00", 4)]),
+    ({"calendar_interval": "year", "time_zone": "+05:30", "format": "date_time"}, [("2026-01-01T00:00:00.000+05:30", 7)]),
+    ({"calendar_interval": "year", "time_zone": "+05:30", "format": "basic_date_time_no_millis"},
+     [("20260101T000000+05:30", 7)]),
+    ({"fixed_interval": "30d"}, [("2025-12-08T00:00:00.000Z", 2), ("2026-01-07T00:00:00.000Z", 1),
+                                 ("2026-02-06T00:00:00.000Z", 4)]),
+    ({"fixed_interval": "12h", "offset": "-1h", "time_zone": "+05:30", "min_doc_count": 2}, []),
+    ({"calendar_interval": "year", "missing": "2024", "format": "yyyy"}, [("2024", 1), ("2026", 7)])])
+def test_date_histogram_parameters(conn, sales, params, buckets):
+    assert _starts(_aggregate(conn, sales[0], {"date_histogram": {"field": "d"} | params})) == buckets
+
+
+def test_date_math_in_aggregations(conn, fresh_indices):
+    name = fresh_indices("math")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        "d": {"type": "date"}, "ns": {"type": "date_nanos"}}}})[0] == 200
+    now = datetime.datetime.now(datetime.timezone.utc)
+    days = [(now - datetime.timedelta(days=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (1, 3, 400)]
+    _fill(conn, name, [{"d": day, "ns": day} for day in days] + [{}])
+    for field in ("d", "ns"):
+        by = lambda kind, **params: _aggregate(conn, name, {kind: {"field": field} | params})["buckets"]
+        ranges = by("date_range", ranges=[{"from": "now-2d"}, {"from": "now-1M/d", "to": "now"}, {"to": "now-1y/d"}])
+        assert [b["doc_count"] for b in ranges] == [1, 2, 1]
+        assert [b["doc_count"] for b in by("date_range", missing="now-1d", ranges=[{"from": "now-2d"}])] == [2]
+        gaps = by("date_histogram", calendar_interval="year", extended_bounds={"min": "now-5y/y", "max": "now+1y/y"})
+        assert [b["key_as_string"][:4] for b in gaps] == [str(now.year + n) for n in range(-5, 2)]
+        inside = _aggregate(conn, name, _under({"filter": {"range": {field: {"gte": "now-1w"}}}}, i={
+            "date_range": {"field": field, "ranges": [{"to": "now-2d"}]}}))
+        assert (inside["doc_count"], inside["i"]["buckets"][0]["doc_count"]) == (2, 1)
+
+
+def test_date_histogram_across_a_change_of_the_clock(conn, fresh_indices):
+    name = fresh_indices("clock")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"d": {"type": "date"}}}})[0] == 200
+    _fill(conn, name, ({"d": f"2026-{day}Z"} for day in (
+        "03-07T12:00", "03-08T06:30", "03-08T07:30", "03-09T12:00",
+        "11-01T05:30", "11-01T06:30", "11-01T07:30")))
+    def by(of, **params):
+        return _starts(_aggregate(conn, name, {"date_histogram": {
+            "field": "d", "time_zone": "America/New_York", "min_doc_count": 0} | params}, {"range": {"d": of}}))
+
+    march, november = {"lt": "2026-04-01"}, {"gt": "2026-04-01"}
+    assert by(march, calendar_interval="day") == [
+        ("2026-03-07T00:00:00.000-05:00", 1), ("2026-03-08T00:00:00.000-05:00", 2),
+        ("2026-03-09T00:00:00.000-04:00", 1)]
+    hours = [("2026-11-01T01:00:00.000-04:00", 1), ("2026-11-01T01:00:00.000-05:00", 1),
+             ("2026-11-01T02:00:00.000-05:00", 1)]
+    assert by(november, calendar_interval="hour") == by(november, fixed_interval="1h") == hours
+
+
+def test_histogram(conn, sales):
+    by = lambda **params: _aggregate(conn, "drv_sales", {"histogram": {"field": "n"} | params})
+    keys = lambda agg: [(b["key"], b["doc_count"]) for b in agg["buckets"]]
+    assert keys(by(interval=3)) == [(0, 4), (3, 6), (6, 6)]
+    assert keys(by(interval=3, offset=1)) == [(1, 6), (4, 6), (7, 4)]
+    assert keys(by(interval=0.7, min_doc_count=5)) == []
+    assert keys(by(interval=5, extended_bounds={"min": -5, "max": 11}, order={"_key": "desc"})) == [
+        (10, 0), (5, 8), (0, 8), (-5, 0)]
+    assert by(interval="5", keyed=True) == {"buckets": {
+        "0.0": {"key": 0.0, "doc_count": 8}, "5.0": {"key": 5.0, "doc_count": 8}}}
+    gaps = _aggregate(conn, sales[0], _under(
+        {"histogram": {"field": "n", "interval": 1}}, i={"terms": {"field": "shop"}},
+        s={"stats": {"field": "f"}}, v={"value_count": {"field": "f"}}, t={"sum": {"field": "f"}},
+        p={"percentiles": {"field": "f", "percents": [50]}}), {"terms": {"n": [1, 3]}})
+    assert gaps["buckets"][1] == {
+        "key": 2.0, "doc_count": 0, "v": {"value": 0}, "t": {"value": 0.0},
+        "s": {"count": 0, "min": None, "max": None, "avg": None, "sum": 0.0},
+        "p": {"values": {"50.0": None}},
+        "i": {"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []}}
+    assert _keys(gaps, "i")[2] == (3, 1, [("a", 1)])
+    inside = _aggregate(conn, sales[0], _under({"terms": {"field": "shop"}}, i={
+        "histogram": {"field": "n", "interval": 1}}))
+    assert [[count for _, count in _keys(b["i"])] for b in inside["buckets"]] == [[1, 1, 1], [1, 1], [1], [1]]
+    status, body = _search(conn, sales[0], {"aggs": {"a": {"histogram": {
+        "field": "n", "interval": 1, "extended_bounds": {"max": 1e300}}}}})
+    assert status == 400 and body["error"]["type"] == "too_many_buckets_exception", body
+
+
+def test_range_aggregations(conn, sales):
+    ranges = {"field": "n", "ranges": [{"from": 6}, {"to": 3}, {"from": 2, "to": 7, "key": "mid"}]}
+    agg = _aggregate(conn, sales[0], _under({"range": ranges}, i={"terms": {"field": "shop", "size": 1}}))
+    assert [{k: v for k, v in b.items() if k != "i"} for b in agg["buckets"]] == [
+        {"key": "*-3.0", "to": 3.0, "doc_count": 2}, {"key": "mid", "from": 2.0, "to": 7.0, "doc_count": 5},
+        {"key": "6.0-*", "from": 6.0, "doc_count": 3}]
+    assert [_keys(b["i"]) for b in agg["buckets"]] == [[("a", 2)], [("a", 2)], [("c", 1)]]
+    keyed = _aggregate(conn, "drv_sales", {"range": {"field": "f", "keyed": True, "ranges": [{"to": 1}, {}]}})
+    assert keyed == {"buckets": {"*-1.0": {"to": 1.0, "doc_count": 6}, "*-*": {"doc_count": 16}}}
+
+    dates = {"field": "d", "ranges": [{"to": "2026-02-01||/M"}, {"from": "2026-03-02"}]}
+    assert _aggregate(conn, sales[0], {"date_range": dates | {"format": "yyyy-MM-dd||yyyy"}}) == {"buckets": [
+        {"key": "*-2026-02-01", "to": 1769904000000.0, "to_as_string": "2026-02-01", "doc_count": 3},
+        {"key": "2026-03-02-*", "from": 1772409600000.0, "from_as_string": "2026-03-02", "doc_count": 3}]}
+    zoned = _aggregate(conn, sales[0], {"date_range": dates | {"time_zone": "+11:00", "missing": "2026-01-01"}})
+    assert [b["doc_count"] for b in zoned["buckets"]] == [4, 3]
+    assert zoned["buckets"][1]["key"] == "2026-03-02T00:00:00.000+11:00-*"
+
+
+def test_extended_stats(conn, sales):
+    agg = _aggregate(conn, sales[0], {"extended_stats": {"field": "n", "sigma": 1}})
+    deviation, sampling = math.sqrt(5.25), math.sqrt(6)
+    assert (agg["count"], agg["sum"], agg["sum_of_squares"], agg["variance"]) == (8, 36, 204, 5.25)
+    assert (agg["variance_sampling"], agg["std_deviation_sampling"]) == (6, sampling)
+    assert agg["std_deviation_bounds"] == {
+        "upper": 4.5 + deviation, "lower": 4.5 - deviation, "upper_population": 4.5 + deviation,
+        "lower_population": 4.5 - deviation, "upper_sampling": 4.5 + sampling, "lower_sampling": 4.5 - sampling}
+    one = _aggregate(conn, sales[0], {"extended_stats": {"field": "n"}}, {"term": {"n": 1}})
+    assert (one["variance"], one["variance_sampling"], one["std_deviation_bounds"]["upper_sampling"]) == (
+        0, "NaN", "NaN")
+    none = _aggregate(conn, sales[0], {"extended_stats": {"field": "n"}}, {"term": {"n": 99}})
+    assert (none["count"], none["sum"], none["sum_of_squares"], none["std_deviation"]) == (0, 0, None, None)
+
+
+def test_percentiles(conn, sales):
+    by = lambda index=sales[0], field="n", **params: _aggregate(
+        conn, index, {"percentiles": {"field": field} | params})["values"]
+    assert list(by()) == ["1.0", "5.0", "25.0", "50.0", "75.0", "95.0", "99.0"]
+    assert by(percents=[100, 50, 0, 99.9]) == {"0.0": 1.0, "50.0": 4.5, "99.9": 7.993, "100.0": 8.0}
+    assert by("drv_sales", percents=50, keyed=False, tdigest={"compression": 200}) == [{"key": 50.0, "value": 4.5}]
+    assert by(field="d", percents=[0]) == {
+        "0.0": 1767607200000.0, "0.0_as_string": "2026-01-05T10:00:00.000Z"}
+    shops = _aggregate(conn, sales[0], _under(
+        {"terms": {"field": "shop"}}, p={"percentiles": {"field": "n", "percents": [50]}}))["buckets"]
+    assert [b["p"]["values"]["50.0"] for b in shops] == [2, 4.5, 6, 7]
+
+
+@pytest.mark.parametrize("agg, reason", [
+    ({"terms": {"field": "shop", "order": {"x": "asc"}}}, "Cannot find aggregation named [x]"),
+    ({"terms": {"field": "shop", "order": {"m.nope": "asc"}}}, "Unknown value key [nope]"),
+    ({"terms": {"field": "shop", "order": {"m>x": "asc"}}}, "cannot have sub-aggregations"),
+    ({"terms": {"field": "shop", "order": {"s": "asc"}}}, "value key"),
+    ({"terms": {"field": "shop", "order": {"t": "asc"}}}, "Can't sort a [terms] aggregation [t]"),
+    ({"terms": {"field": "shop", "order": {"_key": "up"}}}, "Unknown order direction [up]"),
+    ({"terms": {"field": "shop", "order": {}}}, "at least one field"),
+    ({"terms": {"field": "shop", "min_doc_count": 0}}, "not supported yet"),
+    ({"terms": {"field": "shop", "min_doc_count": -1}}, "Found [-1] in [a]"),
+    ({"terms": {"field": "n", "include": "1.*"}}, "only be applied to string fields"),
+    ({"terms": {"field": "shop", "include": {"partition": 0, "num_partitions": 2}}}, "partition"),
+    ({"terms": {"field": "n", "missing": "x"}}, 'For input string: "x"'),
+    ({"terms": {"field": "n", "format": "0.0"}}, "[format]"),
+    ({"date_histogram": {"field": "d"}}, "Invalid interval specified"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "2d"}}, "The supplied interval [2d]"),
+    ({"date_histogram": {"field": "d", "fixed_interval": "1w"}}, "failed to parse [1w]"),
+    ({"date_histogram": {"field": "d", "fixed_interval": "0d"}}, "Zero or negative"),
+    ({"date_histogram": {"field": "d", "fixed_interval": "1d", "calendar_interval": "1d"}}, "Cannot use"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "1d", "time_zone": "nope"}}, "Unknown time-zone ID: nope"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "1d", "hard_bounds": {}}}, "[hard_bounds]"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "1d", "min_doc_count": 0,
+                         "order": {"_count": "asc"}}}, "[min_doc_count] above 0"),
+    ({"histogram": {"field": "n"}}, "interval must be positive"),
+    ({"histogram": {"field": "n", "interval": -1}}, "[interval] must be >0"),
+    ({"histogram": {"field": "n", "interval": 1, "extended_bounds": {"min": 2, "max": 1}}}, "cannot be greater"),
+    ({"histogram": {"field": "shop", "interval": 1}}, "of type [keyword] is not supported"),
+    ({"histogram": {"field": "d", "interval": 1}}, "not supported yet"),
+    ({"range": {"field": "n", "ranges": []}}, "No [ranges] specified for the [a] aggregation"),
+    ({"range": {"field": "n", "ranges": [{"from": "x"}]}}, "x"),
+    ({"range": {"field": "n", "ranges": [{"gte": 1}]}}, "[gte]"),
+    ({"date_range": {"field": "d", "ranges": [{"from": "x"}]}}, "failed to parse date field [x]"),
+    ({"date_range": {"field": "n", "ranges": [{"from": 1}]}}, "not supported yet"),
+    ({"extended_stats": {"field": "n", "sigma": -1}}, "Found [-1.0] in [a]"),
+    ({"extended_stats": {"field": "d"}}, "not supported yet"),
+    ({"percentiles": {"field": "n", "percents": []}}, "[percents] must not be empty: [a]"),
+    ({"percentiles": {"field": "n", "percents": [101]}}, "got [101.0]: [a]"),
+    ({"percentiles": {"field": "n", "percents": [5, 5]}}, "specified twice"),
+    ({"percentiles": {"field": "n", "hdr": {}}}, "[hdr]"),
+    ({"percentiles": {"field": "shop"}}, "of type [keyword] is not supported")])
+def test_aggregation_parameters_refuse(conn, sales, agg, reason):
+    inner = {"m": {"min": {"field": "n"}}, "s": {"stats": {"field": "n"}}, "t": {"terms": {"field": "tag"}}}
+    status, body = _search(conn, sales[0], {"aggs": {
+        "a": agg | ({"aggs": inner} if "terms" in agg else {})}})
+    assert status == 400 and reason in body["error"]["reason"], body
+
+
+def test_too_many_buckets(conn, fresh_indices):
+    name = fresh_indices("many")
+    _fill(conn, name, ({"n": i} for i in range(300)))
+    each = {"terms": {"field": "n", "size": 300}}
+    ones = {"filters": {"filters": [{"match_all": {}}] * 250}}
+    status, body = _search(conn, name, {"aggs": {"a": _under(ones, i=each)}})
+    assert status == 400 and body["error"]["type"] == "too_many_buckets_exception", body
+    status, body = _search(conn, name, {"aggs": {"a": _under(ones, i=ones)}})
+    assert status == 400 and "more than 1000 counts" in body["error"]["reason"], body
+
+
 @pytest.mark.parametrize("agg, reason", [
     ({"filter": {}}, "query"), ({"filter": []}, "[START_OBJECT]"),
     ({"filter": {"bogus": {}}}, "unknown query [bogus]"),
@@ -8098,7 +8502,11 @@ def test_stats_aggregation(conn, combined):
     ({"filters": {"filters": 3}}, "Unknown key for a VALUE_NUMBER in [a]: [filters]."),
     ({"filters": {"filters": [{"match_all": {}}], "x": 1}}, "in [a]: [x]."),
     ({"filters": {"filters": [{"match_all": {}}], "other_bucket": "true"}}, "[other_bucket]"),
-    ({"filter": {"match_all": {}}, "aggs": {"x": {"min": {"field": "n"}}}}, "sub-aggregations"),
+    ({"min": {"field": "n"}, "aggs": {"x": {"min": {"field": "n"}}}},
+     "Aggregator [a] of type [min] cannot accept sub-aggregations"),
+    ({"filter": {"match_all": {}}, "aggs": {}, "aggregations": {}}, "under [a]"),
+    ({"filter": {"match_all": {}}, "aggs": {"x>y": {"min": {"field": "n"}}}}, "name [x>y]"),
+    ({"filter": {"match_all": {}}, "aggs": {"x": {"terms": {"field": "t"}}}}, "Fielddata"),
     ({"filter": {"match_all": {}}, "meta": {}}, "[meta]"),
     ({"missing": {"field": "t"}}, "Fielddata is disabled"), ({"missing": {"field": "_id"}}, "[_id]"),
     ({"missing": {"field": "n", "missing": 1}}, "[missing]"), ({"missing": {}}, "field"),
@@ -9909,6 +10317,38 @@ def test_field_name_is_not_sql(conn, fresh_indices, name):
     assert (found["n"]["value"], found["m"]["doc_count"], found["f"]["doc_count"]) == (2, 0, 1)
     status, answer = _request(conn, "POST", f"/{index}/_explain/0", {"query": {"match": {name: "fox"}}})
     assert (status, answer["matched"]) == (200, True)
+
+
+@pytest.mark.parametrize("name", HOSTILE)
+def test_field_name_is_not_sql_in_aggregations(conn, fresh_indices, name):
+    index = fresh_indices("hostile")
+    k, n, d, t = (prefix + name for prefix in "kndt")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {
+        k: {"type": "keyword"}, n: {"type": "long"}, d: {"type": "date"}, t: {"type": "text"}}}})[0] == 200
+    _write(conn, index, [{k: name, n: 1, d: "2026-01-05", t: "a dog"}, {k: "x", n: 2, d: "2026-02-05", t: "a fox"}, {n: 3}])
+    metrics = {kind + name: {kind: {"field": n}} for kind in (
+        "min", "max", "avg", "sum", "stats", "extended_stats", "percentiles", "value_count", "cardinality")}
+    buckets = {  # and how many documents each has
+        "terms": ({"field": k, "missing": name + "?", "exclude": ["y" + name], "order": {"max" + name: "asc"}}, [1, 1, 1]),
+        "histogram": ({"field": n, "interval": 1}, [1, 1, 1]),
+        "date_histogram": ({"field": d, "calendar_interval": "month"}, [1, 1]),
+        "range": ({"field": n, "ranges": [{"to": 3, "key": name}, {"from": 3}]}, [2, 1]),
+        "date_range": ({"field": d, "ranges": [{"from": "2026-02-01"}]}, [1]),
+        "filters": ({"filters": {name: {"match": {t: "dog"}}, "z" + name: {"term": {k: name}}}, "other_bucket_key": "zz" + name},
+                    [1, 1, 2])}
+    single = {"filter": ({"match": {t: "dog"}}, 1), "missing": ({"field": k}, 1)}
+    counts = lambda agg: [b["doc_count"] for _, b in (
+        sorted(agg["buckets"].items()) if isinstance(agg["buckets"], dict) else enumerate(agg["buckets"]))]
+    inner = metrics | {kind + name: {kind: params} | ({"aggs": metrics} if kind == "terms" else {})
+                       for kind, (params, _) in buckets.items()}
+    for kind, (params, expected) in buckets.items():
+        agg = _aggregate(conn, index, {kind: params, "aggs": inner}, {"match_all": {}})
+        assert counts(agg) == expected, (kind, agg)
+        for bucket in agg["buckets"].values() if isinstance(agg["buckets"], dict) else agg["buckets"]:
+            assert sum(counts(bucket["histogram" + name])) == bucket["doc_count"]
+    for kind, (params, expected) in single.items():
+        agg = _aggregate(conn, index, {kind: params, "aggs": inner})
+        assert (agg["doc_count"], counts(agg["terms" + name])) == (expected, [1]), agg
 
 
 @pytest.mark.parametrize("text", HOSTILE)

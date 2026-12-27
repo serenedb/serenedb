@@ -29,6 +29,7 @@
 #include "iresearch/parser/peg/special_string_utils.hpp"
 #include "iresearch/parser/peg/token_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -145,14 +146,10 @@ class ParseResult {
   ParseResult(const ParseResult&) = delete;
   ParseResult& operator=(const ParseResult&) = delete;
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != ParseResultType::INVALID && type != TARGET::TYPE) {
-      ThrowCastError(TARGET::TYPE);
-    }
-    return reinterpret_cast<TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == ParseResultType::INVALID || type == T::TYPE;
   }
-  [[noreturn]] void ThrowCastError(ParseResultType target) const;
   [[noreturn]] static void ThrowChildIndexError();
   [[noreturn]] static void ThrowEmptyOptionalError();
 
@@ -278,7 +275,7 @@ struct ParseResultList : ParseResult {
 
   template<typename T>
   T& Child(idx_t index) {
-    return GetChild(index).template Cast<T>();
+    return downCast<T>(GetChild(index));
   }
 
   void SetChild(idx_t index, ParseResult& child) {

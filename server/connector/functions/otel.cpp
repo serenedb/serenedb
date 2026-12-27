@@ -34,6 +34,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -906,7 +907,7 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     using Request = const typename Source::Request;
     auto state = std::make_unique<SourceState>();
-    const auto& data = input.bind_data->Cast<SourceBindData>();
+    const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
     const auto* request =
       data.request != nullptr
         ? static_cast<Request*>(data.request)
@@ -951,9 +952,10 @@ std::unique_ptr<duckdb::FunctionData> SourceBind(
 template<typename Source>
 void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  const auto& data = input.bind_data->Cast<SourceBindData>();
-  auto& state = input.global_state->Cast<SourceState<Source>>();
-  auto& local = input.local_state->Cast<SourceLocalState<Source>>();
+  const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
+  auto& state = irs::utils::downCast<SourceState<Source>>(*input.global_state);
+  auto& local =
+    irs::utils::downCast<SourceLocalState<Source>>(*input.local_state);
   PrepareChunk(output);
   Out out{output, data};
   duckdb::idx_t row = 0;

@@ -28,6 +28,7 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -71,14 +72,14 @@ bool LimitSQLExporter::ProducesOneRow(
     return true;
   }
   if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    auto& aggregate = op.Cast<LogicalAggregate>();
+    auto& aggregate = downCast<LogicalAggregate>(op);
     return aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1;
   }
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
     return ProducesOneRow(*op.children[0], single_row_ctes);
   }
   if (op.type == LogicalOperatorType::LOGICAL_EXPRESSION_GET) {
-    return op.Cast<LogicalExpressionGet>().expressions.size() == 1 &&
+    return downCast<LogicalExpressionGet>(op).expressions.size() == 1 &&
            ProducesOneRow(*op.children[0], single_row_ctes);
   }
   if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
@@ -88,12 +89,12 @@ bool LimitSQLExporter::ProducesOneRow(
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
     auto ctes = single_row_ctes;
     if (ProducesOneRow(*op.children[0], ctes)) {
-      ctes.push_back(op.Cast<LogicalMaterializedCTE>().table_index);
+      ctes.push_back(downCast<LogicalMaterializedCTE>(op).table_index);
     }
     return ProducesOneRow(*op.children[1], ctes);
   }
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto index = op.Cast<LogicalCTERef>().cte_index;
+    auto index = downCast<LogicalCTERef>(op).cte_index;
     return absl::c_linear_search(single_row_ctes, index);
   }
   return false;
@@ -177,7 +178,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
   const LogicalPlanVerificationPath& path,
   const LogicalPlanVerificationPath& expression_path) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = expression.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(expression);
     return column.Depth() == 0
              ? ResolveLimitColumn(column.Binding(), input, path)
              : LimitBindingFailure(path);
@@ -221,7 +222,8 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
     [&](std::unique_ptr<ParsedExpression>& expr) {
       if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
         for (auto& entry : replacements) {
-          if (expr->Cast<ColumnRefExpression>().ColumnNames() == entry.first) {
+          if (downCast<ColumnRefExpression>(*expr).ColumnNames() ==
+              entry.first) {
             expr = entry.second->Copy();
             return;
           }

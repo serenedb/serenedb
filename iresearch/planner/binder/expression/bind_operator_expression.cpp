@@ -13,10 +13,12 @@
 
 #include "catalog/builtin.hpp"
 #include "catalog/kind.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
@@ -27,6 +29,7 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -62,38 +65,19 @@ LogicalType ExpressionBinder::ResolveNotType(
 LogicalType ExpressionBinder::ResolveCoalesceType(
   OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
   if (children.empty()) {
-    throw InternalException("IN requires at least a single child node");
+    throw InternalException("COALESCE requires at least a single child node");
   }
   // get the maximum type from the children
   LogicalType max_type =
     ExpressionBinder::GetExpressionReturnType(*children[0]);
-  bool is_in_operator =
-    (op.GetExpressionType() == ExpressionType::COMPARE_IN ||
-     op.GetExpressionType() == ExpressionType::COMPARE_NOT_IN);
   for (idx_t i = 1; i < children.size(); i++) {
     auto child_return = ExpressionBinder::GetExpressionReturnType(*children[i]);
-    if (is_in_operator) {
-      // If it's IN/NOT_IN operator, adjust DECIMAL and VARCHAR returned type.
-      if (!BoundComparisonExpression::TryBindComparison(
-            context, max_type, child_return, max_type,
-            op.GetExpressionType())) {
-        throw BinderException(
-          op,
-          "Cannot mix values of type %s and %s in %s clause - an explicit cast "
-          "is required",
-          max_type.ToString(), child_return.ToString(),
-          op.GetExpressionType() == ExpressionType::COMPARE_IN ? "IN"
-                                                               : "NOT IN");
-      }
-    } else {
-      // If it's COALESCE operator, don't do extra adjustment.
-      if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return,
-                                             max_type)) {
-        throw BinderException(op,
-                              "Cannot mix values of type %s and %s in COALESCE "
-                              "operator - an explicit cast is required",
-                              max_type.ToString(), child_return.ToString());
-      }
+    if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return,
+                                           max_type)) {
+      throw BinderException(op,
+                            "Cannot mix values of type %s and %s in COALESCE "
+                            "operator - an explicit cast is required",
+                            max_type.ToString(), child_return.ToString());
     }
   }
 
@@ -101,11 +85,6 @@ LogicalType ExpressionBinder::ResolveCoalesceType(
   for (auto& child : children) {
     child =
       BoundCastExpression::AddCastToType(binder, std::move(child), max_type);
-    if (is_in_operator) {
-      // If it's IN/NOT_IN operator, push collation functions.
-      ExpressionBinder::PushCollation(context, child, max_type,
-                                      CollationType::EQUALITY_COLLATIONS);
-    }
   }
   return max_type;
 }
@@ -122,7 +101,10 @@ LogicalType ExpressionBinder::ResolveOperatorType(
       return LogicalType::BOOLEAN;
     case ExpressionType::COMPARE_IN:
     case ExpressionType::COMPARE_NOT_IN:
-      ResolveCoalesceType(op, children);
+      CompareAsOneType(
+        op, children,
+        op.GetExpressionType() == ExpressionType::COMPARE_IN ? "IN" : "NOT IN",
+        CollationType::EQUALITY_COLLATIONS);
       // (NOT) IN always returns a boolean
       return LogicalType::BOOLEAN;
     case ExpressionType::OPERATOR_COALESCE: {
@@ -173,9 +155,10 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
     // them, so bind a copy and leave the original intact for the scopes further
     // out
     auto attempt = op.Copy();
-    auto result = ScopeAt(scope.GetIndex())
-                    .BindGroupingFunction(attempt->Cast<OperatorExpression>(),
-                                          depth + scope.GetIndex());
+    auto result =
+      ScopeAt(scope.GetIndex())
+        .BindGroupingFunction(downCast<OperatorExpression>(*attempt),
+                              depth + scope.GetIndex());
     if (!result.HasError()) {
       ExtractCorrelatedExpressions(binder, *result.expression);
       return result;
@@ -185,6 +168,17 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
     }
   }
   return BindResult(std::move(bind_error));
+}
+
+static void CountFromOne(ClientContext& context,
+                         std::unique_ptr<Expression>& place) {
+  if (!place->GetReturnType().IsNumeric()) {
+    return;
+  }
+  std::vector<std::unique_ptr<Expression>> sum;
+  sum.push_back(std::move(place));
+  sum.push_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(1)));
+  place = BindBuiltinScalarFunction(context, "+", std::move(sum));
 }
 
 BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
@@ -251,8 +245,8 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         function_name = "json_extract";
         auto& i_exp = *children[1];
         if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-            !i_exp.Cast<BoundConstantExpression>().GetValue().IsNull()) {
-          auto& const_exp = i_exp.Cast<BoundConstantExpression>();
+            !downCast<BoundConstantExpression>(i_exp).GetValue().IsNull()) {
+          auto& const_exp = downCast<BoundConstantExpression>(i_exp);
           if (const_exp.GetReturnType().IsNumeric()) {
             const_exp.SetValue(
               const_exp.GetValue().DefaultCastAs(LogicalType::BIGINT));
@@ -264,7 +258,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         function_name = "variant_extract";
         auto& i_exp = *children[1];
         if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-          auto& const_exp = i_exp.Cast<BoundConstantExpression>();
+          auto& const_exp = downCast<BoundConstantExpression>(i_exp);
           if (!const_exp.GetValue().IsNull() &&
               const_exp.GetReturnType().IsIntegral()) {
             const_exp.SetValue(
@@ -273,11 +267,21 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
           }
         }
       } else {
+        if (irs::pg::IsCatalogVector(b_exp_type)) {
+          CountFromOne(context, children[1]);
+        }
         function_name = "array_extract";
       }
       break;
     }
     case ExpressionType::ARRAY_SLICE:
+      if (const auto vector = children[0]->GetReturnType();
+          irs::pg::IsCatalogVector(vector)) {
+        CountFromOne(context, children[1]);
+        CountFromOne(context, children[2]);
+        children[0] = BoundCastExpression::AddCastToType(
+          context, std::move(children[0]), vector.WithoutName());
+      }
       function_name = "array_slice";
       break;
     case ExpressionType::STRUCT_EXTRACT: {
@@ -304,7 +308,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         function_name =
           extract_expr_type.IsJSONType() ? "json_extract" : "variant_extract";
         if (name_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-          auto& const_exp = name_exp.Cast<BoundConstantExpression>();
+          auto& const_exp = downCast<BoundConstantExpression>(name_exp);
           if (!const_exp.GetValue().IsNull()) {
             const_exp.SetValue(const_exp.GetValue().ToString());
             const_exp.SetReturnType(LogicalType::VARCHAR);

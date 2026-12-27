@@ -1197,7 +1197,7 @@ template<ParquetMetadataOperatorType OP_TYPE>
 std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
-  auto& bind_data = input.bind_data->Cast<ParquetMetaDataBindData>();
+  auto& bind_data = downCast<ParquetMetaDataBindData>(*input.bind_data);
   auto res = std::make_unique<ParquetMetadataLocalState>();
   switch (OP_TYPE) {
     case ParquetMetadataOperatorType::META_DATA:
@@ -1226,14 +1226,15 @@ std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(
     default:
       throw InternalException("Unsupported ParquetMetadataOperatorType");
   }
-  return irs::utils::downCast<ParquetMetadataLocalState>(std::move(res));
+  return res;
 }
 
 void ParquetMetaDataOperator::Function(ClientContext& context,
                                        TableFunctionInput& data_p,
                                        DataChunk& output) {
-  auto& global_state = data_p.global_state->Cast<ParquetMetadataGlobalState>();
-  auto& local_state = data_p.local_state->Cast<ParquetMetadataLocalState>();
+  auto& global_state =
+    downCast<ParquetMetadataGlobalState>(*data_p.global_state);
+  auto& local_state = downCast<ParquetMetadataLocalState>(*data_p.local_state);
 
   idx_t output_count = 0;
 
@@ -1288,14 +1289,14 @@ void ParquetMetaDataOperator::Function(ClientContext& context,
 
 OperatorPartitionData ParquetMetaDataOperator::GetPartitionData(
   ClientContext& context, TableFunctionGetPartitionInput& input) {
-  auto& local_state = input.local_state->Cast<ParquetMetadataLocalState>();
+  auto& local_state = downCast<ParquetMetadataLocalState>(*input.local_state);
   return OperatorPartitionData(local_state.file_idx.GetIndex());
 }
 
 double ParquetMetaDataOperator::Progress(
   ClientContext& context, const FunctionData* bind_data_p,
   const GlobalTableFunctionState* global_state) {
-  auto& global_data = global_state->Cast<ParquetMetadataGlobalState>();
+  auto& global_data = downCast<ParquetMetadataGlobalState>(*global_state);
   return global_data.GetProgress() * 100.0;
 }
 

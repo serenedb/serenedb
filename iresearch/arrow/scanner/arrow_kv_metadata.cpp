@@ -20,6 +20,7 @@
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -95,7 +96,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
 
 std::unique_ptr<GlobalTableFunctionState> InitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<ArrowKvMetadataBindData>();
+  auto& bind_data = downCast<ArrowKvMetadataBindData>(*input.bind_data);
   auto result = std::make_unique<ArrowKvMetadataGlobalState>(
     bind_data.files->GetTotalFileCount());
   bind_data.files->InitializeScan(result->scan);
@@ -110,9 +111,10 @@ std::unique_ptr<LocalTableFunctionState> InitLocal(
 
 void Function(ClientContext& context, TableFunctionInput& input,
               DataChunk& output) {
-  auto& bind_data = input.bind_data->Cast<ArrowKvMetadataBindData>();
-  auto& global_state = input.global_state->Cast<ArrowKvMetadataGlobalState>();
-  auto& state = input.local_state->Cast<ArrowKvMetadataLocalState>();
+  auto& bind_data = downCast<ArrowKvMetadataBindData>(*input.bind_data);
+  auto& global_state =
+    downCast<ArrowKvMetadataGlobalState>(*input.global_state);
+  auto& state = downCast<ArrowKvMetadataLocalState>(*input.local_state);
   while (state.next_row == state.rows.size()) {
     OpenFileInfo file;
     {

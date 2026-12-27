@@ -252,6 +252,35 @@ TEST_F(TransactionTest, AnObjectLivesUntilTheEndOfTheTransactionThatSawIt) {
   EXPECT_EQ(reader.View().Get(oid).header.name, "c");
 }
 
+TEST_F(TransactionTest, WhatNoOneSeesAnymoreIsFreedByTheNextEnd) {
+  const auto oid = MakeSequence("s");
+  auto& transactions = Transactions::Get();
+  auto& background = irs::AsyncRuntime::Get().Background();
+  Client reader;
+  const std::weak_ptr<const Object> dropped = reader.Begin().Find(oid);
+  Client writer;
+  writer.Begin();
+  writer.Drop(oid);
+  writer.Commit();
+  background.Drain();
+  {
+    const WalkGuard walk{transactions.SharedWalks()};
+    reader.Commit();
+    background.Drain();
+  }
+  Transactions::Placed placed;
+  {
+    absl::MutexLock lock{&transactions.SequenceMutex()};
+    placed = transactions.Place({});
+  }
+  transactions.Publish(placed.commit, false, false);
+  EXPECT_FALSE(dropped.expired());
+  reader.Begin();
+  reader.Commit();
+  background.Drain();
+  EXPECT_TRUE(dropped.expired());
+}
+
 TEST_F(TransactionTest, TheFirstOfTwoCommitsWins) {
   const auto oid = MakeSequence("s");
   Client first;

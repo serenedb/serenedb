@@ -1159,7 +1159,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
         options = now;
         auto parsed = _conn->ExtractStatements(query);
         const auto next = &statement - statements.data();
-        std::ranges::move(parsed.begin() + next, parsed.end(), &statement);
+        absl::c_move(std::span{parsed}.subspan(next), &statement);
       }
     }
     refusable([&] { RequireNotAborted(statement.get()); });

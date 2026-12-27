@@ -1,0 +1,30 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+
+query
+SELECT ST_AsText(p) AS p, ST_Contains(g, p) AS contains, ST_Covers(g, p) AS covers, ST_Crosses(g, p) AS crosses
+FROM (SELECT ST_GeomFromText('MULTILINESTRING((0 0, 2 2), EMPTY)') AS g), (VALUES ('MULTIPOINT(1 1, 7 7)'), ('MULTIPOINT(1 1)')) AS t (p_text), LATERAL (SELECT ST_GeomFromText(p_text) AS p)
+ORDER BY p_text;
+----
+p	contains	covers	crosses
+MULTIPOINT (1 1)	t	t	f
+MULTIPOINT (1 1, 7 7)	f	f	t
+
+
+query
+SELECT ST_AsText(p) AS p, ST_Contains(g, p) AS contains, ST_Covers(g, p) AS covers, ST_Crosses(g, p) AS crosses
+FROM (SELECT ST_GeomFromText('MULTIPOLYGON(((0 0, 2 0, 2 2, 0 2, 0 0)), EMPTY)') AS g), (VALUES ('MULTIPOINT(1 1, 7 7)'), ('MULTIPOINT(1 1, 2 2)')) AS t (p_text), LATERAL (SELECT ST_GeomFromText(p_text) AS p)
+ORDER BY p_text;
+----
+p	contains	covers	crosses
+MULTIPOINT (1 1, 2 2)	t	t	f
+MULTIPOINT (1 1, 7 7)	f	f	t
+
+
+query
+SELECT ST_Contains(ST_GeomFromText('MULTILINESTRING(EMPTY)'), ST_GeomFromText('MULTIPOINT(1 1)')) AS lines, ST_Contains(ST_GeomFromText('MULTIPOLYGON(EMPTY)'), ST_GeomFromText('MULTIPOINT(1 1)')) AS polygons;
+----
+lines	polygons
+f	f

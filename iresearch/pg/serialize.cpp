@@ -919,12 +919,6 @@ IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
   }
 }
 
-const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayType::GetChildType(type)
-           : duckdb::ListType::GetChildType(type);
-}
-
 template<typename Core>
 void FlattenArray(SerializationContext& context, const RUVF& vdata,
                   duckdb::idx_t source_row, uint64_t& leaf_oid, bool& has_null,
@@ -941,7 +935,7 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
       absl::big_endian::Store32(dim_sizes_data + deeper * 8, 0);
       absl::big_endian::Store32(dim_sizes_data + deeper * 8 + 4, 1);
       ++deeper;
-      leaf = &ChildOf(*leaf);
+      leaf = &duckdb::ListOrArrayChildType(*leaf);
     }
     leaf_oid = Type2Oid(*leaf);
     return;
@@ -984,7 +978,7 @@ struct MultiDimArrayCore {
     int32_t ndim = 0;
     while (IsDimensionOf<Core>(*t)) {
       ++ndim;
-      t = &ChildOf(*t);
+      t = &duckdb::ListOrArrayChildType(*t);
       leaf = RemoteChild(leaf, 0);
     }
     if (GetSliceResolved(vdata, row).size == 0) {
@@ -2078,16 +2072,17 @@ class TextBuilder {
                                         std::move(null_text), array_size);
     }
     if (IsMultirange(type)) {
-      auto child = Range(ChildOf(type), level, null_element);
+      auto child =
+        Range(duckdb::ListOrArrayChildType(type), level, null_element);
       return std::make_unique<ListNode>(std::move(child), level, "{", "}", ",",
                                         std::move(null_text), array_size);
     }
-    const auto* leaf = &ChildOf(type);
+    const auto* leaf = &duckdb::ListOrArrayChildType(type);
     while (IsArrayDimension(*leaf)) {
-      leaf = &ChildOf(*leaf);
+      leaf = &duckdb::ListOrArrayChildType(*leaf);
     }
     const char separator = ArrayDelimiter(*leaf);
-    const auto& child_type = ChildOf(type);
+    const auto& child_type = duckdb::ListOrArrayChildType(type);
     auto child = IsArrayDimension(child_type)
                    ? Inline(child_type, level, null_element)
                    : Element(child_type, level, TextQuoting::Array, separator,
@@ -2346,7 +2341,7 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
     const auto* element_type = &type;
     size_t dims = 0;
     while (IsArrayDimension(*element_type)) {
-      element_type = &ChildOf(*element_type);
+      element_type = &duckdb::ListOrArrayChildType(*element_type);
       ++dims;
     }
     return GetArraySerialization(*element_type, dims > 1

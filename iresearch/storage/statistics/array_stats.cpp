@@ -11,106 +11,11 @@
 
 #include "iresearch/storage/statistics/array_stats.hpp"
 
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
-
-void ArrayStats::Construct(BaseStatistics& stats) {
-  stats.child_stats = std::unique_ptr<BaseStatistics[]>(new BaseStatistics[1]);
-  BaseStatistics::Construct(stats.child_stats[0],
-                            ArrayType::GetChildType(stats.GetType()));
-}
-
-BaseStatistics ArrayStats::CreateUnknown(LogicalType type) {
-  auto child_stats =
-    BaseStatistics::CreateUnknown(ArrayType::GetChildType(type));
-  auto result =
-    BaseStatistics::FromChildStats(std::move(type), {&child_stats, 1});
-  result.InitializeUnknown();
-  return result;
-}
-
-BaseStatistics ArrayStats::CreateEmpty(LogicalType type) {
-  auto child_stats = BaseStatistics::CreateEmpty(ArrayType::GetChildType(type));
-  auto result =
-    BaseStatistics::FromChildStats(std::move(type), {&child_stats, 1});
-  result.InitializeEmpty();
-  return result;
-}
-
-void ArrayStats::Copy(BaseStatistics& stats, const BaseStatistics& other) {
-  D_ASSERT(stats.child_stats);
-  D_ASSERT(other.child_stats);
-  stats.child_stats[0].Copy(other.child_stats[0]);
-}
-
-const BaseStatistics& ArrayStats::GetChildStats(const BaseStatistics& stats) {
-  if (stats.GetStatsType() != StatisticsType::ARRAY_STATS) {
-    throw InternalException(
-      "ArrayStats::GetChildStats called on stats that is not a array");
-  }
-  D_ASSERT(stats.child_stats);
-  return stats.child_stats[0];
-}
-BaseStatistics& ArrayStats::GetChildStats(BaseStatistics& stats) {
-  if (stats.GetStatsType() != StatisticsType::ARRAY_STATS) {
-    throw InternalException(
-      "ArrayStats::GetChildStats called on stats that is not a array");
-  }
-  D_ASSERT(stats.child_stats);
-  return stats.child_stats[0];
-}
-
-void ArrayStats::SetChildStats(BaseStatistics& stats,
-                               std::unique_ptr<BaseStatistics> new_stats) {
-  if (!new_stats) {
-    stats.child_stats[0] =
-      BaseStatistics::CreateUnknown(ArrayType::GetChildType(stats.GetType()));
-  } else {
-    stats.child_stats[0].Copy(*new_stats);
-  }
-}
-
-void ArrayStats::Merge(BaseStatistics& stats, const BaseStatistics& other,
-                       StatsMergeType merge_type) {
-  if (other.GetType().id() == LogicalTypeId::VALIDITY) {
-    return;
-  }
-
-  auto& child_stats = ArrayStats::GetChildStats(stats);
-  auto& other_child_stats = ArrayStats::GetChildStats(other);
-  child_stats.Merge(other_child_stats, merge_type);
-}
-
-void ArrayStats::Serialize(const BaseStatistics& stats,
-                           Serializer& serializer) {
-  auto& child_stats = ArrayStats::GetChildStats(stats);
-  serializer.WriteProperty(200, "child_stats", child_stats);
-}
-
-void ArrayStats::Deserialize(Deserializer& deserializer, BaseStatistics& base) {
-  auto& type = base.GetType();
-  D_ASSERT(type.id() == LogicalTypeId::ARRAY);
-  auto& child_type = ArrayType::GetChildType(type);
-
-  // Push the logical type of the child type to the deserialization context
-  deserializer.Set<const LogicalType&>(child_type);
-  base.child_stats[0].Copy(
-    deserializer.ReadProperty<BaseStatistics>(200, "child_stats"));
-  deserializer.Unset<LogicalType>();
-}
-
-child_list_t<Value> ArrayStats::ToStruct(const BaseStatistics& stats) {
-  auto& child_stats = ArrayStats::GetChildStats(stats);
-  child_list_t<Value> result;
-  result.emplace_back("child_stats", child_stats.ToStruct());
-  return result;
-}
 
 void ArrayStats::Verify(const BaseStatistics& stats, const Vector& vector,
                         const SelectionVector& sel, idx_t count) {

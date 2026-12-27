@@ -377,6 +377,12 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
                                   bind_data.get());
 }
 
+bool LogicalGet::EmitsRowsAsRead() const {
+  // an in-out function decides itself which of the rows it reads it emits
+  return children.empty() && !table_filters.HasFilters() &&
+         !extra_info.sample_options && !dynamic_filters;
+}
+
 bool LogicalGet::FiltersBeforeLimit() {
   for (auto& entry : table_filters) {
     auto pushdown = TableFilterPushdown::Reject;

@@ -262,6 +262,36 @@ def test_a_cold_column_scan_skips_the_row_groups_its_filter_rules_out(tmp_path: 
     assert 0 < fetched * 4 < stored, (fetched, stored)
 
 
+def test_a_cold_scan_of_runs_leaves_the_other_columns_when_its_filter_passes_no_run(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/runs-{tmp_path.name}"
+    query = "SELECT DISTINCT * FROM runs WHERE k % 1000003 = 5"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TABLE runs WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT (hash(i // 4) % 2000000000)::INTEGER AS k, "
+                    "hash(i // 4 + 1) AS a, hash(i // 4 + 2) AS b, hash(i // 4 + 3) AS c "
+                    "FROM range(1500000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) runs")
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                fake.log = []
+                rows = conn.execute(query).fetchall()
+                log, fake.log = fake.log, None
+        finally:
+            server.stop()
+        fetched, stored = _fetched_and_stored(fake, log)
+    assert rows == []
+    assert 0 < fetched * 3 < stored, (fetched, stored)
+
+
 def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_together(
         tmp_path: Path) -> None:
     location = f"s3://bucket/projected-{tmp_path.name}"

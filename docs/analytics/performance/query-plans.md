@@ -280,4 +280,4 @@ In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even witho
 
 Filters, projections, unions, joins and cross products can sit in between when they call no volatile function such as `random()`. With a `LIMIT`, sorted or not, or a join such a query skips rows it doesn't need while it runs. An expression in between or a filter of the scan that can fail, such as a division, then usually makes the scan return every row. A scan with a filter of its own leaves out repeated rows when it returns only the column of the filter, and otherwise where all or most of the rows pass. It returns every row with a `TABLESAMPLE` and in row groups with deleted rows.
 
-`rows_scanned` in the JSON output still counts the rows that were left out. When only some of the values pass a filter of the scan, it is estimated from their share, because a dictionary doesn't say how often a value occurs.
+Where a scan leaves repeated rows out, `rows_scanned` in the JSON output counts every row it covered, also the rows that a filter of the scan rejects.

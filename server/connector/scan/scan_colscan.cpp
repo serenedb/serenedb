@@ -90,7 +90,10 @@ std::optional<DifferentRows> ScanDifferent(ScanGlobalState& g,
     l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
   if (rows) {
     l.doc_cursor += rows->scanned;
-    l.produced_rows += rows->passed - rows->count;
+    l.produced_rows += rows->scanned - rows->count;
+    if (rows->count == 0) {
+      l.ahead_produced += rows->scanned;
+    }
   }
   return rows;
 }

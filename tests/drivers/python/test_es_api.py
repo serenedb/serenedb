@@ -1271,6 +1271,23 @@ def test_es9_disabled_object(conn, client, fresh_indices):
                  "the object [z] is not supported yet", kind="mapper_parsing_exception")
 
 
+def test_removed_settings_forget_no_field(conn, fresh_indices):
+    name = fresh_indices("settings_fields")
+    assert _request(conn, "PUT", f"/{name}", {
+        "settings": {"max_result_window": 100}, "mappings": {"properties": {
+            "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "n"}, "a": DISABLED}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_settings", {"index.max_result_window": None})[0] == 200
+    for field in "bcde":
+        assert _request(conn, "PUT", f"/{name}/_doc/{field}", {field: {"v": 1}})[0] == 201
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "f": DISABLED, "x": {"type": "alias", "path": "m"}, "y": {"type": "alias", "path": "n"}}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {
+        "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "m"},
+        "y": {"type": "alias", "path": "n"}, **dict.fromkeys("abcdef", DISABLED)}
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"a": 5})[0] == 201
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["a"] == DISABLED
+
+
 def test_es9_underscore_names(client, fresh_indices):
     name = fresh_indices("underscore")
     client.index(index=name, id="1", document={"_x": 1, "_type": "word"}, refresh=True)
@@ -1659,6 +1676,29 @@ def test_es9_concurrent_bulks_add_fields(client, fresh_indices, precreated):
     for batch in range(5):
         assert client.count(index=name, query={"range": {f"b{batch}": {"gte": 0}}})["count"] == 80
     assert len(_fields(client, name)) == 14
+
+
+def test_two_writers_add_one_field(conn, client, fresh_indices):
+    """The field that a transaction adds has its type for the writes that wait for it."""
+    name = fresh_indices("two_types")
+    client.indices.create(index=name)
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg, ThreadPoolExecutor(2) as pool:
+        def write(key, document):
+            other = _connect()
+            answer = _request(other, "PUT", f"/{name}/_doc/{key}", document)
+            other.close()
+            return answer
+
+        pg.execute("BEGIN")
+        pg.execute(f"""SELECT * FROM sdb_es_apply_bulk('{name}', '{{"index":{{"_id":"1"}}}}\n{{"f":1}}\n')""")
+        text = pool.submit(write, "2", {"f": "word", "g": 1})
+        number = pool.submit(write, "3", {"f": "7", "h": 1})
+        pg.execute("COMMIT")
+        status, body = text.result(timeout=60)
+        assert (status, body["error"]["type"]) == (400, "document_parsing_exception"), body
+        assert number.result(timeout=60)[0] == 201
+    assert _types(client, name) == {"f": "long", "h": "long"}
+    assert _rows(name, "_id, f") == [("1", 1), ("3", 7)]
 
 
 def test_dynamic_mapping_privileges(conn, client, fresh_indices):
@@ -8961,6 +9001,7 @@ def _rows(name, columns):
 
 @pytest.mark.parametrize("field, shown, stored", [
     ({"type": "long", "null_value": "7"}, 7, 7), ({"type": "integer", "null_value": 7.0}, 7, 7),
+    ({"type": "integer", "null_value": 2147483647}, 2147483647, 2147483647),
     ({"type": "double", "null_value": 2}, 2.0, 2.0), ({"type": "float", "null_value": 1.5}, 1.5, 1.5),
     ({"type": "boolean", "null_value": "false"}, False, False), ({"type": "keyword", "null_value": 5}, "5", "5"),
     ({"type": "date", "null_value": 5}, "5", datetime.datetime(1970, 1, 1, microsecond=5000)),
@@ -8984,6 +9025,8 @@ def test_null_value(conn, fresh_indices, field, shown, stored):
     ({"type": "long", "null_value": "x"}, 'For input string: "x"'),
     ({"type": "long", "null_value": 7.5}, "Value [7.5] has a decimal part"),
     ({"type": "integer", "null_value": 3000000000}, "Value [3000000000] is out of range for an integer"),
+    ({"type": "date", "format": ""}, "Error parsing [format] on field [f]: No date pattern provided"),
+    ({"type": "float", "null_value": -1e300}, "[float] supports only finite values, but got [-Infinity]"),
     ({"type": "boolean", "null_value": 1}, "Failed to parse value [1] as only [true] or [false] are allowed."),
     ({"type": "date", "null_value": "x"}, "Error parsing [null_value] on field [f]: failed to parse date field [x]"),
     ({"type": "text", "null_value": "x"}, "[null_value : x]"),

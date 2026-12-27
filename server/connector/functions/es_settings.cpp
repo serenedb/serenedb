@@ -324,10 +324,6 @@ constexpr auto kFixed = std::to_array<Fixed>({
 // The text of a null.
 constexpr std::string_view kNull = "null";
 
-[[noreturn]] IRS_NO_INLINE void Refuse(std::string_view reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(reason));
-}
-
 std::string Text(simdjson::ondemand::value value) {
   return std::string{
     value.type() == JsonType::string
@@ -383,8 +379,8 @@ void Flatten(simdjson::ondemand::value value, std::string path, Settings& out) {
 
 void CheckValue(std::string_view name, std::string_view value) {
   const auto refuse_parse = [&](std::string_view detail) {
-    Refuse(absl::StrCat("Failed to parse value [", value,
-                        "] for setting [index.", name, "]", detail));
+    RefuseEsSetting(absl::StrCat("Failed to parse value [", value,
+                                 "] for setting [index.", name, "]", detail));
   };
   if (name == "number_of_shards" || name == "number_of_replicas" ||
       name == "mapping.total_fields.limit") {
@@ -420,7 +416,7 @@ void CheckValue(std::string_view name, std::string_view value) {
                            return absl::ConsumeSuffix(&number, unit);
                          }) ||
          !absl::SimpleAtoi(number, &parsed))) {
-      Refuse(absl::StrCat(
+      RefuseEsSetting(absl::StrCat(
         "failed to parse setting [index.refresh_interval] "
         "with value [",
         value, "] as a time value: unit is missing or unrecognized"));
@@ -428,19 +424,21 @@ void CheckValue(std::string_view name, std::string_view value) {
   } else if (name == "mode") {
     if (value == "time_series" || value == "logsdb" || value == "columnar" ||
         value == "logsdb_columnar") {
-      Refuse(absl::StrCat("index mode [", value, "] is not supported yet"));
+      RefuseEsSetting(
+        absl::StrCat("index mode [", value, "] is not supported yet"));
     }
     if (value != "standard" && value != "lookup") {
-      Refuse(absl::StrCat("[", value,
-                          "] is an invalid index mode, valid modes are: "
-                          "[standard,time_series,logsdb,lookup,columnar,"
-                          "logsdb_columnar]"));
+      RefuseEsSetting(
+        absl::StrCat("[", value,
+                     "] is an invalid index mode, valid modes are: "
+                     "[standard,time_series,logsdb,lookup,columnar,"
+                     "logsdb_columnar]"));
     }
   } else if (name == "mapping.coerce" || name == "mapping.ignore_malformed" ||
              name == "hidden") {
     if (value != "true" && value != "false") {
-      Refuse(absl::StrCat("Failed to parse value [", value,
-                          "] as only [true] or [false] are allowed."));
+      RefuseEsSetting(absl::StrCat("Failed to parse value [", value,
+                                   "] as only [true] or [false] are allowed."));
     }
   } else if (name == "codec") {
     if (!absl::c_linear_search(
@@ -448,14 +446,14 @@ void CheckValue(std::string_view name, std::string_view value) {
                                            "legacy_best_compression",
                                            "legacy_default", "lucene_default"}),
           value)) {
-      Refuse(
+      RefuseEsSetting(
         absl::StrCat("unknown value for [index.codec] must be one of "
                      "[default, lucene_default, best_compression] but "
                      "was: ",
                      value));
     }
   } else if (name == "soft_deletes.enabled" && value != "true") {
-    Refuse(
+    RefuseEsSetting(
       "Creating indices with soft-deletes disabled is no longer supported. "
       "Please do not specify a value for setting "
       "[index.soft_deletes.enabled].");
@@ -463,8 +461,8 @@ void CheckValue(std::string_view name, std::string_view value) {
   const auto fixed = absl::c_find_if(
     kFixed, [&](const Fixed& entry) { return entry.name == name; });
   if (fixed != kFixed.end() && value != fixed->value) {
-    Refuse(absl::StrCat("setting [index.", name, "] with value [", value,
-                        "] is not supported yet"));
+    RefuseEsSetting(absl::StrCat("setting [index.", name, "] with value [",
+                                 value, "] is not supported yet"));
   }
 }
 
@@ -483,10 +481,11 @@ bool IsDynamic(std::string_view name) {
 void CheckSettings(const Settings& settings) {
   for (const auto& [name, setting] : settings) {
     if (!IsDynamic(name) && !IsIn(name, kFinal, kFinalGroups)) {
-      Refuse(absl::StrCat("unknown setting [index.", name,
-                          "] please check that any required plugins are "
-                          "installed, or check the breaking changes "
-                          "documentation for removed settings"));
+      RefuseEsSetting(
+        absl::StrCat("unknown setting [index.", name,
+                     "] please check that any required plugins are "
+                     "installed, or check the breaking changes "
+                     "documentation for removed settings"));
     }
     if (setting.text != kNull) {
       CheckValue(name, setting.text);
@@ -514,7 +513,7 @@ Settings StoredSettings(const catalog::Tags& tags) {
   if (const auto tag = tags.find(kEsSettingsTag); tag != tags.end()) {
     utils::JsonParser json;
     if (const auto ec = json.Parse(tag->second); ec != simdjson::SUCCESS) {
-      Refuse(simdjson::error_message(ec));
+      RefuseEsSetting(simdjson::error_message(ec));
     }
     Flatten(json.Document().get_value(), {}, settings);
   }
@@ -570,7 +569,7 @@ void UpdateEsSettings(std::string_view index, std::string_view body,
     }
   }
   if (!kept.empty()) {
-    Refuse(absl::StrCat(
+    RefuseEsSetting(absl::StrCat(
       "Can't update non dynamic setting(s) [", absl::StrJoin(kept, ", "),
       "] for open indices [[", index,
       "]]. Create a new index with the desired setting(s) and reindex your "
@@ -603,13 +602,13 @@ EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
   CheckSettings(settings);
   if (const auto order = settings.find("sort.order"); order != settings.end()) {
     if (!settings.contains("sort.field")) {
-      Refuse(
+      RefuseEsSetting(
         "setting [index.sort.order] requires [index.sort.field] to be "
         "configured");
     }
     const auto check = [](std::string_view value) {
       if (!value.empty() && value != "asc" && value != "desc") {
-        Refuse(absl::StrCat("Illegal sort order:", value));
+        RefuseEsSetting(absl::StrCat("Illegal sort order:", value));
       }
     };
     check(order->second.text);
@@ -619,7 +618,7 @@ EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
   const auto shards = settings.find("number_of_shards");
   if (mode != settings.end() && mode->second.text == "lookup" &&
       shards != settings.end() && shards->second.text != "1") {
-    Refuse(
+    RefuseEsSetting(
       absl::StrCat("index with [lookup] mode must have "
                    "[index.number_of_shards] set to 1 or unset; provided ",
                    shards->second.text));

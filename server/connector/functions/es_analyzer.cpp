@@ -43,11 +43,9 @@
 namespace sdb::connector {
 namespace {
 
-// Names the dictionary of the fields without `analyzer`.
-constexpr std::string_view kAnalyzerTag = kEsAnalyzerTag;
-// Numbered; "<dictionary> <analyzer>".
+// Followed by the name of the analyzer, with its dictionary as the value.
 constexpr std::string_view kAnalyzersTag = "es.analyzers.";
-// Numbered; "<filters> <normalizer>".
+// Followed by the name of the normalizer, with its filters as the value.
 constexpr std::string_view kNormalizersTag = "es.normalizers.";
 constexpr std::string_view kUnsupported = "unsupported";
 
@@ -120,10 +118,6 @@ constexpr auto kOtherTokenizers = std::to_array<std::string_view>({
   "uax_url_email",
 });
 
-[[noreturn]] IRS_NO_INLINE void Refuse(std::string_view reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(reason));
-}
-
 template<size_t N>
 const Part* FindPart(const std::array<Part, N>& parts, std::string_view name) {
   const auto it =
@@ -189,7 +183,8 @@ std::map<std::string, Parameters> Definitions(const EsSettings& settings,
     const auto path = std::string_view{it->first}.substr(prefix.size());
     const auto dot = path.rfind('.');
     if (dot == std::string_view::npos) {
-      Refuse(absl::StrCat("malformed setting [index.", it->first, "]"));
+      RefuseEsSetting(
+        absl::StrCat("malformed setting [index.", it->first, "]"));
     }
     definitions[std::string{path.substr(0, dot)}].emplace(path.substr(dot + 1),
                                                           it->second);
@@ -211,16 +206,16 @@ std::string DictionaryFor(std::string_view analyzer, Parameters parameters,
   if (!type.empty() && type != "custom") {
     const auto* built_in = FindPart(kBuiltIn, type);
     if (!built_in && !absl::c_linear_search(kOtherTypes, type)) {
-      Refuse(absl::StrCat("Unknown analyzer type [", type, "] for [", analyzer,
-                          "]"));
+      RefuseEsSetting(absl::StrCat("Unknown analyzer type [", type, "] for [",
+                                   analyzer, "]"));
     }
     return std::string{built_in && parameters.empty() ? built_in->stage : ""};
   }
   const auto tokenizer = Take(parameters, "tokenizer").text;
   if (tokenizer.empty()) {
-    Refuse(absl::StrCat("analyzer [", analyzer,
-                        "] must specify either an analyzer type, or a "
-                        "tokenizer"));
+    RefuseEsSetting(absl::StrCat("analyzer [", analyzer,
+                                 "] must specify either an analyzer type, or a "
+                                 "tokenizer"));
   }
   std::string dictionary{tokenizer == "standard"    ? "words"
                          : tokenizer == "letter"    ? "letters"
@@ -233,9 +228,9 @@ std::string DictionaryFor(std::string_view analyzer, Parameters parameters,
   }
   if (dictionary.empty()) {
     if (!absl::c_linear_search(kOtherTokenizers, tokenizer)) {
-      Refuse(absl::StrCat("Custom Analyzer [", analyzer,
-                          "] failed to find tokenizer under name [", tokenizer,
-                          "]"));
+      RefuseEsSetting(absl::StrCat("Custom Analyzer [", analyzer,
+                                   "] failed to find tokenizer under name [",
+                                   tokenizer, "]"));
     }
     return {};
   }
@@ -261,12 +256,12 @@ std::string NormalizationFor(std::string_view normalizer, Parameters parameters,
     return std::string{type};
   }
   if (!type.empty() && type != "custom") {
-    Refuse(absl::StrCat("Unknown normalizer type [", type, "] for [",
-                        normalizer, "]"));
+    RefuseEsSetting(absl::StrCat("Unknown normalizer type [", type, "] for [",
+                                 normalizer, "]"));
   }
   if (parameters.contains("tokenizer")) {
-    Refuse(absl::StrCat("Custom normalizer [", normalizer,
-                        "] cannot configure a tokenizer"));
+    RefuseEsSetting(absl::StrCat("Custom normalizer [", normalizer,
+                                 "] cannot configure a tokenizer"));
   }
   const auto filters = Take(parameters, "filter");
   std::vector<std::string_view> parts;
@@ -284,13 +279,17 @@ std::string NormalizationFor(std::string_view normalizer, Parameters parameters,
 
 }  // namespace
 
+void RefuseEsSetting(std::string_view reason) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(reason));
+}
+
 std::map<std::string, std::string> ReadEsAnalyzers(const EsSettings& settings) {
   std::map<std::string, std::string> analyzers;
   for (auto& [name, parameters] : Definitions(settings, "analysis.analyzer.")) {
     auto dictionary = DictionaryFor(name, std::move(parameters), settings);
     if (dictionary.empty() && (name == "default" || name == kDefaultSearch ||
                                name == "default_search_quote")) {
-      Refuse("this default analyzer is not supported yet");
+      RefuseEsSetting("this default analyzer is not supported yet");
     }
     analyzers.emplace(name, std::move(dictionary));
   }
@@ -319,8 +318,8 @@ std::string EsNormalizedSql(std::string sql, std::string_view normalization) {
 
 EsAnalyzers::EsAnalyzers(const EsIndexSettings& settings)
   : _default{kEsStandardDictionary},
-    _configured{settings.analyzers.begin(), settings.analyzers.end()},
-    _normalizers{settings.normalizers.begin(), settings.normalizers.end()} {
+    _configured{settings.analyzers},
+    _normalizers{settings.normalizers} {
   if (const auto node = _configured.extract("default")) {
     _default = node.mapped();
   }
@@ -328,31 +327,26 @@ EsAnalyzers::EsAnalyzers(const EsIndexSettings& settings)
 
 EsAnalyzers::EsAnalyzers(const catalog::Tags& tags)
   : _default{kEsStandardDictionary} {
-  const auto add = [](auto& names, std::string_view value) {
-    const std::pair<std::string, std::string> parts =
-      absl::StrSplit(value, absl::MaxSplits(' ', 1));
-    names.emplace(parts.second, parts.first);
-  };
-  for (const auto& [tag, value] : tags) {
-    if (tag == kAnalyzerTag) {
-      _default = value;
-    } else if (tag.starts_with(kAnalyzersTag)) {
-      add(_configured, value);
-    } else if (tag.starts_with(kNormalizersTag)) {
-      add(_normalizers, value);
-    }
+  if (const auto tag = tags.find(kEsAnalyzerTag); tag != tags.end()) {
+    _default = tag->second;
   }
+  ForEachEsTag(tags, kAnalyzersTag,
+               [&](std::string_view name, std::string_view dictionary) {
+                 _configured.emplace(name, dictionary);
+               });
+  ForEachEsTag(tags, kNormalizersTag,
+               [&](std::string_view name, std::string_view filters) {
+                 _normalizers.emplace(name, filters);
+               });
 }
 
 void EsAnalyzers::Store(catalog::Tags& tags) const {
-  tags[std::string{kAnalyzerTag}] = _default;
+  tags[std::string{kEsAnalyzerTag}] = _default;
   for (const auto& [name, dictionary] : _configured) {
-    tags[absl::StrCat(kAnalyzersTag, tags.size())] =
-      absl::StrCat(dictionary, " ", name);
+    tags[absl::StrCat(kAnalyzersTag, name)] = dictionary;
   }
   for (const auto& [name, filters] : _normalizers) {
-    tags[absl::StrCat(kNormalizersTag, tags.size())] =
-      absl::StrCat(filters, " ", name);
+    tags[absl::StrCat(kNormalizersTag, name)] = filters;
   }
 }
 

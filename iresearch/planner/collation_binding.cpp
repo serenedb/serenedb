@@ -126,6 +126,9 @@ std::vector<std::string> FunctionsOf(ClientContext& context,
       case LogicalTypeId::BIT:
         return {"bitstring_byte_comparable"};
       case LogicalTypeId::INTERVAL:
+        if (use == CollationType::SORT_KEY_COLLATIONS) {
+          return {};
+        }
         return {"normalized_interval"};
       case LogicalTypeId::VARIANT:
         return {"variant_comparator"};
@@ -153,31 +156,48 @@ std::unique_ptr<Expression> ElementLambda(std::unique_ptr<Expression> body) {
   return lambda;
 }
 
+Expressions ExtractFields(ClientContext& context, const Expression& element,
+                          const LogicalType& type) {
+  Expressions values;
+  values.reserve(StructType::GetChildCount(type));
+  if (type.id() == LogicalTypeId::UNION) {
+    values.push_back(Call(context, "union_tag", element.Copy()));
+    for (idx_t i = 0; i < UnionType::GetMemberCount(type); ++i) {
+      values.push_back(
+        Call(context, "union_extract", element.Copy(),
+             std::make_unique<BoundConstantExpression>(
+               Value{UnionType::GetMemberName(type, i).GetIdentifierName()})));
+    }
+    return values;
+  }
+  const std::string_view function =
+    type.id() == LogicalTypeId::TUPLE ? "struct_extract" : "struct_extract_at";
+  for (idx_t i = 0; i < StructType::GetChildCount(type); ++i) {
+    values.push_back(Call(context, function, element.Copy(),
+                          std::make_unique<BoundConstantExpression>(
+                            Value::BIGINT(static_cast<int64_t>(i + 1)))));
+  }
+  return values;
+}
+
 bool PushIntoStruct(ClientContext& context, std::unique_ptr<Expression>& source,
                     const LogicalType& type, CollationType use) {
   const auto element = std::make_unique<BoundReferenceExpression>(
     Identifier{kElement}, type, idx_t{0});
-  const bool is_tuple = type.id() == LogicalTypeId::TUPLE;
   const auto& fields = StructType::GetChildTypes(type);
-  Expressions values;
-  values.reserve(fields.size());
+  auto values = ExtractFields(context, *element, type);
   bool is_changed = false;
   for (size_t i = 0; i < fields.size(); ++i) {
-    auto field =
-      Call(context, is_tuple ? "struct_extract" : "struct_extract_at",
-           element->Copy(),
-           std::make_unique<BoundConstantExpression>(
-             Value::BIGINT(static_cast<int64_t>(i + 1))));
-    is_changed |=
-      ExpressionBinder::PushCollation(context, field, fields[i].second, use);
-    field->SetAlias(fields[i].first);
-    values.push_back(std::move(field));
+    is_changed |= ExpressionBinder::PushCollation(context, values[i],
+                                                  fields[i].second, use);
+    values[i]->SetAlias(fields[i].first);
   }
   if (!is_changed) {
     return false;
   }
   auto value = FunctionBinder{context}.BindScalarFunction(
-    is_tuple ? "row" : "struct_pack", std::move(values));
+    type.id() == LogicalTypeId::STRUCT ? "struct_pack" : "row",
+    std::move(values));
   auto is_null = std::make_unique<BoundOperatorExpression>(
     ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
   is_null->GetChildrenMutable().push_back(element->Copy());
@@ -200,6 +220,9 @@ bool PushIntoList(ClientContext& context, std::unique_ptr<Expression>& source,
   if (!ExpressionBinder::PushCollation(context, element, type, use)) {
     return false;
   }
+  if (source->GetReturnType().id() == LogicalTypeId::MAP) {
+    source = Call(context, "map_entries", std::move(source));
+  }
   source = Call(context, "list_transform", std::move(source),
                 ElementLambda(std::move(element)));
   return true;
@@ -213,14 +236,23 @@ bool ExpressionBinder::PushCollation(ClientContext& context,
                                      CollationType use) {
   StackDepth::Check();
   if (!HasOwnOrder(type)) {
-    if (StructType::IsStruct(type)) {
-      return PushIntoStruct(context, source, type, use);
-    }
-    if (type.id() == LogicalTypeId::LIST) {
-      return PushIntoList(context, source, ListType::GetChildType(type), use);
-    }
-    if (type.id() == LogicalTypeId::ARRAY) {
-      return PushIntoList(context, source, ArrayType::GetChildType(type), use);
+    const bool is_sort_key = use == CollationType::SORT_KEY_COLLATIONS;
+    switch (type.id()) {
+      case LogicalTypeId::STRUCT:
+      case LogicalTypeId::TUPLE:
+        return PushIntoStruct(context, source, type, use);
+      case LogicalTypeId::UNION:
+        return !is_sort_key && PushIntoStruct(context, source, type, use);
+      case LogicalTypeId::LIST:
+        return PushIntoList(context, source, ListType::GetChildType(type), use);
+      case LogicalTypeId::MAP:
+        return !is_sort_key &&
+               PushIntoList(context, source, ListType::GetChildType(type), use);
+      case LogicalTypeId::ARRAY:
+        return PushIntoList(context, source, ArrayType::GetChildType(type),
+                            use);
+      default:
+        break;
     }
   }
   const auto functions = FunctionsOf(context, type, use);

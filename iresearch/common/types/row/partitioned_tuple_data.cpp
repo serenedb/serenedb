@@ -96,7 +96,6 @@ void PartitionedTupleData::AppendUnified(PartitionedTupleDataAppendState& state,
                                          const SelectionVector& append_sel,
                                          const idx_t append_count) {
   D_ASSERT(state.cursors.size() == partitions.size());
-  D_ASSERT(!layout.IsSortKeyLayout());
   D_ASSERT(skip_bits == 0);
   const auto actual_append_count =
     append_count == DConstants::INVALID_INDEX ? input.size() : append_count;
@@ -400,11 +399,6 @@ void PartitionedTupleData::Unpin() {
   for (auto& partition : partitions) {
     partition->Unpin();
   }
-}
-
-std::vector<std::unique_ptr<TupleDataCollection>>&
-PartitionedTupleData::GetPartitions() {
-  return partitions;
 }
 
 std::unique_ptr<TupleDataCollection> PartitionedTupleData::GetUnpartitioned() {

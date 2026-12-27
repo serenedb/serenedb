@@ -31,14 +31,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/print.h"
-#include "catalog/relation.h"
-#include "catalog/role_graph.h"
-#include "catalog/source.h"
-#include "catalog/view.h"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/print.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/role_graph.hpp"
+#include "catalog/source.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -167,9 +167,8 @@ inline std::optional<std::string> ListedVariadicType(
 
 template<const auto& kColumns, auto List>
 TableFunction CatalogListing(Identifier name) {
-  auto function =
-    ListingFunction<kColumns, List, CatalogListingBindData::Bind>(
-      std::move(name));
+  auto function = ListingFunction<kColumns, List, CatalogListingBindData::Bind>(
+    std::move(name));
   function.pushdown_complex_filter = CatalogListingBindData::PushFilters;
   function.required_capability = RoleCapability::Superuser;
   return function;

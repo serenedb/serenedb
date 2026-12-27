@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/secret.h"
+#include "catalog/secret.hpp"
 
 namespace irs::httpfs::s3 {
 namespace {

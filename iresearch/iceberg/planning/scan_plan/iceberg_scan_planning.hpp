@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 #include "iresearch/iceberg/catalog/iceberg_rest.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_file_identity.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/markdown_render.h"
+#include "connector/functions/markdown_render.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

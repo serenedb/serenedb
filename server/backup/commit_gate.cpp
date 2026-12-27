@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/commit_gate.h"
+#include "backup/commit_gate.hpp"
 
 namespace sdb::backup {
 

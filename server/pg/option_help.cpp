@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/option_help.h"
+#include "pg/option_help.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

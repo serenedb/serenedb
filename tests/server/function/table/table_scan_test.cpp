@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "test_functions.h"
+#include "test_functions.hpp"
 
 namespace {
 

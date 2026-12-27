@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
@@ -47,15 +47,15 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/print.h"
-#include "catalog/relation.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/sql_utils.h"
+#include "catalog/definition.hpp"
+#include "catalog/print.hpp"
+#include "catalog/relation.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/format_type.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/sql_utils.hpp"
 
 using irs::pg::kBit;
 using irs::pg::kBpchar;

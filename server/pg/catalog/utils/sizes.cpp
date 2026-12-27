@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/sizes.h"
+#include "pg/catalog/utils/sizes.hpp"
 
 #include <string_view>
 
-#include "catalog/kind.h"
-#include "catalog/version.h"
-#include "search/store.h"
+#include "catalog/kind.hpp"
+#include "catalog/version.hpp"
+#include "search/store.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;

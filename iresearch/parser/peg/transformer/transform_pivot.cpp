@@ -85,7 +85,8 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
       for (auto& group : *groups) {
         Identifier name{std::move(group)};
         set.insert(ProjectionIndex(select->groups.group_expressions.size()));
-        select->select_list.push_back(std::make_unique<ColumnRefExpression>(name));
+        select->select_list.push_back(
+          std::make_unique<ColumnRefExpression>(name));
         select->groups.group_expressions.push_back(
           std::make_unique<ColumnRefExpression>(std::move(name)));
       }
@@ -101,8 +102,8 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
 
   auto pivot = std::make_unique<PivotRef>();
   pivot->pivots = std::move(*pivots);
-  const auto on_data = absl::c_find_if(
-    pivot->pivots, [](const PivotColumn& column) {
+  const auto on_data =
+    absl::c_find_if(pivot->pivots, [](const PivotColumn& column) {
       return column.pivot_enum.empty() && column.entries.empty();
     });
   if (on_data != pivot->pivots.end() && transformer.pivot_on_data.empty()) {

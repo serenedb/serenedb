@@ -24,7 +24,7 @@
 #include <optional>
 #include <string>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/role_spec.hpp"

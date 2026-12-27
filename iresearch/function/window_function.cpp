@@ -43,9 +43,8 @@ WindowFunction::WindowFunction(
   window_global_function_t global, window_local_function_t local,
   window_sink_function_t sink, window_finalize_function_t finalize,
   window_evaluate_function_t evaluate)
-  : SimpleFunction{std::move(name),
-                   FunctionSignature{std::move(arguments),
-                                     std::move(return_type)}},
+  : SimpleFunction{std::move(name), FunctionSignature{std::move(arguments),
+                                                      std::move(return_type)}},
     window_enum{window_enum} {
   this->bind = bind;
   this->bounds = bounds;

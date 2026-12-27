@@ -34,9 +34,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/row_position.h"
-#include "search/search_table_changes.h"
-#include "search_test_utils.h"
+#include "connector/row_position.hpp"
+#include "search/search_table_changes.hpp"
+#include "search_test_utils.hpp"
 
 namespace {
 

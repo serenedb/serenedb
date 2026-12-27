@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/oid.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/value.hpp"
 

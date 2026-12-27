@@ -26,17 +26,17 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/drop.h"
-#include "catalog/statement/role.h"
-#include "catalog/statement/table.h"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/drop.hpp"
+#include "catalog/statement/role.hpp"
+#include "catalog/statement/table.hpp"
 #include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace duckdb {
 
@@ -67,13 +67,12 @@ void RefuseRequired(Binder& binder, const FoundTarget& found) {
   const auto& object = *found.object;
   if (found.part != 0) {
     const auto& lookup = binder.GetLookup();
-    const auto constraint =
-      Describe(lookup, object,
-               sdb::catalog::ConstraintOfIndex(object, found.part).oid);
+    const auto constraint = Describe(
+      lookup, object, sdb::catalog::ConstraintOfIndex(object, found.part).oid);
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-      ERR_MSG("cannot drop ", Describe(lookup, object, found.part),
-              " because ", constraint, " requires it"),
+      ERR_MSG("cannot drop ", Describe(lookup, object, found.part), " because ",
+              constraint, " requires it"),
       ERR_HINT("You can drop ", constraint, " instead."));
   }
   RefuseBuiltin(binder, object, true);
@@ -92,8 +91,8 @@ FoundTarget FindSecret(Binder& binder, const DropInfo& info,
   }
   const auto& view = binder.View();
   const auto& version = *info.persistent ? view.Stored() : view.Session();
-  const auto& secret = version.Find(
-    version.Find(NameView{0, NameSet::Secrets, name.name.name}));
+  const auto& secret =
+    version.Find(version.Find(NameView{0, NameSet::Secrets, name.name.name}));
   if (secret) {
     return {.object = secret.get()};
   }
@@ -109,14 +108,14 @@ FoundTarget FindSecret(Binder& binder, const DropInfo& info,
 void Add(Binder& binder, const DropInfo& info, const ObjectName& name,
          FoundTarget found, DropPlan& plan) {
   if (found.server) {
-    plan.remote.push_back(
-      ForServer(binder, *found.server, std::move(found.path),
-                std::make_unique<DropStatement>(DropInfo{
-                  .type = info.type,
-                  .objects = {name},
-                  .if_exists = info.if_exists,
-                  .cascade = info.cascade,
-                })));
+    plan.remote.push_back(ForServer(binder, *found.server,
+                                    std::move(found.path),
+                                    std::make_unique<DropStatement>(DropInfo{
+                                      .type = info.type,
+                                      .objects = {name},
+                                      .if_exists = info.if_exists,
+                                      .cascade = info.cascade,
+                                    })));
   } else if (found.object) {
     RefuseRequired(binder, found);
     const auto oid = found.object->header.oid;
@@ -207,9 +206,9 @@ void RequireNoSubscriptions(ClientContext& context, const Object& database) {
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
       ERR_MSG("database \"", database.header.name,
               "\" is being used by logical replication subscription"),
-      ERR_DETAIL(count == 1 ? "There is 1 subscription."
-                            : absl::StrCat("There are ", count,
-                                           " subscriptions.")));
+      ERR_DETAIL(count == 1
+                   ? "There is 1 subscription."
+                   : absl::StrCat("There are ", count, " subscriptions.")));
   }
 }
 
@@ -230,15 +229,14 @@ BoundStatement Binder::Bind(DropStatement& statement) {
       }
       break;
     case ObjectType::Role:
-      return BindChange(
-        *this, kDrop, [plan = std::move(plan)](Change& change) {
-          const auto& session = change.Context().Session();
-          DropRoles(change, ObjectsOf(change, plan), session.SessionRole(),
-                    session.CurrentRole());
-          for (const auto& missing : plan.missing) {
-            change.Notice(missing);
-          }
-        });
+      return BindChange(*this, kDrop, [plan = std::move(plan)](Change& change) {
+        const auto& session = change.Context().Session();
+        DropRoles(change, ObjectsOf(change, plan), session.SessionRole(),
+                  session.CurrentRole());
+        for (const auto& missing : plan.missing) {
+          change.Notice(missing);
+        }
+      });
     case ObjectType::Database:
     case ObjectType::Server:
       return BindRun(

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/compaction_claims.h"
+#include "search/compaction_claims.hpp"
 
 #include <absl/algorithm/container.h>
 

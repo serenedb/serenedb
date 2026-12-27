@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 
@@ -27,11 +27,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/object.h"
-#include "catalog/operation.h"
-#include "jobs/scheduler.h"
-#include "pg/connection_context.h"
-#include "search/version_chain.tpp"
+#include "catalog/object.hpp"
+#include "catalog/operation.hpp"
+#include "jobs/scheduler.hpp"
+#include "pg/connection_context.hpp"
+#include "search/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {

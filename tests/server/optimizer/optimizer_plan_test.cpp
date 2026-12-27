@@ -48,7 +48,7 @@
 #include <utility>
 #include <vector>
 
-#include "optimizer_test_utils.h"
+#include "optimizer_test_utils.hpp"
 #include "test_resources.hpp"
 
 namespace {

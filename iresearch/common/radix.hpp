@@ -1,261 +1,277 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/radix.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <absl/base/internal/endian.h>
+#include <limits.h>
+
+#include <bit>
+#include <cfloat>
+#include <cstring>  // strlen() on Solaris
+#include <limits>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 
-#include <absl/base/internal/endian.h>
-
-#include <bit>
-#include <cfloat>
-#include <limits>
-#include <cstring> // strlen() on Solaris
-#include <limits.h>
-
 namespace duckdb {
 
 struct Radix {
-public:
-	template <class T>
-	static inline void EncodeData(data_ptr_t dataptr, T value) {
-		throw NotImplementedException("Cannot create data from this type");
-	}
+ public:
+  template<typename T>
+  static inline void EncodeData(data_ptr_t dataptr, T value) {
+    throw NotImplementedException("Cannot create data from this type");
+  }
 
-	template <class T>
-	static inline T DecodeData(const_data_ptr_t input) {
-		throw NotImplementedException("Cannot read data from this type");
-	}
+  template<typename T>
+  static inline T DecodeData(const_data_ptr_t input) {
+    throw NotImplementedException("Cannot read data from this type");
+  }
 
-	static inline uint32_t EncodeFloat(float x) {
-		return EncodeFloating<float, uint32_t>(x);
-	}
+  static inline uint32_t EncodeFloat(float x) {
+    return EncodeFloating<float, uint32_t>(x);
+  }
 
-	static inline float DecodeFloat(uint32_t input) {
-		return DecodeFloating<float, uint32_t>(input);
-	}
+  static inline float DecodeFloat(uint32_t input) {
+    return DecodeFloating<float, uint32_t>(input);
+  }
 
-	static inline uint64_t EncodeDouble(double x) {
-		return EncodeFloating<double, uint64_t>(x);
-	}
+  static inline uint64_t EncodeDouble(double x) {
+    return EncodeFloating<double, uint64_t>(x);
+  }
 
-	static inline double DecodeDouble(uint64_t input) {
-		return DecodeFloating<double, uint64_t>(input);
-	}
+  static inline double DecodeDouble(uint64_t input) {
+    return DecodeFloating<double, uint64_t>(input);
+  }
 
-private:
-	template <class T>
-	static void EncodeSigned(data_ptr_t dataptr, T value);
-	template <class T>
-	static T DecodeSigned(const_data_ptr_t input);
+ private:
+  template<typename T>
+  static void EncodeSigned(data_ptr_t dataptr, T value);
+  template<typename T>
+  static T DecodeSigned(const_data_ptr_t input);
 
-	//! Positive numbers set the sign bit and negative numbers flip every bit, without a branch on the sign; both zeros
-	//! share a key, every NaN sorts last and the infinities take the keys next to the ends.
-	template <class F, class U>
-	static inline U EncodeFloating(F x) {
-		constexpr U SIGN = U(1) << (sizeof(U) * 8 - 1);
-		constexpr U INFINITE = std::bit_cast<U>(std::numeric_limits<F>::infinity());
-		const auto bits = std::bit_cast<U>(x);
-		const auto magnitude = static_cast<U>(bits & ~SIGN);
-		if (static_cast<U>(magnitude - 1) >= static_cast<U>(INFINITE - 1)) [[unlikely]] {
-			if (magnitude == 0) {
-				return SIGN;
-			}
-			if (magnitude > INFINITE) {
-				return ~U(0);
-			}
-			return bits & SIGN ? U(0) : static_cast<U>(~U(0) - 1);
-		}
-		return static_cast<U>(bits ^
-		                      (static_cast<U>(static_cast<std::make_signed_t<U>>(bits) >> (sizeof(U) * 8 - 1)) | SIGN));
-	}
+  //! Positive numbers set the sign bit and negative numbers flip every bit,
+  //! without a branch on the sign; both zeros share a key, every NaN sorts last
+  //! and the infinities take the keys next to the ends.
+  template<typename F, typename U>
+  static inline U EncodeFloating(F x) {
+    constexpr U SIGN = U(1) << (sizeof(U) * 8 - 1);
+    constexpr U INFINITE = std::bit_cast<U>(std::numeric_limits<F>::infinity());
+    const auto bits = std::bit_cast<U>(x);
+    const auto magnitude = static_cast<U>(bits & ~SIGN);
+    if (static_cast<U>(magnitude - 1) >= static_cast<U>(INFINITE - 1))
+      [[unlikely]] {
+      if (magnitude == 0) {
+        return SIGN;
+      }
+      if (magnitude > INFINITE) {
+        return ~U(0);
+      }
+      return bits & SIGN ? U(0) : static_cast<U>(~U(0) - 1);
+    }
+    return static_cast<U>(
+      bits ^ (static_cast<U>(static_cast<std::make_signed_t<U>>(bits) >>
+                             (sizeof(U) * 8 - 1)) |
+              SIGN));
+  }
 
-	template <class F, class U>
-	static inline F DecodeFloating(U input) {
-		constexpr U SIGN = U(1) << (sizeof(U) * 8 - 1);
-		auto bits = (input & SIGN) != 0 ? static_cast<U>(input ^ SIGN) : static_cast<U>(~input);
-		bits = input == 0 ? std::bit_cast<U>(-std::numeric_limits<F>::infinity()) : bits;
-		bits = input == static_cast<U>(~U(0) - 1) ? std::bit_cast<U>(std::numeric_limits<F>::infinity()) : bits;
-		return std::bit_cast<F>(bits);
-	}
+  template<typename F, typename U>
+  static inline F DecodeFloating(U input) {
+    constexpr U SIGN = U(1) << (sizeof(U) * 8 - 1);
+    auto bits = (input & SIGN) != 0 ? static_cast<U>(input ^ SIGN)
+                                    : static_cast<U>(~input);
+    bits =
+      input == 0 ? std::bit_cast<U>(-std::numeric_limits<F>::infinity()) : bits;
+    bits = input == static_cast<U>(~U(0) - 1)
+             ? std::bit_cast<U>(std::numeric_limits<F>::infinity())
+             : bits;
+    return std::bit_cast<F>(bits);
+  }
 };
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, bool value) {
-	Store<uint8_t>(value ? 1 : 0, dataptr);
+  Store<uint8_t>(value ? 1 : 0, dataptr);
 }
 
-template <class T>
+template<typename T>
 void Radix::EncodeSigned(data_ptr_t dataptr, T value) {
-	using UNSIGNED = typename MakeUnsigned<T>::type;
-	constexpr auto SIGN = static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
-	absl::big_endian::Store(dataptr, static_cast<UNSIGNED>(static_cast<UNSIGNED>(value) ^ SIGN));
+  using UNSIGNED = typename MakeUnsigned<T>::type;
+  constexpr auto SIGN =
+    static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
+  absl::big_endian::Store(
+    dataptr, static_cast<UNSIGNED>(static_cast<UNSIGNED>(value) ^ SIGN));
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, int8_t value) {
-	EncodeSigned<int8_t>(dataptr, value);
+  EncodeSigned<int8_t>(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, int16_t value) {
-	EncodeSigned<int16_t>(dataptr, value);
+  EncodeSigned<int16_t>(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, int32_t value) {
-	EncodeSigned<int32_t>(dataptr, value);
+  EncodeSigned<int32_t>(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, int64_t value) {
-	EncodeSigned<int64_t>(dataptr, value);
+  EncodeSigned<int64_t>(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint8_t value) {
-	Store<uint8_t>(value, dataptr);
+  Store<uint8_t>(value, dataptr);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint16_t value) {
-	absl::big_endian::Store16(dataptr, value);
+  absl::big_endian::Store16(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint32_t value) {
-	absl::big_endian::Store32(dataptr, value);
+  absl::big_endian::Store32(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint64_t value) {
-	absl::big_endian::Store64(dataptr, value);
+  absl::big_endian::Store64(dataptr, value);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, hugeint_t value) {
-	EncodeData<int64_t>(dataptr, value.upper);
-	EncodeData<uint64_t>(dataptr + sizeof(value.upper), value.lower);
+  EncodeData<int64_t>(dataptr, value.upper);
+  EncodeData<uint64_t>(dataptr + sizeof(value.upper), value.lower);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, uhugeint_t value) {
-	EncodeData<uint64_t>(dataptr, value.upper);
-	EncodeData<uint64_t>(dataptr + sizeof(value.upper), value.lower);
+  EncodeData<uint64_t>(dataptr, value.upper);
+  EncodeData<uint64_t>(dataptr + sizeof(value.upper), value.lower);
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, float value) {
-	absl::big_endian::Store32(dataptr, EncodeFloat(value));
+  absl::big_endian::Store32(dataptr, EncodeFloat(value));
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, double value) {
-	absl::big_endian::Store64(dataptr, EncodeDouble(value));
+  absl::big_endian::Store64(dataptr, EncodeDouble(value));
 }
 
-template <>
+template<>
 inline void Radix::EncodeData(data_ptr_t dataptr, interval_t value) {
-	EncodeData<int32_t>(dataptr, value.months);
-	dataptr += sizeof(value.months);
-	EncodeData<int32_t>(dataptr, value.days);
-	dataptr += sizeof(value.days);
-	EncodeData<int64_t>(dataptr, value.micros);
+  EncodeData<int32_t>(dataptr, value.months);
+  dataptr += sizeof(value.months);
+  EncodeData<int32_t>(dataptr, value.days);
+  dataptr += sizeof(value.days);
+  EncodeData<int64_t>(dataptr, value.micros);
 }
 
-template <>
+template<>
 inline bool Radix::DecodeData(const_data_ptr_t input) {
-	return Load<uint8_t>(input) != 0;
+  return Load<uint8_t>(input) != 0;
 }
 
-template <class T>
+template<typename T>
 T Radix::DecodeSigned(const_data_ptr_t input) {
-	using UNSIGNED = typename MakeUnsigned<T>::type;
-	constexpr auto SIGN = static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
-	return static_cast<T>(static_cast<UNSIGNED>(absl::big_endian::Load<UNSIGNED>(input) ^ SIGN));
+  using UNSIGNED = typename MakeUnsigned<T>::type;
+  constexpr auto SIGN =
+    static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
+  return static_cast<T>(
+    static_cast<UNSIGNED>(absl::big_endian::Load<UNSIGNED>(input) ^ SIGN));
 }
 
-template <>
+template<>
 inline int8_t Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeSigned<int8_t>(input);
+  return DecodeSigned<int8_t>(input);
 }
 
-template <>
+template<>
 inline int16_t Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeSigned<int16_t>(input);
+  return DecodeSigned<int16_t>(input);
 }
 
-template <>
+template<>
 inline int32_t Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeSigned<int32_t>(input);
+  return DecodeSigned<int32_t>(input);
 }
 
-template <>
+template<>
 inline int64_t Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeSigned<int64_t>(input);
+  return DecodeSigned<int64_t>(input);
 }
 
-template <>
+template<>
 inline uint8_t Radix::DecodeData(const_data_ptr_t input) {
-	return Load<uint8_t>(input);
+  return Load<uint8_t>(input);
 }
 
-template <>
+template<>
 inline uint16_t Radix::DecodeData(const_data_ptr_t input) {
-	return absl::big_endian::Load16(input);
+  return absl::big_endian::Load16(input);
 }
 
-template <>
+template<>
 inline uint32_t Radix::DecodeData(const_data_ptr_t input) {
-	return absl::big_endian::Load32(input);
+  return absl::big_endian::Load32(input);
 }
 
-template <>
+template<>
 inline uint64_t Radix::DecodeData(const_data_ptr_t input) {
-	return absl::big_endian::Load64(input);
+  return absl::big_endian::Load64(input);
 }
 
-template <>
+template<>
 inline hugeint_t Radix::DecodeData(const_data_ptr_t input) {
-	hugeint_t result;
-	result.upper = DecodeData<int64_t>(input);
-	result.lower = DecodeData<uint64_t>(input + sizeof(int64_t));
-	return result;
+  hugeint_t result;
+  result.upper = DecodeData<int64_t>(input);
+  result.lower = DecodeData<uint64_t>(input + sizeof(int64_t));
+  return result;
 }
 
-template <>
+template<>
 inline uhugeint_t Radix::DecodeData(const_data_ptr_t input) {
-	uhugeint_t result;
-	result.upper = DecodeData<uint64_t>(input);
-	result.lower = DecodeData<uint64_t>(input + sizeof(uint64_t));
-	return result;
+  uhugeint_t result;
+  result.upper = DecodeData<uint64_t>(input);
+  result.lower = DecodeData<uint64_t>(input + sizeof(uint64_t));
+  return result;
 }
 
-template <>
+template<>
 inline float Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeFloat(absl::big_endian::Load32(input));
+  return DecodeFloat(absl::big_endian::Load32(input));
 }
 
-template <>
+template<>
 inline double Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeDouble(absl::big_endian::Load64(input));
+  return DecodeDouble(absl::big_endian::Load64(input));
 }
 
-template <>
+template<>
 inline interval_t Radix::DecodeData(const_data_ptr_t input) {
-	interval_t result;
-	result.months = DecodeData<int32_t>(input);
-	result.days = DecodeData<int32_t>(input + sizeof(int32_t));
-	result.micros = DecodeData<int64_t>(input + sizeof(int32_t) + sizeof(int32_t));
-	return result;
+  interval_t result;
+  result.months = DecodeData<int32_t>(input);
+  result.days = DecodeData<int32_t>(input + sizeof(int32_t));
+  result.micros =
+    DecodeData<int64_t>(input + sizeof(int32_t) + sizeof(int32_t));
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

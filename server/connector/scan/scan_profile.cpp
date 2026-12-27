@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_profile.h"
+#include "connector/scan/scan_profile.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/debugging/internal/demangle.h>

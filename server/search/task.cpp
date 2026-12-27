@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "task.h"
+#include "task.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
@@ -49,10 +49,10 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/util/result.hpp>
 
-#include "catalog/transactions.h"
-#include "search/engine.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/transactions.hpp"
+#include "search/engine.hpp"
+#include "server/utils/lifecycle.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::search {
 namespace {

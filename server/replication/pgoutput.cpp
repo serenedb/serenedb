@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/pgoutput.h"
+#include "replication/pgoutput.hpp"
 
 #include <absl/base/internal/endian.h>
 

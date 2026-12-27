@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/role_option.h"
+#include "catalog/role_option.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/role_spec.hpp"

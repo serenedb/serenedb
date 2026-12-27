@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/oauth.h"
+#include "network/pg/oauth.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
@@ -64,10 +64,10 @@
 #include <tuple>
 #include <vector>
 
-#include "network/credentials.h"
-#include "network/pg/auth_file.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "network/credentials.hpp"
+#include "network/pg/auth_file.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::pg {
 namespace {

@@ -22,7 +22,7 @@
 
 #include "iresearch/main/parse_iterator.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace duckdb {
 

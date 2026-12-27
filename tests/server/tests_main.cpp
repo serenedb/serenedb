@@ -25,11 +25,11 @@
 #include <iresearch/utils/command.hpp>
 #include <memory>
 
-#include "app/embedded.h"
-#include "catalog/test_source.h"
-#include "engine_context.h"
-#include "gtest_command.h"
-#include "test_functions.h"
+#include "app/embedded.hpp"
+#include "catalog/test_source.hpp"
+#include "engine_context.hpp"
+#include "gtest_command.hpp"
+#include "test_functions.hpp"
 
 namespace sdb::test {
 namespace {

@@ -1,55 +1,71 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/expression/star_expression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/sql_identifier.hpp"
-
 #include "iresearch/common/exception.hpp"
-
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
 
-std::string Sorted(const auto &list, const auto &text) {
-	std::vector<std::string> entries;
-	entries.reserve(list.size());
-	for (const auto &entry : list) {
-		entries.push_back(text(entry));
-	}
-	absl::c_sort(entries);
-	return absl::StrJoin(entries, ", ");
+std::string Sorted(const auto& list, const auto& text) {
+  std::vector<std::string> entries;
+  entries.reserve(list.size());
+  for (const auto& entry : list) {
+    entries.push_back(text(entry));
+  }
+  absl::c_sort(entries);
+  return absl::StrJoin(entries, ", ");
 }
 
-} // namespace
+}  // namespace
 
 StarExpression::StarExpression(Identifier relation_name_p)
-    : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR), relation_name(std::move(relation_name_p)) {
-}
+  : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR),
+    relation_name(std::move(relation_name_p)) {}
 
 std::string StarExpression::ToString() const {
-	if (expr) {
-		return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")") : absl::StrCat("(", expr->ToString(), ").*");
-	}
-	const bool has_relation = !relation_name.empty();
-	const bool has_exclude = !exclude_list.empty();
-	const bool has_replace = !replace_list.empty();
-	const bool has_rename = !rename_list.empty();
-	const auto excludes = Sorted(exclude_list, [](const auto &entry) { return entry.ToString(); });
-	const auto replaces = Sorted(replace_list, [](const auto &entry) {
-		return absl::StrCat(entry.second->ToString(), " AS ", SQLIdentifier::ToString(entry.first));
-	});
-	const auto renames = Sorted(rename_list, [](const auto &entry) {
-		return absl::StrCat(entry.first.ToString(), " AS ", SQLIdentifier::ToString(entry.second));
-	});
-	return absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
-	                    has_relation ? ".*" : "*", has_exclude ? " EXCLUDE (" : "", excludes, has_exclude ? ")" : "",
-	                    has_replace ? " REPLACE (" : "", replaces, has_replace ? ")" : "",
-	                    has_rename ? " RENAME (" : "", renames, has_rename ? ")" : "", columns ? ")" : "");
+  if (expr) {
+    return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")")
+                   : absl::StrCat("(", expr->ToString(), ").*");
+  }
+  const bool has_relation = !relation_name.empty();
+  const bool has_exclude = !exclude_list.empty();
+  const bool has_replace = !replace_list.empty();
+  const bool has_rename = !rename_list.empty();
+  const auto excludes =
+    Sorted(exclude_list, [](const auto& entry) { return entry.ToString(); });
+  const auto replaces = Sorted(replace_list, [](const auto& entry) {
+    return absl::StrCat(entry.second->ToString(), " AS ",
+                        SQLIdentifier::ToString(entry.first));
+  });
+  const auto renames = Sorted(rename_list, [](const auto& entry) {
+    return absl::StrCat(entry.first.ToString(), " AS ",
+                        SQLIdentifier::ToString(entry.second));
+  });
+  return absl::StrCat(
+    columns ? "COLUMNS(" : "",
+    has_relation ? SQLIdentifier::ToString(relation_name) : "",
+    has_relation ? ".*" : "*", has_exclude ? " EXCLUDE (" : "", excludes,
+    has_exclude ? ")" : "", has_replace ? " REPLACE (" : "", replaces,
+    has_replace ? ")" : "", has_rename ? " RENAME (" : "", renames,
+    has_rename ? ")" : "", columns ? ")" : "");
 }
 
 void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
@@ -63,9 +79,9 @@ void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
       auto value = std::move(entry->second);
       list.erase(entry);
       if (!list.try_emplace(std::move(to), std::move(value)).second) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("Duplicate entry \"", found.column, "\" in ",
-                                noun, " list"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Duplicate entry \"", found.column, "\" in ", noun, " list"));
       }
     };
     if (exclude_list.erase(written) != 0) {
@@ -76,27 +92,27 @@ void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
   }
 }
 
-bool StarExpression::IsStar(const ParsedExpression &a) {
-	if (a.GetExpressionClass() != ExpressionClass::STAR) {
-		return false;
-	}
-	auto &star = a.Cast<StarExpression>();
-	return star.columns == false;
+bool StarExpression::IsStar(const ParsedExpression& a) {
+  if (a.GetExpressionClass() != ExpressionClass::STAR) {
+    return false;
+  }
+  auto& star = a.Cast<StarExpression>();
+  return star.columns == false;
 }
 
-bool StarExpression::IsColumns(const ParsedExpression &a) {
-	if (a.GetExpressionClass() != ExpressionClass::STAR) {
-		return false;
-	}
-	auto &star = a.Cast<StarExpression>();
-	return star.columns == true;
+bool StarExpression::IsColumns(const ParsedExpression& a) {
+  if (a.GetExpressionClass() != ExpressionClass::STAR) {
+    return false;
+  }
+  auto& star = a.Cast<StarExpression>();
+  return star.columns == true;
 }
 
-bool StarExpression::IsColumnsUnpacked(const ParsedExpression &a) {
-	if (a.GetExpressionType() != ExpressionType::OPERATOR_UNPACK) {
-		return false;
-	}
-	return true;
+bool StarExpression::IsColumnsUnpacked(const ParsedExpression& a) {
+  if (a.GetExpressionType() != ExpressionType::OPERATOR_UNPACK) {
+    return false;
+  }
+  return true;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

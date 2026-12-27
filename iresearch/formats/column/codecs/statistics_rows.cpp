@@ -212,14 +212,6 @@ void ScanAnswer(const ColumnSegment&, ColumnScanState& state, idx_t count,
 }
 
 template<typename T>
-void PassAnswer(const ColumnSegment& segment, ColumnScanState& state,
-                idx_t span, duckdb::Vector& result, SelectionVector&, idx_t&,
-                const duckdb::TableFilter&, duckdb::TableFilterState&) {
-  ScanAnswer<T>(segment, state, span, result, 0,
-                ScanVectorType::SCAN_ENTIRE_VECTOR);
-}
-
-template<typename T>
 void FetchAnswer(const ColumnSegment& segment, ColumnFetchState& state,
                  const idx_t* rows, idx_t count, duckdb::Vector& result,
                  const SelectionVector& sel, idx_t at) {
@@ -235,7 +227,6 @@ template<typename T, bool Bounds>
 constexpr DecompressionFunction kAnswer{
   .init_scan = InitAnswer<T, Bounds>,
   .scan = ScanAnswer<T>,
-  .filter = PassAnswer<T>,
   .fetch_rows = FetchAnswer<T>,
   .validity = CompressionValidity::NoValidityRequired,
 };

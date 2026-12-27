@@ -72,7 +72,6 @@ class GroupKeys {
             uint64_t rows_before, duckdb::ClientContext& context);
   ~GroupKeys();
 
-  void BeginUnit(uint64_t begin);
   Groups Compare(uint64_t begin, uint64_t end);
   bool Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
             SummaryWork::Wait& wait);

@@ -255,9 +255,6 @@ void Summaries::FinishBind(ColFilterChain& filters) {
 }
 
 void Summaries::BeginUnit(uint64_t begin, uint64_t end) {
-  if (_keys) {
-    _keys->BeginUnit(begin);
-  }
   for (auto& column : _columns) {
     column.BeginUnit(begin, end);
   }

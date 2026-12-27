@@ -112,11 +112,6 @@ GroupKeys::GroupKeys(const SegmentView& segment, const SummaryWork& work,
 
 GroupKeys::~GroupKeys() = default;
 
-void GroupKeys::BeginUnit(uint64_t begin) {
-  _starts.erase(_starts.begin(), absl::c_lower_bound(_starts, begin));
-  _read_begin = std::max(_read_begin, begin);
-}
-
 Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
   uint64_t first = 0;
   bool one_group = true;

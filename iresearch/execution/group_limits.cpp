@@ -512,7 +512,16 @@ void CountingRound::MarkNew(std::span<const duckdb::hash_t> hashes,
 }
 
 KnownGroups::Round KnownGroups::RoundAfter(const Round& last) {
-  const absl::MutexLock guard{_mutex};
+  std::unique_lock guard{_mutex, std::try_to_lock};
+  if (!guard) {
+    {
+      const absl::ReaderMutexLock reads{_mutex};
+      if (_newest != last) {
+        return _newest;
+      }
+    }
+    guard.lock();
+  }
   if (_newest == last) {
     _newest = std::make_shared<CountingRound>(_allocator, _limit, _boundary);
   }

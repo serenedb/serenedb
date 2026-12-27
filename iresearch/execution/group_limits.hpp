@@ -277,7 +277,7 @@ class KnownGroups {
               duckdb::SortKeyBoundary& boundary)
     : _allocator{allocator}, _limit{limit}, _boundary{boundary} {}
 
-  Round RoundAfter(const Round& last);
+  Round RoundAfter(const Round& last) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Reset();
 
  private:

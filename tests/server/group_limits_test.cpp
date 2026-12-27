@@ -1192,6 +1192,22 @@ TEST(KnownGroupsTest, AFullRoundIsForgottenOnceTheNextOneStarts) {
   EXPECT_TRUE(forgotten.expired());
 }
 
+TEST(KnownGroupsTest, ThreadsThatNeedARoundTogetherGetTheSame) {
+  constexpr size_t kThreads = 16;
+  constexpr size_t kRounds = 50;
+  irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                        BoundedTable::kTypes, BoundedTable::FirstKeys(10)};
+  std::vector<irs::KnownGroups::Round> rounds(kThreads);
+  for (size_t i = 0; i < kRounds; ++i) {
+    const auto last = rounds[0];
+    OnThreads(kThreads, [&](size_t thread) {
+      rounds[thread] = bound.known_groups.RoundAfter(last);
+    });
+    EXPECT_NE(last, rounds[0]);
+    EXPECT_EQ(kThreads, absl::c_count(rounds, rounds[0]));
+  }
+}
+
 TEST(GroupsInBoundTest, EveryRowGoesIntoTheTableOfItsHash) {
   constexpr size_t kDistinct = 5000;
   constexpr size_t kRows = 100 * STANDARD_VECTOR_SIZE;

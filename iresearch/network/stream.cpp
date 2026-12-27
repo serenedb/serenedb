@@ -1182,7 +1182,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
 }
 
 bool Stream::ReadExactly(std::span<char> into) {
-  static const auto page = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
+  const auto page = PageSize();
   const bool warming =
     _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
   char* warmed = into.data();

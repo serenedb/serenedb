@@ -16,13 +16,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -128,7 +128,6 @@ bool Time::TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
 bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
                               dtime_t& result, bool strict,
                               optional_ptr<int32_t> nanos, bool negative) {
-  int64_t hour = -1;
   int32_t min = -1, sec = -1, micros = -1;
   pos = 0;
   if (nanos) {
@@ -154,12 +153,12 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Allow up to 10 digit hours to support intervals
-  hour = 0;
-  for (int32_t digits = 10; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
-    if (digits-- > 0) {
-      hour = hour * 10 + (buf[pos] - '0');
-    } else {
+  constexpr auto kMostHours =
+    std::numeric_limits<int64_t>::max() / Interval::MICROS_PER_HOUR;
+  int64_t hour = 0;
+  for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+    hour = hour * 10 + (buf[pos] - '0');
+    if (hour > kMostHours) {
       return false;
     }
   }
@@ -238,20 +237,14 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  const auto below_hour = Time::FromTime(0, min, sec, micros).value;
-  int64_t value;
-  if (negative) {
-    if (!TryMultiplyOperator::Operation(hour, -Interval::MICROS_PER_HOUR,
-                                        value) ||
-        !TrySubtractOperator::Operation(value, below_hour, value)) {
-      return false;
-    }
-  } else if (!TryMultiplyOperator::Operation(hour, Interval::MICROS_PER_HOUR,
-                                             value) ||
-             !TryAddOperator::Operation(value, below_hour, value)) {
+  const auto total =
+    static_cast<uint64_t>(hour * Interval::MICROS_PER_HOUR) +
+    static_cast<uint64_t>(Time::FromTime(0, min, sec, micros).value);
+  constexpr uint64_t kMost = std::numeric_limits<int64_t>::max();
+  if (total > (negative ? kMost + 1 : kMost)) {
     return false;
   }
-  result = dtime_t(value);
+  result = dtime_t(static_cast<int64_t>(negative ? -total : total));
   return true;
 }
 

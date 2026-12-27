@@ -92,6 +92,9 @@ class PhysicalOperator {
   absl::Mutex lock;
 
  public:
+  idx_t InputCardinality() const {
+    return children.empty() ? 0 : children[0].get().estimated_cardinality;
+  }
   virtual std::string GetName() const;
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const {
     return InsertionOrderPreservingMap<std::string>();
@@ -300,6 +303,8 @@ class PhysicalOperator {
   //! vectors
   virtual bool SinkOrderDependent() const { return false; }
 
+  virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
+
  public:
   // Pipeline construction
   virtual std::vector<std::reference_wrapper<const PhysicalOperator>>
@@ -309,24 +314,9 @@ class PhysicalOperator {
   virtual void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline);
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (TARGET::TYPE != PhysicalOperatorType::INVALID && type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast physical operator to type - physical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (TARGET::TYPE != PhysicalOperatorType::INVALID && type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast physical operator to type - physical operator type "
-        "mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == PhysicalOperatorType::INVALID || type == T::TYPE;
   }
 
  private:

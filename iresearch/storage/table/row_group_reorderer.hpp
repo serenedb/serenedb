@@ -23,14 +23,14 @@
 #include <functional>
 
 #include "iresearch/common/optionally_owned_ptr.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace duckdb {
 
-using RowGroupOrderKey = SortKey<SortKeyType::NO_PAYLOAD_FIXED_24>;
+using RowGroupOrderKey = irs::ordering::InlineWords<3>;
 
 struct RowGroupOrderKeys {
   static RowGroupOrderKey Get(const BaseStatistics& stats,
@@ -40,6 +40,11 @@ struct RowGroupOrderKeys {
                               OrderByNullType null_order);
   static RowGroupOrderKey Null(OrderByNullType null_order);
   static bool IsNull(const RowGroupOrderKey& key, OrderByNullType null_order);
+  static bool HoldValuesOf(const LogicalType& type);
+  static Value ValueOf(const RowGroupOrderKey& key, const LogicalType& type,
+                       OrderType order_type, OrderByNullType null_order);
+  static Value ValueBehind(const RowGroupOrderKey& key, const LogicalType& type,
+                           OrderType order_type, OrderByNullType null_order);
 };
 
 struct OffsetPruningResult {

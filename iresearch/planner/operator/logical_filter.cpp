@@ -13,6 +13,7 @@
 
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ bool LogicalFilter::SplitPredicates(
   for (idx_t i = 0; i < expressions.size(); i++) {
     if (expressions[i]->GetExpressionType() ==
         ExpressionType::CONJUNCTION_AND) {
-      auto& conjunction = expressions[i]->Cast<BoundConjunctionExpression>();
+      auto& conjunction = downCast<BoundConjunctionExpression>(*expressions[i]);
       found_conjunction = true;
       // AND expression, append the other children
       for (idx_t k = 1; k < conjunction.GetChildrenMutable().size(); k++) {

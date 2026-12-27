@@ -574,7 +574,7 @@ Planning, join methods and the order of query results.
 | `merge_join_threshold` | A join where either side has at most this many rows may run as a merge join. | `UBIGINT` | `SESSION` | `user` | `1000` |
 | `nested_loop_join_threshold` | A join where either side has at most this many rows runs as a nested loop join. | `UBIGINT` | `SESSION` | `user` | `5` |
 | `order_by_non_integer_literal` | Allows `ORDER BY` with a literal that is not an integer, such as `ORDER BY 'name'`. Such a literal does not change the order. Off, the query fails. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `ordered_aggregate_threshold` | How many rows an ordered aggregate collects before it sorts them. | `UBIGINT` | `SESSION` | `user` | `262144` |
+| `ordered_aggregate_threshold` | How many rows an ordered aggregate collects before it sorts them. | `UBIGINT` | `SESSION` | `user` | `65536` |
 | `partitioned_write_flush_threshold` | How many rows a thread of a write with `PARTITION_BY` collects before it writes them out. | `UBIGINT` | `SESSION` | `user` | `524288` |
 | `partitioned_write_max_open_files` | The most files a write with `PARTITION_BY` keeps open before it writes data out. | `UBIGINT` | `SESSION` | `user` | `100` |
 | `prefer_range_joins` | Uses range joins for join conditions that mix equality and range comparisons. | `BOOLEAN` | `SESSION` | `user` | `off` |
@@ -603,7 +603,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `default_table_access_method` | Accepted for PostgreSQL compatibility. Another value gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `heap` |
 | `default_tablespace` | The [tablespace](./sql/statements/create-tablespace.md) for tables and inverted indexes on views whose `CREATE` names none. Empty uses the tablespace of their database. A tablespace that does not exist is an error. | `VARCHAR` | `SESSION` | `user` |  |
 | `default_transaction_deferrable` | Whether the transactions the session starts are `DEFERRABLE`. It has no effect, because only `SERIALIZABLE` transactions could wait. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `default_transaction_isolation` | The isolation level of the transactions the session starts: `repeatable read` or `read committed`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
+| `default_transaction_isolation` | The [isolation level](./sql/statements/transactions.md#isolation-level) of the transactions the session starts: `repeatable read`, `read committed` or `read uncommitted`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
 | `default_transaction_read_only` | When on, every transaction the session starts is read-only, also that of a single statement. `BEGIN READ WRITE` opens one that can write. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `errors_as_json` | Makes `serenedb shell` print errors as JSON. Clients over the PostgreSQL protocol get the usual error messages either way. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `extra_float_digits` | How floating-point values print: `1`, and higher values, print the shortest form that reads back exactly; `0` and lower round them. | `INTEGER` | `SESSION` | `user` | `1` |

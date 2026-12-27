@@ -104,6 +104,7 @@ bool IsRowType(const LogicalType& type) noexcept;
 bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared);
 
 optional_idx CostOf(std::span<const sdb::catalog::Object* const> overloads,
+                    const sdb::catalog::ArgumentNames& written,
                     std::span<const LogicalType> arguments);
 bool KeepsCall(optional_idx earlier, idx_t later) noexcept;
 RoutineCall ChooseRoutine(

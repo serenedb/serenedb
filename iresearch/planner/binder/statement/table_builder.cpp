@@ -53,6 +53,7 @@
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -110,7 +111,7 @@ void ForEachColumn(const ParsedExpression& expression, const Visit& visit) {
       CURSOR_POS(expression.GetQueryLocation().CursorPosition()));
   }
   if (expression.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-    const auto& column = expression.Cast<ColumnRefExpression>();
+    const auto& column = downCast<ColumnRefExpression>(expression);
     if (column.resolved) {
       visit(column.GetColumnName());
     }
@@ -200,13 +201,6 @@ Oid TableBuilder::NewOid() const {
   return _change.NewOid(sdb::catalog::IsSession(_table.header.oid));
 }
 
-const sdb::catalog::CatalogView& TableBuilder::After() {
-  if (!_after) {
-    _after.emplace(_change.After());
-  }
-  return *_after;
-}
-
 LogicalType TableBuilder::BindType(const LogicalType& type,
                                    std::string_view column) {
   if (!_types) {
@@ -265,7 +259,6 @@ void TableBuilder::AddSerial(Column& column) {
   AddNotNull(column.oid);
   sequences.push_back(
     _change.PutNamed({std::move(header), std::move(definition)}));
-  _after.reset();
 }
 
 void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
@@ -282,8 +275,9 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
       generated.emplace(columns[i].name, i);
     }
   }
-  const auto names =
-    generated.empty() ? nullptr : BinderOfColumns(_binder, After(), _table);
+  const auto names = generated.empty()
+                       ? nullptr
+                       : BinderOfColumns(_binder, _change.After(), _table);
   std::vector<State> states(columns.size(), State::Waiting);
   const auto add = [&](this const auto& self, size_t i) -> void {
     const auto& parsed = columns[i];
@@ -335,10 +329,13 @@ void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
         return StoredPlace::ColumnDefault;
     }
   }();
-  auto stored = Store(
-    _binder,
-    {.place = place, .holder = _table, .target = column.type, .view = &After()},
-    value);
+  auto stored = Store(_binder,
+                      {.place = place,
+                       .holder = _table,
+                       .target = column.type,
+                       .name = column.name,
+                       .view = &_change.After()},
+                      value);
   if (!session_object) {
     session_object = stored.session_object.get();
   }
@@ -411,10 +408,11 @@ void TableBuilder::AddConstraint(const ParsedConstraint& parsed) {
 }
 
 void TableBuilder::AddCheck(const ParsedConstraint& parsed) {
-  auto stored = Store(
-    _binder,
-    {.place = StoredPlace::TableCheck, .holder = _table, .view = &After()},
-    *parsed.check);
+  auto stored = Store(_binder,
+                      {.place = StoredPlace::TableCheck,
+                       .holder = _table,
+                       .view = &_change.After()},
+                      *parsed.check);
   if (!session_object) {
     session_object = stored.session_object.get();
   }
@@ -491,7 +489,7 @@ const Object& TableBuilder::Referenced(const sdb::catalog::Relation& relation,
       ERR_MSG("constraints on ", persistence, " tables may reference only ",
               persistence, " tables"));
   }
-  if (const auto& after = After();
+  if (const auto& after = _change.After();
       after.PlaceOf(parent) != after.PlaceOf(_table)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -540,7 +538,7 @@ void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
 }
 
 void TableBuilder::AddReference(const ParsedConstraint& parsed) {
-  const auto& after = After();
+  const auto& after = _change.After();
   const auto& names = _binder.GetLookup();
   const sdb::catalog::Lookup lookup{_binder.context, after, names.Scope(),
                                     names.ActsAs()};
@@ -598,12 +596,13 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
   for (const auto& parsed : sort) {
     const auto& expression = *parsed.expression;
     if (expression.GetExpressionClass() != ExpressionClass::COLUMN_REF ||
-        expression.Cast<ColumnRefExpression>().IsQualified()) {
+        downCast<ColumnRefExpression>(expression).IsQualified()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("SORTED BY takes column names, not \"",
                               expression.ToString(), "\""));
     }
-    const auto& name = expression.Cast<ColumnRefExpression>().GetColumnName();
+    const auto& name =
+      downCast<ColumnRefExpression>(expression).GetColumnName();
     const auto& column = RequireColumn(*_definition, name);
     if (column.IsGenerated()) {
       THROW_SQL_ERROR(
@@ -612,7 +611,8 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
     }
     std::unique_ptr<Expression> probe =
       std::make_unique<BoundReferenceExpression>(column.type, storage_t{0});
-    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type)) {
+    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type,
+                                        CollationType::SORT_KEY_COLLATIONS)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(

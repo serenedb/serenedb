@@ -28,6 +28,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -142,7 +143,7 @@ void ApplyFunctionalDependencies::VisitLogicalDistinct(
       all_columns = false;
       break;
     }
-    key.insert(target->Cast<BoundColumnRefExpression>().Binding());
+    key.insert(downCast<BoundColumnRefExpression>(*target).Binding());
   }
   if (all_columns && !key.empty()) {
     result.push_back(std::move(key));
@@ -163,7 +164,7 @@ void ApplyFunctionalDependencies::VisitLogicalProjection(
        ProjectionIndex::GetIndexes(projection.expressions.size())) {
     auto& expr = *projection.expressions[expr_idx];
     if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      forwarded.emplace(expr.Cast<BoundColumnRefExpression>().Binding(),
+      forwarded.emplace(downCast<BoundColumnRefExpression>(expr).Binding(),
                         ColumnBinding(projection.table_index, expr_idx));
     }
   }
@@ -198,13 +199,13 @@ void ApplyFunctionalDependencies::VisitOrderBys(
 
   // Remove orderings that are FD on the prefix
   FunctionalDependencies prefix_dependencies;
-  prefix_dependencies.Add(*orders[0].expression);
+  prefix_dependencies.AddKey(*orders[0].expression);
   idx_t kept = 1;
   for (idx_t i = 1; i < orders.size(); i++) {
     if (prefix_dependencies.IsDependent(*orders[i].expression)) {
       continue;
     }
-    prefix_dependencies.Add(*orders[i].expression);
+    prefix_dependencies.AddKey(*orders[i].expression);
     if (kept != i) {
       orders[kept] = std::move(orders[i]);
     }
@@ -223,7 +224,7 @@ void ApplyFunctionalDependencies::VisitOrderBys(
     if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    prefix.insert(expr.Cast<BoundColumnRefExpression>().Binding());
+    prefix.insert(downCast<BoundColumnRefExpression>(expr).Binding());
     for (auto& unique_set : result) {
       bool covered = true;
       for (auto& binding : unique_set) {
@@ -246,7 +247,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(
   // Remove partitioning keys that are FD on the others
   FunctionalDependencies others;
   for (auto& partition : partitions) {
-    others.Add(*partition);
+    others.AddKey(*partition);
   }
   idx_t kept = 0;
   for (idx_t i = 0; i < partitions.size(); i++) {
@@ -254,7 +255,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(
     if (others.IsDependent(*partitions[i])) {
       continue;
     }
-    others.Add(*partitions[i]);
+    others.AddKey(*partitions[i]);
     if (kept != i) {
       partitions[kept] = std::move(partitions[i]);
     }
@@ -269,7 +270,8 @@ void ApplyFunctionalDependencies::VisitPartitioning(
     if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    partition_bindings.insert(expr->Cast<BoundColumnRefExpression>().Binding());
+    partition_bindings.insert(
+      downCast<BoundColumnRefExpression>(*expr).Binding());
   }
 
   // Find the smallest unique set that is covered by the bindings
@@ -299,7 +301,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(
       if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
         continue;
       }
-      const auto& ref = expr->Cast<BoundColumnRefExpression>();
+      const auto& ref = downCast<BoundColumnRefExpression>(*expr);
       if (!unique_set.count(ref.Binding())) {
         continue;
       }
@@ -325,12 +327,11 @@ void ApplyFunctionalDependencies::VisitWindowExpression(
   auto& order_bys = wexpr.OrderByMutable();
   if (!partition_bys.empty() && order_bys.size() == 1 &&
       !ReadsOrderValues(wexpr)) {
-    std::vector<std::reference_wrapper<Expression>> refs;
-    for (auto& arg : partition_bys) {
-      refs.emplace_back(*arg);
+    FunctionalDependencies partition_dependencies;
+    for (auto& partition : partition_bys) {
+      partition_dependencies.AddKey(*partition);
     }
-    if (BaseSelectBinder::IsFunctionallyDependent(order_bys[0].expression,
-                                                  refs)) {
+    if (partition_dependencies.IsDependent(*order_bys[0].expression)) {
       order_bys.clear();
     }
   }
@@ -340,7 +341,7 @@ void ApplyFunctionalDependencies::VisitExpression(
   std::unique_ptr<Expression>* expression) {
   switch ((*expression)->GetExpressionClass()) {
     case ExpressionClass::BOUND_WINDOW:
-      VisitWindowExpression((*expression)->Cast<BoundWindowExpression>());
+      VisitWindowExpression(downCast<BoundWindowExpression>(**expression));
       break;
     default:
       break;
@@ -350,7 +351,7 @@ void ApplyFunctionalDependencies::VisitExpression(
 void ApplyFunctionalDependencies::VisitOperator(LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      VisitLogicalOrder(op.Cast<LogicalOrder>());
+      VisitLogicalOrder(downCast<LogicalOrder>(op));
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_LIMIT:
@@ -362,16 +363,16 @@ void ApplyFunctionalDependencies::VisitOperator(LogicalOperator& op) {
       // Windowing only adds bindings
       break;
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      VisitLogicalProjection(op.Cast<LogicalProjection>());
+      VisitLogicalProjection(downCast<LogicalProjection>(op));
       break;
     case LogicalOperatorType::LOGICAL_GET:
-      VisitLogicalGet(op.Cast<LogicalGet>());
+      VisitLogicalGet(downCast<LogicalGet>(op));
       break;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      VisitLogicalAggregate(op.Cast<LogicalAggregate>());
+      VisitLogicalAggregate(downCast<LogicalAggregate>(op));
       break;
     case LogicalOperatorType::LOGICAL_DISTINCT:
-      VisitLogicalDistinct(op.Cast<LogicalDistinct>());
+      VisitLogicalDistinct(downCast<LogicalDistinct>(op));
       break;
     default:
       VisitOperatorChildren(op);

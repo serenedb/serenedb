@@ -16,6 +16,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ bool ColumnAliasBinder::BindAlias(ExpressionBinder& enclosing_binder,
                                   idx_t depth, bool root_expression,
                                   BindResult& result) {
   D_ASSERT(expr_ptr->GetExpressionClass() == ExpressionClass::COLUMN_REF);
-  auto& expr = expr_ptr->Cast<ColumnRefExpression>();
+  auto& expr = downCast<ColumnRefExpression>(*expr_ptr);
 
   if (!ExpressionBinder::IsPotentialAlias(expr)) {
     return false;
@@ -59,9 +60,9 @@ bool ColumnAliasBinder::BindAlias(ExpressionBinder& enclosing_binder,
 }
 
 bool ColumnAliasBinder::DoesColumnAliasExist(
-  const ColumnRefExpression& colref) {
+  const Binder& binder, const ColumnRefExpression& colref) const {
   return ExpressionBinder::IsPotentialAlias(colref) &&
-         bind_state.HasAlias(colref);
+         bind_state.HasAlias(binder, colref);
 }
 
 }  // namespace duckdb

@@ -492,8 +492,7 @@ PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
       CROSS_PRODUCT
         IRESEARCH_SCAN (est=3) Table: t1; Projections: c, a, b
         PROJECTION (est=1) Projections: "\\"/\\"(CAST(#0 AS DOUBLE), CAST(#1 AS DOUBLE))"
-          UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count_star()
-            IRESEARCH_SCAN (est=3) Table: t1; Projections: c
+          COLUMN_DATA_SCAN (est=1)
 
 
 query

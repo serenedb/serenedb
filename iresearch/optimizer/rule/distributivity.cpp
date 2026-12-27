@@ -12,21 +12,13 @@
 #include "iresearch/optimizer/rule/distributivity.hpp"
 
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-DistributivityRule::DistributivityRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // we match on an OR expression within a LogicalFilter node
-  root = std::make_unique<ExpressionMatcher>();
-  root->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::CONJUNCTION_OR);
-}
 
 idx_t DistributivityRule::AddExpressionSet(
   Expression& expr, hashed_expression_set_t<Expression>& set,
@@ -41,7 +33,7 @@ idx_t DistributivityRule::AddExpressionSet(
   };
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     for (auto& child :
-         expr.Cast<BoundConjunctionExpression>().GetChildrenMutable()) {
+         downCast<BoundConjunctionExpression>(expr).GetChildrenMutable()) {
       add(*child);
     }
   } else {
@@ -56,7 +48,7 @@ std::unique_ptr<Expression> DistributivityRule::ExtractExpression(
   std::unique_ptr<Expression> result;
   if (child->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     // AND, remove expression from the list
-    auto& and_expr = child->Cast<BoundConjunctionExpression>();
+    auto& and_expr = downCast<BoundConjunctionExpression>(*child);
     for (idx_t i = 0; i < and_expr.GetChildrenMutable().size(); i++) {
       if (and_expr.GetChildrenMutable()[i]->Equals(expr)) {
         result = std::move(and_expr.GetChildrenMutable()[i]);
@@ -82,10 +74,9 @@ std::unique_ptr<Expression> DistributivityRule::ExtractExpression(
 }
 
 std::unique_ptr<Expression> DistributivityRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
-  auto& initial_or = bindings[0].get().Cast<BoundConjunctionExpression>();
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& initial_or = downCast<BoundConjunctionExpression>(bindings[0].get());
   if (initial_or.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {
     return nullptr;
   }

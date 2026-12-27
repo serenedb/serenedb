@@ -38,6 +38,7 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -175,9 +176,7 @@ JoinHashTable::JoinHashTable(ClientContext& context_p,
     }
 
     null_values_are_equal.push_back(
-      condition.GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-      condition.GetComparisonType() ==
-        ExpressionType::COMPARE_NOT_DISTINCT_FROM);
+      ComparisonAcceptsNulls(condition.GetComparisonType()));
 
     condition_types.push_back(type);
   }
@@ -3595,7 +3594,7 @@ static void ResetMarkJoinInfo(JoinHashTable& ht) {
     correlated_aggregates.reserve(info.correlated_aggregates.size());
     payload_types.reserve(info.correlated_aggregates.size());
     for (auto& expr : info.correlated_aggregates) {
-      auto& aggr = expr->Cast<BoundAggregateExpression>();
+      auto& aggr = downCast<BoundAggregateExpression>(*expr);
       correlated_aggregates.emplace_back(aggr);
       payload_types.push_back(aggr.GetReturnType());
     }

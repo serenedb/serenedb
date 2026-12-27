@@ -165,7 +165,7 @@ SELECT id // 20000 AS g, sum(n) AS s, avg(n) AS a, count(n) AS c, min(n) AS lo, 
 
 statement ok
 CREATE VIEW sbw_numbers_read AS
-SELECT id // 20000 AS g, sum(greatest(n, -5)) AS s, avg(greatest(n, -5)) AS a, count(greatest(n, -5)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(greatest(id, -5)) AS ids FROM sbw GROUP BY g;
+SELECT id // 20000 AS g, sum(n | 0) AS s, avg(n | 0) AS a, count(n | 0) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(id | 0) AS ids FROM sbw GROUP BY g;
 
 
 # Rows that one side has and the other does not.

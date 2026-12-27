@@ -49,7 +49,7 @@ FROM sbd GROUP BY part;
 
 statement ok
 CREATE VIEW sbd_parts_read AS
-SELECT id // 8192 AS part, sum(octet_length(reverse(note))) AS s, avg(octet_length(reverse(note))) AS a, count(reverse(note)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(greatest(n, -5)) AS total
+SELECT id // 8192 AS part, sum(octet_length(reverse(note))) AS s, avg(octet_length(reverse(note))) AS a, count(reverse(note)) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(n | 0) AS total
 FROM sbd GROUP BY part;
 
 
@@ -90,13 +90,13 @@ tenant	s	c	lo	hi	rows
 query
 SELECT * FROM sbd_parts ORDER BY part;
 ----
-part	s	a	c	lo	hi
-0	48444	5.91357421875	8192	0	999
-1	48451	5.9144287109375	8192	0	999
-2	0	0	8192	0	999
-3	NULL	NULL	0	0	999
-4	56524	6.89990234375	8192	0	999
-5	56524	6.89990234375	8192	0	999
+part	s	a	c	lo	hi	total
+0	48444	5.91357421875	8192	0	999	4014336
+1	48451	5.9144287109375	8192	0	999	4051200
+2	0	0	8192	0	999	4088064
+3	NULL	NULL	0	0	999	4124928
+4	56524	6.89990234375	8192	0	999	4161792
+5	56524	6.89990234375	8192	0	999	4046656
 
 
 query
@@ -257,12 +257,12 @@ tenant	s	c	lo	hi	rows
 query
 SELECT * FROM sbd_parts ORDER BY part;
 ----
-part	s	a	c	lo	hi
-0	48447	5.915384615384616	8190	0	9999
-1	48451	5.9144287109375	8192	0	999
-4	56524	6.89990234375	8192	0	999
-5	56524	6.89990234375	8192	0	999
-6	2848	1	2848	49152	51999
+part	s	a	c	lo	hi	total
+0	48447	5.915384615384616	8190	0	9999	4016251
+1	48451	5.9144287109375	8192	0	999	4051200
+4	56524	6.89990234375	8192	0	999	4161792
+5	56524	6.89990234375	8192	0	999	4046656
+6	2848	1	2848	49152	51999	144039024
 
 
 query
@@ -487,11 +487,11 @@ s	n	lo	hi	bytes	shortest
 query
 SELECT part, count(s) AS s, count(n) AS n, min(n) AS lo, sum(n) AS total, sum(octet_length(s)) AS bytes FROM sbd_late GROUP BY part ORDER BY part;
 ----
-part	s	n	lo	bytes
-0	8192	8192	0	89002
-1	8192	8192	8192	96496
-2	6553	6553	16384	39318
-3	6554	6554	24576	39324
+part	s	n	lo	total	bytes
+0	8192	8192	0	33550336	89002
+1	8192	8192	8192	100659200	96496
+2	6553	6553	16384	134201344	39318
+3	6554	6554	24576	187911373	39324
 
 
 statement ok

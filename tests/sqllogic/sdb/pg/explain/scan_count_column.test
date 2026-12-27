@@ -1,3 +1,5 @@
+control substitution on
+
 # count(column) needs to know where the column has a value, not which one. The plans show what the scan hands out for it.
 
 statement ok
@@ -31,11 +33,19 @@ EXPLAIN (FORMAT compact) SELECT host, count(msg), count(code), count(tags), coun
 query
 SELECT host, count(msg) AS m, count(code) AS c, count(tags) AS t, count(at) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
 ----
+host	m	c	t	a	n
+0	2667	2500	3000	1667	3334
+1	2667	2500	3000	1666	3333
+2	2666	2500	3000	1667	3333
 
 
 query
 SELECT host, count(*) FILTER (WHERE msg IS NOT NULL) AS m, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHERE tags IS NOT NULL) AS t, count(*) FILTER (WHERE at IS NOT NULL) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
 ----
+host	m	c	t	a	n
+0	2667	2500	3000	1667	3334
+1	2667	2500	3000	1666	3333
+2	2666	2500	3000	1667	3333
 
 
 # Beside the length the length is enough, in either order, and beside the text the text.
@@ -62,11 +72,19 @@ EXPLAIN (FORMAT compact) SELECT host, count(msg), sum(octet_length(msg)), sum(le
 query
 SELECT host, count(msg) AS c, avg(octet_length(msg)) AS a, max(msg) AS hi FROM scc GROUP BY host ORDER BY host;
 ----
+host	c	a	hi
+0	2667	10.190101237345331	message 9999
+1	2667	10.190851143607048	message 9997
+2	2666	10.190172543135784	message 9998
 
 
 query
 SELECT host, count(msg) AS c, max(octet_length(msg)) AS longest FROM scc GROUP BY host ORDER BY host;
 ----
+host	c	longest
+0	2667	12
+1	2667	12
+2	2666	12
 
 
 query
@@ -98,6 +116,10 @@ EXPLAIN (FORMAT compact) SELECT host, count(code) FILTER (WHERE code > 100) FROM
 query
 SELECT host, count(msg) FILTER (WHERE id > 100) AS a, count(msg) FILTER (WHERE code > 100) AS b, count(code) FILTER (WHERE code > 100) AS c FROM scc GROUP BY host ORDER BY host;
 ----
+host	a	b	c
+0	2640	1980	2475
+1	2640	1980	2475
+2	2640	1980	2475
 
 
 # A condition on the counted column itself: some need no more than the count, others the values.
@@ -125,6 +147,8 @@ query
 SELECT (SELECT count(msg) FROM scc WHERE msg IS NOT NULL AND id % 11 = 0) AS there, (SELECT count(code) FROM scc WHERE code IS NULL) AS missing, (SELECT count(msg) FROM scc WHERE msg <> '') AS filled,
        (SELECT count(msg) FROM scc WHERE msg = '') AS empty, (SELECT count(msg) FROM scc WHERE msg LIKE '%99%') AS alike, (SELECT count(tags) FROM scc WHERE tags IS NOT NULL AND id > 5000) AS lists;
 ----
+there	missing	filled	empty	alike	lists
+728	0	6857	1143	209	4500
 
 
 # Few rows of a window, scattered ones, and all of them.
@@ -132,6 +156,8 @@ query
 SELECT (SELECT count(msg) || ' ' || count(code) || ' ' || count(tags) FROM scc WHERE id % 700 < 2) AS few, (SELECT count(msg) || ' ' || count(code) || ' ' || count(tags) FROM scc WHERE id % 3 = 0) AS third,
        (SELECT count(msg) || ' ' || count(code) || ' ' || count(tags) FROM scc WHERE id >= 0) AS all;
 ----
+few	third	all
+15 15 15	2667 2500 3000	8000 7500 9000
 
 
 query
@@ -139,6 +165,8 @@ SELECT count(*) FILTER (WHERE msg IS NOT NULL AND id % 700 < 2) || ' ' || count(
        count(*) FILTER (WHERE msg IS NOT NULL AND id % 3 = 0) || ' ' || count(*) FILTER (WHERE code IS NOT NULL AND id % 3 = 0) || ' ' || count(*) FILTER (WHERE tags IS NOT NULL AND id % 3 = 0) AS third,
        count(*) FILTER (WHERE msg IS NOT NULL) || ' ' || count(*) FILTER (WHERE code IS NOT NULL) || ' ' || count(*) FILTER (WHERE tags IS NOT NULL) AS all FROM scc;
 ----
+few	third	all
+15 15 15	2667 2500 3000	8000 7500 9000
 
 
 # Through a view, a subquery and a join: rows of the outer side without a partner have no value.
@@ -159,11 +187,20 @@ EXPLAIN (FORMAT compact) SELECT name, count(msg) FROM scc_hosts LEFT JOIN scc ON
 query
 SELECT name, count(msg) AS c, count(*) AS n FROM scc_hosts LEFT JOIN scc ON scc_hosts.host = scc.host AND scc.id > 0 GROUP BY name ORDER BY name;
 ----
+name	c	n
+one	2667	3333
+three	0	1
+two	2666	3333
+zero	2667	3333
 
 
 query
 SELECT h, count(m) AS m, count(next) AS n FROM scc_view GROUP BY h HAVING count(m) > 2600 ORDER BY count(m), h;
 ----
+h	m	n
+2	2666	2500
+0	2667	2500
+1	2667	2500
 
 
 query
@@ -195,11 +232,21 @@ INSERT INTO scc SELECT i, 3, CASE WHEN i % 2 = 0 THEN 'new' END, CASE WHEN i % 3
 query
 SELECT host, count(msg) AS m, count(code) AS c, count(tags) AS t, count(at) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
 ----
+host	m	c	t	a	n
+0	2667	2464	2997	1634	3301
+1	2666	2464	2996	1633	3300
+2	2667	2462	2997	1633	3299
+3	500	333	250	0	1000
 
 
 query
 SELECT host, count(*) FILTER (WHERE msg IS NOT NULL) AS m, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHERE tags IS NOT NULL) AS t, count(*) FILTER (WHERE at IS NOT NULL) AS a, count(*) AS n FROM scc GROUP BY host ORDER BY host;
 ----
+host	m	c	t	a	n
+0	2667	2464	2997	1634	3301
+1	2666	2464	2996	1633	3300
+2	2667	2462	2997	1633	3299
+3	500	333	250	0	1000
 
 
 statement ok
@@ -217,6 +264,11 @@ INSERT INTO scc (id, host, late) VALUES (30000, 3, [1]), (30001, 3, NULL);
 query
 SELECT host, count(late) AS l, count(*) AS n FROM scc GROUP BY host ORDER BY host;
 ----
+host	l	n
+0	0	3301
+1	0	3300
+2	0	3299
+3	1	1002
 
 
 statement ok
@@ -226,6 +278,11 @@ VACUUM (COMPACT_TABLE) scc;
 query
 SELECT host, count(msg) AS m, count(code) AS c, count(tags) AS t, count(at) AS a, count(late) AS l, count(*) AS n FROM scc GROUP BY host ORDER BY host;
 ----
+host	m	c	t	a	l	n
+0	2667	2464	2997	1634	0	3301
+1	2666	2464	2996	1633	0	3300
+2	2667	2462	2997	1633	0	3299
+3	500	333	250	0	1	1002
 
 
 # Rows that an index finds.
@@ -245,11 +302,19 @@ EXPLAIN (FORMAT compact) SELECT host, count(code), count(tags) FROM scc_words WH
 query
 SELECT host, count(code) AS c, count(tags) AS t, count(*) AS n FROM scc_words WHERE msg @@ 'message' GROUP BY host ORDER BY host;
 ----
+host	c	t	n
+0	1713	2284	2284
+1	1710	2282	2282
+2	1712	2283	2283
 
 
 query
 SELECT host, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHERE tags IS NOT NULL) AS t, count(*) AS n FROM scc_words WHERE msg @@ 'message' GROUP BY host ORDER BY host;
 ----
+host	c	t	n
+0	1713	2284	2284
+1	1710	2282	2282
+2	1712	2283	2283
 
 
 # A column that is read whole and by one of its fields, and generated columns.
@@ -283,20 +348,28 @@ EXPLAIN (FORMAT compact) SELECT k, count(kept), count(made) FROM scc_more GROUP 
 query
 SELECT k, count(pair) AS p, max(pair.x) AS x, count(pair.x) AS cx, count(pair.y) AS cy, count(kept) AS kept, count(made) AS made FROM scc_more GROUP BY k ORDER BY k;
 ----
+k	p	x	cx	cy	kept	made
+0	1536	2047	1229	1536	1365	1365
+1	1536	4094	1228	1536	1365	1365
+2	1536	6143	1230	1536	1366	1366
 
 
 query
 SELECT k, count(*) FILTER (WHERE pair IS NOT NULL) AS p, max(pair.x) AS x, count(*) FILTER (WHERE pair.x IS NOT NULL) AS cx, count(*) FILTER (WHERE pair.y IS NOT NULL) AS cy, count(*) FILTER (WHERE kept IS NOT NULL) AS kept, count(*) FILTER (WHERE made IS NOT NULL) AS made FROM scc_more GROUP BY k ORDER BY k;
 ----
+k	p	x	cx	cy	kept	made
+0	1536	2047	1229	1536	1365	1365
+1	1536	4094	1228	1536	1365	1365
+2	1536	6143	1230	1536	1366	1366
 
 
 # A file is read as before, only the length is enough beside its count now.
 statement ok
-COPY (SELECT id, host, msg, code FROM scc WHERE id < 10000 ORDER BY id) TO '__TEST_DIR__/scc.parquet';
+COPY (SELECT id, host, msg, code FROM scc WHERE id < 10000 ORDER BY id) TO '${__TEST_DIR__}/scc.parquet';
 
 
 statement ok
-CREATE VIEW scc_file AS SELECT * FROM read_parquet('__TEST_DIR__/scc.parquet');
+CREATE VIEW scc_file AS SELECT * FROM read_parquet('${__TEST_DIR__}/scc.parquet');
 
 
 query
@@ -309,16 +382,28 @@ QUERY PLAN
 query
 SELECT host, count(msg) AS m, count(code) AS c FROM scc_file GROUP BY host ORDER BY host;
 ----
+host	m	c
+0	2667	2464
+1	2666	2464
+2	2667	2462
 
 
 query
 SELECT host, count(msg) AS m, sum(octet_length(msg)) AS s, count(code) AS c FROM scc_file GROUP BY host ORDER BY host;
 ----
+host	m	s	c
+0	2667	27168	2464
+1	2666	27149	2464
+2	2667	27163	2462
 
 
 query
 SELECT host, count(msg) AS m, sum(octet_length(msg)) AS s, count(code) AS c FROM scc WHERE id < 10000 GROUP BY host ORDER BY host;
 ----
+host	m	s	c
+0	2667	27168	2464
+1	2666	27149	2464
+2	2667	27163	2462
 
 
 statement ok
@@ -328,6 +413,8 @@ CREATE INDEX scc_file_words ON scc_file USING inverted (msg scc_dict) INCLUDE (c
 query
 SELECT (SELECT count(code) FROM scc_file_words WHERE msg @@ 'message') AS included, (SELECT count(host) FROM scc_file_words WHERE msg @@ 'message') AS looked_up, (SELECT count(code) FROM scc_file WHERE msg LIKE 'message%') AS scanned, (SELECT count(host) FROM scc_file WHERE msg LIKE 'message%') AS all;
 ----
+included	looked_up	scanned	all
+5135	6849	5135	6849
 
 
 statement ok

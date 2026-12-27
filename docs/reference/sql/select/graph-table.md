@@ -179,7 +179,11 @@ A quantifier after an edge pattern repeats the edge, and a quantifier after a pa
 
 `(a)-[e]->{1,3}(b)` matches paths of one, two or three edges from `a` to `b`. `(a) ((x)-[e]->(y) WHERE y.city = 'Berlin'){2} (b)` matches two steps that each end in Berlin. A parenthesized part without a quantifier only groups, and can have a `WHERE` too. With zero repetitions the vertices on both sides of the quantifier are the same vertex, so `(a)-[e]->{0,2}(b)` also matches every `a` as its own `b`, and `(a IS people)-[e]->?(b IS cities)` never does.
 
-A variable inside a quantifier stands for a different element on every repetition. Outside its quantified part it can appear only inside an aggregate function, which reads all its repetitions: `count(e.*)` is the number of repetitions, and `sum(e.weight)`, `min(e.since)` or `count(DISTINCT e.label)` aggregate the property over them. The variables of a `?` are the exception: they are read directly, and are `NULL` without a repetition.
+A variable inside a quantifier stands for a different element on every repetition. Outside its quantified part it can appear only inside an aggregate function, which reads all its repetitions: `count(e.*)` is the number of repetitions, and `sum(e.weight)`, `min(e.since)` or `count(DISTINCT e.label)` aggregate the property over them. Every aggregate function can be used, also with `FILTER`, `ORDER BY` or `WITHIN GROUP`. Without an `ORDER BY` it reads the repetitions in the order of the path. It can also refer to elements that have no quantifier. The variables of a `?` are the exception: they are read directly, and are `NULL` without a repetition.
+
+The shortest way from Ann to everyone, and how many of the people on it live in her city:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_022" />
 
 A `WHERE` inside a quantified part tests every repetition. It can refer to the elements of that repetition and to elements outside that have no quantifier, and it can't contain an aggregate function. Whom does Bob reach through people who live outside his city:
 
@@ -309,5 +313,6 @@ The element tables are checked against the current user, also when `GRAPH_TABLE`
 - A path variable can be used only in the functions above, and not inside a quantified part.
 - A quantified part of a path can't contain another quantifier.
 - A variable inside a quantified part can't appear in another element pattern.
-- An aggregate function over the variables of a quantified part can't have `FILTER` or `ORDER BY`, and can't refer to variables outside that part or to the parameters of a lambda around it.
+- An aggregate function can refer to the variables of only one quantified part.
+- Inside a lambda, an aggregate function over the variables of a quantified part can't have `DISTINCT`, `FILTER`, `ORDER BY` or a second argument that isn't a constant, and can't refer to other variables or to the parameters of the lambda.
 - `COLUMNS` can contain aggregate functions only over the variables of quantified parts, and no window or set-returning functions. No part of `GRAPH_TABLE` can contain a subquery.

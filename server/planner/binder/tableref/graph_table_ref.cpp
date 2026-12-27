@@ -31,6 +31,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,6 +60,7 @@
 #include "server/parser/expression/lambda.hpp"
 #include "server/parser/expression/operator.hpp"
 #include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/window.hpp"
 #include "server/parser/marked_name.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -99,19 +101,20 @@ constexpr idx_t kMaxTableSequences = 64;
 
 class FunctionFinder final : public ExpressionBinder {
  public:
+  using ExpressionBinder::Aggregates;
   using ExpressionBinder::ExpressionBinder;
   using ExpressionBinder::IsAggregate;
 
-  bool HasVolatile(const ParsedExpression& expression) {
-    if (expression.GetExpressionClass() == ExpressionClass::FUNCTION &&
-        IsVolatile(downCast<FunctionExpression>(expression))) {
+  bool RunsOnce(const ParsedExpression& expression) {
+    if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY ||
+        (expression.GetExpressionClass() == ExpressionClass::FUNCTION &&
+         IsVolatile(downCast<FunctionExpression>(expression)))) {
       return true;
     }
     bool found = false;
     ParsedExpressionIterator::EnumerateChildren(
-      expression, [&](const ParsedExpression& child) {
-        found = found || HasVolatile(child);
-      });
+      expression,
+      [&](const ParsedExpression& child) { found = found || RunsOnce(child); });
     return found;
   }
 
@@ -603,6 +606,9 @@ class GraphTablePlanner {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("subqueries within GRAPH_TABLE reference are not supported"));
+    }
+    if (!_groups.empty()) {
+      GatherAggregates();
     }
     if (_part == Part::TABLE) {
       DetachSelections();
@@ -1125,6 +1131,7 @@ class GraphTablePlanner {
     if (_part != Part::TABLE) {
       return;
     }
+    bool counts = false;
     switch (expression->GetExpressionClass()) {
       case ExpressionClass::SUBQUERY:
         _has_subquery = true;
@@ -1152,18 +1159,20 @@ class GraphTablePlanner {
                         ERR_MSG("\"*\" not allowed here"));
       case ExpressionClass::FUNCTION:
         if (ResolveFunction(expression, local) ||
-            ResolvePredicate(expression, local) ||
-            (!local &&
-             CountsGroup(downCast<FunctionExpression>(*expression)))) {
+            ResolvePredicate(expression, local)) {
           return;
         }
+        counts =
+          !local && CountsGroup(downCast<FunctionExpression>(*expression));
         break;
       default:
         break;
     }
     ParsedExpressionIterator::EnumerateChildren(
       *expression, [&](std::unique_ptr<ParsedExpression>& child) {
-        ResolveReferences(child, local, select_target);
+        if (!counts || child->GetExpressionClass() != ExpressionClass::STAR) {
+          ResolveReferences(child, local, select_target);
+        }
       });
   }
 
@@ -1769,7 +1778,7 @@ class GraphTablePlanner {
     }
     FunctionFinder finder{_binder, _context};
     for (auto& conjunct : _conjuncts) {
-      if (!finder.HasVolatile(*conjunct.expression)) {
+      if (!finder.RunsOnce(*conjunct.expression)) {
         MoveInside(conjunct);
       }
       Extract(conjunct.expression, finder);
@@ -1909,11 +1918,7 @@ class GraphTablePlanner {
         auto* group =
           finder.IsAggregate(function) ? ReferencedGroup(function) : nullptr;
         if (auto* selection = group ? SelectionOf(group->path) : nullptr) {
-          for (const auto& argument : function.GetArguments()) {
-            std::vector<identifier_set_t> own_parameters;
-            CheckPayload(argument.GetExpression(), *group, true,
-                         own_parameters);
-          }
+          CheckPayload(function);
           ReadFrom(*selection, expression);
           return;
         }
@@ -2054,27 +2059,14 @@ class GraphTablePlanner {
     return referenced;
   }
 
-  void CheckPayload(const ParsedExpression& expression, const Group& group,
-                    bool detached,
-                    std::vector<identifier_set_t>& own_parameters) {
+  void CheckPayload(const ParsedExpression& expression,
+                    std::vector<identifier_set_t>& own_parameters) const {
     switch (expression.GetExpressionClass()) {
       case ExpressionClass::COLUMN_REF: {
         const auto& column = downCast<ColumnRefExpression>(expression);
-        if (const auto* variable = PropertyVariable(column)) {
-          const auto* read = FindGroup(*variable);
-          if (!read ||
-              (group.closure ? read != &group : read->path != group.path)) {
-            THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-              ERR_MSG("an aggregate function over the element variables of a "
-                      "quantified pattern cannot refer to element variables "
-                      "outside it"));
-          }
-        } else if ((group.closure || detached) &&
-                   !LambdaExpression::IsLambdaParameter(own_parameters,
-                                                        column) &&
-                   LambdaExpression::IsLambdaParameter(_lambda_parameters,
-                                                       column)) {
+        if (!column.resolved &&
+            !LambdaExpression::IsLambdaParameter(own_parameters, column) &&
+            LambdaExpression::IsLambdaParameter(_lambda_parameters, column)) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG("an aggregate function over the element variables of a "
@@ -2086,7 +2078,7 @@ class GraphTablePlanner {
       case ExpressionClass::LAMBDA: {
         const auto& lambda = downCast<LambdaExpression>(expression);
         own_parameters.push_back(lambda.ParameterNames());
-        CheckPayload(lambda.Right(), group, detached, own_parameters);
+        CheckPayload(lambda.Right(), own_parameters);
         own_parameters.pop_back();
         return;
       }
@@ -2095,8 +2087,132 @@ class GraphTablePlanner {
     }
     ParsedExpressionIterator::EnumerateChildren(
       expression, [&](const ParsedExpression& child) {
-        CheckPayload(child, group, detached, own_parameters);
+        CheckPayload(child, own_parameters);
       });
+  }
+
+  void CheckPayload(const FunctionExpression& function) const {
+    std::vector<identifier_set_t> own_parameters;
+    CheckPayload(function, own_parameters);
+  }
+
+  static bool IsListed(const FunctionExpression& function, const Group& group) {
+    const auto& arguments = function.GetArguments();
+    return !function.Distinct() && !function.Filter() &&
+           !function.ExportState() && function.OrderBy()->orders.empty() &&
+           absl::c_all_of(
+             arguments | std::views::drop(1),
+             [](const FunctionArgument& argument) {
+               return argument.GetExpression().GetExpressionClass() ==
+                      ExpressionClass::CONSTANT;
+             }) &&
+           absl::c_all_of(
+             VariablesOf(function), [&](const Identifier& variable) {
+               return absl::c_linear_search(group.variables, variable);
+             });
+  }
+
+  std::unique_ptr<ParsedExpression> AggregateRows(
+    const FunctionExpression& function, const Group& group) const {
+    std::vector<std::unique_ptr<ParsedExpression>> repeated;
+    std::vector<std::unique_ptr<ParsedExpression>> outer;
+    const auto read = [&](std::vector<std::unique_ptr<ParsedExpression>>& from,
+                          const ParsedExpression& reference,
+                          std::unique_ptr<ParsedExpression> value) {
+      const Identifier name{reference.ToString()};
+      from[Listed(from, std::move(value))]->SetAlias(name);
+      return std::make_unique<ColumnRefExpression>(name, Hidden("rows"));
+    };
+    auto aggregate = function.Copy();
+    if (Binder::CountedRelation(*aggregate)) {
+      auto& counted =
+        downCast<FunctionExpression>(*aggregate).GetArgumentsMutable()[0];
+      const auto& star = counted.GetExpression();
+      counted = FunctionArgument(
+        read(repeated, star, Call("range", Aggregate("count", star.Copy()))));
+    }
+    ReplaceReferences(aggregate, [&](const ParsedExpression& reference) {
+      return absl::c_linear_search(group.variables,
+                                   *PropertyVariable(reference))
+               ? read(repeated, reference,
+                      Aggregate("array_agg", reference.Copy()))
+               : read(outer, reference, reference.Copy());
+    });
+    auto node = std::make_unique<SelectNode>();
+    node->select_list.push_back(std::move(aggregate));
+    auto subquery = SubqueryExpression::Scalar(std::move(node));
+    subquery->GetChildMutable() =
+      ListOf(List(ListOf(std::move(repeated)), ListOf(std::move(outer))));
+    subquery->SetAlias(function.GetAlias());
+    return subquery;
+  }
+
+  static void SelectRows(SubqueryExpression& subquery) {
+    auto rows = std::make_unique<SelectNode>();
+    const auto inputs = std::exchange(subquery.GetChildMutable(), nullptr);
+    bool repeated = true;
+    for (auto& values :
+         downCast<FunctionExpression>(*inputs).GetArgumentsMutable()) {
+      for (auto& argument :
+           downCast<FunctionExpression>(*values.GetExpressionMutable())
+             .GetArgumentsMutable()) {
+        auto& value = argument.GetExpressionMutable();
+        auto name = value->GetAlias();
+        Add(*rows,
+            repeated ? Call("unnest", std::move(value)) : std::move(value),
+            std::move(name));
+      }
+      repeated = false;
+    }
+    rows->from_table = std::make_unique<EmptyTableRef>();
+    downCast<SelectNode>(*subquery.SubqueryMutable()->node).from_table =
+      Derived(std::move(rows), Hidden("rows"));
+  }
+
+  void GatherAggregates(std::unique_ptr<ParsedExpression>& expression,
+                        FunctionFinder& finder, bool in_lambda) {
+    if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {
+      const auto& function = downCast<FunctionExpression>(*expression);
+      const auto* group =
+        finder.Aggregates(function) ? ReferencedGroup(function) : nullptr;
+      if (group &&
+          !(finder.IsAggregate(function) && IsListed(function, *group))) {
+        if (in_lambda) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("this form of an aggregate function over the element "
+                    "variables of a quantified pattern is not supported in a "
+                    "lambda"),
+            ERR_DETAIL("In a lambda it cannot have DISTINCT, FILTER, ORDER BY "
+                       "or a second argument that is not a constant, and "
+                       "cannot refer to element variables outside the "
+                       "pattern."));
+        }
+        expression = AggregateRows(function, *group);
+      }
+      if (group) {
+        return;
+      }
+    }
+    in_lambda |= expression->GetExpressionClass() == ExpressionClass::LAMBDA;
+    ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+        GatherAggregates(child, finder, in_lambda);
+      });
+  }
+
+  void GatherAggregates() {
+    FunctionFinder finder{_binder, _context};
+    const auto gather = [&](std::unique_ptr<ParsedExpression>& expression) {
+      GatherAggregates(expression, finder, false);
+    };
+    absl::c_for_each(_items, gather);
+    for (auto& conjunct : _conjuncts) {
+      gather(conjunct.expression);
+    }
+    for (auto& path : _paths) {
+      absl::c_for_each(path.conditions, gather);
+    }
   }
 
   idx_t Payload(Group& group, const ParsedExpression& argument) const {
@@ -2115,25 +2231,8 @@ class GraphTablePlanner {
                   Call("list_value", std::move(none)), Call("list_value"));
   }
 
-  static std::unique_ptr<ParsedExpression> DistinctOf(
-    std::unique_ptr<ParsedExpression> list) {
-    auto has_null = IsNotNull(
-      Call("list_position", list->Copy(), ConstantExpression::Null()));
-    auto distinct = Call("list_distinct", std::move(list));
-    auto with_null = Call("list_concat", distinct->Copy(),
-                          Call("list_value", ConstantExpression::Null()));
-    return Choose(std::move(has_null), std::move(with_null),
-                  std::move(distinct));
-  }
-
   std::unique_ptr<ParsedExpression> AggregateOverGroup(
     const FunctionExpression& function, Group& group) {
-    if (function.Filter() || !function.OrderBy()->orders.empty()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("FILTER and ORDER BY in an aggregate function over a "
-                "quantified element variable are not supported"));
-    }
     const auto& aggregate = *_binder.FindFunctions(function).function;
     if (auto recorder = _binder.GetRecorder()) {
       recorder->Found(function.node, aggregate);
@@ -2145,11 +2244,10 @@ class GraphTablePlanner {
       }
       return BigInt(group.count);
     }
-    const auto& arguments = function.GetArguments();
-    for (const auto& argument : arguments) {
-      std::vector<identifier_set_t> own_parameters;
-      CheckPayload(argument.GetExpression(), group, false, own_parameters);
+    if (group.closure) {
+      CheckPayload(function);
     }
+    const auto& arguments = function.GetArguments();
     const auto& aggregated = arguments[0].GetExpression();
     std::unique_ptr<ParsedExpression> list;
     if (group.closure) {
@@ -2164,9 +2262,6 @@ class GraphTablePlanner {
       list = ListOf(std::move(values));
     } else {
       list = NoneOf(aggregated);
-    }
-    if (function.Distinct()) {
-      list = DistinctOf(std::move(list));
     }
     auto call =
       List(std::move(list),
@@ -3167,6 +3262,9 @@ class GraphTablePlanner {
       *expression, [&](std::unique_ptr<ParsedExpression>& child) {
         ReplaceProperties(child, path, outputs);
       });
+    if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
+      SelectRows(downCast<SubqueryExpression>(*expression));
+    }
   }
 
   std::unique_ptr<ParsedExpression> KeyReference(idx_t position,
@@ -3559,7 +3657,7 @@ class GraphTablePlanner {
     auto factors = ReadFactors(condition);
     const bool covered = absl::c_all_of(
       factors, [&](idx_t factor) { return static_cast<bool>(active[factor]); });
-    if (!covered || FunctionFinder{_binder, _context}.HasVolatile(condition)) {
+    if (!covered || FunctionFinder{_binder, _context}.RunsOnce(condition)) {
       factors.clear();
     }
     return factors;
@@ -4957,6 +5055,9 @@ class GraphTablePlanner {
     ParsedExpressionIterator::EnumerateChildren(
       *expression,
       [&](std::unique_ptr<ParsedExpression>& child) { NullProperties(child); });
+    if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
+      SelectRows(downCast<SubqueryExpression>(*expression));
+    }
   }
 
   std::unique_ptr<SelectNode> EmptyQuery() const {

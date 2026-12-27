@@ -454,10 +454,21 @@ SELECT * FROM GRAPH_TABLE (ep_g MATCH (a) ((x)-[e]->(y)){1,2} (b) COLUMNS (x IS 
 db error: ERROR: element variable "x" is bound by a quantifier and must be used in an aggregate function
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (ep_g MATCH (a) ((x)-[e]->(y)){1,2} (b) COLUMNS (list(a IS SOURCE OF e) AS s));
+query
+SELECT a, b, s
+FROM GRAPH_TABLE (ep_g MATCH (a) ((x)-[e]->(y)){1,2} (b)
+    COLUMNS (a.id AS a, b.id AS b, list(a IS SOURCE OF e) AS s))
+ORDER BY a, b, s;
 ----
-db error: ERROR: an aggregate function over the element variables of a quantified pattern cannot refer to element variables outside it
+a	b	s
+1	1	{t,f}
+1	2	{t}
+1	5	{t}
+1	5	{t,f}
+2	1	{t}
+2	2	{t,f}
+2	5	{t}
+2	5	{t,f}
 
 
 query

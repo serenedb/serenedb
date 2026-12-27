@@ -451,3 +451,25 @@ reached	hops
 Ann	1
 Cid	1
 Dee	2
+
+# DOCS_TEST: example_022
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ANY SHORTEST (a WHERE a.name = 'Ann') ((x)-[f]->(y))+ (b)
+    COLUMNS (
+        b.name AS reached,
+        string_agg(y.name, ', ') AS way,
+        count(y.*) FILTER (WHERE y.city = a.city) AS in_her_city
+    )
+)
+ORDER BY reached;
+----
+reached	way	in_her_city
+Ann	Bob, Ann	1
+Bob	Bob	0
+Cid	Bob, Cid	1
+Dee	Bob, Cid, Dee	1

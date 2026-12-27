@@ -252,10 +252,17 @@ SELECT * FROM GRAPH_TABLE (gq_g MATCH (a)-[e]->{1,2}(m)-[f]->{1,2}(b) COLUMNS (s
 db error: ERROR: an aggregate function cannot refer to more than one quantified element variable
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (gq_g MATCH (a)-[e]->{1,2}(b) COLUMNS (sum(e.w) FILTER (WHERE e.w > 1) AS total));
+query
+SELECT id, hops, heavy
+FROM GRAPH_TABLE (gq_g MATCH (a WHERE a.id = 1)-[e]->{1,2}(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) FILTER (WHERE e.w > 1) AS heavy))
+ORDER BY id, hops;
 ----
-db error: ERROR: FILTER and ORDER BY in an aggregate function over a quantified element variable are not supported
+id	hops	heavy
+2	1	NULL
+3	1	8
+3	2	2
+4	2	12
 
 
 statement error
@@ -759,10 +766,16 @@ SELECT * FROM GRAPH_TABLE (gq_g MATCH (a)-[e]->?(b) COLUMNS (a.id, count(e.w) AS
 db error: ERROR: aggregate functions in GRAPH_TABLE COLUMNS are not supported
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (gq_g MATCH (a)-[e]->{1,2}(b) COLUMNS (list(e.w ORDER BY e.w) AS ws));
+query
+SELECT id, ws
+FROM GRAPH_TABLE (gq_g MATCH (a WHERE a.id = 1)-[e]->{1,2}(b) COLUMNS (b.id, list(e.w ORDER BY e.w DESC) AS ws))
+ORDER BY id, ws;
 ----
-db error: ERROR: FILTER and ORDER BY in an aggregate function over a quantified element variable are not supported
+id	ws
+2	{1}
+3	{2,1}
+3	{8}
+4	{8,4}
 
 
 statement error

@@ -987,6 +987,7 @@ static void AbandonHTData(ClientContext& context, GroupedAggregateHashTable& ht,
   data->Repartition(context, abandoned_data, nullptr,
                     !ht.GetStringReferences().Empty());
   std::move(destroy).Cancel();
+  ht.DropStringReferences();
 }
 
 // Grow a set of exported collections to a larger partition count by splitting
@@ -1222,9 +1223,8 @@ bool MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
                                      external_radix_bits);
       }
       ht.SetRadixBits(external_radix_bits);
-      AbandonHTData(context, ht, *lstate.abandoned_data);
       FoldGenerations(context, lstate, *lstate.abandoned_data, own_strings);
-      ht.DropStringReferences();
+      AbandonHTData(context, ht, *lstate.abandoned_data);
       rows_moved = true;
     }
   }
@@ -1532,6 +1532,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     // free the arena
     ExportAbandonedData(context.client, gstate, lstate);
     ht.GetAggregateAllocator()->Destroy();
+    ht.DropStringReferences();
   }
 
   auto aggregate_allocator = ht.GetAggregateAllocator();

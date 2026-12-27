@@ -314,13 +314,14 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
       auto& merged = Member(field, term_reader->meta().dict.member);
       const auto features = term_reader->meta().index_features;
       index_features |= features;
+      merged.normed |= field_limits::valid(term_reader->meta().norm);
+      merged.terms += term_reader->size();
+      merged.volume += TermVolume(*term_reader);
       if (!merged.present) {
-        merged = {
-          .features = features,
-          .single = term_reader->min(),
-          .present = true,
-          .keyed = term_reader->size() != 1,
-        };
+        merged.features = features;
+        merged.present = true;
+        merged.keyed = term_reader->size() != 1;
+        merged.single = term_reader->min();
         continue;
       }
       merged.features &= features;
@@ -328,6 +329,11 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
                      merged.single != term_reader->min();
     }
   }
+}
+
+bool MergesNorms(const MergedField& field) noexcept {
+  const auto& strings = Member(field, DictMember::Strings);
+  return strings.normed && IsSubsetOf(IndexFeatures::Norm, strings.features);
 }
 
 uint64_t KeyedDicts(const MergedFieldMap& field_meta_map,
@@ -503,6 +509,29 @@ std::vector<ColumnRange> MergePlan::SplitStretches(
   return out;
 }
 
+void MergePlan::AddNorms() {
+  bool open = false;
+  for (uint32_t field = 0; const auto id : _norm_fields) {
+    const auto norms = PlannedNorms(_sources, id);
+    const bool sparse = PickNormLayout(norms).sparse;
+    if (!open || !sparse) {
+      AddUnit({
+        .kind = MergeUnitKind::Norms,
+        .id = id,
+        .part = static_cast<uint32_t>(_norm_starts.size()),
+      });
+      _norm_starts.push_back(field);
+    }
+    auto& unit = _units.back();
+    unit.cost += sparse ? norms.non_zero : _docs;
+    unit.memory = std::max(
+      unit.memory, NormMergeBytes(DocsOrder(), norms, _docs, _doc_map.size()));
+    open = sparse && unit.cost < _docs;
+    ++field;
+  }
+  _norm_starts.push_back(static_cast<uint32_t>(_norm_fields.size()));
+}
+
 uint64_t MergePlan::AddColumns() {
   std::vector<std::vector<ColumnRange>> unsplit;
   uint64_t bytes = 0;
@@ -584,66 +613,51 @@ uint64_t MergePlan::AddColumns() {
 }
 
 void MergePlan::PlanTermSplits() {
-  struct Candidate {
-    DictKey key;
-    IndexFeatures features;
-    std::vector<SplitInput> inputs;
-    uint64_t terms = 0;
-    uint64_t volume = 0;
-  };
   if (_threads <= 1 || _docs == 0) {
     return;
   }
-  std::vector<Candidate> candidates;
-  for (const auto& [id, field] : _field_meta_map) {
-    for (const auto member : LayoutMembers(field.layout)) {
-      const auto& merged = Member(field, member);
-      if (!merged.present || !IsTermMember(member)) {
-        continue;
-      }
-      Candidate candidate{
-        .key = {.id = id, .member = member},
-        .features = merged.features,
-      };
-      for (const auto& input : _doc_map) {
-        if (const auto* terms = MemberTerms(
-              *input.reader, SourceFieldOf(input.fields, id), member)) {
-          candidate.terms += terms->size();
-          candidate.volume += TermVolume(*terms);
-          candidate.inputs.push_back({
-            .terms = terms,
-            .remap = &input.remap,
-            .segment = input.reader,
-          });
+  const auto visit_dicts = [&](auto&& visit) {
+    for (const auto& [id, field] : _field_meta_map) {
+      for (const auto member : LayoutMembers(field.layout)) {
+        if (IsTermMember(member)) {
+          visit(DictKey{.id = id, .member = member}, Member(field, member));
         }
       }
-      _term_volume += candidate.volume;
-      if (candidate.inputs.empty() ||
-          IsSubsetOf(IndexFeatures::Vec, merged.features) ||
-          BuildsLevels(merged.features, candidate.inputs)) {
-        continue;
-      }
-      candidates.push_back(std::move(candidate));
     }
-  }
-  absl::c_sort(candidates, [](const Candidate& lhs, const Candidate& rhs) {
-    return lhs.key < rhs.key;
+  };
+  visit_dicts([&](DictKey, const MergedMember& merged) {
+    _term_volume += merged.volume;
   });
   const uint64_t max_parts = _threads * kPartsPerThread;
   const uint64_t target = std::max<uint64_t>(_term_volume / max_parts, 1);
-  for (auto& candidate : candidates) {
-    const auto parts = std::min({math::DivCeil64(candidate.volume, target),
-                                 candidate.terms / kTermsPerPart, max_parts});
-    if (parts <= 1) {
-      continue;
+  visit_dicts([&](DictKey key, const MergedMember& merged) {
+    const auto parts = std::min({math::DivCeil64(merged.volume, target),
+                                 merged.terms / kTermsPerPart, max_parts});
+    if (IsSubsetOf(IndexFeatures::Vec, merged.features) || parts <= 1) {
+      return;
+    }
+    std::vector<SplitInput> inputs;
+    inputs.reserve(_doc_map.size());
+    for (const auto& input : _doc_map) {
+      if (const auto* terms = MemberTerms(
+            *input.reader, SourceFieldOf(input.fields, key.id), key.member)) {
+        inputs.push_back({
+          .terms = terms,
+          .remap = &input.remap,
+          .segment = input.reader,
+        });
+      }
+    }
+    if (BuildsLevels(merged.features, inputs)) {
+      return;
     }
     if (_part_root.empty()) {
       _part_root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge/",
                                 NextPartRoot());
     }
     _candidates.push_back(std::make_unique<SplitDict>(
-      candidate.key, FieldProperties{.index_features = candidate.features},
-      std::move(candidate.inputs), parts,
+      key, FieldProperties{.index_features = merged.features},
+      std::move(inputs), parts,
       SplitDict::Target{
         .fs = irs::Runtime::Get().InternalFiles(),
         .root = _part_root,
@@ -654,20 +668,15 @@ void MergePlan::PlanTermSplits() {
         .memory = &_memory,
       },
       _progress));
-  }
+  });
+  absl::c_sort(_candidates, [](const auto& lhs, const auto& rhs) {
+    return lhs->Key() < rhs->Key();
+  });
 }
 
-void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
+void MergePlan::PlanUnits() {
   const auto permuted = DocsOrder() == MergedDocOrder::Permuted;
-  for (const auto id : norm_fields) {
-    const auto norms = PlannedNorms(_sources, id);
-    AddUnit({
-      .kind = MergeUnitKind::Norms,
-      .id = id,
-      .cost = PickNormLayout(norms).sparse ? norms.non_zero : _docs,
-      .memory = NormMergeBytes(DocsOrder(), norms, _docs, _doc_map.size()),
-    });
-  }
+  AddNorms();
   const auto column_bytes = AddColumns();
   AddUnit({.kind = MergeUnitKind::ColumnsCommit});
   AddUnit({.kind = MergeUnitKind::NormsCommit});
@@ -741,6 +750,25 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   AddUnit({.kind = MergeUnitKind::Index});
 }
 
+std::unique_ptr<MergeItem> MergePlan::MergeNorms(uint32_t run) {
+  return MakeFunctionItem([this, field = _norm_starts[run],
+                           end = _norm_starts[run + 1],
+                           column = std::unique_ptr<MergeItem>{}] mutable {
+    if (!column) {
+      const auto id = _norm_fields[field];
+      const auto it = _merged_norm_ids.find(id);
+      SDB_ASSERT(it != _merged_norm_ids.end());
+      column = MergeNormColumn(_norms_writer->Stream(it->second), id, _sources,
+                               Order());
+    }
+    if (column->Step()) {
+      return true;
+    }
+    column.reset();
+    return ++field != end;
+  });
+}
+
 std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
   auto& row_bytes = _row_bytes[unit.slot];
   const StagingBudget budget{
@@ -776,7 +804,7 @@ uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {
 }
 
 uint32_t MergePlan::OrdinalWidth() const {
-  return term_dict::OrdinalBytes(KeyedDicts(_field_meta_map, _paths.Size()) +
+  return term_dict::OrdinalBytes(_keyed_dicts +
                                  (_ivf ? _idx->Clusters().size() : 0));
 }
 
@@ -798,9 +826,9 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       .index = &*_idx,
       .clusters = _idx->Clusters(),
     };
-    _write_postings = WritePostings(
-      state, _doc_map, DocsOrder(), _progress, _merged_norm_ids,
-      KeyedDicts(_field_meta_map, _paths.Size()), _paths, _splits, _postings);
+    _write_postings =
+      WritePostings(state, _doc_map, DocsOrder(), _progress, _merged_norm_ids,
+                    _keyed_dicts, _paths, _splits, _postings);
   }
   return MakeFunctionItem(
     [this, parts = std::min(link + 1, _term_parts.size())] {
@@ -872,7 +900,9 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
 void MergePlan::FinishSetup(uint64_t live_docs) {
   _docs = live_docs;
   _sources = MergeSources(_doc_map);
+  _keyed_dicts = KeyedDicts(_field_meta_map, _paths.Size());
   PlanPrep(live_docs);
+  _field_meta_map = {};
   _stage = MergeStage::Prep;
 }
 
@@ -931,9 +961,7 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
   }
   if (_field_options) {
     for (const auto& [id, field] : _field_meta_map) {
-      if (const auto& strings = Member(field, DictMember::Strings);
-          strings.present &&
-          IsSubsetOf(IndexFeatures::Norm, strings.features)) {
+      if (MergesNorms(field)) {
         _norm_fields.emplace_back(id);
       }
     }
@@ -1025,17 +1053,12 @@ bool MergePlan::Plan() {
     PlanRowGroups(_sources, _begins, _docs, _columns->RowGroupSize(), _kept));
   _norms_writer.emplace(_tracker);
   _idx.emplace(_tracker);
-  std::vector<field_id> merged_norms;
   for (const auto id : _norm_fields) {
-    if (!HasNormColumn(_sources, id)) {
-      continue;
-    }
     const auto out = NormColumnOf(*_field_options, id);
     SDB_ENSURE(field_limits::valid(out),
                "MergePlan: GetNormColumnId did not mint a valid id for field ",
                id);
     _merged_norm_ids.emplace(id, out);
-    merged_norms.push_back(id);
   }
   for (auto& split : _candidates) {
     if (split->PartCount() < 2) {
@@ -1051,7 +1074,7 @@ bool MergePlan::Plan() {
       _term_parts.push_back({.split = s, .part = p});
     }
   }
-  PlanUnits(merged_norms);
+  PlanUnits();
   _stage = MergeStage::Work;
   return true;
 }
@@ -1090,14 +1113,8 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
     return make(MergeStep::Prepare, nullptr, done);
   }
   switch (work.kind) {
-    case MergeUnitKind::Norms: {
-      const auto it = _merged_norm_ids.find(work.id);
-      SDB_ASSERT(it != _merged_norm_ids.end());
-      return make(MergeStep::Norms,
-                  MergeNormColumn(_norms_writer->Stream(it->second), work.id,
-                                  _sources, Order()),
-                  done);
-    }
+    case MergeUnitKind::Norms:
+      return make(MergeStep::Norms, MergeNorms(work.part), done);
     case MergeUnitKind::NormsCommit:
       return make(MergeStep::Norms, nullptr, [this] {
         _norms = _norms_writer->Commit(_docs);

@@ -1114,6 +1114,36 @@ TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
 }
 
+TEST_F(TermSplitTest, OnlyTheLargeDictionaryAmongManySmallOnesSplits) {
+  constexpr irs::field_id kFirstSmall = 10;
+  constexpr size_t kSmallFields = 40;
+  Open();
+  for (size_t s = 0; s != 3; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != 5000; ++n) {
+      auto doc = batch.Insert();
+      if (s != 1) {
+        tests::StringField id{"id", Key(absl::StrCat("s", s, "-"), n)};
+        id.id = kIdField;
+        tests::InsertField(doc, id);
+      }
+      tests::StringField small{"small", Key("v", n % 50)};
+      small.id = kFirstSmall + n % kSmallFields;
+      tests::InsertField(doc, small);
+    }
+    _writer->Commit(batch);
+  }
+  const auto inputs = Snapshot();
+  ASSERT_EQ(3, inputs.size());
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(PreparePlan(plan, 4));
+  EXPECT_EQ((absl::flat_hash_map<irs::field_id, size_t>{{kIdField, 2}}),
+            TermParts(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
 TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
   _writer = OpenWriter(
     _dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, IvfColumns, {}, IvfAnns()));

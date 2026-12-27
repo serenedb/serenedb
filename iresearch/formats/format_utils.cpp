@@ -22,6 +22,8 @@
 
 #include "format_utils.hpp"
 
+#include <absl/base/internal/endian.h>
+#include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/common/error_data.hpp>
@@ -125,6 +127,24 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
       ERR_MSG(what(), " cannot be read: ", duckdb::ErrorData{e}.RawMessage(),
               "; it was written by a newer release of SereneDB"));
   }
+}
+
+void SealMeta(duckdb::MemoryStream& out, MetaWriter write) {
+  const auto begin = out.GetPosition();
+  PackMeta(out, Serialized(write));
+  out.Write(absl::little_endian::FromHost32(
+    static_cast<uint32_t>(absl::ComputeCrc32c(View(out).substr(begin)))));
+}
+
+void ReadSealed(MetaName what, std::string_view sealed, MetaReader read) {
+  SDB_ASSERT(sealed.size() >= kChecksumBytes);
+  const auto meta = sealed.substr(0, sealed.size() - kChecksumBytes);
+  if (static_cast<uint32_t>(absl::ComputeCrc32c(meta)) !=
+      absl::little_endian::Load32(sealed.data() + meta.size())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                    ERR_MSG(what(), " does not match its checksum"));
+  }
+  UnpackMeta(what, meta, read);
 }
 
 std::shared_ptr<duckdb::InputFile> OpenInput(

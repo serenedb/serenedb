@@ -90,23 +90,6 @@ inline bstring AfterKey(bytes_view key) {
   return after;
 }
 
-inline void AssignUpperBoundOf(bstring& out, bytes_view prefix) {
-  out.assign(prefix);
-  while (!out.empty()) {
-    if (out.back() != 0xFF) {
-      ++out.back();
-      return;
-    }
-    out.pop_back();
-  }
-}
-
-inline bstring UpperBoundOf(bytes_view prefix) {
-  bstring upper;
-  AssignUpperBoundOf(upper, prefix);
-  return upper;
-}
-
 inline bstring RangeLower(bytes_view min, BoundType type) {
   switch (type) {
     case BoundType::Unbounded:

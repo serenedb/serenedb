@@ -21,8 +21,6 @@
 #include "iresearch/formats/index/field_groups.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
-#include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -35,8 +33,6 @@
 
 namespace irs {
 namespace {
-
-constexpr size_t kChecksumBytes = sizeof(uint32_t);
 
 constexpr duckdb::field_id_t kRunFirst = 0;
 constexpr duckdb::field_id_t kRunCount = 1;
@@ -119,12 +115,8 @@ FieldGroupsMeta WriteFieldGroups(duckdb::MemoryStream& out, FieldIds&& ids,
   meta.ends.reserve(FieldGroupsOf(meta.ids.size()));
   for (size_t left = meta.ids.size(); left != 0;) {
     const auto fields = std::min(left, kFieldsPerGroup);
-    const auto begin = out.GetPosition();
-    format_utils::PackMeta(
-      out, format_utils::Serialized(
-             [&](duckdb::BinarySerializer& group) { write(group, fields); }));
-    out.Write(absl::little_endian::FromHost32(static_cast<uint32_t>(
-      absl::ComputeCrc32c(format_utils::View(out).substr(begin)))));
+    format_utils::SealMeta(
+      out, [&](duckdb::BinarySerializer& group) { write(group, fields); });
     meta.ends.push_back(out.GetPosition() - meta.offset);
     left -= fields;
   }
@@ -151,7 +143,7 @@ FieldGroupsMeta ReadFieldGroupsMeta(duckdb::BinaryDeserializer& in) {
   in.ReadList(kGroupsSizes, "sizes",
               [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                 const auto size = list.ReadElement<uint64_t>();
-                if (size <= kChecksumBytes ||
+                if (size <= format_utils::kChecksumBytes ||
                     size > std::numeric_limits<uint64_t>::max() - end) {
                   Corrupted("a group of the wrong size");
                 }
@@ -179,18 +171,13 @@ void StoredGroups::Read(size_t group, format_utils::MetaReader read) const {
   const auto [offset, size] = RangeOf(group);
   _file->Hint(offset, size);
   const auto pin = _file->Pin(offset, size);
-  const std::string_view bytes{reinterpret_cast<const char*>(pin.Ptr()), size};
-  const auto body = bytes.substr(0, size - kChecksumBytes);
-  const auto name = [&] {
-    return absl::StrCat("segment file '",
-                        duckdb::StringUtil::GetFileName(_file->GetPath()), "'");
-  };
-  if (static_cast<uint32_t>(absl::ComputeCrc32c(body)) !=
-      absl::little_endian::Load32(bytes.data() + body.size())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                    ERR_MSG(name(), " does not match its checksum"));
-  }
-  format_utils::UnpackMeta(name, body, read);
+  format_utils::ReadSealed(
+    [&] {
+      return absl::StrCat("segment file '",
+                          duckdb::StringUtil::GetFileName(_file->GetPath()),
+                          "'");
+    },
+    {reinterpret_cast<const char*>(pin.Ptr()), size}, read);
 }
 
 }  // namespace irs

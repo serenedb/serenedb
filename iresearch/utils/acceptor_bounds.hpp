@@ -38,6 +38,27 @@ LabelRange LiveRangeOf(const A& a, const typename A::State& state) {
   return range;
 }
 
+inline void UpperBoundInPlace(bstring& prefix) {
+  while (!prefix.empty()) {
+    if (prefix.back() != 0xFF) {
+      ++prefix.back();
+      return;
+    }
+    prefix.pop_back();
+  }
+}
+
+inline void AssignUpperBoundOf(bstring& out, bytes_view prefix) {
+  out.assign(prefix);
+  UpperBoundInPlace(out);
+}
+
+inline bstring UpperBoundOf(bytes_view prefix) {
+  bstring upper;
+  AssignUpperBoundOf(upper, prefix);
+  return upper;
+}
+
 template<typename A>
 bstring UpperBound(const A& a) {
   constexpr size_t kMaxBound = 64;
@@ -53,12 +74,7 @@ bstring UpperBound(const A& a) {
       break;
     }
   }
-  while (!upper.empty() && upper.back() == 0xFF) {
-    upper.pop_back();
-  }
-  if (!upper.empty()) {
-    ++upper.back();
-  }
+  UpperBoundInPlace(upper);
   return upper;
 }
 

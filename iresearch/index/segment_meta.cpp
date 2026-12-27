@@ -21,7 +21,6 @@
 #include "iresearch/index/segment_meta.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -38,7 +37,6 @@ namespace irs {
 namespace {
 
 constexpr size_t kSizeBytes = sizeof(uint64_t);
-constexpr size_t kChecksumBytes = sizeof(uint32_t);
 
 #ifndef IRESEARCH_NO_VECTOR
 constexpr duckdb::field_id_t kHnswId = 0;
@@ -66,24 +64,16 @@ std::string SegFile(const SegmentFiles& files) {
                       FileName(FileName(files.Id(kSegFile)), kSegFile), "'");
 }
 
-[[noreturn]] void Corrupted(const SegmentFiles& files, std::string_view what) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                  ERR_MSG(SegFile(files), " ", what));
-}
-
 template<typename... Parts>
 [[noreturn]] void ThrowCorruptedMeta(const Parts&... parts) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED), ERR_MSG(parts...));
 }
 
-bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
-  return size <= end && offset <= end - size;
-}
-
 void CheckBlockRange(const ColumnBlockMeta& m, field_id id,
                      uint64_t data_size) {
-  if (!(InRange(m.file_offset, m.byte_size, data_size) &&
-        InRange(m.shared_offset, m.shared_size, data_size))) [[unlikely]] {
+  if (!(format_utils::InRange(m.file_offset, m.byte_size, data_size) &&
+        format_utils::InRange(m.shared_offset, m.shared_size, data_size)))
+    [[unlikely]] {
     ThrowCorruptedMeta(".col reader: column data on column id ", id,
                        " out of range (offset ", m.file_offset, ", size ",
                        m.byte_size, ")");
@@ -135,7 +125,7 @@ void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
 #ifndef IRESEARCH_NO_VECTOR
 void CheckIndexRange(std::string_view what, field_id id, uint64_t offset,
                      uint64_t size, uint64_t idx_size) {
-  if (!InRange(offset, size, idx_size)) [[unlikely]] {
+  if (!format_utils::InRange(offset, size, idx_size)) [[unlikely]] {
     ThrowCorruptedMeta(".idx metadata: ", what, " of field ", id,
                        " out of range (offset ", offset, ", size ", size, ")");
   }
@@ -272,8 +262,8 @@ void ReadIndex(duckdb::BinaryDeserializer& in, const SegmentFiles& files,
 }
 
 [[noreturn]] void Truncated(const SegmentFiles& files) {
-  Corrupted(files,
-            absl::StrCat("of ", files.Size(kSegFile), " bytes is truncated"));
+  ThrowCorruptedMeta(SegFile(files), " of ", files.Size(kSegFile),
+                     " bytes is truncated");
 }
 
 }  // namespace
@@ -335,14 +325,13 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
 std::shared_ptr<duckdb::InputFile> WriteSegment(
   FileTracker& tracker, std::string_view groups,
   format_utils::MetaWriter parts) {
-  duckdb::MemoryStream body;
-  format_utils::PackMeta(body, format_utils::Serialized(parts));
-  const auto bytes = format_utils::View(body);
+  duckdb::MemoryStream sealed;
+  format_utils::SealMeta(sealed, parts);
+  const auto size = sealed.GetPosition();
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  out->Write(absl::little_endian::FromHost64(bytes.size()));
-  out->WriteData(body.GetData(), bytes.size());
-  out->Write(absl::little_endian::FromHost32(
-    static_cast<uint32_t>(absl::ComputeCrc32c(bytes))));
+  out->Write(
+    absl::little_endian::FromHost64(size - format_utils::kChecksumBytes));
+  out->WriteData(sealed.GetData(), size);
   out->WriteData(reinterpret_cast<const duckdb::data_t*>(groups.data()),
                  groups.size());
   return format_utils::CloseOutput(*out, tracker, kSegFile);
@@ -361,27 +350,24 @@ SegmentMeta ReadSegment(const SegmentFiles& files,
                         std::shared_ptr<duckdb::InputFile> file,
                         std::optional<duckdb::RenumberType> renumber) {
   const auto size = files.Size(kSegFile);
-  if (size < kSizeBytes + kChecksumBytes) {
+  if (size < kSizeBytes + format_utils::kChecksumBytes) {
     Truncated(files);
   }
   if (!file->IsMapped()) {
     file->Prefetch(0, size);
   }
   const auto body = absl::little_endian::Load64(file->Pin(0, kSizeBytes).Ptr());
-  if (body > size - kSizeBytes - kChecksumBytes) {
+  if (body > size - kSizeBytes - format_utils::kChecksumBytes) {
     Truncated(files);
   }
-  const auto groups = kSizeBytes + body + kChecksumBytes;
+  const auto sealed = body + format_utils::kChecksumBytes;
+  const auto groups = kSizeBytes + sealed;
   file->Hint(0, groups);
-  const auto pin = file->Pin(kSizeBytes, body + kChecksumBytes);
-  const std::string_view bytes{reinterpret_cast<const char*>(pin.Ptr()), body};
-  if (static_cast<uint32_t>(absl::ComputeCrc32c(bytes)) !=
-      absl::little_endian::Load32(bytes.data() + body)) {
-    Corrupted(files, "does not match its checksum");
-  }
+  const auto pin = file->Pin(kSizeBytes, sealed);
   SegmentMeta meta;
-  format_utils::UnpackMeta(
-    [&] { return SegFile(files); }, bytes,
+  format_utils::ReadSealed(
+    [&] { return SegFile(files); },
+    {reinterpret_cast<const char*>(pin.Ptr()), sealed},
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
       if (renumber) {
         in.Set(*renumber);

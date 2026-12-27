@@ -839,12 +839,19 @@ TEST_P(FormatTestCase, segment_file_damaged) {
     SCOPED_TRACE(absl::StrCat("byte ", i));
     auto flipped = bytes;
     flipped[i] ^= 1;
-    Refusal(dir(), flipped, ERRCODE_INDEX_CORRUPTED);
+    const auto message = Refusal(dir(), flipped, ERRCODE_INDEX_CORRUPTED);
+    if (i >= sizeof(uint64_t)) {
+      EXPECT_EQ(absl::StrCat("segment file '", SegName(1),
+                             "' does not match its checksum"),
+                message);
+    }
   }
-  Refusal(dir(), std::string_view{bytes}.substr(0, bytes.size() - 1),
-          ERRCODE_INDEX_CORRUPTED);
-  Refusal(dir(), std::string_view{bytes}.substr(0, 3), ERRCODE_INDEX_CORRUPTED);
-  Refusal(dir(), {}, ERRCODE_INDEX_CORRUPTED);
+  for (const auto size : {bytes.size() - 1, size_t{3}, size_t{0}}) {
+    EXPECT_EQ(absl::StrCat("segment file '", SegName(1), "' of ", size,
+                           " bytes is truncated"),
+              Refusal(dir(), std::string_view{bytes}.substr(0, size),
+                      ERRCODE_INDEX_CORRUPTED));
+  }
 }
 
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {

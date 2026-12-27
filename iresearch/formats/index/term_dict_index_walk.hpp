@@ -226,7 +226,7 @@ bool MatchesByLiteral(const A& a) noexcept {
 
 template<typename A>
 bool UsesTrie(const DictIndex& index, const A& a) noexcept {
-  return index.Gated() && !index.Trie().Empty() && !MatchesByLiteral(a) &&
+  return index.Gated() && !index.OneBlock() && !MatchesByLiteral(a) &&
          index.MayHoldAny(a.Bytes().dead);
 }
 

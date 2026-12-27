@@ -47,9 +47,15 @@ using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
                                           duckdb::InputFileReader&)>;
 using MetaName = absl::FunctionRef<std::string()>;
 
+inline constexpr size_t kChecksumBytes = sizeof(uint32_t);
+
 inline std::string_view View(const duckdb::MemoryStream& stream) noexcept {
   return {reinterpret_cast<const char*>(stream.GetData()),
           static_cast<size_t>(stream.GetPosition())};
+}
+
+inline bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
+  return size <= end && offset <= end - size;
 }
 
 duckdb::MemoryStream Serialized(MetaWriter write);
@@ -57,6 +63,10 @@ duckdb::MemoryStream Serialized(MetaWriter write);
 void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
+
+void SealMeta(duckdb::MemoryStream& out, MetaWriter write);
+
+void ReadSealed(MetaName what, std::string_view sealed, MetaReader read);
 
 std::shared_ptr<duckdb::InputFile> OpenInput(
   duckdb::FileSystem& fs, std::string_view root, std::string_view name,

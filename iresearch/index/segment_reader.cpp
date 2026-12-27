@@ -21,7 +21,6 @@
 #include "iresearch/index/segment_reader.hpp"
 
 #include <atomic>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <span>
@@ -205,7 +204,7 @@ uint64_t SegmentReader::FieldGroup::MemoryBytes() const noexcept {
   return bytes;
 }
 
-std::unique_ptr<SegmentReader::FieldGroup> SegmentReader::LoadFields(
+SegmentReader::FieldGroup SegmentReader::LoadFields(
   duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
   size_t first) const {
   auto [ordinal, heads] = term_dict::ReadHeads(in, stream);
@@ -218,47 +217,44 @@ std::unique_ptr<SegmentReader::FieldGroup> SegmentReader::LoadFields(
   if (uint64_t{ordinal} + keyed > term_dict::OrdinalLimit(_ordinal_bytes)) {
     term_dict::Corrupted("ordinal width");
   }
-  auto group = std::make_unique<FieldGroup>();
-  group->keyed.reserve(keyed);
-  group->singles.reserve(singles);
-  group->dicts.reserve(heads.size());
+  FieldGroup group;
+  group.keyed.reserve(keyed);
+  group.singles.reserve(singles);
+  group.dicts.reserve(heads.size());
   const auto& ids = _fields.Ids();
   const auto fields = std::min(kFieldsPerGroup, ids.size() - first);
-  group->ends.reserve(fields);
+  group.ends.reserve(fields);
   auto id = ids.From(first);
   bstring prefix;
   for (auto& head : heads) {
-    if (group->dicts.empty() || group->dicts.back()->meta().id != head.id) {
-      if (group->ends.size() == fields || *id++ != head.id) {
+    if (group.dicts.empty() || group.dicts.back()->meta().id != head.id) {
+      if (group.ends.size() == fields || *id++ != head.id) {
         term_dict::Corrupted("field order", head.id);
       }
-      group->ends.push_back(0);
+      group.ends.push_back(0);
     }
     if (head.term_count == 1) {
-      group->dicts.push_back(
-        &group->singles.emplace_back(*this, std::move(head)));
+      group.dicts.push_back(
+        &group.singles.emplace_back(*this, std::move(head)));
     } else {
       const uint32_t own = ordinal++;
-      const auto levels = group->keyed.size();
+      const auto levels = group.keyed.size();
       for (auto& level : head.levels) {
         prefix.clear();
         term_dict::AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
-        group->keyed.emplace_back(*this, std::move(level), prefix);
+        group.keyed.emplace_back(*this, std::move(level), prefix);
       }
       prefix.clear();
       term_dict::AppendOrdinal(prefix, own, _ordinal_bytes);
-      group->dicts.push_back(&group->keyed.emplace_back(
+      group.dicts.push_back(&group.keyed.emplace_back(
         *this, std::move(head), prefix,
-        std::span{group->keyed.data() + levels, head.levels.size()}));
+        std::span{group.keyed.data() + levels, head.levels.size()}));
     }
-    group->ends.back() = static_cast<uint32_t>(group->dicts.size());
+    group.ends.back() = static_cast<uint32_t>(group.dicts.size());
   }
-  if (group->ends.size() != fields) {
+  if (group.ends.size() != fields) {
     term_dict::Corrupted("field order", *id);
   }
-  group->reservation = {duckdb::BufferAllocator::Get().Budget(),
-                        duckdb::MemoryTag::EXTENSION};
-  group->reservation.Resize(group->MemoryBytes());
   return group;
 }
 

@@ -126,9 +126,12 @@ class MergeUnitItem final : public MergeItem {
 
 struct MergedMember {
   IndexFeatures features = IndexFeatures::None;
-  bytes_view single;
   bool present = false;
   bool keyed = false;
+  bool normed = false;
+  bytes_view single;
+  uint64_t terms = 0;
+  uint64_t volume = 0;
 };
 
 struct MergedField {
@@ -144,6 +147,8 @@ std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
 
 void ComputeFieldMeta(MergedFieldMap& field_meta_map,
                       IndexFeatures& index_features, const MergeInput& input);
+
+bool MergesNorms(const MergedField& field) noexcept;
 
 uint64_t KeyedDicts(const MergedFieldMap& field_meta_map,
                     size_t paths) noexcept;
@@ -264,11 +269,15 @@ class MergePlan {
                                           std::vector<ColumnRange> unsplit,
                                           uint64_t target) const;
 
+  void AddNorms();
+
   uint64_t AddColumns();
 
   void PlanTermSplits();
 
-  void PlanUnits(std::span<const field_id> norm_fields);
+  void PlanUnits();
+
+  std::unique_ptr<MergeItem> MergeNorms(uint32_t run);
 
   std::unique_ptr<MergeItem> MergeColumn(const MergeUnit& unit);
 
@@ -310,6 +319,7 @@ class MergePlan {
   std::vector<PrepUnit> _prep_units;
   std::vector<size_t> _remapped;
   std::vector<field_id> _norm_fields;
+  std::vector<uint32_t> _norm_starts;
   std::vector<std::unique_ptr<SplitDict>> _candidates;
   MergeStage _stage = MergeStage::Setup;
   std::vector<MergeUnit> _units;
@@ -323,6 +333,7 @@ class MergePlan {
   std::vector<std::unique_ptr<SplitDict>> _splits;
   std::vector<TermPartRef> _term_parts;
   uint64_t _term_volume = 0;
+  uint64_t _keyed_dicts = 0;
   bool _ivf = false;
   PostingsSteps _write_postings;
 };

@@ -327,10 +327,8 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("to_tsquery parse error: ", parser_ctx.error_message),
       ERR_HINT(kSyntaxHint));
   }
-  if (root.Empty()) {
-    root.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
-  } else if (column_info.nullable && !column_info.index_fields &&
-             MatchesWithoutTokens(root)) {
+  if (column_info.nullable && !column_info.index_fields &&
+      MatchesWithoutTokens(root)) {
     AddNullMarkers({&root, irs::Occur::MustNot}, NullMarkerOf(column_info));
   }
   PlanPhrases(root, ctx.client_context, [&](irs::field_id field) {

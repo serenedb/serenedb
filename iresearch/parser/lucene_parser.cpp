@@ -2099,5 +2099,12 @@ void yyerror(irs::ParserContext& ctx, yyscan_t, const char *s) {
 
 bool irs::ParseQuery(irs::ParserContext& ctx, std::string_view input) {
     irs::Scanner scanner{input};
-    return yyparse(ctx, scanner.yyscanner) == 0;
+    auto& root = *ctx.current_root;
+    if (yyparse(ctx, scanner.yyscanner) != 0) {
+        return false;
+    }
+    if (root.Empty()) {
+        root.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
+    }
+    return true;
 }

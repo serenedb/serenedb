@@ -26,23 +26,20 @@ SELECT non_null, all_null, mixed FROM v ORDER BY rowid;
 0	NULL	0
 1	NULL	NULL
 
-# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
-SELECT s.has_no_null, s.has_null FROM (SELECT stats(non_null) s FROM v LIMIT 1);
+SELECT s.value_count, s.null_count FROM (SELECT stats(non_null) s FROM v LIMIT 1);
 ----
-true	false
+2	0
 
-# as above
 query
-SELECT s.has_no_null, s.has_null FROM (SELECT stats(all_null) s FROM v LIMIT 1);
+SELECT s.value_count, s.null_count FROM (SELECT stats(all_null) s FROM v LIMIT 1);
 ----
-false	true
+0	2
 
-# as above
 query
-SELECT s.has_no_null, s.has_null FROM (SELECT stats(mixed) s FROM v LIMIT 1);
+SELECT s.value_count, s.null_count FROM (SELECT stats(mixed) s FROM v LIMIT 1);
 ----
-true	true
+1	1
 
 # Verify validity statistics after checkpointing both non-shredded and shredded VARIANTs
 foreach threshold -1 1
@@ -86,22 +83,19 @@ FROM v LIMIT 1;
 ----
 t	t	t
 
-# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
-SELECT s.has_no_null, s.has_null FROM (SELECT stats(non_null) s FROM v LIMIT 1);
+SELECT s.value_count, s.null_count FROM (SELECT stats(non_null) s FROM v LIMIT 1);
 ----
-true	false
+2	0
 
-# as above
 query
-SELECT s.has_no_null, s.has_null FROM (SELECT stats(all_null) s FROM v LIMIT 1);
+SELECT s.value_count, s.null_count FROM (SELECT stats(all_null) s FROM v LIMIT 1);
 ----
-false	true
+0	2
 
-# as above
 query
-SELECT s.has_no_null, s.has_null FROM (SELECT stats(mixed) s FROM v LIMIT 1);
+SELECT s.value_count, s.null_count FROM (SELECT stats(mixed) s FROM v LIMIT 1);
 ----
-true	true
+1	1
 
 endloop

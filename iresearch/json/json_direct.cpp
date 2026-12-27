@@ -775,6 +775,7 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
       auto child = std::move(field).value();
       return Accepts(child);
     },
+    [&](idx_t column) { return Forget(node.children[column], row); },
     [&](idx_t column, ondemand::field& field) {
       auto child = std::move(field).value();
       return Decode(node.children[column], child, row);
@@ -1521,6 +1522,12 @@ void JsonDirectDecoder::Null(idx_t id, idx_t row) {
     case JsonDirectKind::GEOMETRY:
       state.validity->SetInvalid(row);
       FlatVector::ValidityMutable(*state.strings).SetInvalid(row);
+      return;
+    case JsonDirectKind::ARRAY:
+      state.validity->SetInvalid(row);
+      for (idx_t i = 0; i < node.size; i++) {
+        Null(node.child, row * node.size + i);
+      }
       return;
     default:
       state.validity->SetInvalid(row);

@@ -1627,6 +1627,10 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value& value,
     pending, pending_key,
     [](ondemand::field&, std::string_view) { return JsonFieldIntercept::NONE; },
     [](ondemand::field&) { return true; },
+    [&](idx_t column) {
+      return skips[column] || !vectors[column] ||
+             decoder.Forget(global.column_nodes[column], row);
+    },
     [&](idx_t column, ondemand::field& field) {
       if (skips[column] || !vectors[column]) {
         return true;
@@ -1796,7 +1800,8 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
     pass != JsonDirectPass::OTHERS && direct_duplicate_error;
   const bool walking = pass == JsonDirectPass::FILTERS && !global.walk.empty();
   bool properties = CHECKS && global.has_properties;
-  bool rejected = false;
+  auto rejected_by = DConstants::INVALID_INDEX;
+  bool passed_over = false;
   auto pending = JsonObjectError::NONE;
   std::string_view pending_key;
   auto stopped = JsonRecordResult::DECODED;
@@ -1817,8 +1822,23 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
       return JsonFieldIntercept::NONE;
     },
     [](ondemand::field&) { return true; },
+    [&](idx_t column) {
+      if (skips[column] || !vectors[column]) {
+        return true;
+      }
+      if (rejected_by == column) {
+        rejected_by = DConstants::INVALID_INDEX;
+        return !passed_over;
+      }
+      return rejected_by != DConstants::INVALID_INDEX ||
+             decoder.Forget(global.column_nodes[column], row);
+    },
     [&](idx_t column, ondemand::field& field) {
-      if (rejected || skips[column] || !vectors[column]) {
+      if (skips[column] || !vectors[column]) {
+        return true;
+      }
+      if (ABSL_PREDICT_FALSE(rejected_by != DConstants::INVALID_INDEX)) {
+        passed_over = true;
         return true;
       }
       auto value = std::move(field).value();
@@ -1839,7 +1859,7 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
         }
         ThrowAllocation(code, &direct_memory);
         if (!code && WalkRejects(column, walked)) {
-          rejected = true;
+          rejected_by = column;
           return true;
         }
         JsonDecodeStatus status;
@@ -1898,7 +1918,7 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
       pending, decoder.ErrorText(std::string_view(json, len)), pending_key));
     return DecodeStatus(decoder.Failure());
   }
-  if (rejected) {
+  if (rejected_by != DConstants::INVALID_INDEX) {
     NullRow(row, pass, vectors);
     return JsonRecordResult::REJECTED;
   }

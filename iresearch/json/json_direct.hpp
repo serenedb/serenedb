@@ -369,13 +369,13 @@ class JsonDirectDecoder {
     }
   }
   template<bool UNESCAPE, bool RETRY_ON_PENDING, typename INTERCEPT,
-           typename SKIP, typename TAKE>
+           typename SKIP, typename FORGET, typename TAKE>
   [[gnu::always_inline]] JsonFieldsEnd Fields(
     simdjson::ondemand::object& object, const JsonKeyMap& keys,
     std::vector<JsonKeyHint>& hints, uint8_t* found, bool unknown_error,
     bool duplicate_error, JsonObjectError& pending,
     std::string_view& pending_key, INTERCEPT&& intercept, SKIP&& skip,
-    TAKE&& take) {
+    FORGET&& forget, TAKE&& take) {
     idx_t position = 0;
     for (auto field_result : object) {
       simdjson::ondemand::field field;
@@ -421,7 +421,7 @@ class JsonDirectDecoder {
           }
           continue;
         }
-        if (found[column] == JsonKeyMap::FOLDED) {
+        if (found[column] == JsonKeyMap::FOLDED && !forget(column)) {
           return JsonFieldsEnd::TWO_SPELLINGS;
         }
       }
@@ -465,6 +465,13 @@ class JsonDirectDecoder {
     }
   }
   void Null(idx_t id, idx_t row);
+  bool Forget(idx_t id, idx_t row) {
+    if (failed && first_error_row == current_row) {
+      return false;
+    }
+    Null(id, row);
+    return true;
+  }
   bool Finish(idx_t id, idx_t count);
   Vector& Target(idx_t id) { return *states[id].target; }
   [[gnu::always_inline]] bool Shape(simdjson::ondemand::value& value,

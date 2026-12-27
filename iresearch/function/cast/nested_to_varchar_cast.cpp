@@ -18,6 +18,7 @@
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,7 +51,7 @@ struct QuotedChildCastData : public BoundCastData {
 std::unique_ptr<FunctionLocalState> InitQuotedChildLocalState(
   CastLocalStateParameters& parameters) {
   auto& child_cast =
-    parameters.cast_data->Cast<QuotedChildCastData>().child_cast;
+    downCast<QuotedChildCastData>(*parameters.cast_data).child_cast;
   if (!child_cast.HasInitLocalState()) {
     return nullptr;
   }
@@ -63,7 +64,7 @@ template<typename TextOfRow>
 bool CastAndQuote(Vector& source, Vector& result, idx_t count,
                   CastParameters& parameters, TextOfRow&& text_of_row) {
   auto& child_cast =
-    parameters.cast_data->Cast<QuotedChildCastData>().child_cast;
+    downCast<QuotedChildCastData>(*parameters.cast_data).child_cast;
   Vector texts(LogicalType::VARCHAR, count);
   CastParameters child_parameters(parameters, child_cast.GetCastData(),
                                   parameters.local_state);
@@ -89,7 +90,7 @@ bool CastAndQuote(Vector& source, Vector& result, idx_t count,
 bool QuotedUnionCast(Vector& source, Vector& result, idx_t count,
                      CastParameters& parameters) {
   auto& member_texts =
-    parameters.cast_data->Cast<QuotedChildCastData>().member_texts;
+    downCast<QuotedChildCastData>(*parameters.cast_data).member_texts;
   std::vector<VectorValidityIterator> members;
   members.reserve(member_texts.size());
   for (idx_t i = 0; i < member_texts.size(); i++) {

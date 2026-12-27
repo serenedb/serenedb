@@ -84,6 +84,7 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -1643,7 +1644,7 @@ static bool TryGetNestedBloomFilterLeaf(
   ColumnReader& column_reader, const Expression& expr,
   optional_ptr<ColumnReader>& leaf_reader) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    if (expr.Cast<BoundReferenceExpression>().Index() != 0) {
+    if (downCast<BoundReferenceExpression>(expr).Index() != 0) {
       return false;
     }
     leaf_reader = &column_reader;
@@ -1653,7 +1654,7 @@ static bool TryGetNestedBloomFilterLeaf(
     return false;
   }
 
-  auto& function = expr.Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(expr);
   if (function.GetChildren().empty() ||
       !TryGetNestedBloomFilterLeaf(column_reader, *function.GetChildren()[0],
                                    leaf_reader)) {
@@ -1670,18 +1671,19 @@ static bool TryGetNestedBloomFilterLeaf(
   if (leaf_reader->Type().id() == LogicalTypeId::LIST &&
       (function.Function().GetName() == "list_extract" ||
        function.Function().GetName() == "array_extract")) {
-    leaf_reader = &leaf_reader->Cast<ListColumnReader>().GetChildReader();
+    leaf_reader = &downCast<ListColumnReader>(*leaf_reader).GetChildReader();
     return true;
   }
 
   // Handle MAP value extraction.
   if (leaf_reader->Type().id() == LogicalTypeId::MAP &&
       function.Function().GetName() == "map_extract_value") {
-    auto& entry_reader = leaf_reader->Cast<ListColumnReader>().GetChildReader();
+    auto& entry_reader =
+      downCast<ListColumnReader>(*leaf_reader).GetChildReader();
     if (!StructType::IsStruct(entry_reader.Type())) {
       return false;
     }
-    auto& struct_reader = entry_reader.Cast<StructColumnReader>();
+    auto& struct_reader = downCast<StructColumnReader>(entry_reader);
     if (struct_reader.child_readers.size() != 2 ||
         !struct_reader.child_readers[1]) {
       return false;
@@ -1696,7 +1698,7 @@ static bool TryGetNestedBloomFilterLeaf(
     if (!TryGetStructExtractChildIndex(function, child_idx)) {
       return false;
     }
-    auto& struct_reader = leaf_reader->Cast<StructColumnReader>();
+    auto& struct_reader = downCast<StructColumnReader>(*leaf_reader);
     if (child_idx >= struct_reader.child_readers.size() ||
         !struct_reader.child_readers[child_idx]) {
       return false;
@@ -1717,12 +1719,12 @@ static optional_ptr<ColumnReader> TryGetBloomFilterSource(
       ParquetColumnSchemaType::EXPRESSION) {
     return nullptr;
   }
-  auto& expr_reader = column_reader.Cast<ExpressionColumnReader>();
+  auto& expr_reader = downCast<ExpressionColumnReader>(column_reader);
   if (expr_reader.child_readers.size() != 1 || !expr_reader.expr ||
       expr_reader.expr->GetExpressionClass() != ExpressionClass::BOUND_REF) {
     return nullptr;
   }
-  if (expr_reader.expr->Cast<BoundReferenceExpression>().Index() != 0) {
+  if (downCast<BoundReferenceExpression>(*expr_reader.expr).Index() != 0) {
     return nullptr;
   }
   return TryGetBloomFilterSource(*expr_reader.child_readers[0]);
@@ -1739,16 +1741,16 @@ static bool TryGetComparisonBloomFilterLeaf(
     return false;
   }
 
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   auto& left = BoundComparisonExpression::Left(comparison);
   auto& right = BoundComparisonExpression::Right(comparison);
   optional_ptr<const Expression> column_expr;
   optional_ptr<const BoundConstantExpression> constant;
   if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    constant = left.Cast<BoundConstantExpression>();
+    constant = downCast<BoundConstantExpression>(left);
     column_expr = &right;
   } else if (right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    constant = right.Cast<BoundConstantExpression>();
+    constant = downCast<BoundConstantExpression>(right);
     column_expr = &left;
   } else {
     return false;
@@ -1775,7 +1777,7 @@ static bool TryGetInBloomFilterLeaf(ColumnReader& column_reader,
       expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
     return false;
   }
-  auto& in_expr = expr.Cast<BoundOperatorExpression>();
+  auto& in_expr = downCast<BoundOperatorExpression>(expr);
   auto& children = in_expr.GetChildren();
   if (children.size() <= 1 ||
       !TryGetNestedBloomFilterLeaf(column_reader, *children[0], leaf_reader)) {
@@ -1790,7 +1792,7 @@ static bool TryGetInBloomFilterLeaf(ColumnReader& column_reader,
       return false;
     }
     auto& constant =
-      children[child_idx]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
     if (constant.IsNull()) {
       continue;
     }

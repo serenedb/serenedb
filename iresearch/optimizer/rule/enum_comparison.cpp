@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -63,9 +64,9 @@ std::unique_ptr<Expression> EnumComparisonRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
-  auto& left_child = bindings[1].get().Cast<BoundFunctionExpression>();
-  auto& right_child = bindings[3].get().Cast<BoundFunctionExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& left_child = downCast<BoundFunctionExpression>(bindings[1].get());
+  auto& right_child = downCast<BoundFunctionExpression>(bindings[3].get());
 
   if (!AreMatchesPossible(
         BoundCastExpression::Child(left_child).GetReturnType(),

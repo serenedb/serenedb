@@ -21,6 +21,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -47,7 +48,7 @@ static std::unique_ptr<BoundCastData> BindArrayToListCast(
 
 std::unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   if (!cast_data.child_cast_info.HasInitLocalState()) {
     return nullptr;
   }
@@ -73,7 +74,7 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
     return false;
   }
 
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
 
@@ -116,7 +117,7 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
 //------------------------------------------------------------------------------
 static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
 
   // FIXME: dont flatten
   source.Flatten();
@@ -158,8 +159,9 @@ static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
   Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
   ArrayToListCast(source, varchar_list, count, parameters);
   ListCast::WriteText(
-    varchar_list, parameters.cast_data->Cast<ArrayBoundCastData>().child_text,
-    result, count);
+    varchar_list,
+    downCast<ArrayBoundCastData>(*parameters.cast_data).child_text, result,
+    count);
   return true;
 }
 
@@ -170,7 +172,7 @@ BoundCastInfo DefaultCasts::ArrayCastSwitch(BindCastInput& input,
     case LogicalTypeId::VARCHAR: {
       auto data = BindArrayToListCast(input, source,
                                       LogicalType::LIST(LogicalType::VARCHAR));
-      auto& array_data = data->Cast<ArrayBoundCastData>();
+      auto& array_data = downCast<ArrayBoundCastData>(*data);
       auto& child_type = ArrayType::GetChildType(source);
       array_data.child_text =
         VectorCastHelpers::BindChildText(input, child_type);

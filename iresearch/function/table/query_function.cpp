@@ -51,7 +51,7 @@ std::unique_ptr<TableRef> ReplaceQuery(ClientContext& context,
   if (statements.size() == 1 &&
       statements.front()->type == StatementType::SELECT_STATEMENT) {
     return std::make_unique<SubqueryRef>(
-      irs::utils::downCast<SelectStatement>(std::move(statements.front())));
+      downCast<SelectStatement>(std::move(statements.front())));
   }
   if (statements.size() > 1 &&
       statements.front()->type == StatementType::CREATE_STATEMENT &&

@@ -25,6 +25,7 @@
 #include "iresearch/icu/icu_zone_lut_casts.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -56,8 +57,8 @@ date_t ICUMakeDate::ToDate(ClientContext& context, timestamp_tz_t instant) {
 
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar;
   auto row = [&](timestamp_tz_t input) {
     if (!calendar) {
@@ -75,8 +76,8 @@ bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
 
 bool ICUMakeDate::CastNsToDate(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   CalendarPtr calendar(info.calendar->Copy());
 
   UnaryExecutor::Execute<timestamp_tz_ns_t, date_t>(
@@ -179,8 +180,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
   template<typename T>
   static void Execute(DataChunk& input, ExpressionState& state,
                       Vector& result) {
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     // Three cases: no TZ, constant TZ, variable TZ
     if (input.ColumnCount() == 6) {

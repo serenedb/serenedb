@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -165,38 +166,14 @@ static std::unique_ptr<Expression> CreateNullCheckExpression(
   return std::move(result);
 }
 
-ComparisonSimplificationRule::ComparisonSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match on a ComparisonExpression that has a ConstantExpression as a check
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  root = std::move(op);
-}
-
-RowComparisonSimplificationRule::RowComparisonSimplificationRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto comparison = std::make_unique<ComparisonExpressionMatcher>();
-  comparison->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::COMPARE_EQUAL);
-  comparison->matchers.push_back(
-    std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION));
-  comparison->matchers.push_back(
-    std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION));
-  root = std::move(comparison);
-}
-
 std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   if (!is_root || op.type != LogicalOperatorType::LOGICAL_FILTER) {
     return nullptr;
   }
-  auto& left = bindings[1].get().Cast<BoundFunctionExpression>();
-  auto& right = bindings[2].get().Cast<BoundFunctionExpression>();
+  auto& left = downCast<BoundFunctionExpression>(bindings[1].get());
+  auto& right = downCast<BoundFunctionExpression>(bindings[2].get());
   if (left.Function().GetName() != "row" ||
       right.Function().GetName() != "row") {
     return nullptr;
@@ -229,10 +206,9 @@ std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
 }
 
 std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
-  auto& expr = bindings[0].get().Cast<BoundFunctionExpression>();
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   auto& left = BoundComparisonExpression::LeftMutable(expr);
   auto& right = BoundComparisonExpression::RightMutable(expr);
@@ -242,7 +218,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
   // use an ExpressionExecutor to execute the expression
   D_ASSERT(constant_expr.IsFoldable());
   Value constant_value;
-  if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr,
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr,
                                                constant_value)) {
     return nullptr;
   }
@@ -274,7 +250,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
            ExpressionType::COMPARE_NOT_DISTINCT_FROM &&
          is_root && op.type == LogicalOperatorType::LOGICAL_FILTER)) {
       if (!BooleanValue::Get(constant_value)) {
-        auto& comparison = column_ref_expr.Cast<BoundFunctionExpression>();
+        auto& comparison = downCast<BoundFunctionExpression>(column_ref_expr);
         auto negated_type =
           NegateComparisonExpression(comparison.GetExpressionType());
         BoundComparisonExpression::SetType(comparison, negated_type);
@@ -286,7 +262,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
     //! Here we check if we can apply the expression on the constant side
     //! We can do this if the cast itself is invertible and casting the constant
     //! is invertible in practice.
-    auto& cast_expression = column_ref_expr.Cast<BoundFunctionExpression>();
+    auto& cast_expression = downCast<BoundFunctionExpression>(column_ref_expr);
     auto target_type = BoundCastExpression::SourceType(cast_expression);
     if (!BoundCastExpression::CastIsInvertible(
           target_type, cast_expression.GetReturnType()) &&
@@ -306,7 +282,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
 
     // Is the constant cast invertible?
     std::unique_ptr<Expression> replacement;
-    if (!ConstantCastIsInvertible(GetContext(), expr, cast_expression,
+    if (!ConstantCastIsInvertible(rewriter.context, expr, cast_expression,
                                   constant_value, cast_constant, target_type,
                                   column_ref_left, replacement)) {
       return nullptr;

@@ -63,6 +63,7 @@
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -83,7 +84,7 @@ bool HasNamedType(const LogicalType& type) {
 bool IsTrivialMacroArgument(const ParsedExpression& argument) {
   switch (argument.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
-      auto& column = argument.Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(argument);
       return column.IsQualified() || !column.IsMacroArgument();
     }
     case ExpressionClass::CONSTANT:
@@ -94,10 +95,10 @@ bool IsTrivialMacroArgument(const ParsedExpression& argument) {
     case ExpressionClass::DEFAULT:
       return true;
     case ExpressionClass::CAST:
-      return argument.Cast<CastExpression>().Child().GetExpressionClass() ==
+      return downCast<CastExpression>(argument).Child().GetExpressionClass() ==
              ExpressionClass::CONSTANT;
     case ExpressionClass::FUNCTION: {
-      auto& function = argument.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(argument);
       return function.FunctionName() == "struct_pack" &&
              absl::c_all_of(
                function.GetArguments(), [](const FunctionArgument& field) {
@@ -115,7 +116,7 @@ void ResolvePositionalReferences(std::unique_ptr<ParsedExpression>& expr,
   switch (expr->GetExpressionClass()) {
     case ExpressionClass::POSITIONAL_REFERENCE: {
       auto column = bind_context.PositionToColumn(
-        expr->Cast<PositionalReferenceExpression>());
+        downCast<PositionalReferenceExpression>(*expr));
       column->SetAlias(expr->GetAlias());
       column->SetQueryLocation(expr->GetQueryLocation());
       expr = std::move(column);
@@ -137,13 +138,13 @@ optional_ptr<const ParsedExpression> SingleItemOf(
   if (expr.GetExpressionClass() != ExpressionClass::SUBQUERY) {
     return nullptr;
   }
-  auto& subquery = expr.Cast<SubqueryExpression>();
+  auto& subquery = downCast<SubqueryExpression>(expr);
   auto& node = *subquery.Subquery()->node;
   if (subquery.GetSubqueryType() != SubqueryType::SCALAR ||
       node.type != QueryNodeType::SELECT_NODE) {
     return nullptr;
   }
-  auto& select = node.Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(node);
   if (!select.cte_map.map.empty() || select.select_list.size() != 1 ||
       !select.modifiers.empty() ||
       select.from_table->type != TableReferenceType::EMPTY_FROM ||
@@ -174,7 +175,7 @@ bool ReferencesColumn(
   std::unique_ptr<ParsedExpression>& expr,
   const std::function<bool(const ColumnRefExpression&)>& matches) {
   if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-    return matches(expr->Cast<ColumnRefExpression>());
+    return matches(downCast<ColumnRefExpression>(*expr));
   }
   bool found = false;
   auto visit = [&](std::unique_ptr<ParsedExpression>& child) {
@@ -182,7 +183,7 @@ bool ReferencesColumn(
   };
   if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
-      *expr->Cast<SubqueryExpression>().SubqueryMutable()->node, visit);
+      *downCast<SubqueryExpression>(*expr).SubqueryMutable()->node, visit);
   }
   ParsedExpressionIterator::EnumerateChildren(*expr, visit);
   return found;
@@ -214,7 +215,7 @@ bool NamesColumn(const ParsedExpression& argument, const Identifier& name,
   bool found = false;
   ParsedExpressionIterator::VisitExpressionClass(
     argument, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
-      auto& column = child.Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(child);
       found =
         found ||
         (IsWritten(column)
@@ -257,14 +258,14 @@ bool FindsColumns(ExpressionBinder& caller, ParsedExpression& argument,
     case ExpressionClass::SUBQUERY:
       return true;
     case ExpressionClass::COLUMN_REF: {
-      auto& column = argument.Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(argument);
       return caller.BindsAnywhere(column) ||
              column.MacroParameter().IsValid() || IsKeyword(column) ||
              LambdaExpression::IsLambdaParameter(lambda_params, column) ||
              caller.ResolveColumn(column, caller.SearchOrder(0), false).found;
     }
     case ExpressionClass::LAMBDA: {
-      auto& lambda = argument.Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(argument);
       lambda_params.push_back(lambda.ParameterNames());
       const bool found =
         FindsColumns(caller, *lambda.RightMutable(), lambda_params);
@@ -290,7 +291,7 @@ bool FindsColumns(ExpressionBinder& caller, ParsedExpression& argument) {
 template<typename Matches>
 bool HasCall(const ParsedExpression& expr, const Matches& matches) {
   if (expr.GetExpressionClass() == ExpressionClass::FUNCTION &&
-      matches(expr.Cast<FunctionExpression>())) {
+      matches(downCast<FunctionExpression>(expr))) {
     return true;
   }
   bool found = false;
@@ -320,7 +321,7 @@ bool ContainsBoundSubquery(const Expression& expr) {
 void ShiftCorrelation(Expression& expr, idx_t levels) {
   D_ASSERT(expr.GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY);
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    expr.Cast<BoundColumnRefExpression>().DepthMutable() += levels;
+    downCast<BoundColumnRefExpression>(expr).DepthMutable() += levels;
   }
   ExpressionIterator::EnumerateChildren(
     expr, [&](Expression& child) { ShiftCorrelation(child, levels); });
@@ -395,7 +396,7 @@ bool NamesOnlyParameters(ParsedExpression& expr, DummyBinding& parameters,
     case ExpressionClass::SUBQUERY:
       return true;
     case ExpressionClass::COLUMN_REF: {
-      auto& column_ref = expr.Cast<ColumnRefExpression>();
+      auto& column_ref = downCast<ColumnRefExpression>(expr);
       if (LambdaExpression::IsLambdaParameter(lambda_params, column_ref)) {
         return true;
       }
@@ -405,7 +406,7 @@ bool NamesOnlyParameters(ParsedExpression& expr, DummyBinding& parameters,
       return parameter;
     }
     case ExpressionClass::LAMBDA: {
-      auto& lambda = expr.Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(expr);
       lambda_params.push_back(lambda.ParameterNames());
       const bool only = NamesOnlyParameters(*lambda.RightMutable(), parameters,
                                             lambda_params, names_parameter);
@@ -452,8 +453,8 @@ bool AggregatesOnlyParameters(ParsedExpression& expr, DummyBinding& parameters,
 
 void PutWindowOver(std::unique_ptr<ParsedExpression>& aggregate,
                    std::unique_ptr<ParsedExpression> window) {
-  auto& call = aggregate->Cast<FunctionExpression>();
-  auto& over = window->Cast<WindowExpression>();
+  auto& call = downCast<FunctionExpression>(*aggregate);
+  auto& over = downCast<WindowExpression>(*window);
   over.SetQualifiedName(call.GetQualifiedName());
   over.reference = call.reference;
   over.node = call.node;
@@ -522,7 +523,7 @@ void ExpressionBinder::AnalyzeMacroBody(
   };
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
-      auto& column_ref = expr.Cast<ColumnRefExpression>();
+      auto& column_ref = downCast<ColumnRefExpression>(expr);
       if (LambdaExpression::IsLambdaParameter(lambda_params, column_ref)) {
         return;
       }
@@ -546,7 +547,7 @@ void ExpressionBinder::AnalyzeMacroBody(
       return;
     }
     case ExpressionClass::FUNCTION: {
-      auto& function = expr.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(expr);
       UnfoldParameterDotCall(function, parameters);
       const auto lookup = LookupMacroFunction(function);
       sdb::catalog::Functions overloads;
@@ -622,7 +623,7 @@ void ExpressionBinder::AnalyzeMacroBody(
       return;
     }
     case ExpressionClass::LAMBDA: {
-      auto& lambda = expr.Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(expr);
       lambda_params.push_back(lambda.ParameterNames());
       analyze(*lambda.RightMutable(), shareable, aggregated);
       lambda_params.pop_back();
@@ -631,7 +632,7 @@ void ExpressionBinder::AnalyzeMacroBody(
     case ExpressionClass::SUBQUERY: {
       use.lambda_body = false;
       use.subquery = true;
-      auto& subquery = expr.Cast<SubqueryExpression>().Subquery();
+      auto& subquery = downCast<SubqueryExpression>(expr).Subquery();
       const auto level_independent = use.level_independent;
       ParsedExpressionIterator::EnumerateQueryNodeChildren(
         *subquery->node, [&](std::unique_ptr<ParsedExpression>& child) {
@@ -653,7 +654,7 @@ void ExpressionBinder::AnalyzeMacroBody(
         [&](ParsedExpression& child) { analyze(child, false, aggregated); });
       return;
     case ExpressionClass::CASE: {
-      auto& case_expr = expr.Cast<CaseExpression>();
+      auto& case_expr = downCast<CaseExpression>(expr);
       for (idx_t check = 1;
            case_expr.Operand() && check < case_expr.CaseChecks().size();
            check++) {
@@ -743,7 +744,7 @@ void ExpressionBinder::ShareAliasReferences(
   std::vector<Identifier> names;
   ParsedExpressionIterator::VisitExpressionClass(
     *expr, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
-      auto& column_ref = child.Cast<ColumnRefExpression>();
+      auto& column_ref = downCast<ColumnRefExpression>(child);
       auto& name = column_ref.GetColumnName();
       if (!column_ref.IsQualified() && bind_state.alias_map.Contains(name) &&
           !absl::c_linear_search(names, name)) {
@@ -777,7 +778,8 @@ void ExpressionBinder::ShareAliasReferences(
          .original_expressions[bind_state.alias_map.FindExactly(name).position];
     ParsedExpressionIterator::VisitExpressionClass(
       aliased, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
-        auto& column_name = child.Cast<ColumnRefExpression>().GetColumnName();
+        auto& column_name =
+          downCast<ColumnRefExpression>(child).GetColumnName();
         captured |= parameter.lambda_names.count(column_name) > 0;
       });
     if (!captured) {
@@ -897,7 +899,7 @@ void ExpressionBinder::MaterializeMacroParameters(
     case ExpressionClass::SUBQUERY:
       return;
     case ExpressionClass::COLUMN_REF: {
-      auto& column = expr->Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(*expr);
       if (!column.MacroParameter().IsValid() || IsWritten(column)) {
         return;
       }
@@ -925,7 +927,7 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::AsWritten(
     return argument;
   }
   if (argument->GetExpressionClass() == ExpressionClass::LAMBDA) {
-    auto& body = argument->Cast<LambdaExpression>().RightMutable();
+    auto& body = downCast<LambdaExpression>(*argument).RightMutable();
     body = AsWritten(std::move(body), site);
     return argument;
   }
@@ -948,7 +950,7 @@ void ExpressionBinder::ReplaceMacroParameters(
     case ExpressionClass::COLUMN_REF: {
       // If the expression is a column reference, we replace it with its
       // argument.
-      auto& col_ref = expr->Cast<ColumnRefExpression>();
+      auto& col_ref = downCast<ColumnRefExpression>(*expr);
       if (col_ref.MacroParameter().IsValid() ||
           LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
         return;
@@ -996,11 +998,11 @@ void ExpressionBinder::ReplaceMacroParameters(
     case ExpressionClass::POSITIONAL_REFERENCE:
       if (call && !in_query) {
         BindContext{binder}.PositionToColumn(
-          expr->Cast<PositionalReferenceExpression>());
+          downCast<PositionalReferenceExpression>(*expr));
       }
       return;
     case ExpressionClass::STAR:
-      if (auto& star = expr->Cast<StarExpression>();
+      if (auto& star = downCast<StarExpression>(*expr);
           call && !in_query && !star.RelationName().empty()) {
         ThrowNotOfBody(binder,
                        std::vector{star.RelationName(), Identifier("*")});
@@ -1008,12 +1010,12 @@ void ExpressionBinder::ReplaceMacroParameters(
       break;
     case ExpressionClass::FUNCTION:
       if (call && in_query) {
-        UnfoldParameterDotCall(expr->Cast<FunctionExpression>(),
+        UnfoldParameterDotCall(downCast<FunctionExpression>(*expr),
                                *macro_binding);
       }
       break;
     case ExpressionClass::LAMBDA: {
-      auto& lambda = expr->Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(*expr);
       if (macro_binding->arguments) {
         RenameCaught(lambda, *macro_binding->arguments,
                      binder.global_binder_state->macro_parameters);
@@ -1025,7 +1027,7 @@ void ExpressionBinder::ReplaceMacroParameters(
       return;
     }
     case ExpressionClass::SUBQUERY: {
-      auto& sq = (expr->Cast<SubqueryExpression>()).Subquery();
+      auto& sq = (downCast<SubqueryExpression>(*expr)).Subquery();
       ParsedExpressionIterator::EnumerateQueryNodeChildren(
         *sq->node, [&](std::unique_ptr<ParsedExpression>& child) {
           ReplaceMacroParameters(child, lambda_params, call, true);
@@ -1048,7 +1050,7 @@ void ExpressionBinder::FindAggregateExprs(
   std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>>&
     exprs) {
   if (expr->GetExpressionClass() == ExpressionClass::FUNCTION &&
-      IsAggregate(expr->Cast<FunctionExpression>())) {
+      IsAggregate(downCast<FunctionExpression>(*expr))) {
     exprs.push_back(expr);
     return;
   }
@@ -1062,7 +1064,7 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
                                          MacroArgumentScan& scan) {
   switch (argument.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
-      auto& column = argument.Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(argument);
       if (IsWritten(column)) {
         const auto& written =
           binder.global_binder_state
@@ -1094,7 +1096,7 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
       scan.constant = false;
       scan.lambda_body = false;
       scan.subquery = true;
-      auto& subquery = argument.Cast<SubqueryExpression>().SubqueryMutable();
+      auto& subquery = downCast<SubqueryExpression>(argument).SubqueryMutable();
       ParsedExpressionIterator::EnumerateQueryNodeChildren(
         *subquery->node, [&](std::unique_ptr<ParsedExpression>& child) {
           if (!scan.blocked) {
@@ -1113,7 +1115,7 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
       return;
     case ExpressionClass::FUNCTION: {
       const auto lookup =
-        LookupMacroFunction(argument.Cast<FunctionExpression>());
+        LookupMacroFunction(downCast<FunctionExpression>(argument));
       switch (lookup.kind) {
         case MacroFunctionKind::FUNCTION:
           break;
@@ -1343,7 +1345,7 @@ void ExpressionBinder::LiftCallerExpressions(
     case ExpressionClass::WINDOW:
       break;
     case ExpressionClass::FUNCTION:
-      if (LookupMacroFunction(expr->Cast<FunctionExpression>()).kind ==
+      if (LookupMacroFunction(downCast<FunctionExpression>(*expr)).kind ==
           MacroFunctionKind::SET_RETURNING) {
         break;
       }
@@ -1396,7 +1398,7 @@ void ExpressionBinder::BindInCaller(std::unique_ptr<ParsedExpression>& expr,
 bool ExpressionBinder::BindsAnywhere(const ParsedExpression& argument) {
   switch (argument.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF:
-      return IsArgumentReference(argument.Cast<ColumnRefExpression>());
+      return IsArgumentReference(downCast<ColumnRefExpression>(argument));
     case ExpressionClass::CONSTANT:
     case ExpressionClass::PARAMETER:
     case ExpressionClass::LAMBDA_REF:
@@ -1575,7 +1577,7 @@ void ExpressionBinder::ExpandSubqueryArguments(
   std::vector<identifier_set_t> lambda_params;
   ReplaceMacroParameters(expr, lambda_params, call);
   if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
-    auto& subquery = expr->Cast<SubqueryExpression>();
+    auto& subquery = downCast<SubqueryExpression>(*expr);
     const auto subquery_type = subquery.GetSubqueryType();
     if (subquery_type == SubqueryType::SCALAR ||
         subquery_type == SubqueryType::EXISTS) {
@@ -1617,7 +1619,7 @@ void ExpressionBinder::AddSqlFunctionParameters(
     query = std::move(wrapper);
     return result;
   };
-  auto& body = expr->Cast<SubqueryExpression>().SubqueryMutable()->node;
+  auto& body = downCast<SubqueryExpression>(*expr).SubqueryMutable()->node;
   bool first_row = !sql_function;
   if (body->type != QueryNodeType::SELECT_NODE) {
     if (sql_function && !has_limit(*body)) {
@@ -1626,7 +1628,7 @@ void ExpressionBinder::AddSqlFunctionParameters(
     }
     wrap(body);
   }
-  auto& node = body->Cast<SelectNode>();
+  auto& node = downCast<SelectNode>(*body);
   const bool from_parameters_only =
     !node.from_table || node.from_table->type == TableReferenceType::EMPTY_FROM;
   if (!first_row && !ReturnsAtMostOneRow(node, from_parameters_only)) {
@@ -1644,7 +1646,7 @@ void ExpressionBinder::AddSqlFunctionParameters(
       if (item->GetExpressionClass() != ExpressionClass::STAR) {
         continue;
       }
-      auto& star = item->Cast<StarExpression>();
+      auto& star = downCast<StarExpression>(*item);
       if (!star.RelationName().empty()) {
         continue;
       }
@@ -1671,7 +1673,7 @@ void ExpressionBinder::AddSqlFunctionParameters(
              ->macro_parameters[column.MacroParameter().GetIndex()]
              .argument;
         return argument.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-               is_parameter(argument.Cast<ColumnRefExpression>());
+               is_parameter(downCast<ColumnRefExpression>(argument));
       });
   };
   for (auto& cte : node.cte_map.map) {
@@ -1716,7 +1718,7 @@ bool ExpressionBinder::MayAggregate(SelectNode& node) {
         return;
       case ExpressionClass::FUNCTION: {
         const auto lookup =
-          LookupMacroFunction(expr.Cast<FunctionExpression>());
+          LookupMacroFunction(downCast<FunctionExpression>(expr));
         if (lookup.kind == MacroFunctionKind::AGGREGATE ||
             lookup.kind == MacroFunctionKind::SET_RETURNING ||
             lookup.kind == MacroFunctionKind::OTHER) {
@@ -1830,7 +1832,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
   std::unique_ptr<OrderModifier> order_by;
   if (is_window) {
     window = std::move(expr);
-    auto& over = window->Cast<WindowExpression>();
+    auto& over = downCast<WindowExpression>(*window);
     absl::c_for_each(over.PartitionsMutable(), write);
     for (auto* orders : {&over.OrderByMutable(), &over.ArgOrdersMutable()}) {
       absl::c_for_each(*orders,
@@ -1853,7 +1855,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
   }
   ParsedExpressionIterator::VisitExpressionClassMutable(
     *expr, ExpressionClass::SUBQUERY, [](ParsedExpression& subquery) {
-      subquery.Cast<SubqueryExpression>().SetOfBody();
+      downCast<SubqueryExpression>(subquery).SetOfBody();
     });
   const bool ordered = order_by && !order_by->orders.empty();
   const bool call_modifiers = distinct || filter || ordered;
@@ -2026,7 +2028,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
       ThrowNoModifiers(routine.header, query_location);
     }
     for (auto& aggregate : aggregates) {
-      auto& target = aggregate.get()->Cast<FunctionExpression>();
+      auto& target = downCast<FunctionExpression>(*aggregate.get());
       target.DistinctMutable() = target.Distinct() || distinct;
       if (filter) {
         target.FilterMutable() = ConjunctionExpression::Conjoin(
@@ -2034,7 +2036,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
       }
       if (ordered) {
         auto prefix = order_by->Copy();
-        auto& call_orders = prefix->Cast<OrderModifier>().orders;
+        auto& call_orders = downCast<OrderModifier>(*prefix).orders;
         auto& orders = target.OrderByMutable()->orders;
         orders.insert(orders.begin(),
                       std::make_move_iterator(call_orders.begin()),
@@ -2097,7 +2099,7 @@ BindResult ExpressionBinder::BindMacro(
       }
       return Bind(expr, depth);
     }
-    auto& invoke = expr->Cast<FunctionExpression>();
+    auto& invoke = downCast<FunctionExpression>(*expr);
     std::vector<std::unique_ptr<Expression>> children;
     std::vector<LogicalType> child_types;
     children.reserve(values.size() + 1);
@@ -2108,9 +2110,8 @@ BindResult ExpressionBinder::BindMacro(
       child_types.push_back(value->GetReturnType());
       children.push_back(std::move(value));
     }
-    auto& lambda = invoke.GetArgumentsMutable()[0]
-                     .GetExpressionMutable()
-                     ->Cast<LambdaExpression>();
+    auto& lambda = downCast<LambdaExpression>(
+      *invoke.GetArgumentsMutable()[0].GetExpressionMutable());
     const auto* builtin = sdb::catalog::Builtins::Get().Find(
       Kind::ScalarFunction, invoke.FunctionName());
     return BindLambdaFunction(invoke, *builtin, lambda, 0, std::move(children),
@@ -2124,7 +2125,7 @@ BindResult ExpressionBinder::BindMacro(
       result.expression, [&](std::unique_ptr<Expression>& child) {
         if (child->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
           auto& plan =
-            child->Cast<BoundSubqueryExpression>().SubqueryMutable().plan;
+            downCast<BoundSubqueryExpression>(*child).SubqueryMutable().plan;
           plan = std::make_unique<LogicalSecureView>(routine.header.name,
                                                      std::move(plan));
         }

@@ -78,9 +78,9 @@ ABSL_FLAG(bool, require_existing, false,
           "instead of creating a new one.");
 
 ABSL_FLAG(std::string, abandon_wal, "",
-          "The id of a lost WAL directory that owns a server directory on an "
-          "object store: the server starts from its last snapshot, and the "
-          "commits that only that WAL holds are lost.");
+          "The id of a WAL directory to give up, with the commits that only "
+          "it holds: the lost one that owns a server directory on an object "
+          "store, or the one that a backup is restored over.");
 
 namespace sdb {
 namespace {

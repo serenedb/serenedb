@@ -29,6 +29,7 @@
 #include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/storage/statistics/struct_stats.hpp>
 #include <iresearch/storage/statistics/variant_stats.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/string.hpp>
 #include <vector>
 
@@ -369,7 +370,7 @@ std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   if (!input.bind_data) {
     return result;
   }
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   if (!bind.ReadsEveryRow()) {
     return result;
   }
@@ -470,7 +471,7 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   if (!input.bind_data) {
     return nullptr;
   }
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   if (!input.column_index.HasPrimaryIndex() || bind.IsPointRead()) {
     return nullptr;
   }
@@ -479,6 +480,10 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   if (!input.column_index.HasChildren()) {
     auto stats = ColumnStats(bind, reader, column_index);
     SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);
+    if (stats &&
+        (!bind.ReadsEveryRow() || reader.Docs() != reader.LiveDocs())) {
+      stats->ResetAdditiveStatistics();
+    }
     return stats;
   }
   if (column_index >= bind.columns.ids.size()) {
@@ -527,13 +532,16 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
     return nullptr;
   }
   const auto& want = input.column_index.GetScanType();
+  std::unique_ptr<duckdb::BaseStatistics> result;
   if (leaf->GetType() == want) {
-    return leaf->ToUnique();
+    result = leaf->ToUnique();
+  } else if (leaf->GetType().IsNumeric() && want.IsNumeric()) {
+    result = duckdb::CastStatistics::TryPropagate(*leaf, leaf->GetType(), want);
   }
-  if (leaf->GetType().IsNumeric() && want.IsNumeric()) {
-    return duckdb::CastStatistics::TryPropagate(*leaf, leaf->GetType(), want);
+  if (result) {
+    result->ResetAdditiveStatistics();
   }
-  return nullptr;
+  return result;
 }
 
 }  // namespace sdb::connector

@@ -21,11 +21,14 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <span>
 
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
 namespace {
@@ -43,7 +46,9 @@ std::span<const doc_id_t> SlotDocs(const std::vector<doc_id_t>& docs,
   remapped.resize(docs.size());
   absl::c_transform(docs, remapped.begin(),
                     [&](doc_id_t doc) { return order.NewDoc(doc); });
-  absl::c_sort(remapped);
+  ordering::RadixSortInPlace(
+    std::span{remapped},
+    ordering::OneWord{[](doc_id_t doc) { return static_cast<uint32_t>(doc); }});
   return remapped;
 }
 

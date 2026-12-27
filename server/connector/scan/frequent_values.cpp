@@ -26,8 +26,8 @@
 #include <cmath>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_size.hpp>
-#include <iresearch/search/detail/top_k_heap.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/utils/ordering/top_k.hpp>
 #include <utility>
 
 namespace sdb::connector {
@@ -188,20 +188,14 @@ uint64_t FrequentValues::LeastToWin() const {
   if (_limit == 0) {
     return _minimum;
   }
-  irs::TopKHeap<uint64_t> largest{_limit};
+  irs::ordering::BestValues<uint64_t> largest{_limit};
   for (const auto& worker : _workers) {
     for (const auto* value : worker.repeated) {
-      const auto count = value->count.load(std::memory_order_relaxed);
-      if (!largest.Full() || count > largest.Min()) {
-        largest.Push(count);
-      }
+      largest.Add(value->count.load(std::memory_order_relaxed));
     }
   }
-  if (!largest.Full()) {
-    return 0;
-  }
-  largest.Finalize();
-  return largest.Min();
+  const auto* least = largest.Worst();
+  return least ? *least : 0;
 }
 
 void FrequentValues::ListCandidates(uint64_t least) {

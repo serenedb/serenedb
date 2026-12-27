@@ -22,7 +22,6 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
-#include "iresearch/core_functions/aggregate/quantile_histogram.hpp"
 #include "iresearch/core_functions/aggregate/quantile_state.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
@@ -91,14 +90,18 @@ inline Value QuantileAbs(const Value& v) {
 //===--------------------------------------------------------------------===//
 // Quantile Bind Data
 //===--------------------------------------------------------------------===//
-QuantileBindData::QuantileBindData() {}
+QuantileBindData::QuantileBindData(ClientContext& context) : context(context) {}
 
-QuantileBindData::QuantileBindData(const Value& quantile_p)
-  : quantiles(1, QuantileValue(QuantileAbs(quantile_p))),
+QuantileBindData::QuantileBindData(ClientContext& context,
+                                   const Value& quantile_p)
+  : context(context),
+    quantiles(1, QuantileValue(QuantileAbs(quantile_p))),
     order(1, 0),
     desc(QuantileDescending(quantile_p)) {}
 
-QuantileBindData::QuantileBindData(const std::vector<Value>& quantiles_p) {
+QuantileBindData::QuantileBindData(ClientContext& context,
+                                   const std::vector<Value>& quantiles_p)
+  : context(context) {
   std::vector<Value> normalised;
   size_t pos = 0;
   size_t neg = 0;
@@ -149,7 +152,8 @@ void QuantileBindData::Serialize(Serializer& serializer,
 
 std::unique_ptr<FunctionData> QuantileBindData::Deserialize(
   Deserializer& deserializer, BoundAggregateFunction& function) {
-  auto result = std::make_unique<QuantileBindData>();
+  auto result =
+    std::make_unique<QuantileBindData>(deserializer.Get<ClientContext&>());
   std::vector<Value> raw;
   deserializer.ReadProperty(100, "quantiles", raw);
   deserializer.ReadProperty(101, "order", result->order);
@@ -185,28 +189,13 @@ struct QuantileScalarOperation : public QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data =
-      downCast<QuantileBindData>(*finalize_data.input.bind_data);
-    D_ASSERT(bind_data.quantiles.size() == 1);
-    auto& flattened =
-      FlattenedQuantileValues<typename STATE::InputType>::Flatten(
-        finalize_data, state.linked_list);
-    QuantileInterpolator<DISCRETE> interp(
-      bind_data.quantiles[0], state.linked_list.total_capacity, bind_data.desc);
     using INPUT = typename STATE::InputType;
-    if constexpr (QuantileHistogram<INPUT>::SUPPORTED) {
-      INPUT selected[2];
-      if (QuantileHistogram<INPUT>::Select(
-            flattened.Data(), state.linked_list.total_capacity, interp.FRN,
-            interp.CRN, bind_data.desc, selected)) {
+    SelectQuantiles<INPUT, DISCRETE>(
+      finalize_data, state.linked_list,
+      [&](idx_t, const auto& interp, const INPUT* values) {
         target =
-          interp.template Extract<INPUT, T>(selected, finalize_data.result);
-        return;
-      }
-    }
-    target = interp.template Operation<INPUT, T>(flattened.Data(),
-                                                 finalize_data.result);
+          interp.template Extract<INPUT, T>(values, finalize_data.result);
+      });
   }
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -235,13 +224,14 @@ struct QuantileScalarOperation : public QuantileOperation {
     const auto tree = gstate->window_tree->ForBatch(
       aggr_input_data, partition, subframes_per_row, count, DISCRETE ? 1 : 2,
       window_state.prevs);
+    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
     for (idx_t ridx = 0; ridx < count; ++ridx) {
       const auto& frames = subframes_per_row[ridx];
       if (!tree) {
         window_state.UpdateFrames(partition, data, included, frames);
       }
       const auto n =
-        tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
       if (!n) {
         rmask.Set(ridx, false);
         continue;
@@ -249,7 +239,7 @@ struct QuantileScalarOperation : public QuantileOperation {
 
       rdata[ridx] =
         tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(
-                 data, frames, n, result, quantile)
+                 data, ranges, frames.size(), n, result, quantile)
              : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(
                  n, result, quantile, bind_data.desc);
     }
@@ -266,10 +256,9 @@ static void QuantileSortKeyUpdate(Vector inputs[],
                                   idx_t count) {
   D_ASSERT(input_count >= 1);
   Vector sort_keys(LogicalType::BLOB);
-  const OrderModifiers modifiers(OrderType::ASCENDING,
-                                 OrderByNullType::NULLS_LAST);
-  CreateSortKeyHelpers::CreateSortKeyWithValidity(inputs[0], sort_keys,
-                                                  modifiers, count);
+  CreateSortKeyHelpers::CreateExactSortKey(inputs[0], count, OrderModifiers(),
+                                           sort_keys);
+  CreateSortKeyHelpers::CopyValidity(inputs[0], count, sort_keys);
   ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 
@@ -278,8 +267,7 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[],
                                           idx_t input_count, Vector& states,
                                           idx_t count) {
   D_ASSERT(input_count >= 2);
-  static const std::vector<OrderModifiers> modifiers(
-    2, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+  static const std::vector<OrderModifiers> modifiers(2, OrderModifiers());
   auto& value = inputs[0];
   auto& key = inputs[input_count - 1];
   DataChunk pair;
@@ -289,15 +277,8 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[],
   pair.data[1].Reference(value);
   pair.SetChildCardinality(count);
   Vector sort_keys(LogicalType::BLOB);
-  CreateSortKeyHelpers::CreateSortKey(pair, modifiers, sort_keys);
-  UnifiedVectorFormat format;
-  value.ToUnifiedFormat(format);
-  auto& validity = FlatVector::ValidityMutable(sort_keys);
-  for (idx_t i = 0; i < count; i++) {
-    if (!format.validity.RowIsValid(format.sel->get_index(i))) {
-      validity.SetInvalid(i);
-    }
-  }
+  CreateSortKeyHelpers::CreateExactSortKey(pair, modifiers, sort_keys);
+  CreateSortKeyHelpers::CopyValidity(value, count, sort_keys);
   ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 
@@ -320,8 +301,7 @@ template<bool COLLATED>
 static void DecodeQuantileSortKey(AggregateFinalizeData& finalize_data,
                                   string_t sort_key, Vector& result,
                                   idx_t result_idx) {
-  const OrderModifiers modifiers(OrderType::ASCENDING,
-                                 OrderByNullType::NULLS_LAST);
+  const OrderModifiers modifiers;
   if (COLLATED) {
     auto& key =
       downCast<CollatedQuantileValues>(*finalize_data.input.local_state).key;
@@ -348,19 +328,13 @@ struct QuantileScalarFallback : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data =
-      downCast<QuantileBindData>(*finalize_data.input.bind_data);
-    D_ASSERT(bind_data.quantiles.size() == 1);
-    auto& flattened = FlattenedQuantileValues<string_t>::Flatten(
-      finalize_data, state.linked_list);
-    QuantileInterpolator<true> interp(
-      bind_data.quantiles[0], state.linked_list.total_capacity, bind_data.desc);
-    auto interpolation_result =
-      interp.InterpolateInternal<string_t>(flattened.Data());
-    DecodeQuantileSortKey<COLLATED>(finalize_data, interpolation_result,
-                                    finalize_data.result,
-                                    finalize_data.result_idx);
+    SelectQuantiles<string_t, true>(
+      finalize_data, state.linked_list,
+      [&](idx_t, const auto&, const string_t* sort_key) {
+        DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key,
+                                        finalize_data.result,
+                                        finalize_data.result_idx);
+      });
   }
 };
 
@@ -387,28 +361,17 @@ struct QuantileListOperation : QuantileOperation {
                         ridx + bind_data.quantiles.size());
     auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
 
-    auto& flattened =
-      FlattenedQuantileValues<typename STATE::InputType>::Flatten(
-        finalize_data, state.linked_list);
-    auto v_t = flattened.Data();
-    D_ASSERT(v_t);
+    using INPUT = typename STATE::InputType;
+    SelectQuantiles<INPUT, DISCRETE>(
+      finalize_data, state.linked_list,
+      [&](const idx_t q, const auto& interp, const INPUT* values) {
+        rdata[ridx + q] =
+          interp.template Extract<INPUT, CHILD_TYPE>(values, result);
+      });
 
-    auto& entry = target;
-    entry.offset = ridx;
-    idx_t lower = 0;
-    for (const auto& q : bind_data.order) {
-      const auto& quantile = bind_data.quantiles[q];
-      QuantileInterpolator<DISCRETE> interp(
-        quantile, state.linked_list.total_capacity, bind_data.desc);
-      interp.begin = lower;
-      rdata[ridx + q] =
-        interp.template Operation<typename STATE::InputType, CHILD_TYPE>(
-          v_t, result);
-      lower = interp.FRN;
-    }
-    entry.length = bind_data.quantiles.size();
-
-    ListVector::SetListSize(finalize_data.result, entry.offset + entry.length);
+    target = {ridx, bind_data.quantiles.size()};
+    ListVector::SetListSize(finalize_data.result,
+                            ridx + bind_data.quantiles.size());
   }
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -436,13 +399,14 @@ struct QuantileListOperation : QuantileOperation {
     const auto tree = gstate->window_tree->ForBatch(
       aggr_input_data, partition, subframes_per_row, count,
       bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
+    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
     for (idx_t lidx = 0; lidx < count; ++lidx) {
       const auto& frames = subframes_per_row[lidx];
       if (!tree) {
         window_state.UpdateFrames(partition, data, included, frames);
       }
       const auto n =
-        tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
       if (!n) {
         lmask.Set(lidx, false);
         continue;
@@ -453,7 +417,7 @@ struct QuantileListOperation : QuantileOperation {
         [&](const QuantileValue& quantile, Vector& result) {
           return tree
                    ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(
-                       data, frames, n, result, quantile)
+                       data, ranges, frames.size(), n, result, quantile)
                    : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(
                        n, result, quantile, bind_data.desc);
         });
@@ -485,26 +449,16 @@ struct QuantileListFallback : QuantileOperation {
     ListVector::Reserve(finalize_data.result,
                         ridx + bind_data.quantiles.size());
 
-    auto& flattened = FlattenedQuantileValues<string_t>::Flatten(
-      finalize_data, state.linked_list);
+    SelectQuantiles<string_t, true>(
+      finalize_data, state.linked_list,
+      [&](const idx_t q, const auto&, const string_t* sort_key) {
+        DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key, result,
+                                        ridx + q);
+      });
 
-    auto& entry = target;
-    entry.offset = ridx;
-    idx_t lower = 0;
-    for (const auto& q : bind_data.order) {
-      const auto& quantile = bind_data.quantiles[q];
-      QuantileInterpolator<true> interp(
-        quantile, state.linked_list.total_capacity, bind_data.desc);
-      interp.begin = lower;
-      auto interpolation_result =
-        interp.InterpolateInternal<string_t>(flattened.Data());
-      DecodeQuantileSortKey<COLLATED>(finalize_data, interpolation_result,
-                                      result, ridx + q);
-      lower = interp.FRN;
-    }
-    entry.length = bind_data.quantiles.size();
-
-    ListVector::SetListSize(finalize_data.result, entry.offset + entry.length);
+    target = {ridx, bind_data.quantiles.size()};
+    ListVector::SetListSize(finalize_data.result,
+                            ridx + bind_data.quantiles.size());
   }
 };
 
@@ -807,7 +761,8 @@ std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput& input) {
       break;
   }
 
-  return std::make_unique<QuantileBindData>(quantiles);
+  return std::make_unique<QuantileBindData>(input.GetClientContext(),
+                                            quantiles);
 }
 
 //===--------------------------------------------------------------------===//
@@ -892,7 +847,8 @@ struct MedianFunction {
     } else {
       function.ReplaceImplementation(GetAggregate(type));
     }
-    return std::make_unique<QuantileBindData>(Value::DECIMAL(int16_t(5), 2, 1));
+    return std::make_unique<QuantileBindData>(input.GetClientContext(),
+                                              Value::DECIMAL(int16_t(5), 2, 1));
   }
 };
 

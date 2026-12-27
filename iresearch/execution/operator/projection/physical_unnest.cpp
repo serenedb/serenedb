@@ -21,6 +21,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ class UnnestOperatorState : public OperatorState {
     std::vector<LogicalType> list_data_types;
     for (auto& exp : select_list) {
       D_ASSERT(exp->GetExpressionType() == ExpressionType::BOUND_UNNEST);
-      auto& bue = exp->Cast<BoundUnnestExpression>();
+      auto& bue = downCast<BoundUnnestExpression>(*exp);
       list_data_types.push_back(bue.Child()->GetReturnType());
       executor.AddExpression(*bue.Child().get());
 
@@ -174,7 +175,7 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(
   OperatorState& state_p,
   const std::vector<std::unique_ptr<Expression>>& select_list,
   bool include_input) {
-  auto& state = state_p.Cast<UnnestOperatorState>();
+  auto& state = downCast<UnnestOperatorState>(state_p);
 
   do {
     // prepare the input data by executing any expressions and getting the

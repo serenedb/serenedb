@@ -12,12 +12,13 @@
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 BindResult ExpressionBinder::BindPositionalReference(
   std::unique_ptr<ParsedExpression>& expr, idx_t depth, bool root_expression) {
-  auto& ref = expr->Cast<PositionalReferenceExpression>();
+  auto& ref = downCast<PositionalReferenceExpression>(*expr);
   if (depth != 0) {
     throw InternalException(
       "Positional reference expression could not be bound");

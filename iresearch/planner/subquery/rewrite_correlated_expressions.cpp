@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -70,7 +71,7 @@ void RewriteCorrelatedExpressions::VisitOperator(LogicalOperator& op) {
   }
   // update the bindings in the correlated columns of the dependent join
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    auto& plan = op.Cast<LogicalDependentJoin>();
+    auto& plan = downCast<LogicalDependentJoin>(op);
     for (auto& corr : plan.correlated_columns) {
       auto alias_entry = correlated_aliases.find(corr.binding);
       if (alias_entry != correlated_aliases.end()) {

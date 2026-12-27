@@ -62,6 +62,7 @@
 #include "iresearch/planner/operator/logical_write.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -103,7 +104,7 @@ std::vector<TriggerEventType> EventsOf(const QueryNode& node) {
   switch (node.type) {
     case QueryNodeType::INSERT_QUERY_NODE: {
       const auto* conflict =
-        node.Cast<InsertQueryNode>().on_conflict_info.get();
+        downCast<InsertQueryNode>(node).on_conflict_info.get();
       if (conflict && conflict->action_type != OnConflictAction::NOTHING) {
         return {INSERT_EVENT, UPDATE_EVENT};
       }
@@ -116,7 +117,7 @@ std::vector<TriggerEventType> EventsOf(const QueryNode& node) {
     case QueryNodeType::MERGE_QUERY_NODE: {
       std::vector<TriggerEventType> events;
       const auto add = [&](TriggerEventType event, MergeActionType type) {
-        if (AnyAction(node.Cast<MergeQueryNode>(),
+        if (AnyAction(downCast<MergeQueryNode>(node),
                       [&](const MergeIntoAction& action) {
                         return action.action_type == type;
                       })) {
@@ -142,9 +143,9 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
   };
   switch (node.type) {
     case QueryNodeType::UPDATE_QUERY_NODE:
-      return is_in(node.Cast<UpdateQueryNode>().set_info->columns);
+      return is_in(downCast<UpdateQueryNode>(node).set_info->columns);
     case QueryNodeType::INSERT_QUERY_NODE: {
-      const auto& insert = node.Cast<InsertQueryNode>();
+      const auto& insert = downCast<InsertQueryNode>(node);
       if (const auto& set = insert.on_conflict_info->set_info) {
         return is_in(set->columns);
       }
@@ -158,7 +159,7 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
     }
     case QueryNodeType::MERGE_QUERY_NODE:
       return AnyAction(
-        node.Cast<MergeQueryNode>(), [&](const MergeIntoAction& action) {
+        downCast<MergeQueryNode>(node), [&](const MergeIntoAction& action) {
           return action.action_type == MergeActionType::MERGE_UPDATE &&
                  (!action.update_info || is_in(action.update_info->columns));
         });
@@ -170,13 +171,13 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
 auto& ReturningOf(QueryNode& node) {
   switch (node.type) {
     case QueryNodeType::INSERT_QUERY_NODE:
-      return node.Cast<InsertQueryNode>().returning_list;
+      return downCast<InsertQueryNode>(node).returning_list;
     case QueryNodeType::UPDATE_QUERY_NODE:
-      return node.Cast<UpdateQueryNode>().returning_list;
+      return downCast<UpdateQueryNode>(node).returning_list;
     case QueryNodeType::MERGE_QUERY_NODE:
-      return node.Cast<MergeQueryNode>().returning_list;
+      return downCast<MergeQueryNode>(node).returning_list;
     default:
-      return node.Cast<DeleteQueryNode>().returning_list;
+      return downCast<DeleteQueryNode>(node).returning_list;
   }
 }
 
@@ -191,13 +192,13 @@ std::unique_ptr<QueryNode> Take(Node& node) {
 std::unique_ptr<QueryNode> TakeWrite(QueryNode& node) {
   switch (node.type) {
     case QueryNodeType::INSERT_QUERY_NODE:
-      return Take(node.Cast<InsertQueryNode>());
+      return Take(downCast<InsertQueryNode>(node));
     case QueryNodeType::UPDATE_QUERY_NODE:
-      return Take(node.Cast<UpdateQueryNode>());
+      return Take(downCast<UpdateQueryNode>(node));
     case QueryNodeType::MERGE_QUERY_NODE:
-      return Take(node.Cast<MergeQueryNode>());
+      return Take(downCast<MergeQueryNode>(node));
     default:
-      return Take(node.Cast<DeleteQueryNode>());
+      return Take(downCast<DeleteQueryNode>(node));
   }
 }
 
@@ -383,7 +384,7 @@ std::optional<BoundStatement> Binder::TryExpandTriggers(
       refuse("MERGE INTO", kRowTriggers);
     }
     if (node.type == QueryNodeType::INSERT_QUERY_NODE &&
-        node.Cast<InsertQueryNode>().on_conflict_info) {
+        downCast<InsertQueryNode>(node).on_conflict_info) {
       refuse("ON CONFLICT", kRowTriggers);
     }
     if (!ReturningOf(node).empty()) {
@@ -590,7 +591,7 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
     }
     auto select = SelectFrom(Identifier{table.header.name});
     select->select_list.push_back(std::make_unique<StarExpression>());
-    auto& from = select->from_table->Cast<BaseTableRef>();
+    auto& from = downCast<BaseTableRef>(*select->from_table);
     from.reference.oid = table.header.oid;
     from.seen = rows;
     auto transition = std::make_unique<CommonTableExpressionInfo>();
@@ -617,7 +618,7 @@ BoundStatement Binder::ExpandRowTriggers(
   chain->select_list.push_back(CountOfRows());
   chain->cte_map.map.try_emplace(written, std::move(rows));
   auto bound = BindTriggerChain(*chain, write, {});
-  auto& known = bound.plan->Cast<LogicalMaterializedCTE>();
+  auto& known = downCast<LogicalMaterializedCTE>(*bound.plan);
 
   const auto types = TypesOf(target.columns);
   const auto index = GenerateTableIndex();

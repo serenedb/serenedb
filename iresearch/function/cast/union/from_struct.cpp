@@ -18,6 +18,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/union_vector.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -61,8 +62,8 @@ bool StructToUnionCast::AllowImplicitCastFromStruct(const LogicalType& source,
 
 bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<StructBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<StructCastLocalState>();
+  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<StructCastLocalState>(*parameters.local_state);
 
   D_ASSERT(source.GetType().id() == LogicalTypeId::STRUCT);
   D_ASSERT(result.GetType().id() == LogicalTypeId::UNION);

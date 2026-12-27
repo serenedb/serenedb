@@ -45,6 +45,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/rule/monotone_predicate.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -99,7 +100,7 @@ struct IcuBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<IcuBindData>();
+    auto& other = downCast<IcuBindData>(other_p);
     return language == other.language && country == other.country &&
            tag == other.tag;
   }
@@ -107,7 +108,7 @@ struct IcuBindData : public FunctionData {
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundScalarFunction& function) {
-    auto& bind_data = bind_data_p->Cast<IcuBindData>();
+    auto& bind_data = downCast<IcuBindData>(*bind_data_p);
     serializer.WriteProperty(100, "language", bind_data.language);
     serializer.WriteProperty(101, "country", bind_data.country);
     serializer.WritePropertyWithDefault<std::string>(102, "tag", bind_data.tag);
@@ -165,15 +166,15 @@ struct CollatorLocalState : public FunctionLocalState {
 template<bool HEX>
 static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
                                Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<IcuBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<IcuBindData>(*func_expr.BindInfo());
   // the collator is immutable, it is shared between the threads that run the
   // function
   auto& collator = info.collator;
 
-  auto& buffer = ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<CollatorLocalState>()
-                   .buffer;
+  auto& buffer =
+    downCast<CollatorLocalState>(*ExecuteFunctionState::GetFunctionState(state))
+      .buffer;
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t input) {
       // create a sort key from the string, the trailing null byte is not part
@@ -214,7 +215,7 @@ static std::unique_ptr<FunctionData> ICUCollateBind(
   //! Return a tagged collator
   if (bound_function.HasExtraFunctionInfo()) {
     return std::make_unique<IcuBindData>(
-      bound_function.GetExtraFunctionInfo().Cast<CollationTag>().tag);
+      downCast<CollationTag>(bound_function.GetExtraFunctionInfo()).tag);
   }
 
   return BindLanguageCollation(
@@ -440,7 +441,7 @@ static std::unique_ptr<GlobalTableFunctionState> ICUCalendarInit(
 
 static void ICUCalendarFunction(ClientContext& context,
                                 TableFunctionInput& data_p, DataChunk& output) {
-  auto& data = data_p.global_state->Cast<ICUCalendarData>();
+  auto& data = downCast<ICUCalendarData>(*data_p.global_state);
   const auto& types = Calendar::GetAvailableTypes();
 
   // name, VARCHAR

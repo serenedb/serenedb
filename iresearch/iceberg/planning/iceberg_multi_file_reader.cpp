@@ -153,7 +153,7 @@ std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(
   ClientContext& context, const std::vector<std::string>&,
   const FileGlobInput&) {
   return std::make_shared<IcebergMultiFileList>(
-    context, irs::utils::downCast<IcebergScanInfo>(function_info));
+    context, downCast<IcebergScanInfo>(function_info));
 }
 
 bool IcebergMultiFileReader::Bind(MultiFileOptions& options,
@@ -161,7 +161,7 @@ bool IcebergMultiFileReader::Bind(MultiFileOptions& options,
                                   std::vector<LogicalType>& return_types,
                                   std::vector<Identifier>& names,
                                   MultiFileReaderBindData& bind_data) {
-  auto& iceberg_multi_file_list = files.Cast<IcebergMultiFileList>();
+  auto& iceberg_multi_file_list = downCast<IcebergMultiFileList>(files);
   iceberg_multi_file_list.Bind(return_types, names);
   // FIXME: apply final transformation for 'file_row_number' ???
   auto& schema = iceberg_multi_file_list.GetScanPlanner().GetSchema().columns;
@@ -379,8 +379,8 @@ ReaderInitializeType IcebergMultiFileReader::InitializeReader(
   const std::vector<ColumnIndex>& global_column_ids,
   optional_ptr<TableFilterSet> table_filters, ClientContext& context,
   MultiFileGlobalState& gstate) {
-  auto& iceberg_state =
-    gstate.multi_file_reader_state->Cast<IcebergMultiFileReaderGlobalState>();
+  auto& iceberg_state = downCast<IcebergMultiFileReaderGlobalState>(
+    *gstate.multi_file_reader_state);
   const auto& multi_file_list =
     dynamic_cast<const IcebergMultiFileList&>(*iceberg_state.file_list);
   auto& planner = multi_file_list.GetScanPlanner();
@@ -406,8 +406,8 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   const std::vector<IcebergFieldMapping>& mappings,
   IcebergDeletePlan delete_plan,
   const irs::containers::NodeHashMap<int32_t, Value>& partition_constants) {
-  auto& iceberg_state =
-    gstate.multi_file_reader_state->Cast<IcebergMultiFileReaderGlobalState>();
+  auto& iceberg_state = downCast<IcebergMultiFileReaderGlobalState>(
+    *gstate.multi_file_reader_state);
   auto file_id = reader_data.reader->file_list_idx.GetIndex();
 
   //! Make a copy of the global columns+column_ids, if we have equality deletes
@@ -598,7 +598,8 @@ void IcebergMultiFileReader::FinalizeChunk(
   DataChunk& input_chunk, DataChunk& output_chunk, ExpressionExecutor& executor,
   optional_ptr<MultiFileReaderGlobalState> global_state) {
   D_ASSERT(global_state);
-  auto& iceberg_state = global_state->Cast<IcebergMultiFileReaderGlobalState>();
+  auto& iceberg_state =
+    downCast<IcebergMultiFileReaderGlobalState>(*global_state);
 
   //! Base class finalization first
   MultiFileReader::FinalizeChunk(context, bind_data, reader, reader_data,
@@ -773,9 +774,9 @@ IcebergMultiFileReader::GetVirtualColumnExpression(
 std::vector<PartitionStatistics>
 IcebergMultiFileReader::IcebergGetPartitionStats(
   ClientContext& context, GetPartitionStatsInput& input) {
-  auto& bind_data = input.bind_data->Cast<MultiFileBindData>();
+  auto& bind_data = downCast<MultiFileBindData>(*input.bind_data);
   std::vector<PartitionStatistics> result;
-  auto& multi_file_list = bind_data.file_list->Cast<IcebergMultiFileList>();
+  auto& multi_file_list = downCast<IcebergMultiFileList>(*bind_data.file_list);
   auto& scan_planner = multi_file_list.GetScanPlanner();
   scan_planner.GetStatistics(result);
   return result;

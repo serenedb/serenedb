@@ -46,6 +46,7 @@
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -1405,8 +1406,8 @@ static void ToJSONFunction(DataChunk& args, ExpressionState& state,
 
 static void JSONCopyToJSONFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<JSONCopyToJSONFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<JSONCopyToJSONFunctionData>(*func_expr.BindInfo());
   auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
   auto options = info.GetFormatOptions(state.GetContext());
 
@@ -1469,7 +1470,7 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
     return;
   }
   lstate.arena.Reset();
-  auto& info = geojson.Cast<JSONCopyToGeoJSONFunctionData>();
+  auto& info = downCast<JSONCopyToGeoJSONFunctionData>(geojson);
   auto options = info.formats->GetFormatOptions(context);
   options.geometry_format = JSONGeometryFormat::GEOJSON;
   JSONEncodeContext ctx(lstate, options);
@@ -1654,7 +1655,7 @@ static void JSONCopyToJSONSerialize(Serializer& serializer,
     throw InternalException("%s is missing bind data during serialization",
                             JSON_COPY_TO_JSON_INTERNAL_NAME);
   }
-  auto& data = bind_data->Cast<JSONCopyToJSONFunctionData>();
+  auto& data = downCast<JSONCopyToJSONFunctionData>(*bind_data);
   serializer.WriteProperty(100, "has_date_format", data.has_date_format);
   serializer.WriteProperty(101, "date_format", data.date_format_string);
   serializer.WriteProperty(102, "has_timestamp_format",
@@ -1708,7 +1709,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext& context,
   }
   lstate.arena.Reset();
   const auto options =
-    formats.Cast<JSONCopyToJSONFunctionData>().GetFormatOptions(context);
+    downCast<JSONCopyToJSONFunctionData>(formats).GetFormatOptions(context);
   JSONEncodeContext ctx(lstate, options);
   std::vector<JSONMember> members;
   EncodeStructMembers(ctx, payload, count, members);
@@ -1822,7 +1823,7 @@ static std::unique_ptr<FunctionLocalState> InitNestedToJSONLocalState(
       ? std::make_unique<NestedToJSONLocalState>(*parameters.context)
       : std::make_unique<NestedToJSONLocalState>(Allocator::DefaultAllocator());
   auto& json_type_cast =
-    parameters.cast_data->Cast<NestedToJSONCastData>().json_type_cast;
+    downCast<NestedToJSONCastData>(*parameters.cast_data).json_type_cast;
   if (json_type_cast.HasFunction() && json_type_cast.HasInitLocalState()) {
     CastLocalStateParameters json_type_parameters(parameters,
                                                   json_type_cast.GetCastData());
@@ -1834,9 +1835,9 @@ static std::unique_ptr<FunctionLocalState> InitNestedToJSONLocalState(
 
 static bool AnyToJSONCast(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-  auto& lstate = parameters.local_state->Cast<NestedToJSONLocalState>();
+  auto& lstate = downCast<NestedToJSONLocalState>(*parameters.local_state);
   lstate.arena.Reset();
-  auto& cast_data = parameters.cast_data->Cast<NestedToJSONCastData>();
+  auto& cast_data = downCast<NestedToJSONCastData>(*parameters.cast_data);
 
   JSONCopyFormatOptions options;
   options.context = cast_data.client;
